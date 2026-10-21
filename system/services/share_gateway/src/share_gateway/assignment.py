@@ -7,9 +7,7 @@ is cached on disk under ``data/.state/share_gateway/`` so a container restart
 brings the tunnels up even while the connector is unreachable.
 
 Each relay comes with the certificate its frps serves, which that relay's frpc
-pins: frpc otherwise accepts any certificate, so anyone on the path to the
-relay could read the relay token from its Login. A relay the connector has no
-certificate for yet is left out.
+pins. A relay the connector has no certificate for yet is left out.
 """
 
 import json

@@ -11,7 +11,7 @@ nothing. The relay only ever sees ciphertext; the per-share relay token rides
 in the client metadata map, and the connector's frps plugin validates it on
 Login and checks that every claimed domain is a single label under this
 share's domain on NewProxy. frpc trusts only the relay's own certificate (from
-the assignment), so the token in the Login reaches no one else.
+the assignment).
 """
 
 from pathlib import Path
@@ -52,7 +52,7 @@ transport.heartbeatTimeout = 30
 
 # Encrypt the frpc<->frps control channel (the relay token travels over it),
 # and accept only this relay's certificate: without a trusted file frpc skips
-# verification, and anyone on the path could read the token.
+# verification.
 transport.tls.enable = true
 transport.tls.trustedCaFile = "{trusted_cert_path}"
 
