@@ -48,7 +48,12 @@ three things running:
    from the connector's `GET /shares/assignment` (relay-token auth), fetched
    at stack start, re-polled on the server-provided interval, and cached under
    `data/.state/share_gateway/assignment.json` so restarts work with the
-   connector down; `share.env` carries no relay endpoint.
+   connector down; `share.env` carries no relay endpoint. Each relay comes with
+   the certificate its frps serves, and that relay's frpc trusts only it
+   (`transport.tls.trustedCaFile`): frpc otherwise accepts any certificate, so
+   anyone on the path to the relay could read the relay token from its Login.
+   A relay the connector has no certificate for yet gets no tunnel, and a
+   relay whose certificate or endpoint changes has its frpc restarted.
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns

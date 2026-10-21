@@ -3,12 +3,15 @@ from pathlib import Path
 
 from share_gateway.assignment import DEFAULT_POLL_SECONDS
 from share_gateway.assignment import RelayAssignment
+from share_gateway.assignment import changed_relay_ids
 from share_gateway.assignment import parse_assignment
 from share_gateway.assignment import read_cached_assignment
 from share_gateway.assignment import write_cached_assignment
 
 _RELAY_A = "relay-" + "a" * 16
 _RELAY_B = "relay-" + "b" * 16
+_CERT_A = "-----BEGIN CERTIFICATE-----\nrelay-a\n-----END CERTIFICATE-----\n"
+_CERT_B = "-----BEGIN CERTIFICATE-----\nrelay-b\n-----END CERTIFICATE-----\n"
 
 
 def _body(entries: list[object], poll_seconds: object = 60) -> dict:
@@ -19,8 +22,8 @@ def test_parse_assignment_reads_every_relay_endpoint() -> None:
     parsed = parse_assignment(
         _body(
             [
-                {"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000"},
-                {"relay_id": _RELAY_B, "endpoint": "relay-us1b.example:7001"},
+                {"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A},
+                {"relay_id": _RELAY_B, "endpoint": "relay-us1b.example:7001", "tls_cert_pem": _CERT_B},
             ]
         )
     )
@@ -29,6 +32,7 @@ def test_parse_assignment_reads_every_relay_endpoint() -> None:
         _RELAY_A: ("203.0.113.1", 7000),
         _RELAY_B: ("relay-us1b.example", 7001),
     }
+    assert parsed.tls_cert_pem_by_relay_id == {_RELAY_A: _CERT_A, _RELAY_B: _CERT_B}
     assert parsed.poll_seconds == 60
 
 
@@ -36,10 +40,10 @@ def test_parse_assignment_skips_malformed_entries_but_keeps_good_ones() -> None:
     parsed = parse_assignment(
         _body(
             [
-                {"relay_id": _RELAY_A, "endpoint": "no-port"},
-                {"relay_id": "", "endpoint": "203.0.113.1:7000"},
+                {"relay_id": _RELAY_A, "endpoint": "no-port", "tls_cert_pem": _CERT_A},
+                {"relay_id": "", "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A},
                 "not-a-dict",
-                {"relay_id": _RELAY_B, "endpoint": "203.0.113.2:7000"},
+                {"relay_id": _RELAY_B, "endpoint": "203.0.113.2:7000", "tls_cert_pem": _CERT_B},
             ]
         )
     )
@@ -55,7 +59,9 @@ def test_parse_assignment_rejects_bodies_with_no_usable_endpoint() -> None:
 
 
 def test_parse_assignment_defaults_a_bad_poll_interval() -> None:
-    parsed = parse_assignment(_body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000"}], poll_seconds="soon"))
+    parsed = parse_assignment(
+        _body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A}], poll_seconds="soon")
+    )
     assert parsed is not None
     assert parsed.poll_seconds == DEFAULT_POLL_SECONDS
 
@@ -64,6 +70,7 @@ def test_cached_assignment_round_trips(tmp_path: Path) -> None:
     cache_path = tmp_path / "assignment.json"
     assignment = RelayAssignment(
         endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000), _RELAY_B: ("203.0.113.2", 7000)},
+        tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A, _RELAY_B: _CERT_B},
         poll_seconds=45,
     )
 
@@ -81,3 +88,49 @@ def test_read_cached_assignment_handles_missing_and_corrupt_files(tmp_path: Path
     empty_path = tmp_path / "empty.json"
     empty_path.write_text(json.dumps({"relay_endpoints": []}))
     assert read_cached_assignment(empty_path) is None
+
+
+def test_parse_assignment_leaves_out_relays_with_no_certificate_to_pin() -> None:
+    """frpc accepts any certificate when it has none to pin, so an unpinned relay must get no tunnel."""
+    parsed = parse_assignment(
+        _body(
+            [
+                {"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A},
+                {"relay_id": _RELAY_B, "endpoint": "203.0.113.2:7000", "tls_cert_pem": None},
+            ]
+        )
+    )
+    only_unpinned = parse_assignment(_body([{"relay_id": _RELAY_B, "endpoint": "203.0.113.2:7000"}]))
+
+    assert parsed is not None
+    assert parsed.endpoint_by_relay_id == {_RELAY_A: ("203.0.113.1", 7000)}
+    assert parsed.unpinned_relay_ids == (_RELAY_B,)
+    assert only_unpinned is None
+
+
+def test_changed_relay_ids_names_relays_whose_endpoint_or_certificate_moved() -> None:
+    relay_c = "relay-" + "c" * 16
+    previous = RelayAssignment(
+        endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000), _RELAY_B: ("203.0.113.2", 7000)},
+        tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A, _RELAY_B: _CERT_B},
+        poll_seconds=60,
+    )
+    current = RelayAssignment(
+        endpoint_by_relay_id={
+            _RELAY_A: ("203.0.113.1", 7000),
+            _RELAY_B: ("203.0.113.2", 7000),
+            relay_c: ("203.0.113.3", 7000),
+        },
+        tls_cert_pem_by_relay_id={_RELAY_A: _CERT_B, _RELAY_B: _CERT_B, relay_c: _CERT_A},
+        poll_seconds=60,
+    )
+    moved = RelayAssignment(
+        endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000), _RELAY_B: ("203.0.113.9", 7000)},
+        tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A, _RELAY_B: _CERT_B},
+        poll_seconds=60,
+    )
+
+    # A newly assigned relay is a start, not a restart.
+    assert changed_relay_ids(previous, current) == [_RELAY_A]
+    assert changed_relay_ids(previous, moved) == [_RELAY_B]
+    assert changed_relay_ids(previous, previous) == []

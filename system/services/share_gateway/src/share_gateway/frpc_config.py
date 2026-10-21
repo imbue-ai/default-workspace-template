@@ -10,8 +10,11 @@ scanner that learns the bare domain from Certificate Transparency reaches
 nothing. The relay only ever sees ciphertext; the per-share relay token rides
 in the client metadata map, and the connector's frps plugin validates it on
 Login and checks that every claimed domain is a single label under this
-share's domain on NewProxy.
+share's domain on NewProxy. frpc trusts only the relay's own certificate (from
+the assignment), so the token in the Login reaches no one else.
 """
+
+from pathlib import Path
 
 
 def render_frpc_toml(
@@ -23,6 +26,8 @@ def render_frpc_toml(
     auth_label: str,
     local_https_port: int,
     admin_port: int,
+    # The relay's certificate, the only one this frpc accepts from it.
+    trusted_cert_path: Path,
 ) -> str:
     # Claim exactly the labels the relay should route: every registered
     # service label plus the auth label. Sorted + de-duplicated for a stable,
@@ -45,8 +50,11 @@ loginFailExit = false
 transport.heartbeatInterval = 10
 transport.heartbeatTimeout = 30
 
-# Encrypt the frpc<->frps control channel (the relay token travels over it).
+# Encrypt the frpc<->frps control channel (the relay token travels over it),
+# and accept only this relay's certificate: without a trusted file frpc skips
+# verification, and anyone on the path could read the token.
 transport.tls.enable = true
+transport.tls.trustedCaFile = "{trusted_cert_path}"
 
 # Loopback admin server so `frpc reload` can hot-add a service claimed while
 # shared without dropping the control connection (live viewers stay connected).
@@ -57,6 +65,9 @@ user = "{workspace_domain.split(".", 1)[0]}"
 
 [metadatas]
 relay_token = "{relay_token}"
+# Tells the connector this frpc pins its relay, so it can later refuse
+# gateways that do not.
+relay_tls_pinned = "true"
 
 [[proxies]]
 name = "share"

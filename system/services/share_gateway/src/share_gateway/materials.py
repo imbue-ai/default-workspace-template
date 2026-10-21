@@ -63,6 +63,11 @@ def frpc_config_path(relay_id: str) -> Path:
     return STATE_DIR / f"frpc-{relay_id}.toml"
 
 
+def relay_tls_cert_path(relay_id: str) -> Path:
+    """Where the certificate this workspace pins for one relay is written for its frpc."""
+    return STATE_DIR / f"relay-{relay_id}.crt"
+
+
 _EXPORT_LINE_PATTERN = re.compile(r"""^export\s+([A-Z0-9_]+)=["']?([^"'\n]*)["']?\s*$""", re.MULTILINE)
 
 # No relay endpoint here: the gateway fetches its relay assignment from the

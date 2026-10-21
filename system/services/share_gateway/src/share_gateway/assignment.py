@@ -5,6 +5,11 @@ share's relay token) and re-polled every ``poll_seconds``, so server-side fleet
 changes converge without anyone touching the workspace. The last good answer
 is cached on disk under ``data/.state/share_gateway/`` so a container restart
 brings the tunnels up even while the connector is unreachable.
+
+Each relay comes with the certificate its frps serves, which that relay's frpc
+pins: frpc otherwise accepts any certificate, so anyone on the path to the
+relay could read the relay token from its Login. A relay the connector has no
+certificate for yet is left out.
 """
 
 import json
@@ -20,14 +25,25 @@ _ASSIGNMENT_TIMEOUT_SECONDS = 30.0
 # Fallback when the connector's answer omits or corrupts poll_seconds.
 DEFAULT_POLL_SECONDS = 60
 
+_PEM_CERTIFICATE_HEADER = "-----BEGIN CERTIFICATE-----"
+
 
 class RelayAssignment:
-    """One assignment answer: the relay endpoints to tunnel to, plus the re-poll interval."""
+    """One assignment answer: the relay endpoints to tunnel to, each relay's pinned certificate, the re-poll interval."""
 
-    def __init__(self, endpoint_by_relay_id: dict[str, tuple[str, int]], poll_seconds: int) -> None:
+    def __init__(
+        self,
+        endpoint_by_relay_id: dict[str, tuple[str, int]],
+        tls_cert_pem_by_relay_id: dict[str, str],
+        poll_seconds: int,
+        # Relays the connector assigned but has no certificate for yet.
+        unpinned_relay_ids: tuple[str, ...] = (),
+    ) -> None:
         # relay_id -> (host, port) of that relay's tunnel-control endpoint.
         self.endpoint_by_relay_id = endpoint_by_relay_id
+        self.tls_cert_pem_by_relay_id = tls_cert_pem_by_relay_id
         self.poll_seconds = poll_seconds
+        self.unpinned_relay_ids = unpinned_relay_ids
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, RelayAssignment):
@@ -43,25 +59,52 @@ def _split_endpoint(endpoint: str) -> tuple[str, int] | None:
 
 
 def parse_assignment(body: object) -> RelayAssignment | None:
-    """Parse an assignment response body; None when it carries no usable relay endpoint."""
+    """Parse an assignment response body; None when it carries no usable relay endpoint with a certificate."""
     if not is_json_object(body):
         return None
     raw_endpoints = body.get("relay_endpoints")
     if not isinstance(raw_endpoints, list):
         return None
     endpoint_by_relay_id: dict[str, tuple[str, int]] = {}
+    tls_cert_pem_by_relay_id: dict[str, str] = {}
+    unpinned_relay_ids: list[str] = []
     for entry in raw_endpoints:
         if not is_json_object(entry):
             continue
         relay_id = entry.get("relay_id")
         split = _split_endpoint(str(entry.get("endpoint", "")))
-        if isinstance(relay_id, str) and relay_id and split is not None:
-            endpoint_by_relay_id[relay_id] = split
+        if not isinstance(relay_id, str) or not relay_id or split is None:
+            continue
+        tls_cert_pem = entry.get("tls_cert_pem")
+        if not isinstance(tls_cert_pem, str) or not tls_cert_pem.startswith(_PEM_CERTIFICATE_HEADER):
+            unpinned_relay_ids.append(relay_id)
+            continue
+        endpoint_by_relay_id[relay_id] = split
+        tls_cert_pem_by_relay_id[relay_id] = tls_cert_pem
     if not endpoint_by_relay_id:
         return None
     raw_poll = body.get("poll_seconds")
     poll_seconds = raw_poll if isinstance(raw_poll, int) and raw_poll > 0 else DEFAULT_POLL_SECONDS
-    return RelayAssignment(endpoint_by_relay_id=endpoint_by_relay_id, poll_seconds=poll_seconds)
+    return RelayAssignment(
+        endpoint_by_relay_id=endpoint_by_relay_id,
+        tls_cert_pem_by_relay_id=tls_cert_pem_by_relay_id,
+        poll_seconds=poll_seconds,
+        unpinned_relay_ids=tuple(sorted(unpinned_relay_ids)),
+    )
+
+
+def changed_relay_ids(previous: RelayAssignment, current: RelayAssignment) -> list[str]:
+    """Relays in both assignments whose endpoint or certificate changed: their frpc must be restarted.
+
+    A reload cannot re-dial or re-verify, so a running frpc keeps its old
+    relay address and pinned certificate until it is restarted.
+    """
+    return sorted(
+        relay_id
+        for relay_id in set(previous.endpoint_by_relay_id) & set(current.endpoint_by_relay_id)
+        if previous.endpoint_by_relay_id[relay_id] != current.endpoint_by_relay_id[relay_id]
+        or previous.tls_cert_pem_by_relay_id[relay_id] != current.tls_cert_pem_by_relay_id[relay_id]
+    )
 
 
 def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | None:
@@ -86,6 +129,8 @@ def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | 
     assignment = parse_assignment(body)
     if assignment is None:
         _log(f"assignment fetch returned no usable relay endpoints: {str(body)[:200]}")
+    elif assignment.unpinned_relay_ids:
+        _log(f"not tunneling to relays with no certificate to pin yet: {', '.join(assignment.unpinned_relay_ids)}")
     return assignment
 
 
@@ -104,7 +149,11 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "relay_endpoints": [
-            {"relay_id": relay_id, "endpoint": f"{host}:{port}"}
+            {
+                "relay_id": relay_id,
+                "endpoint": f"{host}:{port}",
+                "tls_cert_pem": assignment.tls_cert_pem_by_relay_id[relay_id],
+            }
             for relay_id, (host, port) in sorted(assignment.endpoint_by_relay_id.items())
         ],
         "poll_seconds": assignment.poll_seconds,

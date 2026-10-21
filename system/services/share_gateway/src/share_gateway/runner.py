@@ -58,6 +58,7 @@ from share_gateway.agent_routes import register_agent_routes
 from share_gateway.agent_workspace import HOST_KEY_PUBLIC_PATH
 from share_gateway.agent_workspace import read_workspace_coordinates
 from share_gateway.assignment import RelayAssignment
+from share_gateway.assignment import changed_relay_ids
 from share_gateway.assignment import load_assignment
 from share_gateway.caddyfile import APPS_TOML_PATH
 from share_gateway.caddyfile import RegisteredApp
@@ -230,10 +231,12 @@ class ShareStack:
             auth_label=self.auth_label,
             local_https_port=materials_module.CADDY_HTTPS_PORT,
             admin_port=self.admin_port_for(relay_id),
+            trusted_cert_path=materials_module.relay_tls_cert_path(relay_id).resolve(),
         )
 
 
 def _start_frpc_for_relay(stack: ShareStack, relay_id: str) -> None:
+    materials_module.relay_tls_cert_path(relay_id).write_text(stack.assignment.tls_cert_pem_by_relay_id[relay_id])
     config_text = stack.render_frpc_config_for(relay_id)
     config_path = materials_module.frpc_config_path(relay_id)
     config_path.write_text(config_text)
@@ -241,14 +244,19 @@ def _start_frpc_for_relay(stack: ShareStack, relay_id: str) -> None:
     stack.frpc_process_by_relay_id[relay_id] = _start_child(["frpc", "-c", str(config_path)], f"frpc[{relay_id}]")
 
 
-def _converge_frpc_processes(stack: ShareStack) -> None:
-    """Start frpc for newly assigned relays and stop frpc for relays that left the assignment."""
+def _converge_frpc_processes(stack: ShareStack, previous_assignment: RelayAssignment | None) -> None:
+    """Start frpc for newly assigned relays, stop it for relays that left, and restart it where a relay changed."""
     assigned = set(stack.assignment.endpoint_by_relay_id)
     for removed_relay_id in sorted(set(stack.frpc_process_by_relay_id) - assigned):
         _stop_child(stack.frpc_process_by_relay_id.pop(removed_relay_id), f"frpc[{removed_relay_id}]")
         stack.frpc_config_text_by_relay_id.pop(removed_relay_id, None)
         stack.admin_port_by_relay_id.pop(removed_relay_id, None)
         _log(f"Relay {removed_relay_id} left the assignment; its tunnel is down")
+    if previous_assignment is not None:
+        for changed_relay_id in changed_relay_ids(previous_assignment, stack.assignment):
+            if changed_relay_id in stack.frpc_process_by_relay_id:
+                _stop_child(stack.frpc_process_by_relay_id.pop(changed_relay_id), f"frpc[{changed_relay_id}]")
+                _log(f"Relay {changed_relay_id}'s endpoint or certificate changed; restarting its tunnel")
     for added_relay_id in sorted(assigned - set(stack.frpc_process_by_relay_id)):
         _start_frpc_for_relay(stack, added_relay_id)
 
@@ -314,7 +322,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
         ["caddy", "run", "--config", str(materials_module.CADDYFILE_PATH), "--adapter", "caddyfile"], "caddy"
     )
 
-    _converge_frpc_processes(stack)
+    _converge_frpc_processes(stack, None)
     _log(
         f"Share stack up for {materials.workspace_domain} "
         f"(tunnels: {', '.join(sorted(stack.assignment.endpoint_by_relay_id)) or 'none'})"
@@ -389,8 +397,9 @@ def _repoll_assignment(stack: ShareStack) -> None:
     if refreshed is None or refreshed == stack.assignment:
         return
     _log(f"Relay assignment changed; converging tunnels to {sorted(refreshed.endpoint_by_relay_id)}")
+    previous_assignment = stack.assignment
     stack.assignment = refreshed
-    _converge_frpc_processes(stack)
+    _converge_frpc_processes(stack, previous_assignment)
 
 
 def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
