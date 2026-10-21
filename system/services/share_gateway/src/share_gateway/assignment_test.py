@@ -80,6 +80,24 @@ def test_cached_assignment_round_trips(tmp_path: Path) -> None:
     assert restored == assignment
 
 
+def test_cached_assignment_equals_a_fetched_one_with_unpinned_relays(tmp_path: Path) -> None:
+    """Falling back to the cache must not read as an assignment change (which re-converges the tunnels)."""
+    cache_path = tmp_path / "assignment.json"
+    fetched = parse_assignment(
+        _body(
+            [
+                {"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A},
+                {"relay_id": _RELAY_B, "endpoint": "203.0.113.2:7000", "tls_cert_pem": None},
+            ]
+        )
+    )
+    assert fetched is not None
+
+    write_cached_assignment(cache_path, fetched)
+
+    assert read_cached_assignment(cache_path) == fetched
+
+
 def test_read_cached_assignment_handles_missing_and_corrupt_files(tmp_path: Path) -> None:
     assert read_cached_assignment(tmp_path / "absent.json") is None
     corrupt_path = tmp_path / "assignment.json"

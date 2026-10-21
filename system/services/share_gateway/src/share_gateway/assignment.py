@@ -46,7 +46,12 @@ class RelayAssignment:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, RelayAssignment):
             return NotImplemented
-        return vars(self) == vars(other)
+        # unpinned_relay_ids is left out: it starts no tunnel, and the cache does not keep it.
+        return (
+            self.endpoint_by_relay_id == other.endpoint_by_relay_id
+            and self.tls_cert_pem_by_relay_id == other.tls_cert_pem_by_relay_id
+            and self.poll_seconds == other.poll_seconds
+        )
 
 
 def _split_endpoint(endpoint: str) -> tuple[str, int] | None:
