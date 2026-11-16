@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from share_gateway.assignment import DEFAULT_POLL_SECONDS
+from share_gateway.assignment import PublishedEndpoint
 from share_gateway.assignment import RelayAssignment
 from share_gateway.assignment import changed_relay_ids
 from share_gateway.assignment import parse_assignment
@@ -69,6 +70,8 @@ def test_parse_assignment_defaults_a_bad_poll_interval() -> None:
 def test_cached_assignment_round_trips(tmp_path: Path) -> None:
     cache_path = tmp_path / "assignment.json"
     assignment = RelayAssignment(
+        media_port=None,
+        published_endpoints=[],
         endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000), _RELAY_B: ("203.0.113.2", 7000)},
         tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A, _RELAY_B: _CERT_B},
         poll_seconds=45,
@@ -132,6 +135,8 @@ def test_changed_relay_ids_names_relays_whose_endpoint_or_certificate_moved() ->
         endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000), _RELAY_B: ("203.0.113.2", 7000)},
         tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A, _RELAY_B: _CERT_B},
         poll_seconds=60,
+        media_port=None,
+        published_endpoints=[],
     )
     current = RelayAssignment(
         endpoint_by_relay_id={
@@ -141,14 +146,73 @@ def test_changed_relay_ids_names_relays_whose_endpoint_or_certificate_moved() ->
         },
         tls_cert_pem_by_relay_id={_RELAY_A: _CERT_B, _RELAY_B: _CERT_B, relay_c: _CERT_A},
         poll_seconds=60,
+        media_port=None,
+        published_endpoints=[],
     )
     moved = RelayAssignment(
         endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000), _RELAY_B: ("203.0.113.9", 7000)},
         tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A, _RELAY_B: _CERT_B},
         poll_seconds=60,
+        media_port=None,
+        published_endpoints=[],
     )
 
     # A newly assigned relay is a start, not a restart.
     assert changed_relay_ids(previous, current) == [_RELAY_A]
     assert changed_relay_ids(previous, moved) == [_RELAY_B]
     assert changed_relay_ids(previous, previous) == []
+
+
+def test_parse_assignment_reads_the_media_port_and_published_endpoints() -> None:
+    body = _body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A}])
+    body["media_port"] = 40123
+    body["published_endpoints"] = [
+        {"host": "203.0.113.5", "port": 59000, "protocol": "udp", "guest_port": 59000},
+        {"host": "203.0.113.5", "port": 59000, "protocol": "TCP", "guest_port": 59000},
+        {"host": "203.0.113.5", "port": "many", "protocol": "tcp", "guest_port": 59000},
+        {"host": "", "port": 1, "protocol": "tcp", "guest_port": 59000},
+        {"host": "203.0.113.5", "port": 5, "protocol": "sctp", "guest_port": 5},
+        "junk",
+    ]
+    parsed = parse_assignment(body)
+    assert parsed is not None
+    assert parsed.media_port == 40123
+    assert parsed.published_endpoints == [
+        PublishedEndpoint(host="203.0.113.5", port=59000, protocol="udp", guest_port=59000),
+        PublishedEndpoint(host="203.0.113.5", port=59000, protocol="tcp", guest_port=59000),
+    ]
+
+
+def test_parse_assignment_from_an_older_connector_has_no_media_port_and_no_endpoints() -> None:
+    parsed = parse_assignment(_body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A}]))
+    assert parsed is not None
+    assert parsed.media_port is None
+    assert parsed.published_endpoints == []
+    body = _body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A}])
+    body["media_port"] = None
+    body["published_endpoints"] = []
+    parsed_null = parse_assignment(body)
+    assert parsed_null is not None
+    assert parsed_null.media_port is None
+
+
+def test_parse_assignment_drops_a_media_port_outside_the_port_range() -> None:
+    body = _body([{"relay_id": _RELAY_A, "endpoint": "203.0.113.1:7000", "tls_cert_pem": _CERT_A}])
+    body["media_port"] = 70000
+    parsed = parse_assignment(body)
+    assert parsed is not None
+    assert parsed.media_port is None
+
+
+def test_cached_assignment_round_trips_the_media_port_and_endpoints(tmp_path: Path) -> None:
+    cache_path = tmp_path / "assignment.json"
+    assignment = RelayAssignment(
+        endpoint_by_relay_id={_RELAY_A: ("203.0.113.1", 7000)},
+        tls_cert_pem_by_relay_id={_RELAY_A: _CERT_A},
+        poll_seconds=45,
+        media_port=40123,
+        published_endpoints=[PublishedEndpoint(host="203.0.113.5", port=59000, protocol="udp", guest_port=59000)],
+    )
+    write_cached_assignment(cache_path, assignment)
+    assert read_cached_assignment(cache_path) == assignment
+    assert json.loads(cache_path.read_text())["media_port"] == 40123

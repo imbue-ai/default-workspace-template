@@ -14,8 +14,8 @@ import json
 from pathlib import Path
 
 import httpx
+from share_grants.json_values import is_json_object
 
-from share_gateway.json_values import is_json_object
 from share_gateway.log import log as _log
 
 _ASSIGNMENT_TIMEOUT_SECONDS = 30.0
@@ -26,14 +26,40 @@ DEFAULT_POLL_SECONDS = 60
 _PEM_CERTIFICATE_HEADER = "-----BEGIN CERTIFICATE-----"
 
 
+_MEDIA_PROTOCOLS = ("tcp", "udp")
+
+
+class PublishedEndpoint:
+    """One published port of the workspace's host as the connector reports it: where a guest port is reachable."""
+
+    def __init__(self, host: str, port: int, protocol: str, guest_port: int) -> None:
+        self.host = host
+        self.port = port
+        # ``tcp`` or ``udp``, lower-case.
+        self.protocol = protocol
+        self.guest_port = guest_port
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, PublishedEndpoint):
+            return NotImplemented
+        return vars(self) == vars(other)
+
+    def __repr__(self) -> str:
+        return f"PublishedEndpoint({vars(self)!r})"
+
+
 class RelayAssignment:
-    """One assignment answer: the relay endpoints to tunnel to, each relay's pinned certificate, the re-poll interval."""
+    """One assignment answer: the relay endpoints to tunnel to, each relay's pinned certificate, the re-poll
+    interval, and the Screen's media port and published endpoints when the connector knows them
+    (specs/screen-studio-integration/spec.md section 6.1)."""
 
     def __init__(
         self,
         endpoint_by_relay_id: dict[str, tuple[str, int]],
         tls_cert_pem_by_relay_id: dict[str, str],
         poll_seconds: int,
+        media_port: int | None,
+        published_endpoints: list[PublishedEndpoint],
         # Relays the connector assigned but has no certificate for yet.
         unpinned_relay_ids: tuple[str, ...] = (),
     ) -> None:
@@ -41,6 +67,11 @@ class RelayAssignment:
         self.endpoint_by_relay_id = endpoint_by_relay_id
         self.tls_cert_pem_by_relay_id = tls_cert_pem_by_relay_id
         self.poll_seconds = poll_seconds
+        # The relay port every frpc claims for the Screen's ``screen-media`` tcp proxy; None from a connector
+        # or a share without one, in which case no such proxy is rendered.
+        self.media_port = media_port
+        # The box's own published ports (a cloud workspace); empty for a local one.
+        self.published_endpoints = published_endpoints
         self.unpinned_relay_ids = unpinned_relay_ids
 
     def __eq__(self, other: object) -> bool:
@@ -51,6 +82,8 @@ class RelayAssignment:
             self.endpoint_by_relay_id == other.endpoint_by_relay_id
             and self.tls_cert_pem_by_relay_id == other.tls_cert_pem_by_relay_id
             and self.poll_seconds == other.poll_seconds
+            and self.media_port == other.media_port
+            and self.published_endpoints == other.published_endpoints
         )
 
 
@@ -59,6 +92,30 @@ def _split_endpoint(endpoint: str) -> tuple[str, int] | None:
     if not separator or not host or not port_text.isdigit():
         return None
     return (host, int(port_text))
+
+
+def _parse_port(raw: object) -> int | None:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and 0 < raw < 65536 else None
+
+
+def _parse_published_endpoints(raw_endpoints: object) -> list[PublishedEndpoint]:
+    """The ``published_endpoints`` entries that are whole; the key is absent from an older connector."""
+    if not isinstance(raw_endpoints, list):
+        return []
+    endpoints: list[PublishedEndpoint] = []
+    for entry in raw_endpoints:
+        if not is_json_object(entry):
+            continue
+        host = entry.get("host")
+        port = _parse_port(entry.get("port"))
+        guest_port = _parse_port(entry.get("guest_port"))
+        protocol = str(entry.get("protocol", "")).lower()
+        if not isinstance(host, str) or not host or port is None or guest_port is None:
+            continue
+        if protocol not in _MEDIA_PROTOCOLS:
+            continue
+        endpoints.append(PublishedEndpoint(host=host, port=port, protocol=protocol, guest_port=guest_port))
+    return endpoints
 
 
 def parse_assignment(body: object) -> RelayAssignment | None:
@@ -92,6 +149,8 @@ def parse_assignment(body: object) -> RelayAssignment | None:
         endpoint_by_relay_id=endpoint_by_relay_id,
         tls_cert_pem_by_relay_id=tls_cert_pem_by_relay_id,
         poll_seconds=poll_seconds,
+        media_port=_parse_port(body.get("media_port")),
+        published_endpoints=_parse_published_endpoints(body.get("published_endpoints")),
         unpinned_relay_ids=tuple(sorted(unpinned_relay_ids)),
     )
 
@@ -160,6 +219,8 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
             for relay_id, (host, port) in sorted(assignment.endpoint_by_relay_id.items())
         ],
         "poll_seconds": assignment.poll_seconds,
+        "media_port": assignment.media_port,
+        "published_endpoints": [vars(endpoint) for endpoint in assignment.published_endpoints],
     }
     cache_path.write_text(json.dumps(payload))
 
