@@ -483,7 +483,7 @@ def _verify_relays_if_due(stack: ShareStack) -> None:
     if failing:
         _log(f"Relay {', '.join(failing)} presented a certificate other than the one pinned for it")
     else:
-        _log("Every relay presents its pinned certificate again")
+        _log("No relay presents a certificate other than the one pinned for it any more")
     _write_up_status(stack.materials.workspace_domain, utc_now(), failing)
 
 
