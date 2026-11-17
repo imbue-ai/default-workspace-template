@@ -1,19 +1,26 @@
+import json
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 
+import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from werkzeug.wrappers import Request
+from werkzeug.wrappers import Response
 
+from share_gateway.certs import CertProvisioningError
 from share_gateway.certs import build_share_csr
 from share_gateway.certs import cert_matches_share
 from share_gateway.certs import cert_needs_renewal
 from share_gateway.certs import classify_connector_refusal
 from share_gateway.certs import load_or_create_workspace_key
+from share_gateway.certs import request_certificate
+from share_gateway.testing import serve_wsgi
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
 
@@ -83,3 +90,19 @@ def test_connector_refusals_are_retryable_only_for_throttling_and_server_errors(
 
 def test_http_date_retry_after_is_ignored() -> None:
     assert classify_connector_refusal(429, "Sun, 13 Sep 2026 12:00:00 GMT") == (True, None)
+
+
+def test_a_connector_refusal_carries_its_refusal_code_and_is_permanent(tmp_path: Path) -> None:
+    refusal = {"detail": {"code": "csr_key_mismatch", "message": "this share's certificates are bound to key 1f80"}}
+
+    @Request.application
+    def connector(request: Request) -> Response:
+        return Response(json.dumps(refusal), status=409, mimetype="application/json")
+
+    csr_pem = build_share_csr(load_or_create_workspace_key(tmp_path / "key.pem"), _DOMAIN)
+    with serve_wsgi(connector) as connector_url:
+        with pytest.raises(CertProvisioningError) as raised:
+            request_certificate(connector_url, "tok", csr_pem)
+
+    assert raised.value.refusal_code == "csr_key_mismatch"
+    assert raised.value.is_retryable is False

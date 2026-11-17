@@ -29,14 +29,27 @@ STATUS_UP = "up"
 STATUS_RETRYING = "retrying"
 STATUS_HALTED = "halted"
 
+# The status's ``error_kind`` while a relay presents a certificate other than
+# the one pinned for it (its frpc refuses the relay, so that tunnel is down).
+# The other kinds are the connector's own refusal codes, such as
+# ``csr_key_mismatch``.
+ERROR_KIND_RELAY_CERTIFICATE_MISMATCH = "relay_certificate_mismatch"
+
 
 class ShareStackStartError(RuntimeError):
-    """One failed attempt to bring the share stack up, with how it should be retried."""
+    """One failed attempt to bring the share stack up, with how it should be retried.
 
-    def __init__(self, message: str, is_retryable: bool, retry_after_seconds: int | None) -> None:
+    ``error_kind`` names the failure for the desktop when it is one the owner
+    is shown specific advice for.
+    """
+
+    def __init__(
+        self, message: str, is_retryable: bool, retry_after_seconds: int | None, error_kind: str | None = None
+    ) -> None:
         super().__init__(message)
         self.is_retryable = is_retryable
         self.retry_after_seconds = retry_after_seconds
+        self.error_kind = error_kind
 
 
 def delay_for_failed_attempt(failed_attempt_count: int, retry_after_seconds: int | None) -> int:
@@ -88,6 +101,7 @@ def write_gateway_status(
     workspace_domain: str,
     failed_attempt_count: int,
     last_error: str,
+    error_kind: str | None,
     # Seconds until the next attempt; None when up or halted.
     next_retry_in_seconds: int | None,
     now: datetime,
@@ -99,6 +113,7 @@ def write_gateway_status(
         "workspace_domain": workspace_domain,
         "failed_attempt_count": failed_attempt_count,
         "last_error": last_error[:_MAX_STATUS_ERROR_CHARS],
+        "error_kind": error_kind,
         "next_retry_at": next_retry_at.isoformat() if next_retry_at is not None else None,
         "updated_at": now.isoformat(),
     }

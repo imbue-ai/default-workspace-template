@@ -17,6 +17,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from share_grants.json_values import is_json_object
 
 _WORKSPACE_KEY_BITS = 2048
 _CERT_REQUEST_TIMEOUT_SECONDS = 300.0
@@ -36,13 +37,17 @@ class CertProvisioningError(RuntimeError):
     ``is_retryable`` separates failures a later attempt may clear (the
     connector unreachable, a 5xx, a 429) from ones it never will (the
     connector refused the request itself); ``retry_after_seconds`` carries the
-    connector's ``Retry-After`` when it sent one.
+    connector's ``Retry-After`` when it sent one, and ``refusal_code`` the
+    ``code`` the connector gave its refusal (e.g. ``csr_key_mismatch``).
     """
 
-    def __init__(self, message: str, is_retryable: bool, retry_after_seconds: int | None) -> None:
+    def __init__(
+        self, message: str, is_retryable: bool, retry_after_seconds: int | None, refusal_code: str | None = None
+    ) -> None:
         super().__init__(message)
         self.is_retryable = is_retryable
         self.retry_after_seconds = retry_after_seconds
+        self.refusal_code = refusal_code
 
 
 def classify_connector_refusal(status_code: int, retry_after_header: str | None) -> tuple[bool, int | None]:
@@ -88,6 +93,17 @@ def build_share_csr(private_key: rsa.RSAPrivateKey, workspace_domain: str) -> st
     return csr.public_bytes(serialization.Encoding.PEM).decode("utf-8")
 
 
+def _refusal_code(response: httpx.Response) -> str | None:
+    """The ``detail.code`` of a connector refusal's JSON body, when it has one."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    detail = body.get("detail") if is_json_object(body) else None
+    code = detail.get("code") if is_json_object(detail) else None
+    return code if isinstance(code, str) and code else None
+
+
 def request_certificate(connector_url: str, relay_token: str, csr_pem: str) -> str:
     """POST the CSR to the connector's ACME endpoint and return the PEM chain."""
     try:
@@ -109,6 +125,7 @@ def request_certificate(connector_url: str, relay_token: str, csr_pem: str) -> s
             f"connector refused the CSR ({response.status_code}): {response.text[:500]}",
             is_retryable=is_retryable,
             retry_after_seconds=retry_after_seconds,
+            refusal_code=_refusal_code(response),
         )
     try:
         cert_chain_pem = response.json().get("cert_chain_pem")

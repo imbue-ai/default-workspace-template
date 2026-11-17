@@ -85,6 +85,8 @@ from share_gateway.request_counts import RequestCountFlusher
 from share_gateway.request_counts import RequestCounter
 from share_gateway.request_counts import events_path_from_environ as request_counts_events_path
 from share_gateway.request_handler import SilentRequestHandler
+from share_gateway.relay_verification import relay_ids_failing_verification
+from share_gateway.retry_state import ERROR_KIND_RELAY_CERTIFICATE_MISMATCH
 from share_gateway.retry_state import ProvisioningRetryState
 from share_gateway.retry_state import STATUS_HALTED
 from share_gateway.retry_state import STATUS_RETRYING
@@ -212,6 +214,9 @@ class ShareStack:
         self.last_assignment_fetch = time.monotonic()
         self.last_renewal_check = datetime.now(timezone.utc)
         self.last_status_heartbeat = datetime.now(timezone.utc)
+        # Probed on the assignment's poll interval, the first time on the first tick.
+        self.last_relay_verification: float | None = None
+        self.relay_ids_failing_verification: tuple[str, ...] = ()
 
     def render_current_caddyfile(self) -> str:
         return render_caddyfile(
@@ -313,6 +318,7 @@ def _start_stack(materials: ShareMaterials) -> ShareStack:
             f"certificate provisioning failed: {exc}",
             is_retryable=exc.is_retryable,
             retry_after_seconds=exc.retry_after_seconds,
+            error_kind=exc.refusal_code,
         ) from exc
 
     assignment = load_assignment(
@@ -390,23 +396,36 @@ def _try_start_stack(materials: ShareMaterials, retry_state: ProvisioningRetrySt
             workspace_domain=materials.workspace_domain,
             failed_attempt_count=retry_state.failed_attempt_count,
             last_error=str(exc),
+            error_kind=exc.error_kind,
             next_retry_in_seconds=delay,
             now=utc_now(),
         )
         return None
     retry_state.reset()
-    _write_up_status(materials.workspace_domain, utc_now())
+    _write_up_status(materials.workspace_domain, utc_now(), relay_ids_failing_verification=())
     return stack
 
 
-def _write_up_status(workspace_domain: str, now: datetime) -> None:
-    """Write the "up" status document, stamped ``now``; the heartbeat rewrites this same document."""
+def _write_up_status(workspace_domain: str, now: datetime, relay_ids_failing_verification: tuple[str, ...]) -> None:
+    """Write the "up" status document, stamped ``now``; the heartbeat rewrites this same document.
+
+    The stack is up even while a relay fails verification (its frpc keeps
+    retrying and logs in once the relay presents its pinned certificate), so
+    such a relay is reported as the status's error rather than as a state.
+    """
+    is_relay_failing = len(relay_ids_failing_verification) > 0
     write_gateway_status(
         materials_module.GATEWAY_STATUS_FILE,
         state=STATUS_UP,
         workspace_domain=workspace_domain,
         failed_attempt_count=0,
-        last_error="",
+        last_error=(
+            f"relay {', '.join(relay_ids_failing_verification)} presented a certificate other than the one pinned "
+            "for it, so its tunnel stays down"
+            if is_relay_failing
+            else ""
+        ),
+        error_kind=ERROR_KIND_RELAY_CERTIFICATE_MISMATCH if is_relay_failing else None,
         next_retry_in_seconds=None,
         now=now,
     )
@@ -451,6 +470,23 @@ def _repoll_assignment(stack: ShareStack) -> None:
     _converge_frpc_processes(stack, previous_assignment)
 
 
+def _verify_relays_if_due(stack: ShareStack) -> None:
+    """On the assignment's poll interval, check each relay presents its pinned certificate; report a change."""
+    now = time.monotonic()
+    if stack.last_relay_verification is not None and now - stack.last_relay_verification < stack.assignment.poll_seconds:
+        return
+    stack.last_relay_verification = now
+    failing = relay_ids_failing_verification(stack.assignment)
+    if failing == stack.relay_ids_failing_verification:
+        return
+    stack.relay_ids_failing_verification = failing
+    if failing:
+        _log(f"Relay {', '.join(failing)} presented a certificate other than the one pinned for it")
+    else:
+        _log("Every relay presents its pinned certificate again")
+    _write_up_status(stack.materials.workspace_domain, utc_now(), failing)
+
+
 def _is_status_heartbeat_due(last_status_heartbeat: datetime, now: datetime) -> bool:
     return now - last_status_heartbeat >= STATUS_HEARTBEAT_INTERVAL
 
@@ -460,7 +496,7 @@ def _heartbeat_gateway_status(stack: ShareStack, now: datetime) -> None:
     if not _is_status_heartbeat_due(stack.last_status_heartbeat, now):
         return
     stack.last_status_heartbeat = now
-    _write_up_status(stack.materials.workspace_domain, now)
+    _write_up_status(stack.materials.workspace_domain, now, stack.relay_ids_failing_verification)
 
 
 def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
@@ -471,6 +507,7 @@ def _tick_running_stack(stack: ShareStack) -> ShareStack | None:
         return None
     _restart_dead_frpc_processes(stack)
     _repoll_assignment(stack)
+    _verify_relays_if_due(stack)
     stack.turn.refresh_if_due()
 
     current_caddyfile = stack.render_current_caddyfile()

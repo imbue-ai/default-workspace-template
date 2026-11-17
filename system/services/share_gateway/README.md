@@ -53,7 +53,11 @@ three things running:
    (`transport.tls.trustedCaFile`): frpc otherwise accepts any certificate, so
    anyone on the path to the relay could read the relay token from its Login.
    A relay the connector has no certificate for yet gets no tunnel, and a
-   relay whose certificate or endpoint changes has its frpc restarted.
+   relay whose certificate or endpoint changes has its frpc restarted. frpc
+   logs a refused relay only as `session shutdown`, so on the same interval
+   the runner makes its own TLS handshake to each relay's control port,
+   trusting only the pinned certificate, and reports a relay that presents
+   another one in the status file (below).
 
 The TLS private key is generated in the workspace and never leaves it: the
 runner sends a CSR to the connector, which completes ACME DNS-01 and returns
@@ -144,11 +148,16 @@ written to `data/.state/share_gateway/status.json`:
 
 ```json
 {"state": "retrying", "workspace_domain": "...", "failed_attempt_count": 2,
- "last_error": "certificate provisioning failed: ...",
+ "last_error": "certificate provisioning failed: ...", "error_kind": null,
  "next_retry_at": "2026-09-13T12:01:00+00:00", "updated_at": "..."}
 ```
 
-`state` is `up`, `retrying`, or `halted`. While the stack is up the runner
+`state` is `up`, `retrying`, or `halted`. `error_kind` names a failure the
+desktop gives specific advice for, and is null otherwise: the connector's own
+refusal code when it gave one (`csr_key_mismatch` when the share's
+certificates are bound to another key), or `relay_certificate_mismatch` on an
+`up` status while a relay presents a certificate other than the one pinned for
+it (that relay's tunnel stays down until it presents the pinned one). While the stack is up the runner
 rewrites the file once a minute, so `updated_at` says whether a runner is alive
 to write it: the Imbue Studio desktop client reads this file to explain a share
 that is not live yet, and disbelieves an `up` stamped more than five minutes

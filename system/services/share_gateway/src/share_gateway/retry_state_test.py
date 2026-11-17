@@ -68,6 +68,7 @@ def test_status_file_reports_the_next_retry_and_truncates_the_error(tmp_path: Pa
         workspace_domain="abc.def.us1.example.com",
         failed_attempt_count=3,
         last_error="x" * 900,
+        error_kind="csr_key_mismatch",
         next_retry_in_seconds=60,
         now=now,
     )
@@ -77,6 +78,7 @@ def test_status_file_reports_the_next_retry_and_truncates_the_error(tmp_path: Pa
     assert payload["workspace_domain"] == "abc.def.us1.example.com"
     assert payload["failed_attempt_count"] == 3
     assert len(payload["last_error"]) == 500
+    assert payload["error_kind"] == "csr_key_mismatch"
     assert payload["next_retry_at"] == "2026-09-13T12:01:00+00:00"
     assert payload["updated_at"] == "2026-09-13T12:00:00+00:00"
     assert not status_path.with_name("status.json.tmp").exists()

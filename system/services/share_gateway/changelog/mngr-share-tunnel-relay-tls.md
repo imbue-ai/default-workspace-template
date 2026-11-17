@@ -1,1 +1,5 @@
 - Each relay's frpc now trusts only that relay's certificate, which the connector's relay assignment provides. frpc used to accept any certificate, so anyone on the path between the workspace and its relay could read the share's relay token from frpc's Login. A relay with no certificate in the assignment gets no tunnel, and a relay whose certificate or endpoint changes has its frpc restarted. frpc also tells the connector it pins its relay (`relay_tls_pinned` in its metadata).
+
+- The gateway checks each relay's certificate itself on the assignment's poll interval, since frpc logs a refused relay only as `session shutdown`. A relay presenting another certificate is reported in `status.json` as `error_kind: "relay_certificate_mismatch"`, so the desktop can say why the link is down.
+
+- `status.json` has a new `error_kind` field: the connector's refusal code when a certificate request was refused (`csr_key_mismatch` when the share's certificates are bound to another key), so the desktop can tell the owner what to do instead of showing the raw refusal.
