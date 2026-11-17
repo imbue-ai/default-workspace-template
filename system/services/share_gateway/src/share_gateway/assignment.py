@@ -118,40 +118,46 @@ def _parse_published_endpoints(raw_endpoints: object) -> list[PublishedEndpoint]
     return endpoints
 
 
+class _RelayEntries:
+    """The well-formed entries of an assignment's ``relay_endpoints``, split by whether they carry a certificate."""
+
+    def __init__(self, body: object) -> None:
+        self.endpoint_by_relay_id: dict[str, tuple[str, int]] = {}
+        self.tls_cert_pem_by_relay_id: dict[str, str] = {}
+        unpinned_relay_ids: list[str] = []
+        raw_endpoints = body.get("relay_endpoints") if is_json_object(body) else None
+        for entry in raw_endpoints if isinstance(raw_endpoints, list) else []:
+            if not is_json_object(entry):
+                continue
+            relay_id = entry.get("relay_id")
+            split = _split_endpoint(str(entry.get("endpoint", "")))
+            if not isinstance(relay_id, str) or not relay_id or split is None:
+                continue
+            tls_cert_pem = entry.get("tls_cert_pem")
+            if not isinstance(tls_cert_pem, str) or not tls_cert_pem.startswith(_PEM_CERTIFICATE_HEADER):
+                unpinned_relay_ids.append(relay_id)
+                continue
+            self.endpoint_by_relay_id[relay_id] = split
+            self.tls_cert_pem_by_relay_id[relay_id] = tls_cert_pem
+        self.unpinned_relay_ids = tuple(sorted(unpinned_relay_ids))
+
+
 def parse_assignment(body: object) -> RelayAssignment | None:
     """Parse an assignment response body; None when it carries no usable relay endpoint with a certificate."""
     if not is_json_object(body):
         return None
-    raw_endpoints = body.get("relay_endpoints")
-    if not isinstance(raw_endpoints, list):
-        return None
-    endpoint_by_relay_id: dict[str, tuple[str, int]] = {}
-    tls_cert_pem_by_relay_id: dict[str, str] = {}
-    unpinned_relay_ids: list[str] = []
-    for entry in raw_endpoints:
-        if not is_json_object(entry):
-            continue
-        relay_id = entry.get("relay_id")
-        split = _split_endpoint(str(entry.get("endpoint", "")))
-        if not isinstance(relay_id, str) or not relay_id or split is None:
-            continue
-        tls_cert_pem = entry.get("tls_cert_pem")
-        if not isinstance(tls_cert_pem, str) or not tls_cert_pem.startswith(_PEM_CERTIFICATE_HEADER):
-            unpinned_relay_ids.append(relay_id)
-            continue
-        endpoint_by_relay_id[relay_id] = split
-        tls_cert_pem_by_relay_id[relay_id] = tls_cert_pem
-    if not endpoint_by_relay_id:
+    entries = _RelayEntries(body)
+    if not entries.endpoint_by_relay_id:
         return None
     raw_poll = body.get("poll_seconds")
     poll_seconds = raw_poll if isinstance(raw_poll, int) and raw_poll > 0 else DEFAULT_POLL_SECONDS
     return RelayAssignment(
-        endpoint_by_relay_id=endpoint_by_relay_id,
-        tls_cert_pem_by_relay_id=tls_cert_pem_by_relay_id,
+        endpoint_by_relay_id=entries.endpoint_by_relay_id,
+        tls_cert_pem_by_relay_id=entries.tls_cert_pem_by_relay_id,
         poll_seconds=poll_seconds,
         media_port=_parse_port(body.get("media_port")),
         published_endpoints=_parse_published_endpoints(body.get("published_endpoints")),
-        unpinned_relay_ids=tuple(sorted(unpinned_relay_ids)),
+        unpinned_relay_ids=entries.unpinned_relay_ids,
     )
 
 
@@ -189,10 +195,11 @@ def fetch_assignment(connector_url: str, relay_token: str) -> RelayAssignment | 
         _log("assignment fetch returned non-JSON")
         return None
     assignment = parse_assignment(body)
-    if assignment is None:
+    unpinned_relay_ids = _RelayEntries(body).unpinned_relay_ids
+    if unpinned_relay_ids:
+        _log(f"not tunneling to relays with no certificate to pin yet: {', '.join(unpinned_relay_ids)}")
+    elif assignment is None:
         _log(f"assignment fetch returned no usable relay endpoints: {str(body)[:200]}")
-    elif assignment.unpinned_relay_ids:
-        _log(f"not tunneling to relays with no certificate to pin yet: {', '.join(assignment.unpinned_relay_ids)}")
     return assignment
 
 
@@ -226,12 +233,12 @@ def write_cached_assignment(cache_path: Path, assignment: RelayAssignment) -> No
 
 
 def load_assignment(connector_url: str, relay_token: str, cache_path: Path) -> RelayAssignment | None:
-    """Fetch the current assignment (caching a success); fall back to the cache when the connector is unreachable."""
+    """Fetch the current assignment (caching a success); fall back to the cache when no usable one was fetched."""
     fetched = fetch_assignment(connector_url, relay_token)
     if fetched is not None:
         write_cached_assignment(cache_path, fetched)
         return fetched
     cached = read_cached_assignment(cache_path)
     if cached is not None:
-        _log("using the cached relay assignment (connector unreachable)")
+        _log("using the cached relay assignment")
     return cached
