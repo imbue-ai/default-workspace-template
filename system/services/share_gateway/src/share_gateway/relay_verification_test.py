@@ -29,6 +29,14 @@ def test_an_unreachable_relay_is_not_reported_as_presenting_the_wrong_certificat
     assert is_pinned_certificate_presented("127.0.0.1", _unused_loopback_port(), relay_cert) is None
 
 
+def test_a_pinned_certificate_that_does_not_load_is_not_a_verdict() -> None:
+    relay_cert, relay_key = self_signed_ip_certificate("127.0.0.1")
+    unloadable = "-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n"
+
+    with serve_tls(relay_cert, relay_key) as relay_port:
+        assert is_pinned_certificate_presented("127.0.0.1", relay_port, unloadable) is None
+
+
 def test_only_the_relays_answering_with_another_certificate_fail_verification() -> None:
     good_cert, good_key = self_signed_ip_certificate("127.0.0.1")
     pinned_for_impostor, _ = self_signed_ip_certificate("127.0.0.1")

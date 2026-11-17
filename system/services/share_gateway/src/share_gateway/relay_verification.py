@@ -18,8 +18,8 @@ _HANDSHAKE_TIMEOUT_SECONDS = 5.0
 
 def is_pinned_certificate_presented(host: str, port: int, pinned_cert_pem: str) -> bool | None:
     """Whether the server at ``host:port`` presents ``pinned_cert_pem``; None when it could not be reached."""
-    context = ssl.create_default_context(cadata=pinned_cert_pem)
     try:
+        context = ssl.create_default_context(cadata=pinned_cert_pem)
         with socket.create_connection((host, port), timeout=_HANDSHAKE_TIMEOUT_SECONDS) as raw_socket:
             with context.wrap_socket(raw_socket, server_hostname=host):
                 return True
