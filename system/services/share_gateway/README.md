@@ -157,12 +157,13 @@ desktop gives specific advice for, and is null otherwise: the connector's own
 refusal code when it gave one (`csr_key_mismatch` when the share's
 certificates are bound to another key), or `relay_certificate_mismatch` on an
 `up` status while a relay presents a certificate other than the one pinned for
-it (that relay's tunnel stays down until it presents the pinned one). While the stack is up the runner
-rewrites the file once a minute, so `updated_at` says whether a runner is alive
-to write it: the Imbue Studio desktop client reads this file to explain a share
-that is not live yet, and disbelieves an `up` stamped more than five minutes
-ago (a container restarted with its services down leaves the last `up` behind
-until the services come back). It is removed at unshare.
+it (that relay's tunnel stays down until it presents the pinned one). While the
+stack is up the runner rewrites the file once a minute, so `updated_at` says
+whether a runner is alive to write it: the Imbue Studio desktop client reads
+this file to explain a share that is not live yet, and disbelieves an `up`
+stamped more than five minutes ago (a container restarted with its services
+down leaves the last `up` behind until the services come back). It is removed
+at unshare.
 
 The runner also records the share's domain (`SHARE_WORKSPACE_DOMAIN`) in
 `data/.state/share_domain` whenever it reads new materials, and never removes it:
