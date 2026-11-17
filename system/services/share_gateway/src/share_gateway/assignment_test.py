@@ -125,7 +125,6 @@ def test_parse_assignment_leaves_out_relays_with_no_certificate_to_pin() -> None
 
     assert parsed is not None
     assert parsed.endpoint_by_relay_id == {_RELAY_A: ("203.0.113.1", 7000)}
-    assert parsed.unpinned_relay_ids == (_RELAY_B,)
     assert only_unpinned is None
 
 

@@ -60,8 +60,6 @@ class RelayAssignment:
         poll_seconds: int,
         media_port: int | None,
         published_endpoints: list[PublishedEndpoint],
-        # Relays the connector assigned but has no certificate for yet.
-        unpinned_relay_ids: tuple[str, ...] = (),
     ) -> None:
         # relay_id -> (host, port) of that relay's tunnel-control endpoint.
         self.endpoint_by_relay_id = endpoint_by_relay_id
@@ -72,12 +70,10 @@ class RelayAssignment:
         self.media_port = media_port
         # The box's own published ports (a cloud workspace); empty for a local one.
         self.published_endpoints = published_endpoints
-        self.unpinned_relay_ids = unpinned_relay_ids
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, RelayAssignment):
             return NotImplemented
-        # unpinned_relay_ids is left out: it starts no tunnel, and the cache does not keep it.
         return (
             self.endpoint_by_relay_id == other.endpoint_by_relay_id
             and self.tls_cert_pem_by_relay_id == other.tls_cert_pem_by_relay_id
@@ -157,7 +153,6 @@ def parse_assignment(body: object) -> RelayAssignment | None:
         poll_seconds=poll_seconds,
         media_port=_parse_port(body.get("media_port")),
         published_endpoints=_parse_published_endpoints(body.get("published_endpoints")),
-        unpinned_relay_ids=entries.unpinned_relay_ids,
     )
 
 
