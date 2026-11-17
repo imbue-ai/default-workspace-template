@@ -402,25 +402,25 @@ def _try_start_stack(materials: ShareMaterials, retry_state: ProvisioningRetrySt
         )
         return None
     retry_state.reset()
-    _write_up_status(materials.workspace_domain, utc_now(), relay_ids_failing_verification=())
+    _write_up_status(materials.workspace_domain, utc_now(), failing_relay_ids=())
     return stack
 
 
-def _write_up_status(workspace_domain: str, now: datetime, relay_ids_failing_verification: tuple[str, ...]) -> None:
+def _write_up_status(workspace_domain: str, now: datetime, failing_relay_ids: tuple[str, ...]) -> None:
     """Write the "up" status document, stamped ``now``; the heartbeat rewrites this same document.
 
     The stack is up even while a relay fails verification (its frpc keeps
     retrying and logs in once the relay presents its pinned certificate), so
     such a relay is reported as the status's error rather than as a state.
     """
-    is_relay_failing = len(relay_ids_failing_verification) > 0
+    is_relay_failing = len(failing_relay_ids) > 0
     write_gateway_status(
         materials_module.GATEWAY_STATUS_FILE,
         state=STATUS_UP,
         workspace_domain=workspace_domain,
         failed_attempt_count=0,
         last_error=(
-            f"relay {', '.join(relay_ids_failing_verification)} presented a certificate other than the one pinned "
+            f"relay {', '.join(failing_relay_ids)} presented a certificate other than the one pinned "
             "for it, so its tunnel stays down"
             if is_relay_failing
             else ""
