@@ -81,11 +81,11 @@ from share_gateway.materials import load_or_create_auth_label
 from share_gateway.materials import load_or_create_signing_secret
 from share_gateway.materials import read_share_materials
 from share_gateway.materials import record_share_domain
+from share_gateway.relay_verification import relay_ids_failing_verification
 from share_gateway.request_counts import RequestCountFlusher
 from share_gateway.request_counts import RequestCounter
 from share_gateway.request_counts import events_path_from_environ as request_counts_events_path
 from share_gateway.request_handler import SilentRequestHandler
-from share_gateway.relay_verification import relay_ids_failing_verification
 from share_gateway.retry_state import ERROR_KIND_RELAY_CERTIFICATE_MISMATCH
 from share_gateway.retry_state import ProvisioningRetryState
 from share_gateway.retry_state import STATUS_HALTED
@@ -473,7 +473,10 @@ def _repoll_assignment(stack: ShareStack) -> None:
 def _verify_relays_if_due(stack: ShareStack) -> None:
     """On the assignment's poll interval, check each relay presents its pinned certificate; report a change."""
     now = time.monotonic()
-    if stack.last_relay_verification is not None and now - stack.last_relay_verification < stack.assignment.poll_seconds:
+    if (
+        stack.last_relay_verification is not None
+        and now - stack.last_relay_verification < stack.assignment.poll_seconds
+    ):
         return
     stack.last_relay_verification = now
     failing = relay_ids_failing_verification(stack.assignment)
