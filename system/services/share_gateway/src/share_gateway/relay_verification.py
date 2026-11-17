@@ -12,12 +12,13 @@ import socket
 import ssl
 
 from share_gateway.assignment import RelayAssignment
+from share_gateway.log import log as _log
 
 _HANDSHAKE_TIMEOUT_SECONDS = 5.0
 
 
 def is_pinned_certificate_presented(host: str, port: int, pinned_cert_pem: str) -> bool | None:
-    """Whether the server at ``host:port`` presents ``pinned_cert_pem``; None when it could not be reached."""
+    """Whether the server at ``host:port`` presents ``pinned_cert_pem``; None when it could not be checked (logged)."""
     try:
         context = ssl.create_default_context(cadata=pinned_cert_pem)
         with socket.create_connection((host, port), timeout=_HANDSHAKE_TIMEOUT_SECONDS) as raw_socket:
@@ -25,7 +26,8 @@ def is_pinned_certificate_presented(host: str, port: int, pinned_cert_pem: str) 
                 return True
     except ssl.SSLCertVerificationError:
         return False
-    except OSError:
+    except OSError as exc:
+        _log(f"Could not check the certificate of the relay at {host}:{port}: {exc}")
         return None
 
 
