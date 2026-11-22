@@ -1,1 +1,1 @@
-update-self's restart pass now leaves a chat whose agent stopped mid-turn (listed by the chat app as interrupted) alone, as it does a stopped chat, instead of reporting it as left running because it is working.
+update-self's restart pass leaves a chat the chat app lists as interrupted (its agent stopped mid-turn) alone, as it does a stopped chat, so a restart does not take away the chat's offer to resume; this includes the main chat, which the app starts again on its own.
