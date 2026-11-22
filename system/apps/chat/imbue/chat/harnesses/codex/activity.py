@@ -13,6 +13,7 @@ from typing import Any
 from typing import ClassVar
 
 from imbue.chat.activity_state import ActivityState
+from imbue.chat.activity_state import is_transcript_tail_stale
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.codex.activity_state import derive
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
@@ -62,6 +63,16 @@ class CodexActivityTracker(HarnessActivityTracker):
         # Whether the latest turn marker is an open turn (``turn_started`` with no
         # ``turn_completed`` / ``turn_aborted`` after it).
         return (self._is_turn_open,)
+
+    def is_tail_mid_turn(self, process_started_at: float | None) -> bool:
+        """Also while the turn latch is open: codex writes commentary inside a turn, so an agent message can be the
+        tail of a turn its process never finished, and codex writes no ``active`` marker to say so instead."""
+        if super().is_tail_mid_turn(process_started_at):
+            return True
+        is_turn_open = bool(self._extra[0]) if self._extra else False
+        return is_turn_open and not is_transcript_tail_stale(
+            tail_event_at=self._tail_event_at, process_started_at=process_started_at
+        )
 
     def _derive_working(
         self, *, lifecycle_state: str, is_active_marker_present: bool, process_started_at: float | None
