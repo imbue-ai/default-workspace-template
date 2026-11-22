@@ -206,9 +206,10 @@ def restart_idle_agents(
 ) -> dict[str, list[dict[str, str]]]:
     """Restart every idle chat but the pass's own and its worker's; the report of what happened.
 
-    A stopped or interrupted chat needs nothing, since its next start loads what the update installed, and
+    A stopped chat needs nothing, since its next start loads what the update installed, and
     neither does one in ``started_after_landing`` (chat ids the pass's resume started after the
-    update landed), nor a room, whose agent runs no harness; one deleted since the list was
+    update landed), nor a room, whose agent runs no harness. An interrupted chat is left as it
+    is, since a restart would drop its offer to resume; one deleted since the list was
     read is skipped. Raises
     ``ChatListUnavailableError`` when there is no chat list to act on.
     """
