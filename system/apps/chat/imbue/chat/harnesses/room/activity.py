@@ -9,6 +9,6 @@ class RoomActivityTracker(PlaceholderActivityTracker):
 
     marker_filename: ClassVar[str] = "room_process_started"
 
-    def is_tail_mid_turn(self, process_started_at: float | None) -> bool:
+    def _is_tail_mid_turn_signal(self) -> bool:
         """Never: a room has no turns, and every line of its transcript is a ``user_message``."""
         return False

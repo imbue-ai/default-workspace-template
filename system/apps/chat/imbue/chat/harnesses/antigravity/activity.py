@@ -11,7 +11,6 @@ from typing import ClassVar
 
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import is_lifecycle_dead
-from imbue.chat.activity_state import is_transcript_tail_stale
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.antigravity.activity_state import derive
 
@@ -58,16 +57,12 @@ class AntigravityActivityTracker(HarnessActivityTracker):
     def _current_extra(self) -> tuple[Any, ...]:
         return (self._tail_message_type == "assistant_message" and self._tail_has_answer_text,)
 
-    def is_tail_mid_turn(self, process_started_at: float | None) -> bool:
+    def _is_tail_mid_turn_signal(self) -> bool:
         """Also when the tail is an ``assistant_message`` with no answer text: agy's planner step before a tool
         call, which ``derive`` reads as a turn still running and which no ``active`` marker covers."""
-        if super().is_tail_mid_turn(process_started_at):
-            return True
         tail_is_final = bool(self._extra[0]) if self._extra else False
-        return (
-            self._last_event_type == "assistant_message"
-            and not tail_is_final
-            and not is_transcript_tail_stale(tail_event_at=self._tail_event_at, process_started_at=process_started_at)
+        return super()._is_tail_mid_turn_signal() or (
+            self._last_event_type == "assistant_message" and not tail_is_final
         )
 
     def _derive_working(
