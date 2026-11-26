@@ -1612,12 +1612,12 @@ class Collector:
             )
         return members, staged_members, verdicts, notes
 
-    def notes_for_time_run_out(self, scan_timeout_seconds: float) -> list[str]:
+    def notes_for_time_run_out(self) -> list[str]:
         """A note for each part of the collection the deadline cut short; empty when it cut nothing."""
         if self.was_cut_short("list"):
             return [NOTE_LISTING_OUT_OF_TIME]
         notes: list[str] = []
-        agents = self.list_agents(scan_timeout_seconds)
+        agents = self._listed_agents or ()
         chats_cut = sum(
             1
             for segments in group_into_chats(agents)
@@ -1711,7 +1711,7 @@ class Collector:
             dropped_by_key[AGENT_LOG_DB_KEY] = dropped_log_dbs
             collected.append((AGENT_LOG_DB_KEY, "agent log databases", log_db_members))
 
-        notes.extend(self.notes_for_time_run_out(scan_timeout_seconds))
+        notes.extend(self.notes_for_time_run_out())
         if "--transcript" in flags:
             were_chats_cut_short = self.was_cut_short("list") or self.was_cut_short(
                 "transcript"

@@ -1193,6 +1193,20 @@ def test_an_agent_listing_cut_short_by_the_budget_is_not_reported_as_no_agents(
     assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
 
 
+def test_a_collection_asked_for_nothing_asks_mngr_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With neither consent given there is nothing to collect, so not even the
+    agent listing is worth a CLI start, and nothing is printed."""
+    stub = _write_mngr_stub(tmp_path, agents=("quiet",))
+    collector = _collector(mngr_binary=stub)
+
+    collector.run(["--budget-seconds=4"])
+
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "stub-argv.log").exists()
+
+
 def test_a_workspace_whose_mngr_cannot_be_asked_reports_no_chats(
     tmp_path: Path,
 ) -> None:
