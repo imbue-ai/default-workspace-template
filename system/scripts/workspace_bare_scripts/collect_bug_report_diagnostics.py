@@ -53,7 +53,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import NamedTuple, TypeVar
@@ -678,6 +678,16 @@ def newest_event_time(events: str) -> float:
             continue
         newest = max(newest, parsed.timestamp())
     return newest
+
+
+def kept_chat_count(stamps: Iterable[float]) -> int:
+    """How many of the newest chats a report keeps, given when each was last written.
+
+    Every chat inside the recency window, and never fewer than
+    MIN_TRANSCRIPT_COUNT (all of them, when there are fewer).
+    """
+    cutoff = time.time() - TRANSCRIPT_RECENCY_WINDOW_SECONDS
+    return max(sum(1 for stamp in stamps if stamp >= cutoff), MIN_TRANSCRIPT_COUNT)
 
 
 def build_zip(members: Sequence[tuple[str, str, float]]) -> bytes:
@@ -1407,11 +1417,8 @@ class Collector:
             else:
                 known.append((max(written), index))
         known.sort(reverse=True)
-        cutoff = time.time() - TRANSCRIPT_RECENCY_WINDOW_SECONDS
-        recent_count = sum(1 for stamp, _ in known if stamp >= cutoff)
-        chosen = unknown | {
-            index for _, index in known[: max(recent_count, MIN_TRANSCRIPT_COUNT)]
-        }
+        kept = kept_chat_count(stamp for stamp, _ in known)
+        chosen = unknown | {index for _, index in known[:kept]}
         return [chat for index, chat in enumerate(chats) if index in chosen]
 
     def read_chat(
@@ -1475,11 +1482,9 @@ class Collector:
         if not fetched:
             return []
         fetched.sort(key=lambda item: item[2], reverse=True)
-        cutoff = time.time() - TRANSCRIPT_RECENCY_WINDOW_SECONDS
         # Sorted newest first, so the in-window chats are a prefix: one slice keeps
         # every recent chat and tops up to the floor from the newest of the rest.
-        recent_count = sum(1 for item in fetched if item[2] >= cutoff)
-        return fetched[: max(recent_count, MIN_TRANSCRIPT_COUNT)]
+        return fetched[: kept_chat_count(item[2] for item in fetched)]
 
     def scan_targets(
         self, target_paths: Sequence[str], timeout_seconds: float
