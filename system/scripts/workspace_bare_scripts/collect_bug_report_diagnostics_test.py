@@ -350,6 +350,9 @@ def _write_content_matching_stub_scan_gate(scan_gate_dir: Path, *, secret: str) 
     predicts. This one reads its targets instead, so what it reports is evidence
     about the bytes the collector staged rather than about a filename -- which is
     the whole question for an attachment assembled from several files.
+
+    Each finding names the file alone, as a path-only rule's does, so a flagged
+    chat is withheld whole; ``_write_line_reporting_stub_scan_gate`` gives lines.
     """
     scan_gate_dir.mkdir(parents=True, exist_ok=True)
     (scan_gate_dir / "betterleaks.toml").write_text("", encoding="utf-8")
@@ -361,7 +364,7 @@ def _write_content_matching_stub_scan_gate(scan_gate_dir: Path, *, secret: str) 
         'for target in "$@"; do\n'
         '  case "$target" in --config|*.toml) continue ;; esac\n'
         f'  if grep -qF {shlex.quote(secret)} "$target"; then\n'
-        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] aws-key: $target:1 (value redacted)" >&2\n'
+        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] aws-key: $target (value redacted)" >&2\n'
         "    status=1\n"
         "  fi\n"
         "done\n"
@@ -374,14 +377,12 @@ def _write_line_reporting_stub_scan_gate(
     scan_gate_dir: Path,
     *,
     secret: str,
-    is_line_given: bool = True,
     sleep_seconds: float = 0,
 ) -> None:
     """A stub gate that flags every line of every target containing ``secret``, by number.
 
     The real gate's finding lines carry the 1-based line after the path, which is
-    what lets a chat lose only its flagged records. Without ``is_line_given`` each
-    finding names the file alone, as a path-only rule's does. Each run takes
+    what lets a chat lose only its flagged records. Each run takes
     ``sleep_seconds`` before it answers, as a slow scan does.
     """
     scan_gate_dir.mkdir(parents=True, exist_ok=True)
@@ -393,9 +394,7 @@ def _write_line_reporting_stub_scan_gate(
         'for target in "$@"; do\n'
         '  case "$target" in --config|*.toml) continue ;; esac\n'
         f'  for n in $(grep -nF {shlex.quote(secret)} "$target" | cut -d: -f1); do\n'
-        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] generic-api-key: '
-        + ("$target:$n" if is_line_given else "$target")
-        + ' (value redacted)" >&2\n'
+        '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] generic-api-key: $target:$n (value redacted)" >&2\n'
         "    status=1\n"
         "  done\n"
         "done\n"
@@ -1075,7 +1074,7 @@ def test_a_finding_that_names_no_line_still_withholds_the_whole_chat(
     the chat it names stays home whole."""
     secret = "flagged-value-" + "q" * 24
     gate = tmp_path / "gate"
-    _write_line_reporting_stub_scan_gate(gate, secret=secret, is_line_given=False)
+    _write_content_matching_stub_scan_gate(gate, secret=secret)
     chats = {"leaky": _transcript_events("before", f"the key is {secret}", "after")}
     collector = _collector(
         mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
