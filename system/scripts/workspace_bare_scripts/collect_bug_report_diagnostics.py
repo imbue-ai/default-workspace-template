@@ -1564,7 +1564,7 @@ class Collector:
         WITHHELD_RECORD and the result is scanned again; a chat whose rescan is
         clean ships that way. Anything else -- a finding with no line, a line the
         content does not have, a rescan that still flags it or could not run --
-        leaves the chat withheld whole, as before. Nothing a scanner flagged
+        leaves the chat withheld whole. Nothing a scanner flagged
         ships: the flagged lines are gone, and what remains has passed a scan of
         its own.
 
