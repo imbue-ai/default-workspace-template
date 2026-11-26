@@ -1398,8 +1398,10 @@ class Collector:
         chats than a report keeps, so the selection ``collect_transcript_members``
         makes is applied here first, by when each chat's streams were last written:
         every chat inside the recency window, and the newest up to the floor. A
-        stream is written no earlier than the newest event in it, so every chat the
-        later selection would keep by its events is among these.
+        stream is written no earlier than the newest event in it, so every chat
+        inside the window by its events is among these; the floor is filled in
+        mtime order, which is the events' order as long as each stream was last
+        written when its newest event was.
 
         A chat any of whose segments has no stream this can find is always fetched:
         its recency is unknown, and mngr is the authority on whether it has one.
