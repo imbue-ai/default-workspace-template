@@ -1664,10 +1664,13 @@ class Collector:
             self._gather_by = started + budget_seconds * (1 - SCAN_RESERVE_FRACTION)
             scan_by = started + budget_seconds * (1 - PACK_RESERVE_FRACTION)
 
-        def scan_time_left() -> float:
-            if scan_by is None:
-                return scan_timeout_seconds
-            return max(0.0, min(scan_timeout_seconds, scan_by - time.monotonic()))
+        # --scan-timeout is the scan's whole share, the rescan of flagged chats
+        # included, so both passes are timed from when the first one starts.
+        def scan_time_left(scan_started: float) -> float:
+            scan_ends_by = scan_started + scan_timeout_seconds
+            if scan_by is not None:
+                scan_ends_by = min(scan_ends_by, scan_by)
+            return max(0.0, scan_ends_by - time.monotonic())
 
         # Plain-words lines for the notes member: whenever something requested is
         # not in the archive, one line here says so. The archive is the only
@@ -1790,7 +1793,8 @@ class Collector:
                     for staged_member in staged
                     for path in (staged_member.name_path, staged_member.content_path)
                 ]
-                outcome = self.scan_targets(targets, scan_time_left())
+                scan_started = time.monotonic()
+                outcome = self.scan_targets(targets, scan_time_left(scan_started))
                 verdicts = dict(outcome.verdicts)
                 for position, (key, label, class_members) in enumerate(collected):
                     if key != TRANSCRIPT_KEY or key not in staged_by_key:
@@ -1802,7 +1806,7 @@ class Collector:
                             class_members,
                             staged_by_key[key],
                             outcome,
-                            scan_time_left(),
+                            scan_time_left(scan_started),
                         )
                     )
                     collected[position] = (key, label, released_members)

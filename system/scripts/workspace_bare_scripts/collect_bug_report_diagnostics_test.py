@@ -371,18 +371,24 @@ def _write_content_matching_stub_scan_gate(scan_gate_dir: Path, *, secret: str) 
 
 
 def _write_line_reporting_stub_scan_gate(
-    scan_gate_dir: Path, *, secret: str, is_line_given: bool = True
+    scan_gate_dir: Path,
+    *,
+    secret: str,
+    is_line_given: bool = True,
+    sleep_seconds: float = 0,
 ) -> None:
     """A stub gate that flags every line of every target containing ``secret``, by number.
 
     The real gate's finding lines carry the 1-based line after the path, which is
     what lets a chat lose only its flagged records. Without ``is_line_given`` each
-    finding names the file alone, as a path-only rule's does.
+    finding names the file alone, as a path-only rule's does. Each run takes
+    ``sleep_seconds`` before it answers, as a slow scan does.
     """
     scan_gate_dir.mkdir(parents=True, exist_ok=True)
     (scan_gate_dir / "betterleaks.toml").write_text("", encoding="utf-8")
     (scan_gate_dir / "scan_secrets.sh").write_text(
         "#!/bin/sh\n"
+        f"sleep {sleep_seconds}\n"
         "status=0\n"
         'for target in "$@"; do\n'
         '  case "$target" in --config|*.toml) continue ;; esac\n'
@@ -1076,6 +1082,31 @@ def test_a_finding_that_names_no_line_still_withholds_the_whole_chat(
     )
 
     collector.run(["--transcript"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.namelist() == ["collection-notes.txt"]
+        assert _notes_lines(archive) == [
+            "recent chats: withheld: the secret scan reported findings"
+        ]
+
+
+@pytest.mark.timeout(30)
+def test_the_rescan_of_a_flagged_chat_shares_the_scan_timeout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--scan-timeout is the scan's whole share of the host's exec budget, so the
+    rescan of a chat stripped of its flagged records gets only what the first scan
+    left of it. A second full share could outlast the exec, which then ships
+    nothing; a rescan that runs out of time keeps the chat home whole instead."""
+    secret = "flagged-value-" + "q" * 24
+    gate = tmp_path / "gate"
+    _write_line_reporting_stub_scan_gate(gate, secret=secret, sleep_seconds=2)
+    chats = {"leaky": _transcript_events("before", f"the key is {secret}", "after")}
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
+    )
+
+    collector.run(["--transcript", "--scan-timeout=3"])
 
     with _zip_from_stdout(capsys.readouterr().out) as archive:
         assert archive.namelist() == ["collection-notes.txt"]
