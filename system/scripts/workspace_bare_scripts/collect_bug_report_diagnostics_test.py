@@ -1158,7 +1158,7 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
         assert "logs/system_interface.log" in archive.namelist()
         notes = _notes_lines(archive)
     assert (
-        "recent chats: 2 chat(s) could not be read before the collection's time ran out"
+        "recent chats: 2 chat(s) could not be read in full before the collection's time ran out"
         in notes
     )
     assert (

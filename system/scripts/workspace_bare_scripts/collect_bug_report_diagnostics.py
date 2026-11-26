@@ -316,9 +316,7 @@ ZIP_MAX_TIMESTAMP = 4354819199
 # the only channel back to the report, so anything withheld says so here.
 NOTES_MEMBER_NAME = "collection-notes.txt"
 NOTE_LISTING_OUT_OF_TIME = "agents: the agent list could not be read before the collection's time ran out, so no {} were collected"
-NOTE_CHATS_OUT_OF_TIME = (
-    "recent chats: {} chat(s) could not be read before the collection's time ran out"
-)
+NOTE_CHATS_OUT_OF_TIME = "recent chats: {} chat(s) could not be read in full before the collection's time ran out"
 NOTE_PANES_OUT_OF_TIME = "agent logs: {} agent pane(s) could not be captured before the collection's time ran out"
 NOTE_RECORDS_WITHHELD = (
     "{} record(s) left out: the secret scan reported findings in them"
