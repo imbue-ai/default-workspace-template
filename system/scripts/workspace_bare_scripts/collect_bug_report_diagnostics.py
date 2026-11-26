@@ -2,7 +2,9 @@
 
 Invoked by the Imbue Studio desktop app via a small ``mngr exec`` as
 ``python3 system/scripts/collect_bug_report_diagnostics.py [--logs]
-[--transcript] [--scan-timeout=<seconds>]``. Stdlib only (no venv, no
+[--transcript] [--scan-timeout=<seconds>] [--budget-seconds=<seconds>]``.
+Under --budget-seconds the collection works to that deadline and ships what it
+gathered in time rather than nothing. Stdlib only (no venv, no
 third-party imports), targeting the container's system python3 (3.11+).
 
 Prints exactly one line -- the base64 of a zip -- and nothing at all when no
@@ -23,9 +25,11 @@ running agent also contributes an ``agent-logs/<agent-name>/pane.txt``: a TUI
 harness renders the conversation into its pane, so its scrollback needs the
 chats consent as well as the logs one. The workspace logs, the update records,
 the harness logs, the log databases and the chats are each scanned, and every
-file in them is released or withheld on its own. Anything requested that is not
-in the archive -- a file withheld by the secret scan, or one the size budget
-could not fit -- is a plain-words line in the archive's own
+file in them is released or withheld on its own; a chat the scan flags on
+specific lines can instead ship without just those records. Anything requested
+that is not in the archive -- a file or chat record withheld by the secret scan,
+one the size budget could not fit, or a part the deadline did not reach -- is a
+plain-words line in the archive's own
 ``collection-notes.txt`` member, so the archive explains itself; a content type
 that was not requested appears in neither the members nor the notes.
 
@@ -1659,7 +1663,7 @@ class Collector:
 
         # The classes the archive is built from. Every file in them is released or
         # withheld on its own, so one chat carrying a secret costs the report that
-        # chat alone. The label is what a note calls the class in plain words;
+        # chat alone, or only its flagged records. The label is what a note calls the class in plain words;
         # members ride the archive in this order.
         collected: list[tuple[str, str, list[tuple[str, str, float]]]] = []
         # Chats are gathered before the agent logs, though they ride after them:
