@@ -1585,7 +1585,10 @@ class Collector:
         for index, ((_name, content, _mtime), staged_member) in enumerate(
             zip(members, staged_members, strict=True)
         ):
-            if outcome.verdicts.get(staged_member.name_path) is not None:
+            name_reason = outcome.verdicts.get(
+                staged_member.name_path, NOTE_SCANNER_UNAVAILABLE
+            )
+            if name_reason is not None:
                 continue
             if outcome.verdicts.get(staged_member.content_path) != NOTE_SECRETS_FOUND:
                 continue
