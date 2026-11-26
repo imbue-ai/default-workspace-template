@@ -1207,9 +1207,10 @@ class Collector:
 
         Under a deadline the call gets no longer than the time left before the
         gathering cutoff, and is not started at all when that is under
-        MIN_MNGR_CALL_SECONDS. Either way it is recorded as cut short (see
-        ``was_cut_short``), so the archive can say what is missing for want of
-        time rather than leave it to read as absent.
+        MIN_MNGR_CALL_SECONDS. A call never started, or stopped by that shortened
+        timeout, is recorded as cut short (see ``was_cut_short``), so the archive
+        can say what is missing for want of time rather than leave it to read as
+        absent.
         """
         subcommand, target = args[0], args[1] if len(args) > 1 else ""
         is_deadline_bound = False
