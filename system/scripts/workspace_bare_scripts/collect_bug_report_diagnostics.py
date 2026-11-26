@@ -122,8 +122,8 @@ CONVERTER_LOG_SOURCE = "logs"
 # scanners' shorter random-token rules match by chance. A reader of a report
 # needs to know an image was there, not its pixels, so each one is replaced by
 # INLINE_IMAGE_STUB before anything is staged.
-# The base64 alphabet without ``\``: ``mngr transcript`` writes json.dumps
-# output, which never escapes ``/``.
+# Plain base64 characters only, with no ``\/`` escape: ``mngr transcript``
+# writes json.dumps output, which never escapes ``/``.
 INLINE_IMAGE = re.compile(r"data:(image/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})")
 INLINE_IMAGE_STUB = "[{media_type} image, {size} bytes, left out of the bug report]"
 
