@@ -611,7 +611,15 @@ def _members_listing_argv(chat_id: str) -> list[str]:
 
 def active_agent_id(chat_id: str, cwd: Path | None = None) -> str:
     """The id of the agent taking the chat's messages, for the backoffs to address."""
-    _run_mngr(_members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd)
+    completed = _run_mngr(
+        _members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd
+    )
+    if completed is None:
+        return chat_id
+    for line in completed.stdout.splitlines():
+        agent_id, _seq, archived_at = line.split("|")
+        if not archived_at:
+            return agent_id
     return chat_id
 
 

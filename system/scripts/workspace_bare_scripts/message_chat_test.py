@@ -1014,3 +1014,26 @@ def test_a_chat_no_agent_is_labelled_a_member_of_is_messaged_by_its_own_id(
     assert f'labels.chat_id == "{_CHAT_ID}"' in listing["argv"]
     assert_mngr_argv_valid(["mngr", *listing["argv"]])
     assert message_call["argv"][:3] == ["message", _CHAT_ID, "--start"]
+
+
+_SUCCESSOR_ID = "agent-11111111111111111111111111111111"
+
+
+def test_a_handed_off_chat_is_messaged_through_its_active_agent_never_its_archived_first(
+    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chat's id names its first agent, which a handoff stopped and archived; `--start` on
+    it would relaunch that agent into its old conversation and deliver the text there."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT) + _listed_member(_SUCCESSOR_ID, 2),
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_DELIVERED
+    [message_call] = _calls_after_the_listing(fake_mngr)
+    assert message_call["argv"][:3] == ["message", _SUCCESSOR_ID, "--start"]
+    assert _CHAT_ID not in message_call["argv"]
