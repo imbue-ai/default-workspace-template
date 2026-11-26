@@ -118,9 +118,10 @@ CONVERTER_LOG_SOURCE = "logs"
 
 # An image a harness inlined into its transcript (codex puts the screenshots and
 # generated images its tools return there), as a ``data:`` URL. These are most of
-# a busy codex chat's bytes, and long random base64 runs, which the secret scanners' shorter random-token rules match
-# by chance. A reader of a report needs to know an image was there, not its
-# pixels, so each one is replaced by INLINE_IMAGE_STUB before anything is staged.
+# a busy codex chat's bytes, and long random base64 runs, which the secret
+# scanners' shorter random-token rules match by chance. A reader of a report
+# needs to know an image was there, not its pixels, so each one is replaced by
+# INLINE_IMAGE_STUB before anything is staged.
 # The base64 alphabet without ``\``: ``mngr transcript`` writes json.dumps
 # output, which never escapes ``/``.
 INLINE_IMAGE = re.compile(r"data:(image/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})")
@@ -1684,8 +1685,8 @@ class Collector:
 
         # The classes the archive is built from. Every file in them is released or
         # withheld on its own, so one chat carrying a secret costs the report that
-        # chat alone, or only its flagged records. The label is what a note calls the class in plain words;
-        # members ride the archive in this order.
+        # chat alone, or only its flagged records. The label is what a note calls
+        # the class in plain words; members ride the archive in this order.
         collected: list[tuple[str, str, list[tuple[str, str, float]]]] = []
         # Chats are gathered before the agent logs, though they ride after them:
         # under a deadline whatever is gathered first is what a slow workspace
