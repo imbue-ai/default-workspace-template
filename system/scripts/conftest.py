@@ -202,7 +202,9 @@ def fake_chat_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 def fake_mngr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A ``mngr`` on PATH that records its argv, the message file's contents and its cwd, prints
     ``$FAKE_MNGR_STDOUT`` (default nothing), then exits with the code in ``$FAKE_MNGR_EXIT``
-    (default 0). Returns the file the record is written to."""
+    (default 0). A ``mngr list`` prints ``$FAKE_MNGR_LIST_STDOUT`` and exits with
+    ``$FAKE_MNGR_LIST_EXIT`` instead, so a listing and the command after it answer apart.
+    Returns the file the record is written to."""
     bin_dir = tmp_path / "fake-bin"
     bin_dir.mkdir()
     record = tmp_path / "mngr-calls.json"
@@ -214,6 +216,9 @@ def fake_mngr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "text = open(argv[argv.index('--message-file') + 1]).read() if '--message-file' in argv else None\n"
         f"with open({str(record)!r}, 'a') as handle:\n"
         "    handle.write(json.dumps({'argv': argv, 'text': text, 'cwd': os.getcwd()}) + '\\n')\n"
+        "if argv[:1] == ['list']:\n"
+        "    sys.stdout.write(os.environ.get('FAKE_MNGR_LIST_STDOUT', ''))\n"
+        "    raise SystemExit(int(os.environ.get('FAKE_MNGR_LIST_EXIT', '0')))\n"
         "sys.stdout.write(os.environ.get('FAKE_MNGR_STDOUT', ''))\n"
         "raise SystemExit(int(os.environ.get('FAKE_MNGR_EXIT', '0')))\n"
     )

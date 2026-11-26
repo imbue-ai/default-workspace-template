@@ -87,6 +87,14 @@ def _mngr_calls(record: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in record.read_text().splitlines()]
 
 
+def _calls_after_the_listing(record: Path) -> list[dict[str, Any]]:
+    """The ``mngr`` calls a send or restart backoff made after listing the chat's members, which
+    it does first to find the agent to address."""
+    listing, *rest = _mngr_calls(record)
+    assert listing["argv"][0] == "list"
+    return rest
+
+
 # What ``mngr message --format jsonl`` prints for an agent the text reached.
 _MESSAGE_SENT_LINE = (
     json.dumps(
@@ -98,6 +106,14 @@ _MESSAGE_SENT_LINE = (
     )
     + "\n"
 )
+
+
+def _listed_member(agent_id: str, seq: int, archived_at: str = "") -> str:
+    """One line of the backoff's ``mngr list`` of a chat's members: id, ``chat_seq``, ``archived_at``."""
+    return f"{agent_id}|{seq}|{archived_at}\n"
+
+
+_ARCHIVED_AT = "2026-11-20T10:00:00+00:00"
 
 _CREATED_ANSWER = (
     201,
@@ -249,7 +265,7 @@ def test_an_unreachable_chat_app_hands_the_message_to_mngr_and_keeps_its_blocked
 
     assert rc == message_chat.EXIT_DELIVERED_BUT_BLOCKED
     assert slept == []
-    [call] = _mngr_calls(fake_mngr)
+    [call] = _calls_after_the_listing(fake_mngr)
     assert call["argv"][:4] == ["message", _CHAT_ID, "--start", "--message-file"]
     assert call["text"] == "<use-browser>wake up</use-browser>"
     # The argv is hand-built, so the live CLI, not the fake, is what says it is well-formed.
@@ -270,7 +286,12 @@ def test_a_backoff_mngr_that_timed_out_is_a_failure_not_this_scripts_absence(
     rc, _ = _run("-m", "x") if mode == "send" else _run_create("-m", "x")
 
     assert rc == message_chat.EXIT_FAILED
-    assert len(_mngr_calls(fake_mngr)) == 1
+    acting_calls = (
+        _calls_after_the_listing(fake_mngr)
+        if mode == "send"
+        else _mngr_calls(fake_mngr)
+    )
+    assert len(acting_calls) == 1
 
 
 def test_a_backoff_with_no_mngr_on_path_is_a_failure_not_a_traceback(
@@ -317,7 +338,7 @@ def test_a_persisting_404_hands_the_message_to_mngr(
     assert slept and all(
         interval == message_chat.UNKNOWN_RETRY_INTERVAL_SECONDS for interval in slept
     )
-    [call] = _mngr_calls(fake_mngr)
+    [call] = _calls_after_the_listing(fake_mngr)
     # `--start` mirrors the chat app's revive-on-send, so a stopped agent is reached either way.
     assert call["argv"][:3] == ["message", _CHAT_ID, "--start"]
     assert call["text"] == "hello"
@@ -335,7 +356,7 @@ def test_a_chat_neither_the_chat_app_nor_mngr_knows_is_gone(
 
     assert rc == message_chat.EXIT_CHAT_GONE
     assert f"found no agent with id {_CHAT_ID}" in capsys.readouterr().err
-    assert len(_mngr_calls(fake_mngr)) == 1
+    assert len(_calls_after_the_listing(fake_mngr)) == 1
 
 
 def test_a_failed_mngr_send_passes_its_reason_on(
@@ -368,14 +389,14 @@ def test_a_failed_mngr_send_passes_its_reason_on(
 def test_an_unreachable_chat_app_and_no_agent_by_the_id_is_a_failure_not_a_gone_chat(
     fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The id names the chat's first agent, which is not the chat once a handoff has retired
-    it; with the chat app down, nothing here can say the chat itself is gone."""
+    """mngr's labels only mirror the chat's record, which the chat app holds; with the chat
+    app down, nothing here can say the chat itself is gone."""
     _make_the_chat_app_unreachable(tmp_path, monkeypatch)
 
     rc, _ = _run("-m", "hello")
 
     assert rc == message_chat.EXIT_FAILED
-    assert len(_mngr_calls(fake_mngr)) == 1
+    assert len(_calls_after_the_listing(fake_mngr)) == 1
 
 
 def test_a_send_reads_the_registry_and_runs_mngr_in_the_repo_root_it_is_given(
@@ -401,8 +422,9 @@ def test_a_send_reads_the_registry_and_runs_mngr_in_the_repo_root_it_is_given(
         _CHAT_ID, "hello", environ={}, clock=_FakeClock(0.0), sleep=[].append, cwd=root
     )
 
-    [call] = _mngr_calls(fake_mngr)
-    assert Path(call["cwd"]) == root.resolve()
+    for call in _mngr_calls(fake_mngr):
+        assert Path(call["cwd"]) == root.resolve()
+    assert len(_calls_after_the_listing(fake_mngr)) == 1
 
 
 def test_a_404_that_clears_within_the_window_is_delivered_by_the_chat_app(
@@ -971,3 +993,21 @@ def test_a_backoff_that_matched_no_agent_is_a_gone_chat_only_if_the_chat_app_sai
 
     assert rc == expected_rc
     assert [call["argv"][0] for call in _mngr_calls(fake_mngr)] == expected_commands
+
+
+def test_a_chat_no_agent_is_labelled_a_member_of_is_messaged_by_its_own_id(
+    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat that never handed off has no agent carrying its ``chat_id`` label, and its first
+    agent, whose id is the chat's id, is the one taking its messages."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_DELIVERED
+    listing, message_call = _mngr_calls(fake_mngr)
+    assert listing["argv"][0] == "list"
+    assert f'labels.chat_id == "{_CHAT_ID}"' in listing["argv"]
+    assert_mngr_argv_valid(["mngr", *listing["argv"]])
+    assert message_call["argv"][:3] == ["message", _CHAT_ID, "--start"]

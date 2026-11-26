@@ -590,6 +590,31 @@ def _script_exit_for_mngr_exit(returncode: int) -> int:
     return EXIT_FAILED
 
 
+def _members_listing_argv(chat_id: str) -> list[str]:
+    """The ``mngr list`` of the chat's members, one ``id|chat_seq|archived_at`` line each.
+
+    The template format, not ``--format json``, and the local provider, for the reasons
+    ``collect_bug_report_diagnostics.py``'s listing gives: inside a workspace every agent is
+    the local provider's, and a label an agent lacks renders empty.
+    """
+    return [
+        "mngr",
+        "list",
+        "--provider",
+        "local",
+        "--include",
+        f"labels.chat_id == {json.dumps(chat_id)}",
+        "--format",
+        "{id}|{labels.chat_seq}|{labels.archived_at}",
+    ]
+
+
+def active_agent_id(chat_id: str, cwd: Path | None = None) -> str:
+    """The id of the agent taking the chat's messages, for the backoffs to address."""
+    _run_mngr(_members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd)
+    return chat_id
+
+
 def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
     """The backoff: ``mngr message --start`` straight to the agent, its verdict in this script's codes.
 
@@ -835,8 +860,9 @@ def send(
                 f"Falling back to `mngr message` for chat {chat_id}: {result.detail}",
                 file=sys.stderr,
             )
+            agent_id = active_agent_id(chat_id, resolved_cwd)
             return _backoff_verdict(
-                send_through_mngr(chat_id, text, resolved_cwd), result.outcome
+                send_through_mngr(agent_id, text, resolved_cwd), result.outcome
             )
         case _ as unreachable:
             assert_never(unreachable)
