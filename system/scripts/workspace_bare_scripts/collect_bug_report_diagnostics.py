@@ -314,7 +314,7 @@ ZIP_MAX_TIMESTAMP = 4354819199
 # Plain-words notes for the ``collection-notes.txt`` member. The archive is
 # the only channel back to the report, so anything withheld says so here.
 NOTES_MEMBER_NAME = "collection-notes.txt"
-NOTE_LISTING_OUT_OF_TIME = "agents: the agent list could not be read before the collection's time ran out, so no agent logs or chats were collected"
+NOTE_LISTING_OUT_OF_TIME = "agents: the agent list could not be read before the collection's time ran out, so no {} were collected"
 NOTE_CHATS_OUT_OF_TIME = (
     "recent chats: {} chat(s) could not be read before the collection's time ran out"
 )
@@ -1617,10 +1617,20 @@ class Collector:
             )
         return members, staged_members, verdicts, notes
 
-    def notes_for_time_run_out(self) -> list[str]:
+    def notes_for_time_run_out(
+        self, *, is_logs_requested: bool, is_chats_requested: bool
+    ) -> list[str]:
         """A note for each part of the collection the deadline cut short; empty when it cut nothing."""
         if self.was_cut_short("list"):
-            return [NOTE_LISTING_OUT_OF_TIME]
+            unlisted = [
+                what
+                for what, is_requested in (
+                    ("agent logs", is_logs_requested),
+                    ("chats", is_chats_requested),
+                )
+                if is_requested
+            ]
+            return [NOTE_LISTING_OUT_OF_TIME.format(" or ".join(unlisted))]
         notes: list[str] = []
         agents = self._listed_agents or ()
         chats_cut = sum(
@@ -1716,7 +1726,12 @@ class Collector:
             dropped_by_key[AGENT_LOG_DB_KEY] = dropped_log_dbs
             collected.append((AGENT_LOG_DB_KEY, "agent log databases", log_db_members))
 
-        notes.extend(self.notes_for_time_run_out())
+        notes.extend(
+            self.notes_for_time_run_out(
+                is_logs_requested="--logs" in flags,
+                is_chats_requested="--transcript" in flags,
+            )
+        )
         if "--transcript" in flags:
             were_chats_cut_short = self.was_cut_short("list") or self.was_cut_short(
                 "transcript"

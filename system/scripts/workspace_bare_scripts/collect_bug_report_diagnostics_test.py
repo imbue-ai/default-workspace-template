@@ -1169,12 +1169,23 @@ def test_panes_cut_short_by_the_budget_do_not_hide_that_there_were_no_chats(
     assert "recent chats: " + diagnostics.NOTE_NO_CHAT_TRANSCRIPT in notes
 
 
+@pytest.mark.parametrize(
+    ("flags", "unlisted"),
+    [
+        (["--logs", "--transcript"], "agent logs or chats"),
+        (["--logs"], "agent logs"),
+    ],
+)
 def test_an_agent_listing_cut_short_by_the_budget_is_not_reported_as_no_agents(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    unlisted: str,
 ) -> None:
     """When the deadline stops the agent listing itself, nothing is known about
     agent logs or chats, so the archive says the listing ran out of time rather
-    than that no agent wrote a log and no chat exists."""
+    than that no agent wrote a log and no chat exists -- naming only what was
+    asked for."""
     gate = tmp_path / "gate"
     _write_stub_scan_gate(gate, exit_code=0)
     stub = _write_mngr_stub(tmp_path, agents=("quiet",), hanging_subcommands=("list",))
@@ -1184,11 +1195,14 @@ def test_an_agent_listing_cut_short_by_the_budget_is_not_reported_as_no_agents(
         scan_gate_dir=gate,
     )
 
-    collector.run(["--logs", "--transcript", "--budget-seconds=4"])
+    collector.run([*flags, "--budget-seconds=4"])
 
     with _zip_from_stdout(capsys.readouterr().out) as archive:
         notes = _notes_lines(archive)
-    assert diagnostics.NOTE_LISTING_OUT_OF_TIME in notes
+    assert (
+        "agents: the agent list could not be read before the collection's time"
+        f" ran out, so no {unlisted} were collected"
+    ) in notes
     assert not any(diagnostics.NOTE_NO_AGENT_LOGS in note for note in notes)
     assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
 
