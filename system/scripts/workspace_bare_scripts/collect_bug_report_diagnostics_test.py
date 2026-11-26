@@ -208,7 +208,7 @@ def _write_mngr_stub(
     stopped_agents: Sequence[str] = (),
     transcript_rendezvous_dir: Path | None = None,
     exit_code: int = 0,
-    is_hanging_per_agent: bool = False,
+    hanging_subcommands: Sequence[str] = (),
 ) -> Path:
     """Write a stub standing in for the workspace's mngr.
 
@@ -232,9 +232,9 @@ def _write_mngr_stub(
     answering, then records how many calls it saw: one call at a time sees only
     itself.
 
-    With ``is_hanging_per_agent``, every ``transcript`` and ``capture`` call hangs
-    instead of answering, as a wedged or badly overloaded mngr does; ``list`` still
-    answers.
+    Every call of a subcommand in ``hanging_subcommands`` (``list``,
+    ``transcript``, ``capture``) hangs instead of answering, as a wedged or badly
+    overloaded mngr does.
     """
     events_dir = tmp_path / "stub-events"
     events_dir.mkdir(parents=True, exist_ok=True)
@@ -259,8 +259,10 @@ def _write_mngr_stub(
     listing_path.write_text(listing, encoding="utf-8")
     argv_log = tmp_path / "stub-argv.log"
     hang = (
-        'case "$1" in transcript|capture) exec sleep 600 ;; esac\n'
-        if is_hanging_per_agent
+        'case "$1" in {}) exec sleep 600 ;; esac\n'.format(
+            "|".join(hanging_subcommands)
+        )
+        if hanging_subcommands
         else ""
     )
     script = tmp_path / "mngr-stub"
@@ -1104,7 +1106,7 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
         agents=names,
         events_by_agent={name: _chat_events(name) for name in names},
         panes_by_agent={name: "on screen\n" for name in names},
-        is_hanging_per_agent=True,
+        hanging_subcommands=("transcript", "capture"),
     )
     collector = _collector(
         supervisor_log_dir=log_dir,
@@ -1134,6 +1136,61 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
     )
     assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
     assert elapsed < 4
+
+
+def test_panes_cut_short_by_the_budget_do_not_hide_that_there_were_no_chats(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each absence note answers for its own part of the collection: a workspace
+    whose chats were all read and held nothing still says so when the deadline
+    only cut its panes short."""
+    gate = tmp_path / "gate"
+    _write_stub_scan_gate(gate, exit_code=0)
+    stub = _write_mngr_stub(
+        tmp_path,
+        agents=("quiet",),
+        panes_by_agent={"quiet": "on screen\n"},
+        hanging_subcommands=("capture",),
+    )
+    collector = _collector(
+        mngr_binary=stub,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+    )
+
+    collector.run(["--logs", "--transcript", "--budget-seconds=4"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        notes = _notes_lines(archive)
+    assert (
+        "agent logs: 1 agent pane(s) could not be captured before the collection's time ran out"
+        in notes
+    )
+    assert "recent chats: " + diagnostics.NOTE_NO_CHAT_TRANSCRIPT in notes
+
+
+def test_an_agent_listing_cut_short_by_the_budget_is_not_reported_as_no_agents(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """When the deadline stops the agent listing itself, nothing is known about
+    agent logs or chats, so the archive says the listing ran out of time rather
+    than that no agent wrote a log and no chat exists."""
+    gate = tmp_path / "gate"
+    _write_stub_scan_gate(gate, exit_code=0)
+    stub = _write_mngr_stub(tmp_path, agents=("quiet",), hanging_subcommands=("list",))
+    collector = _collector(
+        mngr_binary=stub,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+    )
+
+    collector.run(["--logs", "--transcript", "--budget-seconds=4"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        notes = _notes_lines(archive)
+    assert diagnostics.NOTE_LISTING_OUT_OF_TIME in notes
+    assert not any(diagnostics.NOTE_NO_AGENT_LOGS in note for note in notes)
+    assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
 
 
 def test_a_workspace_whose_mngr_cannot_be_asked_reports_no_chats(

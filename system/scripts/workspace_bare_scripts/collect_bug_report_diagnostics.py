@@ -1697,7 +1697,7 @@ class Collector:
             agent_log_members, dropped_agent_logs = self.collect_agent_log_members(
                 scan_timeout_seconds, is_pane_included="--transcript" in flags
             )
-            if not agent_log_members:
+            if not agent_log_members and not self.was_cut_short("list"):
                 notes.append("agent logs: " + NOTE_NO_AGENT_LOGS)
             dropped_by_key[AGENT_LOGS_KEY] = dropped_agent_logs
             collected.append((AGENT_LOGS_KEY, "agent logs", agent_log_members))
@@ -1711,10 +1711,12 @@ class Collector:
             dropped_by_key[AGENT_LOG_DB_KEY] = dropped_log_dbs
             collected.append((AGENT_LOG_DB_KEY, "agent log databases", log_db_members))
 
-        time_notes = self.notes_for_time_run_out(scan_timeout_seconds)
-        notes.extend(time_notes)
+        notes.extend(self.notes_for_time_run_out(scan_timeout_seconds))
         if "--transcript" in flags:
-            if not chat_members and not time_notes:
+            were_chats_cut_short = self.was_cut_short("list") or self.was_cut_short(
+                "transcript"
+            )
+            if not chat_members and not were_chats_cut_short:
                 notes.append("recent chats: " + NOTE_NO_CHAT_TRANSCRIPT)
             collected.append((TRANSCRIPT_KEY, "recent chats", chat_members))
 
