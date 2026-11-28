@@ -19,6 +19,11 @@ system = true
 # and every open chat page hears of a change.
 suggestion_settings_path = "/api/settings/suggestions"
 
+# This app's own send route. The shell's workspace route for a message to a chat
+# (/api/workspace/chats/<chat id>/message) passes its owner's message here, since a client outside the workspace
+# cannot call this app itself.
+chat_message_path = "/api/chats/{chat_id}/message"
+
 # A desktop shortcut opens the chat list; a chat is created only from inside it, or through the
 # intake route below.
 [default_shortcut]

@@ -26,6 +26,7 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppDescription
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
+from app_manifest.primitives import ChatMessagePath
 from app_manifest.primitives import DisplayName
 from app_manifest.primitives import LaunchParamName
 from app_manifest.primitives import LaunchPathId
@@ -177,6 +178,11 @@ class RegistryRow(FrozenModel):
         default=None,
         description="Where the app reads and changes the workspace's suggestion switches; absent on every app "
         "but the one that holds them",
+    )
+    chat_message_path: ChatMessagePath | None = Field(
+        default=None,
+        description="Where the app takes a message for one of the workspace's chats, with {chat_id} for the chat; "
+        "absent on every app but the one that holds the chats",
     )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),

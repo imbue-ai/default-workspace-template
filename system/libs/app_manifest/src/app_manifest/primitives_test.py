@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 
 from app_manifest.errors import PageTemplateFieldError
+from app_manifest.primitives import ChatMessagePath
 from app_manifest.primitives import PageTemplate
 from app_manifest.primitives import canonical_name_from_title
 from app_manifest.primitives import is_name_conflict
@@ -72,3 +73,16 @@ def test_a_page_template_percent_encodes_each_field_one_path_segment_at_a_time(
 def test_a_message_that_cannot_fill_a_page_template_is_refused(fields: dict[str, Any], match: str) -> None:
     with pytest.raises(PageTemplateFieldError, match=match):
         render_page_template(PageTemplate("{path}?view"), fields)
+
+
+@pytest.mark.parametrize(
+    ("chat_id", "expected"),
+    [
+        ("agent-0f3a9c1e", "/api/chats/agent-0f3a9c1e/message"),
+        # An id is one segment whatever it holds, so it names no other route and adds no query.
+        ("a chat?is_repeat=true#x", "/api/chats/a%20chat%3Fis_repeat%3Dtrue%23x/message"),
+        ("../settings", "/api/chats/..%2Fsettings/message"),
+    ],
+)
+def test_a_chat_message_path_takes_the_chat_as_one_percent_encoded_segment(chat_id: str, expected: str) -> None:
+    assert ChatMessagePath("/api/chats/{chat_id}/message").for_chat(chat_id) == expected

@@ -257,6 +257,39 @@ class LaunchPathValue(str):
         return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
+# Where a message for one chat is sent (``chat_message_path``; desktop-interface contracts.md section 2): a launch
+# path, but for the one segment that stands for the chat.
+CHAT_ID_PLACEHOLDER: Final[str] = "{chat_id}"
+# What stands in for the placeholder while the rest of the path is held to the launch path rule.
+_CHAT_ID_STAND_IN: Final[str] = "chat_id"
+
+
+class ChatMessagePath(str):
+    """A path under an app's origin that takes a message for one chat: a launch path with the placeholder
+    ``{chat_id}`` as exactly one of its segments."""
+
+    def __new__(cls, value: str) -> Self:
+        if value.split("/").count(CHAT_ID_PLACEHOLDER) != 1 or value.count(CHAT_ID_PLACEHOLDER) != 1:
+            raise InvalidManifestValueError(
+                f"invalid chat message path {value!r}: exactly one segment is the placeholder {CHAT_ID_PLACEHOLDER!r}"
+            )
+        problem = _describe_launch_path_problem(value.replace(CHAT_ID_PLACEHOLDER, _CHAT_ID_STAND_IN))
+        if problem is not None:
+            raise InvalidManifestValueError(
+                f"invalid chat message path {value!r}: but for its placeholder it is a launch path, which is rooted, "
+                "has no query string or fragment, and holds nothing a URL would escape"
+            )
+        return super().__new__(cls, value)
+
+    def for_chat(self, chat_id: str) -> str:
+        """The path for the chat ``chat_id``, whose id is percent-encoded whole, so it stays the one segment."""
+        return self.replace(CHAT_ID_PLACEHOLDER, quote(chat_id, safe=""))
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
 # A message type an app may handle (desktop-interface contracts.md section 2): a lowercase prefix, a colon, and a
 # lowercase kebab-case name (``minds:focus-chat``, ``open:file``). The type says what the message means, not who
 # sends it. ``shell:`` is the app contract's own prefix, whose messages the shell answers itself.
