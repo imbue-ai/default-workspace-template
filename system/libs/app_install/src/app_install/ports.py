@@ -18,9 +18,11 @@ from typing import Final
 from loguru import logger
 
 from app_install.derived import is_generated_for
+from app_install.derived import program_names
 from app_install.errors import PortUnavailableError
 from app_install.paths import APPS_DIRECTORY
 from app_install.paths import MANIFEST_FILENAME
+from app_install.paths import manifest_path
 from app_install.paths import supervisord_conf_files
 from app_manifest.errors import AppManifestError
 from app_manifest.manifest import ManifestReadMode
@@ -112,11 +114,30 @@ def fixed_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> dict[in
     return holders_by_port
 
 
-def _is_program_file_of(path: Path, record: AppRecord) -> bool:
+def _own_program_names(repo_root: Path, record: AppRecord) -> frozenset[str]:
+    """What the recorded app's programs are named: the app's name, which its main program has unless its
+    manifest names another, and every program its manifest calls for when the manifest can be read."""
+    names = frozenset({str(record.name)})
+    path = manifest_path(repo_root, record.package)
+    if not path.is_file():
+        return names
+    try:
+        manifest = load_manifest(path, repo_root=repo_root, mode=ManifestReadMode.TOLERANT)
+    except AppManifestError as e:
+        logger.debug("Reading no program names from {}, which cannot be read: {}", path, e)
+        return names
+    return names | frozenset(program_names(manifest))
+
+
+def _is_program_file_of(path: Path, record: AppRecord, own_program_names: AbstractSet[str]) -> bool:
     """Whether the program file at ``path`` is the recorded app's own: one the generator wrote for it, or one
-    named as its programs are, which holds for a file edited by hand since."""
-    name = str(record.name)
-    return is_generated_for(path, record.package) or path.stem == name or path.stem.startswith(f"{name}-")
+    named as its programs are (``own_program_names``, or ``<name>-<role>``), which holds for a file edited by
+    hand since."""
+    return (
+        is_generated_for(path, record.package)
+        or path.stem in own_program_names
+        or path.stem.startswith(f"{record.name}-")
+    )
 
 
 def unrecorded_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> dict[int, list[str]]:
@@ -129,8 +150,9 @@ def unrecorded_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> di
     nothing here, though the allocator steps over that port: a record is moved off a port only for something
     that serves on it."""
     holders_by_port = fixed_port_holders(repo_root, records)
+    records_and_program_names = [(record, _own_program_names(repo_root, record)) for record in records]
     for path in supervisord_conf_files(repo_root):
-        if any(_is_program_file_of(path, record) for record in records):
+        if any(_is_program_file_of(path, record, names) for record, names in records_and_program_names):
             continue
         relative_path = path.relative_to(repo_root).as_posix()
         for port in sorted({int(match.group(1)) for match in _REGISTERED_PORT_PATTERN.finditer(path.read_text())}):

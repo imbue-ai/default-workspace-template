@@ -376,9 +376,15 @@ def test_a_program_file_that_only_names_an_apps_url_does_not_hold_its_port(tmp_p
     assert load_record(tmp_path, "notes").port == 8080
 
 
-def test_an_apps_own_program_file_does_not_hold_its_port_against_it_even_when_edited_by_hand(tmp_path: Path) -> None:
-    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
-    program_file = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+@pytest.mark.parametrize(
+    ("extra_manifest", "program_file_name"),
+    [("", "notes.conf"), ('program = "notes_server"\n', "notes_server.conf")],
+)
+def test_an_apps_own_program_file_does_not_hold_its_port_against_it_even_when_edited_by_hand(
+    tmp_path: Path, extra_manifest: str, program_file_name: str
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes", extra_manifest), None, never_bound)
+    program_file = tmp_path / "system" / "supervisord.conf.d" / program_file_name
     program_file.write_text(program_file.read_text().split("\n", 1)[1])
 
     problems = check(tmp_path)
