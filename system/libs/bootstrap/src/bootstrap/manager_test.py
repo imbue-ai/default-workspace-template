@@ -39,6 +39,7 @@ from bootstrap.manager import (
     _apply_container_timezone,
     _apply_initial_data,
     _configure_git_global,
+    _converge_machine_origin_registration,
     _ensure_git_identity,
     _initialize_workspace_main_branch,
     _install_runtime_cron_entries,
@@ -53,6 +54,7 @@ from bootstrap.manager import (
     _write_routines_tick_cron_entry,
     _write_update_dispatcher_cron_entry,
     _write_update_recovery_cron_entry,
+    machine_origin_url,
     main,
 )
 
@@ -580,6 +582,153 @@ def test_the_boot_reaches_supervisord_when_the_retired_rows_cannot_be_removed(
         "Could not remove the registry row of owner-exec",
         "Could not remove the registry row of vm-exec",
     ]
+
+
+# _converge_machine_origin_registration
+
+
+@pytest.mark.parametrize(
+    ("gateway", "expected"),
+    [
+        # A machine's doorway, on the docker bridge.
+        ("http://host.docker.internal:1989", "http://host.docker.internal:1990"),
+        # The doorway of the user's own computer, through a tunnel to this container's loopback.
+        ("http://127.0.0.1:1989", "http://127.0.0.1:1990"),
+        ("http://127.0.0.1:1989/", "http://127.0.0.1:1990"),
+        ("http://[::1]:1989", "http://[::1]:1990"),
+        ("", None),
+        ("   ", None),
+        # No scheme, so no host to read.
+        ("host.docker.internal:1989", None),
+        ("http://[not-an-address", None),
+    ],
+)
+def test_the_machine_origin_is_the_signed_listeners_port_on_the_gateways_host(
+    gateway: str, expected: str | None
+) -> None:
+    assert machine_origin_url({"LATCHKEY_GATEWAY": gateway}) == expected
+    assert machine_origin_url({}) is None
+
+
+def _registered_rows() -> list[dict[str, object]]:
+    return tomllib.loads((STATE_DIR / "apps.toml").read_text()).get("apps", [])
+
+
+@pytest.mark.parametrize(
+    ("gateway", "expected_url"),
+    [
+        ("http://host.docker.internal:1989", "http://host.docker.internal:1990"),
+        ("http://127.0.0.1:1989", "http://127.0.0.1:1990"),
+    ],
+)
+def test_the_boot_registers_the_machine_origin_where_the_environment_names_a_gateway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gateway: str, expected_url: str
+) -> None:
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LATCHKEY_GATEWAY", gateway)
+    STATE_DIR.mkdir(parents=True)
+    (STATE_DIR / "apps.toml").write_text(
+        '[[apps]]\nname = "chat"\nurl = "http://localhost:8010"\nlabel = "chat-aaaa1111"\n'
+    )
+
+    _converge_machine_origin_registration()
+
+    chat, machine = _registered_rows()
+    assert chat == {
+        "name": "chat",
+        "url": "http://localhost:8010",
+        "label": "chat-aaaa1111",
+    }
+    assert machine == {
+        "name": "machine",
+        "url": expected_url,
+        "label": machine["label"],
+        "internal": True,
+    }
+    assert re.fullmatch(r"machine-[a-z0-9]{8}", str(machine["label"]))
+
+    # Every later boot writes the same row under the label it has.
+    registry_after_the_first_boot = (STATE_DIR / "apps.toml").read_text()
+    _converge_machine_origin_registration()
+
+    assert (STATE_DIR / "apps.toml").read_text() == registry_after_the_first_boot
+
+
+def test_the_boot_moves_the_machine_origin_with_the_gateway_and_keeps_its_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://127.0.0.1:1989")
+    _converge_machine_origin_registration()
+    (on_the_users_computer,) = _registered_rows()
+
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://host.docker.internal:1989")
+    _converge_machine_origin_registration()
+
+    assert _registered_rows() == [
+        {**on_the_users_computer, "url": "http://host.docker.internal:1990"}
+    ]
+
+
+@pytest.mark.parametrize("gateway", [None, "", "host.docker.internal:1989"])
+def test_the_boot_registers_no_machine_origin_where_the_environment_names_no_gateway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gateway: str | None
+) -> None:
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    if gateway is None:
+        monkeypatch.delenv("LATCHKEY_GATEWAY", raising=False)
+    else:
+        monkeypatch.setenv("LATCHKEY_GATEWAY", gateway)
+    STATE_DIR.mkdir(parents=True)
+    registry = '[[apps]]\nname = "chat"\nurl = "http://localhost:8010"\n'
+    (STATE_DIR / "apps.toml").write_text(registry)
+
+    _converge_machine_origin_registration()
+
+    assert (STATE_DIR / "apps.toml").read_text() == registry
+
+
+def test_the_boot_removes_the_machine_origin_an_earlier_boot_registered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    STATE_DIR.mkdir(parents=True)
+    (STATE_DIR / "apps.toml").write_text(
+        '[[apps]]\nname = "chat"\nurl = "http://localhost:8010"\n'
+    )
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://host.docker.internal:1989")
+    _converge_machine_origin_registration()
+    assert [row["name"] for row in _registered_rows()] == ["chat", "machine"]
+
+    monkeypatch.delenv("LATCHKEY_GATEWAY")
+    _converge_machine_origin_registration()
+
+    assert _registered_rows() == [{"name": "chat", "url": "http://localhost:8010"}]
+
+
+def test_the_boot_reaches_supervisord_when_the_machine_origin_cannot_be_registered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://host.docker.internal:1989")
+    STATE_DIR.mkdir(parents=True)
+    unreadable = "this is = not toml ["
+    (STATE_DIR / "apps.toml").write_text(unreadable)
+    warnings: list[str] = []
+    sink_id = logger.add(warnings.append, level="WARNING", format="{message}")
+    try:
+        _converge_machine_origin_registration()
+    finally:
+        logger.remove(sink_id)
+
+    assert (STATE_DIR / "apps.toml").read_text() == unreadable
+    (warning,) = warnings
+    assert warning.startswith("Could not write the registry row of the machine origin")
 
 
 # _supervisord_environment
@@ -1153,6 +1302,26 @@ def test_main_rolls_back_before_the_venv_sync_and_wakes_the_agent_after_it(
     sync_index = stub.calls.index(["uv", "sync", "--all-packages", "--frozen"])
     wake_index = stub.calls.index(["mngr", "start", "agent-omega"])
     assert recover_index < sync_index < wake_index
+
+
+def test_main_registers_the_machine_origin_before_supervisord_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # The share gateway reads the registry as soon as supervisord starts it.
+    _prepare_boot(monkeypatch, tmp_path)
+    monkeypatch.delenv("MINDS_APPS_FILE", raising=False)
+    monkeypatch.setenv("LATCHKEY_GATEWAY", "http://host.docker.internal:1989")
+    rows_at_the_handoff: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        "bootstrap.manager._exec_supervisord",
+        lambda: rows_at_the_handoff.extend(_registered_rows()),
+    )
+
+    main()
+
+    assert [(row["name"], row["url"]) for row in rows_at_the_handoff] == [
+        ("machine", "http://host.docker.internal:1990")
+    ]
 
 
 def test_main_announces_each_boot_step_to_the_agent_events_in_order(

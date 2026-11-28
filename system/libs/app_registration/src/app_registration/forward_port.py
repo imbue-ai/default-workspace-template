@@ -142,7 +142,8 @@ RESERVED_NAME_PREFIXES = ("host-", "agent-")
 # (the sole public ``/_auth/*`` origin), so no app may claim it. The rest are
 # the first label of every standalone supervisord program with a hyphen in
 # its name: an app named ``share`` would claim ``share-gateway`` as its
-# ``share-<role>`` sidecar when its footprint is computed.
+# ``share-<role>`` sidecar when its footprint is computed. ``machine`` is the
+# machine origin's row (``MACHINE_ORIGIN_NAME`` below).
 RESERVED_NAMES = frozenset(
     {
         "localhost",
@@ -155,8 +156,15 @@ RESERVED_NAMES = frozenset(
         "env",
         "github",
         "agent",
+        "machine",
     }
 )
+# The machine origin: the one row that is an origin of the share and no app. It
+# names the signed listener of the doorway that serves this workspace, which the
+# share gateway admits the workspace's owner alone to. The name is reserved, so
+# ``register`` and ``remove`` refuse it and only ``register_machine_origin`` and
+# ``remove_machine_origin`` write the row.
+MACHINE_ORIGIN_NAME = "machine"
 
 # Cap on the stored SVG markup. Generous for a hand-drawn or exported glyph
 # (icons in this repo run from a few hundred bytes to a couple of kilobytes)
@@ -1174,6 +1182,21 @@ def remove(path: Path, name: str) -> None:
         raise RegistrationError(name_error)
     with _registry_lock(path):
         _remove(path, name)
+
+
+def register_machine_origin(path: Path, url: str) -> None:
+    """Write the machine origin's row at ``url`` in the registry at ``path``, as an internal row.
+
+    The row keeps its label across calls, as every row does, so the origin's address is stable.
+    """
+    with _registry_lock(path):
+        _upsert(path, MACHINE_ORIGIN_NAME, url, internal=True)
+
+
+def remove_machine_origin(path: Path) -> None:
+    """Remove the machine origin's row from the registry at ``path``; a registry with none is a no-op."""
+    with _registry_lock(path):
+        _remove(path, MACHINE_ORIGIN_NAME)
 
 
 def main() -> None:

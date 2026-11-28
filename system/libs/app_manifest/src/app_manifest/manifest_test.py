@@ -912,6 +912,7 @@ def test_program_defaults_to_the_name_but_an_explicit_program_wins() -> None:
         "dot.name",
         "localhost",
         "auth",
+        "machine",
         "a" * 33,
         "news\n",
     ],

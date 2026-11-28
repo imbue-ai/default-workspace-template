@@ -73,8 +73,9 @@ The models behind a workspace app's two descriptions (a third, the OpenAPI docum
 - `app_manifest.registry`: `RegistryRow` (absent keys read as the contract's
   defaults; unknown keys are ignored so a newer registration script never hides
   an app from an older reader), `read_registry(path)` (a row that fails
-  validation is logged and skipped; an unreadable file raises
-  `RegistryReadError`), and `registry_path()` (honours `MINDS_APPS_FILE`,
+  validation is logged and skipped, and the machine origin's row, `machine`,
+  is left out, since it is an origin of the share and no app; an unreadable
+  file raises `RegistryReadError`), and `registry_path()` (honours `MINDS_APPS_FILE`,
   default `data/.state/apps.toml` relative to the cwd, exactly like
   `forward_port.py` and `workspace-layout`). `register_app(manifest_path, app_url)` is
   the startup registration every app's entry point calls: through

@@ -30,8 +30,10 @@ MAX_APP_NAME_LENGTH: Final[int] = 32
 # ``system/test_app_manifests.py`` keeps this set in step with
 # ``system/supervisord.conf``. ``github`` is the one it cannot see: ``github-sync`` is
 # only written once GitHub sync is enabled.
+# ``machine`` is the row of the machine origin, which the workspace's boot writes
+# (``forward_port.register_machine_origin``) and the share gateway admits the owner alone to.
 RESERVED_APP_NAMES: Final[frozenset[str]] = frozenset(
-    {"localhost", "auth", "share", "app", "owner", "vm", "host", "env", "github", "agent"}
+    {"localhost", "auth", "share", "app", "owner", "vm", "host", "env", "github", "agent", "machine"}
 )
 RESERVED_APP_NAME_PREFIXES: Final[tuple[str, ...]] = ("host-", "agent-")
 

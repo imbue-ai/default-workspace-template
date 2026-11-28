@@ -491,6 +491,7 @@ name = "bootstrap"
 version = "0.1.0"
 source = { editable = "system/libs/bootstrap" }
 dependencies = [
+    { name = "app-registration" },
     { name = "loguru" },
 ]
 
@@ -501,6 +502,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "app-registration", editable = "system/libs/app_registration" },
     { name = "loguru", specifier = ">=0.7.0" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
 ]

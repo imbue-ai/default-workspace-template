@@ -2,6 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from app_registration import forward_port
 from loguru import logger
 
 from app_manifest.errors import AppRegistrationError
@@ -180,6 +181,21 @@ def test_a_row_that_fails_validation_is_skipped_and_logged(tmp_path: Path) -> No
     assert len(captured) == 2
     assert "bad" in captured[0] and "critical" in captured[0]
     assert "name" in captured[1]
+
+
+def test_the_machine_origins_row_is_left_out_without_a_word(tmp_path: Path) -> None:
+    registry = tmp_path / "apps.toml"
+    forward_port.register(registry, "good", "http://localhost:5000", is_icon_declined=True)
+    forward_port.register_machine_origin(registry, "http://host.docker.internal:1990")
+    captured: list[str] = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level="WARNING")
+    try:
+        rows = read_registry(registry)
+    finally:
+        logger.remove(sink_id)
+
+    assert [row.name for row in rows] == ["good"]
+    assert captured == []
 
 
 def test_unknown_keys_on_a_row_are_ignored(tmp_path: Path) -> None:
