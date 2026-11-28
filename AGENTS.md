@@ -214,7 +214,7 @@ An app can have two repositories, and they are different things. The **published
 
 **A request about GitHub can mean three things.** Do the one the user asked for. When it is unclear which, ask once, and say the difference in a line each, in the user's terms:
 
-- **This app's own repository** ("push this app to GitHub", "put this on GitHub"): a private repository holding just the app and its history. It shows the changes to that one app, and is where the app can later be published from or run on its own. Give the app its repository without syncing the workspace (the `github-sync` skill, "One app, or the whole workspace").
+- **This app's own repository** ("push this app to GitHub", "put this on GitHub"): a private repository holding just the app and its history. It shows the changes to that one app, and suits an app they may later publish or run on its own. Give the app its repository without syncing the workspace (the `github-sync` skill, "One app, or the whole workspace").
 - **The whole workspace** ("back up my Studio", "sync everything to GitHub"): one private repository of everything committed here, updated on every change. It is closer to a backup (the `github-sync` skill).
 - **Publishing** ("publish", "share", "release", "so others can install it"): a version of the app other people can install, private unless they ask for public (the `publish-app` skill).
 
