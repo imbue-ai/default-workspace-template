@@ -27,6 +27,10 @@ class PortUnavailableError(AppInstallError, ValueError):
     """The requested port is held by another app or service."""
 
 
+class PortNotAllocatedError(AppInstallError, KeyError):
+    """An app's manifest declares a port its record holds no number for."""
+
+
 class GitCommandError(AppInstallError):
     """A git command the installer ran failed."""
 

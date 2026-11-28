@@ -124,6 +124,7 @@ def add_command(repo_root: Path, package: str, port: int | None) -> None:
         name=str(outcome.record.name),
         package=outcome.record.package,
         port=outcome.record.port,
+        ports=dict(outcome.record.ports),
         changed_paths=list(outcome.changed_paths),
     )
 
@@ -154,6 +155,7 @@ def _install_fields(outcome: InstallOutcome) -> dict[str, object]:
         "name": str(outcome.record.name),
         "package": outcome.record.package,
         "port": outcome.record.port,
+        "ports": dict(outcome.record.ports),
         "ref": outcome.ref,
         "version": outcome.record.upstream_version,
         "upstream_url": outcome.record.upstream_url,
@@ -254,6 +256,7 @@ def regenerate_command(repo_root: Path, name: str | None) -> None:
         "regenerated",
         changed_paths=list(outcome.changed_paths),
         reassigned_ports=dict(outcome.port_by_reassigned_name),
+        changed_ports={name: dict(ports) for name, ports in outcome.ports_by_changed_name.items()},
     )
 
 
@@ -289,6 +292,7 @@ def _migration_fields(outcome: MigrateOutcome) -> dict[str, object]:
         "name": plan.name,
         "package": plan.package,
         "port": plan.port,
+        "ports": dict(plan.ports),
         "moves": [list(move) for move in plan.moves],
         "references": [reference.model_dump(mode="json") for reference in plan.references],
         "notes": list(plan.notes),

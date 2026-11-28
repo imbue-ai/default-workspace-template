@@ -163,7 +163,8 @@ the Screen's lease verbs under the fleet's paths, so the fleet CLI's exit codes 
 
 Agents drive Chromium through the CDP proxy on `127.0.0.1:8083` (its own port: the
 service's is published to the desktop and an unauthenticated CDP endpoint must not travel
-with it), at `ws://127.0.0.1:8083/<name>/<token>` with the token `attach` minted for one
+with it; `app.toml` declares it and neko's 8091 under `[[ports]]`, which keeps `app-install`
+from giving either to a user app), at `ws://127.0.0.1:8083/<name>/<token>` with the token `attach` minted for one
 agent. Every frame is gated on the Screen's lease: the token's agent may drive while it
 holds the lease (a frame touches the lease's idle clock and the profile's input clock),
 a free Screen is taken on the first frame, and a human holding control refuses the frame

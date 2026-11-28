@@ -20,6 +20,7 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from loguru import logger
 from pydantic import Field
 
+from app_install.errors import PortNotAllocatedError
 from app_install.paths import APP_SKILLS_DIRNAME
 from app_install.paths import APPS_DIRECTORY
 from app_install.paths import MANIFEST_FILENAME
@@ -94,8 +95,16 @@ def program_names(manifest: AppManifest) -> tuple[str, ...]:
     return (str(manifest.program), *(f"{manifest.name}-{service.role}" for service in manifest.services))
 
 
-def _resolve_placeholders(text: str, port: int) -> str:
-    return text.replace(PORT_PLACEHOLDER, str(port)).replace(HOST_PLACEHOLDER, LOOPBACK_HOST)
+def port_row_name(name: str, port_name: str) -> str:
+    """The name a port a browser reaches is registered under: the app's, then the port's."""
+    return f"{name}-{port_name}"
+
+
+def _resolve_placeholders(text: str, record: AppRecord) -> str:
+    resolved = text.replace(PORT_PLACEHOLDER, str(record.port)).replace(HOST_PLACEHOLDER, LOOPBACK_HOST)
+    for port_name, number in record.ports.items():
+        resolved = resolved.replace(f"{{port:{port_name}}}", str(number))
+    return resolved
 
 
 def _package_relative_directory(package: str) -> str:
@@ -185,7 +194,16 @@ def _program_conf(
 
 
 def derive_files(repo_root: Path, record: AppRecord, manifest: AppManifest) -> DerivedFiles:
-    """Everything the workspace needs outside the app's directory in order to run the app and find its skills."""
+    """Everything the workspace needs outside the app's directory in order to run the app and find its skills.
+
+    Raises PortNotAllocatedError when the manifest declares a port the record holds no number for.
+    """
+    unallocated = sorted(port.name for port in manifest.ports if port.name not in record.ports)
+    if unallocated:
+        raise PortNotAllocatedError(
+            f"the record of {record.name} holds no number for the ports {unallocated} its manifest declares: "
+            f"run `uv run --no-sync app-install regenerate {record.name}`"
+        )
     package = record.package
     is_python = is_python_app(repo_root, package)
     manifest_relative_path = f"{_package_relative_directory(package)}/{MANIFEST_FILENAME}"
@@ -195,7 +213,8 @@ def derive_files(repo_root: Path, record: AppRecord, manifest: AppManifest) -> D
     text_by_path: dict[str, str] = {}
 
     # The main program registers the manifest and the port before it starts, which is how the shell, the
-    # forwarder, and the evals evidence capture learn which program serves the app.
+    # forwarder, and the evals evidence capture learn which program serves the app. A further port a browser
+    # reaches is registered as a row of its own, hidden from every open surface.
     main_command = (
         str(manifest.run.command) if manifest.run is not None and manifest.run.command else str(manifest.name)
     )
@@ -206,7 +225,7 @@ def derive_files(repo_root: Path, record: AppRecord, manifest: AppManifest) -> D
         else {f"{scaffold_env_prefix(manifest.name)}_PORT": PORT_PLACEHOLDER}
     )
     main_argv = _entry_argv(main_command, package, is_python) + [
-        _resolve_placeholders(argument, record.port) for argument in main_args
+        _resolve_placeholders(argument, record) for argument in main_args
     ]
     registration = [
         "python3",
@@ -216,26 +235,39 @@ def derive_files(repo_root: Path, record: AppRecord, manifest: AppManifest) -> D
         "--url",
         f"http://localhost:{record.port}",
     ]
+    port_registrations = [
+        [
+            "python3",
+            _FORWARD_PORT,
+            "--name",
+            port_row_name(str(manifest.name), port.name),
+            "--url",
+            f"http://localhost:{record.ports[port.name]}",
+            "--internal",
+        ]
+        for port in manifest.ports
+        if port.browser
+    ]
     main_program = str(manifest.program)
     text_by_path[(SUPERVISORD_DROPIN_DIRECTORY / f"{main_program}.conf").as_posix()] = _program_conf(
         main_program,
         manifest_relative_path,
         band,
-        [*setup_steps, registration, _wrapped_in_secrets(main_argv, secret_files)],
-        {name: _resolve_placeholders(value, record.port) for name, value in main_environment.items()},
+        [*setup_steps, registration, *port_registrations, _wrapped_in_secrets(main_argv, secret_files)],
+        {name: _resolve_placeholders(value, record) for name, value in main_environment.items()},
     )
 
     for service in manifest.services:
         service_program = f"{manifest.name}-{service.role}"
         service_argv = _entry_argv(str(service.command), package, is_python) + [
-            _resolve_placeholders(argument, record.port) for argument in service.args
+            _resolve_placeholders(argument, record) for argument in service.args
         ]
         text_by_path[(SUPERVISORD_DROPIN_DIRECTORY / f"{service_program}.conf").as_posix()] = _program_conf(
             service_program,
             manifest_relative_path,
             band,
             [*setup_steps, _wrapped_in_secrets(service_argv, secret_files)],
-            {name: _resolve_placeholders(value, record.port) for name, value in service.env.items()},
+            {name: _resolve_placeholders(value, record) for name, value in service.env.items()},
         )
 
     link_target_by_path = {

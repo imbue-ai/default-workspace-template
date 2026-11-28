@@ -22,6 +22,7 @@ from app_install.derived import DerivedFiles
 from app_install.derived import derive_files
 from app_install.derived import describe_differences
 from app_install.derived import existing_derived_paths
+from app_install.derived import port_row_name
 from app_install.derived import write_derived_files
 from app_install.errors import AppAlreadyRegisteredError
 from app_install.errors import AppNotFoundError
@@ -43,6 +44,7 @@ from app_install.paths import UPSTREAM_REF_PREFIX
 from app_install.paths import app_directory
 from app_install.paths import manifest_path
 from app_install.paths import secret_file_path
+from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
 from app_install.publishing import pending_publish_path
 from app_install.updating import data_snapshots_path
@@ -52,6 +54,7 @@ from app_manifest.errors import AppManifestError
 from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import check_declares_no_record_tables
+from app_manifest.manifest import check_fixes_no_port_number
 from app_manifest.manifest import load_manifest
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
@@ -80,6 +83,10 @@ class RegenerateOutcome(FrozenModel):
     changed_paths: tuple[str, ...] = Field(description="Every file rewritten or removed, repo-relative")
     port_by_reassigned_name: dict[str, int] = Field(
         description="The new port of each app that shared one with an app whose record is older"
+    )
+    ports_by_changed_name: dict[str, dict[str, int]] = Field(
+        description="The further ports of each app whose record's ports changed, by the port's name: its "
+        "manifest gained or lost one, or one shared its number"
     )
 
 
@@ -184,21 +191,26 @@ def add_app(
     write its record, and generate its derived files.
 
     Raises AppNotFoundError for a directory with no manifest, AppAlreadyRegisteredError for an app that has a
-    record, ManifestLoadError for a manifest that carries the tables an app with a record does not declare,
-    CollisionError when it would take a name something in the workspace holds, and PortUnavailableError for a
-    requested port that is taken. Nothing is written when it raises.
+    record, ManifestLoadError for a manifest that carries the tables an app with a record does not declare or
+    gives a port a number, CollisionError when it would take a name something in the workspace holds, and
+    PortUnavailableError for a requested port that is taken. Nothing is written when it raises.
     """
     manifest = load_app_manifest(repo_root, package, AppOrigin.LOCAL)
     records = load_all_records(repo_root)
     if any(record.package == package for record in records):
         raise AppAlreadyRegisteredError(f"the app at system/apps/{package} already has a record")
-    # The app has no record yet, so its manifest was read as a built-in app's, which may carry these tables.
+    # The app has no record yet, so its manifest was read as a built-in app's, which may carry these tables
+    # and fix its ports' numbers.
     check_declares_no_record_tables(manifest_path(repo_root, package), manifest)
+    check_fixes_no_port_number(manifest_path(repo_root, package), manifest)
     collisions = find_collisions(repo_root, package, manifest, frozenset())
     if collisions:
         raise CollisionError(collisions)
     port = allocate_port(repo_root, records, requested_port, is_bound)
-    record = AppRecord(name=manifest.name, package=package, port=port, origin=AppOrigin.LOCAL)
+    ports = allocate_named_ports(
+        repo_root, records, [declared.name for declared in manifest.ports], {}, {port}, is_bound
+    )
+    record = AppRecord(name=manifest.name, package=package, port=port, ports=ports, origin=AppOrigin.LOCAL)
     written_record_path = write_record(repo_root, record)
     changed = write_derived_files(repo_root, package, derive_files(repo_root, record, manifest))
     return AddOutcome(record=record, changed_paths=(written_record_path.relative_to(repo_root).as_posix(), *changed))
@@ -218,9 +230,9 @@ def _first_commit_time(repo_root: Path, relative_path: str) -> int:
 def _resolve_duplicate_ports(
     repo_root: Path, records: tuple[AppRecord, ...], is_bound: Callable[[int], bool]
 ) -> tuple[tuple[AppRecord, ...], dict[str, int]]:
-    """The records with a new port for every app that shares one with an app whose record was committed earlier,
-    and each new port by the app's name: two branches can each allocate the same port, since each sees only its
-    own worktree. Nothing is written."""
+    """The records with a new number for every port that shares one with a port of an app whose record was
+    committed earlier, or with an earlier port of its own app, and each new main port by the app's name: two
+    branches can each allocate the same port, since each sees only its own worktree. Nothing is written."""
     ordered = sorted(
         records,
         key=lambda record: (
@@ -229,15 +241,41 @@ def _resolve_duplicate_ports(
         ),
     )
     kept: list[AppRecord] = []
+    claimed: set[int] = set()
     reassigned: dict[str, int] = {}
     for record in ordered:
-        if all(record.port != other.port for other in kept):
-            kept.append(record)
-            continue
-        new_port = allocate_port(repo_root, tuple(kept) + tuple(records), None, is_bound)
-        kept.append(record.model_copy_update(to_update(record.field_ref().port, new_port)))
-        reassigned[str(record.name)] = new_port
+        resolved = record
+        if record.port in claimed:
+            new_port = allocate_port(repo_root, (*kept, *records), None, is_bound)
+            resolved = resolved.model_copy_update(to_update(resolved.field_ref().port, new_port))
+            reassigned[str(record.name)] = new_port
+        claimed.add(resolved.port)
+        for port_name, number in sorted(record.ports.items()):
+            if number in claimed:
+                # With the app's record as it now stands, so a port just given it is not given it again.
+                number = allocate_port(repo_root, (*kept, resolved, *records), None, is_bound)
+                resolved = resolved.model_copy_update(
+                    to_update(resolved.field_ref().ports, {**resolved.ports, port_name: number})
+                )
+            claimed.add(number)
+        kept.append(resolved)
     return tuple(sorted(kept, key=lambda record: str(record.name))), reassigned
+
+
+def _with_declared_ports(
+    repo_root: Path,
+    records: tuple[AppRecord, ...],
+    record: AppRecord,
+    manifest: AppManifest,
+    is_bound: Callable[[int], bool],
+) -> AppRecord:
+    """``record`` holding a number for exactly the ports ``manifest`` declares: the one it already has for a
+    port, and a newly allocated one for a port the manifest gained. ``records`` are every app's, as they now
+    stand."""
+    ports = allocate_named_ports(
+        repo_root, records, [declared.name for declared in manifest.ports], record.ports, set(), is_bound
+    )
+    return record.model_copy_update(to_update(record.field_ref().ports, ports))
 
 
 def _skill_link_collisions(repo_root: Path, derived_by_record: Sequence[tuple[AppRecord, DerivedFiles]]) -> list[str]:
@@ -261,8 +299,9 @@ def _skill_link_collisions(repo_root: Path, derived_by_record: Sequence[tuple[Ap
 
 
 def regenerate(repo_root: Path, name: str | None, is_bound: Callable[[int], bool]) -> RegenerateOutcome:
-    """Rewrite the derived files of the app registered as ``name``, or of every app, after giving a new port to any
-    app that shares one.
+    """Rewrite the derived files of the app registered as ``name``, or of every app, after giving a new number to
+    any port that shares one and bringing each such app's recorded ports in line with its manifest's: a port
+    the manifest gained is given a number, and one it lost is dropped.
 
     Raises AppNotFoundError for a name with no record, and CollisionError when a skill an app carries would take
     the place of one the workspace or another app holds. Nothing is written when it raises.
@@ -270,36 +309,59 @@ def regenerate(repo_root: Path, name: str | None, is_bound: Callable[[int], bool
     recorded = load_all_records(repo_root)
     if name is not None and all(str(record.name) != name for record in recorded):
         raise AppNotFoundError(f"no app record for {name!r}")
-    records, reassigned = _resolve_duplicate_ports(repo_root, recorded, is_bound)
-    derived_by_record = [
-        (record, derive_files(repo_root, record, load_app_manifest(repo_root, record.package, record.origin)))
-        for record in records
-        if name is None or str(record.name) == name or str(record.name) in reassigned
-    ]
+    recorded_by_name = {str(record.name): record for record in recorded}
+    deduplicated, reassigned = _resolve_duplicate_ports(repo_root, recorded, is_bound)
+    record_by_name = {str(record.name): record for record in deduplicated}
+    derived_by_record: list[tuple[AppRecord, DerivedFiles]] = []
+    for record_name in sorted(record_by_name):
+        deduplicated_record = record_by_name[record_name]
+        is_regenerated = (
+            name is None or record_name == name or deduplicated_record != recorded_by_name[record_name]
+        )
+        if not is_regenerated:
+            continue
+        manifest = load_app_manifest(repo_root, deduplicated_record.package, deduplicated_record.origin)
+        record = _with_declared_ports(
+            repo_root, tuple(record_by_name.values()), deduplicated_record, manifest, is_bound
+        )
+        record_by_name[record_name] = record
+        derived_by_record.append((record, derive_files(repo_root, record, manifest)))
     collisions = _skill_link_collisions(repo_root, derived_by_record)
     if collisions:
         raise CollisionError(tuple(collisions))
+    changed_records = [
+        record for record, _derived in derived_by_record if record != recorded_by_name[str(record.name)]
+    ]
     changed: list[str] = [
-        write_record(repo_root, record).relative_to(repo_root).as_posix()
-        for record, _derived in derived_by_record
-        if str(record.name) in reassigned
+        write_record(repo_root, record).relative_to(repo_root).as_posix() for record in changed_records
     ]
     for record, derived in derived_by_record:
         changed.extend(write_derived_files(repo_root, record.package, derived))
-    return RegenerateOutcome(changed_paths=tuple(changed), port_by_reassigned_name=reassigned)
+    return RegenerateOutcome(
+        changed_paths=tuple(changed),
+        port_by_reassigned_name=reassigned,
+        ports_by_changed_name={
+            str(record.name): dict(record.ports)
+            for record in changed_records
+            if record.ports != recorded_by_name[str(record.name)].ports
+        },
+    )
 
 
 def check(repo_root: Path) -> tuple[str, ...]:
     """Every way the tree departs from what the records and manifests call for; empty when it is consistent.
 
-    A derived file that differs from what the generator writes, an app whose manifest cannot be read, two apps on
-    one port, and an app that collides with something else in the workspace are each a problem.
+    A derived file that differs from what the generator writes, an app whose manifest cannot be read, a port
+    recorded twice, an app whose recorded ports are not the ones its manifest declares, and an app that collides
+    with something else in the workspace are each a problem.
     """
     problems: list[str] = []
     records = load_all_records(repo_root)
-    names_by_port: dict[int, list[str]] = {}
+    holders_by_port: dict[int, list[str]] = {}
     for record in records:
-        names_by_port.setdefault(record.port, []).append(str(record.name))
+        holders_by_port.setdefault(record.port, []).append(str(record.name))
+        for port_name, number in record.ports.items():
+            holders_by_port.setdefault(number, []).append(f"{record.name} (its {port_name} port)")
         try:
             manifest = load_app_manifest(repo_root, record.package, record.origin)
         except (AppNotFoundError, AppManifestError) as e:
@@ -315,13 +377,20 @@ def check(repo_root: Path) -> tuple[str, ...]:
             f"{record.name}: {problem}"
             for problem in find_collisions(repo_root, record.package, manifest, frozenset())
         )
+        declared_ports = sorted(declared.name for declared in manifest.ports)
+        if sorted(record.ports) != declared_ports:
+            problems.append(
+                f"{record.name}: its record holds the ports {sorted(record.ports)} but its manifest declares "
+                f"{declared_ports}; run `uv run --no-sync app-install regenerate {record.name}`"
+            )
+            continue
         derived = derive_files(repo_root, record, manifest)
         problems.extend(
             f"{record.name}: {difference}" for difference in describe_differences(repo_root, record.package, derived)
         )
-    for port, names in sorted(names_by_port.items()):
-        if len(names) > 1:
-            problems.append(f"port {port} is recorded for more than one app: {', '.join(sorted(names))}")
+    for port, holders in sorted(holders_by_port.items()):
+        if len(holders) > 1:
+            problems.append(f"port {port} is recorded more than once: {', '.join(sorted(holders))}")
     return tuple(problems)
 
 
@@ -389,7 +458,7 @@ def _remove_machine_state(repo_root: Path, name: str, problems: list[str]) -> tu
 
 def uninstall_app(repo_root: Path, name: str, runtime: WorkspaceRuntimeInterface) -> UninstallOutcome:
     """Remove the app registered as ``name``: its directory, its record, and its derived files, then have
-    supervisord drop its programs, remove its registry row, and commit the removal. An update or a publish of
+    supervisord drop its programs, remove its registry rows, and commit the removal. An update or a publish of
     the app that was waiting, and the sync service's state for it, go with it.
 
     The app's stored data under ``data/.apps/<name>/`` and its secret files are kept, and its repositories are
@@ -421,6 +490,11 @@ def uninstall_app(repo_root: Path, name: str, runtime: WorkspaceRuntimeInterface
     registry_failure = runtime.remove_registry_row(name)
     if registry_failure is not None:
         problems.append(f"the app's registry row was not removed: {registry_failure}")
+    # A port a browser reaches has a row of its own; a port that has none is a no-op to remove.
+    for port_name in sorted(record.ports):
+        port_row_failure = runtime.remove_registry_row(port_row_name(name, port_name))
+        if port_row_failure is not None:
+            problems.append(f"the registry row of the app's {port_name} port was not removed: {port_row_failure}")
     for label, prefix in (("upstream", UPSTREAM_REF_PREFIX), ("published", PUBLISHED_REF_PREFIX)):
         ref_failure = runtime.delete_ref(f"{prefix}{name}")
         if ref_failure is not None:

@@ -1,8 +1,8 @@
-"""Which loopback port a user app's main program gets.
+"""Which loopback port a user app's main program gets, and each further port its manifest declares.
 
 A port is the lowest one at or above 8080 that nothing in the workspace holds: no supervisord
-program registers on it, no registry row names it, no app record has it, it is not one of the
-ports the Screen holds without a program line, and nothing is bound to it right now.
+program registers on it, no registry row names it, no app record has it, no app without a record
+declares it as a fixed port in its manifest, and nothing is bound to it right now.
 """
 
 import re
@@ -11,22 +11,25 @@ import tomllib
 from collections.abc import Callable
 from collections.abc import Mapping
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from pathlib import Path
 from typing import Final
 
 from loguru import logger
 
 from app_install.errors import PortUnavailableError
+from app_install.paths import APPS_DIRECTORY
+from app_install.paths import MANIFEST_FILENAME
 from app_install.paths import supervisord_conf_files
+from app_manifest.errors import AppManifestError
+from app_manifest.manifest import ManifestReadMode
+from app_manifest.manifest import load_manifest
 from app_manifest.records import HIGHEST_PORT
 from app_manifest.records import LOWEST_PORT
 from app_manifest.records import AppRecord
 from app_manifest.registry_location import registry_path
 
 LOWEST_AUTOMATIC_PORT: Final[int] = 8080
-# The Screen's CDP proxy and its video server: the first has no program line, and the second's port sits only in a
-# comment of a program that is usually stopped, so neither a conf scan nor a bind check sees them.
-RESERVED_PORTS: Final[frozenset[int]] = frozenset({8083, 8091})
 _LOCALHOST_PORT_PATTERN: Final[re.Pattern[str]] = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)")
 
 
@@ -75,14 +78,43 @@ def _registry_ports(repo_root: Path) -> set[int]:
     return {port for port in ports if port is not None}
 
 
+def _fixed_ports(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
+    """Every port an app without a record declares with a number in its manifest: one it holds although no
+    program line registers it and nothing may be bound to it now (a program that is usually stopped)."""
+    apps_directory = repo_root / APPS_DIRECTORY
+    if not apps_directory.is_dir():
+        return set()
+    recorded_packages = {record.package for record in records}
+    ports: set[int] = set()
+    for directory in sorted(apps_directory.iterdir()):
+        path = directory / MANIFEST_FILENAME
+        if directory.name in recorded_packages or not path.is_file():
+            continue
+        try:
+            manifest = load_manifest(path, repo_root=repo_root, mode=ManifestReadMode.TOLERANT)
+        except AppManifestError as e:
+            logger.debug("Reading no fixed ports from {}, which cannot be read: {}", path, e)
+            continue
+        ports.update(port.number for port in manifest.ports if port.number is not None)
+    return ports
+
+
 def ports_in_use(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
     """Every port the workspace's files say is taken."""
     return (
         _supervisord_ports(repo_root)
         | _registry_ports(repo_root)
         | {record.port for record in records}
-        | RESERVED_PORTS
+        | {number for record in records for number in record.ports.values()}
+        | _fixed_ports(repo_root, records)
     )
+
+
+def _lowest_free_port(taken: AbstractSet[int], is_bound: Callable[[int], bool]) -> int:
+    for port in range(LOWEST_AUTOMATIC_PORT, HIGHEST_PORT + 1):
+        if port not in taken and not is_bound(port):
+            return port
+    raise PortUnavailableError(f"no free port at or above {LOWEST_AUTOMATIC_PORT}")
 
 
 def allocate_port(
@@ -102,7 +134,25 @@ def allocate_port(
         if requested_port in taken or is_bound(requested_port):
             raise PortUnavailableError(f"port {requested_port} is already in use by another app or service")
         return requested_port
-    for port in range(LOWEST_AUTOMATIC_PORT, HIGHEST_PORT + 1):
-        if port not in taken and not is_bound(port):
-            return port
-    raise PortUnavailableError(f"no free port at or above {LOWEST_AUTOMATIC_PORT}")
+    return _lowest_free_port(taken, is_bound)
+
+
+def allocate_named_ports(
+    repo_root: Path,
+    records: Sequence[AppRecord],
+    names: Sequence[str],
+    kept_port_by_name: Mapping[str, int],
+    own_ports: AbstractSet[int],
+    is_bound: Callable[[int], bool],
+) -> dict[str, int]:
+    """A port for each of the ``names`` an app's manifest declares: the one ``kept_port_by_name`` already has
+    for the name, and otherwise the lowest free one. ``own_ports`` are ports of the app that ``records`` do not
+    hold yet (its main port, while it is being registered). A kept port is not probed: the app itself may be
+    listening on it. Raises PortUnavailableError when no port is free."""
+    port_by_name = {name: kept_port_by_name[name] for name in names if name in kept_port_by_name}
+    taken = ports_in_use(repo_root, records) | set(own_ports) | set(port_by_name.values())
+    for name in names:
+        if name not in port_by_name:
+            port_by_name[name] = _lowest_free_port(taken, is_bound)
+            taken.add(port_by_name[name])
+    return port_by_name

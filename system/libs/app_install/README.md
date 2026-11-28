@@ -62,9 +62,16 @@ Do not edit one: change the manifest and run `app-install regenerate`.
 
 ## Ports and names
 
-A port is the lowest one at or above 8080 that no supervisord program, no registry row, and no app record uses, that is not one of the two ports the Screen holds without a program line (8083 and 8091), and that nothing is bound to.
+A port is the lowest one at or above 8080 that no supervisord program, no registry row, and no app record uses, that no app without a record declares with a `number` in its manifest (the Screen declares the two it holds without a program line, 8083 and 8091), and that nothing is bound to.
 The port reaches the app through its environment, so no file in the app's directory holds it; anything that calls an app finds its URL by name, with the app SDK's `resolve_app_url`.
 Two branches can each allocate the same port; `check` reports it and `regenerate` gives a new port to the app whose record was committed later.
+
+A port the app's manifest declares under `[[ports]]` gets its number by the same rule, kept in the record's `[ports]` table by the port's name and passed to the app's programs as `{port:<name>}` in `[run]` and `[[services]]`.
+`add`, `install`, `migrate` and `update` give each declared port a number, and `regenerate` brings the record in line with the manifest: a port the manifest gained gets a number, one it lost is dropped, and the others keep theirs (`changed_ports` in its result).
+`check` reports a record whose ports are not the ones its manifest declares.
+A port declared with `browser = true` is one a page in a browser connects to: the app's main program registers it, after the app itself, as the registry row `<app name>-<port name>`, hidden from every open surface, and `uninstall` removes the row.
+The row of a browser port the manifest later drops stays until it is removed with `python3 system/scripts/forward_port.py --remove --name <app name>-<port name>`.
+A user app's manifest gives no port a `number`: `add` refuses one, and only an app without a record fixes a port that way, to keep it from being given out.
 
 An app is refused before anything is written when it would take a name something in the workspace already holds: the app's name, a program, a console script, a skill, a routine id, or an environment unit's file name.
 An app's name may not be another app's name followed by a hyphen and more, or the start of one: an app's background programs are named `<app name>-<role>`, so one of the two would be taken for a program of the other.

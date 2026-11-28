@@ -40,12 +40,15 @@ from app_install.paths import APPS_DIRECTORY
 from app_install.paths import STATE_DIRECTORY
 from app_install.paths import UPSTREAM_REF_PREFIX
 from app_install.paths import manifest_path
+from app_install.ports import allocate_named_ports
+from app_install.ports import is_port_bound
 from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import load_manifest
 from app_manifest.records import REGENERABLE_FILENAMES
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
+from app_manifest.records import load_all_records
 from app_manifest.records import load_record
 from app_manifest.records import write_record
 
@@ -286,10 +289,20 @@ def _finish(
     collisions = find_collisions(worktree, record.package, manifest, frozenset())
     if collisions:
         raise CollisionError(collisions)
+    # The new version may declare a port the last one did not, or none for one it did.
+    ports = allocate_named_ports(
+        repo_root,
+        load_all_records(worktree),
+        [declared.name for declared in manifest.ports],
+        record.ports,
+        set(),
+        is_port_bound,
+    )
     updated_record = record.model_copy_update(
         to_update(record.field_ref().upstream_commit, pending.commit),
         to_update(record.field_ref().upstream_tree, run_git(repo_root, ["rev-parse", f"{pending.commit}^{{tree}}"])),
         to_update(record.field_ref().upstream_version, manifest.version or ""),
+        to_update(record.field_ref().ports, ports),
     )
     write_record(worktree, updated_record)
     write_derived_files(worktree, record.package, derive_files(worktree, updated_record, manifest))

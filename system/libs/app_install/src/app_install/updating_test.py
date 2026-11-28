@@ -380,3 +380,24 @@ def test_the_command_reports_an_update_and_an_update_that_stopped(tmp_path: Path
     assert report["worktree"] == "data/.state/app_install/worktrees/notes"
     assert (waiting.exit_code, json.loads(waiting.output)["result"]) == (1, "refused")
     assert "--continue" in json.loads(waiting.output)["detail"]
+
+
+def test_an_update_gives_a_port_the_new_version_declares_a_number(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    (published / "app.toml").write_text(
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nversion = "0.2.0"\n'
+        '\n[[ports]]\nname = "stream"\nbrowser = true\n'
+    )
+    commit_all(published, "notes 0.2.0")
+    run_git(published, ["tag", "v0.2.0"])
+
+    outcome = update_app(workspace, "notes", None, False, RecordingRuntime(repo_root=workspace))
+
+    record = load_record(workspace, "notes")
+    assert outcome.result is UpdateResult.UPDATED
+    # Whatever is bound on this machine is stepped over, so only the port's place is known: after the app's own.
+    assert (record.port, sorted(record.ports)) == (8080, ["stream"])
+    assert record.ports["stream"] > 8080
+    conf = (workspace / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert f"forward_port.py --name notes-stream --url http://localhost:{record.ports['stream']} --internal" in conf
+    assert check(workspace) == ()

@@ -211,11 +211,116 @@ def test_two_apps_on_one_port_are_reported_and_the_one_recorded_later_is_moved(t
     before = check(tmp_path)
     outcome = regenerate(tmp_path, None, never_bound)
 
-    assert "port 8080 is recorded for more than one app: alpha, zebra" in before
+    assert "port 8080 is recorded more than once: alpha, zebra" in before
     assert outcome.port_by_reassigned_name == {"alpha": 8081}
     assert load_record(tmp_path, "zebra").port == 8080
     assert load_record(tmp_path, "alpha").port == 8081
     assert check(tmp_path) == ()
+
+
+_STREAM_AND_METRICS_PORTS = """
+[[ports]]
+name = "stream"
+browser = true
+
+[[ports]]
+name = "metrics"
+"""
+
+
+def test_adding_an_app_gives_each_port_its_manifest_declares_a_number_after_its_main_one(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "digest"), None, never_bound)
+
+    outcome = add_app(tmp_path, write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS), None, never_bound)
+
+    assert (outcome.record.port, outcome.record.ports) == (8081, {"stream": 8082, "metrics": 8083})
+    assert load_record(tmp_path, "notes") == outcome.record
+    conf = (tmp_path / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert "forward_port.py --name notes-stream --url http://localhost:8082 --internal" in conf
+    assert check(tmp_path) == ()
+    # The next app steps over every one of them.
+    assert add_app(tmp_path, write_user_app(tmp_path, "shelf"), None, never_bound).record.port == 8084
+
+
+def test_a_user_app_that_fixes_the_number_of_a_port_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", '\n[[ports]]\nname = "stream"\nnumber = 9000\n')
+
+    with pytest.raises(ManifestLoadError, match="gives no port a number"):
+        add_app(tmp_path, package, None, never_bound)
+
+    assert not record_path(tmp_path, "notes").exists()
+    assert not (tmp_path / "system" / "supervisord.conf.d").exists()
+
+
+def test_regenerate_follows_the_ports_a_manifest_gained_and_lost_and_keeps_the_others(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS)
+    add_app(tmp_path, package, None, never_bound)
+    add_app(tmp_path, write_user_app(tmp_path, "digest"), None, never_bound)
+    manifest = tmp_path / "system" / "apps" / package / "app.toml"
+    manifest.write_text(
+        manifest.read_text().replace('[[ports]]\nname = "metrics"\n', '[[ports]]\nname = "admin"\nbrowser = true\n')
+    )
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, "notes", never_bound)
+
+    assert before == (
+        "notes: its record holds the ports ['metrics', 'stream'] but its manifest declares ['admin', 'stream']; "
+        "run `uv run --no-sync app-install regenerate notes`",
+    )
+    # stream keeps its number; admin gets the lowest one nothing holds, which is not the one metrics just gave up
+    # while the record still held it.
+    assert load_record(tmp_path, "notes").ports == {"stream": 8081, "admin": 8084}
+    assert outcome.ports_by_changed_name == {"notes": {"stream": 8081, "admin": 8084}}
+    assert outcome.port_by_reassigned_name == {}
+    assert sorted(outcome.changed_paths) == ["system/config/apps/notes.toml", "system/supervisord.conf.d/notes.conf"]
+    assert check(tmp_path) == ()
+
+
+def test_a_port_recorded_twice_is_reported_and_the_later_holder_is_moved(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    # Two branches each gave out 8081: one as an app's stream port, the other as an app's main port.
+    for record, committer_date in (
+        (
+            AppRecord(name="zebra", package="zebra", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL),
+            "2026-01-01T00:00:00+00:00",
+        ),
+        (
+            AppRecord(name="alpha", package="alpha", port=8081, ports={"stream": 8080}, origin=AppOrigin.LOCAL),
+            "2026-01-02T00:00:00+00:00",
+        ),
+    ):
+        write_user_app(tmp_path, str(record.name), '\n[[ports]]\nname = "stream"\n')
+        write_record(tmp_path, record)
+        _git(tmp_path, "add", "-A")
+        _git(tmp_path, "commit", "-q", "-m", f"add {record.name}", committer_date=committer_date)
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert "port 8080 is recorded more than once: alpha (its stream port), zebra" in before
+    assert "port 8081 is recorded more than once: alpha, zebra (its stream port)" in before
+    assert load_record(tmp_path, "zebra") == AppRecord(
+        name="zebra", package="zebra", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL
+    )
+    assert (load_record(tmp_path, "alpha").port, load_record(tmp_path, "alpha").ports) == (8082, {"stream": 8083})
+    assert outcome.port_by_reassigned_name == {"alpha": 8082}
+    assert outcome.ports_by_changed_name == {"alpha": {"stream": 8083}}
+    assert check(tmp_path) == ()
+
+
+def test_uninstalling_removes_the_row_of_each_port_the_app_was_given(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS), None, never_bound)
+    runtime = RecordingRuntime(repo_root=tmp_path)
+
+    outcome = uninstall_app(tmp_path, "notes", runtime)
+
+    assert outcome.problems == ()
+    assert [call for call in runtime.calls if call.startswith("remove_registry_row")] == [
+        "remove_registry_row notes",
+        "remove_registry_row notes-metrics",
+        "remove_registry_row notes-stream",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -356,6 +461,7 @@ def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_r
             "name": "notes",
             "package": "notes",
             "port": 8093,
+            "ports": {},
             "changed_paths": ["system/config/apps/notes.toml", "system/supervisord.conf.d/notes.conf"],
         },
     )
@@ -377,6 +483,7 @@ def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_r
         "result": "regenerated",
         "changed_paths": ["system/supervisord.conf.d/notes.conf"],
         "reassigned_ports": {},
+        "changed_ports": {},
     }
 
 

@@ -126,6 +126,28 @@ def _make_workspace(
     return root
 
 
+# The Screen as a workspace ships it, as far as ports go: it holds two that no
+# program line registers, and declares them so that no user app is given one.
+_SCREEN_MANIFEST = """\
+name = "screen"
+display_name = "Screen"
+internal = true
+
+[[ports]]
+name = "cdp-proxy"
+number = 8083
+
+[[ports]]
+name = "neko"
+number = 8091
+"""
+
+
+def _add_the_screen(root: Path) -> None:
+    (root / "system/apps/screen").mkdir(parents=True)
+    (root / "system/apps/screen/app.toml").write_text(_SCREEN_MANIFEST)
+
+
 def _nothing_bound(port: int) -> bool:
     return False
 
@@ -474,14 +496,16 @@ def test_a_program_declared_in_the_main_config_is_still_seen(tmp_path: Path) -> 
 def test_auto_picked_port_avoids_a_port_held_by_a_dropin(tmp_path: Path) -> None:
     """8080 and 8081 are taken by drop-ins alone, so the next app gets 8082, and the one after it steps over 8083."""
     root = _make_workspace(tmp_path / "workspace", {"browser": 8081, "dashboard": 8080})
+    _add_the_screen(root)
 
     assert _register(root, "news") == 8082
-    # 8083 is the Screen's CDP proxy, which has no program line, and news holds 8082.
+    # 8083 is the Screen's CDP proxy, which has no program line and is declared in its manifest, and news
+    # holds 8082.
     assert _register(root, "notes") == 8084
 
 
 def test_the_screen_video_server_port_is_never_picked(tmp_path: Path) -> None:
-    """8091 is the Screen's neko port, which no config scan or bind probe sees.
+    """8091 is the Screen's neko port, which no config scan or bind probe sees: its manifest declares it.
 
     With 8080-8090 taken, the auto pick must skip 8091 and an explicit --port 8091
     must be refused, or the new app takes the port and the Screen cannot start.
@@ -489,6 +513,7 @@ def test_the_screen_video_server_port_is_never_picked(tmp_path: Path) -> None:
     root = _make_workspace(
         tmp_path / "workspace", {f"app{port}": port for port in range(8080, 8091)}
     )
+    _add_the_screen(root)
 
     assert _register(root, "news") == 8092
     refused = _scaffold(root, "notes", "--port", "8091")

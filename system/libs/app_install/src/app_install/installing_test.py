@@ -311,3 +311,21 @@ def test_list_says_modified_only_for_a_committed_difference_outside_the_regenera
     commit_all(workspace, "Change the greeting")
     assert listed() == [("notes", "modified", True), ("shelf", "owned", False)]
     assert [app.state for app in list_apps(workspace)] == [AppState.MODIFIED, AppState.OWNED]
+
+
+def test_installing_gives_each_port_the_app_declares_a_number_of_this_workspace(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    add_app(workspace, write_user_app(workspace, "digest"), None, never_bound)
+    commit_all(workspace, "Add the digest app")
+    published = make_published_app_repository(
+        tmp_path / "published-notes", "notes", '\nversion = "0.1.0"\n\n[[ports]]\nname = "stream"\nbrowser = true\n'
+    )
+    run_git(published, ["tag", "v0.1.0"])
+
+    outcome = install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert (outcome.record.port, outcome.record.ports) == (8081, {"stream": 8082})
+    assert load_record(workspace, "notes") == outcome.record
+    conf = (workspace / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert "forward_port.py --name notes-stream --url http://localhost:8082 --internal" in conf
+    assert check(workspace) == ()

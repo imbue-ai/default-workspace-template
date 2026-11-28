@@ -30,6 +30,7 @@ from pydantic import Field
 from app_install.collisions import find_collisions
 from app_install.derived import derive_files
 from app_install.derived import describe_differences
+from app_install.derived import port_row_name
 from app_install.derived import program_names
 from app_install.derived import write_derived_files
 from app_install.errors import AppAlreadyRegisteredError
@@ -40,6 +41,7 @@ from app_install.paths import ROUTINES_DIRECTORY
 from app_install.paths import app_directory
 from app_install.paths import manifest_path
 from app_install.paths import program_conf_path
+from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
 from app_install.ports import local_port_of_row
 from app_install.ports import read_registry_rows
@@ -81,6 +83,7 @@ class MigrationPlan(FrozenModel):
     name: str = Field(description="The app's name")
     package: str = Field(description="The app's directory under system/apps/")
     port: int = Field(description="The port the app keeps")
+    ports: dict[str, int] = Field(description="The port of each further one the app's manifest declares, by name")
     moves: tuple[tuple[str, str], ...] = Field(
         description="Each routine file that moves into the app, as (from, to), repo-relative"
     )
@@ -110,6 +113,18 @@ def _own_port(repo_root: Path, manifest: AppManifest) -> int | None:
         if port is not None:
             return port
     return None
+
+
+def _own_named_ports(repo_root: Path, manifest: AppManifest) -> dict[str, int]:
+    """The port each further one the manifest declares already runs on: the one a registry row named after the
+    app and the port holds, so that a page that reaches it keeps its address."""
+    port_by_row_name = {str(row.get("name")): local_port_of_row(row) for row in read_registry_rows(repo_root)}
+    own_ports: dict[str, int] = {}
+    for declared in manifest.ports:
+        port = port_by_row_name.get(port_row_name(str(manifest.name), declared.name))
+        if port is not None:
+            own_ports[declared.name] = port
+    return own_ports
 
 
 def _routine_files_of(repo_root: Path, name: str) -> list[Path]:
@@ -185,7 +200,15 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
     port = _own_port(repo_root, manifest)
     if port is None:
         port = allocate_port(repo_root, records, None, is_bound)
-    record = AppRecord(name=manifest.name, package=package, port=port, origin=AppOrigin.LOCAL)
+    ports = allocate_named_ports(
+        repo_root,
+        records,
+        [declared.name for declared in manifest.ports],
+        _own_named_ports(repo_root, manifest),
+        {port},
+        is_bound,
+    )
+    record = AppRecord(name=manifest.name, package=package, port=port, ports=ports, origin=AppOrigin.LOCAL)
     app_relative = (APPS_DIRECTORY / package).as_posix()
     # The program files the app was given by hand are the app's own; the generated ones replace them.
     own_program_files = frozenset(
@@ -197,6 +220,12 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
         problems.append(
             f"its manifest lists [wiring] programs {[str(program) for program in manifest.wiring.programs]}; "
             "declare each as a [[services]] entry and convert it again"
+        )
+    fixed_port_names = [declared.name for declared in manifest.ports if declared.number is not None]
+    if fixed_port_names:
+        problems.append(
+            f"its manifest gives the ports {fixed_port_names} a number; the workspace allocates the ports of an "
+            "app with a record, so take each number out and convert it again"
         )
     problems.extend(_program_file_problems(repo_root, record, manifest))
 
@@ -221,6 +250,7 @@ def plan_migration(repo_root: Path, package: str, is_bound: Callable[[int], bool
         name=name,
         package=package,
         port=port,
+        ports=ports,
         moves=tuple(moves),
         references=references,
         scope_exclude=tuple(scope_exclude),
@@ -276,7 +306,12 @@ def _apply(repo_root: Path, plan: MigrationPlan, steps: list[_UndoStep]) -> tupl
     manifest = load_manifest(manifest_file, repo_root=repo_root, mode=ManifestReadMode.TOLERANT)
 
     record = AppRecord(
-        name=manifest.name, package=plan.package, port=plan.port, origin=AppOrigin.LOCAL, references=plan.references
+        name=manifest.name,
+        package=plan.package,
+        port=plan.port,
+        ports=plan.ports,
+        origin=AppOrigin.LOCAL,
+        references=plan.references,
     )
     record_file = record_path(repo_root, plan.name)
     if not record_file.parent.is_dir():

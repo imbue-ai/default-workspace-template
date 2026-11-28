@@ -41,6 +41,7 @@ from app_install.paths import UPSTREAM_REF_PREFIX
 from app_install.paths import app_directory
 from app_install.paths import manifest_path
 from app_install.paths import secret_file_path
+from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
 from app_manifest.errors import AppManifestError
 from app_manifest.errors import InvalidManifestValueError
@@ -177,8 +178,18 @@ def install_app(
         collisions = find_collisions(worktree, package, manifest, frozenset())
         if collisions:
             raise CollisionError(collisions)
+        # The worktree's records hold this app's main port by now, so no further port is given it.
+        ports = allocate_named_ports(
+            repo_root,
+            load_all_records(worktree),
+            [declared.name for declared in manifest.ports],
+            {},
+            set(),
+            is_bound,
+        )
         record = unversioned_record.model_copy_update(
-            to_update(unversioned_record.field_ref().upstream_version, manifest.version or "")
+            to_update(unversioned_record.field_ref().upstream_version, manifest.version or ""),
+            to_update(unversioned_record.field_ref().ports, ports),
         )
         write_record(worktree, record)
         write_derived_files(worktree, package, derive_files(worktree, record, manifest))

@@ -248,6 +248,42 @@ def test_an_app_with_no_program_file_gets_a_port_and_a_generated_one(tmp_path: P
     assert check(tmp_path) == ()
 
 
+def test_converting_an_app_gives_each_declared_port_a_number_and_keeps_one_its_row_already_has(
+    tmp_path: Path,
+) -> None:
+    ports = '\n[[ports]]\nname = "stream"\nbrowser = true\n\n[[ports]]\nname = "metrics"\n'
+    package = write_user_app(tmp_path, "notes", ports)
+    write_workspace_file(
+        tmp_path,
+        "data/.state/apps.toml",
+        '[[apps]]\nname = "notes"\nurl = "http://localhost:8087"\n\n'
+        '[[apps]]\nname = "notes-stream"\nurl = "http://localhost:8095"\n',
+    )
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+
+    assert (outcome.is_converted, outcome.plan.port, outcome.plan.ports) == (
+        True,
+        8087,
+        {"stream": 8095, "metrics": 8080},
+    )
+    assert load_record(tmp_path, "notes").ports == {"stream": 8095, "metrics": 8080}
+    conf = (tmp_path / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert "forward_port.py --name notes-stream --url http://localhost:8095 --internal" in conf
+    assert check(tmp_path) == ()
+
+
+def test_a_port_with_a_fixed_number_keeps_an_app_from_converting(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", '\n[[ports]]\nname = "stream"\nnumber = 9000\n')
+    before = _tree(tmp_path)
+
+    outcome = migrate_app(tmp_path, package, never_bound, is_dry_run=False)
+
+    assert outcome.is_converted is False
+    assert "gives the ports ['stream'] a number" in outcome.problems[0]
+    assert _tree(tmp_path) == before
+
+
 def test_wiring_programs_keep_an_app_from_converting_until_they_are_services(tmp_path: Path) -> None:
     package = write_user_app(tmp_path, "notes", '\n[wiring]\nprograms = ["notes-display"]\n')
     write_workspace_file(tmp_path, "system/supervisord.conf.d/notes-display.conf", "[program:notes-display]\n")
