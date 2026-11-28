@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from app_install.errors import WorkspaceSourceError
+from app_install.interfaces import WorkspaceRuntimeInterface
+from app_install.paths import APPS_DIRECTORY
 from app_install.paths import PYPROJECT_FILENAME
 
 
@@ -53,3 +55,30 @@ def read_workspace_sources(project_directory: Path, app_prefix: str) -> tuple[st
         if not is_inside_app and resolved not in workspace_sources:
             workspace_sources.append(resolved)
     return tuple(workspace_sources)
+
+
+def fit_lock_to_workspace(worktree: Path, package: str, runtime: WorkspaceRuntimeInterface) -> tuple[str, ...]:
+    """Have the lock of the app ``package`` in ``worktree`` hold in this workspace, and return the directories
+    of the workspace its project depends on by path. An app that depends on none has a lock that holds anywhere
+    and is left alone. One that does was locked against its publisher's copy of that code, so when its lock is
+    not what this workspace's copy calls for, the lock is made again here.
+
+    Raises WorkspaceSourceError when the app depends on a directory this workspace does not have, and when its
+    lock cannot be made again.
+    """
+    app_prefix = (APPS_DIRECTORY / package).as_posix()
+    workspace_packages = read_workspace_sources(worktree / app_prefix, app_prefix)
+    missing = [path for path in workspace_packages if not (worktree / path).is_dir()]
+    if missing:
+        raise WorkspaceSourceError(
+            f"{app_prefix} depends on {', '.join(missing)}, part of an Imbue Studio workspace that this one does "
+            "not have: the app was made for another version of the workspace"
+        )
+    if workspace_packages and runtime.check_lock(worktree / app_prefix) is not None:
+        relock_failure = runtime.relock_app(worktree, package)
+        if relock_failure is not None:
+            raise WorkspaceSourceError(
+                f"the lock of {app_prefix} does not hold against this workspace's {', '.join(workspace_packages)} "
+                f"and could not be made again: {relock_failure}"
+            )
+    return workspace_packages
