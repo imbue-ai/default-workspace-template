@@ -1,6 +1,6 @@
 ---
 name: publish-app
-description: Publish one app this workspace built (or installed and then changed) to a GitHub repository of its own on the user's account, private unless the user wants it public, as a version another workspace can install with install-app. Handles the first publish of an app, every later version, and making a published app public. Use only when the user asks to publish, share, release or put on GitHub an app or a new version of one. To share a whole workspace, use publish-template instead.
+description: Publish one app this workspace built (or installed and then changed) to a GitHub repository of its own on the user's account, private unless the user wants it public, as a version another workspace can install with install-app. Handles the first publish of an app, every later version, and making a published app public. Use only when the user asks to publish, share or release an app or a new version of one. A push or a backup is github-sync; a whole workspace is publish-template.
 metadata:
   author: imbue
 ---
