@@ -101,6 +101,12 @@ accounts, its network -- and could contain mistakes or malicious code. You
 cannot rule that out by reading it, so the safeguard is the user's informed
 consent.
 
+When you already know the repository is private (the user said so, or their
+list showed it), first request the permission to download it (scope
+`github-git`, permission `github-git-read`; the `connect-external-service`
+skill has the command), in a tool call of its own: the approval then waits
+while they answer and is not a second stop.
+
 BEFORE running the installer, tell the user in plain language that you are
 about to add code that **Imbue has not verified and that could be malicious**,
 name where it comes from, and ask them to confirm they trust that source and
@@ -133,9 +139,7 @@ The command asks nothing and ends in one JSON line. Act on its `result`:
   GitHub read permission yourself, as any other latchkey permission request
   (the `connect-external-service` skill has the command; scope `github-git`,
   permission `github-git-read`), end the turn, and run the installer again
-  once it is granted. When you already know the repository is private (the
-  user said so, or their list showed it), file this request before step 2's
-  question, so the approval waits while they answer and is not a second stop.
+  once it is granted.
 - `unreachable` or `refused` -- say what went wrong in plain words, from
   `detail`.
 
