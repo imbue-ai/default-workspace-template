@@ -653,7 +653,8 @@ class PortSpec(FrozenModel):
 
     The workspace gives the port of an app with a record its number, keeps it in the record, and passes it to
     the app's programs as ``{port:<name>}``. An app with no record (a built-in app) states the ``number`` it
-    holds instead, so that no other app is given it.
+    holds instead, so that no other app is given it; for such an app that may be its main port, when its own
+    code registers the port and no program file names it.
     """
 
     name: str = Field(description="What the port is for, in one lowercase word or a few joined by hyphens")
