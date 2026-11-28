@@ -43,6 +43,7 @@ from app_install.paths import manifest_path
 from app_install.paths import secret_file_path
 from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
+from app_install.workspace_sources import fit_lock_to_workspace
 from app_manifest.errors import AppManifestError
 from app_manifest.errors import InvalidManifestValueError
 from app_manifest.manifest import AppManifest
@@ -75,6 +76,10 @@ class InstallOutcome(FrozenModel):
         description="The system packages and tools the app declares that could not be installed"
     )
     manifest: AppManifest = Field(description="The installed app's manifest, for what it asks an adopter to do")
+    workspace_packages: tuple[str, ...] = Field(
+        description="The directories of this workspace the app's project depends on by path; empty for an app "
+        "that would run anywhere"
+    )
     problems: tuple[str, ...] = Field(
         description="What could not be done outside the tree (programs not started); the app is installed all the same"
     )
@@ -130,8 +135,9 @@ def install_app(
 
     Raises MissingCommandError when git has no ``git subtree``, RepositoryUnreachableError when the repository
     cannot be read, NotAnAppError when it holds no app,
-    CollisionError when the app would take a name something in the workspace holds, and GitCommandError when the
-    app cannot be added or landed. The primary checkout is unchanged when it raises.
+    CollisionError when the app would take a name something in the workspace holds, WorkspaceSourceError when
+    the app depends on code of a workspace that this one does not have, and GitCommandError when the app cannot
+    be added or landed. The primary checkout is unchanged when it raises.
     """
     require_git_subtree(repo_root)
     ref = resolve_ref(repo_root, url, requested_ref)
@@ -193,6 +199,7 @@ def install_app(
         )
         write_record(worktree, record)
         write_derived_files(worktree, package, derive_files(worktree, record, manifest))
+        workspace_packages = fit_lock_to_workspace(worktree, package, runtime)
         run_git(worktree, ["add", "--all"])
         run_git(worktree, ["commit", "--quiet", "-m", f"app-install: register {name}"])
         land_commit(repo_root, run_git(worktree, ["rev-parse", "HEAD"]))
@@ -224,5 +231,6 @@ def install_app(
         missing_dependencies=missing_dependencies,
         unresolved_environment=unresolved_environment,
         manifest=manifest,
+        workspace_packages=workspace_packages,
         problems=tuple(problems),
     )

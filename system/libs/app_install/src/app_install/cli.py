@@ -175,6 +175,7 @@ def _install_fields(outcome: InstallOutcome) -> dict[str, object]:
             ],
             "missing_dependencies": list(outcome.missing_dependencies),
             "unresolved_environment": list(outcome.unresolved_environment),
+            "workspace_packages": list(outcome.workspace_packages),
         },
         "problems": list(outcome.problems),
     }

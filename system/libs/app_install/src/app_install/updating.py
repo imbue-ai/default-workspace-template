@@ -29,6 +29,7 @@ from app_install.errors import GitCommandError
 from app_install.errors import NoSnapshotError
 from app_install.errors import NotInstalledAppError
 from app_install.errors import UpdateInProgressError
+from app_install.errors import WorkspaceSourceError
 from app_install.git import fetch_commit
 from app_install.git import land_commit
 from app_install.git import require_git_subtree
@@ -42,6 +43,7 @@ from app_install.paths import UPSTREAM_REF_PREFIX
 from app_install.paths import manifest_path
 from app_install.ports import allocate_named_ports
 from app_install.ports import is_port_bound
+from app_install.workspace_sources import fit_lock_to_workspace
 from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import load_manifest
@@ -228,6 +230,15 @@ def _merge_new_version(
     return ()
 
 
+def _fit_lock_failure(worktree: Path, package: str, runtime: WorkspaceRuntimeInterface) -> str | None:
+    """Why the app's lock could not be made to hold in this workspace, None when it holds."""
+    try:
+        fit_lock_to_workspace(worktree, package, runtime)
+    except WorkspaceSourceError as e:
+        return str(e)
+    return None
+
+
 def _holds_new_version(repo_root: Path, worktree: Path, commit: str) -> bool:
     """Whether the worktree's history holds the squash of the upstream ``commit`` that ``git subtree`` merges, and
     the primary checkout's does not yet: a merge that was taken back in the worktree leaves none."""
@@ -306,11 +317,12 @@ def _finish(
     )
     write_record(worktree, updated_record)
     write_derived_files(worktree, record.package, derive_files(worktree, updated_record, manifest))
+    lock_failure = _fit_lock_failure(worktree, record.package, runtime)
     run_git(worktree, ["add", "--all"])
     if run_git(worktree, ["status", "--porcelain"]):
         run_git(worktree, ["commit", "--quiet", "-m", f"app-install: register {name} at {pending.ref}"])
 
-    check_failure = runtime.verify_app(worktree, record.package)
+    check_failure = lock_failure or runtime.verify_app(worktree, record.package)
     if check_failure is not None:
         return UpdateOutcome(
             result=UpdateResult.TESTS_FAILED,

@@ -249,6 +249,37 @@ def test_an_update_whose_checks_fail_waits_in_its_worktree_with_the_live_app_unt
     assert load_record(workspace, "notes").upstream_version == "0.2.0"
 
 
+def test_an_update_to_a_version_on_workspace_code_makes_its_lock_again_for_this_workspace(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    write_workspace_file(workspace, "system/libs/helper/pyproject.toml", '[project]\nname = "helper"\n')
+    commit_all(workspace, "The workspace's helper library")
+    (published / "pyproject.toml").write_text(
+        '[project]\nname = "notes"\nversion = "0.2.0"\ndependencies = ["helper"]\n\n'
+        '[tool.uv.sources]\nhelper = { path = "../../libs/helper" }\n'
+    )
+    _publish(published, "0.2.0", _notes_py("good morning", 10), "the publisher's lock of 0.2.0\n")
+    runtime = RecordingRuntime(repo_root=workspace, lock_failure="error: The lockfile needs to be updated")
+
+    updated = update_app(workspace, "notes", None, False, runtime)
+
+    assert updated.result is UpdateResult.UPDATED
+    assert runtime.calls.index("relock_app notes") < runtime.calls.index("verify_app notes")
+    assert _app_file(workspace, "uv.lock").read_text() == "relocked\n"
+    assert run_git(workspace, ["status", "--porcelain"]) == ""
+
+    # A lock that cannot be made again here stops the next update where failing checks would.
+    _publish(published, "0.3.0", _notes_py("good evening", 10), "the publisher's lock of 0.3.0\n")
+    failing = RecordingRuntime(
+        repo_root=workspace, lock_failure="error: The lockfile needs to be updated", relock_failure="uv lock exited 2"
+    )
+
+    stopped = update_app(workspace, "notes", None, False, failing)
+
+    assert stopped.result is UpdateResult.TESTS_FAILED
+    assert "could not be made again: uv lock exited 2" in stopped.detail
+    assert "verify_app notes" not in failing.calls
+
+
 def test_an_update_that_no_longer_merges_into_the_live_app_leaves_it_as_it_was(tmp_path: Path) -> None:
     workspace, published = _installed_notes(tmp_path)
     _publish(published, "0.2.0", _notes_py("good morning", 10), "lock of 0.2.0\n")

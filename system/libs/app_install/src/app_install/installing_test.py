@@ -9,6 +9,7 @@ from app_install.conftest import RepositoryHostStandIn
 from app_install.errors import CollisionError
 from app_install.errors import NotAnAppError
 from app_install.errors import RepositoryUnreachableError
+from app_install.errors import WorkspaceSourceError
 from app_install.git import run_git
 from app_install.installing import install_app
 from app_install.mock_runtime_test import RecordingRuntime
@@ -279,6 +280,88 @@ def test_the_command_reports_what_was_installed_and_what_the_app_still_needs(tmp
     assert report["problems"][0].startswith("supervisord did not start the app's programs")
     assert (again.exit_code, json.loads(again.output)["result"]) == (1, "collision")
     assert (not_an_app.exit_code, json.loads(not_an_app.output)["result"]) == (1, "not_an_app")
+
+
+_PROJECT_ON_WORKSPACE_CODE = """\
+[project]
+name = "notes"
+version = "0.1.0"
+dependencies = ["helper"]
+
+[tool.uv.sources]
+helper = { path = "../../libs/helper", editable = true }
+"""
+
+
+def _published_notes_on_workspace_code(tmp_path: Path) -> Path:
+    """A published notes app whose project depends on a library of the workspace it was built in."""
+    published = make_published_app_repository(tmp_path / "published-notes", "notes")
+    (published / "pyproject.toml").write_text(_PROJECT_ON_WORKSPACE_CODE)
+    (published / "uv.lock").write_text("the publisher's lock\n")
+    commit_all(published, "notes: uses the workspace's helper library")
+    return published
+
+
+def _workspace_with_helper_library(tmp_path: Path) -> Path:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    write_workspace_file(workspace, "system/libs/helper/pyproject.toml", '[project]\nname = "helper"\n')
+    commit_all(workspace, "The workspace's helper library")
+    return workspace
+
+
+def test_an_app_on_workspace_code_gets_a_lock_of_this_workspace_when_its_own_does_not_hold(tmp_path: Path) -> None:
+    workspace = _workspace_with_helper_library(tmp_path)
+    published = _published_notes_on_workspace_code(tmp_path)
+    runtime = RecordingRuntime(repo_root=workspace, lock_failure="error: The lockfile needs to be updated")
+
+    outcome = install_app(workspace, f"file://{published}", None, runtime, never_bound)
+
+    assert outcome.workspace_packages == ("system/libs/helper",)
+    assert "relock_app notes" in runtime.calls
+    assert run_git(workspace, ["show", "HEAD:system/apps/notes/uv.lock"]) == "relocked"
+    assert run_git(workspace, ["status", "--porcelain"]) == ""
+    # A lock is made from the app's other files, so the app is still as it was installed.
+    (listed,) = list_apps(workspace)
+    assert listed.state is AppState.INSTALLED
+
+
+def test_an_app_on_workspace_code_keeps_a_lock_that_holds_here(tmp_path: Path) -> None:
+    workspace = _workspace_with_helper_library(tmp_path)
+    published = _published_notes_on_workspace_code(tmp_path)
+    runtime = RecordingRuntime(repo_root=workspace)
+
+    outcome = install_app(workspace, f"file://{published}", None, runtime, never_bound)
+
+    assert outcome.workspace_packages == ("system/libs/helper",)
+    assert "check_lock" in runtime.calls
+    assert "relock_app notes" not in runtime.calls
+    assert run_git(workspace, ["show", "HEAD:system/apps/notes/uv.lock"]) == "the publisher's lock"
+
+
+def test_an_app_on_code_this_workspace_does_not_have_is_refused_and_the_workspace_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published = _published_notes_on_workspace_code(tmp_path)
+    before = _state(workspace)
+
+    with pytest.raises(WorkspaceSourceError, match="system/libs/helper, part of an Imbue Studio workspace"):
+        install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert _state(workspace) == before
+
+
+def test_an_app_that_depends_on_nothing_of_the_workspace_has_its_lock_left_alone(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published = make_published_app_repository(tmp_path / "published-notes", "notes")
+    (published / "pyproject.toml").write_text('[project]\nname = "notes"\nversion = "0.1.0"\n')
+    commit_all(published, "notes: a project of its own")
+    runtime = RecordingRuntime(repo_root=workspace, lock_failure="error: The lockfile needs to be updated")
+
+    outcome = install_app(workspace, f"file://{published}", None, runtime, never_bound)
+
+    assert outcome.workspace_packages == ()
+    assert "check_lock" not in runtime.calls
 
 
 def test_list_says_modified_only_for_a_committed_difference_outside_the_regenerable_set(tmp_path: Path) -> None:
