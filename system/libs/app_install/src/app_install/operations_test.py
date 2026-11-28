@@ -212,7 +212,7 @@ def test_two_apps_on_one_port_are_reported_and_the_one_recorded_later_is_moved(t
     before = check(tmp_path)
     outcome = regenerate(tmp_path, None, never_bound)
 
-    assert "port 8080 is recorded more than once: alpha, zebra" in before
+    assert "port 8080 is held more than once: alpha, zebra" in before
     assert outcome.port_by_reassigned_name == {"alpha": 8081}
     assert load_record(tmp_path, "zebra").port == 8080
     assert load_record(tmp_path, "alpha").port == 8081
@@ -299,8 +299,8 @@ def test_a_port_recorded_twice_is_reported_and_the_later_holder_is_moved(tmp_pat
     before = check(tmp_path)
     outcome = regenerate(tmp_path, None, never_bound)
 
-    assert "port 8080 is recorded more than once: alpha (its stream port), zebra" in before
-    assert "port 8081 is recorded more than once: alpha, zebra (its stream port)" in before
+    assert "port 8080 is held more than once: alpha (its stream port), zebra" in before
+    assert "port 8081 is held more than once: alpha, zebra (its stream port)" in before
     assert load_record(tmp_path, "zebra") == AppRecord(
         name="zebra", package="zebra", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL
     )
@@ -323,14 +323,52 @@ def test_a_recorded_port_an_app_without_a_record_fixes_is_reported_and_the_recor
     outcome = regenerate(tmp_path, None, never_bound)
 
     assert before == (
-        "port 8080 is recorded more than once: notes, screen (its proxy port, fixed in its manifest)",
-        "port 8081 is recorded more than once: notes (its stream port), "
+        "port 8080 is held more than once: notes, screen (its proxy port, fixed in its manifest)",
+        "port 8081 is held more than once: notes (its stream port), "
         "screen (its video port, fixed in its manifest)",
     )
     assert (load_record(tmp_path, "notes").port, load_record(tmp_path, "notes").ports) == (8082, {"stream": 8083})
     assert outcome.port_by_reassigned_name == {"notes": 8082}
     assert outcome.ports_by_changed_name == {"notes": {"stream": 8083}}
     assert check(tmp_path) == ()
+
+
+def test_a_recorded_port_a_built_in_program_file_registers_is_reported_and_the_recorded_one_is_moved(
+    tmp_path: Path,
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    assert check(tmp_path) == ()
+    # An app the workspace ships arrives on the port notes was given, as an update of the workspace can bring.
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/gallery.conf",
+        "[program:gallery]\ncommand=python3 system/scripts/forward_port.py --name gallery "
+        "--url http://localhost:8080\n",
+    )
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert before == (
+        "port 8080 is held more than once: notes, "
+        "system/supervisord.conf.d/gallery.conf (registered by its program)",
+    )
+    assert load_record(tmp_path, "notes").port == 8081
+    assert outcome.port_by_reassigned_name == {"notes": 8081}
+    assert check(tmp_path) == ()
+
+
+def test_an_apps_own_program_file_does_not_hold_its_port_against_it_even_when_edited_by_hand(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    program_file = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"
+    program_file.write_text(program_file.read_text().split("\n", 1)[1])
+
+    problems = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert not any("held more than once" in problem for problem in problems)
+    assert outcome.port_by_reassigned_name == {}
+    assert load_record(tmp_path, "notes").port == 8080
 
 
 def test_uninstalling_removes_the_row_of_each_port_the_app_was_given(tmp_path: Path) -> None:

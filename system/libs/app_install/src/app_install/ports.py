@@ -17,6 +17,7 @@ from typing import Final
 
 from loguru import logger
 
+from app_install.derived import is_generated_for
 from app_install.errors import PortUnavailableError
 from app_install.paths import APPS_DIRECTORY
 from app_install.paths import MANIFEST_FILENAME
@@ -103,6 +104,28 @@ def fixed_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> dict[in
                 holders_by_port.setdefault(port.number, []).append(
                     f"{manifest.name} (its {port.name} port, fixed in its manifest)"
                 )
+    return holders_by_port
+
+
+def _is_program_file_of(path: Path, record: AppRecord) -> bool:
+    """Whether the program file at ``path`` is the recorded app's own: one the generator wrote for it, or one
+    named as its programs are, which holds for a file edited by hand since."""
+    name = str(record.name)
+    return is_generated_for(path, record.package) or path.stem == name or path.stem.startswith(f"{name}-")
+
+
+def unrecorded_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> dict[int, list[str]]:
+    """Every port held by something that has no record, with what holds it: a port an app without a record
+    fixes in its manifest, and a port a program file registers that is no recorded app's own (a built-in app's,
+    a service's, an app from before records). A record that comes to hold one of these shares its port with
+    something `regenerate` cannot move."""
+    holders_by_port = fixed_port_holders(repo_root, records)
+    for path in supervisord_conf_files(repo_root):
+        if any(_is_program_file_of(path, record) for record in records):
+            continue
+        relative_path = path.relative_to(repo_root).as_posix()
+        for port in sorted({int(match.group(1)) for match in _LOCALHOST_PORT_PATTERN.finditer(path.read_text())}):
+            holders_by_port.setdefault(port, []).append(f"{relative_path} (registered by its program)")
     return holders_by_port
 
 

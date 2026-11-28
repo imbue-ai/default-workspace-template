@@ -275,7 +275,8 @@ def derive_files(repo_root: Path, record: AppRecord, manifest: AppManifest) -> D
     return DerivedFiles(text_by_path=text_by_path, link_target_by_path=link_target_by_path)
 
 
-def _is_generated_for(path: Path, package: str) -> bool:
+def is_generated_for(path: Path, package: str) -> bool:
+    """Whether the file at ``path`` is one the generator wrote for the app ``package``."""
     try:
         first_line = path.read_text(encoding="utf-8").split("\n", 1)[0]
     except (OSError, UnicodeDecodeError) as e:
@@ -301,7 +302,7 @@ def existing_derived_paths(repo_root: Path, package: str) -> tuple[str, ...]:
         paths.extend(
             path.relative_to(repo_root).as_posix()
             for path in sorted(dropin_directory.glob("*.conf"))
-            if path.is_file() and _is_generated_for(path, package)
+            if path.is_file() and is_generated_for(path, package)
         )
     skills_directory = repo_root / SKILLS_DIRECTORY
     if skills_directory.is_dir():
