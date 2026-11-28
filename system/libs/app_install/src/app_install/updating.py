@@ -43,6 +43,7 @@ from app_install.paths import UPSTREAM_REF_PREFIX
 from app_install.paths import manifest_path
 from app_install.ports import allocate_named_ports
 from app_install.ports import is_port_bound
+from app_install.ports import records_holding_ports
 from app_install.workspace_sources import fit_lock_to_workspace
 from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
@@ -50,7 +51,6 @@ from app_manifest.manifest import load_manifest
 from app_manifest.records import REGENERABLE_FILENAMES
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
-from app_manifest.records import load_all_records
 from app_manifest.records import load_record
 from app_manifest.records import write_record
 
@@ -303,7 +303,7 @@ def _finish(
     # The new version may declare a port the last one did not, or none for one it did.
     ports = allocate_named_ports(
         repo_root,
-        load_all_records(worktree),
+        records_holding_ports(repo_root, worktree),
         [declared.name for declared in manifest.ports],
         record.ports,
         set(),

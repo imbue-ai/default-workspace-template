@@ -412,3 +412,20 @@ def test_installing_gives_each_port_the_app_declares_a_number_of_this_workspace(
     conf = (workspace / "system" / "supervisord.conf.d" / "notes.conf").read_text()
     assert "forward_port.py --name notes-stream --url http://localhost:8082 --internal" in conf
     assert check(workspace) == ()
+
+
+def test_installing_steps_over_a_port_recorded_only_in_the_primary_checkout(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    # Not committed, so the worktree the app is installed in does not hold digest's record, and no program
+    # line names a port no browser reaches.
+    digest_package = write_user_app(workspace, "digest", '\n[[ports]]\nname = "metrics"\n')
+    digest = add_app(workspace, digest_package, None, never_bound)
+    published = make_published_app_repository(
+        tmp_path / "published-notes", "notes", '\nversion = "0.1.0"\n\n[[ports]]\nname = "metrics"\n'
+    )
+
+    outcome = install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert (digest.record.port, digest.record.ports) == (8080, {"metrics": 8081})
+    assert (outcome.record.port, outcome.record.ports) == (8082, {"metrics": 8083})
+    assert check(workspace) == ()

@@ -27,6 +27,7 @@ from app_manifest.manifest import load_manifest
 from app_manifest.records import HIGHEST_PORT
 from app_manifest.records import LOWEST_PORT
 from app_manifest.records import AppRecord
+from app_manifest.records import load_all_records
 from app_manifest.registry_location import registry_path
 
 LOWEST_AUTOMATIC_PORT: Final[int] = 8080
@@ -108,6 +109,15 @@ def ports_in_use(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
         | {number for record in records for number in record.ports.values()}
         | _fixed_ports(repo_root, records)
     )
+
+
+def records_holding_ports(repo_root: Path, worktree: Path) -> tuple[AppRecord, ...]:
+    """Every record whose ports are taken while an app is registered in ``worktree``, a worktree of the checkout
+    at ``repo_root``: the worktree's, which hold the app being registered, and the checkout's own, which may hold
+    one that is not committed yet or was committed after the worktree was made. A port no browser reaches is
+    named nowhere but in its app's record, so no scan of the checkout's other files makes up for a record left
+    out."""
+    return (*load_all_records(repo_root), *load_all_records(worktree))
 
 
 def _lowest_free_port(taken: AbstractSet[int], is_bound: Callable[[int], bool]) -> int:

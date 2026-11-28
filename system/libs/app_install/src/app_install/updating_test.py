@@ -432,3 +432,22 @@ def test_an_update_gives_a_port_the_new_version_declares_a_number(tmp_path: Path
     conf = (workspace / "system" / "supervisord.conf.d" / "notes.conf").read_text()
     assert f"forward_port.py --name notes-stream --url http://localhost:{record.ports['stream']} --internal" in conf
     assert check(workspace) == ()
+
+
+def test_an_update_steps_over_a_port_recorded_only_in_the_primary_checkout(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    # Not committed, so the update's worktree does not hold digest's record.
+    digest_package = write_user_app(workspace, "digest", '\n[[ports]]\nname = "metrics"\n')
+    digest = add_app(workspace, digest_package, None, never_bound)
+    (published / "app.toml").write_text(
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nversion = "0.2.0"\n'
+        '\n[[ports]]\nname = "stream"\n'
+    )
+    commit_all(published, "notes 0.2.0")
+    run_git(published, ["tag", "v0.2.0"])
+
+    outcome = update_app(workspace, "notes", None, False, RecordingRuntime(repo_root=workspace))
+
+    assert outcome.result is UpdateResult.UPDATED
+    assert load_record(workspace, "notes").ports["stream"] not in {digest.record.port, *digest.record.ports.values()}
+    assert check(workspace) == ()

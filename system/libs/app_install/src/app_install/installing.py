@@ -43,6 +43,7 @@ from app_install.paths import manifest_path
 from app_install.paths import secret_file_path
 from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
+from app_install.ports import records_holding_ports
 from app_install.workspace_sources import fit_lock_to_workspace
 from app_manifest.errors import AppManifestError
 from app_manifest.errors import InvalidManifestValueError
@@ -52,7 +53,6 @@ from app_manifest.manifest import load_manifest
 from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
-from app_manifest.records import load_all_records
 from app_manifest.records import record_path
 from app_manifest.records import write_record
 
@@ -162,7 +162,7 @@ def install_app(
             ],
         )
         # The registry is machine state under the primary checkout's data directory, which a worktree lacks.
-        port = allocate_port(repo_root, load_all_records(worktree), None, is_bound)
+        port = allocate_port(repo_root, records_holding_ports(repo_root, worktree), None, is_bound)
         # Written before the manifest is read: an app with a record is read as someone else's, so tables its
         # manifest still carries about its publisher's workspace are not held to this one's tree.
         unversioned_record = AppRecord(
@@ -187,7 +187,7 @@ def install_app(
         # The worktree's records hold this app's main port by now, so no further port is given it.
         ports = allocate_named_ports(
             repo_root,
-            load_all_records(worktree),
+            records_holding_ports(repo_root, worktree),
             [declared.name for declared in manifest.ports],
             {},
             set(),
