@@ -1809,6 +1809,11 @@ def test_a_manifest_that_declares_none_of_them_runs_the_scaffolds_way(tmp_path: 
             "the name of a service role",
             id="port-named-as-a-service-is",
         ),
+        pytest.param(
+            '[[ports]]\nname = "a-stream-with-a-very-long-name"\nbrowser = true\n',
+            "registered as 'notes-a-stream-with-a-very-long-name'.*at most 32 characters",
+            id="browser-port-whose-row-name-the-registry-refuses",
+        ),
         pytest.param('version = "1.2"\n', "semantic version", id="version-with-two-parts"),
         pytest.param('verified_template = "0.11.0"\n', "template release", id="template-version-without-its-prefix"),
         pytest.param('[publish]\nexclude = ["../other"]\n', "publish exclude", id="publish-exclude-leaving-the-app"),
@@ -1860,6 +1865,14 @@ def test_a_manifest_declares_the_ports_it_listens_on_beside_its_main_one(tmp_pat
         ("stream", True, None),
         ("metrics", False, None),
     ]
+
+
+def test_a_port_no_browser_reaches_has_no_row_so_its_name_is_not_held_to_the_registrys_rule(tmp_path: Path) -> None:
+    body = _NOTES_MANIFEST_HEAD + '\n[[ports]]\nname = "a-stream-with-a-very-long-name"\n'
+
+    manifest = load_manifest(_write_manifest_beside_its_icon(tmp_path, body), mode=ManifestReadMode.STRICT)
+
+    assert [(port.name, port.browser) for port in manifest.ports] == [("a-stream-with-a-very-long-name", False)]
 
 
 def test_an_app_with_no_record_may_fix_the_number_of_a_port(tmp_path: Path) -> None:

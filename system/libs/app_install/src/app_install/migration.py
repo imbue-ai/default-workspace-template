@@ -30,7 +30,6 @@ from pydantic import Field
 from app_install.collisions import find_collisions
 from app_install.derived import derive_files
 from app_install.derived import describe_differences
-from app_install.derived import port_row_name
 from app_install.derived import program_names
 from app_install.derived import write_derived_files
 from app_install.errors import AppAlreadyRegisteredError
@@ -49,6 +48,7 @@ from app_manifest.errors import AppManifestError
 from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import load_manifest
+from app_manifest.manifest import port_row_name
 from app_manifest.manifest import scaffold_env_prefix
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord

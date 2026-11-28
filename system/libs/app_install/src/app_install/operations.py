@@ -22,7 +22,6 @@ from app_install.derived import DerivedFiles
 from app_install.derived import derive_files
 from app_install.derived import describe_differences
 from app_install.derived import existing_derived_paths
-from app_install.derived import port_row_name
 from app_install.derived import write_derived_files
 from app_install.errors import AppAlreadyRegisteredError
 from app_install.errors import AppNotFoundError
@@ -56,6 +55,7 @@ from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import check_declares_no_record_tables
 from app_manifest.manifest import check_fixes_no_port_number
 from app_manifest.manifest import load_manifest
+from app_manifest.manifest import port_row_name
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
 from app_manifest.records import load_all_records

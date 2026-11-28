@@ -35,6 +35,7 @@ from app_manifest.primitives import ProgramName
 from app_manifest.primitives import ReferenceNote
 from app_manifest.primitives import ReferencePath
 from app_manifest.primitives import SecretFileName
+from app_manifest.primitives import describe_app_name_problem
 from app_manifest.primitives import is_path_covered_by
 from app_manifest.records import HIGHEST_PORT
 from app_manifest.records import LOWEST_PORT
@@ -642,6 +643,11 @@ class ServiceSpec(FrozenModel):
         return self
 
 
+def port_row_name(name: str, port_name: str) -> str:
+    """The name a port a browser reaches is registered under: the app's, then the port's."""
+    return f"{name}-{port_name}"
+
+
 class PortSpec(FrozenModel):
     """A port the app listens on beside its main one: one entry of the manifest's ``[[ports]]``.
 
@@ -956,14 +962,23 @@ class AppManifest(FrozenModel):
 
     def _check_ports(self, service_roles: Sequence[str]) -> None:
         """Raises InvalidManifestValueError for two ports of one name, a port named as a service is (both follow
-        the app's name, one in a registry row and one in a program), and a program that names a port the app
-        does not declare."""
+        the app's name, one in a registry row and one in a program), a port a browser reaches whose registry row
+        would have a name the registry refuses, and a program that names a port the app does not declare."""
         port_names = [port.name for port in self.ports]
         if len(set(port_names)) != len(port_names):
             raise InvalidManifestValueError(f"port names must be unique, got {port_names}")
         shared_names = sorted(set(port_names) & set(service_roles))
         if shared_names:
             raise InvalidManifestValueError(f"a port may not have the name of a service role, got {shared_names}")
+        for row_name in (port_row_name(self.name, port.name) for port in self.ports if port.browser):
+            # The app's main program registers the row before it starts the app, so a name the registry refuses
+            # would keep the app from starting.
+            row_name_problem = describe_app_name_problem(row_name)
+            if row_name_problem is not None:
+                raise InvalidManifestValueError(
+                    f"a port a browser reaches is registered as {row_name!r}, the app's name and then the "
+                    f"port's, which the registry refuses: {row_name_problem}"
+                )
         known_names = {str(MAIN_PORT_NAME), *port_names}
         program_texts: list[tuple[str, str]] = []
         if self.run is not None:

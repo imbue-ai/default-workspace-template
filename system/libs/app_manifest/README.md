@@ -82,7 +82,8 @@ what this workspace records about an app its agent built or installed, which
   `[[ports]]` entry: a port the app listens on beside its main one, with a
   `name` (lowercase words joined by hyphens, unique within the app, never
   `main` and never a service's role), `browser` (a browser reaches it, so
-  the app's main program registers it as `<name>-<port name>`), and
+  the app's main program registers it as `<name>-<port name>`, which must
+  be a name the registry accepts: 32 characters at most), and
   `number` (the fixed port of an app with no record, which has no record to
   keep an allocated one in); a `{port:<name>}` placeholder must name a
   declared port; and the guidance

@@ -31,6 +31,7 @@ from app_install.paths import SUPERVISORD_DROPIN_DIRECTORY
 from app_install.paths import app_directory
 from app_install.paths import secret_file_path
 from app_manifest.manifest import AppManifest
+from app_manifest.manifest import port_row_name
 from app_manifest.manifest import scaffold_env_prefix
 from app_manifest.records import AppRecord
 
@@ -93,11 +94,6 @@ def app_skill_names(repo_root: Path, package: str) -> tuple[str, ...]:
 def program_names(manifest: AppManifest) -> tuple[str, ...]:
     """The supervisord programs the app runs: its own, then one ``<name>-<role>`` per declared service."""
     return (str(manifest.program), *(f"{manifest.name}-{service.role}" for service in manifest.services))
-
-
-def port_row_name(name: str, port_name: str) -> str:
-    """The name a port a browser reaches is registered under: the app's, then the port's."""
-    return f"{name}-{port_name}"
 
 
 def _resolve_placeholders(text: str, record: AppRecord) -> str:
