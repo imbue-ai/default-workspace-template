@@ -157,10 +157,11 @@ Use the permission and scope names latchkey really has (the
 `connect-external-service` skill lists them), not ones that sound right: an
 adopter's agent files these as requests.
 
-A port the app listens on beside its main one is a `[[ports]]` entry, and the
-program reads its number from `{port:<name>}`
-(`.agents/shared/references/apps/manifest.md`, "How the app runs"). Look for
-one the code or the manifest still writes as a number
+A port the app listens on beside its main one is a `[[ports]]` entry in
+`app.toml` (`name`, and `browser = true` when a page in a browser connects to
+it), and the program reads its number from `{port:<name>}` in the `args` or
+`env` of `[run]` or `[[services]]`. Look for one the code or the manifest
+still writes as a number
 (`git grep -n -i -E 'listen|bind|port' -- system/apps/<package>`) and declare
 it: where the app is installed, that number may already be someone else's.
 Then run `uv run --no-sync app-install regenerate <name>` and commit what it
