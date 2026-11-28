@@ -113,8 +113,10 @@ The record keeps the repository's URL, the commit that was taken, that commit's 
 
 The repository is read anonymously first, and through the workspace's latchkey gateway when that is refused, whether or not GitHub sync is enabled; `needs_github_access` means neither reached it and the GitHub read permission has to be granted first.
 
+An app whose project depends by path on code of the workspace was locked against its publisher's copy of that code. Before the app is landed its lock is checked against this workspace's copy and made again when it does not hold, which leaves the app `installed`; an app that names a directory this workspace does not have is refused, with the workspace unchanged.
+
 After landing, the command installs the system packages and tools the app's `[environment]` declares, has supervisord start the app's programs, and waits for the app's port to answer.
-Its result lists what the app still needs from the user under `needs`: the permissions and secret files it declares (and whether each file exists yet), whether it calls a model, its adaptation notes, the apps it expects that are not here, and anything of its environment that could not be installed.
+Its result lists what the app still needs from the user under `needs`: the permissions and secret files it declares (and whether each file exists yet), whether it calls a model, its adaptation notes, the apps it expects that are not here, anything of its environment that could not be installed, and the directories of the workspace its project depends on (`workspace_packages`).
 A program that runs under a secret file that does not exist yet cannot start, so its port is not waited for.
 
 ## Updating an installed app
@@ -124,7 +126,7 @@ The live app is untouched until the result lands.
 
 - The app's stored data is copied to `data/.state/app_install/snapshots/<name>/` first, out of the backup, and only the newest copy is kept. When the data does not fit on the disk beside itself, the update goes ahead only if the workspace has a recent backup (`no_snapshot` otherwise). A copy that fails, over a file the running app removed meanwhile say, also ends with `no_snapshot`, with the earlier copy left in place.
 - A conflict in `uv.lock` alone is settled by taking the publisher's lock and making it again. Any other conflict ends the run with `conflict`, the files, and the worktree the merge waits in, `data/.state/app_install/worktrees/<name>`: resolve it there, commit, and run the update again with `--continue`.
-- The merged app is registered and regenerated on the port it already has, and its checks are run (its environment syncs from its lock and its tests pass). `tests_failed` leaves the worktree for a fix, and `--continue` picks it up.
+- The merged app is registered and regenerated on the port it already has, the lock of an app that depends on code of the workspace is made again when it does not hold here, and its checks are run (its environment syncs from its lock and its tests pass). `tests_failed` leaves the worktree for a fix, and `--continue` picks it up.
 - Then the result lands as one commit, the record takes the new commit, tree, and version, anything new in `[environment]` is installed, and the app's programs are restarted. A result that does not merge into the primary branch, which changed the same lines while the update waited, is refused with the primary checkout left as it was: merge the primary branch into the waiting worktree, commit, and run the update again with `--continue`.
 
 To give a waiting update up, remove its worktree (`git worktree remove --force data/.state/app_install/worktrees/<name>`): the live app was never touched, and the next `update` starts afresh.
@@ -225,10 +227,18 @@ The tree is refused, with nothing left waiting, when:
 - its manifest fails the authoring check, names no version, or names one that is not newer than the last published (`refused`);
 - the secret scan finds anything in it (`secrets_found`, with each finding under `findings`: the scanner, the rule, and the file, never the value). The scan is the one a template publish runs, `.agents/skills/publish-template/scripts/scan_secrets.sh`, and a scan that could not run to the end stops the publish too;
 - a file in it names, by its path under `.agents/skills/` or `data/.skills/`, a skill the app does not carry (`outside_skills_found`, with each line under `uses`). See "Skills the app does not carry" below;
-- it holds a `pyproject.toml` whose lock is not what the project calls for (`lock_check_failed`). `uv lock --check` runs in the assembled directory, so an app that resolves only inside a workspace does not pass. An app built in a workspace is one until it is published: it gets the app SDK through a path dependency on `app-schema`, which the `publish-app` skill's worker replaces with the released `imbue-app-sdk`;
+- it holds a `pyproject.toml` whose lock is not what the project calls for, or one that depends by path on code no other workspace has (`lock_check_failed`). See "Code of the workspace" below;
 - the app was installed and nobody has changed it, so it is its publisher's to publish (`refused`).
 
-The result names what an adopter will be asked for under `needs` (`permissions`, `secrets`, `llm`, `environment`, `dependencies`, `adaptation`).
+The result names what an adopter will be asked for under `needs` (`permissions`, `secrets`, `llm`, `environment`, `dependencies`, `adaptation`), and the directories of the workspace the app depends on under `workspace_packages`.
+
+**Code of the workspace.**
+An app's `pyproject.toml` may depend, by a path under `[tool.uv.sources]`, on a library or a built-in app of the workspace; an app built here reaches the app SDK that way, through `app-schema`.
+An app with no such path runs anywhere: `uv lock --check` runs in the assembled directory, with no workspace around it.
+An app that keeps one runs only inside a workspace made from the template, and is published as that: each directory it names must be part of the template release the workspace is on, `uv lock --check` runs with a checkout of the published commit around the tree, and `workspace_packages` names each directory.
+A path the release does not ship (another app the workspace built, a skill's package, a library the workspace added) and a path that leaves the workspace stop `assemble`; with no release tag in the history the first cannot be told and is not refused.
+A path that stays inside the app's own directory is the app's own code.
+The `publish-app` skill's worker moves an app to the released `imbue-app-sdk` when a release fits and drops a workspace dependency the app does not import, so an app is published as running only in a workspace when it has to be.
 
 **Skills the app does not carry.**
 A published app has to work where the publisher's workspace is not, so it may not run or read a skill that stays behind.

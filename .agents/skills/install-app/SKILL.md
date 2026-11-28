@@ -166,6 +166,11 @@ app was already installed).
      `update-app` skill) rather than run the same collection twice.
 
    Tell the user what you set up and what is still missing.
+
+   `needs.workspace_packages` names parts of the workspace itself the app's
+   code uses. The installer has fitted the app to this workspace's copies;
+   when the app misbehaves, compare its `verified_template` (in `app.toml`)
+   with this workspace's version first.
 5. **System packages.** `needs.unresolved_environment` lists what could not be
    installed, with the reason. An apt package that does not exist at this
    workspace's pinned snapshot can be reached with
