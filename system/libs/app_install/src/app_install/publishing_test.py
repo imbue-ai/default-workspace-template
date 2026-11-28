@@ -545,6 +545,19 @@ def test_a_tree_with_no_license_file_is_not_published(tmp_path: Path) -> None:
         assemble_app(workspace, "notes", "HEAD", runtime)
 
 
+def test_a_manifest_that_fixes_the_number_of_a_port_is_not_published(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path, is_python=False)
+    _versioned(workspace, runtime, "0.1.0")
+    manifest_file = workspace / "system" / "apps" / "notes" / "app.toml"
+    manifest_file.write_text(manifest_file.read_text() + '\n[[ports]]\nname = "stream"\nnumber = 9000\n')
+    commit_all(workspace, "Fix the number of a port")
+
+    with pytest.raises(PublishError, match="gives no port a number"):
+        assemble_app(workspace, "notes", "HEAD", runtime)
+
+    assert not pending_publish_path(workspace, "notes").exists()
+
+
 def test_a_tree_that_excludes_its_own_manifest_or_icon_is_not_published(tmp_path: Path) -> None:
     workspace, _published, runtime = _publisher(tmp_path, '\n[publish]\nexclude = ["icon.svg"]\n', is_python=False)
     _versioned(workspace, runtime, "0.1.0")

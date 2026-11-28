@@ -77,6 +77,7 @@ from app_manifest.manifest import AppManifest
 from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import PublishRules
 from app_manifest.manifest import check_declares_no_record_tables
+from app_manifest.manifest import check_fixes_no_port_number
 from app_manifest.manifest import describe_validation_error
 from app_manifest.manifest import load_manifest
 from app_manifest.records import AppOrigin
@@ -557,6 +558,7 @@ def _load_manifest_for_publish(path: Path, record: AppRecord) -> AppManifest:
         if mode is ManifestReadMode.STRICT:
             # The published tree sits outside any workspace, where the load does not know the app has a record.
             check_declares_no_record_tables(path, manifest)
+            check_fixes_no_port_number(path, manifest)
     except AppManifestError as e:
         raise PublishError(f"the {MANIFEST_FILENAME} of {record.name} does not pass the authoring check: {e}") from e
     if manifest.name != record.name:
