@@ -76,6 +76,8 @@ gives it.
 ## 5. What to tell the user
 
 - The app's address and the two ways to take it, as step 8 of SKILL.md says.
+- That the app runs only inside Imbue Studio, when `workspace_packages` in
+  step 5's result was not empty: it uses parts of the workspace itself.
 - A skill's new command, when it changed and they run it by name.
 - Anything step 4 found, and that you are fixing it.
 

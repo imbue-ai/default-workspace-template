@@ -164,14 +164,19 @@ it and say so in your report.
 
 ## 4. Have the app depend on the released SDK
 
-Skip this step for an app with no `pyproject.toml`, and for one whose
-`pyproject.toml` does not name `app-schema`.
+Skip this step for an app with no `pyproject.toml`.
+
+An app whose `pyproject.toml` has no path into the workspace
+(`path = "../..."` under `[tool.uv.sources]`) can run anywhere. One that
+keeps such a path is published too, as an app that runs only inside an Imbue
+Studio workspace. This step leaves the app with no more of those paths than
+it really needs.
 
 An app built in a workspace gets the app SDK (`imbue.app_sdk`) from the
 workspace: its `pyproject.toml` depends on `app-schema` through a path into
-the workspace, which resolves nowhere else. A published app depends on the
-released SDK, `imbue-app-sdk` on PyPI. In
-`system/apps/<package>/pyproject.toml`:
+the workspace. A published app depends on the released SDK, `imbue-app-sdk`
+on PyPI, whenever a release fits. For an app whose `pyproject.toml` names
+`app-schema`, in `system/apps/<package>/pyproject.toml`:
 
 - in `dependencies`, replace `"app-schema"` with
   `"imbue-app-sdk>=<version>,<1"`;
@@ -201,9 +206,19 @@ An app from before the SDK imports `app_schema.*` and
 `app_schema.testing` is `imbue.app_sdk.app_testing`, and
 `workspace_layout.identity` is `imbue.app_sdk.identity`. One name is not the
 same: `app_schema.errors.AppSchemaError` is `imbue.app_sdk.errors.AppSdkError`.
-Any other dependency that is a path into the workspace
-(`path = "../../..."`) has to go as well; if the app cannot do without it,
-report `stuck` and name it.
+
+Then look at every other path into the workspace the file names, and find
+whether the app's code imports that package
+(`git grep -n -E '^(from|import) <module>' -- system/apps/<package>`):
+
+- **Not imported**: delete the requirement and its line under
+  `[tool.uv.sources]`.
+- **Imported, and it is a library or app every workspace has** (it is under
+  `system/libs/` or is a built-in app, and the workspace did not add it):
+  keep it. The app then runs only inside an Imbue Studio workspace.
+- **Imported, and only this workspace has it** (another app the user built,
+  a skill's package, a library the user added): take a skill in as step 2
+  says; for anything else report `stuck` and name it.
 
 Then make the app's lock and environment again, and run its tests on them:
 
@@ -221,8 +236,10 @@ curl -s https://pypi.org/pypi/imbue-app-sdk/json | python3 -c 'import json, sys;
 It prints the newest release, or `none` when no SDK has been released.
 Lower `<version>` to the release that prints and run the three commands
 again. If the app's tests pass there, go on. If they fail, or it printed
-`none`, the app needs an SDK that is not out yet: report `stuck` and say so.
-Never point the dependency at a path or a git URL to get past this.
+`none`, no released SDK fits: put the `app-schema` lines of `pyproject.toml`
+back as they were, and run the three commands once more. The app keeps the
+workspace's SDK and runs only inside an Imbue Studio workspace. Never point
+the dependency at a git URL.
 
 ## 5. Settle the version and write it
 
@@ -286,7 +303,8 @@ a person, in this order:
    worked example where one helps.
 5. **What it needs.** From the tables you wrote in step 3, in plain words:
    the accounts it connects to, the keys it asks for and where to get them,
-   whether it uses an AI model.
+   whether it uses an AI model. When step 4 left a path into the workspace,
+   say first that it runs only inside an Imbue Studio workspace.
 6. **Ideas for making it yours.** Three to five concrete changes someone
    could make after installing it.
 7. **Where it came from**, only when your task's "derived from" names a
@@ -347,7 +365,9 @@ Valid `name:` values: `question` (a gate, at any point), `done`, `stuck`. A
   `data/.apps/<name>/`), and what else you repointed;
 - what whoever installs the app will be asked for, in one plain line per
   table you wrote;
-- the `imbue-app-sdk` range the app now depends on, when step 4 changed it;
+- the `imbue-app-sdk` range the app now depends on, when step 4 changed it,
+  and each path into the workspace it keeps, which makes it an app that runs
+  only inside Imbue Studio;
 - the license file: written, or the one the app already had;
 - anything you could not determine, or left hardcoded and noted instead of
   changing.

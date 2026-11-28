@@ -116,17 +116,21 @@ assemble is what gets pushed.
   worker take it in or take the line out. A skill the app takes in changes
   what the user agreed to at the scope gate, so step 6 of SKILL.md stops and
   tells them before anything is pushed.
-- `lock_check_failed`: the app's dependencies do not resolve on their own.
-  Have the worker make the lock again in the app's directory (`uv lock`) and
-  commit it. If it still fails, the app depends on something that exists only
-  inside a workspace: a skill's package (have the worker take the skill in,
-  as for `outside_skills_found`), or a `path = "../../libs/..."` entry under
-  `[tool.uv.sources]` in its `pyproject.toml`, which resolves nowhere else.
-  For `app-schema`, which is how an app built here gets the app SDK, have the
-  worker redo "Have the app depend on the released SDK" in its guide. For any
-  other path, or when the worker reports that the app needs an SDK that is
-  not released yet, stop, and tell the user the app cannot be published until
-  that is changed.
+- `lock_check_failed`: `detail` says which of two it is.
+  - **The lock is not what the project calls for.** Have the worker make it
+    again in the app's directory (`uv lock`) and commit it.
+  - **The app depends on code no other workspace has**: a path under
+    `[tool.uv.sources]` in its `pyproject.toml` that the template does not
+    ship (another app the user built, a skill's package, a library the user
+    added), or one that leaves the workspace. Have the worker redo "Have the
+    app depend on the released SDK" in its guide, which takes a skill in or
+    drops what the app does not import. If the app cannot do without it,
+    stop, and tell the user the app cannot be published until that is
+    changed.
+
+  A path to a library or built-in app every workspace has is not a failure:
+  the app is published as one that runs only inside Imbue Studio, and
+  `workspace_packages` in an `assembled` result names each.
 - `refused`: `detail` says why (no `LICENSE` file, no version in the
   manifest, a version not newer than the last published, a manifest that
   fails its check). Have the worker fix it.

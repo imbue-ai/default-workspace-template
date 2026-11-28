@@ -200,7 +200,7 @@ uv run --no-sync app-install publish assemble <name> --commit mngr/<slug>
 
 It builds what would be published (the app's directory at the worker's commit,
 less what `[publish] exclude` names) outside the workspace, runs the secret
-scan over it, and checks that the app stands alone there. Nothing is pushed.
+scan over it, and checks what the app depends on. Nothing is pushed.
 
 On `assembled`, go on: keep `version`, `paths`, `excluded_paths` and `needs`
 for step 6 and your final message. On any other `result` (`secrets_found`,
