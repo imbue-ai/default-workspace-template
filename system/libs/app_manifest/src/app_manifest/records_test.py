@@ -70,6 +70,26 @@ def test_a_record_reads_back_as_the_record_that_was_written(tmp_path: Path) -> N
     assert load_all_records(tmp_path) == (record,)
 
 
+def test_a_record_holds_the_port_given_to_each_further_one_its_manifest_declares(tmp_path: Path) -> None:
+    record = AppRecord(
+        name="notes",
+        package="notes",
+        port=8084,
+        ports={"stream": 8086, "metrics": 8085},
+        origin=AppOrigin.LOCAL,
+        references=(RecordReference(path="docs/notes.md"),),
+    )
+
+    write_record(tmp_path, record)
+
+    assert load_record(tmp_path, "notes") == record
+    # The table sits between the record's own keys and its references, its ports in name order.
+    assert render_record(record).split("\n\n")[1:] == [
+        "[ports]\nmetrics = 8085\nstream = 8086",
+        '[[references]]\npath = "docs/notes.md"\nnote = ""\n',
+    ]
+
+
 def test_a_workspace_with_no_records_directory_has_no_user_apps(tmp_path: Path) -> None:
     assert load_all_records(tmp_path) == ()
     with pytest.raises(AppRecordNotFoundError, match="notes") as raised:

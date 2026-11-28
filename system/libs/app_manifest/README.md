@@ -75,10 +75,17 @@ what this workspace records about an app its agent built or installed, which
   `[[services]]` entry: a background program run as `<name>-<role>`, whose
   `role` is lowercase words joined by hyphens and unique within the app; in
   both, a `command` is one word (its arguments go in `args`), a text may
-  carry only the `{port:main}` and `{host}` placeholders,
+  carry only the `{port:main}`, `{port:<name>}` and `{host}` placeholders,
   and an `env` value may hold one kind of quote, and not at either end,
   and no `;` or `#` after a space, which supervisord reads as the start of
-  a comment: that is all its environment line can carry; and the guidance
+  a comment: that is all its environment line can carry; `PortSpec`, one
+  `[[ports]]` entry: a port the app listens on beside its main one, with a
+  `name` (lowercase words joined by hyphens, unique within the app, never
+  `main` and never a service's role), `browser` (a browser reaches it, so
+  the app's main program registers it as `<name>-<port name>`), and
+  `number` (the fixed port of an app with no record, which has no record to
+  keep an allocated one in); a `{port:<name>}` placeholder must name a
+  declared port; and the guidance
   for an adopter: `PermissionNote` (`[[permissions]]`), `LlmNote` (`[llm]`),
   `EnvironmentNote` (`[environment]`: `apt`, `npm_global`, `uv_tools`,
   `cargo_crates`, `cargo_default_toolchain`), `AppDependency`
@@ -102,12 +109,16 @@ what this workspace records about an app its agent built or installed, which
   ("Built-in apps and user apps" below); every other rule holds in both),
   `check_declares_no_record_tables(path, manifest)` (that refusal on its own,
   for `app-install add`, which reads a manifest before its app has a record),
+  `check_fixes_no_port_number(path, manifest)` (the same for a port with a
+  `number`, which `STRICT` refuses beside a record and `TOLERANT` leaves
+  unused: the workspace allocates the ports of an app with a record),
   `repo_root_for_manifest`,
   `app_package_directory`, and `manifest_icon_path(manifest_path, manifest)`.
 - `app_manifest.records`: the app record, the file that makes an app a user
   app. `AppRecord` (`name`, which is the file's stem; `package`, the app's
   directory under `system/apps/`; `port`, the loopback port of its main
-  program; `origin`, an `AppOrigin` of `local` or `installed`; the
+  program; `ports`, the port given to each further one its manifest
+  declares, by name; `origin`, an `AppOrigin` of `local` or `installed`; the
   `upstream_*` fields of an installed app; `dev_repo_url`; the `published_*`
   fields; `verified_template`; and `references`, each a `RecordReference` of
   a path elsewhere in the workspace that uses the app, with a note),

@@ -1,7 +1,8 @@
 """The app record: one tracked file per user app, ``system/config/apps/<name>.toml``.
 
 A record says which directory under ``system/apps/`` is the app, the port its main program
-listens on, where the app came from, and the repositories it is kept in step with. It is one
+listens on and the port given to each further one its manifest declares, where the app came
+from, and the repositories it is kept in step with. It is one
 file per app so that two branches that each add an app never edit the same file. Every app
 under ``system/apps/`` without a record is a built-in app.
 """
@@ -11,6 +12,7 @@ import tomllib
 from collections.abc import Iterable
 from enum import auto
 from pathlib import Path
+from typing import Annotated
 from typing import Final
 from typing import Literal
 
@@ -58,6 +60,10 @@ class AppRecord(FrozenModel):
     name: AppName = Field(description="The manifest's name, and the record file's stem")
     package: str = Field(min_length=1, description="The app's directory name under system/apps/")
     port: int = Field(ge=LOWEST_PORT, le=HIGHEST_PORT, description="The loopback port of the app's main program")
+    ports: dict[str, Annotated[int, Field(ge=LOWEST_PORT, le=HIGHEST_PORT)]] = Field(
+        default_factory=dict,
+        description="The loopback port given to each further port the app's manifest declares, by its name",
+    )
     origin: AppOrigin = Field(description="Whether this workspace built the app or installed it")
     upstream_url: str = Field(default="", description="For an installed app, the repository it came from")
     upstream_commit: str = Field(default="", description="The upstream commit last taken")
@@ -130,6 +136,8 @@ def render_record(record: AppRecord) -> str:
         f"published_visibility = {_toml_string(record.published_visibility)}",
         f"verified_template = {_toml_string(record.verified_template)}",
     ]
+    if record.ports:
+        lines.extend(["", "[ports]", *(f"{name} = {number}" for name, number in sorted(record.ports.items()))])
     for reference in record.references:
         lines.extend(
             ["", "[[references]]", f"path = {_toml_string(reference.path)}", f"note = {_toml_string(reference.note)}"]
