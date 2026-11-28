@@ -33,6 +33,11 @@ from app_manifest.registry_location import registry_path
 
 LOWEST_AUTOMATIC_PORT: Final[int] = 8080
 _LOCALHOST_PORT_PATTERN: Final[re.Pattern[str]] = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)")
+# The loopback URL one ``forward_port.py`` call of a program line is given. Narrower than the pattern above: a
+# program that only names a URL, as one that calls another app does, registers nothing on its port.
+_REGISTERED_PORT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"""forward_port\.py\b[^&|;\n]*?--url(?:\s+|=)[\\"']*http://(?:localhost|127\.0\.0\.1):(\d+)"""
+)
 
 
 def is_port_bound(port: int) -> bool:
@@ -118,13 +123,17 @@ def unrecorded_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> di
     """Every port held by something that has no record, with what holds it: a port an app without a record
     fixes in its manifest, and a port a program file registers that is no recorded app's own (a built-in app's,
     a service's, an app from before records). A record that comes to hold one of these shares its port with
-    something `regenerate` cannot move."""
+    something `regenerate` cannot move.
+
+    Only a ``forward_port.py`` call registers a port. A file that names a port's URL some other way holds
+    nothing here, though the allocator steps over that port: a record is moved off a port only for something
+    that serves on it."""
     holders_by_port = fixed_port_holders(repo_root, records)
     for path in supervisord_conf_files(repo_root):
         if any(_is_program_file_of(path, record) for record in records):
             continue
         relative_path = path.relative_to(repo_root).as_posix()
-        for port in sorted({int(match.group(1)) for match in _LOCALHOST_PORT_PATTERN.finditer(path.read_text())}):
+        for port in sorted({int(match.group(1)) for match in _REGISTERED_PORT_PATTERN.finditer(path.read_text())}):
             holders_by_port.setdefault(port, []).append(f"{relative_path} (registered by its program)")
     return holders_by_port
 

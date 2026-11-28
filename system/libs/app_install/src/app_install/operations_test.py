@@ -358,6 +358,24 @@ def test_a_recorded_port_a_built_in_program_file_registers_is_reported_and_the_r
     assert check(tmp_path) == ()
 
 
+def test_a_program_file_that_only_names_an_apps_url_does_not_hold_its_port(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/poller.conf",
+        "; Reads what notes serves at http://localhost:8080.\n"
+        "[program:poller]\ncommand=poller --source http://localhost:8080\n"
+        'environment=NOTES_URL="http://127.0.0.1:8080"\n',
+    )
+
+    problems = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert problems == ()
+    assert outcome.port_by_reassigned_name == {}
+    assert load_record(tmp_path, "notes").port == 8080
+
+
 def test_an_apps_own_program_file_does_not_hold_its_port_against_it_even_when_edited_by_hand(tmp_path: Path) -> None:
     add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
     program_file = tmp_path / "system" / "supervisord.conf.d" / "notes.conf"

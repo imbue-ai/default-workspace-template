@@ -70,6 +70,7 @@ A port the app's manifest declares under `[[ports]]` gets its number by the same
 `add`, `install`, `migrate` and `update` give each declared port a number, and `regenerate` brings the record in line with the manifest: a port the manifest gained gets a number, one it lost is dropped, and the others keep theirs (`changed_ports` in its result).
 `check` reports a record whose ports are not the ones its manifest declares.
 A recorded port that something without a record holds counts as shared too: one an app without a record fixes in its manifest, and one a program file registers that is no recorded app's own (a built-in app's, a service's), which an update of the workspace can bring. `check` reports it and `regenerate` moves the recorded one.
+A program file registers a port with a `forward_port.py` call; one that only names a port's URL, as a service that calls an app does, holds nothing, though no app is given that port.
 A port declared with `browser = true` is one a page in a browser connects to: the app's main program registers it, after the app itself, as the registry row `<app name>-<port name>`, hidden from every open surface, and `uninstall` removes the row.
 The row of a browser port the manifest later drops stays until it is removed with `python3 system/scripts/forward_port.py --remove --name <app name>-<port name>`.
 A user app's manifest gives no port a `number`: `add` refuses one, and only an app without a record fixes a port that way, to keep it from being given out.
