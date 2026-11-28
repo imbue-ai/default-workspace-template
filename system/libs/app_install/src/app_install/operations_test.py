@@ -395,6 +395,25 @@ def test_an_apps_own_program_file_does_not_hold_its_port_against_it_even_when_ed
     assert load_record(tmp_path, "notes").port == 8080
 
 
+def test_a_hand_written_program_file_named_as_an_apps_background_programs_does_not_hold_its_port(
+    tmp_path: Path,
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/notes-preview.conf",
+        "[program:notes-preview]\ncommand=python3 system/scripts/forward_port.py --name notes-preview "
+        "--url http://localhost:8080\n",
+    )
+
+    problems = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert problems == ()
+    assert outcome.port_by_reassigned_name == {}
+    assert load_record(tmp_path, "notes").port == 8080
+
+
 def test_uninstalling_removes_the_row_of_each_port_the_app_was_given(tmp_path: Path) -> None:
     add_app(tmp_path, write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS), None, never_bound)
     runtime = RecordingRuntime(repo_root=tmp_path)
