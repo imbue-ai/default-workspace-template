@@ -85,7 +85,9 @@ what this workspace records about an app its agent built or installed, which
   the app's main program registers it as `<name>-<port name>`, which must
   be a name the registry accepts: 32 characters at most), and
   `number` (the fixed port of an app with no record, which has no record to
-  keep an allocated one in); a `{port:<name>}` placeholder must name a
+  keep an allocated one in; it may be that app's main port, under a name of
+  its own, when the app's own code registers it and no program file
+  does); a `{port:<name>}` placeholder must name a
   declared port; and the guidance
   for an adopter: `PermissionNote` (`[[permissions]]`), `LlmNote` (`[llm]`),
   `EnvironmentNote` (`[environment]`: `apt`, `npm_global`, `uv_tools`,
