@@ -83,7 +83,8 @@ class RegenerateOutcome(FrozenModel):
 
     changed_paths: tuple[str, ...] = Field(description="Every file rewritten or removed, repo-relative")
     port_by_reassigned_name: dict[str, int] = Field(
-        description="The new port of each app that shared one with an app whose record is older"
+        description="The new port of each app whose port was also a port of an app whose record is older, or "
+        "one an app without a record fixes in its manifest"
     )
     ports_by_changed_name: dict[str, dict[str, int]] = Field(
         description="The further ports of each app whose record's ports changed, by the port's name: its "
