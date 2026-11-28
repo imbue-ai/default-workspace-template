@@ -19,6 +19,7 @@ const HANDSHAKE: ShellHandshake = {
   opensLocalFiles: false,
   opensWorkspaceSettings: false,
   showsCoachMarks: false,
+  declinesProviderRelay: false,
   isViewing: false,
 };
 
@@ -124,6 +125,19 @@ describe("InnerFramePool", () => {
 
     // Showing the shown chat again (a list refresh) leaves the keyboard where it is, a rename box say.
     pool.show("agent-a");
+    expect(pageA.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands the keyboard to the shown chat when asked, and to nothing when none is shown and loaded", () => {
+    pool.show("agent-a");
+    expect(pool.focusShown()).toBe(false);
+    const pageA = loadPage("agent-a");
+
+    expect(pool.focusShown()).toBe(true);
+    expect(pageA.focus).toHaveBeenCalledTimes(1);
+
+    pool.show(null);
+    expect(pool.focusShown()).toBe(false);
     expect(pageA.focus).toHaveBeenCalledTimes(1);
   });
 

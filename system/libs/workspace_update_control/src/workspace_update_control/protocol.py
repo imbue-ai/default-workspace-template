@@ -16,6 +16,10 @@ DISMISSALS_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/dismissals.json"
 # library reads it; the dispatcher a desktop ships does not.
 LAST_START_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/last-start.json"
 
+# That a start or an arm was refused because no AI account was signed in, and when: what every client reads the
+# workspace as needing a sign-in by, until one is seen. Only this library reads it.
+SIGN_IN_REFUSAL_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/sign-in-refusal.json"
+
 # What a workspace that arms its own updates keeps, each in a file only this library writes. A desktop from
 # before these files ships a program that reads none of them.
 # The update settings a client wrote: the release channel, where its file is read from, whether updates are armed
@@ -31,6 +35,8 @@ CLIENT_CEILING_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/client-ceiling.json"
 SCHEDULE_ORIGIN_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/schedule-origin.json"
 # The version of the checkout as the dispatcher last read it from git.
 INSTALLED_VERSION_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/installed-version.json"
+# When the dispatcher last tried to fetch the template's release tags into a checkout that named no version.
+RELEASE_TAG_FETCH_FILE_PATH: Final[str] = f"{UPDATE_STATE_DIR}/release-tags-fetch.json"
 
 # The user's timezone as the workspace records it (``workspace_profile.timezone`` writes it), which the update
 # window's hours are read in.

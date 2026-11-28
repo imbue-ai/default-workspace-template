@@ -617,8 +617,9 @@ under its lanes; the first account connected there is pinned as the workspace's 
 and gives every other row a button that pins that account instead. Every row ends in Remove, which
 asks first (the chat's own remove-account dialog) and then signs the account out; with the last
 one removed the page offers Skip again and holds Next. The dialogs the page opens, that one and
-the provider chooser a tile opens, wear the page's cream and brown ink whatever theme the
-workspace wears, where the chooser opened from anywhere else wears the workspace's look. Leaving
+the provider chooser a tile opens, are white cards in the standard look's regular ink over the
+page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
+the chooser opened from anywhere else wears the workspace's look. Leaving
 the provider page with a provider connected starts the chat's agent at once, on the default account and with no
 message, as any sign-in's launch does: the agent says nothing until the user picks a suggestion or
 types, and that first send carries the welcome. For this chat the context block also says that
@@ -767,11 +768,12 @@ file is pushed as `suggestions_updated`, and a page showing the chat reads the r
 chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
-(`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group set
-in 16px from the column's right edge, and a label too long for the column wrapping inside its
-pill. A pill has a dashed outline, small corners, the body text size, a light shadow and a solid
-fill, the chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the
-first) is green. The pills rise into place over 150 ms.
+(`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
+ending at the column's right edge (where the composer's box ends) with each label set in 16px, as
+a bubble sets in its text, and a label too long for the column wrapping inside its pill. A pill
+has a dashed outline, small corners, the body text size, a light shadow and a solid fill, the
+chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the first) is
+green. The pills rise into place over 150 ms.
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -807,8 +809,10 @@ from the page), which is how a first-run chat's start suggestions stay shown whi
 provider page started comes up. A generated set arrives a few seconds after its reply, with the
 push. Once a set is taken up, the line says "See N suggestions" ("See 1 suggestion" for one) at
 its right end, as quietly as a strip's disable link. A click shows the pills above the line and
-turns the words into "Hide suggestions", which hides them again; while they are shown the line
-carries "disable suggestions" immediately left of that, 16px away, for the workspace's owner.
+turns the words into "Hide", which hides them again; while they are shown the line carries
+"Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
+full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
+line's words end 16px in from the column's edge, in line with the pills' labels.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.
@@ -825,7 +829,7 @@ The suggestions belong to the reply they were made for. When a message is sent, 
 or by typing, or a turn starts from anywhere else, the set leaves the composer at once and is
 drawn in the transcript under the assistant message it follows
 (`views/AnsweredReplySuggestions.ts`): the same line, "See N suggestions", always hidden to
-begin with, whose click shows the pills under it and turns it into "Hide suggestions". A pill
+begin with, whose click shows the pills under it and turns it into "Hide". A pill
 clicked there is sent now, through the composer like any other, and the line stays. It offers
 no way to switch the placement off. Every answered reply the page knows a set for keeps its
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
@@ -1012,14 +1016,14 @@ the settings as `GET /api/settings` does. `GET /api/settings/suggestions` reads 
 path, which the manifest names as `suggestion_settings_path`: the shell's workspace routes
 (`GET` and `PUT /api/workspace/suggestions`) pass a client's read and write there. The settings file and both `PUT` routes drop a field the
 settings do not hold, so a file or a writer that carries one keeps every other value. Each
-placement's strip shows the workspace's owner its own link on its line ("disable suggestions"
-on the next-step line while its pills are shown, "disable new chat suggestions" on the
-new-chat strip's), which switches that placement off through that route: the strip goes, a
+placement's strip shows the workspace's owner its own link on its line ("Disable", named "Disable
+suggestions", on the next-step line while its pills are shown, "Disable new chat suggestions" on
+the new-chat strip's), which switches that placement off through that route: the strip goes, a
 notice with "Undo" takes its place for a few seconds, and where the Imbue Studio app says it
 opens workspace settings the link opens them on their Suggestions group, whose switches write
 through the same route. Every write through either settings route is pushed to every page as
-`settings_updated` on `/api/ws`, and each page reads the settings again, so a strip switched
-off on one page goes at once on all of them.
+`settings_updated` on `/api/ws`, and each page reads the settings again, so a strip switched off
+on one page goes at once on all of them.
 
 ## Telling the shell a reply is under way
 
@@ -1409,6 +1413,24 @@ chooser starts the same sign-in again for a fresh port, trying up to three
 ports in all before it falls back as below. A fresh sign-in that lands on a
 port already found taken falls back at once: ChatGPT's CLI (codex) listens on a
 fixed port, so a ChatGPT sign-in whose port is taken is started only once more.
+
+A chrome with no computer behind it, as Imbue Studio in a browser, cannot listen
+on a port of the user's machine, and says so before any sign-in
+(`declinesProviderRelay` in `minds:embedder-capabilities`, which reaches a page
+in the shell's handshake, and the first run's provider page, which the shell
+greets with none, as that message itself, repeated to it once it has loaded).
+Under such a chrome the chooser asks for no relay. It opens a browser tab at
+the click that asks for the sign-in, which is when a browser allows one, and
+shows the sign-in's page in it once the sign-in has started and says where that
+is; the chooser is then on the step that takes the code. A click outside the
+chooser that opens it on one sign-in (a tile of the first run's provider page,
+"Sign in again" in a chat's notice) opens that tab itself and hands it over
+(`signInTab` in the chooser's intent), since the chooser loads its lanes before
+it starts the sign-in. That click goes by the lanes itself, to open no tab for
+a pasted key, and a chat's page otherwise loads them only with its chooser: it
+asks for them when it draws the notice. A sign-in that does not start closes
+the tab, and a browser that opens none leaves the link to the page as the first
+step.
 
 Every way in stays reachable. With no desktop app to relay, Claude falls back to
 pasting the code its page shows, and ChatGPT to its one-time-code login. While
