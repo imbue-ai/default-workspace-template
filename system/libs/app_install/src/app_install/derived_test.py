@@ -155,7 +155,7 @@ def test_a_declared_port_the_record_holds_no_number_for_is_not_generated_around(
         name=manifest.name, package=package, port=8090, ports={"stream": 8092}, origin=AppOrigin.LOCAL
     )
 
-    with pytest.raises(PortNotAllocatedError, match="the ports \\['metrics'\\]"):
+    with pytest.raises(PortNotAllocatedError, match="^the record of notes holds no number for the ports .'metrics'"):
         derive_files(tmp_path, record, manifest)
 
 

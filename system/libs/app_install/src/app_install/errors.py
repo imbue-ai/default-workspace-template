@@ -27,7 +27,7 @@ class PortUnavailableError(AppInstallError, ValueError):
     """The requested port is held by another app or service."""
 
 
-class PortNotAllocatedError(AppInstallError, KeyError):
+class PortNotAllocatedError(AppInstallError, LookupError):
     """An app's manifest declares a port its record holds no number for."""
 
 
