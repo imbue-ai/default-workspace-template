@@ -5,3 +5,5 @@
 - `AGENTS.md` describes how an app is shared, taken and updated (`publish-app`, `install-app`, `update-installed-app`), the two repositories an app can have (a published one, private unless the user asked for a public one, and a private dev repository, `<name>-dev`), that the agent asks which of the two is meant when the user asks to "sync" or "back up" an app to GitHub, when `app-install link` is run, that a record is changed with `app-install reference add` and never by hand, that a skill built for an app is made under `.agents/skills/` and taken in when the app is published, and that a template shares a whole workspace.
 
 - `system/libs/README.md` says `app_schema` is what an app built in the workspace depends on to get the workspace's app SDK, and that a published app depends on the released `imbue-app-sdk` instead.
+
+- `docs/system/blueprint/workspace-app-model/contracts.md` lists the manifest's `ports` table and the `{port:<name>}` placeholder a program's `args` and `env` may carry.

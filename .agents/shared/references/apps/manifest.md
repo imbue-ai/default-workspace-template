@@ -77,6 +77,14 @@ runs, change the manifest:
 - `[run]`: the command that starts the app, its `args` and its `env`.
 - `[[services]]`: a background program the app owns, run as `<name>-<role>`
   (`role`, `command`, `args`, `env`).
+- `[[ports]]`: a port the app listens on beside its main one (`name`, and
+  `browser = true` when a page in a browser connects to it). The workspace
+  allocates its number, and `{port:<name>}` in the `args` or `env` of `[run]`
+  or `[[services]]` passes it to the program, so never write a number. A
+  `browser` port is registered by the app's own program as `<name>-<port
+  name>`, with no window of its own: it is another origin than the app's
+  pages, and sharing the app does not share it. Prefer a path on the main
+  port when the server can serve it there.
 - `[[secrets]]`: a secret file the app's program runs under (`file`,
   `variables`, `note`).
 

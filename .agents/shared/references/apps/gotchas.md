@@ -54,12 +54,13 @@ new WebSocket(scheme + "//" + location.host + "/socket");
 
 ## Multiple ports per app
 
-An app has one port, the one the workspace allocates for it (`{port:main}`
-in its `app.toml`), and one registered URL, which is where its window
-opens. Do not register an extra port as a second app named `<name>-admin`
-or `<name>-metrics`: an app's name may not be another app's name followed by
-a hyphen and more, because those names belong to the app's own background
-programs, so the registration is refused.
+An app has one main port, the one the workspace allocates for it
+(`{port:main}` in its `app.toml`), and one registered URL, which is where its
+window opens. Do not register an extra port by hand as a second app named
+`<name>-admin` or `<name>-metrics`, and do not write a port number anywhere:
+an app's name may not be another app's name followed by a hyphen and more,
+because those names belong to the app itself, and a number that is free here
+is taken in the next workspace the app is installed in.
 
 - **An extra surface** (an admin page, a metrics endpoint) is a path on the
   app's one port (`/admin`, `/metrics`), served by the same process.
@@ -69,10 +70,11 @@ programs, so the registration is refused.
   `<name>-<role>`, generated like the app's own, and gets no window and no
   port of its own; `{port:main}` in its `args` or `env` is the app's port,
   for a program that calls the app.
-- **A wrapped tool that insists on a second listening port** keeps that port
-  on loopback and unregistered. Nothing allocates it, so give the tool a
-  port well away from the range the workspace hands out (8080 upwards), and
-  reach it only from inside the workspace.
+- **A second listening port** (a wrapped tool that insists on one, a stream a
+  page connects to directly) is a `[[ports]]` entry in its `app.toml`: the
+  workspace allocates it and passes it to the program as `{port:<name>}`,
+  and registers it when a browser reaches it (`manifest.md`, "How the app
+  runs").
 
 ## Port already in use
 
