@@ -272,6 +272,60 @@
         "title": "BackupVerificationModel",
         "type": "object"
       },
+      "ChatMessageAnswer": {
+        "additionalProperties": true,
+        "description": "What the chat app answered a message it took, with every field it answered.",
+        "properties": {
+          "status": {
+            "description": "How the send went, in the chat app's words: 'ok' for a message delivered, 'held' for one the chat app keeps for an agent the chat is waiting on, or another of the statuses its send route names",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ChatMessageAnswer",
+        "type": "object"
+      },
+      "ChatMessageRefusal": {
+        "additionalProperties": true,
+        "description": "What the chat app answered a message it did not take, with every field it answered.",
+        "properties": {
+          "detail": {
+            "description": "What went wrong, in words for the caller",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ChatMessageRefusal",
+        "type": "object"
+      },
+      "ChatMessageRequest": {
+        "additionalProperties": false,
+        "description": "A message for one of the workspace's chats.",
+        "properties": {
+          "message": {
+            "description": "The message text to send",
+            "title": "Message",
+            "type": "string"
+          },
+          "message_id": {
+            "description": "The id the sender gives this message: the chat app delivers one id once, however often it is sent, so a message two clients both send reaches the agent once",
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "message_id"
+        ],
+        "title": "ChatMessageRequest",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "What every route answers on a refusal or a failure: one line saying what went wrong.",
@@ -2317,6 +2371,154 @@
         },
         "summary": "Turn backup verification on or off for this workspace, and answer the value now set.",
         "x-workspace-operation": "backups.verification.write"
+      }
+    },
+    "/api/workspace/chats/{chat_id}/message": {
+      "post": {
+        "description": "Send a message to one of the workspace's chats, as the workspace's owner, and answer what the chat app\nanswered.\n\nThe chats are one of the workspace's apps', the chat app, and the message is passed to its own send route,\nwhich delivers it to whichever agent is taking the chat's messages, and delivers one ``message_id`` once\nhowever often it is sent. The answer is the chat app's, under the chat app's status and with every field of\nits body: 200 with a ``status`` for a message delivered, 202 for one it holds for an agent the chat is waiting\non, and its refusal, a ``detail`` and whatever else it says, under 400, 404 (no such chat), 409, 500 or 503.\n\nAnyone but the owner is refused with 403 OWNER_ONLY: the route is for what the owner's client tells an agent\non the owner's behalf. When no app of the workspace takes such a message yet, or the chat app is not running,\ndoes not answer in time or answers anything else, the answer is 503 CHAT_UNAVAILABLE, which carries a ``code``\nwhere the chat app's own 503 carries none. Sending the same ``message_id`` again later is right for both.",
+        "operationId": "post_api_workspace_chats_chat_id_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageAnswer"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageAnswer"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatMessageRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMessageRefusal"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatMessageRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatMessageRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ChatMessageRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a message to one of the workspace's chats, as the workspace's owner, and answer what the chat app answered.",
+        "x-workspace-operation": "chats.message.send"
       }
     },
     "/api/workspace/profile": {

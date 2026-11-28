@@ -9,8 +9,11 @@ the registration library names for the boot to write and the gateway names to gu
 from app_manifest.primitives import RESERVED_APP_NAMES
 from app_registration import forward_port
 from imbue.system_interface.workspace_routes import (
+    CHAT_MESSAGE_ROUTE,
     WORKSPACE_ROUTE_PREFIX,
+    WORKSPACE_ROUTE_RULES,
     WORKSPACE_ROUTE_TABLE,
+    workspace_route_rule,
 )
 from share_gateway.identity import RequesterIdentity, render_identity_header
 from share_gateway.web_client import (
@@ -30,6 +33,20 @@ def test_the_gateway_vouches_for_paths_under_the_prefix_the_shell_serves_its_wor
         path.startswith(WEB_CLIENT_ROUTE_PATH_PREFIX)
         for _method, path in WORKSPACE_ROUTE_TABLE
     )
+
+
+def test_the_request_guard_admits_the_web_client_to_the_rule_of_every_workspace_route() -> (
+    None
+):
+    assert WORKSPACE_ROUTE_RULES == {
+        workspace_route_rule(path) for _method, path in WORKSPACE_ROUTE_TABLE
+    }
+    assert all(
+        rule.startswith(WEB_CLIENT_ROUTE_PATH_PREFIX) for rule in WORKSPACE_ROUTE_RULES
+    )
+    # The one route with a variable part, which the table and Flask spell differently.
+    assert ("POST", CHAT_MESSAGE_ROUTE) in WORKSPACE_ROUTE_TABLE
+    assert "/api/workspace/chats/<chat_id>/message" in WORKSPACE_ROUTE_RULES
 
 
 def test_the_permission_check_allows_every_method_a_workspace_route_uses() -> None:

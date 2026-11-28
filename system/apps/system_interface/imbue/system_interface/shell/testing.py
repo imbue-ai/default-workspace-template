@@ -108,6 +108,7 @@ def registry_row_toml(
     pin: tuple[str, str, str, str] | None = None,
     window_closed_path: str | None = None,
     suggestion_settings_path: str | None = None,
+    chat_message_path: str | None = None,
     # The SVG markup the app registered as its icon; it may hold double quotes, and no single quote.
     icon: str | None = None,
     stop_when_no_windows: bool = False,
@@ -152,6 +153,8 @@ def registry_row_toml(
         lines.append(f'window_closed_path = "{window_closed_path}"')
     if suggestion_settings_path is not None:
         lines.append(f'suggestion_settings_path = "{suggestion_settings_path}"')
+    if chat_message_path is not None:
+        lines.append(f'chat_message_path = "{chat_message_path}"')
     if icon is not None:
         lines.append(f"icon = '{icon}'")
     if theming_mode is not None:

@@ -126,7 +126,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   what a client with no backend of its own reads from the shell: the two
   suggestion switches (`suggestions`), the workspace's apps with each one's
   icon markup (`apps`), and the image its first desktop wears (`wallpaper`,
-  204 when that is the theme's default). The
+  204 when that is the theme's default), and what such a client sends a chat
+  (`chats/<chat id>/message`, for the owner alone). The
   update settings name the release channel the workspace follows and when it
   arms its own updates, the workspace's own hours among them, and a start or
   a schedule that names no version takes
@@ -135,7 +136,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `workspace_update_control`). The suggestion switches are the settings of
   whichever registered app names a `suggestion_settings_path`, and the shell
   passes a read and a write there over loopback
-  (`shell/suggestion_settings.py`), naming no app. A preview shell names
+  (`shell/suggestion_settings.py`), naming no app. A message for a chat is
+  passed the same way to whichever registered app names a `chat_message_path`
+  (`shell/chat_messages.py`), with the identity the request arrived under, and
+  what that app answers is passed back under its status. A preview shell names
   no operation and refuses every route that changes the workspace.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route

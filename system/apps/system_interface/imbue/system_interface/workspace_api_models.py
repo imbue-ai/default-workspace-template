@@ -58,6 +58,7 @@ OPERATION_SUGGESTIONS_READ: Final[str] = "suggestions.read"
 OPERATION_SUGGESTIONS_WRITE: Final[str] = "suggestions.write"
 OPERATION_APPS_READ: Final[str] = "apps.read"
 OPERATION_WALLPAPER_READ: Final[str] = "wallpaper.read"
+OPERATION_CHATS_MESSAGE_SEND: Final[str] = "chats.message.send"
 
 WORKSPACE_OPERATIONS: Final[tuple[str, ...]] = (
     OPERATION_SHARING_READ,
@@ -80,6 +81,7 @@ WORKSPACE_OPERATIONS: Final[tuple[str, ...]] = (
     OPERATION_SUGGESTIONS_WRITE,
     OPERATION_APPS_READ,
     OPERATION_WALLPAPER_READ,
+    OPERATION_CHATS_MESSAGE_SEND,
 )
 
 # The codes a workspace route's refusal or failure carries beside its ``detail``, for a caller that acts on it.
@@ -96,6 +98,7 @@ CODE_INVALID_UPDATE_SETTINGS: Final[str] = "INVALID_UPDATE_SETTINGS"
 CODE_WRITE_FAILED: Final[str] = "WRITE_FAILED"
 CODE_SUGGESTIONS_UNAVAILABLE: Final[str] = "SUGGESTIONS_UNAVAILABLE"
 CODE_SUGGESTIONS_UNSUPPORTED: Final[str] = "SUGGESTIONS_UNSUPPORTED"
+CODE_CHAT_UNAVAILABLE: Final[str] = "CHAT_UNAVAILABLE"
 CODE_NOT_AT_WORKSPACE_ROOT: Final[str] = "NOT_AT_WORKSPACE_ROOT"
 
 GRANTS_ERROR_UNREADABLE: Final[str] = "UNREADABLE"
@@ -358,6 +361,33 @@ class SuggestionSettingsResponse(FrozenModel):
     is_new_chat_suggestions_enabled: bool = Field(
         description="Whether things to try are offered on a chat with no message yet"
     )
+
+
+class ChatMessageRequest(FrozenModel):
+    """A message for one of the workspace's chats."""
+
+    message: str = Field(description="The message text to send")
+    message_id: str = Field(
+        description="The id the sender gives this message: the chat app delivers one id once, however often it "
+        "is sent, so a message two clients both send reaches the agent once"
+    )
+
+
+class ChatMessageAnswer(FrozenModel):
+    """What the chat app answered a message it took, with every field it answered."""
+
+    model_config = ConfigDict(extra="allow")
+
+    status: str = Field(
+        description="How the send went, in the chat app's words: 'ok' for a message delivered, 'held' for one "
+        "the chat app keeps for an agent the chat is waiting on, or another of the statuses its send route names"
+    )
+
+
+class ChatMessageRefusal(ErrorResponse):
+    """What the chat app answered a message it did not take, with every field it answered."""
+
+    model_config = ConfigDict(extra="allow")
 
 
 class UpdateStartRequest(FrozenModel):

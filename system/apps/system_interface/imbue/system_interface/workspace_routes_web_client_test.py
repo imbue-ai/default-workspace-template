@@ -14,6 +14,7 @@ from workspace_layout.identity import RequestIdentity
 from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.workspace_routes import STATUS_ROUTE
 from imbue.system_interface.workspace_routes import WALLPAPER_ROUTE
+from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_RULES
 from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_TABLE
 
 # A workspace's share address, which is where the web client's page reaches the shell.
@@ -109,7 +110,7 @@ def test_the_web_clients_page_is_refused_on_every_route_of_the_shell_but_the_wor
     app: Flask, client: FlaskClient
 ) -> None:
     # The guard admits the web client by a route's path, and skips the two modules served to every origin.
-    admitted_paths = {path for _method, path in WORKSPACE_ROUTE_TABLE} | {APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}
+    admitted_paths = WORKSPACE_ROUTE_RULES | {APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}
     refused: set[tuple[str, str]] = set()
     for rule in app.url_map.iter_rules():
         if rule.rule in admitted_paths:
