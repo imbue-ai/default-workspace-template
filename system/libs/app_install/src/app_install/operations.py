@@ -45,6 +45,7 @@ from app_install.paths import manifest_path
 from app_install.paths import secret_file_path
 from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
+from app_install.ports import fixed_port_holders
 from app_install.publishing import pending_publish_path
 from app_install.updating import data_snapshots_path
 from app_install.updating import discard_pending_update
@@ -231,8 +232,9 @@ def _resolve_duplicate_ports(
     repo_root: Path, records: tuple[AppRecord, ...], is_bound: Callable[[int], bool]
 ) -> tuple[tuple[AppRecord, ...], dict[str, int]]:
     """The records with a new number for every port that shares one with a port of an app whose record was
-    committed earlier, or with an earlier port of its own app, and each new main port by the app's name: two
-    branches can each allocate the same port, since each sees only its own worktree. Nothing is written."""
+    committed earlier, with an earlier port of its own app, or with a port an app without a record fixes in its
+    manifest, and each new main port by the app's name: two branches can each allocate the same port, since
+    each sees only its own worktree. Nothing is written."""
     ordered = sorted(
         records,
         key=lambda record: (
@@ -241,7 +243,7 @@ def _resolve_duplicate_ports(
         ),
     )
     kept: list[AppRecord] = []
-    claimed: set[int] = set()
+    claimed: set[int] = set(fixed_port_holders(repo_root, records))
     reassigned: dict[str, int] = {}
     for record in ordered:
         resolved = record
@@ -352,12 +354,13 @@ def check(repo_root: Path) -> tuple[str, ...]:
     """Every way the tree departs from what the records and manifests call for; empty when it is consistent.
 
     A derived file that differs from what the generator writes, an app whose manifest cannot be read, a port
-    recorded twice, an app whose recorded ports are not the ones its manifest declares, and an app that collides
-    with something else in the workspace are each a problem.
+    recorded twice or recorded although an app without a record fixes it in its manifest, an app whose recorded
+    ports are not the ones its manifest declares, and an app that collides with something else in the workspace
+    are each a problem.
     """
     problems: list[str] = []
     records = load_all_records(repo_root)
-    holders_by_port: dict[int, list[str]] = {}
+    holders_by_port = fixed_port_holders(repo_root, records)
     for record in records:
         holders_by_port.setdefault(record.port, []).append(str(record.name))
         for port_name, number in record.ports.items():

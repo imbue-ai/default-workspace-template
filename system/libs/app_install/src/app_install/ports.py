@@ -79,14 +79,15 @@ def _registry_ports(repo_root: Path) -> set[int]:
     return {port for port in ports if port is not None}
 
 
-def _fixed_ports(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
-    """Every port an app without a record declares with a number in its manifest: one it holds although no
-    program line registers it and nothing may be bound to it now (a program that is usually stopped)."""
+def fixed_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> dict[int, list[str]]:
+    """Every port an app without a record declares with a number in its manifest, with what holds it: one the
+    app holds although no program line registers it and nothing may be bound to it now (a program that is
+    usually stopped)."""
     apps_directory = repo_root / APPS_DIRECTORY
     if not apps_directory.is_dir():
-        return set()
+        return {}
     recorded_packages = {record.package for record in records}
-    ports: set[int] = set()
+    holders_by_port: dict[int, list[str]] = {}
     for directory in sorted(apps_directory.iterdir()):
         path = directory / MANIFEST_FILENAME
         if directory.name in recorded_packages or not path.is_file():
@@ -96,8 +97,12 @@ def _fixed_ports(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
         except AppManifestError as e:
             logger.debug("Reading no fixed ports from {}, which cannot be read: {}", path, e)
             continue
-        ports.update(port.number for port in manifest.ports if port.number is not None)
-    return ports
+        for port in manifest.ports:
+            if port.number is not None:
+                holders_by_port.setdefault(port.number, []).append(
+                    f"{manifest.name} (its {port.name} port, fixed in its manifest)"
+                )
+    return holders_by_port
 
 
 def ports_in_use(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
@@ -107,7 +112,7 @@ def ports_in_use(repo_root: Path, records: Sequence[AppRecord]) -> set[int]:
         | _registry_ports(repo_root)
         | {record.port for record in records}
         | {number for record in records for number in record.ports.values()}
-        | _fixed_ports(repo_root, records)
+        | set(fixed_port_holders(repo_root, records))
     )
 
 

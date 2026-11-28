@@ -33,6 +33,7 @@ from app_manifest.records import AppRecord
 from app_manifest.records import load_record
 from app_manifest.records import record_path
 from app_manifest.records import write_record
+from app_manifest.testing import write_app_manifest
 
 
 def _git(repo_root: Path, *arguments: str, committer_date: str | None = None) -> None:
@@ -306,6 +307,29 @@ def test_a_port_recorded_twice_is_reported_and_the_later_holder_is_moved(tmp_pat
     assert (load_record(tmp_path, "alpha").port, load_record(tmp_path, "alpha").ports) == (8082, {"stream": 8083})
     assert outcome.port_by_reassigned_name == {"alpha": 8082}
     assert outcome.ports_by_changed_name == {"alpha": {"stream": 8083}}
+    assert check(tmp_path) == ()
+
+
+def test_a_recorded_port_an_app_without_a_record_fixes_is_reported_and_the_recorded_one_is_moved(
+    tmp_path: Path,
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes", '\n[[ports]]\nname = "stream"\n'), None, never_bound)
+    # An app the workspace ships starts fixing the two ports notes was given, as an update of the workspace can.
+    screen = 'name = "screen"\ndisplay_name = "Screen"\ninternal = true\n'
+    fixed_ports = '\n[[ports]]\nname = "proxy"\nnumber = 8080\n\n[[ports]]\nname = "video"\nnumber = 8081\n'
+    write_app_manifest(tmp_path, "screen", screen + fixed_ports, is_icon_written=False)
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert before == (
+        "port 8080 is recorded more than once: notes, screen (its proxy port, fixed in its manifest)",
+        "port 8081 is recorded more than once: notes (its stream port), "
+        "screen (its video port, fixed in its manifest)",
+    )
+    assert (load_record(tmp_path, "notes").port, load_record(tmp_path, "notes").ports) == (8082, {"stream": 8083})
+    assert outcome.port_by_reassigned_name == {"notes": 8082}
+    assert outcome.ports_by_changed_name == {"notes": {"stream": 8083}}
     assert check(tmp_path) == ()
 
 
