@@ -95,7 +95,8 @@ def fixed_port_holders(repo_root: Path, records: Sequence[AppRecord]) -> dict[in
         try:
             manifest = load_manifest(path, repo_root=repo_root, mode=ManifestReadMode.TOLERANT)
         except AppManifestError as e:
-            logger.debug("Reading no fixed ports from {}, which cannot be read: {}", path, e)
+            # A warning: the ports this app fixes, if it fixes any, are now given out like any other.
+            logger.warning("Reading no fixed ports from {}, which cannot be read: {}", path, e)
             continue
         for port in manifest.ports:
             if port.number is not None:
