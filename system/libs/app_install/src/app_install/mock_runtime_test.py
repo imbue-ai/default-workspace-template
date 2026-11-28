@@ -38,6 +38,7 @@ class RecordingRuntime(WorkspaceRuntimeInterface):
     secret_marker: str = Field(default="", description="Text the secret scan reports every file holding as a find")
     scan_failure: str = Field(default="", description="Why the secret scan cannot run, if it cannot")
     lock_failure: str | None = Field(default=None, description="Why a lock check fails, if it does")
+    is_lock_really_checked: bool = Field(default=False, description="Whether a lock check really runs uv")
     lock_checked_directories: list[Path] = Field(default_factory=list, description="Where a lock was checked")
     scanned_file_names: list[tuple[str, ...]] = Field(
         default_factory=list, description="The files each secret scan found in its directory, relative to it"
@@ -134,4 +135,6 @@ class RecordingRuntime(WorkspaceRuntimeInterface):
     def check_lock(self, directory: Path) -> str | None:
         self.calls.append("check_lock")
         self.lock_checked_directories.append(directory)
+        if self.is_lock_really_checked:
+            return WorkspaceRuntime(repo_root=self.repo_root).check_lock(directory)
         return self.lock_failure

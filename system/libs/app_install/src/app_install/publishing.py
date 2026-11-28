@@ -53,6 +53,7 @@ from app_install.errors import PublishError
 from app_install.errors import PushRefusedError
 from app_install.errors import RepositoryUnreachableError
 from app_install.errors import SecretsFoundError
+from app_install.errors import WorkspaceSourceError
 from app_install.git import DEFAULT_BRANCH
 from app_install.git import fetch_commit
 from app_install.git import is_commit_present
@@ -69,6 +70,7 @@ from app_install.paths import SKILLS_DIRECTORY
 from app_install.paths import STATE_DIRECTORY
 from app_install.paths import app_directory
 from app_install.paths import manifest_path
+from app_install.workspace_sources import read_workspace_sources
 from app_manifest.errors import AppManifestError
 from app_manifest.manifest import APP_VERSION_PATTERN
 from app_manifest.manifest import AppManifest
@@ -92,6 +94,8 @@ _SCRATCH_PREFIX: Final[str] = "app-install-publish-"
 _PENDING_DIRNAME: Final[str] = "publish"
 _TREE_DIRNAME: Final[str] = "tree"
 _INDEX_FILENAME: Final[str] = "index"
+_WORKSPACE_DIRNAME: Final[str] = "workspace"
+_WORKSPACE_INDEX_FILENAME: Final[str] = "workspace-index"
 # pathspec's pattern factory for gitignore syntax, which is what a publish exclude is written in.
 _EXCLUDE_PATTERN_STYLE: Final[str] = "gitignore"
 _VERSION_TAG_PREFIX: Final[str] = "v"
@@ -196,6 +200,10 @@ class AssembleOutcome(FrozenModel):
     published: PublishedTree = Field(description="The tree that waits to be pushed")
     manifest: AppManifest = Field(description="The manifest in the tree, for what it asks an adopter to do")
     is_lock_checked: bool = Field(description="Whether the tree holds a Python project, whose lock was checked")
+    workspace_packages: tuple[str, ...] = Field(
+        description="The directories of the workspace the app's project depends on by path, repo-relative; "
+        "empty for an app that stands alone"
+    )
     is_outside_skills_checked: bool = Field(
         description="Whether the tree was read for skills it names and does not carry, which takes a template "
         "release in the history"
@@ -597,8 +605,11 @@ def assemble_app(repo_root: Path, name: str, revision: str, runtime: WorkspaceRu
     """Build the tree a publish of the app ``name`` at ``revision`` would push, in a directory outside the
     workspace, and find it fit to publish: it holds a ``LICENSE`` file, its manifest passes the authoring check
     and names a version newer than the last one published, the secret scan finds nothing in it, it names no skill
-    of this workspace that it does not carry, and, for a Python app, its lock is what its project calls for with
-    no workspace around it. The tree then waits for ``push_app``. Nothing is pushed.
+    of this workspace that it does not carry, and, for a Python app, its lock is what its project calls for. An
+    app whose project depends on nothing of the workspace has its lock checked with no workspace around it. One
+    that depends by path on code of the workspace runs only inside a workspace: each such directory must be
+    part of the template release the workspace is on, and the lock is checked with the workspace of the
+    published commit around the tree. The tree then waits for ``push_app``. Nothing is pushed.
 
     Raises AppRecordNotFoundError for an app with no record, NotModifiedAppError for an installed app nobody
     has changed, SecretsFoundError with each finding, OutsideSkillsError with each line that names such a
@@ -649,12 +660,22 @@ def assemble_app(repo_root: Path, name: str, revision: str, runtime: WorkspaceRu
                     )
                 )
         is_lock_checked = (tree_directory / PYPROJECT_FILENAME).is_file()
+        workspace_packages = _workspace_packages(repo_root, record, template_version, tree_directory)
         if is_lock_checked:
-            lock_failure = runtime.check_lock(tree_directory)
+            checked_directory = (
+                _tree_inside_its_workspace(repo_root, record, published, tree_directory, scratch)
+                if workspace_packages
+                else tree_directory
+            )
+            lock_failure = runtime.check_lock(checked_directory)
             if lock_failure is not None:
+                where_checked = (
+                    f"inside the workspace it depends on ({', '.join(workspace_packages)})"
+                    if workspace_packages
+                    else "when the app stands alone, outside the workspace"
+                )
                 raise LockCheckError(
-                    f"the lock of {name} is not what its project calls for when the app stands alone, outside "
-                    f"the workspace: {lock_failure}"
+                    f"the lock of {name} is not what its project calls for {where_checked}: {lock_failure}"
                 )
     _write_pending(
         repo_root,
@@ -672,8 +693,48 @@ def assemble_app(repo_root: Path, name: str, revision: str, runtime: WorkspaceRu
         published=published,
         manifest=manifest,
         is_lock_checked=is_lock_checked,
+        workspace_packages=workspace_packages,
         is_outside_skills_checked=bool(template_version),
     )
+
+
+def _workspace_packages(
+    repo_root: Path, record: AppRecord, template_version: str, tree_directory: Path
+) -> tuple[str, ...]:
+    """The directories of the workspace the project in the checked-out tree depends on by path. Each must be
+    part of the template release ``template_version``, which is what another workspace has; with no release in
+    the workspace's history that cannot be told, and none is refused.
+
+    Raises LockCheckError for a path outside the workspace and for one the release does not ship.
+    """
+    try:
+        workspace_packages = read_workspace_sources(tree_directory, app_directory_prefix(record))
+    except WorkspaceSourceError as e:
+        raise LockCheckError(str(e)) from e
+    if not template_version:
+        return workspace_packages
+    unshipped = [path for path in workspace_packages if not is_path_in_commit(repo_root, template_version, path)]
+    if unshipped:
+        raise LockCheckError(
+            f"{record.name} depends by path on {', '.join(unshipped)}, which the template release "
+            f"{template_version} does not ship, so no other workspace has it"
+        )
+    return workspace_packages
+
+
+def _tree_inside_its_workspace(
+    repo_root: Path, record: AppRecord, published: PublishedTree, tree_directory: Path, scratch: Path
+) -> Path:
+    """A copy of the checked-out tree where the app lives in a workspace: a checkout of the published commit
+    under ``scratch`` whose app directory holds the tree and nothing else. The copy's directory."""
+    workspace_directory = scratch / _WORKSPACE_DIRNAME
+    index_file = scratch / _WORKSPACE_INDEX_FILENAME
+    run_git(repo_root, ["read-tree", published.source_commit], extra_environment={"GIT_INDEX_FILE": str(index_file)})
+    _check_out_tree(repo_root, index_file, workspace_directory)
+    app_in_workspace = workspace_directory / app_directory_prefix(record)
+    shutil.rmtree(app_in_workspace)
+    shutil.copytree(tree_directory, app_in_workspace, symlinks=True)
+    return app_in_workspace
 
 
 def _is_recorded_private(record: AppRecord) -> bool | None:

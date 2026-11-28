@@ -510,6 +510,7 @@ def publish_assemble_command(repo_root: Path, name: str, revision: str) -> None:
         is_first_publish=not outcome.record.published_commit,
         published_repo_url=outcome.record.published_repo_url,
         is_lock_checked=outcome.is_lock_checked,
+        workspace_packages=list(outcome.workspace_packages),
         is_outside_skills_checked=outcome.is_outside_skills_checked,
         needs={
             **_adopter_needs(manifest),

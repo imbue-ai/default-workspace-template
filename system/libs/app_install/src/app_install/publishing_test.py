@@ -294,6 +294,107 @@ def test_the_lock_is_checked_in_the_assembled_tree_outside_the_workspace(tmp_pat
     assert not pending_publish_path(workspace, "notes").exists()
 
 
+_WORKSPACE_LIBRARY = "system/libs/helper"
+_WORKSPACE_LIBRARY_PROJECT = '[project]\nname = "helper"\nversion = "0.1.0"\n'
+
+
+def _depend_on(workspace: Path, requirement: str, source_path: str) -> None:
+    """Have the notes app's project depend on ``requirement`` through ``source_path``, relative to the app."""
+    project = workspace / "system" / "apps" / "notes" / "pyproject.toml"
+    project.write_text(
+        project.read_text().replace('version = "0.1.0"\n', f'version = "0.1.0"\ndependencies = ["{requirement}"]\n')
+        + f'\n[tool.uv.sources]\n{requirement} = {{ path = "{source_path}", editable = true }}\n'
+    )
+
+
+def _ship_workspace_library(workspace: Path) -> None:
+    """Give the workspace a library and make the template release the commit that holds it."""
+    write_workspace_file(workspace, f"{_WORKSPACE_LIBRARY}/pyproject.toml", _WORKSPACE_LIBRARY_PROJECT)
+    commit_all(workspace, "A library of the workspace")
+    run_git(workspace, ["tag", "--force", _TEMPLATE_VERSION])
+
+
+def test_an_app_that_depends_on_workspace_code_is_checked_with_its_workspace_around_it(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path)
+    _ship_workspace_library(workspace)
+    _depend_on(workspace, "helper", "../../libs/helper")
+    _versioned(workspace, runtime, "0.1.0")
+
+    assembled = assemble_app(workspace, "notes", "HEAD", runtime)
+
+    assert assembled.workspace_packages == (_WORKSPACE_LIBRARY,)
+    (checked,) = runtime.lock_checked_directories
+    assert checked.parts[-3:] == ("system", "apps", "notes")
+    assert workspace.resolve() not in checked.resolve().parents
+    assert not checked.exists()
+    # What is published is still the app alone.
+    assert not any(name.startswith("system/") for name in runtime.scanned_file_names[-1])
+
+
+def test_the_real_lock_check_of_an_app_that_depends_on_workspace_code_finds_that_code(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path)
+    _ship_workspace_library(workspace)
+    _depend_on(workspace, "helper", "../../libs/helper")
+    app = workspace / "system" / "apps" / "notes"
+    write_app_file(workspace, "notes", "app.toml", (app / "app.toml").read_text() + 'version = "0.1.0"\n')
+    subprocess.run(["uv", "lock", "--offline"], cwd=app, check=True, capture_output=True)
+    commit_all(workspace, "notes 0.1.0, locked against the workspace's library")
+    runtime.is_lock_really_checked = True
+
+    assembled = assemble_app(workspace, "notes", "HEAD", runtime)
+
+    assert assembled.is_lock_checked
+    assert assembled.workspace_packages == (_WORKSPACE_LIBRARY,)
+
+
+def test_an_app_that_depends_on_code_the_template_does_not_ship_is_not_assembled(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path)
+    write_workspace_file(workspace, f"{_WORKSPACE_LIBRARY}/pyproject.toml", _WORKSPACE_LIBRARY_PROJECT)
+    _depend_on(workspace, "helper", "../../libs/helper")
+    _versioned(workspace, runtime, "0.1.0")
+
+    with pytest.raises(LockCheckError, match=f"{_WORKSPACE_LIBRARY}, which the template release"):
+        assemble_app(workspace, "notes", "HEAD", runtime)
+
+    assert "check_lock" not in runtime.calls
+    assert not pending_publish_path(workspace, "notes").exists()
+
+
+def test_an_app_that_depends_on_a_path_outside_the_workspace_is_not_assembled(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path)
+    _depend_on(workspace, "helper", "../../../../elsewhere/helper")
+    _versioned(workspace, runtime, "0.1.0")
+
+    with pytest.raises(LockCheckError, match="outside the workspace"):
+        assemble_app(workspace, "notes", "HEAD", runtime)
+
+
+def test_workspace_code_is_not_held_to_a_release_the_history_does_not_have(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path)
+    write_workspace_file(workspace, f"{_WORKSPACE_LIBRARY}/pyproject.toml", _WORKSPACE_LIBRARY_PROJECT)
+    _depend_on(workspace, "helper", "../../libs/helper")
+    _versioned(workspace, runtime, "0.1.0")
+    run_git(workspace, ["tag", "--delete", _TEMPLATE_VERSION])
+
+    assembled = assemble_app(workspace, "notes", "HEAD", runtime)
+
+    assert assembled.workspace_packages == (_WORKSPACE_LIBRARY,)
+    assert not assembled.is_outside_skills_checked
+
+
+def test_a_path_inside_the_app_is_the_apps_own_and_the_app_still_stands_alone(tmp_path: Path) -> None:
+    workspace, _published, runtime = _publisher(tmp_path)
+    write_app_file(workspace, "notes", "vendor/helper/pyproject.toml", _WORKSPACE_LIBRARY_PROJECT)
+    _depend_on(workspace, "helper", "vendor/helper")
+    _versioned(workspace, runtime, "0.1.0")
+
+    assembled = assemble_app(workspace, "notes", "HEAD", runtime)
+
+    assert assembled.workspace_packages == ()
+    (checked,) = runtime.lock_checked_directories
+    assert checked.name == "tree"
+
+
 def test_an_app_with_no_python_project_has_no_lock_to_check(tmp_path: Path) -> None:
     workspace, _published, runtime = _publisher(tmp_path, is_python=False)
     _versioned(workspace, runtime, "0.1.0")

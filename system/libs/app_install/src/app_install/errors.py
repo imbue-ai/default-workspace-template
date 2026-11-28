@@ -84,6 +84,10 @@ class RecordReferenceError(AppInstallError, ValueError):
     """A reference cannot be added to an app's record, or is not there to remove."""
 
 
+class WorkspaceSourceError(AppInstallError, ValueError):
+    """An app's Python project cannot be read, or depends by path on something outside the workspace."""
+
+
 class PublishError(AppInstallError):
     """A step of a publish could not be done; nothing after it ran."""
 
@@ -107,7 +111,9 @@ class OutsideSkillsError(PublishError):
 
 
 class LockCheckError(PublishError):
-    """The app's lock does not match its project when the app stands alone, outside any workspace."""
+    """The app's lock does not match its project where it was checked: with the app standing alone, or, for an
+    app that depends on code of the workspace, with a workspace around it; or the app depends on code no other
+    workspace has."""
 
 
 class NotAssembledError(PublishError):
