@@ -1,6 +1,6 @@
 ---
 name: github-sync
-description: Enable, check, or disable GitHub sync for this workspace, and the private dev repository (<name>-dev) each app can have. Enabling creates a dedicated PRIVATE GitHub repo via latchkey, points origin at it, auto-pushes every commit from every checkout, and keeps each app's dev repository current. Workspace data under data/ is NOT synced to GitHub (the restic host backup covers it). Use when the user asks to back up / sync the workspace to GitHub, enable auto-push, asks about GitHub sync status, or wants one app in a private repository of its own or to give someone access to an app without publishing it.
+description: Two things, each on its own. (1) Give ONE app a private repository of its own (<name>-dev) holding the app and its history, without syncing the workspace. (2) Enable, check, or disable GitHub sync for the WHOLE workspace, which creates a dedicated PRIVATE repo via latchkey, auto-pushes every commit, and keeps each app's dev repository current. Workspace data under data/ is NOT synced (the restic host backup covers it). Use when the user asks to push or put an app on GitHub, to back up / sync the workspace to GitHub, about GitHub sync status, or to give someone access to an app without publishing it.
 compatibility: Requires latchkey (see the connect-external-service skill) and the user approving GitHub permissions in the Imbue Studio app.
 metadata:
   author: imbue
@@ -27,8 +27,21 @@ What is synced is exactly what is committed to git. Workspace data under
 `data/` (memories, tickets, uploads, per-app data) is gitignored and is
 NOT shipped to GitHub -- the restic `host-backup` service covers it.
 
+## One app, or the whole workspace
+
+Two requests, and one never turns on the other:
+
+- **The whole workspace** ("back up my Studio", "sync everything"): "Enable"
+  below.
+- **One app** ("push this app to GitHub"): give that app its own private
+  repository and leave workspace sync off. Follow "One app, without syncing
+  the workspace" in `references/app-dev-repositories.md`, never "Enable".
+
+When the request does not say which, ask first.
+
 ## Contents
 
+- One app, or the whole workspace
 - Hard rules
 - Enable
 - App dev repositories
@@ -58,14 +71,11 @@ NOT shipped to GitHub -- the restic `host-backup` service covers it.
 
 2. **Request GitHub permissions** through latchkey (the
    `connect-external-service` skill has the permission-request
-   mechanics). GitHub exposes two latchkey scopes
-   and a permission request carries exactly one scope, so this is two
-   requests. A request must be the **only** command in its tool call, so these
-   are two calls -- send them back to back; you do not have to wait for the
-   first verdict to file the second.
+   mechanics). GitHub has two latchkey scopes and a request carries one, so
+   this is two requests, each the **only** command in its tool call: send
+   them back to back, without waiting for the first verdict.
    Do both **before any other GitHub call**, and say up front that two
-   approvals are coming so the user is not surprised by the second. Never
-   dribble out further requests later in the flow.
+   approvals are coming. Never ask for more later in the flow.
 
    First call, on its own:
 
@@ -98,23 +108,21 @@ NOT shipped to GitHub -- the restic `host-backup` service covers it.
    - `github-git-read` / `github-git-write` -- clone/fetch and push.
 
    Then **wait for both approval system messages** ("Your permission request
-   for GitHub (git) / (REST API) was granted..."). Those messages are the
-   authoritative signal; they are what tells you to proceed.
+   for GitHub (git) / (REST API) was granted..."): they are the signal to
+   proceed.
 
-   **Do not treat a rejected API call as evidence that a grant is missing.**
+   **A rejected API call is not evidence that a grant is missing.**
    `{"error": "Error: Request not permitted by the user."}` means *that
-   endpoint* is not covered by the granted permissions -- it does not mean
-   the approval failed to arrive. Probing an endpoint outside the set above
-   (e.g. `GET /user/repos`, which needs broader read access) will be rejected
-   even when everything is granted correctly. If you want to sanity-check
-   after the grant messages arrive, the only probe to use is:
+   endpoint* is outside the granted permissions, not that the approval
+   failed to arrive. To sanity-check after the grant messages, the only
+   probe to use is:
 
    ```bash
    latchkey curl -s https://api.github.com/user
    ```
 
-   Never re-ask the user for a permission you have already been told was
-   granted; re-read this list and check *which endpoint* you called instead.
+   Never re-ask for a permission you were told was granted; check *which
+   endpoint* you called instead.
 
 3. **Pick the repo.** Default: create a brand-new private repo named after
    the workspace (`$MINDS_WORKSPACE_NAME`), owned by the authenticated GitHub

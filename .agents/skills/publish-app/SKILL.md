@@ -22,8 +22,8 @@ with a `result` (`system/libs/app_install/README.md`, "Publishing an app").
 
 - **Only when the user asks.** Never publish, and never start this flow, on
   your own initiative: publishing copies the app out of the workspace.
-- **Private unless the user asked for public.** "Publish it", "put it on
-  GitHub", "share it with my team" make a private repository: only the user
+- **Private unless the user asked for public.** "Publish it", "release it",
+  "share it with my team" make a private repository: only the user
   and the people they invite on GitHub can see or install it. Words that mean
   everyone ("publicly", "open source", "so anyone can install it") make a
   public one, for good. When you cannot tell which they mean, ask at the scope
@@ -33,10 +33,10 @@ with a `result` (`system/libs/app_install/README.md`, "Publishing an app").
   it described. It needs an explicit reply to THAT message: the original
   "publish this" and approving a GitHub permission do not count. Ask again
   only when what was prepared differs from what they approved (step 6).
-- **"Sync" or "back up" is not "publish".** Those words may mean the app's
-  dev repository, which follows the app by itself (the `github-sync` skill).
-  Ask which they mean before step 2: a version people can install, or a
-  private copy that stays current.
+- **A push, a sync or a backup is not a publish.** "Push this to GitHub" is
+  the app's own repository, and "back up" may be the workspace's (the
+  `github-sync` skill; `AGENTS.md` says which words mean which). Publish
+  only on words that mean a version people install.
 - **Nothing leaves the workspace until step 7, and what goes is exactly what
   was scanned.** If any step before the push fails, nothing has left the
   workspace: fix the cause and run the step again, or stop and tell the user

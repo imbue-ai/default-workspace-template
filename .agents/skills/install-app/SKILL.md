@@ -66,6 +66,12 @@ skill.
 
 ## Step 1: Find which case this is
 
+When the user gave no link ("it's on my GitHub"), ask for it. If they would
+rather you look, request `github-read-user` (scope `github-rest-api`) and
+list their repositories
+(`latchkey curl -s 'https://api.github.com/user/repos?per_page=100&sort=updated'`):
+`github-read-repos` does not cover that list, so never guess names with it.
+
 Run `uv run --no-sync app-install list` and look for an app whose
 `upstream_url` is the URL you were given.
 
@@ -127,7 +133,9 @@ The command asks nothing and ends in one JSON line. Act on its `result`:
   GitHub read permission yourself, as any other latchkey permission request
   (the `connect-external-service` skill has the command; scope `github-git`,
   permission `github-git-read`), end the turn, and run the installer again
-  once it is granted.
+  once it is granted. When you already know the repository is private (the
+  user said so, or their list showed it), file this request before step 2's
+  question, so the approval waits while they answer and is not a second stop.
 - `unreachable` or `refused` -- say what went wrong in plain words, from
   `detail`.
 
