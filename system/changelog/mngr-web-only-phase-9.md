@@ -1,0 +1,1 @@
+`system/test_web_client_routes.py` holds the name of the machine origin's registry row to one spelling: the one the registration library gives the boot to write, the one the share gateway keeps for the owner, and a reserved app name in both lists.

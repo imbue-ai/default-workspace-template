@@ -2,15 +2,19 @@
 
 The gateway vouches for a request by the path it is for, the shell's request guard admits it by the route it
 matches, and caddy answers the browser's permission check for the methods it names. Each lives in its own package
-and imports nothing of the other's, so these hold them to one another.
+and imports nothing of the other's, so these hold them to one another. The same goes for the machine origin, which
+the registration library names for the boot to write and the gateway names to guard.
 """
 
+from app_manifest.primitives import RESERVED_APP_NAMES
+from app_registration import forward_port
 from imbue.system_interface.workspace_routes import (
     WORKSPACE_ROUTE_PREFIX,
     WORKSPACE_ROUTE_TABLE,
 )
 from share_gateway.identity import RequesterIdentity, render_identity_header
 from share_gateway.web_client import (
+    MACHINE_ORIGIN_APP_NAME,
     WEB_CLIENT_ALLOWED_METHODS,
     WEB_CLIENT_MARK_FIELD,
     WEB_CLIENT_ROUTE_PATH_PREFIX,
@@ -52,3 +56,11 @@ def test_the_mark_the_gateway_stamps_is_the_one_the_request_guard_reads() -> Non
         )
         is False
     )
+
+
+def test_the_row_the_boot_writes_is_the_origin_the_gateway_keeps_for_the_owner_and_no_app_may_take_its_name() -> (
+    None
+):
+    assert MACHINE_ORIGIN_APP_NAME == forward_port.MACHINE_ORIGIN_NAME
+    assert MACHINE_ORIGIN_APP_NAME in forward_port.RESERVED_NAMES
+    assert MACHINE_ORIGIN_APP_NAME in RESERVED_APP_NAMES

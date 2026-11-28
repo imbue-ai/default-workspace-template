@@ -49,6 +49,7 @@ _APPS = [
     RegisteredApp("terminal-pty", "terminal-pty-tp111111", "127.0.0.1", 7682, is_grantable=False),
     RegisteredApp("chat", "chat-ch111111", "127.0.0.1", 8010, is_grantable=True),
     RegisteredApp("files", "files-fi111111", "127.0.0.1", 8300, is_grantable=True),
+    RegisteredApp("machine", "machine-ma111111", "host.docker.internal", 1990, is_grantable=False),
 ]
 _SHARE_GRANTS = """
 [workspace]
@@ -481,6 +482,26 @@ def test_verify_holds_an_app_scope_agent_to_its_apps_and_refuses_bad_tokens(tmp_
     assert verify(harness, f"system_interface-sh111111.{_DOMAIN}", headers).status_code == 403
     assert verify(harness, f"chat-ch111111.{_DOMAIN}", {"Authorization": "Bearer nope"}).status_code == 403
     assert verify(harness, f"chat-ch111111.{_DOMAIN}", {"Authorization": "Basic abc"}).status_code == 401
+
+
+def test_verify_refuses_an_agent_of_the_whole_workspace_at_the_machine_origin(tmp_path: Path) -> None:
+    harness = make_harness(tmp_path)
+    document = join_as(harness, "workspace")
+    machine_host = f"machine-ma111111.{_DOMAIN}"
+
+    # Its grant reaches every app, the internal ones included, and names none of them as the machine origin.
+    assert verify(harness, f"terminal-pty-tp111111.{_DOMAIN}", bearer(document)).status_code == 200
+    assert "machine" not in {entry["name"] for entry in document["apps"]}
+    refused = verify(harness, machine_host, bearer(document))
+
+    assert refused.status_code == 403
+    assert IDENTITY_HEADER not in refused.headers
+    # A person granted the whole workspace is refused there too, and the owner is not.
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-visitor-whole"))
+    assert verify(harness, f"terminal-pty-tp111111.{_DOMAIN}", {}).status_code == 200
+    assert verify(harness, machine_host, {}).status_code == 403
+    harness.client.set_cookie(SESSION_COOKIE_NAME, session_cookie("user-owner", is_owner=True))
+    assert verify(harness, machine_host, {}).status_code == 200
 
 
 def test_verify_skips_the_origin_policy_for_bearer_requests(tmp_path: Path) -> None:

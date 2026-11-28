@@ -16,6 +16,13 @@ three things a browser needs before a page of another origin may send a request 
 A program that is not a browser can send any ``Origin`` and gains nothing: it holds no session, and the mark is set
 only on a request whose session the gateway accepted. A client cannot set the mark either, since caddy strips the
 identity header from every request that arrives.
+
+The page calls one more origin: the machine origin, which carries its signed requests to the doorway that serves the
+workspace. It is the registry's ``machine`` row, which the workspace's boot writes, and it differs from an app's
+origin in three ways. Only the owner's session opens it: ``/_auth/verify`` refuses a visitor and a visiting agent
+there, whatever their grant. Caddy answers the browser's permission check for every path of it, with the headers a
+signed request carries. And every answer names the three headers the page verifies an answer by, which a browser
+otherwise hides from a page of another origin. It serves no workspace route, so it gets no mark.
 """
 
 # The workspace routes, on whichever internal app serves them. ``system/test_web_client_routes.py`` holds this and
@@ -34,6 +41,18 @@ WEB_CLIENT_ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE"
 WEB_CLIENT_ALLOWED_HEADERS = "Content-Type"
 # How long a browser may keep the answer, so each call does not cost a second request.
 WEB_CLIENT_PREFLIGHT_MAX_AGE_SECONDS = 600
+
+# The name of the registry row that is the machine origin (``app_registration.forward_port.MACHINE_ORIGIN_NAME``,
+# held equal by ``system/test_web_client_routes.py``).
+MACHINE_ORIGIN_APP_NAME = "machine"
+# What caddy answers the permission check for the machine origin with: the two methods the doorway's signed listener
+# takes, and the headers of a signed request that a browser asks permission for.
+MACHINE_ORIGIN_ALLOWED_METHODS = "GET, POST"
+MACHINE_ORIGIN_ALLOWED_HEADERS = (
+    "Content-Type, Content-Digest, Signature, Signature-Input, X-Exec-Audience, X-Exec-Public-Key"
+)
+# The headers of an answer that carry its signature, which the page reads to verify it.
+MACHINE_ORIGIN_EXPOSED_HEADERS = "Content-Digest, Signature, Signature-Input"
 
 
 def is_web_client_route_request(
