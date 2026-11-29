@@ -8027,6 +8027,50 @@ def test_destroying_or_discarding_a_chat_with_no_record_removes_its_folder(
         manager.stop()
 
 
+def test_deleting_a_chat_whose_first_agent_mngr_no_longer_lists_destroys_every_agent_that_is_left(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """mngr destroys nothing when one name of a destroy matches no agent, so the destroy names only the members
+    mngr still lists; the chat is forgotten as a whole, its first agent's id included."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    chats_root = tmp_path / "chats"
+    store = FileChatRecordStore(root=chats_root)
+    stamps = MessageStampStore(path=None)
+    manager = AgentManager.build(
+        broadcaster,
+        mngr_binary=mngr_binary,
+        chat_record_store=store,
+        chat_files_root=chats_root,
+        message_stamps=stamps,
+    )
+    first, second, third = (f"agent-{uuid4().hex}" for _ in range(3))
+    try:
+        seed_agent_state(manager, second, name=f"archived-2-Chat-1-{second}", state="STOPPED")
+        seed_agent_state(manager, third, name="Chat-1", harness=HarnessType.CODEX)
+        store.write(
+            ChatRecord(
+                chat_id=ChatId(first),
+                agents=(
+                    make_chat_agent_entry(1, first, is_archived=True),
+                    make_chat_agent_entry(2, second, is_archived=True),
+                    make_chat_agent_entry(3, third, is_archived=False, harness=HarnessType.CODEX),
+                ),
+            )
+        )
+        manager.refresh_chat_records()
+        stamps.record(ChatId(first), at=100.0)
+
+        manager.destroy_chat(ChatId(first))
+
+        assert argv_log.read_text().splitlines() == [f"destroy {second} {third} --force"]
+        assert store.read(ChatId(first)) is None and not (chats_root / first).exists()
+        assert manager.get_agent_by_id(second) is None and manager.get_agent_by_id(third) is None
+        assert manager.get_chat_snapshots() == []
+        assert stamps.read() == {}
+    finally:
+        manager.stop()
+
+
 def test_an_archived_members_removal_leaves_its_chats_records_and_transcripts_standing(
     broadcaster: WebSocketBroadcaster,
 ) -> None:
