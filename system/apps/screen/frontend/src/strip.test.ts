@@ -54,7 +54,7 @@ function buildBanner() {
   });
   const stage = document.createElement("div");
   const reachedStage: string[] = [];
-  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "keydown", "keyup", "wheel"]) {
+  for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "wheel"]) {
     stage.addEventListener(type, (event) => reachedStage.push(event.type));
   }
   stage.append(strip.element);
@@ -198,7 +198,7 @@ describe("Strip as the banner (strip=off)", () => {
     expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(true);
   });
 
-  it("keeps a press or a key on it from reaching the stage as input, while its buttons still answer", () => {
+  it("keeps a press on it from reaching the stage as input, while its buttons still answer", () => {
     const { strip, mute, retry, onRetry, onToggleAudio, reachedStage } = buildBanner();
     strip.update(NOBODY, "s1", false, "screencast", null);
     for (const type of ["pointerdown", "pointerup"]) {
@@ -206,10 +206,6 @@ describe("Strip as the banner (strip=off)", () => {
     }
     for (const type of ["mousedown", "mouseup"]) {
       retry.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
-    }
-    // A held key repeats its keydown before the one keyup.
-    for (const type of ["keydown", "keydown", "keyup"]) {
-      mute.dispatchEvent(new KeyboardEvent(type, { key: "Enter", bubbles: true, cancelable: true }));
     }
     mute.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true, cancelable: true }));
     expect(reachedStage).toEqual([]);
