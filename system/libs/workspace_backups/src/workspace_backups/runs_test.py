@@ -594,6 +594,10 @@ def test_a_file_that_is_there_and_cannot_be_read_is_answered_as_an_absent_one_an
                 AGENT_STATE_DIRECTORY_ENV: str(tmp_path / "agent"),
             }
         )
+        assert absent_directory is not None
+        runs_with_no_events_directory = read_backup_runs(
+            workspace_root, absent_directory, _INTERVAL_SECONDS, _NOW.timestamp()
+        )
         warnings_for_absent_files = list(warnings)
         found_directory = backup_events_directory(environ)
         runs = read_backup_runs(
@@ -609,6 +613,8 @@ def test_a_file_that_is_there_and_cannot_be_read_is_answered_as_an_absent_one_an
         logger.remove(sink_id)
 
     assert absent_directory == tmp_path / "agent" / "events" / "backup"
+    assert runs_with_no_events_directory is not None
+    assert runs_with_no_events_directory.state is BackupRunState.NONE_YET
     assert warnings_for_absent_files == []
     assert found_directory == tmp_path / "agent" / "events" / "backup"
     assert runs is not None

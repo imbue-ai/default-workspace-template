@@ -244,6 +244,8 @@ def _newest_rotated_log(events_directory: Path) -> Path | None:
             for child in events_directory.iterdir()
             if ROTATED_JSONL_PATTERN.match(child.name)
         ]
+    except FileNotFoundError:
+        return None
     except OSError as e:
         logger.warning(
             "Could not list the rotated backup event logs in {}: {}",
