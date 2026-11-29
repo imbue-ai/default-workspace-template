@@ -1,0 +1,1 @@
+Fixed: Deleting a chat one of whose agents is already gone (an archived agent destroyed by hand) destroys every agent that is left; it used to destroy none of them and remove only the chat, so its agents came back as chats of their own.
