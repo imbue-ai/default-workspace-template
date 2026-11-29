@@ -1079,3 +1079,30 @@ def test_a_members_listing_that_failed_sends_nothing(
     assert rc == message_chat.EXIT_FAILED
     assert _calls_after_the_listing(fake_mngr) == []
     assert "`mngr list` exited with code 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "unreadable_line",
+    [f"{_SUCCESSOR_ID}|2", f"{_SUCCESSOR_ID}|2||extra", "|2|", "Warning: slow host"],
+    ids=["two-fields", "four-fields", "no-id", "not-a-member"],
+)
+def test_a_members_listing_with_a_line_that_cannot_be_read_sends_nothing(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    unreadable_line: str,
+) -> None:
+    """A line it cannot read may be the active agent's, so no other member can be taken for it."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT) + unreadable_line + "\n",
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_FAILED
+    assert _calls_after_the_listing(fake_mngr) == []
+    assert repr(unreadable_line) in capsys.readouterr().err
