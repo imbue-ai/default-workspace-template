@@ -1,0 +1,45 @@
+"""The credentials a workspace backs up with, as the ``restic.env`` in place holds them."""
+
+import hashlib
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Final
+
+from host_backup.config import RESTIC_ENV_PATH, parse_restic_env_file
+from imbue.imbue_common.frozen_model import FrozenModel
+from pydantic import Field
+
+from workspace_backups.errors import BackupsNotConfiguredError
+
+_REDACTED: Final[str] = "[redacted]"
+_DETAIL_MAX_CHARS: Final[int] = 600
+
+
+class ResticCredentials(FrozenModel):
+    """The variables restic is run with, and a digest that changes when they do."""
+
+    env_values: dict[str, str] = Field(description="The variables of restic.env")
+    digest: str = Field(description="The SHA-256, in hex, of the text of restic.env")
+
+
+def read_restic_credentials(workspace_root: Path) -> ResticCredentials:
+    """The credentials in use. Raises BackupsNotConfiguredError when no ``restic.env`` is in place."""
+    try:
+        env_text = (workspace_root / RESTIC_ENV_PATH).read_text(encoding="utf-8")
+    except OSError:
+        raise BackupsNotConfiguredError() from None
+    return ResticCredentials(
+        env_values=parse_restic_env_file(env_text),
+        digest=hashlib.sha256(env_text.encode("utf-8")).hexdigest(),
+    )
+
+
+def without_credentials(text: str, env_values: Mapping[str, str]) -> str:
+    """Words restic or the backup service said, with every value of the credentials struck out, cut to their
+    last few lines."""
+    redacted = text
+    for value in sorted(
+        {value for value in env_values.values() if value}, key=len, reverse=True
+    ):
+        redacted = redacted.replace(value, _REDACTED)
+    return redacted.strip()[-_DETAIL_MAX_CHARS:]

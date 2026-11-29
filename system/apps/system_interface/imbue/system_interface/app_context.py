@@ -4,6 +4,9 @@ from flask import Flask
 from flask import current_app
 from pydantic import Field
 from workspace_backup_setup.state import backup_lease_path
+from workspace_backups.exports import BackupExports
+from workspace_backups.exports import DEFAULT_EXPORT_SCRATCH_ROOT
+from workspace_backups.snapshots import BackupSnapshotLister
 from workspace_update_control.channel import ChannelFileFetcher
 from workspace_update_control.channel import fetch_channel_file
 from workspace_update_control.protocol import LIVE_CRON_DIRECTORY
@@ -85,6 +88,15 @@ class SystemInterfaceState(MutableModel):
         default_factory=backup_lease_path,
         description="The file the backup lease is kept in, which keeps two backup operations apart; another one only "
         "where a test stands in for /run",
+    )
+    backup_snapshots: BackupSnapshotLister = Field(
+        default_factory=BackupSnapshotLister,
+        description="Lists the workspace's backups, keeping the last listing while nothing has changed it",
+    )
+    backup_exports: BackupExports = Field(
+        default_factory=lambda: BackupExports(scratch_root=DEFAULT_EXPORT_SCRATCH_ROOT),
+        description="Reserves and runs the exports of the workspace's backups, one at a time; staged under "
+        "another directory only where a test stands in for /var/tmp",
     )
     channel_file_fetcher: ChannelFileFetcher = Field(
         default=fetch_channel_file,

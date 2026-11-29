@@ -132,7 +132,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   a schedule that names no version takes
   the one that channel is on. What each one does lives in a library
   (`share_grants`, `workspace_profile`, `workspace_backup_setup`,
-  `workspace_update_control`). The suggestion switches are the settings of
+  `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
   whichever registered app names a `suggestion_settings_path`, and the shell
   passes a read and a write there over loopback
   (`shell/suggestion_settings.py`), naming no app. A preview shell names

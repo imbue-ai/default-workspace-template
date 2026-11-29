@@ -56,12 +56,17 @@ README for details.
   job that runs the suites inside the workspace image sets it).
 - `tk_command_parsing/` - Parsing helpers for the vendored `tk` ticket
   tracker's command output.
+- `workspace_backups/` - What a workspace says of its own backups and does
+  with them: how the backup runs stand (read from the backup service's event
+  log), how often they run, the list of the backups at its destination, and
+  one backup streamed as a zip while the workspace builds it in bounded
+  batches.
 - `workspace_backup_setup/` - A workspace's own setup of its backups: a
   client names a destination through the shell's backup routes (or the
   workspace's initial data does), and the supervised `backup-setup` program
   makes the repository's password, initialises the repository, writes
   `restic.env` once that is ready, and tries again when it fails. Also what a
-  client reads of the backups, and whether they are verified.
+  client reads of the backups.
 - `workspace_initial_data/` - The document a workspace is handed when it is
   created (its profile snapshot, timezone, update settings and backup
   destination), the `apply-initial-data` step the boot sequence runs to apply

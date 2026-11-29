@@ -10,6 +10,8 @@ dependencies = [
     "imbue-common",
     "loguru>=0.7.0",
     "pydantic>=2.0",
+    # How the backup runs stand, and the settings in backup.toml, which the backup state answers.
+    "workspace-backups",
     # The backup lease (workspace_bare_scripts.backup_lease), which the Imbue Studio desktop runs with no venv.
     "workspace-scripts",
 ]

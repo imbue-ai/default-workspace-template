@@ -56,14 +56,12 @@ the user's own storage is refused.
   reads: the destination, how the setup stands (`NONE`, `AWAITING_STORAGE`,
   `INITIALIZING`, `READY`, `FAILED`, with what failed and when the next attempt
   starts), whether `restic.env` is in place, the verification flag, the
-  repository, the digest of the credentials in use, and who holds the backup
-  lease. `read_backup_credentials` answers the text of `restic.env` and its digest,
+  repository, the digest of the credentials in use, who holds the backup
+  lease, how the backup runs stand, and how often they run (the last two from
+  `workspace_backups`). `read_backup_credentials` answers the text of `restic.env` and its digest,
   for the route that answers them to the owner.
 - `env_files` -- `restic.env`, the copies of it kept aside, and the credentials of a
   setup that has not finished.
-- `verification` -- reads and sets `verification_disabled` in
-  `data/system/backup.toml`, editing that one line and keeping every other line of
-  the user's file as it is.
 
 ## What is on disk
 

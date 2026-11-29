@@ -38,8 +38,8 @@ from app_schema.api_schema import (
 from app_schema.request_guard import install_request_guard
 from app_schema.routes import model_response, parse_request_body
 from flask import Flask, Response, abort, request, send_file
-from host_backup.config import get_events_dir
 from werkzeug.serving import run_simple
+from workspace_backups.runs import backup_events_directory
 
 from system_monitor import actions, backups, cpu, disk, memory, stats
 from system_monitor.data_types import (
@@ -214,7 +214,7 @@ def get_disk() -> Response:
         DiskResponse.model_validate(
             {
                 "disk": memory.disk(stats.WORKSPACE_DIR),
-                "backups": backups.summarize(get_events_dir()),
+                "backups": backups.summarize(backup_events_directory(os.environ)),
                 "scan": DISK_SCANNER.snapshot(),
             }
         )

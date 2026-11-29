@@ -39,7 +39,7 @@ def test_the_description_holds_every_workspace_route_and_no_other(app: Flask) ->
     assert described == set(WORKSPACE_ROUTE_TABLE)
     status_answer = description["components"]["schemas"]["WorkspaceStatusResponse"]
     assert set(status_answer["required"]) == {"schema", "template_ref", "operations", "compatibility", "initial_data"}
-    assert len(WORKSPACE_OPERATIONS) == 20
+    assert len(WORKSPACE_OPERATIONS) == 25
 
 
 def test_every_route_but_the_status_names_its_own_operation_of_those_the_status_lists(app: Flask) -> None:

@@ -254,12 +254,12 @@ A walk that cannot read the disk at all ends in a `failed` state with no rows, s
 
 ### 4.5 Backups
 
-`backups.py` reads the backup service's events (`$MNGR_AGENT_STATE_DIR/events/backup/events.jsonl`, through the service's own `scan_recent_ticks_across_rotation`) and its settings (`data/system/backup.toml`, through the service's loader, for the interval), and answers one of:
+`backups.py` reads the backup service's events (the log in the directory the service publishes, through `scan_recent_backup_ticks` of `system/libs/workspace_backups`, the reader the shell's backup routes use too) and its settings (`data/system/backup.toml`, through the same library, for the interval), and answers one of:
 
 - not configured: no `data/.secrets/restic.env`, or the newest tick was skipped for missing secrets;
 - running: a tick is in flight (with the last success's time, if any);
-- up to date: the newest terminal event is a success and it is younger than twice the interval;
-- stale: the newest success is older than that (with its time), or there is none yet;
+- up to date: a backup has succeeded, and that success, or the service's last start, is at most twice the interval old (a workspace that was stopped has missed no backup of the time it was stopped for);
+- stale: the newest success and the service's last start are both older than that (with the success's time), or there is no success yet;
 - out of storage: the newest tick skipped its backup because the account is over its backup storage quota, or the store refused the upload (with the last success's time, if any);
 - failing: the newest terminal event is a failure (with its time and the last success's).
 
