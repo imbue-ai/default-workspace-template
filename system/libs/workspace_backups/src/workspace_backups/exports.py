@@ -21,6 +21,7 @@ from imbue.imbue_common.mutable_model import MutableModel
 from loguru import logger
 from pydantic import Field, PrivateAttr
 
+from workspace_backups.credentials import strike_credentials
 from workspace_backups.errors import (
     ExportRunningError,
     NoRoomToExportError,
@@ -215,7 +216,7 @@ class ExportStream:
         if chunk:
             return chunk
         exit_code = process.wait()
-        words = _without_values(_tail_of(self._log_path), self._restic_env)
+        words = _last_words_of(self._log_path, self._restic_env)
         self.close()
         if exit_code != 0:
             logger.error(
@@ -240,22 +241,14 @@ class ExportStream:
         self._on_closed()
 
 
-def _without_values(text: str, env_values: Mapping[str, str]) -> str:
-    redacted = text
-    for value in sorted(
-        {value for value in env_values.values() if value}, key=len, reverse=True
-    ):
-        redacted = redacted.replace(value, "[redacted]")
-    return redacted
-
-
-def _tail_of(path: Path) -> str:
+def _last_words_of(path: Path, env_values: Mapping[str, str]) -> str:
+    """The end of what the export program logged, with every value of the credentials struck out before the
+    cut, so none is logged in part."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")[
-            -_LOG_TAIL_CHARS:
-        ].strip()
+        logged = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+    return strike_credentials(logged, env_values)[-_LOG_TAIL_CHARS:].strip()
 
 
 def _stop_process_group(process: subprocess.Popen[bytes]) -> None:

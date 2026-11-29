@@ -34,12 +34,17 @@ def read_restic_credentials(workspace_root: Path) -> ResticCredentials:
     )
 
 
-def without_credentials(text: str, env_values: Mapping[str, str]) -> str:
-    """Words restic or the backup service said, with every value of the credentials struck out, cut to their
-    last few lines."""
+def strike_credentials(text: str, env_values: Mapping[str, str]) -> str:
+    """``text`` with every value of the credentials struck out."""
     redacted = text
     for value in sorted(
         {value for value in env_values.values() if value}, key=len, reverse=True
     ):
         redacted = redacted.replace(value, _REDACTED)
-    return redacted.strip()[-_DETAIL_MAX_CHARS:]
+    return redacted
+
+
+def without_credentials(text: str, env_values: Mapping[str, str]) -> str:
+    """Words restic or the backup service said, with every value of the credentials struck out, cut to their
+    last few lines."""
+    return strike_credentials(text, env_values).strip()[-_DETAIL_MAX_CHARS:]
