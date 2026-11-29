@@ -55,7 +55,7 @@ SIGN_IN_CANCEL_ROUTE: Final[str] = "/sign-in/cancel"
 RESULT_ROUTE: Final[str] = "/result"
 BROWSER_STATE_ROUTE: Final[str] = "/browser-state"
 
-# A session carries a browser state of up to 4 MiB as base64.
+# A session carries the browser state a machine hands out, of up to 2 MiB, as base64.
 SESSION_BODY_LIMIT_BYTES: Final[int] = 6 * 1024 * 1024
 # Every other body is a few fields and, at most, one service's registration.
 DEFAULT_BODY_LIMIT_BYTES: Final[int] = 64 * 1024
