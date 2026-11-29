@@ -984,10 +984,15 @@ def _interrupt(
                 f"Falling back to `mngr start --restart` for chat {chat_id}: {result.detail}",
                 file=sys.stderr,
             )
-            returncode = _backoff_verdict(restart_through_mngr(chat_id), result.outcome)
+            agent_id = _backoff_agent_id(chat_id, None)
+            if agent_id is None:
+                return EXIT_FAILED
+            returncode = _backoff_verdict(
+                restart_through_mngr(agent_id), result.outcome
+            )
             if returncode != EXIT_DELIVERED or not text:
                 return returncode
-            return _backoff_verdict(send_through_mngr(chat_id, text), result.outcome)
+            return _backoff_verdict(send_through_mngr(agent_id, text), result.outcome)
         case _ as unreachable:
             assert_never(unreachable)
 
