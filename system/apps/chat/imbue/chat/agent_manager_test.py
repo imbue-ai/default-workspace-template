@@ -8071,6 +8071,35 @@ def test_deleting_a_chat_whose_first_agent_mngr_no_longer_lists_destroys_every_a
         manager.stop()
 
 
+def test_deleting_a_seeded_chat_names_neither_its_seed_nor_an_agent_mngr_no_longer_lists(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    store = InMemoryChatRecordStore()
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_record_store=store)
+    chat, archived, active = (f"agent-{uuid4().hex}" for _ in range(3))
+    try:
+        seed_agent_state(manager, active, name="Chat-1")
+        store.write(
+            ChatRecord(
+                chat_id=ChatId(chat),
+                agents=(
+                    make_chat_agent_entry(1, chat, is_archived=True, harness=HarnessType.SEED),
+                    make_chat_agent_entry(2, archived, is_archived=True),
+                    make_chat_agent_entry(3, active, is_archived=False),
+                ),
+            )
+        )
+        manager.refresh_chat_records()
+
+        manager.destroy_chat(ChatId(chat))
+
+        assert argv_log.read_text().splitlines() == [f"destroy {active} --force"]
+        assert store.read(ChatId(chat)) is None and manager.get_agent_by_id(active) is None
+    finally:
+        manager.stop()
+
+
 def test_an_archived_members_removal_leaves_its_chats_records_and_transcripts_standing(
     broadcaster: WebSocketBroadcaster,
 ) -> None:
