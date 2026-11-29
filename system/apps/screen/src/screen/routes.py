@@ -68,6 +68,8 @@ from screen.errors import ScreenNotRunningError
 from screen.errors import WindowToolError
 from screen.identity import AGENT_ID_HEADER
 from screen.identity import AGENT_NAME_HEADER
+from screen.owner_gate import OwnerGate
+from screen.owner_gate import install_owner_gate
 from screen.primitives import APP_DESCRIPTION
 from screen.primitives import APP_DISPLAY_NAME
 from screen.primitives import AgentId
@@ -203,14 +205,22 @@ def _cap_request_body(max_bytes: int) -> None:
     request.max_content_length = max_bytes
 
 
-def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) -> Flask:
+def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy, owner_gate: OwnerGate | None) -> Flask:
+    """The service's routes behind the request guard every app installs; with ``owner_gate`` (gate mode) the gate
+    stands in the guard's place, and every route, the WebSockets and the neko proxy included, admits only loopback
+    and the owner session."""
     app = Flask(__name__, static_folder=None)
     app.config["SOCK_SERVER_OPTIONS"] = {"ping_interval": 25}
     sock = Sock(app)
 
-    install_request_guard(app, exempt_rules=frozenset())
+    # No proxy stamps a gated Screen's requests, so the guard would refuse every one a tunnel brings, and would
+    # read a header the client set itself: the gate decides in its place.
+    if owner_gate is None:
+        install_request_guard(app, exempt_rules=frozenset())
+    else:
+        install_owner_gate(app, owner_gate)
 
-    # the owner gate
+    # the visitor gate
 
     @app.before_request
     def refuse_visitors_on_owner_routes() -> ResponseReturnValue | None:
@@ -409,7 +419,7 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
     @app.post("/api/screen-size")
     def screen_size() -> ResponseReturnValue:
         """Resize the Screen to the controller's stage size (``width`` and ``height`` in CSS pixels); a report from a
-        session that does not control the Screen is not applied."""
+        session that does not control the Screen, or any report while the Screen's size is fixed, is not applied."""
         body = parse_request_body(ScreenSizeRequest)
         width, height = body.width, body.height
         if service.stack.lifecycle != Lifecycle.RUNNING:
@@ -425,11 +435,18 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
             refusal = describe_visitor_refusal(service, session_id)
             if refusal is not None:
                 return _error(refusal, HTTP_FORBIDDEN)
-        if session_id is not None and not service.is_controller_session(session_id):
+        reason: str | None = None
+        if service.display_settings.fixed_size is not None:
+            reason = "fixed size"
+        elif session_id is not None and not service.is_controller_session(session_id):
+            reason = "not the controller"
+        else:
+            pass
+        if reason is not None:
             return model_response(
                 ScreenSizeAnswer(
                     applied=False,
-                    reason="not the controller",
+                    reason=reason,
                     screen_size=ScreenSizeDocument.model_validate(current.model_dump()) if current else None,
                 )
             )
