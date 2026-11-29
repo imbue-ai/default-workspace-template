@@ -349,6 +349,11 @@ A status without the member is a template from before the initial data, which ig
 | `backups.destination.write` | `PUT /api/workspace/backups/destination` |
 | `backups.credentials.read` | `GET /api/workspace/backups/credentials` |
 | `backups.verification.write` | `PUT /api/workspace/backups/verification` |
+| `backups.run.start` | `POST /api/workspace/backups/runs` |
+| `backups.settings.write` | `PUT /api/workspace/backups/settings` |
+| `backups.snapshots.read` | `GET /api/workspace/backups/snapshots` |
+| `backups.export.start` | `POST /api/workspace/backups/export` |
+| `backups.export.read` | `GET /api/workspace/backups/export` |
 | `update.read` | `GET /api/workspace/update` |
 | `update.start` | `POST /api/workspace/update/start` |
 | `update.schedule.write` | `PUT /api/workspace/update/schedule` |
@@ -365,7 +370,7 @@ A status without the member is a template from before the initial data, which ig
 
 A route asks for no more than the request guard does: it reads the requester's identity, so an identity header that does not parse is refused, and it does not ask for the owner, since whoever a proxy admits to the shell already reaches the terminal and every file a route writes.
 Two routes are the exception and answer the owner alone (`403` with the code `OWNER_ONLY` otherwise): `GET /api/workspace/backups/credentials`, which answers a secret to a client outside the workspace, and `POST /api/workspace/chats/<chat id>/message`, which is for what the owner's client tells an agent on the owner's behalf.
-A refusal is `{"detail", "code"}` under a 4xx (`INVALID_REQUEST`, `PREVIEW`, `INVALID_GRANTS`, `INVALID_PROFILE`, `INVALID_TIMEZONE`, `INVALID_DESTINATION`, `BACKUP_OPERATION_RUNNING`, `OWNER_ONLY`, `INVALID_UPDATE_SETTINGS`), a route that could not do what it was asked is the same under a 5xx (`GRANTS_UNREADABLE`, `WRITE_FAILED`, `NOT_AT_WORKSPACE_ROOT`, `SUGGESTIONS_UNAVAILABLE`, `SUGGESTIONS_UNSUPPORTED`, `CHAT_UNAVAILABLE`), and an answer that describes what the workspace did, including that it declined, is a 200 with an `outcome`.
+A refusal is `{"detail", "code"}` under a 4xx (`INVALID_REQUEST`, `PREVIEW`, `INVALID_GRANTS`, `INVALID_PROFILE`, `INVALID_TIMEZONE`, `INVALID_DESTINATION`, `BACKUP_OPERATION_RUNNING`, `OWNER_ONLY`, `BACKUPS_NOT_CONFIGURED`, `INVALID_SETTINGS`, `SNAPSHOTS_UNAVAILABLE`, `UNKNOWN_SNAPSHOT`, `EXPORT_RUNNING`, `NO_ROOM_TO_EXPORT`, `UNKNOWN_EXPORT`, `INVALID_UPDATE_SETTINGS`), a route that could not do what it was asked is the same under a 5xx (`GRANTS_UNREADABLE`, `WRITE_FAILED`, `NOT_AT_WORKSPACE_ROOT`, `SUGGESTIONS_UNAVAILABLE`, `SUGGESTIONS_UNSUPPORTED`, `CHAT_UNAVAILABLE`), and an answer that describes what the workspace did, including that it declined, is a 200 with an `outcome`.
 The message route is the one that also answers another app's own words: what the chat app answers a message is passed back as it is (below).
 A refused grants document also carries `refusals`, one `{"scope", "kind", "value", "message"}` per entry, and a `BACKUP_OPERATION_RUNNING` carries `lease`, who holds the backup lease.
 
@@ -404,6 +409,8 @@ The body of `PUT /api/workspace/backups/destination` is `{"destination"}` with t
 | `repository` | The address of the destination's repository, with any credential in it taken out; `""` when there is none or the workspace does not know it yet |
 | `credentials_digest` | The SHA-256, in hex, of the text of the `restic.env` in use; `""` when there is none |
 | `lease` | Who holds the backup lease: `holder`, `taken_at` and `expires_at`; null when nobody does |
+| `runs` | How the backup runs stand: `state`, `last_success_at`, `last_failure_at` and `failure_detail`; null when `restic.env` is not in place, when the backup service's event log cannot be found, and when the service skipped its newest backup because it read `restic.env` as incomplete |
+| `settings` | `interval_seconds`: how often the backup service starts a backup, as `data/system/backup.toml` says, or 3600 |
 
 | `setup.state` | Meaning |
 |---|---|
@@ -419,6 +426,28 @@ Once an hour, and when it starts, `backup-setup` checks that the credentials in 
 `GET /api/workspace/backups/credentials` answers `{"env_text", "digest"}`, the whole text of the `restic.env` in use and the digest the state answers as `credentials_digest` (both `""` when there is none), to the owner alone. The workspace makes the repository's password, so this is how an owner's client comes to hold a copy: it reads the credentials when the digest differs from that of its own copy.
 
 A `restic.env` the workspace's program did not write is taken as the destination. An Imbue Studio desktop from before these routes writes the file by its own command, and again from its own copy when it updates the backup service; a current desktop's restore and its migration of the backup store write it too, and a current desktop's update of the backup service writes none into a workspace that has the backup lease. The setup then reads `READY` for the repository the file names, the destination's kind is read off the file (Imbue Cloud where the repository is a `rest:` address whose user name is the workspace's own id, storage of the user's own otherwise), and a file such a writer moved aside reads as `NONE`.
+
+**The backup runs, the list of backups, and a download.**
+`system/libs/workspace_backups/` holds what these routes do. It reads the backup service's event log and `backup.toml` itself, and uses of the service only what its README names as stable, since the Imbue Studio desktop can replace the service with another version.
+
+| `runs.state` | Meaning |
+|---|---|
+| `RUNNING` | A backup is in flight |
+| `OUT_OF_STORAGE` | The newest one that ended was skipped because the account is over its backup storage, or the store refused its upload for that |
+| `FAILING` | The newest one that ended failed; `failure_detail` says what the service said, with the credentials' values redacted |
+| `NONE_YET` | None has ended, and `restic.env` was installed, or the backup service last started, at most two intervals ago |
+| `UP_TO_DATE` | One has succeeded, and that success, or the service's last start, is at most two intervals old: a workspace that was stopped has missed no backup of the time it was stopped for |
+| `STALE` | Anything else: the service is not running, or it has run for longer than two intervals without a success |
+
+The table's order is the order of the checks. A client reads `runs` and `settings` leniently: an answer without them, or with a `runs.state` it does not know, is a state with no run status.
+
+- `POST /api/workspace/backups/runs` asks the backup service for a backup now and answers the backup state under `202`; it does not wait, and `runs` then says how the backup ended. It moves `backup.toml`'s modification time, which the service takes as a changed configuration within seconds; a backup in flight is followed by another. `409` with the code `BACKUPS_NOT_CONFIGURED` when `restic.env` is not in place.
+- `PUT /api/workspace/backups/settings` takes `{"interval_seconds"}`, an integer from 900 to 604800, and answers the backup state; any other integer is refused with `400` and the code `INVALID_SETTINGS`. The write replaces the top-level `backup_interval_seconds` line of `backup.toml` and keeps every other line, and starts a backup, as any change to that file does.
+- `GET /api/workspace/backups/snapshots` answers `{"snapshots"}`: every backup at the destination in use, newest first, each `{"snapshot_id", "time", "tags", "total_size_bytes"}` (`time` as restic prints it; `total_size_bytes` null where the backup does not say). The workspace lists them with `restic --no-lock snapshots`, and keeps a listing until the credentials change, a backup ends, or ten minutes pass. `409` with the code `BACKUPS_NOT_CONFIGURED`, or `SNAPSHOTS_UNAVAILABLE` when restic failed or did not answer in 45 seconds, with what it said in `detail`.
+- `POST /api/workspace/backups/export` takes `{"snapshot_id"}` and reserves the download of that backup: `201` with `{"export_id", "path", "total_size_bytes"}`, where `path` is the address the zip is fetched at, relative to the shell's own. A download is a navigation, whose refusal a page cannot read, so the refusals are answered here, each under `409`: `BACKUPS_NOT_CONFIGURED`, `UNKNOWN_SNAPSHOT`, `SNAPSHOTS_UNAVAILABLE`, `EXPORT_RUNNING` while another export is reserved or running, `BACKUP_OPERATION_RUNNING` (with `lease`) while one of the desktop's programs holds the backup lease, and `NO_ROOM_TO_EXPORT` when the scratch space has less than 1 GiB free. A preview shell refuses it as it refuses a route that changes the workspace: it shares the scratch space with the live shell, and reserving clears it.
+- `GET /api/workspace/backups/export?export=<export_id>` streams the zip as an attachment (`application/zip`, `Cache-Control: no-store`, no `Content-Length`), for an export reserved at most a minute ago, once. Any other id is a `404` with the code `UNKNOWN_EXPORT`. An export that fails part of the way ends the response unfinished, which a browser reports as a failed download, and leaves the zip without its closing directory, so what did arrive does not read as a whole backup.
+
+The workspace builds the zip while it streams it. The `backup-export` program restores the backup a batch at a time (at most 256 MiB) into `/var/tmp/backup-export/<export_id>/`, which is outside every backup and on disk, adds each batch to the zip and deletes it, and streams a file of 64 MiB or more by itself with `restic dump`; `system/libs/workspace_backups/README.md` has the plan. Neither route asks for the owner: a backup holds nothing that whoever reaches the shell cannot already read from the terminal.
 
 **One backup operation at a time.**
 The workspace holds a backup lease: a file at `/run/backup-operation.lease` that names its holder, when it was taken, and when it expires. It lasts ten minutes from when it was taken or last renewed, and one past its expiry is free. Under `/run` it outlasts the workspace's services being stopped and does not outlast a reboot.

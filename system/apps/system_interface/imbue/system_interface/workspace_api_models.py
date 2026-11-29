@@ -16,6 +16,7 @@ from pydantic import StrictBool
 from pydantic import StrictFloat
 from pydantic import StrictInt
 from workspace_backup_setup.state import BackupLeaseHolder
+from workspace_backups.snapshots import BackupSnapshot
 from workspace_initial_data.status import InitialDataStatus
 from workspace_update_control.state import UpdateAction
 from workspace_update_control.state import UpdateActivity
@@ -46,6 +47,11 @@ OPERATION_BACKUPS_READ: Final[str] = "backups.read"
 OPERATION_BACKUPS_DESTINATION_WRITE: Final[str] = "backups.destination.write"
 OPERATION_BACKUPS_CREDENTIALS_READ: Final[str] = "backups.credentials.read"
 OPERATION_BACKUPS_VERIFICATION_WRITE: Final[str] = "backups.verification.write"
+OPERATION_BACKUPS_RUN_START: Final[str] = "backups.run.start"
+OPERATION_BACKUPS_SETTINGS_WRITE: Final[str] = "backups.settings.write"
+OPERATION_BACKUPS_SNAPSHOTS_READ: Final[str] = "backups.snapshots.read"
+OPERATION_BACKUPS_EXPORT_START: Final[str] = "backups.export.start"
+OPERATION_BACKUPS_EXPORT_READ: Final[str] = "backups.export.read"
 OPERATION_UPDATE_READ: Final[str] = "update.read"
 OPERATION_UPDATE_START: Final[str] = "update.start"
 OPERATION_UPDATE_SCHEDULE_WRITE: Final[str] = "update.schedule.write"
@@ -69,6 +75,11 @@ WORKSPACE_OPERATIONS: Final[tuple[str, ...]] = (
     OPERATION_BACKUPS_DESTINATION_WRITE,
     OPERATION_BACKUPS_CREDENTIALS_READ,
     OPERATION_BACKUPS_VERIFICATION_WRITE,
+    OPERATION_BACKUPS_RUN_START,
+    OPERATION_BACKUPS_SETTINGS_WRITE,
+    OPERATION_BACKUPS_SNAPSHOTS_READ,
+    OPERATION_BACKUPS_EXPORT_START,
+    OPERATION_BACKUPS_EXPORT_READ,
     OPERATION_UPDATE_READ,
     OPERATION_UPDATE_START,
     OPERATION_UPDATE_SCHEDULE_WRITE,
@@ -94,6 +105,13 @@ CODE_INVALID_TIMEZONE: Final[str] = "INVALID_TIMEZONE"
 CODE_INVALID_DESTINATION: Final[str] = "INVALID_DESTINATION"
 CODE_BACKUP_OPERATION_RUNNING: Final[str] = "BACKUP_OPERATION_RUNNING"
 CODE_OWNER_ONLY: Final[str] = "OWNER_ONLY"
+CODE_BACKUPS_NOT_CONFIGURED: Final[str] = "BACKUPS_NOT_CONFIGURED"
+CODE_INVALID_SETTINGS: Final[str] = "INVALID_SETTINGS"
+CODE_SNAPSHOTS_UNAVAILABLE: Final[str] = "SNAPSHOTS_UNAVAILABLE"
+CODE_UNKNOWN_SNAPSHOT: Final[str] = "UNKNOWN_SNAPSHOT"
+CODE_EXPORT_RUNNING: Final[str] = "EXPORT_RUNNING"
+CODE_NO_ROOM_TO_EXPORT: Final[str] = "NO_ROOM_TO_EXPORT"
+CODE_UNKNOWN_EXPORT: Final[str] = "UNKNOWN_EXPORT"
 CODE_INVALID_UPDATE_SETTINGS: Final[str] = "INVALID_UPDATE_SETTINGS"
 CODE_WRITE_FAILED: Final[str] = "WRITE_FAILED"
 CODE_SUGGESTIONS_UNAVAILABLE: Final[str] = "SUGGESTIONS_UNAVAILABLE"
@@ -297,6 +315,39 @@ class BackupVerificationModel(FrozenModel):
     """Whether a client checks this workspace's backups."""
 
     is_enabled: StrictBool = Field(description="Whether backup verification is on")
+
+
+class BackupSettingsRequest(FrozenModel):
+    """The backup settings to write."""
+
+    interval_seconds: StrictInt = Field(
+        description="How often the backup service starts a backup, in seconds: from 900 (15 minutes) to 604800 "
+        "(7 days)"
+    )
+
+
+class BackupSnapshotsResponse(FrozenModel):
+    """The backups at the destination in use."""
+
+    snapshots: tuple[BackupSnapshot, ...] = Field(description="Every backup the repository holds, newest first")
+
+
+class BackupExportRequest(FrozenModel):
+    """The backup a client wants to download."""
+
+    snapshot_id: str = Field(description="The backup's id, as the list of backups names it")
+
+
+class BackupExportReserved(FrozenModel):
+    """An export reserved for the fetch that follows."""
+
+    export_id: str = Field(description="Names the export; taken once, within a minute")
+    path: str = Field(
+        description="The address the zip is fetched at, relative to the shell's own, with the export's id in it"
+    )
+    total_size_bytes: int | None = Field(
+        description="How many bytes of files the backup holds; null where the backup does not say"
+    )
 
 
 class UpdateSettingsModel(FrozenModel):

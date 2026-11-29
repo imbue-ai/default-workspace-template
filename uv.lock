@@ -73,6 +73,7 @@ members = [
     "update-self-skill",
     "use-ai-integration-skill",
     "workspace-backup-setup",
+    "workspace-backups",
     "workspace-initial-data",
     "workspace-layout",
     "workspace-profile",
@@ -4322,6 +4323,7 @@ dependencies = [
     { name = "watchdog" },
     { name = "werkzeug" },
     { name = "workspace-backup-setup" },
+    { name = "workspace-backups" },
     { name = "workspace-initial-data" },
     { name = "workspace-layout" },
     { name = "workspace-profile" },
@@ -4371,6 +4373,7 @@ requires-dist = [
     { name = "watchdog", specifier = ">=4.0" },
     { name = "werkzeug", specifier = ">=3.0" },
     { name = "workspace-backup-setup", editable = "system/libs/workspace_backup_setup" },
+    { name = "workspace-backups", editable = "system/libs/workspace_backups" },
     { name = "workspace-initial-data", editable = "system/libs/workspace_initial_data" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-profile", editable = "system/libs/workspace_profile" },
@@ -4412,6 +4415,7 @@ dependencies = [
     { name = "oom-priority" },
     { name = "pydantic" },
     { name = "werkzeug" },
+    { name = "workspace-backups" },
 ]
 
 [package.dev-dependencies]
@@ -4432,6 +4436,7 @@ requires-dist = [
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
+    { name = "workspace-backups", editable = "system/libs/workspace_backups" },
 ]
 
 [package.metadata.requires-dev]
@@ -4956,6 +4961,7 @@ dependencies = [
     { name = "imbue-common" },
     { name = "loguru" },
     { name = "pydantic" },
+    { name = "workspace-backups" },
     { name = "workspace-scripts" },
 ]
 
@@ -4971,7 +4977,39 @@ requires-dist = [
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2a67fcf6b5c53f46783c317530db0f027972fdf9" },
     { name = "loguru", specifier = ">=0.7.0" },
     { name = "pydantic", specifier = ">=2.0" },
+    { name = "workspace-backups", editable = "system/libs/workspace_backups" },
     { name = "workspace-scripts", editable = "system/scripts" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest-executable-tmp", editable = "system/libs/pytest_executable_tmp" },
+    { name = "ty", specifier = "==0.0.87" },
+]
+
+[[package]]
+name = "workspace-backups"
+version = "0.1.0"
+source = { editable = "system/libs/workspace_backups" }
+dependencies = [
+    { name = "host-backup" },
+    { name = "imbue-common" },
+    { name = "loguru" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest-executable-tmp" },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "host-backup", editable = "system/services/host_backup" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=2a67fcf6b5c53f46783c317530db0f027972fdf9" },
+    { name = "loguru", specifier = ">=0.7.0" },
+    { name = "pydantic", specifier = ">=2.0" },
 ]
 
 [package.metadata.requires-dev]

@@ -73,6 +73,57 @@
         "title": "BackupDestinationRequest",
         "type": "object"
       },
+      "BackupExportRequest": {
+        "additionalProperties": false,
+        "description": "The backup a client wants to download.",
+        "properties": {
+          "snapshot_id": {
+            "description": "The backup's id, as the list of backups names it",
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_id"
+        ],
+        "title": "BackupExportRequest",
+        "type": "object"
+      },
+      "BackupExportReserved": {
+        "additionalProperties": false,
+        "description": "An export reserved for the fetch that follows.",
+        "properties": {
+          "export_id": {
+            "description": "Names the export; taken once, within a minute",
+            "title": "Export Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "The address the zip is fetched at, relative to the shell's own, with the export's id in it",
+            "title": "Path",
+            "type": "string"
+          },
+          "total_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many bytes of files the backup holds; null where the backup does not say",
+            "title": "Total Size Bytes"
+          }
+        },
+        "required": [
+          "export_id",
+          "path",
+          "total_size_bytes"
+        ],
+        "title": "BackupExportReserved",
+        "type": "object"
+      },
       "BackupLeaseHolder": {
         "additionalProperties": false,
         "description": "Who holds the backup lease, which keeps two backup operations apart.",
@@ -126,6 +177,98 @@
           "lease"
         ],
         "title": "BackupOperationRunningRefusal",
+        "type": "object"
+      },
+      "BackupRunState": {
+        "description": "How the backup runs of a workspace stand.",
+        "enum": [
+          "RUNNING",
+          "OUT_OF_STORAGE",
+          "FAILING",
+          "NONE_YET",
+          "UP_TO_DATE",
+          "STALE"
+        ],
+        "title": "BackupRunState",
+        "type": "string"
+      },
+      "BackupRuns": {
+        "additionalProperties": false,
+        "description": "What a client reads of a workspace's backup runs.",
+        "properties": {
+          "failure_detail": {
+            "description": "What the newest failure said, with no credential in it; '' unless the state is FAILING or OUT_OF_STORAGE",
+            "title": "Failure Detail",
+            "type": "string"
+          },
+          "last_failure_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a backup last failed or was skipped for lack of storage, seconds since the epoch; null when none has",
+            "title": "Last Failure At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a backup last succeeded, seconds since the epoch; null when none has",
+            "title": "Last Success At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackupRunState",
+            "description": "RUNNING while a backup is in flight; OUT_OF_STORAGE when the newest one was skipped or refused because the account is over its backup storage; FAILING when the newest one failed; NONE_YET when none has ended and the credentials were installed, or the backup service last started, at most two intervals ago; UP_TO_DATE when one has succeeded and that success, or the service's last start, is at most two intervals old; STALE otherwise"
+          }
+        },
+        "required": [
+          "state",
+          "last_success_at",
+          "last_failure_at",
+          "failure_detail"
+        ],
+        "title": "BackupRuns",
+        "type": "object"
+      },
+      "BackupSettings": {
+        "additionalProperties": false,
+        "description": "The backup settings a client reads and sets.",
+        "properties": {
+          "interval_seconds": {
+            "description": "How often the backup service starts a backup, in seconds",
+            "title": "Interval Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "interval_seconds"
+        ],
+        "title": "BackupSettings",
+        "type": "object"
+      },
+      "BackupSettingsRequest": {
+        "additionalProperties": false,
+        "description": "The backup settings to write.",
+        "properties": {
+          "interval_seconds": {
+            "description": "How often the backup service starts a backup, in seconds: from 900 (15 minutes) to 604800 (7 days)",
+            "title": "Interval Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "interval_seconds"
+        ],
+        "title": "BackupSettingsRequest",
         "type": "object"
       },
       "BackupSetupState": {
@@ -200,6 +343,69 @@
         "title": "BackupSetupStatus",
         "type": "object"
       },
+      "BackupSnapshot": {
+        "additionalProperties": false,
+        "description": "One backup of the workspace, as a client lists it.",
+        "properties": {
+          "snapshot_id": {
+            "description": "The backup's id in the repository",
+            "title": "Snapshot Id",
+            "type": "string"
+          },
+          "tags": {
+            "description": "The tags the backup carries",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "time": {
+            "description": "When the backup was taken, as restic prints it",
+            "title": "Time",
+            "type": "string"
+          },
+          "total_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many bytes of files the backup holds; null where the backup does not say",
+            "title": "Total Size Bytes"
+          }
+        },
+        "required": [
+          "snapshot_id",
+          "time",
+          "tags",
+          "total_size_bytes"
+        ],
+        "title": "BackupSnapshot",
+        "type": "object"
+      },
+      "BackupSnapshotsResponse": {
+        "additionalProperties": false,
+        "description": "The backups at the destination in use.",
+        "properties": {
+          "snapshots": {
+            "description": "Every backup the repository holds, newest first",
+            "items": {
+              "$ref": "#/components/schemas/BackupSnapshot"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "snapshots"
+        ],
+        "title": "BackupSnapshotsResponse",
+        "type": "object"
+      },
       "BackupState": {
         "additionalProperties": false,
         "description": "Everything a client reads about a workspace's backups.",
@@ -239,6 +445,21 @@
             "title": "Repository",
             "type": "string"
           },
+          "runs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackupRuns"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the backup runs stand; null when restic.env is not in place, when the backup service's event log cannot be found, and when the service skipped its newest backup because it read restic.env as incomplete"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/BackupSettings",
+            "description": "The backup settings a client sets"
+          },
           "setup": {
             "$ref": "#/components/schemas/BackupSetupStatus",
             "description": "How the setup of that destination stands"
@@ -251,7 +472,9 @@
           "is_verification_enabled",
           "repository",
           "credentials_digest",
-          "lease"
+          "lease",
+          "runs",
+          "settings"
         ],
         "title": "BackupState",
         "type": "object"
@@ -2058,7 +2281,7 @@
     },
     "/api/workspace/backups": {
       "get": {
-        "description": "Everything a client reads about the workspace's backups: where they go, how the setup of that destination\nstands (with what failed and when the workspace tries again), whether restic.env is in place, the\nverification flag, the repository, the digest of the credentials in use, and who holds the backup lease.",
+        "description": "Everything a client reads about the workspace's backups: where they go, how the setup of that destination\nstands (with what failed and when the workspace tries again), whether restic.env is in place, the\nverification flag, the repository, the digest of the credentials in use, who holds the backup lease, how the\nbackup runs stand (whether one is running, when the last succeeded, why they are failing), and how often\nthey run.",
         "operationId": "get_api_workspace_backups",
         "responses": {
           "200": {
@@ -2122,7 +2345,7 @@
             "description": "Error"
           }
         },
-        "summary": "Everything a client reads about the workspace's backups: where they go, how the setup of that destination stands (with what failed and when the workspace tries again), whether restic.env is in place, the verification flag, the repository, the digest of the credentials in use, and who holds the backup lease.",
+        "summary": "Everything a client reads about the workspace's backups: where they go, how the setup of that destination stands (with what failed and when the workspace tries again), whether restic.env is in place, the verification flag, the repository, the digest of the credentials in use, who holds the backup lease, how the backup runs stand (whether one is running, when the last succeeded, why they are failing), and how often they run.",
         "x-workspace-operation": "backups.read"
       }
     },
@@ -2291,6 +2514,384 @@
         },
         "summary": "Name where the workspace's backups go, with the storage that destination needs where the client has some.",
         "x-workspace-operation": "backups.destination.write"
+      }
+    },
+    "/api/workspace/backups/export": {
+      "get": {
+        "description": "One backup as a zip, streamed while the workspace builds it, for the export a client reserved.\n\nThe workspace restores the backup a batch at a time into scratch space outside every backup and adds each\nbatch to the zip, so it never holds a whole backup on disk. The answer is an attachment with no length,\nsince the zip's size is not known before it is built; one that fails part of the way ends unfinished, which\na browser reports as a failed download. An export that was never reserved, was already fetched, or was\nreserved more than a minute ago is a 404 UNKNOWN_EXPORT.",
+        "operationId": "get_api_workspace_backups_export",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "One backup as a zip, streamed while the workspace builds it, for the export a client reserved.",
+        "x-workspace-operation": "backups.export.read"
+      },
+      "post": {
+        "description": "Reserve the download of one backup, and answer where to fetch it.\n\nA download is a navigation, whose refusal a page cannot read, so a client asks here first and is refused in\nwords it can show, each under 409: UNKNOWN_SNAPSHOT for a backup the repository does not hold,\nBACKUPS_NOT_CONFIGURED, SNAPSHOTS_UNAVAILABLE for a repository that could not be listed, EXPORT_RUNNING while\nanother export is reserved or running, BACKUP_OPERATION_RUNNING while a restore or another of the desktop's\nprograms holds the backup lease, and NO_ROOM_TO_EXPORT when the scratch space has too little room. The\nreserved export is fetched once, within a minute, at the address this answers. A preview is refused, since\nreserving clears the scratch space it shares with the live shell, from under a download that shell runs.",
+        "operationId": "post_api_workspace_backups_export",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupExportReserved"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupOperationRunningRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Reserve the download of one backup, and answer where to fetch it.",
+        "x-workspace-operation": "backups.export.start"
+      }
+    },
+    "/api/workspace/backups/runs": {
+      "post": {
+        "description": "Ask the backup service for a backup now, and answer the backup state under 202.\n\nThe route does not wait for the backup: the service takes the request within seconds, and a backup already\nin flight is followed by another, so the one after the request holds what the workspace held when it was\nmade. How it ended is read from the backup state. A workspace with no restic.env in place is refused with\n409 BACKUPS_NOT_CONFIGURED.",
+        "operationId": "post_api_workspace_backups_runs",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupState"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask the backup service for a backup now, and answer the backup state under 202.",
+        "x-workspace-operation": "backups.run.start"
+      }
+    },
+    "/api/workspace/backups/settings": {
+      "put": {
+        "description": "Set how often the backup service starts a backup, and answer the backup state.\n\nThe interval is from 15 minutes to 7 days; any other is refused with 400 INVALID_SETTINGS. The write\nreplaces one line of the workspace's backup config and keeps every other, and starts a backup, as any\nchange to that file does.",
+        "operationId": "put_api_workspace_backups_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupState"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set how often the backup service starts a backup, and answer the backup state.",
+        "x-workspace-operation": "backups.settings.write"
+      }
+    },
+    "/api/workspace/backups/snapshots": {
+      "get": {
+        "description": "The backups at the destination in use, newest first, every one of them.\n\nThe workspace lists them with its own credentials. The listing is kept and answered again until the\ncredentials change, a backup ends, or ten minutes pass. A workspace with no restic.env in place is refused\nwith 409 BACKUPS_NOT_CONFIGURED, and a repository that could not be listed with 409 SNAPSHOTS_UNAVAILABLE,\nwhich says what restic said.",
+        "operationId": "get_api_workspace_backups_snapshots",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSnapshotsResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                }
+              }
+            },
+            "description": "Failure"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "The backups at the destination in use, newest first, every one of them.",
+        "x-workspace-operation": "backups.snapshots.read"
       }
     },
     "/api/workspace/backups/verification": {

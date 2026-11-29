@@ -27,6 +27,12 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from loguru import logger
 from pydantic import Field, ValidationError
+from workspace_backups.runs import BackupRuns, read_backup_runs
+from workspace_backups.settings import (
+    BackupSettings,
+    read_backup_settings,
+    read_verification_disabled,
+)
 from workspace_bare_scripts.backup_lease import default_lease_path, read_lease
 
 from workspace_backup_setup.env_files import (
@@ -39,7 +45,6 @@ from workspace_backup_setup.env_files import (
     repository_without_credentials,
     write_atomically,
 )
-from workspace_backup_setup.verification import read_verification_disabled
 
 SETUP_STATE_RELATIVE_PATH: Final[Path] = Path("data/.state/backup_setup/state.json")
 _SETUP_LOCK_RELATIVE_PATH: Final[Path] = SETUP_STATE_RELATIVE_PATH.with_name(
@@ -171,6 +176,12 @@ class BackupState(FrozenModel):
     lease: BackupLeaseHolder | None = Field(
         description="Who holds the backup lease; null when nobody does"
     )
+    runs: BackupRuns | None = Field(
+        description="How the backup runs stand; null when restic.env is not in place, when the backup service's "
+        "event log cannot be found, and when the service skipped its newest backup because it read restic.env as "
+        "incomplete"
+    )
+    settings: BackupSettings = Field(description="The backup settings a client sets")
 
 
 class BackupCredentials(FrozenModel):
@@ -291,10 +302,17 @@ def _status_of(record: SetupRecord) -> BackupSetupStatus:
 
 
 def read_backup_state(
-    workspace_root: Path, *, lease_path: Path, now: float, workspace_id: str
+    workspace_root: Path,
+    *,
+    lease_path: Path,
+    now: float,
+    workspace_id: str,
+    # Where the backup service writes its events; None where the caller does not know, which reads no runs.
+    events_directory: Path | None = None,
 ) -> BackupState:
     """Everything a client reads about the workspace's backups, as the files stand at ``now``."""
     env_text = read_restic_env_text(workspace_root)
+    settings = read_backup_settings(workspace_root)
     record = record_with_another_writers_file(
         read_setup_record(workspace_root), env_text, workspace_id
     )
@@ -311,6 +329,10 @@ def read_backup_state(
         )
         if lease is not None
         else None,
+        runs=read_backup_runs(
+            workspace_root, events_directory, settings.interval_seconds, now
+        ),
+        settings=settings,
     )
 
 

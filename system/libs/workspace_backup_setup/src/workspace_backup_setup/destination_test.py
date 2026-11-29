@@ -71,6 +71,8 @@ def test_a_workspace_nothing_was_asked_of_has_no_destination(
         "repository": "",
         "credentials_digest": "",
         "lease": None,
+        "runs": None,
+        "settings": {"interval_seconds": 3600.0},
     }
 
 

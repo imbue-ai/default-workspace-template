@@ -333,6 +333,8 @@ def request_backup_destination(
     lease_path: Path,
     now: float,
     workspace_id: str,
+    # Where the backup service writes its events, for the state this answers; None reads no runs.
+    events_directory: Path | None = None,
 ) -> BackupDestinationOutcome:
     """Record where the workspace's backups are to go, for ``backup-setup`` to set up, and answer the backup state.
 
@@ -381,7 +383,11 @@ def request_backup_destination(
             )
     return BackupDestinationOutcome(
         state=read_backup_state(
-            workspace_root, lease_path=lease_path, now=now, workspace_id=workspace_id
+            workspace_root,
+            lease_path=lease_path,
+            now=now,
+            workspace_id=workspace_id,
+            events_directory=events_directory,
         ),
         is_setup_begun=is_setup_begun,
     )

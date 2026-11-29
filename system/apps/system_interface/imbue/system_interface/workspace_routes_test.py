@@ -30,7 +30,7 @@ from workspace_backup_setup.testing import imbue_cloud_request
 from workspace_backup_setup.testing import own_storage_request
 from workspace_backup_setup.testing import refuse_fake_restic_token
 from workspace_backup_setup.testing import set_fake_restic_mode
-from workspace_backup_setup.verification import BACKUP_TOML_RELATIVE_PATH
+from workspace_backups.settings import BACKUP_TOML_RELATIVE_PATH
 from workspace_bare_scripts.backup_lease import HOLDER_SETUP
 from workspace_bare_scripts.backup_lease import release_lease
 from workspace_bare_scripts.backup_lease import take_lease
@@ -549,6 +549,8 @@ def test_the_backup_state_of_a_workspace_nothing_was_asked_of(client: FlaskClien
         "repository": "",
         "credentials_digest": "",
         "lease": None,
+        "runs": None,
+        "settings": {"interval_seconds": 3600.0},
     }
 
 

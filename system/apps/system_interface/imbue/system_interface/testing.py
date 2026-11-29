@@ -33,6 +33,7 @@ from flask import Flask
 from pydantic import Field
 from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
 from werkzeug.serving import LISTEN_QUEUE
+from workspace_backups.exports import BackupExports
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY
@@ -300,6 +301,7 @@ def build_test_state(
         roster_watch=RosterWatch(watched_paths=(), announce=roster_announcer.announce),
         workspace_name=workspace_name,
         backup_lease_path=state_directory / "backup-operation.lease",
+        backup_exports=BackupExports(scratch_root=state_directory / "backup-export"),
     )
 
 
