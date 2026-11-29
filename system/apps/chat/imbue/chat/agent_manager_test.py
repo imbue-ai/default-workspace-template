@@ -166,8 +166,8 @@ from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
-from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import ChatStatus
+from imbue.chat.primitives import CreateTemplate
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
 from imbue.chat.suggestions import ChatSuggestions
