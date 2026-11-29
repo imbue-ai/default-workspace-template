@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 from imbue.mngr_latchkey.core import LATCHKEY_MIN_VERSION
+from pydantic import ValidationError
 
 from auth_sandbox.errors import ImageBuildError
 from auth_sandbox.image_build import (
     BOOT_SCRIPT_SOURCE,
     CLAIM_WATCHER_COMMAND,
+    DEFAULT_SNAPSHOT_TTL_SECONDS,
     LIBRARY_SOURCE_DIR,
     RENDER_CONFIG_COMMAND,
     SANDBOX_COMMANDS,
@@ -116,6 +118,28 @@ def test_run_build_runs_every_step_in_order_then_snapshots() -> None:
     assert run_build(sandbox, _SETTINGS) == "im-123"
     assert sandbox.commands == [step.command for step in build_steps(_SETTINGS)]
     assert sandbox.snapshot_count == 1
+
+
+def test_run_build_keeps_the_image_a_year_unless_its_settings_name_another_lifetime() -> (
+    None
+):
+    assert DEFAULT_SNAPSHOT_TTL_SECONDS == 365 * 24 * 3600
+    kept_by_default = FakeBuildSandbox()
+    run_build(kept_by_default, _SETTINGS)
+    assert kept_by_default.snapshot_ttls_seconds == [365 * 24 * 3600]
+
+    kept_a_day = FakeBuildSandbox()
+    run_build(
+        kept_a_day,
+        ImageBuildSettings(latchkey_version="3.27.0", snapshot_ttl_seconds=86400),
+    )
+    assert kept_a_day.snapshot_ttls_seconds == [86400]
+
+
+@pytest.mark.parametrize("ttl_seconds", [0, -1])
+def test_the_images_lifetime_is_a_positive_number_of_seconds(ttl_seconds: int) -> None:
+    with pytest.raises(ValidationError):
+        ImageBuildSettings(latchkey_version="3.27.0", snapshot_ttl_seconds=ttl_seconds)
 
 
 def test_run_build_stops_at_the_first_failing_step_and_never_snapshots() -> None:

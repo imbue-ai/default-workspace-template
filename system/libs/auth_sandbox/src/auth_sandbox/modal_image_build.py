@@ -8,16 +8,18 @@ and the sandbox's boot script and supervisord config at ``/opt/auth-sandbox/``. 
 ``auth_sandbox.image_build`` (tested over a fake sandbox); this script runs them in a real Modal sandbox made
 from the product image and snapshots its filesystem.
 
-Nothing user-specific goes into the image. The connector creates each sandbox from the printed id
-(``MINDS_AUTH_SANDBOX_IMAGE_ID`` on the tier, a tier's ``auth_sandbox_image_id``) with ``/opt/auth-sandbox/boot.sh``
-as its command.
+Nothing user-specific goes into the image. A tier's connector creates each sandbox from the image baked for
+it, with ``/opt/auth-sandbox/boot.sh`` as its command. An image can be used only in the Modal workspace that
+built it, and Modal removes it once its lifetime has passed: a year unless ``--snapshot-ttl-seconds`` says
+otherwise. A tier's image is baked and recorded by the mngr repository's ``just sandbox-image-bake``, which
+runs this build.
 
 Run it from the repo root with Modal credentials for the target workspace (an activated minds env, or a
 ``MODAL_TOKEN_ID``/``MODAL_TOKEN_SECRET`` pair), from this library's own project; ``modal`` is not a dependency,
 so it comes in for the one run::
 
     uv sync --locked --project system/libs/auth_sandbox
-    uv run --no-sync --project system/libs/auth_sandbox --with modal python -m auth_sandbox.modal_image_build [--environment-name NAME]
+    uv run --no-sync --project system/libs/auth_sandbox --with modal python -m auth_sandbox.modal_image_build [--environment-name NAME] [--snapshot-ttl-seconds SECONDS]
 
 The Dockerfile must carry no BuildKit secret mount, and the build fetches ``imbue-mngr-latchkey`` with no
 credential, which is the case whenever ``pyproject.toml`` pins mngr from the public mirror
@@ -28,7 +30,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import shlex
 import sys
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from modal.stream_type import StreamType
 from pydantic import ConfigDict, Field
 
 from auth_sandbox.image_build import (
+    DEFAULT_SNAPSHOT_TTL_SECONDS,
     BuildSandboxInterface,
     ImageBuildSettings,
     pinned_latchkey_version,
@@ -75,8 +77,10 @@ class ModalBuildSandbox(BuildSandboxInterface):
             click.echo(line, nl=False)
         return process.wait()
 
-    def snapshot(self, timeout_seconds: int) -> str:
-        image = self.sandbox.snapshot_filesystem(timeout=timeout_seconds)
+    def snapshot(self, timeout_seconds: int, ttl_seconds: int) -> str:
+        image = self.sandbox.snapshot_filesystem(
+            timeout=timeout_seconds, ttl=ttl_seconds
+        )
         return image.object_id
 
 
@@ -100,6 +104,12 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         help="Also write the image id (bare, no newline) to this file once the snapshot succeeds.",
     )
+    parser.add_argument(
+        "--snapshot-ttl-seconds",
+        type=int,
+        default=DEFAULT_SNAPSHOT_TTL_SECONDS,
+        help="How long Modal keeps the image before it removes it, in seconds (default: a year).",
+    )
     return parser.parse_args()
 
 
@@ -115,7 +125,8 @@ def main() -> int:
     settings = ImageBuildSettings(
         latchkey_version=pinned_latchkey_version(
             (repo_root / _SETUP_SYSTEM).read_text()
-        )
+        ),
+        snapshot_ttl_seconds=args.snapshot_ttl_seconds,
     )
     with modal.enable_output():
         image = modal.Image.from_dockerfile(
@@ -141,7 +152,7 @@ def main() -> int:
         args.image_id_output.write_text(image_id)
     click.echo(f"\nAuth sandbox image: {image_id}")
     click.echo(
-        f"Set MINDS_AUTH_SANDBOX_IMAGE_ID={shlex.quote(image_id)} on the tier to use it."
+        f"Modal keeps it for {args.snapshot_ttl_seconds} seconds, in the workspace that built it."
     )
     return 0
 

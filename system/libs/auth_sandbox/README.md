@@ -309,11 +309,14 @@ The steps are:
 
 Nothing of a user is in the image, and nothing is linked onto `PATH`.
 
-Run it from the repo root with Modal credentials for the target workspace (an activated minds environment, or a `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` pair):
+A tier's image is baked and recorded by the mngr repository's `just sandbox-image-bake <tag>` and `just sandbox-image-bake-from-worktree [dir]`, which run this build in the tier's Modal workspace and write the image's id into the tier's database under the template ref it was built at.
+A tier's connector makes each sandbox from the image recorded for the ref its client's release channel pins.
+
+To run the build by itself, run it from the repo root with Modal credentials for the target workspace (an activated minds environment, or a `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` pair):
 
 ```
 uv sync --locked --project system/libs/auth_sandbox
-uv run --no-sync --project system/libs/auth_sandbox --with modal python -m auth_sandbox.modal_image_build [--environment-name NAME] [--app-name NAME] [--image-id-output PATH]
+uv run --no-sync --project system/libs/auth_sandbox --with modal python -m auth_sandbox.modal_image_build [--environment-name NAME] [--app-name NAME] [--image-id-output PATH] [--snapshot-ttl-seconds SECONDS]
 ```
 
 `modal` is not a dependency, so it comes in for the one run.
@@ -321,11 +324,12 @@ The last two lines it prints are:
 
 ```
 Auth sandbox image: im-...
-Set MINDS_AUTH_SANDBOX_IMAGE_ID=im-... on the tier to use it.
+Modal keeps it for 31536000 seconds, in the workspace that built it.
 ```
 
 `--image-id-output` also writes the bare id to a file.
-The id is a tier's `auth_sandbox_image_id`.
+An image can be used only in the Modal workspace that built it, in every environment of that workspace.
+Modal removes it once its lifetime has passed: a year, or what `--snapshot-ttl-seconds` names, where Modal's own lifetime for a filesystem snapshot is thirty days.
 
 The build fetches `imbue-mngr-latchkey` from the commit this library pins, with no credential, so it needs the template on a public pin of mngr (`python3 system/scripts/set_mngr_pin.py --check` prints `public`).
 The steps are plain data over a small sandbox interface, and the tests run them over a fake.

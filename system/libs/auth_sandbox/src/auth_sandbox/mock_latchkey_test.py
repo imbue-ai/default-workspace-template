@@ -142,6 +142,9 @@ class FakeBuildSandbox(BuildSandboxInterface):
         default_factory=list, description="Every command run, in order"
     )
     snapshot_count: int = Field(default=0, description="How many snapshots were taken")
+    snapshot_ttls_seconds: list[int] = Field(
+        default_factory=list, description="The lifetime each snapshot was asked for"
+    )
 
     def run(self, command: str, timeout_seconds: int) -> int:
         self.commands.append(command)
@@ -151,8 +154,9 @@ class FakeBuildSandbox(BuildSandboxInterface):
             else 0
         )
 
-    def snapshot(self, timeout_seconds: int) -> str:
+    def snapshot(self, timeout_seconds: int, ttl_seconds: int) -> str:
         self.snapshot_count += 1
+        self.snapshot_ttls_seconds.append(ttl_seconds)
         return self.image_id
 
 
