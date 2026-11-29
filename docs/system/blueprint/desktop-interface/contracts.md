@@ -406,7 +406,7 @@ The body of `PUT /api/workspace/backups/destination` is `{"destination"}` with t
 | `repository` | The address of the destination's repository, with any credential in it taken out; `""` when there is none or the workspace does not know it yet |
 | `credentials_digest` | The SHA-256, in hex, of the text of the `restic.env` in use; `""` when there is none |
 | `lease` | Who holds the backup lease: `holder`, `taken_at` and `expires_at`; null when nobody does |
-| `runs` | How the backup runs stand: `state`, `last_success_at`, `last_failure_at` and `failure_detail`; null when `restic.env` is not in place, and when the backup service's event log cannot be found |
+| `runs` | How the backup runs stand: `state`, `last_success_at`, `last_failure_at` and `failure_detail`; null when `restic.env` is not in place, when the backup service's event log cannot be found, and when the service skipped its newest backup because it read `restic.env` as incomplete |
 | `settings` | `interval_seconds`: how often the backup service starts a backup, as `data/system/backup.toml` says, or 3600 |
 
 | `setup.state` | Meaning |

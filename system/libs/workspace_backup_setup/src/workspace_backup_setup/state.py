@@ -177,8 +177,9 @@ class BackupState(FrozenModel):
         description="Who holds the backup lease; null when nobody does"
     )
     runs: BackupRuns | None = Field(
-        description="How the backup runs stand; null when restic.env is not in place, and when the backup "
-        "service's event log cannot be found"
+        description="How the backup runs stand; null when restic.env is not in place, when the backup service's "
+        "event log cannot be found, and when the service skipped its newest backup because it read restic.env as "
+        "incomplete"
     )
     settings: BackupSettings = Field(description="The backup settings a client sets")
 

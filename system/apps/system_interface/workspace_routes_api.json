@@ -454,7 +454,7 @@
                 "type": "null"
               }
             ],
-            "description": "How the backup runs stand; null when restic.env is not in place, and when the backup service's event log cannot be found"
+            "description": "How the backup runs stand; null when restic.env is not in place, when the backup service's event log cannot be found, and when the service skipped its newest backup because it read restic.env as incomplete"
           },
           "settings": {
             "$ref": "#/components/schemas/BackupSettings",
