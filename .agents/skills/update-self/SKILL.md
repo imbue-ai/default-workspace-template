@@ -321,7 +321,7 @@ It reads the version from `$REF`'s own `system/config/doorway.toml`, asks the
 machine through the gateway, and waits for the machine's update to end. Where
 there is nothing to ask it returns at once. An update of the machine stops this
 workspace's requests to connected services for a few seconds while the doorway
-restarts, and the command waits at most ten minutes for the machine to answer
+restarts, and the command waits at most a minute for the machine to answer
 and ten more for its update to end. Run it in the foreground with the longest
 time limit your harness gives a command. If the harness cuts it off before it
 prints a result, run it again: the machine's update goes on without it, and the

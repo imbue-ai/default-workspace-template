@@ -459,7 +459,9 @@ def test_a_start_that_reaches_nothing_is_sent_again(
     ] * 2
 
 
-def test_a_gateway_that_never_answers_stops_the_update_after_ten_minutes() -> None:
+def test_a_machines_gateway_that_never_answers_stops_the_update_after_a_minute() -> (
+    None
+):
     gateway = update_machine.MachineGateway(
         f"http://127.0.0.1:{update_runtime.find_free_port()}", _PASSWORD
     )
@@ -470,9 +472,30 @@ def test_a_gateway_that_never_answers_stops_the_update_after_ten_minutes() -> No
     )
 
     assert result.is_stopped
-    assert "it could not be reached in 10 minutes" in result.summary
+    assert "it could not be reached in 1 minute" in result.summary
     assert "the request reached nothing" in result.summary
-    assert sum(clock.sleeps) == 600.0
+    assert sum(clock.sleeps) == 60.0
+
+
+def test_the_apps_gateway_that_does_not_answer_is_a_closed_app_and_is_asked_nothing() -> (
+    None
+):
+    """A workspace on the user's own computer updates with the app closed, as it did before a
+    release named a doorway version."""
+    gateway = update_machine.MachineGateway(
+        f"http://127.0.0.1:{update_runtime.find_free_port()}",
+        _PASSWORD,
+        permissions_override="an-override",
+    )
+    clock = _SteppedClock()
+
+    result = update_machine.update_machine_to(
+        _VERSION, "stable", gateway, now=clock.now, sleeper=clock.sleep
+    )
+
+    assert not result.is_stopped
+    assert "the app is closed" in result.summary
+    assert clock.sleeps == []
 
 
 def test_the_outcome_of_a_run_that_ended_before_the_start_is_not_taken_for_the_new_runs(

@@ -156,7 +156,7 @@ quotes the machine's own words:
 | `FAILED` with `NO_WAY_BACK` | The new version did not come up, and the previous one could not be put back. | Holds the new version, which may serve this workspace nothing, so requests to connected services may fail. A newer release of the machine's software fixes it, or a repair from Imbue Studio on a computer. |
 | no outcome in ten minutes | Its update is still going, or stopped part-way (`STALLED`). | Finishes by itself where it can. A later update of the workspace takes a stalled one up again. |
 | it refused, installing another version | Another update of the machine was under way. | That update ends by itself. |
-| it could not be reached | No request reached the gateway for ten minutes. A workspace on the user's own computer reaches its gateway only while Imbue Studio is open there. | Not known from here. |
+| it could not be reached | No request reached the machine's gateway for a minute, which is longer than its restart takes. | Not known from here. |
 | its gateway did not say which version it runs | The gateway answered the first read with something other than how the update stands, which is a failure to ask: a missing or wrong gateway password (HTTP 401), or a failure of the gateway's own. | As it was: nothing was asked of it. |
 | the release does not say which version | The release's `system/config/doorway.toml` is neither a version nor none, so the machine was asked for nothing. | As it was. The release is at fault: report it. |
 | it did not start that update, or any other word | The machine refused the request or failed to start its updater (the HTTP status and what it said are quoted), or a newer machine used a word this release of the skill does not know. | Not known from here: pass what it said on as it is. |
@@ -166,7 +166,9 @@ working on the template and the machine software it had.
 
 A gateway that refuses the read as not permitted (HTTP 403) or has no such
 route (HTTP 404) is not in this table: it is the gateway of a machine that
-does not update itself, and the command goes on.
+does not update itself, and the command goes on. So it does for a workspace
+whose gateway is the Imbue Studio app's while that app is closed: the user's
+own computer does not update its software from a workspace.
 
 **End the pass**, each command on its own:
 

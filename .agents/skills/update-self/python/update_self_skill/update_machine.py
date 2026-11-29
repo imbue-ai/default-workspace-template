@@ -52,8 +52,11 @@ MACHINE_UPDATE_ROUTE = "/machine/update"
 
 POLL_INTERVAL_SECONDS = 2.0
 
-# How long the machine has to answer how its update stands, and then how long a run it started
-# has to end.
+# How long a machine's gateway has to answer a request at all. Its doorway restarts within
+# seconds, and nothing else leaves it unreachable from its own workspace.
+REACH_LIMIT_SECONDS = 60.0
+
+# How long a run the machine started has to end.
 WAIT_LIMIT_SECONDS = 600.0
 
 _REQUEST_TIMEOUT_SECONDS = 10.0
@@ -136,9 +139,13 @@ class MachineGateway:
         self._url = f"{base_url.rstrip('/')}{MACHINE_UPDATE_ROUTE}"
         self._headers = {_HEADER_GATEWAY_PASSWORD: password} if password else {}
         # Forwarded only when set, like every other gateway caller in this repo: a gateway the
-        # user's own computer hosts reads it, and a machine's own never injects it.
+        # Imbue Studio app hosts reads it, and a machine's own never injects it.
         if permissions_override:
             self._headers[_HEADER_GATEWAY_PERMISSIONS_OVERRIDE] = permissions_override
+        # The environment holds an override exactly when the workspace's gateway is the app's
+        # and not one its machine runs. Such a gateway is there only while the app is open, and
+        # the computer it runs on is no machine that updates itself.
+        self.is_hosted_by_app = bool(permissions_override)
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str]) -> MachineGateway | None:
@@ -294,8 +301,9 @@ def _describe(reply: GatewayReply) -> str:
     return f"{what}: {text}" if text else what
 
 
-def _wait_limit_in_words() -> str:
-    return f"{WAIT_LIMIT_SECONDS / 60:g} minutes"
+def _in_minutes(seconds: float) -> str:
+    minutes = seconds / 60
+    return "1 minute" if minutes == 1 else f"{minutes:g} minutes"
 
 
 def _ask_until(
@@ -407,7 +415,7 @@ def _await_outcome(
     last_run = last_state.last_run
     return _stopped(
         version,
-        f"it reported no outcome for that version in {_wait_limit_in_words()}; {last_word}.",
+        f"it reported no outcome for that version in {_in_minutes(WAIT_LIMIT_SECONDS)}; {last_word}.",
         # The log of a run for another version says nothing of this one.
         last_run.log_tail
         if last_run is not None and last_run.target_version == version
@@ -448,12 +456,14 @@ def update_machine_to(
 
     ``version`` is None for a release that names none, and ``gateway`` for a workspace whose
     environment names none: the step then asks nothing. So does it of a gateway that does not
-    serve the route, and of a machine that runs the version already. Otherwise it asks the
-    machine to update, waits for that run to end, and stops the workspace's update unless the
-    machine updated or runs a later version than the one named.
+    serve the route, of the app's own gateway while the app is closed, and of a machine that
+    runs the version already. Otherwise it asks the machine to update, waits for that run to
+    end, and stops the workspace's update unless the machine updated or runs a later version
+    than the one named.
 
-    A request that reaches nothing is sent again, as it does while the doorway restarts. A
-    first read or a start that the gateway answers with anything else than how the update
+    A request to a machine's gateway that reaches nothing is sent again for
+    ``REACH_LIMIT_SECONDS``, as it does while the doorway restarts, and then stops the update.
+    A first read or a start that the gateway answers with anything else than how the update
     stands is a failure to ask, and stops the update at once: a missing or wrong password
     (401) among them.
     """
@@ -467,18 +477,28 @@ def update_machine_to(
             f"This workspace's environment names no gateway ({ENV_GATEWAY}), so no machine "
             f"was asked for version {version} of its software."
         )
-    deadline = now() + WAIT_LIMIT_SECONDS
-    first_read = _ask_until(gateway.read_update, _is_reached, deadline, now, sleeper)
+    # The app's gateway is asked once: one that is not there is a closed app, not a restart.
+    reach_limit = 0.0 if gateway.is_hosted_by_app else REACH_LIMIT_SECONDS
+    first_read = _ask_until(
+        gateway.read_update, _is_reached, now() + reach_limit, now, sleeper
+    )
     if first_read.status in _STATUSES_OF_A_ROUTE_NOT_SERVED:
         return _went_on(
             f"This workspace's gateway serves no machine update (HTTP {first_read.status}), so "
             f"its machine does not update itself and was not asked for version {version} of "
             "its software."
         )
+    if first_read.status is None and gateway.is_hosted_by_app:
+        return _went_on(
+            "This workspace's gateway is the Imbue Studio app's, which did not answer "
+            f"({_describe(first_read)}): the app is closed. The computer it runs on does not "
+            f"update its software from a workspace, so nothing was asked for version {version}."
+        )
     if first_read.status is None:
         return _stopped(
             version,
-            f"it could not be reached in {_wait_limit_in_words()} ({_describe(first_read)}).",
+            f"it could not be reached in {_in_minutes(REACH_LIMIT_SECONDS)} "
+            f"({_describe(first_read)}).",
         )
     state = _state_in(first_read)
     if state is None:
@@ -493,7 +513,7 @@ def update_machine_to(
     start = _ask_until(
         lambda: gateway.start_update(channel, version),
         _is_reached,
-        deadline,
+        now() + reach_limit,
         now,
         sleeper,
     )
