@@ -50,8 +50,8 @@ it first lists the chat's members with ``mngr list``, by the ``chat_id`` label
 each carries, and takes the one with the highest ``chat_seq`` that is not
 archived. A chat with no member listed never moved, and is addressed by its
 id. When the listing names no one agent (there is no ``mngr``, ``mngr list``
-fails, a line of it cannot be read, or every member is archived), the backoff
-does nothing and the script exits 1.
+fails, a line of it cannot be read, every member is archived, or two share the
+highest ``chat_seq``), the backoff does nothing and the script exits 1.
 
 A 503 means the chat app is up but not ready (it has not read its agent list
 from mngr yet, or the agent's daemon is still starting), so it is retried for a
@@ -632,7 +632,8 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
     each agent it archived; the active one is the member with the highest ``chat_seq`` that
     is not archived. No member at all is a chat that never moved, whose agent is the one its
     id names. Raises ``_ActiveAgentUnknownError`` when the listing names no one agent: it
-    could not be run or read, or every member it shows is archived.
+    could not be run or read, every member it shows is archived, or two unarchived members
+    share the highest ``chat_seq``.
     """
     completed = _run_mngr(
         _members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd
