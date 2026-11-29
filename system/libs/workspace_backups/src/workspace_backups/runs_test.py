@@ -154,6 +154,28 @@ def test_a_service_that_read_the_credentials_as_incomplete_has_no_runs(
     )
 
 
+def test_the_first_backup_of_a_workspace_whose_service_started_before_its_credentials_is_running(
+    tmp_path: Path,
+) -> None:
+    # The service starts with the workspace, skips the tick it starts then, and backs up once the credentials
+    # are installed.
+    runs = _runs_of(
+        tmp_path,
+        [
+            _event("BACKUP_STARTED", _NOW - timedelta(minutes=5), "t1"),
+            _event(
+                "TICK_SKIPPED_DUE_TO_MISSING_SECRETS", _NOW - timedelta(minutes=5), "t1"
+            ),
+            _event("BACKUP_STARTED", _NOW - timedelta(minutes=1), "t2"),
+        ],
+        installed_at=_NOW - timedelta(minutes=2),
+    )
+
+    assert runs.state is BackupRunState.RUNNING
+    assert runs.last_success_at is None
+    assert runs.last_failure_at is None
+
+
 def test_a_backup_in_flight_is_running_and_names_the_success_before_it(
     tmp_path: Path,
 ) -> None:

@@ -353,7 +353,8 @@ def read_backup_runs(
     now: float,
 ) -> BackupRuns | None:
     """How the backup runs stand at ``now``; None for a workspace with no ``restic.env`` in place, for one whose
-    backup service wrote no log this process can find, and for one whose service read the file as incomplete."""
+    backup service wrote no log this process can find, and for one whose service read the file as incomplete
+    at its newest tick."""
     env_path = workspace_root / RESTIC_ENV_PATH
     try:
         env_text = env_path.read_text(encoding="utf-8", errors="replace")
@@ -372,7 +373,13 @@ def read_backup_runs(
     ticks = scan_recent_backup_ticks(events_directory)
     terminal = ticks.newest_terminal_event
     terminal_type = terminal.get("type") if terminal is not None else None
-    if terminal_type == EVENT_TICK_SKIPPED_FOR_MISSING_SECRETS:
+    # The service skips a tick the moment it starts it, so a tick in flight is one that read the file as
+    # complete: the skipped tick before it, which a workspace's log holds from before its backups were set up,
+    # says nothing of it.
+    if (
+        ticks.inflight_tick_id is None
+        and terminal_type == EVENT_TICK_SKIPPED_FOR_MISSING_SECRETS
+    ):
         return None
     last_success_at = _epoch_seconds(ticks.newest_success_event)
     if ticks.inflight_tick_id is not None:
