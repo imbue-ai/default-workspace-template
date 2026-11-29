@@ -953,7 +953,7 @@ def test_an_unreachable_chat_app_hands_the_restart_and_the_message_to_mngr(
     rc, _ = _run("--interrupt", "-m", "you are back")
 
     assert rc == message_chat.EXIT_DELIVERED
-    start_call, message_call = _mngr_calls(fake_mngr)
+    start_call, message_call = _calls_after_the_listing(fake_mngr)
     assert start_call["argv"][:4] == ["start", _CHAT_ID, "--restart", "--no-resume"]
     assert message_call["argv"][:3] == ["message", _CHAT_ID, "--start"]
     assert message_call["text"] == "you are back"
@@ -995,7 +995,9 @@ def test_a_backoff_that_matched_no_agent_is_a_gone_chat_only_if_the_chat_app_sai
     )
 
     assert rc == expected_rc
-    assert [call["argv"][0] for call in _mngr_calls(fake_mngr)] == expected_commands
+    assert [
+        call["argv"][0] for call in _calls_after_the_listing(fake_mngr)
+    ] == expected_commands
 
 
 def test_a_chat_no_agent_is_labelled_a_member_of_is_messaged_by_its_own_id(
@@ -1147,6 +1149,27 @@ def test_two_unarchived_members_at_the_highest_chat_seq_send_nothing(
     assert f"agents {_SUCCESSOR_ID}, agent-2b share chat_seq 2" in (
         capsys.readouterr().err
     )
+
+
+def test_an_interrupt_backoff_restarts_and_messages_a_handed_off_chats_active_agent(
+    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`mngr start --restart` on the chat's id would relaunch its archived first agent, and the
+    message after it would land there; one listing names the agent for both."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT) + _listed_member(_SUCCESSOR_ID, 2),
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _START_RESULT_LINE + _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("--interrupt", "-m", "you are back")
+
+    assert rc == message_chat.EXIT_DELIVERED
+    start_call, message_call = _calls_after_the_listing(fake_mngr)
+    assert start_call["argv"][:4] == ["start", _SUCCESSOR_ID, "--restart", "--no-resume"]
+    assert message_call["argv"][:3] == ["message", _SUCCESSOR_ID, "--start"]
+    assert message_call["text"] == "you are back"
 
 
 @pytest.mark.parametrize(
