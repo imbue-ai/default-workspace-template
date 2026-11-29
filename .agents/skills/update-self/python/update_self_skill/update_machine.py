@@ -86,7 +86,8 @@ _REASONS_WITH_NOTHING_INSTALLED = frozenset(
 )
 
 # How much of the end of the machine's log the run record keeps beside the reason: a client
-# shows the record's detail as a note, and the machine's own card carries the whole of it.
+# shows the record's detail as a note, and the whole of the log under the machine's version
+# on the workspace's Updates tab.
 RECORDED_LOG_TAIL_MAX_CHARS = 1000
 
 _REFUSAL_TEXT_MAX_CHARS = 300
