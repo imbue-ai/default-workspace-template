@@ -1,0 +1,350 @@
+# auth_sandbox
+
+What runs inside a sign-in sandbox, and the script that builds its image.
+
+A sandbox is a short-lived Modal sandbox built from this template's image.
+It runs the Screen (the streamed Linux desktop) and latchkey's browser sign-in, so that a person using the Imbue Studio web client can sign a workspace in to a service that offers only a browser sign-in.
+The web client frames the Screen, the owner completes the login there, and the tab carries the credential from the sandbox to the workspace's machine.
+The sandbox then ends.
+
+This library holds the sandbox's service (the routes the web client drives a sign-in through), the sign-in program the service starts, the claim watcher, the boot script and supervisord configuration, and the steps that build the image.
+Nothing in a sandbox runs a command a caller names.
+
+It is its own uv project, with its own `uv.lock` and venv, and not a member of the root workspace (the root `pyproject.toml` names it under `[tool.uv.workspace] exclude`).
+Its `imbue-mngr-latchkey` dependency carries mngr plugins that a workspace's own mngr must not load, so only the sandbox image installs it, and no workspace syncs it.
+Its mngr packages stay on the root's pin: `system/scripts/set_mngr_pin.py` moves both pins, and its `--check` refuses a tree where they differ (relock with `uv lock --project system/libs/auth_sandbox` after a move).
+
+## Who talks to a sandbox
+
+| Party | What it does | How |
+|---|---|---|
+| The connector | Creates the sandbox, waits until it is ready, claims it for one user, destroys it | The create environment, two health probes, the connect-info file and the claim file |
+| The web client | Installs a session, starts and follows one sign-in, reads its result | The service's routes, with the control token |
+| The owner | Logs in to the service in the streamed browser | The Screen in a frame, with the Screen token |
+
+The web client makes three secrets for one sign-in: the key `K` the credential travels under, the control token and the Screen token.
+The connector is given the SHA-256 of each token and never a token or `K`.
+
+## The sandbox's life
+
+Every sandbox is made the same way, whether the connector keeps it warm in its pool or makes it when a sign-in asks for one.
+It starts blank: nothing about a user is in it until the connector claims it.
+
+1. The connector creates the sandbox with the environment below and `/opt/auth-sandbox/boot.sh` as its command, and writes the connect-info file once it has read the tunnels.
+2. The boot script lays the sandbox out and starts the claim watcher, supervisord (the Screen and the service) and the Screen's stack.
+3. For a sandbox it keeps in its pool, the connector waits until the sandbox is ready (below).
+   Until a claim arrives the service has no control token digest and the Screen's gate has no owner token digest, so neither admits anyone from outside the sandbox.
+4. The connector claims the sandbox by writing the claim file: a pooled one when a sign-in asks for it, and one it makes for a sign-in at once, without waiting for it to be ready.
+   The watcher installs the two digests, and the web client can reach both services.
+   For a sandbox made for its sign-in, the web client first waits until the service answers its health.
+5. The web client sends the session, starts a sign-in, follows it, and reads the result.
+6. At the claim's `expires_at` the watcher returns, and the boot script stops supervisord and exits, which ends the Modal sandbox.
+   The sandbox also ends if supervisord dies or the watcher fails, and Modal's own timeout ends one nobody claims.
+
+### What the connector passes at create
+
+No secrets and nothing about a user, only these variables:
+
+- `AUTH_SANDBOX_CHROME_ORIGIN` (required): the web client's origin, with no path and no trailing slash, such as `https://app.example.com`.
+  The service answers a browser's permission check for this origin alone, and the boot script passes it to the Screen as `SCREEN_FRAME_ANCESTORS`.
+  The boot script and the service both refuse to start when it is missing or is more than a bare origin.
+- `AUTH_SANDBOX_REGION`: the region the sandbox runs in.
+  The sign-in pins the Fortress launcher's country from it (`TILION_COUNTRY`), and its timezone too (`TILION_TZ`) when the session names none.
+  `us-east` is New York, `eu-west` Dublin, `ap-northeast` Tokyo, and so on by longest prefix; an unknown region gets UTC and US.
+  No geo lookup sits on the sign-in's critical path.
+- `AUTH_SANDBOX_ID`: the sandbox's own id, which nothing here reads.
+
+The sign-in reads one more, which the connector does not pass and the tests set: `AUTH_SANDBOX_LATCHKEY_BINARY` names the `latchkey` it runs, the npm global on `PATH` otherwise.
+
+### Readiness
+
+A sandbox is ready when both of these succeed from inside it:
+
+```
+curl -fsS http://127.0.0.1:8090/health
+curl -fsS http://127.0.0.1:8793/health
+```
+
+The first is the Screen's health route and the second the service's.
+The connector's own check for a pooled sandbox also needs the connect-info file it wrote (`/run/auth-sandbox-connect-info.json`) to be in place.
+The service's health answers 200 only once the Screen's answers too, so from outside the sandbox the second address is the one readiness signal: the Screen's own health route is behind its gate.
+
+### The claim file
+
+The connector writes `/run/auth-sandbox-claim.json` when it claims the sandbox for a user.
+It writes it atomically (a temporary file and a rename, mode 0600).
+The file is outside `/run/auth-sandbox/` because a sandbox made on demand is claimed at once, possibly before the boot script has created that directory.
+
+```json
+{"control_token_sha256": "<64 lower-case hex digits>", "screen_token_sha256": "<64 lower-case hex digits>", "expires_at": 1764440400}
+```
+
+`auth-sandbox-await-claim`, which the boot script starts before supervisord, polls for the file every 250 ms and checks it: each digest 64 lower-case hex digits, `expires_at` a positive number of unix seconds.
+A field it does not know is ignored.
+It writes each digest to a file of its own under `/run/auth-sandbox/` (mode 0600, through a rename, so a reader never sees half a file): `screen_token_sha256` first, then `control_token_sha256`.
+A connector that finds the control digest installed therefore finds both.
+It then waits until `expires_at` and returns.
+
+A claim that does not validate is logged and ignored, and the sandbox stays unusable until the connector destroys it; the watcher reads the file again only if it is replaced.
+A claim whose `expires_at` has already passed admits no one: the watcher returns at once and the sandbox ends.
+
+## The service
+
+A small synchronous HTTP server (`auth_sandbox.service`, run as `auth-sandbox-service`) on port 8793.
+In a sandbox it listens on every interface, and Modal serves it at an address of its own behind Modal's TLS.
+
+### Who may call it
+
+Every route but `GET /health` needs `Authorization: Bearer <the control token>`.
+The service takes the SHA-256 of the token and compares it, in constant time, with the digest in `/run/auth-sandbox/control_token_sha256`, which it reads for each request.
+With no digest file (a sandbox nobody has claimed), or one that is not a digest, it answers 401.
+A request from loopback needs the token like any other: the sign-in browser shows pages that can reach loopback.
+
+A browser's permission check (`OPTIONS`, which carries no token) is answered 204.
+Only for the origin `AUTH_SANDBOX_CHROME_ORIGIN` names does the answer carry `Access-Control-Allow-Origin` (that origin), `Access-Control-Allow-Methods: GET, POST, PUT`, `Access-Control-Allow-Headers: Authorization, Content-Type` and `Access-Control-Max-Age: 600`.
+Every other answer carries `Access-Control-Allow-Origin` for that origin alone, too.
+The service never sets a cookie and never allows credentials.
+
+### Routes
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /health` | | 200 and `{}` once the Screen's health answers 200 over loopback, 503 and `{}` until then; no token |
+| `PUT /session` | The session, below | 200 and `{}` |
+| `POST /sign-in` | `{"service", "account": "<name>" or null, "is_new_account": true or false, "registration": <object> or null}` | 202 and `{}` |
+| `GET /sign-in` | | 200 and `{"state", "account": "<name>" or null, "detail": "<reason>" or null}` |
+| `POST /sign-in/cancel` | `{}` or nothing | 200 and `{}` |
+| `GET /result` | | 200 and `{"account", "bundle": {"store": "<base64>", "data_format_version": "<base64>"}}` |
+| `GET /browser-state` | | 200 and `{"browser_state": "<base64>" or null}` |
+
+A body is a JSON object, and a field the service does not know is ignored.
+The session's body may be 6 MiB; every other body may be 64 KiB.
+
+### The session
+
+What a sandbox needs before any service is named:
+
+```json
+{"latchkey_key": "<K>", "browser_state": "<base64>", "fingerprint_seed": "host-3f9c...", "timezone": "America/Los_Angeles"}
+```
+
+- `latchkey_key` is `K`: 32 random bytes as base64.
+  It is the sandbox store's `LATCHKEY_ENCRYPTION_KEY` and also the key the credential travels to the machine under, so nothing in the sandbox encrypts anything again.
+- `browser_state` is the machine's `browser_state.json.enc`, already encrypted under `K`, as base64, or null.
+  With it a second service is a consent click, not a login.
+- `fingerprint_seed` seeds the launcher's fingerprint (`TILION_SEED`, a digest of it), so a service sees one device across the sign-ins that send the same seed; null seeds from nothing. At most 256 characters.
+- `timezone` is the IANA zone the launcher reports (`TILION_TZ`); null takes the region's.
+
+The last three may be null or absent.
+The service writes the browser state into the sandbox's latchkey directory, then the two settings to `session_settings.json`, then `K` to `latchkey_key` (each mode 0600, through a rename).
+A key on disk therefore means the whole session is in place.
+
+Sending the session again replaces it: a session with no browser state removes the one before it, and a session under another key removes the store an earlier sign-in left under the old one.
+While a sign-in runs the session is refused with `SIGN_IN_RUNNING`, and once one has succeeded with `SIGNED_IN`.
+After a sign-in that failed or was cancelled it is taken, so a retry may send it again.
+
+### A sign-in
+
+`POST /sign-in` starts the sign-in program, `auth-sandbox-sign-in`, as a process of its own in a process group of its own, and answers at once.
+
+- `service` is the service's name as latchkey spells one (`[a-z0-9][a-z0-9_-]*`).
+- `registration` is what the machine's catalog answers for a service the machine registered itself: `{"origin", "login": {"url", "flow", "flow_params"} or null, "credential_header"}`.
+  The program writes it into the sandbox's latchkey `config.json` as a registered service before it asks latchkey anything, with the function the desktop uses (`imbue.mngr_latchkey.catalog_registrations`), which holds a registration to its own origin; an MCP server's sign-in is also held to what its server publishes.
+  A registration that is refused fails the sign-in, with the reason as its `detail`.
+- `is_new_account` removes the browser state the session installed before the browser starts, so the sign-in does not land on an account that is logged in already.
+- `account` is named to latchkey only for a service whose description says it cannot tell who logged in (`capabilities.detectsLoginAccount` false).
+  Latchkey stores a detecting service's credential under the account it detects, and refuses a named account its store does not hold.
+
+`GET /sign-in` answers how the sign-in stands:
+
+| `state` | Meaning |
+|---|---|
+| `IDLE` | No sign-in has been started |
+| `RUNNING` | The browser is open and the owner is signing in |
+| `SUCCEEDED` | The sandbox's store holds exactly one account of the service, which `account` names |
+| `FAILED` | The sign-in ended without that; `detail` is latchkey's reason where it gave one |
+| `CANCELLED` | The sign-in was ended by `POST /sign-in/cancel` |
+
+`account` is the account's name as latchkey lists it, and the default account of a service that names none is the empty string.
+
+These fail a sign-in: latchkey storing no credential (a login the owner closed, a permission left unticked), a store that then holds no account of the service or more than one, a registration that is refused, a service that takes typed credentials (the web client sends those to the machine itself and never asks a sandbox), a program that could not be started or that ended without saying how.
+
+A second `POST /sign-in` is taken after `FAILED` or `CANCELLED`, so the owner may try again in the same sandbox, and refused while one runs (`SIGN_IN_RUNNING`) or after one succeeded (`SIGNED_IN`).
+Without a session it is refused with `NO_SESSION`.
+
+`POST /sign-in/cancel` ends a running sign-in: the program, its process group, and every process it started, the browser included (Playwright puts the browser in a process group of its own, so each descendant is signalled itself as well).
+Each gets a SIGTERM and three seconds, and what is left is killed.
+In any other state it changes nothing, so it may be sent twice, and a sign-in that succeeded a moment earlier stays succeeded.
+
+### The result
+
+`GET /result` answers the one account and the two files of the sandbox's store that hold it, as the store holds them, under `K`: `credentials.json.enc` as `store` and `data-format-version` as `data_format_version`, each as base64.
+With `K` beside them they are the `bundle` of the machine's `credentials/add`.
+
+`GET /browser-state` answers the sandbox's `browser_state.json.enc` as base64, or null when the sign-in left none or was of a new account (whose browser knew only that account).
+
+Both answer 409 `NOT_SIGNED_IN` before a sign-in has succeeded, and both may be read again.
+
+### Refusals
+
+A refusal is `{"code", "error", "detail"}`, where `detail` is a string or null.
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | No control token, another token, or a sandbox nobody has claimed |
+| 400 | `BAD_REQUEST` | A body that is not the JSON object the route takes, or is over its limit; `detail` names the field |
+| 409 | `NO_SESSION` | A sign-in was started before a session was installed |
+| 409 | `SIGN_IN_RUNNING` | A session or a sign-in was sent while a sign-in runs |
+| 409 | `SIGNED_IN` | A session or a sign-in was sent after a sign-in succeeded |
+| 409 | `NOT_SIGNED_IN` | The result or the browser state was asked for before a sign-in succeeded |
+| 404 | `NOT_FOUND` | A path the service does not serve (after the token) |
+| 405 | `METHOD_NOT_ALLOWED` | A method a route does not take (after the token) |
+| 500 | `INTERNAL_ERROR` | The service failed, such as a store that is missing after a sign-in succeeded |
+
+### What is never logged
+
+A body, a token, and `K`.
+The service logs each request's method, path and status, and a failure's kind.
+The sign-in program logs latchkey's errors, which never carry the key: `K` reaches latchkey in its environment, never in an argument.
+
+### What the service keeps in memory
+
+How the sign-in stands is held in the service's memory.
+If supervisord restarts the service, the session's files are still in place but the sign-in is `IDLE` again, and a result that was not read is gone.
+
+## The sign-in program
+
+`auth-sandbox-sign-in <service> [--account A] [--fresh] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
+
+It reads `K` and the fingerprint settings the service wrote, and runs latchkey's browser sign-in on the Screen as the desktop's Approve does (`imbue.mngr_latchkey.core.Latchkey`): minds' part of the config merged in, keeping the template's browser entry, then `auth_browser` with Imbue's Google OAuth client, the MCP redirect pin and the `browser-prepare` fallback.
+It runs under `K` (`LATCHKEY_ENCRYPTION_KEY`) with `TILION_NO_ACTIVATE=1`, `DISPLAY=:99`, the Screen's `XDG_RUNTIME_DIR` and `PULSE_SERVER`, `LATCHKEY_DISABLE_COUNTING=1`, the launcher's three pins, and no `LATCHKEY_GATEWAY`.
+
+Its last act is to write how the sign-in ended to the outcome file (`/run/auth-sandbox/sign_in_outcome.json`, through a rename): `{"is_signed_in", "account", "detail"}`.
+The service decides from that file and not from what the program prints, so a program that ends without one has failed.
+It exits 0 when the sign-in succeeded, 1 when it failed, and 3 when the sandbox itself could not run it (no key or settings, no `latchkey` binary, a config or a directory that cannot be read or written).
+It never runs `latchkey --version`: the image build pins the version and checks it.
+
+Two more console scripts are not for the service: `auth-sandbox-await-claim`, the claim watcher (it exits 0 at the claim's end and 3 when it cannot install the claim), and `auth-sandbox-render-config`, which runs at image build only and writes the template `config.json`.
+
+## The tmpfs layout
+
+Everything user-specific lives under `/run/auth-sandbox/` (mode 0700), which dies with the sandbox and is never snapshotted:
+
+| Path | Written by | Holds |
+|---|---|---|
+| `control_token_sha256` | the claim watcher | the control token's digest, read by the service per request |
+| `screen_token_sha256` | the claim watcher | the Screen's owner token digest, read by its gate per request |
+| `latchkey_key` | the service, from the session | `K`, the session's latchkey encryption key |
+| `session_settings.json` | the service, from the session | `{"fingerprint_seed", "timezone"}` for the sign-in's fingerprint |
+| `sign_in_registration.json` | the service, at a sign-in's start | the registration of the service being signed in to, when the request carried one |
+| `sign_in_outcome.json` | the sign-in program | how the last sign-in ended |
+| `latchkey/` | the boot script, the service, then latchkey | the sandbox's `LATCHKEY_DIRECTORY`: `config.json`, and under `K` `browser_state.json.enc`, `credentials.json.enc` and `data-format-version` |
+
+Two files are beside that directory, because the connector may write them before the boot script has made it: `/run/auth-sandbox-claim.json` and `/run/auth-sandbox-connect-info.json`.
+
+## The boot script and how the sandbox is reached
+
+The boot script (`sandbox/boot.sh`, installed at `/opt/auth-sandbox/boot.sh`) creates the tmpfs layout, copies the template `config.json` into the latchkey directory, starts the claim watcher and the sandbox's supervisord, asks the Screen to start its stack (`POST http://127.0.0.1:8090/api/start`), and waits for whichever of the watcher and supervisord ends first; then it stops the other and exits.
+
+The sandbox's supervisord (`sandbox/supervisord.conf`) runs two services and the Screen's stack, and nothing else: no share gateway, no chat, no agents, no env-converge.
+
+- `screen`: `screen-service --no-register` from the workspace venv, on port 8090. A sandbox has no shell for the Screen to register with.
+- `auth-sandbox-service`: this library's service, from `/opt/auth-sandbox/venv`, on `0.0.0.0:8793`.
+- The `screen-stack` group and the watcher: the workspace's own drop-ins (`screen-xorg`, `screen-pulse`, `screen-session`, `screen-neko`, `screen-watch`), named one by one, which the Screen service starts through `supervisorctl`.
+
+The boot script sets `HOME=/home/user` and exports for the Screen:
+
+| Variable | Value | Why |
+|---|---|---|
+| `SCREEN_LISTEN_HOST` | `0.0.0.0` | Modal's tunnel reaches the Screen from outside the sandbox |
+| `SCREEN_OWNER_TOKEN_SHA256_FILE` | `/run/auth-sandbox/screen_token_sha256` | Turns on the Screen's gate (`system/apps/screen/README.md`, "Gate mode") |
+| `SCREEN_FRAME_ANCESTORS` | `AUTH_SANDBOX_CHROME_ORIGIN` | Only the web client may frame the Screen; the gate needs it to start |
+| `SCREEN_CONNECT_INFO_PATH` | `/run/auth-sandbox-connect-info.json` | Where the Screen reads the tunnel to its media port |
+| `SCREEN_VIDEO_CODEC` | `vp8` | Every browser decodes VP8 over WebRTC (Firefox decodes H.264 only with Cisco's OpenH264 plugin) |
+| `SCREEN_VIDEO_QUALITY` | `high` | A sign-in is mostly text, which stays sharp while a page scrolls |
+| `SCREEN_FIXED_SIZE` | `1288x806` | One display size, exactly latchkey's login window, whatever the viewer's frame |
+| `SCREEN_VIDEO_PROFILE` | `control` | 30 frames a second from the first frame: the sandbox exists for one person actively signing in |
+| `SCREEN_DESKTOP_PANEL` | `off` | A session with no panel: the owner signs in through one browser window |
+| `SCREEN_ICE_LITE` | `on` | neko as an ICE lite agent, since the Modal TCP tunnel is the one way to reach it |
+
+The display's size is latchkey's login window: Playwright's 1280x720 viewport in a 1288x805 window, plus one row for the even height VP8 needs.
+A display a small viewer shrank would cut the window off, and a larger one would spend the viewer's screen on empty desktop, so the viewer scales the picture to its frame.
+
+The window fills the display only from its top left corner, where Chromium does not put a new window (it places one 10 px in).
+So the browser latchkey launches is `sandbox/sign-in-browser.sh` (installed at `/opt/auth-sandbox/sign-in-browser.sh`, and named by the template `config.json`), which runs the Fortress launcher with `--window-position=0,0`; latchkey passes Chromium no arguments of ours.
+
+The window is all browser only without a compositing manager.
+Under one, Chromium draws its restored window's shadow inside its own X window (16 px left and right, 10 px above, 32 px below), so the 1288x805 window would show a 1256x763 browser framed in black.
+So before supervisord starts, the boot script writes the user's `xfwm4` channel file (`~/.config/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml`) with `/general/use_compositing` false.
+
+The sandbox is reached over Modal's own tunnels, with no relay and no certificate of ours in it:
+
+| What | Port | Modal | Reached as |
+|---|---|---|---|
+| The Screen | 8090 | `encrypted_ports` | `https://<host>.w.modal.host`, gated: loopback, or the owner session the Screen token opens once the sandbox is claimed |
+| The service | 8793 | `encrypted_ports` | `https://<host>.w.modal.host`, every route but the health one behind the control token |
+| neko's ICE TCP mux | 59000 | `unencrypted_ports` | raw TCP at `<host>.r<n>.modal.host:<port>`, the WebRTC media |
+
+## The connect-info file
+
+The connector writes `/run/auth-sandbox-connect-info.json` (outside `/run/auth-sandbox/`, which is root-only) right after it reads the sandbox's tunnels, which may be before or after the boot script runs, so the boot script never touches it.
+It is a connect-info document naming the raw TCP tunnel to the media port:
+
+```json
+{"candidates": [{"host": "<raw tcp host>", "port": <raw tcp port>, "protocol": "tcp", "guest_port": 59000}], "ice_servers": [], "expires_at": null}
+```
+
+The Screen reads it on every `GET /api/connect-info` (`SCREEN_CONNECT_INFO_PATH`) and answers the tunnel's hostname as the IPv4 addresses it resolves to (Firefox ignores a candidate named by a hostname), so the viewer's WebRTC reaches neko through the tunnel.
+An absent or unreadable file is simply no answer from that broker.
+
+## The image
+
+`auth_sandbox.modal_image_build` builds the product `system/Dockerfile` into a Modal image, creates a sandbox from it, runs the steps of `image_build.py`, snapshots the filesystem and prints the image id.
+The steps are:
+
+1. The first-boot seed and the Screen's env.d unit (the stack and Fortress), as the CI image does them.
+2. A check that the image carries the latchkey version `system/scripts/setup_system.sh` pins.
+3. This library installed from its own lock into `/opt/auth-sandbox/venv`, on the workspace venv's Python, and a check that its packages import and accept that latchkey.
+4. The boot script, the sign-in browser script and the supervisord config installed at `/opt/auth-sandbox/`, and a check that the service, the sign-in program and the claim watcher are in the library's environment.
+5. The template `config.json` rendered with the sign-in browser script as its browser, and verified with `latchkey ensure-browser --source existing-config`.
+
+Nothing of a user is in the image, and nothing is linked onto `PATH`.
+
+A tier's image is baked and recorded by the mngr repository's `just sandbox-image-bake <tag>` and `just sandbox-image-bake-from-worktree [dir]`, which run this build in the tier's Modal workspace and write the image's id into the tier's database under the template ref it was built at.
+A tier's connector makes each sandbox from the image recorded for the ref its client's release channel pins.
+
+To run the build by itself, run it from the repo root with Modal credentials for the target workspace (an activated minds environment, or a `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` pair):
+
+```
+uv sync --locked --project system/libs/auth_sandbox
+uv run --no-sync --project system/libs/auth_sandbox --with modal python -m auth_sandbox.modal_image_build [--environment-name NAME] [--app-name NAME] [--image-id-output PATH] [--snapshot-ttl-seconds SECONDS]
+```
+
+`modal` is not a dependency, so it comes in for the one run.
+The last two lines it prints are:
+
+```
+Auth sandbox image: im-...
+Modal keeps it for 31536000 seconds, in the workspace that built it.
+```
+
+`--image-id-output` also writes the bare id to a file.
+An image can be used only in the Modal workspace that built it, in every environment of that workspace.
+Modal removes it once its lifetime has passed: a year, or what `--snapshot-ttl-seconds` names, where Modal's own lifetime for a filesystem snapshot is thirty days.
+
+The build fetches `imbue-mngr-latchkey` from the commit this library pins, with no credential, so it needs the template on a public pin of mngr (`python3 system/scripts/set_mngr_pin.py --check` prints `public`).
+The steps are plain data over a small sandbox interface, and the tests run them over a fake.
+
+## Tests
+
+The suite runs from this directory in its own venv, as the template's CI runs it (the root suite does not collect it):
+
+```
+uv sync --locked
+uv run --no-sync pytest
+```
+
+- The unit tests run over fakes (`mock_latchkey_test.py`).
+- The service's tests run the sign-in as a real process, `mock_sign_in_program_test.py`: the sign-in program over the fake latchkey, with the same arguments, outcome file and exit codes as the real one.
+- `cli_test.py` runs the real sign-in program against a stand-in `latchkey` executable.
+- `test_sandbox_with_latchkey.py`, at the library's root with the ratchets, runs the session, the queries and a whole sign-in (all but the browser) against the real `latchkey` on `PATH`, the version `setup_system.sh` pins. It skips when there is none.
