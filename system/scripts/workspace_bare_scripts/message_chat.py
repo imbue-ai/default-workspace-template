@@ -609,13 +609,24 @@ def _members_listing_argv(chat_id: str) -> list[str]:
     ]
 
 
-def active_agent_id(chat_id: str, cwd: Path | None = None) -> str:
-    """The id of the agent taking the chat's messages, for the backoffs to address."""
+class _ActiveAgentUnknownError(Exception):
+    """mngr's listing of a chat's members cannot say which agent is taking its messages."""
+
+
+def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
+    """The id of the agent taking the chat's messages, for the backoffs to address.
+
+    Raises ``_ActiveAgentUnknownError`` when the listing cannot be read.
+    """
     completed = _run_mngr(
         _members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd
     )
     if completed is None:
         return chat_id
+    if completed.returncode != 0:
+        raise _ActiveAgentUnknownError(
+            f"`mngr list` exited with code {completed.returncode}"
+        )
     unarchived_by_seq: dict[int, str] = {}
     for line in completed.stdout.splitlines():
         agent_id, seq, archived_at = line.split("|")
@@ -624,6 +635,19 @@ def active_agent_id(chat_id: str, cwd: Path | None = None) -> str:
     if not unarchived_by_seq:
         return chat_id
     return unarchived_by_seq[max(unarchived_by_seq)]
+
+
+def _backoff_agent_id(chat_id: str, cwd: Path | None) -> str | None:
+    """The agent a backoff addresses for the chat; None, said on stderr, when there is none to name."""
+    try:
+        return _find_active_agent_id(chat_id, cwd)
+    except _ActiveAgentUnknownError as exc:
+        print(
+            f"The backoff cannot tell which agent is taking chat {chat_id}'s messages, "
+            f"so it did nothing: {exc}",
+            file=sys.stderr,
+        )
+        return None
 
 
 def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
@@ -871,7 +895,9 @@ def send(
                 f"Falling back to `mngr message` for chat {chat_id}: {result.detail}",
                 file=sys.stderr,
             )
-            agent_id = active_agent_id(chat_id, resolved_cwd)
+            agent_id = _backoff_agent_id(chat_id, resolved_cwd)
+            if agent_id is None:
+                return EXIT_FAILED
             return _backoff_verdict(
                 send_through_mngr(agent_id, text, resolved_cwd), result.outcome
             )
