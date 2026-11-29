@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from host_backup.config import RESTIC_ENV_PATH
+from loguru import logger
 
 from workspace_backups.errors import BackupsNotConfiguredError
 from workspace_backups.runs import (
@@ -527,6 +528,56 @@ def test_with_nothing_published_the_events_directory_is_this_agent_s_own(
 
     assert backup_events_directory(environ) == tmp_path / "agent" / "events" / "backup"
     assert backup_events_directory({}) is None
+
+
+def test_a_file_that_is_there_and_cannot_be_read_is_answered_as_an_absent_one_and_logged(
+    tmp_path: Path,
+) -> None:
+    # A directory in a file's place is there, and no read of it succeeds.
+    host_directory = tmp_path / "host"
+    (host_directory / EVENTS_DIRECTORY_POINTER_RELATIVE_PATH).mkdir(parents=True)
+    environ = {
+        HOST_DIRECTORY_ENV: str(host_directory),
+        AGENT_STATE_DIRECTORY_ENV: str(tmp_path / "agent"),
+    }
+    workspace_root = _configured_workspace(tmp_path, _NOW - timedelta(minutes=5))
+    events_directory = tmp_path / "events" / "backup"
+    (events_directory / "events.jsonl").mkdir(parents=True)
+    workspace_with_unreadable_credentials = tmp_path / "unreadable"
+    (workspace_with_unreadable_credentials / RESTIC_ENV_PATH).mkdir(parents=True)
+    warnings: list[str] = []
+    sink_id = logger.add(warnings.append, level="WARNING", format="{message}")
+    try:
+        absent_directory = backup_events_directory(
+            {
+                HOST_DIRECTORY_ENV: str(tmp_path / "no-host"),
+                AGENT_STATE_DIRECTORY_ENV: str(tmp_path / "agent"),
+            }
+        )
+        warnings_for_absent_files = list(warnings)
+        found_directory = backup_events_directory(environ)
+        runs = read_backup_runs(
+            workspace_root, events_directory, _INTERVAL_SECONDS, _NOW.timestamp()
+        )
+        runs_without_credentials = read_backup_runs(
+            workspace_with_unreadable_credentials,
+            events_directory,
+            _INTERVAL_SECONDS,
+            _NOW.timestamp(),
+        )
+    finally:
+        logger.remove(sink_id)
+
+    assert absent_directory == tmp_path / "agent" / "events" / "backup"
+    assert warnings_for_absent_files == []
+    assert found_directory == tmp_path / "agent" / "events" / "backup"
+    assert runs is not None
+    assert runs.state is BackupRunState.NONE_YET
+    assert runs_without_credentials is None
+    assert len(warnings) == 3
+    assert "service_events_dir" in warnings[0]
+    assert "events.jsonl" in warnings[1]
+    assert "restic.env" in warnings[2]
 
 
 def test_asking_for_a_backup_moves_the_config_s_time_and_makes_the_file_when_there_is_none(

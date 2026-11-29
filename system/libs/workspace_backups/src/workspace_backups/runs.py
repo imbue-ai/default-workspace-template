@@ -135,7 +135,14 @@ def backup_events_directory(environ: Mapping[str, str]) -> Path | None:
         pointer = Path(host_directory) / EVENTS_DIRECTORY_POINTER_RELATIVE_PATH
         try:
             recorded = pointer.read_text(encoding="utf-8").strip()
-        except OSError:
+        except FileNotFoundError:
+            recorded = ""
+        except OSError as e:
+            logger.warning(
+                "Could not read where the backup service writes its events from {}: {}",
+                pointer,
+                e,
+            )
             recorded = ""
         if recorded:
             return Path(recorded)
@@ -154,7 +161,10 @@ def _tail_lines(path: Path, max_bytes: int) -> list[str]:
             start = max(0, size - max_bytes)
             handle.seek(start)
             blob = handle.read()
-    except OSError:
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        logger.warning("Could not read the backup events log {}: {}", path, e)
         return []
     lines = blob.decode(errors="replace").splitlines()
     return lines[1:] if start > 0 else lines
@@ -348,7 +358,14 @@ def read_backup_runs(
     try:
         env_text = env_path.read_text(encoding="utf-8")
         installed_at = env_path.stat().st_mtime
-    except OSError:
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        logger.warning(
+            "Could not read the backup credentials in {}: {}; answering no backup runs",
+            env_path,
+            e,
+        )
         return None
     if events_directory is None:
         return None
