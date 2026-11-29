@@ -4,6 +4,7 @@ ask the Screen itself, whose gate refuses a request from outside that carries no
 from typing import Final
 
 import httpx2
+from loguru import logger
 from pydantic import Field
 
 from auth_sandbox.interfaces import ScreenProbeInterface
@@ -26,6 +27,9 @@ class HttpScreenProbe(ScreenProbeInterface):
     def is_healthy(self) -> bool:
         try:
             response = httpx2.get(self.health_url, timeout=_PROBE_TIMEOUT_SECONDS)
-        except httpx2.HTTPError:
+        except httpx2.HTTPError as e:
+            logger.trace(
+                "The Screen's health at {} did not answer: {}", self.health_url, e
+            )
             return False
         return response.status_code == _HTTP_OK

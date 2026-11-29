@@ -39,12 +39,12 @@ export interface StripActions {
 
 /** What the stage the banner sits over would send to the Screen as input, were it to see them on the banner. A
  *  press's release is held back with it, wherever it lands; a release whose press began on the stage is not, or the
- *  Screen's button would stay down. */
+ *  Screen's button would stay down. A key is not among them: the stage hears keys before the banner does, so one
+ *  pressed with a banner button focused is the Screen's. */
 const STAGE_MOTION_EVENTS = ["pointermove", "mousemove", "wheel", "contextmenu"] as const;
 const STAGE_PRESS_EVENTS = [
   { press: "pointerdown", releases: ["pointerup", "pointercancel"] },
   { press: "mousedown", releases: ["mouseup"] },
-  { press: "keydown", releases: ["keyup"] },
 ] as const;
 
 /** Keep what is done on ``banner`` from reaching the stage as input, a finger's press above all: the stage

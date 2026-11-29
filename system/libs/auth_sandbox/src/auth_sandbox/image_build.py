@@ -71,6 +71,9 @@ _SEED_TIMEOUT_SECONDS: Final[int] = 300
 _SCREEN_UNIT_TIMEOUT_SECONDS: Final[int] = 1800
 _QUICK_STEP_TIMEOUT_SECONDS: Final[int] = 300
 DEFAULT_SNAPSHOT_TIMEOUT_SECONDS: Final[int] = 900
+# How long Modal keeps the image when the build names no other lifetime: a year, where Modal's own for a
+# filesystem snapshot is thirty days, which would end the sign-ins of a release still being served.
+DEFAULT_SNAPSHOT_TTL_SECONDS: Final[int] = 365 * 24 * 3600
 
 
 class BuildSandboxInterface(MutableModel, ABC):
@@ -81,8 +84,8 @@ class BuildSandboxInterface(MutableModel, ABC):
         """Run a shell command to completion and answer its exit code; its output is the implementation's to show."""
 
     @abstractmethod
-    def snapshot(self, timeout_seconds: int) -> str:
-        """Snapshot the filesystem and answer the image id."""
+    def snapshot(self, timeout_seconds: int, ttl_seconds: int) -> str:
+        """Snapshot the filesystem into an image kept for ``ttl_seconds``, and answer the image id."""
 
 
 class BuildStep(FrozenModel):
@@ -114,6 +117,11 @@ class ImageBuildSettings(FrozenModel):
     )
     snapshot_timeout_seconds: int = Field(
         default=DEFAULT_SNAPSHOT_TIMEOUT_SECONDS, description="The snapshot's bound"
+    )
+    snapshot_ttl_seconds: int = Field(
+        default=DEFAULT_SNAPSHOT_TTL_SECONDS,
+        gt=0,
+        description="How long Modal keeps the image before it removes it",
     )
 
 
@@ -232,4 +240,6 @@ def run_build(sandbox: BuildSandboxInterface, settings: ImageBuildSettings) -> s
         returncode = sandbox.run(step.command, step.timeout_seconds)
         if returncode != 0:
             raise ImageBuildError(f"{step.description}: exited {returncode}")
-    return sandbox.snapshot(settings.snapshot_timeout_seconds)
+    return sandbox.snapshot(
+        settings.snapshot_timeout_seconds, settings.snapshot_ttl_seconds
+    )

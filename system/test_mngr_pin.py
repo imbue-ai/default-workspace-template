@@ -376,6 +376,26 @@ def test_a_standalone_project_left_on_another_pin_fails_the_check(
     assert set_mngr_pin.check_tree(tmp_path) == kind
 
 
+def test_a_standalone_project_whose_pin_cannot_be_moved_is_named_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    _copy_maintained_files(tmp_path)
+    kind = set_mngr_pin.check_tree(tmp_path)
+    standalone = tmp_path / _STANDALONE_PYPROJECTS[0]
+    standalone.write_text(
+        standalone.read_text().replace(f'rev = "{_pin()["rev"]}"', 'rev = "main"')
+    )
+    original = _texts(tmp_path)
+
+    with pytest.raises(
+        list_mngr_plugins.MngrPinError,
+        match=f"could not rewrite the source for imbue-common in {_STANDALONE_PYPROJECTS[0]}",
+    ):
+        set_mngr_pin.set_pin(tmp_path, kind, _OTHER_REV)
+
+    assert _texts(tmp_path) == original
+
+
 def test_a_pin_move_to_an_unknown_kind_is_refused_before_anything_is_written(
     tmp_path: Path,
 ) -> None:

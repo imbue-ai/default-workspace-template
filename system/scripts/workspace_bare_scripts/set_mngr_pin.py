@@ -158,13 +158,16 @@ def standalone_pin_paths(root: Path) -> list[str]:
     ]
 
 
-def rewrite_pin_sources(pyproject_text: str, repo_url: str, rev: str) -> str:
-    """Point every ``[tool.uv.sources]`` entry on an mngr repo at ``repo_url`` and ``rev``."""
+def rewrite_pin_sources(
+    pyproject_text: str, repo_url: str, rev: str, path: str = PYPROJECT_PATH
+) -> str:
+    """Point every ``[tool.uv.sources]`` entry on an mngr repo at ``repo_url`` and ``rev``.
+
+    ``path`` is the file the text is from, which an error names.
+    """
     pinned = list(_mngr_sources(pyproject_text))
     if not pinned:
-        raise MngrPinError(
-            f"{PYPROJECT_PATH} pins nothing to {' or '.join(MNGR_REPOS)}"
-        )
+        raise MngrPinError(f"{path} pins nothing to {' or '.join(MNGR_REPOS)}")
     repos_pattern = "|".join(re.escape(repo) for repo in MNGR_REPOS)
     text = pyproject_text
     for name in pinned:
@@ -176,9 +179,7 @@ def rewrite_pin_sources(pyproject_text: str, repo_url: str, rev: str) -> str:
             flags=re.MULTILINE,
         )
         if count != 1:
-            raise MngrPinError(
-                f"could not rewrite the source for {name} in {PYPROJECT_PATH}"
-            )
+            raise MngrPinError(f"could not rewrite the source for {name} in {path}")
     return text
 
 
@@ -199,10 +200,14 @@ def set_pin(root: Path, kind: str, rev: str) -> list[str]:
     files = {lines.path: (root / lines.path).read_text() for lines in BUILDKIT_LINES}
     buildkit_lines_kind(files)
     written = [PYPROJECT_PATH, *standalone_pin_paths(root)]
-    for path in written:
-        (root / path).write_text(
-            rewrite_pin_sources((root / path).read_text(), repo_url, rev)
-        )
+    # Every file's text is rewritten before any is written, so a file that cannot be moved leaves
+    # the others on the pin they share with it.
+    rewritten = {
+        path: rewrite_pin_sources((root / path).read_text(), repo_url, rev, path)
+        for path in written
+    }
+    for path, text in rewritten.items():
+        (root / path).write_text(text)
     for lines in BUILDKIT_LINES:
         text = (
             lines.to_internal(files[lines.path])

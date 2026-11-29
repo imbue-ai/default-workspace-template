@@ -217,10 +217,11 @@ nothing) the control row above the stage becomes a small banner over the top of 
 web client draws its own controls. The banner always carries the mute control, so that a
 challenge a service speaks can be heard (sound is off until it is pressed); the screencast alert
 with its "Retry now" and a refused verb's or a drop's notice join it while they apply, and with
-neither the banner is the one button, drawn fainter. A press or a key on the banner is its own
-and never reaches the Screen. With no Take control button, a press or a key on the stage while
-another human session holds control takes control (every session is the owner's here); the press
-itself is not sent, input flows once the lease is this session's.
+neither the banner is the one button, drawn fainter. A press on the banner is its own and never
+reaches the Screen; a key pressed with one of its buttons focused goes to the Screen as a key on
+the stage does, since the stage hears keys first. With no Take control button, a press or a key
+on the stage while another human session holds control takes control (every session is the
+owner's here); the press itself is not sent, input flows once the lease is this session's.
 
 ## The browser
 
