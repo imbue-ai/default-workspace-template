@@ -55,13 +55,7 @@ CONNECT_INFO_PATH: Final[Path] = Path("/run/auth-sandbox-connect-info.json")
 # The sandbox's own service, which the web client drives a sign-in through.
 SERVICE_PORT: Final[int] = 8793
 SERVICE_LOOPBACK_HOST: Final[str] = "127.0.0.1"
-SERVICE_URL: Final[str] = f"http://{SERVICE_LOOPBACK_HOST}:{SERVICE_PORT}"
 HEALTH_ROUTE: Final[str] = "/health"
-# What the connector runs inside a sandbox to learn it is ready: both must exit 0.
-READINESS_COMMANDS: Final[tuple[str, ...]] = (
-    f"curl -fsS {SCREEN_SERVICE_URL}{HEALTH_ROUTE}",
-    f"curl -fsS {SERVICE_URL}{HEALTH_ROUTE}",
-)
 
 # The non-secret environment the connector passes at sandbox create: the sign-in pins the browser's country (and,
 # without a timezone from the session, its timezone) from the region, and the web client's origin is the one the

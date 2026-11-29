@@ -21,7 +21,6 @@ from auth_sandbox.primitives import (
     CONNECT_INFO_PATH,
     FORTRESS_LAUNCHER_PATH,
     INSTALL_DIR,
-    READINESS_COMMANDS,
     RUNTIME_DIR,
     SCREEN_PORT,
     SCREEN_SERVICE_URL,
@@ -113,15 +112,6 @@ def test_sandbox_supervisord_declares_the_two_services_and_the_stacks_group() ->
         assert program["autorestart"] == "true"
         # Each service stops what it started (the stack, a sign-in) when told to stop, so the signal is its alone.
         assert program["stopasgroup"] == "false"
-
-
-def test_the_readiness_commands_probe_the_screen_and_the_service_over_loopback() -> (
-    None
-):
-    assert READINESS_COMMANDS == (
-        "curl -fsS http://127.0.0.1:8090/health",
-        "curl -fsS http://127.0.0.1:8793/health",
-    )
 
 
 def test_boot_script_parses_runs_strict_and_names_the_contract_paths() -> None:
