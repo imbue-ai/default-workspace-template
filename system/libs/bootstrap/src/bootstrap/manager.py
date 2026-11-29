@@ -25,8 +25,10 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app_registration import forward_port
 from loguru import logger
 
 from bootstrap.claude_state_migration import (
@@ -97,6 +99,10 @@ _APP_REGISTRATION_TIMEOUT_SECONDS = 60.0
 # booted a release without the owner-exec daemon.
 RETIRED_REGISTRY_ROWS = ("owner-exec", "vm-exec")
 RETIRED_STATE_FILES = (STATE_DIR / "owner_exec_inner.toml",)
+# The port the signed listener of a doorway answers on: a machine's, on the docker bridge, and the
+# user's own computer's, on this container's loopback through a tunnel. The doorway's own name for
+# it is ``SIGNED_LISTENER_PORT`` (``libs/doorway/src/signed/types.ts`` in the mngr repo).
+SIGNED_LISTENER_PORT = 1990
 # Directly under /run rather than in /var/lock: the image's /var/lock is a
 # symlink to /run/lock, and a container whose /run is a fresh tmpfs has no
 # /run/lock, so `flock` there fails and the guard never runs.
@@ -144,6 +150,7 @@ _STARTER_PROJECT_ID = "project-1"
 _AGENT_ID_ENV_VAR = "MNGR_AGENT_ID"
 _HOST_DIR_ENV_VAR = "MNGR_HOST_DIR"
 _AGENT_STATE_DIR_ENV_VAR = "MNGR_AGENT_STATE_DIR"
+_LATCHKEY_GATEWAY_ENV_VAR = "LATCHKEY_GATEWAY"
 
 # Where the bootstrap announces each step it runs, one JSON line per event under
 # the standard event envelope, so the desktop that created this workspace can
@@ -668,6 +675,54 @@ def _remove_retired_registrations() -> None:
             logger.warning("Could not remove {}: {}", state_file, e)
 
 
+def machine_origin_url(environ: Mapping[str, str]) -> str | None:
+    """Where the signed listener of the doorway that serves this workspace answers, or None when the
+    environment names no latchkey gateway.
+
+    The listener and the gateway are two ports of the one doorway, so the listener is on the gateway's
+    host: the machine's (``host.docker.internal``), or this container's loopback when the user's own
+    computer serves the workspace.
+    """
+    gateway = environ.get(_LATCHKEY_GATEWAY_ENV_VAR, "").strip()
+    if not gateway:
+        return None
+    try:
+        host = urlsplit(gateway).hostname
+    except ValueError:
+        host = None
+    if not host:
+        # The value is not logged: nothing says a URL that does not parse holds no credential.
+        logger.warning(
+            "{} names no host, so this workspace gets no machine origin",
+            _LATCHKEY_GATEWAY_ENV_VAR,
+        )
+        return None
+    bracketed_host = f"[{host}]" if ":" in host else host
+    return f"http://{bracketed_host}:{SIGNED_LISTENER_PORT}"
+
+
+def _converge_machine_origin_registration() -> None:
+    """Write the registry's row for the machine origin when the environment names a latchkey gateway,
+    and remove the row when it names none.
+
+    The row is what gives the workspace's owner an origin on the share that reaches the doorway's signed
+    listener (the share gateway README, "The machine origin"). Written at every boot, since a workspace
+    can come to be served from another place. Runs before supervisord starts, so the share gateway
+    first reads a registry that already holds it.
+
+    Best-effort like the retired rows: the boot must reach supervisord.
+    """
+    url = machine_origin_url(os.environ)
+    registry = forward_port.apps_file()
+    try:
+        if url is None:
+            forward_port.remove_machine_origin(registry)
+        else:
+            forward_port.register_machine_origin(registry, url)
+    except (forward_port.RegistryError, OSError, ValueError) as e:
+        logger.warning("Could not write the registry row of the machine origin: {}", e)
+
+
 def _ensure_supervisor_log_dir() -> None:
     """Create supervisord's log directory if missing.
 
@@ -1155,6 +1210,7 @@ def main() -> None:
 
     # The share gateway and the shell read the registry as soon as supervisord starts them.
     _remove_retired_registrations()
+    _converge_machine_origin_registration()
 
     # Make sure supervisord's log directory exists, then hand off: replace this
     # process with supervisord in the foreground. supervisord owns every

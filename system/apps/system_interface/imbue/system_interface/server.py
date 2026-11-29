@@ -81,7 +81,7 @@ from imbue.system_interface.shell.tour import ONBOARDING_MEDIA_ORIGIN
 from imbue.system_interface.update_staleness import PREVIEW_META_CONTENT
 from imbue.system_interface.update_staleness import PREVIEW_META_TAG
 from imbue.system_interface.update_staleness import UPDATE_STALENESS_META_TAG
-from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_TABLE
+from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_RULES
 from imbue.system_interface.workspace_routes import register_workspace_routes
 from imbue.system_interface.wsgi import build_sock
 
@@ -926,7 +926,7 @@ def create_application(state: SystemInterfaceState) -> Flask:
     install_request_guard_with_web_client_routes(
         application,
         exempt_rules=frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}),
-        web_client_rules=frozenset(path for _method, path in WORKSPACE_ROUTE_TABLE),
+        web_client_rules=WORKSPACE_ROUTE_RULES,
     )
     attach_state(application, state)
     attach_document_policy(application, {"img-src": f"'self' data: blob: {ONBOARDING_MEDIA_ORIGIN}"})

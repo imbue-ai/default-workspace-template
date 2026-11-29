@@ -26,7 +26,7 @@ and copies its static fields onto the row: ``display_name``, ``description``, ``
 ``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode), ``seeds_shortcuts``,
 ``launch_paths`` (id, label, path, the names of the params, and ``method``, ``presets``, ``text_param``,
 ``draft_param``, ``mention_param``, and ``app_params`` when given), ``pin`` (path, and style, scope, and
-default_mode when given), ``window_closed_path``, ``suggestion_settings_path``, ``message_handlers`` (type, and path or show with showing and
+default_mode when given), ``window_closed_path``, ``suggestion_settings_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
 reload_when_raised), ``keybindings`` (id, label, and default_chords), and ``theming_mode`` (the ``[theming]``
 table's mode, when the manifest has one); the icon is read from the file the manifest names, relative to the manifest.
 Every manifest field is authoritative on every call, so a re-registration with a changed manifest updates the row.
@@ -142,7 +142,8 @@ RESERVED_NAME_PREFIXES = ("host-", "agent-")
 # (the sole public ``/_auth/*`` origin), so no app may claim it. The rest are
 # the first label of every standalone supervisord program with a hyphen in
 # its name: an app named ``share`` would claim ``share-gateway`` as its
-# ``share-<role>`` sidecar when its footprint is computed.
+# ``share-<role>`` sidecar when its footprint is computed. ``machine`` is the
+# machine origin's row (``MACHINE_ORIGIN_NAME`` below).
 RESERVED_NAMES = frozenset(
     {
         "localhost",
@@ -155,8 +156,15 @@ RESERVED_NAMES = frozenset(
         "env",
         "github",
         "agent",
+        "machine",
     }
 )
+# The machine origin: the one row that is an origin of the share and no app. It
+# names the signed listener of the doorway that serves this workspace, which the
+# share gateway admits the workspace's owner alone to. The name is reserved, so
+# ``register`` and ``remove`` refuse it and only ``register_machine_origin`` and
+# ``remove_machine_origin`` write the row.
+MACHINE_ORIGIN_NAME = "machine"
 
 # Cap on the stored SVG markup. Generous for a hand-drawn or exported glyph
 # (icons in this repo run from a few hundred bytes to a couple of kilobytes)
@@ -195,6 +203,7 @@ _MANIFEST_STRING_KEYS = (
     "program",
     "window_closed_path",
     "suggestion_settings_path",
+    "chat_message_path",
 )
 _MANIFEST_BOOL_KEYS = (
     "critical",
@@ -240,6 +249,7 @@ _MANIFEST_OWNED_KEYS = (
     "pin",
     "window_closed_path",
     "suggestion_settings_path",
+    "chat_message_path",
     "message_handlers",
     "keybindings",
     "theming_mode",
@@ -1176,6 +1186,21 @@ def remove(path: Path, name: str) -> None:
         _remove(path, name)
 
 
+def register_machine_origin(path: Path, url: str) -> None:
+    """Write the machine origin's row at ``url`` in the registry at ``path``, as an internal row.
+
+    The row keeps its label across calls, as every row does, so the origin's address is stable.
+    """
+    with _registry_lock(path):
+        _upsert(path, MACHINE_ORIGIN_NAME, url, internal=True)
+
+
+def remove_machine_origin(path: Path) -> None:
+    """Remove the machine origin's row from the registry at ``path``; a registry with none is a no-op."""
+    with _registry_lock(path):
+        _remove(path, MACHINE_ORIGIN_NAME)
+
+
 def main() -> None:
     logging.basicConfig(format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser(description="Register or remove an app port")
@@ -1189,6 +1214,7 @@ def main() -> None:
             "Path to the app's app.toml. Its name, icon, and static fields (display_name, "
             "critical, priority, program, internal, system, launcher_rank, default_shortcut, "
             "launch_paths with their text_param, pin, window_closed_path, suggestion_settings_path, "
+            "chat_message_path, "
             "message_handlers, keybindings) are copied "
             "onto the row on every call."
         ),

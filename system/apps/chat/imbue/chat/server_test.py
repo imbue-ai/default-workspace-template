@@ -7237,6 +7237,27 @@ def test_the_path_the_manifest_names_reads_and_changes_the_suggestion_switches_a
     assert client.get(path).get_json() == changed.get_json()
 
 
+def test_the_path_the_manifest_names_takes_a_message_for_a_chat_as_the_shell_passes_one() -> None:
+    """The shell's workspace route passes the owner's message to the manifest's ``chat_message_path``, with the
+    chat's id in place of the placeholder and the two fields a client sent."""
+    path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").chat_message_path
+    assert path is not None
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+
+    response = client.post(
+        path.for_chat(chat_id),
+        json={"message": "You may use GitHub now.", "message_id": "permission-req-77-granted"},
+    )
+
+    assert (response.status_code, response.get_json()) == (202, {"status": "held", "phase": None})
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None
+    assert [(held.message_id, held.text) for held in proto.held_sends] == [
+        ("permission-req-77-granted", "You may use GitHub now.")
+    ]
+
+
 def _identity_header(identity: RequestIdentity) -> dict[str, str]:
     return {IDENTITY_HEADER: identity.model_dump_json(exclude_none=True)}
 

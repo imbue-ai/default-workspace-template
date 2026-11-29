@@ -219,6 +219,71 @@ def test_auth_name_is_reserved(tmp_path: Path) -> None:
     assert not apps_file.exists()
 
 
+def test_the_machine_origins_name_is_reserved_from_every_app(tmp_path: Path) -> None:
+    apps_file = tmp_path / "apps.toml"
+
+    by_command = _run(
+        ["--name", "machine", "--url", "http://localhost:7681", "--internal"],
+        apps_file,
+    )
+    assert by_command.returncode != 0
+    assert "this name is reserved" in by_command.stderr
+    with pytest.raises(forward_port.RegistrationError, match="this name is reserved"):
+        forward_port.register(
+            apps_file, "machine", "http://localhost:7681", internal=True
+        )
+    manifest = _write_manifest(
+        tmp_path, 'name = "machine"\ndisplay_name = "Machine"\nicon = "icon.svg"\n'
+    )
+    with pytest.raises(forward_port.RegistrationError, match="this name is reserved"):
+        forward_port.register_manifest(apps_file, manifest, "http://localhost:7681")
+    assert not apps_file.exists()
+
+
+def test_the_machine_origin_is_registered_as_an_internal_row_that_keeps_its_label(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "terminal", "http://localhost:7681", is_icon_declined=True
+    )
+
+    forward_port.register_machine_origin(apps_file, "http://host.docker.internal:1990")
+
+    terminal, machine = _read_apps(apps_file)
+    assert terminal["name"] == "terminal"
+    assert machine == {
+        "name": "machine",
+        "url": "http://host.docker.internal:1990",
+        "label": machine["label"],
+        "internal": True,
+    }
+    assert re.fullmatch(r"machine-[a-z0-9]{8}", machine["label"])
+
+    forward_port.register_machine_origin(apps_file, "http://127.0.0.1:1990")
+
+    assert _read_apps(apps_file)[1] == {**machine, "url": "http://127.0.0.1:1990"}
+
+
+def test_removing_the_machine_origin_takes_its_row_and_no_other(tmp_path: Path) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "terminal", "http://localhost:7681", is_icon_declined=True
+    )
+    forward_port.register_machine_origin(apps_file, "http://host.docker.internal:1990")
+
+    by_command = _run(["--remove", "--name", "machine"], apps_file)
+    assert by_command.returncode != 0
+    assert [app["name"] for app in _read_apps(apps_file)] == ["terminal", "machine"]
+
+    forward_port.remove_machine_origin(apps_file)
+    forward_port.remove_machine_origin(apps_file)
+
+    assert [app["name"] for app in _read_apps(apps_file)] == ["terminal"]
+    forward_port.remove_machine_origin(tmp_path / "no-registry.toml")
+    assert not (tmp_path / "no-registry.toml").exists()
+
+
 def test_register_from_an_icon_file_stores_the_contents_not_the_path(
     tmp_path: Path,
 ) -> None:
@@ -750,6 +815,7 @@ priority = "files"
 launcher_rank = 20
 window_closed_path = "/api/window-closed"
 suggestion_settings_path = "/api/settings/suggestions"
+chat_message_path = "/api/chats/{chat_id}/message"
 
 [default_shortcut]
 launch = "new"
@@ -853,6 +919,7 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     assert row["launcher_rank"] == 20
     assert row["window_closed_path"] == "/api/window-closed"
     assert row["suggestion_settings_path"] == "/api/settings/suggestions"
+    assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
     assert row["description"] == "Browse and open the files in this workspace."
     assert row["api_schema_path"] == "/api/schema"
     assert "actions" not in row
@@ -1154,6 +1221,7 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "pin",
         "window_closed_path",
         "suggestion_settings_path",
+        "chat_message_path",
         "message_handlers",
         "keybindings",
     ):

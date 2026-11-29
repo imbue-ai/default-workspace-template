@@ -60,6 +60,7 @@ def _full_manifest_data() -> dict[str, object]:
         },
         "window_closed_path": "/api/window-closed",
         "suggestion_settings_path": "/api/settings/suggestions",
+        "chat_message_path": "/api/chats/{chat_id}/message",
     }
 
 
@@ -87,6 +88,7 @@ def test_full_manifest_round_trips_every_field() -> None:
     assert manifest.pin.default_mode is EntryMode.FLOATING
     assert manifest.window_closed_path == "/api/window-closed"
     assert manifest.suggestion_settings_path == "/api/settings/suggestions"
+    assert manifest.chat_message_path == "/api/chats/{chat_id}/message"
     assert manifest.stop_when_no_windows is True
     assert manifest.uses_microphone is True
 
@@ -204,6 +206,23 @@ def test_suggestion_settings_path_follows_the_launch_path_rule() -> None:
         AppManifest.model_validate(
             {**_full_manifest_data(), "suggestion_settings_path": "/settings?x=1"}
         )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/chats/message",
+        "/api/chats/{chat_id}/{chat_id}",
+        "/api/chats/x{chat_id}/message",
+        "/api/chats/{chat}/message",
+        "/api/chats/{chat_id}/message?x=1",
+        "api/chats/{chat_id}/message",
+        "/api/chats/{chat_id}/{other}",
+    ],
+)
+def test_chat_message_path_is_a_launch_path_with_one_segment_for_the_chat(path: str) -> None:
+    with pytest.raises(ValidationError, match="invalid chat message path"):
+        AppManifest.model_validate({**_full_manifest_data(), "chat_message_path": path})
 
 
 def test_message_handlers_name_the_embedder_messages_an_app_takes_and_where_the_shell_posts_them() -> (
@@ -884,6 +903,7 @@ def test_minimal_manifest_takes_the_documented_defaults() -> None:
     assert manifest.pin is None
     assert manifest.window_closed_path is None
     assert manifest.suggestion_settings_path is None
+    assert manifest.chat_message_path is None
 
 
 def test_program_defaults_to_the_name_but_an_explicit_program_wins() -> None:
@@ -912,6 +932,7 @@ def test_program_defaults_to_the_name_but_an_explicit_program_wins() -> None:
         "dot.name",
         "localhost",
         "auth",
+        "machine",
         "a" * 33,
         "news\n",
     ],

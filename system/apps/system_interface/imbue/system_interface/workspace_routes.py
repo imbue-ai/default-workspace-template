@@ -5,12 +5,13 @@ This module holds only what turns a request into a call and an answer into a res
 in a library: the grants in ``share_grants``, the profile snapshot and the timezone in ``workspace_profile``, the
 backup configuration in ``workspace_backup_setup``, and the updates in ``workspace_update_control``. What the shell
 itself holds comes from the shell: the workspace's apps and its first desktop's wallpaper, and the suggestion
-switches, which it passes to the app that keeps them.
+switches and a message for a chat, which it passes to the app that keeps them.
 
 A route asks for no more than the request guard already does: it reads the requester's identity, so a header that
 does not parse is refused, and it does not ask for the owner, since whoever a proxy admits to this internal app
-already reaches the terminal, and with it every file a route writes. The one exception is the read of the backup
-credentials, which answers a secret to a client outside the workspace, and so answers the owner alone.
+already reaches the terminal, and with it every file a route writes. Two routes are the exception and answer the
+owner alone: the read of the backup credentials, which answers a secret to a client outside the workspace, and the
+message for a chat, which is for what the owner's client tells an agent on the owner's behalf.
 
 A refusal is ``{"detail", "code"}`` under a 4xx, a route that could not do what it was asked is the same under a
 5xx, and an answer that describes what the workspace did, including that it declined, is a 200 with an ``outcome``.
@@ -65,6 +66,7 @@ from workspace_backup_setup.state import workspace_id_from_environment
 from workspace_backup_setup.verification import read_verification_disabled
 from workspace_backup_setup.verification import write_verification_disabled
 from workspace_initial_data.status import read_initial_data_status
+from workspace_layout.identity import IDENTITY_HEADER
 from workspace_profile.errors import InvalidProfileSnapshotError
 from workspace_profile.errors import InvalidTimezoneError
 from workspace_profile.errors import ProfileWriteError
@@ -89,8 +91,12 @@ from workspace_update_control.settings import InvalidUpdateSettingsError
 from workspace_update_control.settings import take_update_settings
 from workspace_update_control.state import read_update_state
 
+from imbue.imbue_common.pure import pure
 from imbue.system_interface.app_context import get_state
+from imbue.system_interface.shell.chat_messages import NOT_AN_ANSWER_DETAIL
+from imbue.system_interface.shell.chat_messages import pass_message_to_chat
 from imbue.system_interface.shell.desktop_routes import wallpaper_directories
+from imbue.system_interface.shell.errors import ChatAppUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
 from imbue.system_interface.shell.errors import SuggestionSettingsUnsupportedError
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
@@ -98,6 +104,7 @@ from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST
 from imbue.system_interface.shell.route_helpers import HTTP_CONFLICT
 from imbue.system_interface.shell.route_helpers import HTTP_FORBIDDEN
 from imbue.system_interface.shell.route_helpers import HTTP_INTERNAL_ERROR
+from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_IMPLEMENTED
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
 from imbue.system_interface.shell.route_helpers import HTTP_OK
@@ -110,6 +117,7 @@ from imbue.system_interface.template_ref import read_template_ref
 from imbue.system_interface.workspace_api_models import BackupOperationRunningRefusal
 from imbue.system_interface.workspace_api_models import BackupVerificationModel
 from imbue.system_interface.workspace_api_models import CODE_BACKUP_OPERATION_RUNNING
+from imbue.system_interface.workspace_api_models import CODE_CHAT_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_GRANTS_UNREADABLE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_DESTINATION
 from imbue.system_interface.workspace_api_models import CODE_INVALID_GRANTS
@@ -123,6 +131,9 @@ from imbue.system_interface.workspace_api_models import CODE_PREVIEW
 from imbue.system_interface.workspace_api_models import CODE_SUGGESTIONS_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_SUGGESTIONS_UNSUPPORTED
 from imbue.system_interface.workspace_api_models import CODE_WRITE_FAILED
+from imbue.system_interface.workspace_api_models import ChatMessageAnswer
+from imbue.system_interface.workspace_api_models import ChatMessageRefusal
+from imbue.system_interface.workspace_api_models import ChatMessageRequest
 from imbue.system_interface.workspace_api_models import GRANTS_ERROR_UNREADABLE
 from imbue.system_interface.workspace_api_models import GRANTS_PER_APP_KEY
 from imbue.system_interface.workspace_api_models import GrantListModel
@@ -135,6 +146,7 @@ from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_CREDEN
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_DESTINATION_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_VERIFICATION_WRITE
+from imbue.system_interface.workspace_api_models import OPERATION_CHATS_MESSAGE_SEND
 from imbue.system_interface.workspace_api_models import OPERATION_PROFILE_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_GRANTS_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_READ
@@ -201,9 +213,14 @@ UPDATE_SETTINGS_ROUTE: Final[str] = f"{UPDATE_ROUTE}/settings"
 SUGGESTIONS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/suggestions"
 APPS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/apps"
 WALLPAPER_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/wallpaper"
+# Its one variable part is spelled as the route table spells it; ``workspace_route_rule`` is Flask's spelling.
+CHAT_MESSAGE_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/chats/{{chat_id}}/message"
 
 _PREVIEW_REFUSAL_DETAIL: Final[str] = "This is a preview of a proposed change; it cannot change the live workspace."
-_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = "Only the workspace's owner may read its backup credentials."
+_CREDENTIALS_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = "Only the workspace's owner may read its backup credentials."
+_CHAT_MESSAGE_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = (
+    "Only the workspace's owner may send a message to a chat through this route."
+)
 
 # What the wallpaper is answered under: a browser may keep it for the one user and asks again before each use, so a
 # changed wallpaper is seen at once and an unchanged one is not sent twice.
@@ -241,6 +258,14 @@ def _admit(is_changing_the_workspace: bool) -> None:
     request_identity()
     if is_changing_the_workspace and get_state().is_preview:
         raise WorkspaceRouteRefusal(_PREVIEW_REFUSAL_DETAIL, CODE_PREVIEW, HTTP_FORBIDDEN)
+
+
+def _require_owner(refusal_detail: str) -> None:
+    """Refuse anyone but the workspace's owner with 403 OWNER_ONLY: a visitor, whatever their grant, and a visiting
+    agent."""
+    identity = request_identity()
+    if not identity.owner or identity.agent_id is not None:
+        raise WorkspaceRouteRefusal(refusal_detail, CODE_OWNER_ONLY, HTTP_FORBIDDEN)
 
 
 def _body(model: type[_RequestModel]) -> _RequestModel:
@@ -535,9 +560,7 @@ def read_backup_credentials_of_workspace() -> ResponseReturnValue:
     owner is refused with 403 OWNER_ONLY.
     """
     _admit(is_changing_the_workspace=False)
-    identity = request_identity()
-    if not identity.owner or identity.agent_id is not None:
-        raise WorkspaceRouteRefusal(_OWNER_ONLY_REFUSAL_DETAIL, CODE_OWNER_ONLY, HTTP_FORBIDDEN)
+    _require_owner(_CREDENTIALS_OWNER_ONLY_REFUSAL_DETAIL)
     response = model_response(read_backup_credentials(_workspace_root()))
     # The body is the repository's password and the storage's credentials, which no cache may keep.
     response.headers["Cache-Control"] = "no-store"
@@ -881,6 +904,66 @@ def write_suggestions() -> ResponseReturnValue:
     return model_response(SuggestionSettingsResponse.model_validate(switches))
 
 
+# A message for a chat
+
+# The statuses the chat app's send route takes a message under and refuses one under, each of which is passed back
+# with the chat app's own body. An answer under any other is not that route's.
+_CHAT_MESSAGE_TAKEN_STATUSES: Final[tuple[int, ...]] = (HTTP_OK, HTTP_ACCEPTED)
+_CHAT_MESSAGE_REFUSED_STATUSES: Final[tuple[int, ...]] = (
+    HTTP_BAD_REQUEST,
+    HTTP_NOT_FOUND,
+    HTTP_CONFLICT,
+    HTTP_INTERNAL_ERROR,
+    HTTP_SERVICE_UNAVAILABLE,
+)
+
+
+def _chat_unavailable(detail: str) -> WorkspaceRouteRefusal:
+    return WorkspaceRouteRefusal(detail, CODE_CHAT_UNAVAILABLE, HTTP_SERVICE_UNAVAILABLE)
+
+
+def send_chat_message(chat_id: str) -> ResponseReturnValue:
+    """Send a message to one of the workspace's chats, as the workspace's owner, and answer what the chat app
+    answered.
+
+    The chats are one of the workspace's apps', the chat app, and the message is passed to its own send route,
+    which delivers it to whichever agent is taking the chat's messages, and delivers one ``message_id`` once
+    however often it is sent. The answer is the chat app's, under the chat app's status and with every field of
+    its body: 200 with a ``status`` for a message delivered, 202 for one it holds for an agent the chat is waiting
+    on, and its refusal, a ``detail`` and whatever else it says, under 400, 404 (no such chat), 409, 500 or 503.
+
+    Anyone but the owner is refused with 403 OWNER_ONLY: the route is for what the owner's client tells an agent
+    on the owner's behalf. When no app of the workspace takes such a message yet, or the chat app is not running,
+    does not answer in time or answers anything else, the answer is 503 CHAT_UNAVAILABLE, which carries a ``code``
+    where the chat app's own 503 carries none. Sending the same ``message_id`` again later is right for both.
+    """
+    _admit(is_changing_the_workspace=True)
+    _require_owner(_CHAT_MESSAGE_OWNER_ONLY_REFUSAL_DETAIL)
+    body = _body(ChatMessageRequest)
+    try:
+        answer = pass_message_to_chat(
+            get_state().shell.inventory.entries(),
+            chat_id,
+            body.message,
+            body.message_id,
+            request.headers.get(IDENTITY_HEADER),
+        )
+    except ChatAppUnavailableError as e:
+        raise _chat_unavailable(str(e)) from e
+    if answer.status in _CHAT_MESSAGE_TAKEN_STATUSES:
+        answer_model: type[BaseModel] = ChatMessageAnswer
+    elif answer.status in _CHAT_MESSAGE_REFUSED_STATUSES:
+        answer_model = ChatMessageRefusal
+    else:
+        logger.warning("The chat app answered a message for {} under {}", chat_id, answer.status)
+        raise _chat_unavailable(NOT_AN_ANSWER_DETAIL)
+    try:
+        return model_response(answer_model.model_validate(answer.body), answer.status)
+    except ValidationError as e:
+        logger.warning("The chat app answered a message for {} under {} unreadably: {}", chat_id, answer.status, e)
+        raise _chat_unavailable(NOT_AN_ANSWER_DETAIL) from e
+
+
 # The apps and the wallpaper
 
 
@@ -991,6 +1074,15 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
         reason="The image of the first desktop's wallpaper, under its own content type; 204 with no body when "
         "that desktop wears its theme's default"
     ),
+    ("POST", CHAT_MESSAGE_ROUTE): _route(
+        ChatMessageRequest,
+        ChatMessageAnswer,
+        other_answers=(
+            AlternateResponse(status=HTTP_ACCEPTED, model=ChatMessageAnswer),
+            *(AlternateResponse(status=status, model=ChatMessageRefusal) for status in _CHAT_MESSAGE_REFUSED_STATUSES),
+            AlternateResponse(status=HTTP_SERVICE_UNAVAILABLE, model=WorkspaceRouteError),
+        ),
+    ),
 }
 
 # The operation each route serves, as the status route names it; the status route itself serves none.
@@ -1015,9 +1107,11 @@ WORKSPACE_OPERATION_BY_ROUTE: Final[dict[tuple[str, str], str]] = {
     ("PUT", SUGGESTIONS_ROUTE): OPERATION_SUGGESTIONS_WRITE,
     ("GET", APPS_ROUTE): OPERATION_APPS_READ,
     ("GET", WALLPAPER_ROUTE): OPERATION_WALLPAPER_READ,
+    ("POST", CHAT_MESSAGE_ROUTE): OPERATION_CHATS_MESSAGE_SEND,
 }
 
-_VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[[], ResponseReturnValue]]] = {
+# A view takes the variable parts of its route's path.
+_VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[..., ResponseReturnValue]]] = {
     ("GET", STATUS_ROUTE): workspace_status,
     ("GET", SHARING_ROUTE): read_sharing,
     ("PUT", SHARING_GRANTS_ROUTE): replace_sharing_grants,
@@ -1039,12 +1133,31 @@ _VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[[], ResponseReturnValue]]] 
     ("PUT", SUGGESTIONS_ROUTE): write_suggestions,
     ("GET", APPS_ROUTE): read_apps,
     ("GET", WALLPAPER_ROUTE): read_wallpaper,
+    ("POST", CHAT_MESSAGE_ROUTE): send_chat_message,
 }
+
+
+@pure
+def workspace_route_rule(path: str) -> str:
+    """A workspace route's path as the Flask rule it is registered under: a ``{name}`` of the route table's
+    spelling as ``<name>``."""
+    return path.replace("{", "<").replace("}", ">")
+
+
+# The Flask rule of every workspace route: what the request guard admits the hosted web client's page to.
+WORKSPACE_ROUTE_RULES: Final[frozenset[str]] = frozenset(
+    workspace_route_rule(path) for _method, path in WORKSPACE_ROUTE_TABLE
+)
 
 
 def register_workspace_routes(application: Flask) -> None:
     """Register every workspace route on ``application``."""
     application.register_error_handler(WorkspaceRouteRefusal, _answer_refusal)
     for (method, path), view in _VIEW_BY_ROUTE.items():
-        endpoint = f"workspace_{method.lower()}{path.removeprefix(WORKSPACE_ROUTE_PREFIX).replace('/', '_')}"
-        application.add_url_rule(path, view_func=view, methods=[method], endpoint=endpoint)
+        route_name = path.removeprefix(WORKSPACE_ROUTE_PREFIX).replace("/", "_").replace("{", "").replace("}", "")
+        application.add_url_rule(
+            workspace_route_rule(path),
+            view_func=view,
+            methods=[method],
+            endpoint=f"workspace_{method.lower()}{route_name}",
+        )

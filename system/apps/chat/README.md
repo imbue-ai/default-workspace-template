@@ -439,6 +439,13 @@ client-activity report. The route answers 503 until
 the agent list has been read from mngr once, so a send during the app's first
 seconds is retried rather than mistaken for an unknown chat. See `docs/system/blueprint/chat-agent-split/`.
 
+A client outside the workspace cannot call the send route, since the app admits
+a request from no other site. The manifest names the route as
+`chat_message_path` (`/api/chats/{chat_id}/message`), and the shell's workspace
+route `POST /api/workspace/chats/<chat-id>/message` passes the owner's message
+there with the identity the request arrived under; the hosted web client tells
+an agent the verdict on a permission request that way.
+
 A send naming its send-time id (`message_id`) goes through `send_ledger.py`: a
 page whose request got no answer sends it again under the same id, marked
 `is_repeat`, and the repeat gets the first send's answer, a refusal included

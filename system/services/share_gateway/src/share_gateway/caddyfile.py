@@ -36,6 +36,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from share_gateway.web_client import AGENT_ROUTE_PATH_PREFIX
+from share_gateway.web_client import MACHINE_ORIGIN_ALLOWED_HEADERS
+from share_gateway.web_client import MACHINE_ORIGIN_ALLOWED_METHODS
+from share_gateway.web_client import MACHINE_ORIGIN_APP_NAME
+from share_gateway.web_client import MACHINE_ORIGIN_EXPOSED_HEADERS
 from share_gateway.web_client import WEB_CLIENT_ALLOWED_HEADERS
 from share_gateway.web_client import WEB_CLIENT_ALLOWED_METHODS
 from share_gateway.web_client import WEB_CLIENT_PREFLIGHT_MAX_AGE_SECONDS
@@ -117,11 +121,21 @@ def build_grantable_service_names(apps: Sequence[RegisteredApp]) -> frozenset[st
 
 
 def build_internal_app_names(apps: Sequence[RegisteredApp]) -> frozenset[str]:
-    """The names of the registered apps only a workspace-level grant admits a visitor to."""
-    return frozenset(app.name for app in apps if not app.is_grantable)
+    """The names of the registered apps only a workspace-level grant admits a visitor to. The machine origin is not
+    among them: it is no app, and no grant admits anyone to it."""
+    return frozenset(app.name for app in apps if not app.is_grantable and app.name != MACHINE_ORIGIN_APP_NAME)
 
 
-def _render_web_client_access(name: str, hosts: Sequence[str], path_prefix: str, chrome_origin: str) -> str:
+def _render_web_client_access(
+    name: str,
+    hosts: Sequence[str],
+    path_prefix: str,
+    chrome_origin: str,
+    allowed_methods: str,
+    allowed_headers: str,
+    # The headers of an answer the page may read beyond the few a browser always shows it; '' for none.
+    exposed_headers: str,
+) -> str:
     """The directives that let the web client's page call the paths under ``path_prefix`` on ``hosts``.
 
     Two of the three things ``share_gateway.web_client`` lists: caddy answers the browser's permission check itself,
@@ -130,6 +144,7 @@ def _render_web_client_access(name: str, hosts: Sequence[str], path_prefix: str,
     ``handle`` must come before any other that matches the same request.
     """
     matched_hosts = " ".join(hosts)
+    exposed = f'\n        Access-Control-Expose-Headers "{exposed_headers}"' if exposed_headers else ""
     return f"""\
     @{name} {{
         host {matched_hosts}
@@ -138,7 +153,7 @@ def _render_web_client_access(name: str, hosts: Sequence[str], path_prefix: str,
     }}
     header @{name} {{
         Access-Control-Allow-Origin "{chrome_origin}"
-        Access-Control-Allow-Credentials "true"
+        Access-Control-Allow-Credentials "true"{exposed}
         +Vary "Origin"
         defer
     }}
@@ -149,8 +164,8 @@ def _render_web_client_access(name: str, hosts: Sequence[str], path_prefix: str,
         header Origin {chrome_origin}
     }}
     handle @{name}_permission_check {{
-        header Access-Control-Allow-Methods "{WEB_CLIENT_ALLOWED_METHODS}"
-        header Access-Control-Allow-Headers "{WEB_CLIENT_ALLOWED_HEADERS}"
+        header Access-Control-Allow-Methods "{allowed_methods}"
+        header Access-Control-Allow-Headers "{allowed_headers}"
         header Access-Control-Max-Age "{WEB_CLIENT_PREFLIGHT_MAX_AGE_SECONDS}"
         respond 204
     }}
@@ -160,20 +175,48 @@ def _render_web_client_access(name: str, hosts: Sequence[str], path_prefix: str,
 def render_web_client_access(
     workspace_domain: str, apps: Sequence[RegisteredApp], auth_label: str, chrome_origin: str
 ) -> str:
-    """What lets the hosted web client's page call the workspace routes and the visiting-agent routes, or nothing
-    for a share with no web client."""
+    """What lets the hosted web client's page call the workspace routes, the visiting-agent routes and the machine
+    origin, or nothing for a share with no web client."""
     if not chrome_origin:
         return ""
-    internal_hosts = [f"{app.label}.{workspace_domain}" for app in sorted(apps, key=_name_of) if not app.is_grantable]
+    internal_app_names = build_internal_app_names(apps)
+    ordered_apps = sorted(apps, key=_name_of)
+    internal_hosts = [f"{app.label}.{workspace_domain}" for app in ordered_apps if app.name in internal_app_names]
+    machine_hosts = [f"{app.label}.{workspace_domain}" for app in ordered_apps if app.name == MACHINE_ORIGIN_APP_NAME]
     blocks = [
         _render_web_client_access(
-            "web_client_agent_routes", [f"{auth_label}.{workspace_domain}"], AGENT_ROUTE_PATH_PREFIX, chrome_origin
+            "web_client_agent_routes",
+            [f"{auth_label}.{workspace_domain}"],
+            AGENT_ROUTE_PATH_PREFIX,
+            chrome_origin,
+            allowed_methods=WEB_CLIENT_ALLOWED_METHODS,
+            allowed_headers=WEB_CLIENT_ALLOWED_HEADERS,
+            exposed_headers="",
         )
     ]
     if internal_hosts:
         blocks.append(
             _render_web_client_access(
-                "web_client_workspace_routes", internal_hosts, WEB_CLIENT_ROUTE_PATH_PREFIX, chrome_origin
+                "web_client_workspace_routes",
+                internal_hosts,
+                WEB_CLIENT_ROUTE_PATH_PREFIX,
+                chrome_origin,
+                allowed_methods=WEB_CLIENT_ALLOWED_METHODS,
+                allowed_headers=WEB_CLIENT_ALLOWED_HEADERS,
+                exposed_headers="",
+            )
+        )
+    if machine_hosts:
+        # Every path of the origin: the doorway behind it names its own, and the gateway reads none of them.
+        blocks.append(
+            _render_web_client_access(
+                "web_client_machine_origin",
+                machine_hosts,
+                "/",
+                chrome_origin,
+                allowed_methods=MACHINE_ORIGIN_ALLOWED_METHODS,
+                allowed_headers=MACHINE_ORIGIN_ALLOWED_HEADERS,
+                exposed_headers=MACHINE_ORIGIN_EXPOSED_HEADERS,
             )
         )
     return "\n".join(blocks)
@@ -272,6 +315,29 @@ def render_compression(indent: str) -> str:
     return "\n".join(f"{indent}{line}" for line in lines)
 
 
+def render_service_route(app: RegisteredApp, workspace_domain: str) -> str:
+    """The route of one registered service: its unguessable label host, proxied to its local backend.
+
+    The matcher id is derived from the (unique) service name; the Host it matches is the label. system_interface
+    is just another labeled service, and so is the machine origin. A request reaches the backend under the path it
+    arrived with and with its own headers, all but the two the auth step owns: what the machine origin carries is
+    signed over both, and a changed one would no longer verify.
+    """
+    matcher = f"service_{app.name.replace('-', '_')}"
+    return f"""\
+    @{matcher} host {app.label}.{workspace_domain}
+    handle @{matcher} {{
+        reverse_proxy {app.backend_host}:{app.backend_port} {{
+            # A visiting agent's admission token rides the Authorization header
+            # for the gateway alone; the service never sees it, as it never
+            # sees the session cookie. No app reads an inbound Authorization
+            # header over the share.
+            header_up -Authorization
+        }}
+    }}
+"""
+
+
 def render_caddyfile(
     workspace_domain: str,
     apps: list[RegisteredApp],
@@ -292,26 +358,7 @@ def render_caddyfile(
     compression = render_compression(indent="    ")
     error_hardening_headers = _render_hardening_headers(indent="        ")
 
-    # One matcher per registered service, keyed on its unguessable label host.
-    # The matcher id is derived from the (unique) service name; the Host it
-    # matches is the label. system_interface is just another labeled service.
-    service_blocks: list[str] = []
-    for app in sorted(apps, key=lambda entry: entry.name):
-        matcher = f"service_{app.name.replace('-', '_')}"
-        service_blocks.append(
-            f"""\
-    @{matcher} host {app.label}.{workspace_domain}
-    handle @{matcher} {{
-        reverse_proxy {app.backend_host}:{app.backend_port} {{
-            # A visiting agent's admission token rides the Authorization header
-            # for the gateway alone; the service never sees it, as it never
-            # sees the session cookie. No app reads an inbound Authorization
-            # header over the share.
-            header_up -Authorization
-        }}
-    }}
-"""
-        )
+    service_blocks = [render_service_route(app, workspace_domain) for app in sorted(apps, key=_name_of)]
 
     return f"""\
 # Rendered by share-gateway -- do not edit; re-rendered on every apps.toml or share change.
@@ -405,10 +452,11 @@ https://*.{workspace_domain}:{https_port} {{
         reverse_proxy {gateway_backend}
     }}
 
-    # The hosted web client's page calls the workspace routes and the
-    # visiting-agent routes itself (share_gateway.web_client). Ahead of the
-    # auth label's routes and of the auth step, so the browser's permission
-    # check, which carries no session, is answered here.
+    # The hosted web client's page calls the workspace routes, the
+    # visiting-agent routes and the machine origin itself
+    # (share_gateway.web_client). Ahead of the auth label's routes and of the
+    # auth step, so the browser's permission check, which carries no session,
+    # is answered here.
 {web_client_access}
     # The dedicated auth label is the ONE origin exposing the public /_auth/*
     # surface (the login callback that creates the session). Confining it here

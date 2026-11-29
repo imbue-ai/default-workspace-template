@@ -30,8 +30,10 @@ MAX_APP_NAME_LENGTH: Final[int] = 32
 # ``system/test_app_manifests.py`` keeps this set in step with
 # ``system/supervisord.conf``. ``github`` is the one it cannot see: ``github-sync`` is
 # only written once GitHub sync is enabled.
+# ``machine`` is the row of the machine origin, which the workspace's boot writes
+# (``forward_port.register_machine_origin``) and the share gateway admits the owner alone to.
 RESERVED_APP_NAMES: Final[frozenset[str]] = frozenset(
-    {"localhost", "auth", "share", "app", "owner", "vm", "host", "env", "github", "agent"}
+    {"localhost", "auth", "share", "app", "owner", "vm", "host", "env", "github", "agent", "machine"}
 )
 RESERVED_APP_NAME_PREFIXES: Final[tuple[str, ...]] = ("host-", "agent-")
 
@@ -249,6 +251,43 @@ class LaunchPathValue(str):
         if problem is not None:
             raise InvalidManifestValueError(problem)
         return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+# Where a message for one chat is sent (``chat_message_path``; desktop-interface contracts.md section 2): a launch
+# path, but for the one segment that stands for the chat.
+CHAT_ID_PLACEHOLDER: Final[str] = "{chat_id}"
+# What stands in for the placeholder while the rest of the path is held to the launch path rule.
+_CHAT_ID_STAND_IN: Final[str] = "chat_id"
+
+
+class ChatMessagePath(str):
+    """A path under an app's origin that takes a message for one chat: a launch path with the placeholder
+    ``{chat_id}`` as exactly one of its segments."""
+
+    def __new__(cls, value: str) -> Self:
+        if value.split("/").count(CHAT_ID_PLACEHOLDER) != 1 or value.count(CHAT_ID_PLACEHOLDER) != 1:
+            raise InvalidManifestValueError(
+                f"invalid chat message path {value!r}: exactly one segment is the placeholder {CHAT_ID_PLACEHOLDER!r}"
+            )
+        problem = _describe_launch_path_problem(value.replace(CHAT_ID_PLACEHOLDER, _CHAT_ID_STAND_IN))
+        if problem is not None:
+            raise InvalidManifestValueError(
+                f"invalid chat message path {value!r}: but for its placeholder it is a launch path, which is rooted, "
+                "has no query string or fragment, and holds nothing a URL would escape"
+            )
+        return super().__new__(cls, value)
+
+    def for_chat(self, chat_id: str) -> str:
+        """The path for the chat ``chat_id``, whose id is percent-encoded whole, so it stays the one segment."""
+        segment = quote(chat_id, safe="")
+        # Whatever sends the request would take a dot segment out of the path, and its neighbour with it.
+        if segment in (".", ".."):
+            segment = segment.replace(".", "%2E")
+        return self.replace(CHAT_ID_PLACEHOLDER, segment)
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:

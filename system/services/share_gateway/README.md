@@ -8,8 +8,11 @@ carries the encrypted bytes to the region's relay.
 ## How it works
 
 The supervisord program `share-gateway` runs `share_gateway.runner`, which
-watches `data/.secrets/share.env` (written by the Imbue Studio desktop app at
-share-enable, removed at unshare). While the materials are present it keeps
+watches `data/.secrets/share.env`. The file is written when sharing is turned
+on for the workspace and removed when it is turned off: by the Imbue Studio
+desktop app, and by the connector for a machine no desktop has adopted (when
+it claims the machine for a workspace created from the web, and whenever its
+route that enables sharing runs). While the materials are present it keeps
 three things running:
 
 1. **The gateway HTTP service** (Flask, `127.0.0.1:8791`): caddy's
@@ -138,7 +141,7 @@ relay assignment). A failed attempt is not retried on the next 10-second tick:
 the runner waits 15s, 30s, 1m, 2m, 8m, then 15m between attempts (a longer
 connector `Retry-After` wins), and a refusal the connector marks as permanent
 (any 4xx other than 408/429, e.g. an invalid CSR) halts retries until
-`share.env` changes -- a re-share from the desktop starts over. Each outcome is
+`share.env` changes -- a re-share, by whoever wrote it, starts over. Each outcome is
 written to `data/.state/share_gateway/status.json`:
 
 ```json
@@ -187,8 +190,9 @@ that service's origin (the shell and siblings stay 403), and only for an app
 the registry does not mark `internal`. An internal app (the shell itself, the
 terminal's pty) is reached only through a workspace-level grant: a per-service
 grant on it admits nobody, and a visitor whose only grants are on such apps is
-refused at login. The gateway reads this from `data/.state/apps.toml` on every
-request, beside the label map. Within a
+refused at login. One origin no grant reaches at all: the machine origin, which
+is the owner's alone (see "The machine origin"). The gateway reads this from
+`data/.state/apps.toml` on every request, beside the label map. Within a
 scope the visitor's `user_id` is matched against `users` first, then their verified
 email against `emails` (case-insensitive), then its domain against
 `email_domains`. A document written before `users` existed reads as having
@@ -301,6 +305,69 @@ without one, and the gateway's log says so.
 permission check allows. `system/test_web_client_routes.py` holds them to what
 the shell serves and what its request guard reads.
 
+## The machine origin
+
+The registry row named `machine` is no app. It is the address of the signed
+listener of the doorway that serves this workspace: port 1990 on the machine
+(`host.docker.internal`), or on this container's loopback for a workspace the
+user's own computer serves. The workspace's boot writes the row when the
+environment names `LATCHKEY_GATEWAY` and removes it when it names none
+(`system/libs/bootstrap/README.md`), and no app can register under the name.
+The gateway serves the row as an origin, `<machine label>.<workspace domain>`,
+and the owner's hosted web client sends its signed requests there
+(`POST /doorway/v1/signed` and `GET /doorway/v1/signed/key`): each one is
+signed by the owner and encrypted to the doorway, and each answer is signed
+and encrypted back, so nothing in the workspace can read one, change one or
+make one. The gateway and caddy only carry them
+(`specs/web-desktop-consolidation/phase_9_signed_path.md` in the mngr repo).
+
+- **Who reaches it.** The owner's session, and nothing else. `/_auth/verify`
+  refuses a visitor with 403 whatever their grant, a grant of the whole
+  workspace included, and refuses a bearer admission token with 403 whatever
+  the visiting agent's scope, before it looks at the grants file or at the
+  agent's grant. A request with no session is answered as on any origin (401,
+  or the broker for a page). A workspace-scope agent's `apps` list never names
+  the origin, and a visitor's `/_health` names no origin at all.
+- **How a client finds it.** `GET /_health`, on any origin of the workspace,
+  with the owner's session: the `services` member maps each registered name to
+  its label, and `services.machine` is the machine origin's. A workspace whose
+  `services` holds no `machine` has no machine origin: its template is from
+  before the row, or its environment names no latchkey gateway.
+- **The path and the headers.** Caddy proxies a request to the listener under
+  the path it arrived with. It sets and removes nothing the doorway reads: the
+  request's `Content-Type`, `Content-Digest`, `Signature`, `Signature-Input`,
+  `X-Exec-Audience` and `X-Exec-Public-Key` arrive as the page sent them, and
+  the answer's `Content-Digest`, `Signature` and `Signature-Input` come back as
+  the doorway sent them. The `Authorization` header and the session cookie are
+  taken off, as for every origin.
+- **The permission check.** For a request that names the web client's origin
+  (`SHARE_CHROME_ORIGIN`), caddy answers the browser's `OPTIONS` for every path
+  of the origin itself: the web client's origin, credentials allowed, the
+  methods `GET` and `POST`, the headers `Content-Type`, `Content-Digest`,
+  `Signature`, `Signature-Input`, `X-Exec-Audience` and `X-Exec-Public-Key`,
+  and the same ten minutes a browser may keep the answer for. Every answer to
+  such a request carries `Access-Control-Allow-Origin`,
+  `Access-Control-Allow-Credentials: true` and
+  `Access-Control-Expose-Headers: Content-Digest, Signature, Signature-Input`,
+  without which a browser hides from the page the three headers it verifies
+  an answer by. A permission check that reached `/_auth/verify` for this
+  origin anyway is held to the owner's session, where an app's is let through
+  for the app to answer.
+- **No workspace routes.** The origin is internal in the registry, but the
+  workspace routes' block ("The web client's page") does not cover it, and
+  `/_auth/verify` never marks a request to it as the web client's.
+- **No compression.** The doorway's bodies carry content types of their own
+  (`application/vnd.imbue.doorway-key`, `-envelope` and `-refusal`), none of
+  which caddy compresses, so the digest a body is signed with is over the
+  bytes the browser receives.
+- **When nothing answers.** While the listener is closed (the workspace has no
+  web access on its machine) caddy cannot reach the port and answers the
+  loading page, which carries none of the headers above, so the page reads it
+  as a machine it did not reach.
+
+`share_gateway/web_client.py` holds the row's name and what the permission
+check allows and exposes.
+
 ## The access log
 
 caddy writes one JSON line per request it serves, to
@@ -340,7 +407,8 @@ event envelope (`type` `gateway_request_count`, `source` `gateway_requests`):
 ```
 
 - `service` is the registered app name the Host resolved to (never the
-  label), empty for a host that is not one of the workspace's origins.
+  label), empty for a host that is not one of the workspace's origins. The
+  machine origin is counted as `machine`.
 - `requester_kind` is `owner`, `user` (a visitor with a session, whose
   `user_id` is `requester_id`), `agent` (a visiting agent, its id in
   `requester_id`), `none` (no session or token), or `overflow`.
@@ -350,15 +418,18 @@ event envelope (`type` `gateway_request_count`, `source` `gateway_requests`):
   `foreign_host`, `origin`, `agent_access_unconfigured`, `agent_token`,
   `no_session`, `grants_misconfigured` and `no_grant`. A redirect to the
   broker counts as `denied:no_session`; a CORS preflight of the hosted chrome
-  that reaches the auth step counts as allowed by nobody.
+  that reaches the auth step counts as allowed by nobody. At the machine
+  origin a visitor's request counts as `denied:no_grant` and a bearer token's
+  as `denied:agent_token`.
 - `timestamp` is the window's end, when the count became final; a replay of
   the stream is deduplicated by `event_id` downstream.
 
 Never a path, a query string, an address or a header. The auth label's
 `/_auth/*` and `/_agent/*` surfaces, `/_health`, the loading page, and the web
 client's permission checks for an internal app's workspace routes
-(`/api/workspace/...`, which caddy answers itself) are routed without the auth
-step and are not counted (the access log has them).
+(`/api/workspace/...`) and for the machine origin, which caddy answers itself,
+are routed without the auth step and are not counted (the access log has
+them).
 A window keeps at most 256 distinct keys; every further key folds into one
 `overflow` record, so a flood bounds itself. The stream archives itself at
 32 MiB (`events.jsonl.<timestamp>.gz`, two kept), the `event_streams`
@@ -411,7 +482,8 @@ the same gateway:
 - **Admission.** `/_auth/verify` accepts `Authorization: Bearer <token>` beside
   the session cookie. The token names a grant; the grant's scope decides which
   origins it may reach (workspace scope reaches internal apps too, an app scope
-  only its apps while they are registered and not internal); the Origin policy
+  only its apps while they are registered and not internal, and no scope
+  reaches the machine origin); the Origin policy
   is skipped, since a bearer header is never ambient; and the identity handed on
   is `{"owner":false,"agent_id":...,"agent_name":...,"granter":...}` with no
   `user_id`. Caddy strips the `Authorization` header before the backend sees

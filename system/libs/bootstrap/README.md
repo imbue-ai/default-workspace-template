@@ -42,7 +42,19 @@ service.
    release registers them, so a workspace updated from a release that ran those
    programs would otherwise keep them, and a row keeps an origin on the share
    with nothing behind it.
-5. **Launch supervisord** - `exec supervisord -n -c system/supervisord.conf`. Running
+5. **The machine origin** - on every boot, writes the app registry's `machine`
+   row when the environment names `LATCHKEY_GATEWAY`: an internal row whose URL
+   is port 1990 on the gateway's host, which is where the signed listener of the
+   doorway that serves this workspace answers (`http://host.docker.internal:1990`
+   for a machine, `http://127.0.0.1:1990` for a workspace the user's own
+   computer serves). With no `LATCHKEY_GATEWAY`, or one that names no host, it
+   writes no row and removes one an earlier boot wrote. The row keeps its
+   label, so the origin's address does not change. The share gateway serves the
+   row as an origin of its own kind, which only the workspace's owner reaches
+   (`system/services/share_gateway/README.md`, "The machine origin"). The row
+   is written through `app_registration.forward_port.register_machine_origin`,
+   the one writer of a name no app may register.
+6. **Launch supervisord** - `exec supervisord -n -c system/supervisord.conf`. Running
    via `exec` keeps the bootstrap tmux window alive as supervisord and lets the
    supervised services inherit this shell's already-sourced agent environment.
    That environment gets the workspace venv activated (`.venv/bin` first on
