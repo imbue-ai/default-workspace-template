@@ -151,9 +151,9 @@ quotes the machine's own words:
 
 | The reason says | What happened on the machine | The machine now |
 |---|---|---|
-| `ROLLED_BACK` | It installed the version, and the new doorway did not come up serving as the one before it had. | Put its previous version back by itself, and runs it. |
+| `ROLLED_BACK` | The install of the version failed part-way, or it installed the version and the new doorway did not come up serving as the one before it had. | Put its previous version back by itself, and runs it. |
 | `FAILED` with `REPOSITORY_NOT_REACHED`, `REPOSITORY_REFUSED`, `VERSION_NOT_FOUND` or `INSTALL_FAILED` | It could not read its package repository, the repository's signature did not verify, the workspace's release channel does not list the version, or the install failed before it changed anything. | Installed nothing, and runs the version it had. |
-| `FAILED` with `NO_WAY_BACK` | The new version did not come up, and the previous one could not be put back. | Holds the new version, which may serve this workspace nothing, so requests to connected services may fail. A newer release of the machine's software fixes it, or a repair from Imbue Studio on a computer. |
+| `FAILED` with `NO_WAY_BACK` | The new version did not install whole or did not come up, and the previous one could not be put back, or was put back and did not come up either. | Holds the new version, the previous one, or neither whole, and may serve this workspace nothing, so requests to connected services may fail. A newer release of the machine's software fixes it, or a repair from Imbue Studio on a computer. |
 | no outcome in ten minutes | Its update is still going, or stopped part-way (`STALLED`). | Finishes by itself where it can. A later update of the workspace takes a stalled one up again. |
 | it refused, installing another version | Another update of the machine was under way. | That update ends by itself. |
 | it could not be reached | No request reached the machine's gateway for a minute, which is longer than its restart takes. | Not known from here. |

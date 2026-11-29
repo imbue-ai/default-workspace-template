@@ -427,21 +427,22 @@ def _await_outcome(
 def _refused_start(
     version: str, reply: GatewayReply, state_before_start: MachineUpdateState
 ) -> MachineUpdateResult:
+    if reply.status != _STATUS_UPDATE_IN_PROGRESS:
+        # No run was made, and the log of an earlier one says nothing of why.
+        return _stopped(version, f"it did not start that update ({_describe(reply)}).")
+    # The run in the way is the one the machine named before the start only while that one
+    # was under way: a run that had ended by then is not what the machine is installing.
     run = state_before_start.last_run
-    log_tail = run.log_tail if run is not None else ""
-    if reply.status == _STATUS_UPDATE_IN_PROGRESS:
-        other = (
-            f"version {run.target_version}"
-            if run is not None and run.target_version
-            else "another version"
-        )
-        return _stopped(
-            version,
-            f"it refused to update to it: it is installing {other} ({_describe(reply)}).",
-            log_tail,
-        )
+    run_in_the_way = run if run is not None and run.outcome is None else None
+    other = (
+        f"version {run_in_the_way.target_version}"
+        if run_in_the_way is not None and run_in_the_way.target_version
+        else "another version"
+    )
     return _stopped(
-        version, f"it did not start that update ({_describe(reply)}).", log_tail
+        version,
+        f"it refused to update to it: it is installing {other} ({_describe(reply)}).",
+        run_in_the_way.log_tail if run_in_the_way is not None else "",
     )
 
 
