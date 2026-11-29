@@ -53,7 +53,8 @@ No secrets and nothing about a user, only these variables:
   `us-east` is New York, `eu-west` Dublin, `ap-northeast` Tokyo, and so on by longest prefix; an unknown region gets UTC and US.
   No geo lookup sits on the sign-in's critical path.
 - `AUTH_SANDBOX_ID`: the sandbox's own id, which nothing here reads.
-- `AUTH_SANDBOX_LATCHKEY_BINARY` (optional): which `latchkey` the sign-in runs; the npm global on `PATH` otherwise.
+
+The sign-in reads one more, which the connector does not pass and the tests set: `AUTH_SANDBOX_LATCHKEY_BINARY` names the `latchkey` it runs, the npm global on `PATH` otherwise.
 
 ### Readiness
 
