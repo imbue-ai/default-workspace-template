@@ -156,7 +156,8 @@ quotes the machine's own words:
 | `FAILED` with `NO_WAY_BACK` | The new version did not come up, and the previous one could not be put back. | Holds the new version, which may serve this workspace nothing, so requests to connected services may fail. A newer release of the machine's software fixes it, or a repair from Imbue Studio on a computer. |
 | no outcome in ten minutes | Its update is still going, or stopped part-way (`STALLED`). | Finishes by itself where it can. A later update of the workspace takes a stalled one up again. |
 | it refused, installing another version | Another update of the machine was under way. | That update ends by itself. |
-| it did not say which version it runs | The gateway could not be reached, or gave no answer the command could read, for ten minutes. | Not known from here. |
+| it did not say which version it runs | The gateway could not be reached, or gave no answer the command could read, for ten minutes. A workspace on the user's own computer reaches its gateway only while Imbue Studio is open there. | Not known from here. |
+| the release does not say which version | The release's `system/config/doorway.toml` is neither a version nor none, so the machine was asked for nothing. | As it was. The release is at fault: report it. |
 | it did not start that update, or any other word | The machine refused the request or failed to start its updater (the HTTP status and what it said are quoted), or a newer machine used a word this release of the skill does not know. | Not known from here: pass what it said on as it is. |
 
 In every row but `NO_WAY_BACK` and the two "not known", the workspace keeps
