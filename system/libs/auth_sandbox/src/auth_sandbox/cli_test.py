@@ -496,7 +496,9 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
                 assert without_screen.json() == {}
 
                 process.send_signal(signal.SIGTERM)
-                assert process.wait(timeout=SIGN_IN_WAIT_SECONDS) == 128 + signal.SIGTERM
+                assert (
+                    process.wait(timeout=SIGN_IN_WAIT_SECONDS) == 128 + signal.SIGTERM
+                )
             finally:
                 process.kill()
                 process.wait()
