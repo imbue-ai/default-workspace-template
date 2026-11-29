@@ -10991,6 +10991,12 @@ def test_a_rooms_create_argv_names_the_room_type_starts_it_on_boot_and_stacks_no
     assert_mngr_argv_valid(argv)
 
 
+@pytest.mark.parametrize("create_template", list(CreateTemplate))
+def test_a_rooms_create_argv_is_the_same_whatever_create_template_it_is_given(create_template: CreateTemplate) -> None:
+    room = _chat_create_argv(harness=HarnessType.ROOM)
+    assert _chat_create_argv(harness=HarnessType.ROOM, create_template=create_template) == room
+
+
 def test_a_rooms_create_argv_clears_the_create_defaults_account_label_and_environment() -> None:
     """A room runs on no account (the multiplayer spec, section 7.3): its create clears the label and the
     environment the workspace's create defaults would stamp on it, and an agent chat's create carries no clear."""
