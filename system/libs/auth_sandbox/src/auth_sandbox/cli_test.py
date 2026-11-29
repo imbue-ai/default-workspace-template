@@ -460,7 +460,7 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
         screen_server = the_screen.enter_context(
             serve_in_background("127.0.0.1", 0, screen)
         )
-        process = subprocess.Popen(
+        with subprocess.Popen(
             [
                 *_REAL_SERVICE_COMMAND,
                 "--port",
@@ -473,30 +473,30 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
             env={**os.environ, CHROME_ORIGIN_ENV_VAR: CHROME_ORIGIN},
             stderr=subprocess.PIPE,
             text=True,
-        )
-        try:
-            assert process.stderr is not None
-            port = ""
-            for line in process.stderr:
-                if "Serving at 127.0.0.1:" in line:
-                    port = line.rsplit(":", 1)[1].strip()
-                    break
-            assert port.isdigit(), "the service never said where it serves"
-            url = f"http://127.0.0.1:{port}"
+        ) as process:
+            try:
+                assert process.stderr is not None
+                port = ""
+                for line in process.stderr:
+                    if "Serving at 127.0.0.1:" in line:
+                        port = line.rsplit(":", 1)[1].strip()
+                        break
+                assert port.isdigit(), "the service never said where it serves"
+                url = f"http://127.0.0.1:{port}"
 
-            health = httpx2.get(f"{url}/health")
-            assert health.status_code == 200
-            assert health.json() == {}
-            unclaimed = httpx2.get(f"{url}/sign-in", headers=bearer(CONTROL_TOKEN))
-            assert unclaimed.status_code == 401
+                health = httpx2.get(f"{url}/health")
+                assert health.status_code == 200
+                assert health.json() == {}
+                unclaimed = httpx2.get(f"{url}/sign-in", headers=bearer(CONTROL_TOKEN))
+                assert unclaimed.status_code == 401
 
-            the_screen.close()
-            without_screen = httpx2.get(f"{url}/health")
-            assert without_screen.status_code == 503
-            assert without_screen.json() == {}
+                the_screen.close()
+                without_screen = httpx2.get(f"{url}/health")
+                assert without_screen.status_code == 503
+                assert without_screen.json() == {}
 
-            process.send_signal(signal.SIGTERM)
-            assert process.wait(timeout=SIGN_IN_WAIT_SECONDS) == 128 + signal.SIGTERM
-        finally:
-            process.kill()
-            process.wait()
+                process.send_signal(signal.SIGTERM)
+                assert process.wait(timeout=SIGN_IN_WAIT_SECONDS) == 128 + signal.SIGTERM
+            finally:
+                process.kill()
+                process.wait()
