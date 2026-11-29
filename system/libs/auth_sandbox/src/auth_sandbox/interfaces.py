@@ -50,7 +50,7 @@ class LatchkeyRunnerInterface(MutableModel, ABC):
 
 
 class ClockInterface(MutableModel, ABC):
-    """The wall clock the claim watcher reads the session's expiry against, and its pause between polls."""
+    """The wall clock the claim watcher reads the claim's end against, and its pause between polls."""
 
     @abstractmethod
     def now(self) -> float:
