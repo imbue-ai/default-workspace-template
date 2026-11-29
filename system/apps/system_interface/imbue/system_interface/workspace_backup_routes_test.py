@@ -37,6 +37,7 @@ from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.shell.testing import shell_application
 from imbue.system_interface.shell.testing import write_two_app_registry
+from imbue.system_interface.workspace_name import WorkspaceNameSource
 from imbue.system_interface.workspace_routes import BACKUPS_ROUTE
 from imbue.system_interface.workspace_routes import BACKUP_DESTINATION_ROUTE
 from imbue.system_interface.workspace_routes import BACKUP_EXPORT_ROUTE
@@ -365,6 +366,37 @@ def test_a_reserved_export_is_fetched_once_as_an_attachment(
     assert "Content-Length" not in fetched.headers
     assert (again.status_code, again.get_json()["code"]) == (404, "UNKNOWN_EXPORT")
     assert not (tmp_path / "backup-export").exists() or list((tmp_path / "backup-export").iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("workspace_name", "snapshot_time", "file_name"),
+    [
+        ('My "Work" space / 2', "2026-11-28T08:58:09.5-08:00", "My-Work-space-2-backup-20261128T165809Z.zip"),
+        ("日本語", "2026-11-28T16:58:09.5Z", "workspace-backup-20261128T165809Z.zip"),
+        ("notes.v2_final", "no time at all", "notes.v2_final-backup-undated.zip"),
+    ],
+)
+def test_a_downloaded_backup_is_named_for_the_workspace_and_the_backup_s_time_in_utc(
+    client: FlaskClient,
+    app: Flask,
+    tmp_path: Path,
+    fake_restic_control: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    workspace_name: str,
+    snapshot_time: str,
+    file_name: str,
+) -> None:
+    _set_up_backups(client, app, monkeypatch)
+    set_fake_restic_snapshots(fake_restic_control, [{"id": _NEWER_SNAPSHOT_ID, "time": snapshot_time}])
+    _use_stand_in_export_program(app, tmp_path)
+    state_of(app).workspace_name = WorkspaceNameSource(
+        configured_name=workspace_name, host_directory=None, agent_id=None
+    )
+
+    fetched = client.get(_reserve(client).get_json()["path"])
+
+    assert fetched.status_code == 200
+    assert fetched.headers["Content-Disposition"] == f'attachment; filename="{file_name}"'
 
 
 def test_an_export_that_was_never_reserved_is_unknown(client: FlaskClient) -> None:
