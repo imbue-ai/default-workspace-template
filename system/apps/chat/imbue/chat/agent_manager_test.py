@@ -169,6 +169,7 @@ from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
+from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
@@ -3839,6 +3840,17 @@ def test_chat_create_argv_stacks_extra_role_templates_after_chat() -> None:
     assert_mngr_argv_valid(argv)
     templates = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"]
     assert templates == ["chat", "fast"]
+
+
+def test_chat_create_argv_builds_from_the_create_template_it_is_given_where_chat_stands_otherwise() -> None:
+    """A routine's agent is built from ``automation`` (``.mngr/settings.toml``): it takes the place ``chat`` holds in
+    every other chat's argv, with the launch templates still stacked after it, and the pinned mngr accepts it."""
+    argv = _chat_create_argv(extra_role_templates=(FAST_ROLE_TEMPLATE,), create_template=CreateTemplate.AUTOMATION)
+    assert_mngr_argv_valid(argv)
+    templates = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"]
+    assert templates == ["automation", "fast"]
+    as_chat = [CreateTemplate.CHAT if tok == CreateTemplate.AUTOMATION else tok for tok in argv]
+    assert as_chat == _chat_create_argv(extra_role_templates=(FAST_ROLE_TEMPLATE,))
 
 
 # A chat is an agent, so the project it was created inside rides the label mngr
