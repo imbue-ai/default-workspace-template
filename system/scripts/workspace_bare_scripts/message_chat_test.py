@@ -1167,7 +1167,12 @@ def test_an_interrupt_backoff_restarts_and_messages_a_handed_off_chats_active_ag
 
     assert rc == message_chat.EXIT_DELIVERED
     start_call, message_call = _calls_after_the_listing(fake_mngr)
-    assert start_call["argv"][:4] == ["start", _SUCCESSOR_ID, "--restart", "--no-resume"]
+    assert start_call["argv"][:4] == [
+        "start",
+        _SUCCESSOR_ID,
+        "--restart",
+        "--no-resume",
+    ]
     assert message_call["argv"][:3] == ["message", _SUCCESSOR_ID, "--start"]
     assert message_call["text"] == "you are back"
 
