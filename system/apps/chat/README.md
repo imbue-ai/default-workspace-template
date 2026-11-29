@@ -439,6 +439,13 @@ client-activity report. The route answers 503 until
 the agent list has been read from mngr once, so a send during the app's first
 seconds is retried rather than mistaken for an unknown chat. See `docs/system/blueprint/chat-agent-split/`.
 
+A client outside the workspace cannot call the send route, since the app admits
+a request from no other site. The manifest names the route as
+`chat_message_path` (`/api/chats/{chat_id}/message`), and the shell's workspace
+route `POST /api/workspace/chats/<chat-id>/message` passes the owner's message
+there with the identity the request arrived under; the hosted web client tells
+an agent the verdict on a permission request that way.
+
 A send naming its send-time id (`message_id`) goes through `send_ledger.py`: a
 page whose request got no answer sends it again under the same id, marked
 `is_repeat`, and the repeat gets the first send's answer, a refusal included
@@ -593,6 +600,17 @@ and shows the user's own words alone (`prompt_with_context` in
 out as typed, since a harness runs a command only when the slash leads the
 message, and leaves a pending seed for the next message. The seed survives a restart of this app because
 the record does; discarding the chat before its first send drops both.
+
+A new workspace opens its own first chat, with no client asking (`first_boot_welcome.py`): the
+bootstrap leaves `data/.state/chat/owes_welcome_chat` on a workspace's first boot, and this app,
+once it has read its agent list, opens the first-run chat below and removes the file. A workspace
+that already existed when it took this build is owed none. An Imbue Studio app from before this
+still posts its own first-run seed when a workspace is ready. Whichever of the two comes second
+finds the chat there: the seed route answers a seed with `is_first_run` the chat that exists, and
+this app reads the taken name as the chat having been opened. A seed that carries turns of its own
+is not answered that chat. Where the workspace's own first chat already wears the main chat's
+name, the route answers it 409 and leaves that chat as it is, so an app that still seeds its
+onboarding conversation opens no second first chat and its turns are not shown.
 
 A new workspace's first chat is seeded by the chat app's own words rather than the Imbue Studio
 app's: a seed request with `is_first_run` and no turns opens the chat on `FIRST_RUN_WELCOME`
@@ -1001,7 +1019,9 @@ composer and the lines in the transcript, and the new-chat switch what
 `GET /api/suggestions/new-chat` answers. `PUT /api/settings` replaces the settings whole, so a
 writer that knows fewer fields would reset the rest; `PUT /api/settings/suggestions` takes
 either switch or both, changes only those (one left out or null stays as it is), and answers
-the settings as `GET /api/settings` does. The settings file and both routes drop a field the
+the settings as `GET /api/settings` does. `GET /api/settings/suggestions` reads them at the same
+path, which the manifest names as `suggestion_settings_path`: the shell's workspace routes
+(`GET` and `PUT /api/workspace/suggestions`) pass a client's read and write there. The settings file and both `PUT` routes drop a field the
 settings do not hold, so a file or a writer that carries one keeps every other value. Each
 placement's strip shows the workspace's owner its own link on its line ("Disable", named "Disable
 suggestions", on the next-step line while its pills are shown, "Disable new chat suggestions" on
@@ -1400,6 +1420,24 @@ chooser starts the same sign-in again for a fresh port, trying up to three
 ports in all before it falls back as below. A fresh sign-in that lands on a
 port already found taken falls back at once: ChatGPT's CLI (codex) listens on a
 fixed port, so a ChatGPT sign-in whose port is taken is started only once more.
+
+A chrome with no computer behind it, as Imbue Studio in a browser, cannot listen
+on a port of the user's machine, and says so before any sign-in
+(`declinesProviderRelay` in `minds:embedder-capabilities`, which reaches a page
+in the shell's handshake, and the first run's provider page, which the shell
+greets with none, as that message itself, repeated to it once it has loaded).
+Under such a chrome the chooser asks for no relay. It opens a browser tab at
+the click that asks for the sign-in, which is when a browser allows one, and
+shows the sign-in's page in it once the sign-in has started and says where that
+is; the chooser is then on the step that takes the code. A click outside the
+chooser that opens it on one sign-in (a tile of the first run's provider page,
+"Sign in again" in a chat's notice) opens that tab itself and hands it over
+(`signInTab` in the chooser's intent), since the chooser loads its lanes before
+it starts the sign-in. That click goes by the lanes itself, to open no tab for
+a pasted key, and a chat's page otherwise loads them only with its chooser: it
+asks for them when it draws the notice. A sign-in that does not start closes
+the tab, and a browser that opens none leaves the link to the page as the first
+step.
 
 Every way in stays reachable. With no desktop app to relay, Claude falls back to
 pasting the code its page shows, and ChatGPT to its one-time-code login. While
