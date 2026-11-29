@@ -1,4 +1,4 @@
-The Screen can run in an auth sandbox, the short-lived Modal sandbox the web client signs a workspace in to a service with. A workspace's Screen is unchanged unless a setting below is set.
+The Screen can run in an auth sandbox, the short-lived Modal sandbox the web client signs a workspace in to a service with. The gate, the listen address, the six settings and `?strip=off` do nothing in a workspace, where none is set. The rest reaches every Screen: the phone bar's field and Paste button, connect-info's addresses, what the viewer asks for as it loads, and the modeline below.
 
 - Gate mode. With `SCREEN_OWNER_TOKEN_SHA256_FILE` set, the owner gate takes the place of the request guard: a loopback request under a loopback `Host` is the owner, a GET with a matching `?owner_token=` sets the owner session (`screen_owner_session` and the partitioned `screen_owner_session_partitioned`) and redirects to the same address without the token, and every other request, WebSockets included, needs that session or is answered 401. A request another origin's page made is refused unless it is a navigation, `X-Imbue-Identity` is not read, `POST /api/run` answers loopback alone (403 to a request with the owner session), every response carries `frame-ancestors <SCREEN_FRAME_ANCESTORS>`, and the access log shows the token as `REDACTED`.
 
@@ -11,3 +11,5 @@ The Screen can run in an auth sandbox, the short-lived Modal sandbox the web cli
 - The phone bar gains a visible text field with Send: what is typed or pasted into it is sent as key presses when it is submitted, and an empty submit sends Enter. It also gains a Paste button that reads the phone's clipboard at the tap and pastes it on the Screen; a browser that refuses the read says so.
 
 - The viewer asks for the state, a session and connect-info at once as the page loads. The Screen requires Werkzeug 3.1 or later.
+
+- A display mode's modeline has the vertical sync width `cvt` gives it for a size that only nearly has one of the standard shapes (1360x768 among them), where it had that shape's.
