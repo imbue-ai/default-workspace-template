@@ -391,7 +391,11 @@ def test_a_start_refused_because_another_version_is_being_installed_stops_the_up
 def test_a_start_the_machine_does_not_take_stops_the_update(
     fake_machine_gateway: FakeMachineGateway, status: int, sentence: str
 ) -> None:
-    fake_machine_gateway.reads = [machine_state("0.2.0")]
+    fake_machine_gateway.reads = [
+        machine_state(
+            "0.2.0", last_run=machine_run("0.2.0", "UPDATED", log_tail=_LOG_TAIL)
+        )
+    ]
     fake_machine_gateway.starts = [(status, {"error": sentence})]
     clock = _SteppedClock()
 
@@ -399,8 +403,28 @@ def test_a_start_the_machine_does_not_take_stops_the_update(
 
     assert result.is_stopped
     assert f"it did not start that update (HTTP {status}: {sentence})" in result.summary
+    # The log of the run the machine last made says nothing of a start it did not take.
+    assert result.log_tail == ""
     assert len(fake_machine_gateway.requests) == 2
     assert clock.sleeps == []
+
+
+def test_a_start_refused_for_a_run_that_began_after_the_machine_was_read_names_no_run_that_had_ended(
+    fake_machine_gateway: FakeMachineGateway,
+) -> None:
+    fake_machine_gateway.reads = [
+        machine_state(
+            "0.2.0", last_run=machine_run("0.2.0", "UPDATED", log_tail=_LOG_TAIL)
+        )
+    ]
+    fake_machine_gateway.starts = [(409, {"error": _ANOTHER_UPDATE_UNDER_WAY})]
+
+    result = _ask(fake_machine_gateway)
+
+    assert result.is_stopped
+    assert "it is installing another version" in result.summary
+    assert f"(HTTP 409: {_ANOTHER_UPDATE_UNDER_WAY})" in result.summary
+    assert result.log_tail == ""
 
 
 @pytest.mark.parametrize(
