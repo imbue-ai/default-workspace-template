@@ -2535,7 +2535,7 @@
         "x-workspace-operation": "backups.export.read"
       },
       "post": {
-        "description": "Reserve the download of one backup, and answer where to fetch it.\n\nA download is a navigation, whose refusal a page cannot read, so a client asks here first and is refused in\nwords it can show, each under 409: UNKNOWN_SNAPSHOT for a backup the repository does not hold,\nBACKUPS_NOT_CONFIGURED, SNAPSHOTS_UNAVAILABLE for a repository that could not be listed, EXPORT_RUNNING while\nanother export is reserved or running, BACKUP_OPERATION_RUNNING while a restore or another of the desktop's\nprograms holds the backup lease, and NO_ROOM_TO_EXPORT when the scratch space has too little room. The\nreserved export is fetched once, within a minute, at the address this answers.",
+        "description": "Reserve the download of one backup, and answer where to fetch it.\n\nA download is a navigation, whose refusal a page cannot read, so a client asks here first and is refused in\nwords it can show, each under 409: UNKNOWN_SNAPSHOT for a backup the repository does not hold,\nBACKUPS_NOT_CONFIGURED, SNAPSHOTS_UNAVAILABLE for a repository that could not be listed, EXPORT_RUNNING while\nanother export is reserved or running, BACKUP_OPERATION_RUNNING while a restore or another of the desktop's\nprograms holds the backup lease, and NO_ROOM_TO_EXPORT when the scratch space has too little room. The\nreserved export is fetched once, within a minute, at the address this answers. A preview is refused, since\nreserving clears the scratch space it shares with the live shell, from under a download that shell runs.",
         "operationId": "post_api_workspace_backups_export",
         "requestBody": {
           "content": {

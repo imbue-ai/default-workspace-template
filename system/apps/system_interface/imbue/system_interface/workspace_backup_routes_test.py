@@ -242,7 +242,7 @@ def test_a_backup_cannot_be_asked_for_while_backups_are_off(client: FlaskClient,
     assert not (_workspace_root(app) / BACKUP_TOML_RELATIVE_PATH).exists()
 
 
-def test_a_preview_shell_starts_no_backup_and_writes_no_settings(
+def test_a_preview_shell_starts_no_backup_writes_no_settings_and_reserves_no_export(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     inventory = build_inventory(write_two_app_registry(tmp_path), broadcaster)
@@ -250,9 +250,11 @@ def test_a_preview_shell_starts_no_backup_and_writes_no_settings(
 
     started = preview.post(BACKUP_RUNS_ROUTE)
     written = preview.put(BACKUP_SETTINGS_ROUTE, json={"interval_seconds": 21600})
+    reserved = preview.post(BACKUP_EXPORT_ROUTE, json={"snapshot_id": "0123abcd"})
 
     assert (started.status_code, started.get_json()["code"]) == (403, "PREVIEW")
     assert (written.status_code, written.get_json()["code"]) == (403, "PREVIEW")
+    assert (reserved.status_code, reserved.get_json()["code"]) == (403, "PREVIEW")
 
 
 # The list of backups

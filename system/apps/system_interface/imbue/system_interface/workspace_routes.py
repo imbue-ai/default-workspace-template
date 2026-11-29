@@ -678,9 +678,10 @@ def start_backup_export() -> ResponseReturnValue:
     BACKUPS_NOT_CONFIGURED, SNAPSHOTS_UNAVAILABLE for a repository that could not be listed, EXPORT_RUNNING while
     another export is reserved or running, BACKUP_OPERATION_RUNNING while a restore or another of the desktop's
     programs holds the backup lease, and NO_ROOM_TO_EXPORT when the scratch space has too little room. The
-    reserved export is fetched once, within a minute, at the address this answers.
+    reserved export is fetched once, within a minute, at the address this answers. A preview is refused, since
+    reserving clears the scratch space it shares with the live shell, from under a download that shell runs.
     """
-    _admit(is_changing_the_workspace=False)
+    _admit(is_changing_the_workspace=True)
     body = _body(BackupExportRequest)
     state = get_state()
     now = time.time()
