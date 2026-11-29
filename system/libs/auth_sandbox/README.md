@@ -32,10 +32,11 @@ It starts blank: nothing about a user is in it until the connector claims it.
 
 1. The connector creates the sandbox with the environment below and `/opt/auth-sandbox/boot.sh` as its command, and writes the connect-info file once it has read the tunnels.
 2. The boot script lays the sandbox out and starts the claim watcher, supervisord (the Screen and the service) and the Screen's stack.
-3. The connector waits until both readiness commands succeed (below).
+3. For a sandbox it keeps in its pool, the connector waits until the sandbox is ready (below).
    Until a claim arrives the service has no control token digest and the Screen's gate has no owner token digest, so neither admits anyone from outside the sandbox.
-4. The connector claims the sandbox by writing the claim file.
+4. The connector claims the sandbox by writing the claim file: a pooled one when a sign-in asks for it, and one it makes for a sign-in at once, without waiting for it to be ready.
    The watcher installs the two digests, and the web client can reach both services.
+   For a sandbox made for its sign-in, the web client first waits until the service answers its health.
 5. The web client sends the session, starts a sign-in, follows it, and reads the result.
 6. At the claim's `expires_at` the watcher returns, and the boot script stops supervisord and exits, which ends the Modal sandbox.
    The sandbox also ends if supervisord dies or the watcher fails, and Modal's own timeout ends one nobody claims.
@@ -64,6 +65,7 @@ curl -fsS http://127.0.0.1:8793/health
 ```
 
 The first is the Screen's health route and the second the service's.
+The connector's own check for a pooled sandbox also needs the connect-info file it wrote (`/run/auth-sandbox-connect-info.json`) to be in place.
 The service's health answers 200 only once the Screen's answers too, so from outside the sandbox the second address is the one readiness signal: the Screen's own health route is behind its gate.
 
 ### The claim file
