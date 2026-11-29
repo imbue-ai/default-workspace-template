@@ -1172,6 +1172,23 @@ def test_an_interrupt_backoff_restarts_and_messages_a_handed_off_chats_active_ag
     assert message_call["text"] == "you are back"
 
 
+def test_an_interrupt_backoff_whose_members_listing_failed_restarts_nothing(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_MNGR_LIST_EXIT", "1")
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _START_RESULT_LINE + _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("--interrupt", "-m", "you are back")
+
+    assert rc == message_chat.EXIT_FAILED
+    assert _calls_after_the_listing(fake_mngr) == []
+    assert "`mngr list` exited with code 1" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "unreadable_line",
     [f"{_SUCCESSOR_ID}|2", f"{_SUCCESSOR_ID}|2||extra", "|2|", "Warning: slow host"],
