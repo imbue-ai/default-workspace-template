@@ -160,7 +160,7 @@ def _restore_batch(
 
 
 def _archive_name(name: str) -> str:
-    """A staged entry's name as a zip can hold it: a name that is not valid UTF-8 loses the bytes that are not."""
+    """A staged entry's name as a zip can hold it: each byte of a name that is not valid UTF-8 becomes U+FFFD."""
     return name.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 

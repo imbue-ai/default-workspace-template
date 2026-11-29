@@ -74,11 +74,12 @@ The zip holds the backup's tree as restic holds it: files, directories and symbo
 links, each with its mode and its time (a time before 1980 is moved to 1980, the
 earliest a zip holds). A device, a socket and a named pipe are left out.
 
-An entry whose name is not valid UTF-8 is kept under its name without the bytes that
-are not. restic lists each such byte as U+FFFD, which is not what the name holds, so
-the pattern that names such an entry takes any one character in that byte's place. No
-`restic dump` can be handed such a name, so a file of that kind is restored by its
-pattern however large it is, and it alone may take a batch past 256 MiB.
+An entry whose name is not valid UTF-8 is kept, and each byte of its name that is not
+is U+FFFD in the zip. restic lists each such byte as U+FFFD too, which is not what the
+name holds, so the pattern that names such an entry takes any one character in that
+byte's place. No `restic dump` can be handed such a name, so a file of that kind is
+restored by its pattern however large it is, and it alone may take a batch past
+256 MiB.
 
 `export_plan` and `export` use the Python standard library and the `restic` binary
 alone.
