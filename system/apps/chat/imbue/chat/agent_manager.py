@@ -5360,6 +5360,7 @@ class AgentManager:
         kind: ChatKind = ChatKind.AGENT,
         message_id: str = "",
         on_message_delivered: Callable[[ChatId, str], None] | None = None,
+        create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
     ) -> CreatedChat:
         """Create a chat, as an agent in the primary agent's work dir on the given harness.
 
@@ -5422,6 +5423,8 @@ class AgentManager:
         ``kind`` makes the chat a room instead (the multiplayer spec, section 7.3): its agent is the room's
         reader on the ``room`` harness, bound to no account, so ``account_id`` and ``model_pick`` are refused
         beside it, and its first message is appended to the room once the agent is up.
+
+        ``create_template`` is the role template the agent is built from in place of ``chat``.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
@@ -5606,6 +5609,7 @@ class AgentManager:
             account_args,
             initial_message="" if first_message is not None else launch_message,
             extra_labels=create_labels,
+            create_template=create_template,
         )
 
         self._broadcast_provisional(provisional)

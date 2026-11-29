@@ -629,6 +629,36 @@ def test_a_new_chat_is_labeled_with_the_workspaces_default_idle_compaction_and_k
     assert agent is not None and f"autocompact={agent.labels['autocompact']}" == expected_label
 
 
+def _created_chat_argv(broadcaster: WebSocketBroadcaster, mngr_dir: Path, **create_arguments: Any) -> list[str]:
+    """The ``mngr create`` one ``create_chat("Morning digest", message="hello", ...)`` runs, its minted id written
+    as ``<chat-id>`` so two creates compare token for token."""
+    mngr_dir.mkdir()
+    mngr_binary, argv_log = write_recording_mngr_binary(mngr_dir)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=mngr_dir / "chats")
+    try:
+        created = manager.create_chat("Morning digest", message="hello", **create_arguments)
+        wait_until_true(
+            lambda: manager.get_provisional_chat(created.chat_id) is None, 10, "the provisional chat's completion"
+        )
+    finally:
+        manager.stop()
+    (argv_line,) = argv_log.read_text().splitlines()
+    return argv_line.replace(created.chat_id, "<chat-id>").split()
+
+
+def test_a_chat_is_created_from_the_create_template_its_caller_names_and_from_chat_otherwise(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    automation = _created_chat_argv(broadcaster, tmp_path / "automation", create_template=CreateTemplate.AUTOMATION)
+    plain = _created_chat_argv(broadcaster, tmp_path / "plain")
+
+    assert [plain[i + 1] for i, tok in enumerate(plain) if tok == "--template"] == ["chat"]
+    assert [automation[i + 1] for i, tok in enumerate(automation) if tok == "--template"] == ["automation"]
+    assert [CreateTemplate.CHAT if tok == CreateTemplate.AUTOMATION else tok for tok in automation] == plain
+
+
 def test_a_handoffs_successor_starts_fast_only_when_the_chats_mode_calls_for_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
