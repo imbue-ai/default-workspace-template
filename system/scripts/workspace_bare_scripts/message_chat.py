@@ -631,7 +631,7 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
     if not lines:
         # No agent carries the chat's label, so it never changed agent and is its own first.
         return chat_id
-    unarchived_by_seq: dict[int, str] = {}
+    unarchived_by_seq: dict[int, list[str]] = {}
     for line in lines:
         fields = [field.strip() for field in line.split("|")]
         if len(fields) != 3 or not fields[0]:
@@ -645,12 +645,20 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
             raise _ActiveAgentUnknownError(
                 f"agent {agent_id} has no readable chat_seq ({seq!r}) and is not archived"
             )
-        unarchived_by_seq[int(seq)] = agent_id
+        unarchived_by_seq.setdefault(int(seq), []).append(agent_id)
     if not unarchived_by_seq:
         raise _ActiveAgentUnknownError(
             "every agent `mngr list` shows for the chat is archived"
         )
-    return unarchived_by_seq[max(unarchived_by_seq)]
+    highest_seq = max(unarchived_by_seq)
+    match unarchived_by_seq[highest_seq]:
+        case [active_agent_id]:
+            return active_agent_id
+        case tied_agent_ids:
+            raise _ActiveAgentUnknownError(
+                f"agents {', '.join(tied_agent_ids)} share chat_seq {highest_seq}, "
+                "and none of them is archived"
+            )
 
 
 def _backoff_agent_id(chat_id: str, cwd: Path | None) -> str | None:
