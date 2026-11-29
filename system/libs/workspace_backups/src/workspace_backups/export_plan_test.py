@@ -314,8 +314,8 @@ def test_a_line_the_listing_s_writer_did_not_write_cannot_be_planned_from(
 
 _PLAN_A_MILLION_ENTRIES: Final[str] = """
 import json
-import resource
 import sys
+import tracemalloc
 from pathlib import Path
 
 from workspace_backups.export_plan import ENTRY_DIRECTORY
@@ -339,16 +339,20 @@ def entries():
 batches = 0
 patterns = 0
 largest = 0
+# The interpreter's own count of what it holds: a child process starts with its parent's peak resident set as
+# its own, so that peak would be the test run's.
+tracemalloc.start()
 for step in plan_export(entries, 256 * 1024 * 1024, 64 * 1024 * 1024, 2000):
     assert isinstance(step, RestoreBatch)
     batches += 1
     patterns += len(step.patterns)
     largest = max(largest, step.size_bytes)
+_now_bytes, peak_bytes = tracemalloc.get_traced_memory()
 Path(sys.argv[1]).write_text(json.dumps({
     "batches": batches,
     "patterns": patterns,
     "largest": largest,
-    "peak_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+    "peak_bytes": peak_bytes,
 }))
 """
 
@@ -358,7 +362,8 @@ def test_a_listing_of_a_million_entries_is_planned_within_a_fixed_memory_bound(
     tmp_path: Path,
 ) -> None:
     result_path = tmp_path / "result.json"
-    # In an interpreter of its own, so the peak it reports is the planner's and not this test run's.
+    # In an interpreter of its own: every allocation there is counted, which slows it and must count nothing of
+    # this test run.
     subprocess.run(
         [sys.executable, "-c", _PLAN_A_MILLION_ENTRIES, str(result_path)],
         capture_output=True,
@@ -372,6 +377,6 @@ def test_a_listing_of_a_million_entries_is_planned_within_a_fixed_memory_bound(
     assert result["patterns"] == 1000
     assert result["batches"] == 16
     assert result["largest"] <= _BATCH_BYTES
-    # The interpreter and the totals of five thousand directories; a planner that kept each of the million
-    # entries would hold a few hundred mebibytes.
-    assert result["peak_kib"] < 96 * 1024
+    # The totals of five thousand directories and one batch's patterns come to under a mebibyte; a planner that
+    # kept each of the million entries would hold over a hundred.
+    assert result["peak_bytes"] < 8 * _MIB
