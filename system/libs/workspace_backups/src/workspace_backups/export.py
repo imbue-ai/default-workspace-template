@@ -167,7 +167,8 @@ def _archive_name(name: str) -> str:
 def _add_symlink(archive: zipfile.ZipFile, full_path: str, name: str) -> None:
     info = zipfile.ZipInfo(name)
     info.external_attr = (stat.S_IFLNK | 0o777) << 16
-    archive.writestr(info, os.readlink(full_path))
+    # Read as bytes: a target need not be valid UTF-8, and the zip holds it as the backup does.
+    archive.writestr(info, os.readlink(os.fsencode(full_path)))
 
 
 def _add_staged_tree(

@@ -199,6 +199,8 @@ def test_an_entry_whose_name_is_not_valid_utf_8_is_exported_from_a_directory_too
         Path(os.fsdecode(large_name)).write_bytes(large_bytes)
     except OSError:
         pytest.skip("this filesystem takes no name that is not valid UTF-8")
+    # A link to such a name has a target that is no valid UTF-8 either.
+    os.symlink(b"caf\xe9.txt", os.fsencode(big) + b"/link-to-cafe")
     for number in range(4):
         _write(big / f"filler-{number}.bin", 10 * _KIB)
     env_values = init_local_repository(tmp_path / "repository")
@@ -211,6 +213,9 @@ def test_an_entry_whose_name_is_not_valid_utf_8_is_exported_from_a_directory_too
     with zipfile.ZipFile(tmp_path / "backup.zip") as archive:
         assert archive.read("big/caf\ufffd.txt") == small_bytes
         assert archive.read("big/r\ufffdsum\ufffd.bin") == large_bytes
+        link = archive.getinfo("big/link-to-cafe")
+        assert stat.S_ISLNK(link.external_attr >> 16)
+        assert archive.read(link) == b"caf\xe9.txt"
         assert len(archive.namelist()) == len(set(archive.namelist()))
     calls = restic_wrapper_calls(restic_wrapper_control)
     assert not any(" dump " in f" {call} " for call in calls)
