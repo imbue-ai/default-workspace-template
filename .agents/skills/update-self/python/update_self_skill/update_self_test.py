@@ -1982,6 +1982,22 @@ def test_step_5b_pauses_the_chats_saves_their_work_applies_then_resumes_them() -
     )
 
 
+def test_step_3_asks_the_machine_once_the_target_is_settled_and_before_anything_else() -> (
+    None
+):
+    """The machine is asked for the release's doorway after the ceiling re-check has settled the
+    target, and before the pass bridges history, stages prose or launches its worker."""
+    commands = _fenced_commands(_skill_section("## 3. Dispatch the worker"))
+    order = [
+        _first_index(commands, 'resolve-target --local-tags --override "$REF"'),
+        _first_index(commands, 'update-machine --ref "$REF"'),
+        _first_index(commands, 'bridge-history --ref "$REF"'),
+        _first_index(commands, 'stage-shared-prose --ref "$REF"'),
+        _first_index(commands, "create_worker.py launch"),
+    ]
+    assert order == sorted(order)
+
+
 def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     """A customization the update cannot keep ends the pass: the verdict, the worker stopped and kept,
     and the chats brought back by Step 6's opening, which runs on every terminal path."""

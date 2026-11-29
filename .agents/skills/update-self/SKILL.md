@@ -305,6 +305,45 @@ run from the staged copy's `update_self.py`. If they take the capped ref, set
 `$REF` to it and re-run §2a the same way. If they decline every option, record
 `run-status verdict REFUSED --detail "..."`.
 
+**Then ask this workspace's machine for the software the release names**, once
+`$REF` is settled and before anything else in this pass: nothing of the release
+has reached the workspace yet. A release names the version of the doorway (the
+machine's software that serves this workspace's gateway) it was released with,
+and a machine that updates itself has to run that version before the workspace
+takes the release:
+
+```bash
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    update-machine --ref "$REF"
+```
+
+It reads the version from `$REF`'s own `system/config/doorway.toml`, asks the
+machine through the gateway, and waits for the machine's update to end. Where
+there is nothing to ask it returns at once. An update of the machine stops this
+workspace's requests to connected services for a few seconds while the doorway
+restarts, and the command waits at most ten minutes for the machine to answer
+and ten more for its update to end. Run it in the foreground with the longest
+time limit your harness gives a command. If the harness cuts it off before it
+prints a result, run it again: the machine's update goes on without it, and the
+command reads the machine first, so it waits for the update under way and
+starts no second one.
+
+Exit 0 means the pass goes on, and the one line it prints says why: the release
+names no version, the workspace's machine does not update itself (the user's
+own computer, an older machine), the machine already runs the version or a
+later one, or the machine updated to it. Keep the line for the results message
+only when it says the machine updated.
+
+**If it exits non-zero, the update stops here.** The machine did not take the
+version, or could not be asked, and the workspace must not take the release
+without it. The command has already recorded the run's `STUCK` verdict with the
+reason, so record no other, and do not run it again in this pass: each run asks
+the machine to install again. Its `error:` text is that reason, with the end of
+the machine's log below it. Follow `references/apply-outcomes.md`, "The machine
+did not take its update". (An `error:` line saying `$REF` names no commit is
+the one exception: nothing was asked or recorded, and it is handled as a Step 2
+error.)
+
 **Then bridge an old workspace to the target's history.** The template's
 history was rewritten once, so a workspace created before that shares no commit
 with `$REF` and the worker's merge would have no base. This grafts the
@@ -811,7 +850,11 @@ and what this pass does on each in `references/apply-outcomes.md`:
   to undo a rollback) can take far longer than an apply, so bring the chats
   back first (`run-status resume-chats`, without `--landed`, and with
   `--wip-commit <sha>` when 5b's save made a commit) and let the next 5b pause
-  them again.
+  them again. One refusal ends the pass instead: the apply asks the machine as
+  Step 3a's `update-machine` does before it lands anything, and an `error:`
+  saying the workspace's machine did not take the release's software has
+  recorded the `STUCK` verdict. Follow `references/apply-outcomes.md`, "The
+  machine did not take its update".
 
 **Right after an apply that exits 0, 2 or 3, bring back what you paused**,
 naming the release when it landed (exit 0) and the commit that saved the

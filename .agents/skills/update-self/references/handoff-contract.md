@@ -20,6 +20,14 @@ target release's own copy (or the local one, when the ref predates the skill).
 - **Step 3a's ceiling re-check** must stay: it is the only ceiling check that
   runs on a workspace arriving from a template that predates the ceiling (see
   `version-ceiling.md`).
+- **Step 3a's `update-machine` must stay in Step 3**, after the ceiling
+  re-check and before anything else, and the apply must keep asking the
+  machine itself. A workspace arriving from a template that predates the step
+  runs it only because the target's flow has it, and it reads the doorway
+  version from the target ref, never from the workspace's tree. The apply's
+  own ask is what holds a landing to it when a pass reaches the apply without
+  the step: a lead that skipped it, or a kept pass that is landed long after
+  it asked.
 - **`/tmp/update-self-target.json` is written by the local copy and read by the
   target's prose**, so its writer can be several releases older or newer than
   its reader. Only `ref` is guaranteed; a version predating the file does not
