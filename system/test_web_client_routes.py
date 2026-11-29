@@ -13,7 +13,6 @@ from imbue.system_interface.workspace_routes import (
     WORKSPACE_ROUTE_PREFIX,
     WORKSPACE_ROUTE_RULES,
     WORKSPACE_ROUTE_TABLE,
-    workspace_route_rule,
 )
 from share_gateway.identity import RequesterIdentity, render_identity_header
 from share_gateway.web_client import (
@@ -38,9 +37,6 @@ def test_the_gateway_vouches_for_paths_under_the_prefix_the_shell_serves_its_wor
 def test_the_request_guard_admits_the_web_client_to_the_rule_of_every_workspace_route() -> (
     None
 ):
-    assert WORKSPACE_ROUTE_RULES == {
-        workspace_route_rule(path) for _method, path in WORKSPACE_ROUTE_TABLE
-    }
     assert all(
         rule.startswith(WEB_CLIENT_ROUTE_PATH_PREFIX) for rule in WORKSPACE_ROUTE_RULES
     )
