@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import stat
-from pathlib import Path
 
 import httpx2
 import pytest
