@@ -2,8 +2,7 @@
 
 It answers the read and the start of the machine's update (``GET`` and ``POST
 /machine/update``) over loopback from scripts a test sets, and records each request sent
-to it. Every other path answers 404, as a gateway that does not serve the route answers
-this one.
+to it. Every other path answers 404, as a gateway with no route for this one answers it.
 """
 
 from __future__ import annotations

@@ -59,8 +59,11 @@ WAIT_LIMIT_SECONDS = 600.0
 _REQUEST_TIMEOUT_SECONDS = 10.0
 
 _STATUS_OK = 200
-# The gateway does not serve the route: its machine does not update itself.
-_STATUS_NOT_SERVED = 404
+# What a gateway whose machine does not update itself answers a read of the route. One that
+# holds its caller to a policy refuses the request before it routes it, since only a doorway
+# that serves the route grants the permission for it; one with no policy in the way finds no
+# route.
+_STATUSES_OF_A_ROUTE_NOT_SERVED = frozenset({403, 404})
 # The machine is installing another version.
 _STATUS_UPDATE_IN_PROGRESS = 409
 
@@ -270,9 +273,19 @@ def _state_in(reply: GatewayReply) -> MachineUpdateState | None:
     return parse_machine_update_state(reply.text)
 
 
+def _said(text: str) -> str:
+    """The sentence of a refusal's body (``{"error": "<sentence>"}``), or the body as it is."""
+    try:
+        document = json.loads(text)
+    except ValueError:
+        return text
+    sentence = document.get("error") if isinstance(document, dict) else None
+    return sentence if isinstance(sentence, str) else text
+
+
 def _describe(reply: GatewayReply) -> str:
     """What a reply that answered no state said, short enough to quote."""
-    text = " ".join(reply.text.split())[:_REFUSAL_TEXT_MAX_CHARS]
+    text = " ".join(_said(reply.text).split())[:_REFUSAL_TEXT_MAX_CHARS]
     what = (
         "the request reached nothing"
         if reply.status is None
@@ -299,10 +312,6 @@ def _ask_until(
         if is_answer(reply) or now() >= deadline:
             return reply
         sleeper(POLL_INTERVAL_SECONDS)
-
-
-def _is_first_read_answered(reply: GatewayReply) -> bool:
-    return reply.status == _STATUS_NOT_SERVED or _state_in(reply) is not None
 
 
 def _is_reached(reply: GatewayReply) -> bool:
@@ -442,6 +451,11 @@ def update_machine_to(
     serve the route, and of a machine that runs the version already. Otherwise it asks the
     machine to update, waits for that run to end, and stops the workspace's update unless the
     machine updated or runs a later version than the one named.
+
+    A request that reaches nothing is sent again, as it does while the doorway restarts. A
+    first read or a start that the gateway answers with anything else than how the update
+    stands is a failure to ask, and stops the update at once: a missing or wrong password
+    (401) among them.
     """
     if version is None:
         return _went_on(
@@ -454,20 +468,23 @@ def update_machine_to(
             f"was asked for version {version} of its software."
         )
     deadline = now() + WAIT_LIMIT_SECONDS
-    first_read = _ask_until(
-        gateway.read_update, _is_first_read_answered, deadline, now, sleeper
-    )
-    if first_read.status == _STATUS_NOT_SERVED:
+    first_read = _ask_until(gateway.read_update, _is_reached, deadline, now, sleeper)
+    if first_read.status in _STATUSES_OF_A_ROUTE_NOT_SERVED:
         return _went_on(
-            "This workspace's gateway serves no machine update, so its machine does not "
-            f"update itself and was not asked for version {version} of its software."
+            f"This workspace's gateway serves no machine update (HTTP {first_read.status}), so "
+            f"its machine does not update itself and was not asked for version {version} of "
+            "its software."
+        )
+    if first_read.status is None:
+        return _stopped(
+            version,
+            f"it could not be reached in {_wait_limit_in_words()} ({_describe(first_read)}).",
         )
     state = _state_in(first_read)
     if state is None:
         return _stopped(
             version,
-            f"it did not say which version it runs in {_wait_limit_in_words()} "
-            f"({_describe(first_read)}).",
+            f"its gateway did not say which version it runs ({_describe(first_read)}).",
         )
     if state.installed_version == version:
         return _went_on(

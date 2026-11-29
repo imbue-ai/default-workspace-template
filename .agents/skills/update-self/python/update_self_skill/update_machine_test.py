@@ -24,6 +24,7 @@ from update_self_skill import (
 from update_self_skill.machine_gateway_testing import (
     MACHINE_UPDATE_ROUTE,
     FakeMachineGateway,
+    ScriptedAnswer,
     machine_run,
     machine_state,
 )
@@ -36,6 +37,9 @@ _VERSION = "0.3.0"
 _RELEASE_TAG = "minds-v9.9.9"
 _RELEASE_BRANCH = "mngr/update-self"
 _LOG_TAIL = "Unpacking imbue-doorway (0.3.0) over (0.2.0) ...\ndoorway: not serving"
+
+_ANOTHER_UPDATE_UNDER_WAY = "The machine is in the middle of an update to 0.2.5, which another does not replace."
+_MALFORMED_REQUEST = "Invalid request body: 'channel' is required and must be one of stable, beta, alpha."
 
 _BEFORE_START = "2026-11-29T08:00:00Z"
 _AFTER_START = "2026-11-30T09:00:00Z"
@@ -127,9 +131,20 @@ def test_a_workspace_whose_environment_names_no_gateway_asks_nothing() -> None:
     assert update_machine.ENV_GATEWAY in result.summary
 
 
+@pytest.mark.parametrize(
+    "not_served",
+    [
+        pytest.param((404, {"error": "Not found."}), id="no-such-route"),
+        pytest.param(
+            (403, {"error": "Error: Request not permitted.", "latchkeyError": True}),
+            id="not-permitted-by-the-callers-policy",
+        ),
+    ],
+)
 def test_a_gateway_that_does_not_serve_the_route_is_read_once_with_the_password_and_asked_nothing(
-    fake_machine_gateway: FakeMachineGateway,
+    fake_machine_gateway: FakeMachineGateway, not_served: tuple[int, object]
 ) -> None:
+    fake_machine_gateway.reads = [not_served]
     gateway = update_machine.MachineGateway.from_environ(
         {
             update_machine.ENV_GATEWAY: f"{fake_machine_gateway.url}/",
@@ -151,6 +166,20 @@ def test_a_gateway_that_does_not_serve_the_route_is_read_once_with_the_password_
         fake_machine_gateway.requests[0].headers["x-latchkey-gateway-password"]
         == _PASSWORD
     )
+    assert clock.sleeps == []
+
+
+def test_a_gateway_that_refuses_the_password_is_a_failure_to_ask_and_stops_the_update_at_once(
+    fake_machine_gateway: FakeMachineGateway,
+) -> None:
+    fake_machine_gateway.reads = [(401, {"error": "Unauthorized."})]
+    clock = _SteppedClock()
+
+    result = _ask(fake_machine_gateway, clock)
+
+    assert result.is_stopped
+    assert "did not say which version it runs (HTTP 401: Unauthorized.)" in result.summary  # fmt: skip
+    assert len(fake_machine_gateway.requests) == 1
     assert clock.sleeps == []
 
 
@@ -339,40 +368,56 @@ def test_a_start_refused_because_another_version_is_being_installed_stops_the_up
     fake_machine_gateway.reads = [
         machine_state("0.2.0", "INSTALLING", machine_run("0.2.5", log_tail=_LOG_TAIL))
     ]
-    fake_machine_gateway.starts = [(409, {"error": "UPDATE_IN_PROGRESS"})]
+    fake_machine_gateway.starts = [(409, {"error": _ANOTHER_UPDATE_UNDER_WAY})]
     clock = _SteppedClock()
 
     result = _ask(fake_machine_gateway, clock)
 
     assert result.is_stopped
     assert "it is installing version 0.2.5" in result.summary
-    assert "UPDATE_IN_PROGRESS" in result.summary
+    assert f"(HTTP 409: {_ANOTHER_UPDATE_UNDER_WAY})" in result.summary
     assert result.log_tail == _LOG_TAIL
     assert len(fake_machine_gateway.requests) == 2
     assert clock.sleeps == []
 
 
-def test_a_start_the_machine_refuses_as_malformed_stops_the_update(
-    fake_machine_gateway: FakeMachineGateway,
+@pytest.mark.parametrize(
+    ("status", "sentence"),
+    [
+        pytest.param(400, _MALFORMED_REQUEST, id="malformed"),
+        pytest.param(500, "The updater's unit could not be started.", id="own-failure"),
+    ],
+)
+def test_a_start_the_machine_does_not_take_stops_the_update(
+    fake_machine_gateway: FakeMachineGateway, status: int, sentence: str
 ) -> None:
     fake_machine_gateway.reads = [machine_state("0.2.0")]
-    fake_machine_gateway.starts = [(400, {"error": "INVALID_CHANNEL"})]
+    fake_machine_gateway.starts = [(status, {"error": sentence})]
+    clock = _SteppedClock()
 
-    result = _ask(fake_machine_gateway, channel="nightly")
+    result = _ask(fake_machine_gateway, clock, channel="nightly")
 
     assert result.is_stopped
-    assert "HTTP 400" in result.summary
-    assert "INVALID_CHANNEL" in result.summary
-    assert len(fake_machine_gateway.requests_of("GET")) == 1
+    assert f"it did not start that update (HTTP {status}: {sentence})" in result.summary
+    assert len(fake_machine_gateway.requests) == 2
+    assert clock.sleeps == []
 
 
+@pytest.mark.parametrize(
+    "unanswered",
+    [
+        pytest.param(None, id="reaches-nothing"),
+        pytest.param((500, {"error": "The updater's state cannot be read."}), id="fails"),
+        pytest.param((403, {"error": "Error: Request not permitted."}), id="not-permitted"),
+    ],
+)  # fmt: skip
 def test_reads_that_reach_nothing_in_the_middle_of_a_run_are_tried_again(
-    fake_machine_gateway: FakeMachineGateway,
+    fake_machine_gateway: FakeMachineGateway, unanswered: ScriptedAnswer
 ) -> None:
     fake_machine_gateway.reads = [
         machine_state("0.2.0"),
-        None,
-        None,
+        unanswered,
+        unanswered,
         machine_state(_VERSION, "IDLE", _ended("UPDATED")),
     ]
     fake_machine_gateway.starts = [machine_state("0.2.0", "DOWNLOADING", _under_way())]
@@ -425,7 +470,7 @@ def test_a_gateway_that_never_answers_stops_the_update_after_ten_minutes() -> No
     )
 
     assert result.is_stopped
-    assert "did not say which version it runs in 10 minutes" in result.summary
+    assert "it could not be reached in 10 minutes" in result.summary
     assert "the request reached nothing" in result.summary
     assert sum(clock.sleeps) == 600.0
 
