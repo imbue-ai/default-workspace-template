@@ -43,7 +43,7 @@ class Claim(FrozenModel):
     screen_token_sha256: str = Field(
         description="The lower-case hex SHA-256 of the Screen's owner token"
     )
-    expires_at: float = Field(description="When the session ends, in unix seconds")
+    expires_at: float = Field(description="When the claim ends, in unix seconds")
 
 
 class ClaimPaths(FrozenModel):
@@ -167,7 +167,7 @@ def serve_claim(
     paths: ClaimPaths, clock: ClockInterface, poll_interval_seconds: float
 ) -> None:
     """Wait for the claim, install it, and return at its expiry. A claim that has already expired is not
-    installed: no one is admitted to a session that is over."""
+    installed: no one is admitted to a claim that is over."""
     claim = await_claim(paths.claim_path, clock, poll_interval_seconds)
     if claim.expires_at <= clock.now():
         logger.error(
@@ -176,9 +176,9 @@ def serve_claim(
         )
         return
     install_claim(claim, paths)
-    logger.info("Claimed; the session ends at {}", claim.expires_at)
+    logger.info("Claimed; the claim ends at {}", claim.expires_at)
     remaining = claim.expires_at - clock.now()
     while remaining > 0:
         clock.pause(remaining)
         remaining = claim.expires_at - clock.now()
-    logger.info("The session expired at {}", claim.expires_at)
+    logger.info("The claim expired at {}", claim.expires_at)
