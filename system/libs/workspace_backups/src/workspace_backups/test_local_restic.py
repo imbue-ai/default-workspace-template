@@ -342,6 +342,21 @@ def test_the_program_fails_and_leaves_nothing_when_restic_keeps_failing(
     assert not scratch.exists()
 
 
+def test_the_program_ends_its_zip_on_no_directory_when_it_fails_in_a_way_it_does_not_expect(
+    tmp_path: Path,
+) -> None:
+    in_the_way = tmp_path / "a-file"
+    in_the_way.write_text("where the scratch space's parent should be")
+
+    exported = subprocess.run(
+        _export_program("0123abcd", in_the_way / "scratch"), capture_output=True
+    )
+
+    assert exported.returncode != 0
+    assert b"NotADirectoryError" in exported.stderr
+    assert exported.stdout == b""
+
+
 def test_the_backups_are_listed_newest_first_with_their_tags_and_sizes(
     tmp_path: Path, workspace_root: Path, restic_wrapper_control: Path
 ) -> None:

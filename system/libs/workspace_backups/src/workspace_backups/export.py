@@ -348,6 +348,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             allowZip64=True,
             strict_timestamps=False,
         ) as archive:
+            is_exported = False
             try:
                 export_backup(
                     parsed.snapshot,
@@ -359,10 +360,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
                     stopping,
                     parsed.retry_wait_seconds,
                 )
-            except (ExportFailedError, ExportPlanError):
+                is_exported = True
+            finally:
                 # Closing the zip writes its directory, and a zip that ends on one reads as a whole backup.
-                _discard_standard_output()
-                raise
+                if not is_exported:
+                    _discard_standard_output()
         sys.stdout.buffer.flush()
     except (ExportFailedError, ExportPlanError) as e:
         _LOGGER.error("%s", e)
