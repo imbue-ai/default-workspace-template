@@ -987,6 +987,9 @@ Each of these has its own reference, read only in its situation:
   `references/stopping-when-asked.md`.
 - The update cannot be applied in place: `references/apply-outcomes.md`,
   "Migration-required updates".
+- The workspace's machine did not take the software the release names (Step
+  3a's `update-machine` or the apply says so): `references/apply-outcomes.md`,
+  "The machine did not take its update".
 
 ## 6. Teardown
 
