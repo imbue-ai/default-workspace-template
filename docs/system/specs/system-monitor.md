@@ -289,7 +289,7 @@ The workspace's own programs carry no target: nothing on the page can stop the c
 - `bands.SERVICE_BANDS` gains `resource_sampler` one past the `system-monitor` band's value, last in the built-in order.
 - The manifest: `display_name = "System Monitor"`, the description reworded; everything else as today.
   The contract tables (`docs/system/blueprint/desktop-interface/contracts.md`, `docs/system/blueprint/workspace-app-model/contracts.md`) and `system/test_app_manifests.py`'s comments follow the name.
-- The app's `pyproject.toml` gains `host-backup` (for the events reader and the settings loader); `oom-priority` is already there.
+- The app's `pyproject.toml` gains `host-backup` (for where `restic.env` is) and `workspace-backups` (for the events reader and the interval); `oom-priority` is already there.
 - READMEs: the app's, the package's, `system/apps/README.md`, `docs/system/workspace-internals.md`, the root README, and the build-app skill's port note.
 
 ## 6. Tests
