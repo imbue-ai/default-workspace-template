@@ -1106,3 +1106,31 @@ def test_a_members_listing_with_a_line_that_cannot_be_read_sends_nothing(
     assert rc == message_chat.EXIT_FAILED
     assert _calls_after_the_listing(fake_mngr) == []
     assert repr(unreadable_line) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("unreadable_seq", ["", "two", "-1"])
+def test_an_unarchived_member_with_no_readable_chat_seq_sends_nothing(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    unreadable_seq: str,
+) -> None:
+    """With no position it cannot be ranked against the chat's other unarchived members, so
+    any of them could be the active one; an archived member's position is never read."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        f"{_CHAT_ID}|not-read|{_ARCHIVED_AT}\n"
+        + _listed_member(_SUCCESSOR_ID, 2)
+        + f"agent-3|{unreadable_seq}|\n",
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_FAILED
+    assert _calls_after_the_listing(fake_mngr) == []
+    assert f"agent agent-3 has no readable chat_seq ({unreadable_seq!r})" in (
+        capsys.readouterr().err
+    )
