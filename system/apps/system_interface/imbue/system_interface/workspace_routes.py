@@ -1110,7 +1110,7 @@ WORKSPACE_OPERATION_BY_ROUTE: Final[dict[tuple[str, str], str]] = {
     ("POST", CHAT_MESSAGE_ROUTE): OPERATION_CHATS_MESSAGE_SEND,
 }
 
-# A view takes the variable parts of its route's path, which only the message route has.
+# A view takes the variable parts of its route's path.
 _VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[..., ResponseReturnValue]]] = {
     ("GET", STATUS_ROUTE): workspace_status,
     ("GET", SHARING_ROUTE): read_sharing,
