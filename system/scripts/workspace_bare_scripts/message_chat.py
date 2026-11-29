@@ -18,7 +18,8 @@ addressed by its chat id (``$MINDS_CHAT_ID`` on an agent the chat app created; t
 id of its first agent, so ``$MNGR_AGENT_ID`` for an agent that is its own chat),
 never by its mngr name: a rename changes the name mid-task, and once a chat can
 hand off between agents (``docs/system/blueprint/chat-agent-split/``) the chat
-app is the only thing that knows which agent is currently taking its messages.
+app is what knows which agent is currently taking its messages (mngr's labels
+only mirror its record).
 The message is POSTed to the chat app's own send route on loopback, and the
 route's verdict is the script's exit status, in ``mngr message``'s vocabulary:
 
@@ -27,7 +28,7 @@ route's verdict is the script's exit status, in ``mngr message``'s vocabulary:
     7  delivered, but the agent's input is blocked on a dialog (``mngr
        message``'s "delivered but blocked" code)
     8  the chat is gone: the chat app does not know it and mngr has no agent
-       by its id, so no later try can deliver it (``mngr``'s code for a target
+       for it, so no later try can deliver it (``mngr``'s code for a target
        that does not exist)
 
 ``mngr message`` is used only as a BACKOFF, when the chat app cannot take the
@@ -41,6 +42,16 @@ already put the text in the pane. The backoff passes ``--start``: the chat app's
 route revives a stopped agent on send, so the backoff does the same. Its verdict
 is read from mngr's JSONL events as well as its exit status, because an id that
 matches no agent exits 0 having sent nothing.
+
+The backoff addresses the chat's active agent, which is not always the one the
+chat's id names: once the chat has moved to another agent, that first agent is
+archived, and ``--start`` on it would relaunch it into its old conversation. So
+it first lists the chat's members with ``mngr list``, by the ``chat_id`` label
+each carries, and takes the one with the highest ``chat_seq`` that is not
+archived. A chat with no member listed never moved, and is addressed by its
+id. When the listing names no one agent (there is no ``mngr``, ``mngr list``
+fails, a line of it cannot be read, or every member is archived), the backoff
+does nothing and the script exits 1.
 
 A 503 means the chat app is up but not ready (it has not read its agent list
 from mngr yet, or the agent's daemon is still starting), so it is retried for a
@@ -68,8 +79,9 @@ final there too, and so is a resend of the queue that failed after the restart
 (1, nothing sent); a resend that landed behind a dialog is a blocked send (7
 when no message follows; a message still follows it, and its send's code is
 the exit). Only when the chat app cannot take the restart does
-``mngr start --restart --no-resume`` do it, and ``mngr message`` then carries
-the text. A restart with no message exits 0 once the agent is back.
+``mngr start --restart --no-resume`` do it, on the active agent the send's
+backoff would address, and ``mngr message`` then carries the text to that same
+agent. A restart with no message exits 0 once the agent is back.
 
 ``--create`` makes a new chat instead of messaging one, through the chat app's
 create route, so the chat is what a launcher-started chat would be: the app mints its id,
@@ -616,7 +628,11 @@ class _ActiveAgentUnknownError(Exception):
 def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
     """The id of the agent taking the chat's messages, for the backoffs to address.
 
-    Raises ``_ActiveAgentUnknownError`` when the listing cannot be read.
+    Every agent a chat moved to carries the chat's id as its ``chat_id`` label, and so does
+    each agent it archived; the active one is the member with the highest ``chat_seq`` that
+    is not archived. No member at all is a chat that never moved, whose agent is the one its
+    id names. Raises ``_ActiveAgentUnknownError`` when the listing names no one agent: it
+    could not be run or read, or every member it shows is archived.
     """
     completed = _run_mngr(
         _members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd
@@ -674,8 +690,8 @@ def _backoff_agent_id(chat_id: str, cwd: Path | None) -> str | None:
         return None
 
 
-def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
-    """The backoff: ``mngr message --start`` straight to the agent, its verdict in this script's codes.
+def send_through_mngr(agent_id: str, text: str, cwd: Path | None = None) -> int:
+    """The backoff: ``mngr message --start`` to the chat's active agent, its verdict in this script's codes.
 
     ``EXIT_CHAT_GONE`` when mngr has no agent by that id: it then exits 0 having sent nothing
     (its ``--on-error`` default is ``continue``), and only the missing ``message_sent`` event
@@ -683,7 +699,7 @@ def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
     ``message_error`` event in that output, so it is passed on to stderr.
     """
     completed = _run_mngr(
-        ["mngr", "message", chat_id, "--start"],
+        ["mngr", "message", agent_id, "--start"],
         text,
         ["--format", "jsonl"],
         capture_stdout=True,
@@ -699,19 +715,19 @@ def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
     if completed.returncode == EXIT_DELIVERED and not _jsonl_events(
         completed.stdout, MESSAGE_SENT_EVENT
     ):
-        print(f"`mngr message` found no agent with id {chat_id}", file=sys.stderr)
+        print(f"`mngr message` found no agent with id {agent_id}", file=sys.stderr)
         return EXIT_CHAT_GONE
     return _script_exit_for_mngr_exit(completed.returncode)
 
 
-def restart_through_mngr(chat_id: str) -> int:
-    """The backoff: ``mngr start --restart --no-resume`` on the agent, its verdict in this script's codes.
+def restart_through_mngr(agent_id: str) -> int:
+    """The backoff: ``mngr start --restart --no-resume`` on the chat's active agent, its verdict in this script's codes.
 
     ``EXIT_CHAT_GONE`` when mngr matched no agent by that id, which it answers with exit 0
     and no ``start_result`` event.
     """
     completed = _run_mngr(
-        ["mngr", "start", chat_id, "--restart", "--no-resume", "--format", "jsonl"],
+        ["mngr", "start", agent_id, "--restart", "--no-resume", "--format", "jsonl"],
         None,
         [],
         capture_stdout=True,
@@ -721,7 +737,7 @@ def restart_through_mngr(chat_id: str) -> int:
     if completed.returncode == EXIT_DELIVERED and not _jsonl_events(
         completed.stdout, START_RESULT_EVENT
     ):
-        print(f"`mngr start` found no agent with id {chat_id}", file=sys.stderr)
+        print(f"`mngr start` found no agent with id {agent_id}", file=sys.stderr)
         return EXIT_CHAT_GONE
     return _script_exit_for_mngr_exit(completed.returncode)
 
@@ -933,8 +949,9 @@ def _backoff_verdict(returncode: int, chat_app_outcome: Outcome) -> int:
     """A backoff ``mngr`` run's status, except that a missing agent is a gone chat only when the
     chat app said it does not know the chat either.
 
-    Only the chat app knows which chats exist; the id names the chat's first agent, which is
-    not the chat once a handoff has retired it.
+    Only the chat app knows which chats exist: the agent addressed was chosen from mngr's
+    labels, which only mirror the chat's record, so mngr not having it says nothing about the
+    chat itself.
     """
     if returncode == EXIT_CHAT_GONE and chat_app_outcome is Outcome.UNREACHABLE:
         return EXIT_FAILED
