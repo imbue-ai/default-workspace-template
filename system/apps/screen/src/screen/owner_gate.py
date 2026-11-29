@@ -65,6 +65,7 @@ PARTITIONED_OWNER_SESSION_COOKIE_NAME: Final[str] = "screen_owner_session_partit
 OWNER_SESSION_COOKIE_NAMES: Final[tuple[str, ...]] = (OWNER_SESSION_COOKIE_NAME, PARTITIONED_OWNER_SESSION_COOKIE_NAME)
 
 OWNER_SESSION_REQUIRED: Final[str] = "an owner session is required"
+LOOPBACK_ONLY_REFUSAL: Final[str] = "a gated Screen answers this route from loopback alone"
 OWNER_TOKEN_REFUSED: Final[str] = "the owner token is not this Screen's"
 
 # Where the gate is kept on the Flask app, so the identity checks know the identity header is to be ignored.
@@ -231,6 +232,12 @@ def is_owner_gate_installed(app: Flask) -> bool:
     return OWNER_GATE_EXTENSION in app.extensions
 
 
+def is_loopback_request() -> bool:
+    """Whether the request comes from inside the sandbox (loopback, under a loopback ``Host``) rather than over a
+    tunnel with the owner session."""
+    return is_loopback_address(request.remote_addr) and is_loopback_host(request.host)
+
+
 def install_owner_gate(app: Flask, gate: OwnerGate) -> None:
     """Admit only the owner to every route of ``app`` and restrict who may frame it. Install it before any other
     request hook, so nothing runs for a request the gate refuses."""
@@ -244,7 +251,7 @@ def install_owner_gate(app: Flask, gate: OwnerGate) -> None:
             return _refuse(OTHER_ORIGIN_REFUSAL, HTTP_FORBIDDEN)
         if request.method == "GET" and OWNER_TOKEN_QUERY_PARAMETER in request.args:
             return _trade_owner_token_for_session(gate)
-        if is_loopback_address(request.remote_addr) and is_loopback_host(request.host):
+        if is_loopback_request():
             return None
         if read_owner_token_sha256(gate) is not None and has_owner_session(gate, request.cookies):
             return None

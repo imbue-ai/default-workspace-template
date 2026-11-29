@@ -19,8 +19,10 @@ from werkzeug.datastructures import MultiDict
 from werkzeug.test import TestResponse
 
 from app_schema.testing import assert_request_guard_refuses_unknown_provenance
+from mock_messenger_test import RecordingLauncher
 from screen.errors import ScreenConfigurationError
 from screen.main import main
+from screen.owner_gate import LOOPBACK_ONLY_REFUSAL
 from screen.owner_gate import OWNER_SESSION_COOKIE_NAME
 from screen.owner_gate import OwnerGate
 from screen.owner_gate import PARTITIONED_OWNER_SESSION_COOKIE_NAME
@@ -340,6 +342,23 @@ def test_in_gate_mode_the_identity_header_is_ignored_and_the_session_is_the_owne
     assert session.status_code == 200, session.get_json()
     assert session.get_json()["is_owner"] is True
     assert session.get_json()["name"] == "Owner"
+
+
+def test_a_gated_screen_runs_a_command_for_loopback_alone(
+    gated_client: FlaskClient, owner_gate: OwnerGate, service: ScreenService
+) -> None:
+    start_service_stack(service)
+    assert isinstance(service.launcher, RecordingLauncher)
+    body = '{"command": ["xterm"]}'
+
+    tunnelled = gated_client.post("/api/run", data=body, headers=_owner_cookie(owner_gate), environ_base=_TUNNEL)
+
+    assert tunnelled.status_code == 403
+    assert tunnelled.get_json() == {"detail": LOOPBACK_ONLY_REFUSAL}
+    assert service.launcher.commands == []
+
+    assert gated_client.post("/api/run", data=body).status_code == 200
+    assert service.launcher.commands == [("xterm",)]
 
 
 def test_every_gated_response_carries_the_frame_ancestors_policy(

@@ -203,6 +203,7 @@ With it unset, as in every workspace, the guard stands and nothing here applies.
 The service reads the file on every request that is not loopback; while it is absent, empty or not a hash, only loopback is admitted.
 In gate mode `X-Imbue-Identity` is not read and every admitted request is the owner: a loopback request whose `Host` names loopback (`127.0.0.1`, `localhost` or `[::1]`) is admitted as is, a GET carrying the matching `?owner_token=` sets the owner session cookies and redirects to the same URL without it, and every other request, WebSocket included, needs that session or is refused with 401.
 A request that its browser marks (`Sec-Fetch-Site`) as made by a page of another origin is refused with 403 unless it is a GET or HEAD navigation, since every `*.modal.host` page is same-site with the Screen and so carries its session cookies, and a page the sandbox's sign-in browser shows can reach the Screen over loopback.
+`POST /api/run` answers loopback alone there, and a request that carries the owner session 403: the session belongs to someone outside the sandbox, and nothing in a sandbox runs a command a caller names.
 Every response carries `frame-ancestors` naming the web client's origin, and the access log never shows the token.
 The README's "Gate mode" gives the cookies and their checks.
 

@@ -205,6 +205,9 @@ logged and treated the same way.
   under either name is tried: `modal.host` is not on the Public Suffix List, so any Modal
   customer's page can set same-named cookies for the parent domain.
 - `X-Imbue-Identity` is not read: no proxy stamps it, so it is the client's own to set.
+- `POST /api/run` answers loopback alone: a request that carries the owner session is answered
+  403 `{"detail": "a gated Screen answers this route from loopback alone"}`. The session belongs
+  to someone outside the sandbox, and nothing in a sandbox runs a command a caller names.
 - Every response carries `Content-Security-Policy: frame-ancestors <SCREEN_FRAME_ANCESTORS>`,
   replacing any `frame-ancestors` directive a response already had.
 

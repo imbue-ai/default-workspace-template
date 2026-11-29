@@ -68,8 +68,10 @@ from screen.errors import ScreenNotRunningError
 from screen.errors import WindowToolError
 from screen.identity import AGENT_ID_HEADER
 from screen.identity import AGENT_NAME_HEADER
+from screen.owner_gate import LOOPBACK_ONLY_REFUSAL
 from screen.owner_gate import OwnerGate
 from screen.owner_gate import install_owner_gate
+from screen.owner_gate import is_loopback_request
 from screen.primitives import APP_DESCRIPTION
 from screen.primitives import APP_DISPLAY_NAME
 from screen.primitives import AgentId
@@ -129,6 +131,9 @@ _OWNER_ONLY_PATH_PREFIXES: Final[tuple[str, ...]] = (
     OPEN_URL_PATH,
     "/browsers",
 )
+# In gate mode the owner session belongs to someone outside the sandbox, who is given the display and nothing that
+# runs a command they name: these answer loopback alone there.
+_GATED_LOOPBACK_ONLY_PATH_PREFIXES: Final[tuple[str, ...]] = ("/api/run",)
 # Rules under an owner-only prefix that the lease arbitrates instead (a session in control, or the owner).
 _LEASE_ARBITRATED_RULES: Final[frozenset[str]] = frozenset({CANCEL_PENDING_URL_RULE})
 # The multipart fields of a drop and of a pasted image, beside ``session_id``.
@@ -183,8 +188,8 @@ def _error(detail: str, status: int) -> Response:
     return error_response(detail, status)
 
 
-def _is_owner_only_path(path: str) -> bool:
-    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in _OWNER_ONLY_PATH_PREFIXES)
+def _is_under_any(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes)
 
 
 def _control_answer(is_ok: bool, control: dict[str, Any]) -> Response:
@@ -220,13 +225,19 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy, 
     else:
         install_owner_gate(app, owner_gate)
 
+        @app.before_request
+        def refuse_commands_from_beyond_loopback() -> ResponseReturnValue | None:
+            if _is_under_any(request.path, _GATED_LOOPBACK_ONLY_PATH_PREFIXES) and not is_loopback_request():
+                return _error(LOOPBACK_ONLY_REFUSAL, HTTP_FORBIDDEN)
+            return None
+
     # the visitor gate
 
     @app.before_request
     def refuse_visitors_on_owner_routes() -> ResponseReturnValue | None:
         if request.url_rule is not None and request.url_rule.rule in _LEASE_ARBITRATED_RULES:
             return None
-        if _is_owner_only_path(request.path) and not is_owner_request():
+        if _is_under_any(request.path, _OWNER_ONLY_PATH_PREFIXES) and not is_owner_request():
             return _error(VISITOR_REFUSAL, HTTP_FORBIDDEN)
         return None
 
