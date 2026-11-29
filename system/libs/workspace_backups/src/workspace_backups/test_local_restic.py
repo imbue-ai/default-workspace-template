@@ -36,6 +36,8 @@ _BIG_FILE_BYTES = 32 * _KIB
 _MAX_PATTERNS = 2000
 # 1975-06-01: before the earliest time a zip holds.
 _BEFORE_ZIP_TIME = 170_000_000
+# The record a finished zip ends on, which a reader takes as the sign of a whole one.
+_END_OF_ZIP_DIRECTORY = b"PK\x05\x06"
 
 
 def _write(path: Path, size_bytes: int) -> None:
@@ -336,6 +338,7 @@ def test_the_program_fails_and_leaves_nothing_when_restic_keeps_failing(
 
     assert exported.returncode == EXIT_FAILED
     assert b"could not restore a batch" in exported.stderr
+    assert _END_OF_ZIP_DIRECTORY not in exported.stdout
     assert not scratch.exists()
 
 

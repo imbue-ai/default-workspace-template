@@ -280,6 +280,12 @@ def export_backup(
             _dump_file(out, snapshot_id, step, errors_path)
 
 
+def _discard_standard_output() -> None:
+    """Point standard output nowhere, so that what is still to be flushed to it, at the latest as the
+    interpreter exits, reaches no reader."""
+    os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+
+
 def _parse_arguments(arguments: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="backup-export",
@@ -342,24 +348,28 @@ def main(arguments: Sequence[str] | None = None) -> int:
             allowZip64=True,
             strict_timestamps=False,
         ) as archive:
-            export_backup(
-                parsed.snapshot,
-                scratch,
-                archive,
-                parsed.batch_bytes,
-                parsed.big_file_bytes,
-                parsed.max_patterns,
-                stopping,
-                parsed.retry_wait_seconds,
-            )
+            try:
+                export_backup(
+                    parsed.snapshot,
+                    scratch,
+                    archive,
+                    parsed.batch_bytes,
+                    parsed.big_file_bytes,
+                    parsed.max_patterns,
+                    stopping,
+                    parsed.retry_wait_seconds,
+                )
+            except (ExportFailedError, ExportPlanError):
+                # Closing the zip writes its directory, and a zip that ends on one reads as a whole backup.
+                _discard_standard_output()
+                raise
         sys.stdout.buffer.flush()
     except (ExportFailedError, ExportPlanError) as e:
         _LOGGER.error("%s", e)
         return EXIT_FAILED
     except BrokenPipeError:
         # Nothing reads the zip any more: the download was given up, or the shell that started it is gone.
-        # Standard output is pointed elsewhere so the interpreter's own flush of it at exit has somewhere to go.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        _discard_standard_output()
         return EXIT_FAILED
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
