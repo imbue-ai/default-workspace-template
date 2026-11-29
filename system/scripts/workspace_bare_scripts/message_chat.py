@@ -622,7 +622,7 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
         _members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd
     )
     if completed is None:
-        return chat_id
+        raise _ActiveAgentUnknownError("there is no `mngr` to list the chat's agents")
     if completed.returncode != 0:
         raise _ActiveAgentUnknownError(
             f"`mngr list` exited with code {completed.returncode}"
