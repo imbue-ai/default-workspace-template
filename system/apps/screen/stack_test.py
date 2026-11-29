@@ -90,8 +90,11 @@ def test_a_workspaces_start_leaves_the_desktop_sessions_panel_alone(service: Scr
 def test_a_start_without_the_panel_names_the_panel_less_session_before_the_session_starts(
     service: ScreenService, fake_supervisor: FakeSupervisor, tmp_path: Path
 ) -> None:
-    start_service_stack(service)
-    assert ("start", "screen-session") in fake_supervisor.calls
+    # A session that refuses to start ends the start there, so what is on disk then was written before it.
+    fake_supervisor.failing_programs.add("screen-session")
+    service.ensure_started()
+    assert wait_until(lambda: service.stack.lifecycle == Lifecycle.STOPPED)
+    assert ("start", "screen-neko") not in fake_supervisor.calls
     assert (tmp_path / "home" / XFCE_SESSION_CHANNEL_RELATIVE_PATH).read_text() == render_xfce_session_channel(None)
 
 
