@@ -40,7 +40,7 @@ def test_the_request_guard_admits_the_web_client_to_the_rule_of_every_workspace_
     assert all(
         rule.startswith(WEB_CLIENT_ROUTE_PATH_PREFIX) for rule in WORKSPACE_ROUTE_RULES
     )
-    # The one route with a variable part, which the table and Flask spell differently.
+    # A route with a variable part, which the table and Flask spell differently.
     assert ("POST", CHAT_MESSAGE_ROUTE) in WORKSPACE_ROUTE_TABLE
     assert "/api/workspace/chats/<chat_id>/message" in WORKSPACE_ROUTE_RULES
 
