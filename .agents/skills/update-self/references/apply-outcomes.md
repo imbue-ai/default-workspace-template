@@ -104,6 +104,10 @@ through 5b's fast-forward check. A merge already landed and rolled back, or
 one that leaves an earlier update's rollback in place, goes back to the worker
 as a retry does (exit 2).
 
+One exit 1 is not a wait: an `error:` saying the workspace's machine did not
+take the release's software ends the pass. See "The machine did not take its
+update" below.
+
 ## Needs a decision -- nothing applied
 
 The worker found something the user built that the update cannot keep (its
@@ -121,6 +125,92 @@ other answer re-lands the kept pass (`resuming-after-a-decision.md`),
 catching the worker up first when the workspace moved on meanwhile. A later
 update started before they answer sets the kept pass aside (Step 3b archives
 its branch), and the decision is then that update's to ask again.
+
+## The machine did not take its update -- nothing changed
+
+A release names the version of the doorway it was released with, in its
+`system/config/doorway.toml`. The doorway is the software of the workspace's
+machine that serves the workspace's gateway, and it runs outside the
+workspace. SKILL.md Step 3a's `update-machine` asks the machine for that
+version before the pass changes anything in the workspace, and the apply asks
+the same way before it lands an update, so a pass that skipped Step 3a still
+lands nothing. When the machine does not take the version, either command
+exits non-zero and the pass ends:
+
+- **Nothing in the workspace was changed.** No part of the release was merged,
+  installed or restarted, and the workspace runs the template it had.
+- **The verdict is already recorded.** The command recorded `STUCK`, with the
+  reason as its detail: the version the machine was asked for, what the
+  machine answered, and the end of its log. The user reads it where they read
+  how any update ended. Record no other verdict.
+- **The command's `error:` text is the same reason**, with the end of the
+  machine's log in full below it.
+
+What the machine has done by itself depends on what it answered. The reason
+quotes the machine's own words:
+
+| The reason says | What happened on the machine | The machine now |
+|---|---|---|
+| `ROLLED_BACK` | It installed the version, and the new doorway did not come up serving as the one before it had. | Put its previous version back by itself, and runs it. |
+| `FAILED` with `REPOSITORY_NOT_REACHED`, `REPOSITORY_REFUSED`, `VERSION_NOT_FOUND` or `INSTALL_FAILED` | It could not read its package repository, the repository's signature did not verify, the workspace's release channel does not list the version, or the install failed before it changed anything. | Installed nothing, and runs the version it had. |
+| `FAILED` with `NO_WAY_BACK` | The new version did not come up, and the previous one could not be put back. | Holds the new version, which may serve this workspace nothing, so requests to connected services may fail. A newer release of the machine's software fixes it, or a repair from Imbue Studio on a computer. |
+| no outcome in ten minutes | Its update is still going, or stopped part-way (`STALLED`). | Finishes by itself where it can. A later update of the workspace takes a stalled one up again. |
+| it refused, installing another version | Another update of the machine was under way. | That update ends by itself. |
+| it could not be reached | No request reached the machine's gateway for a minute, which is longer than its restart takes. | Not known from here. |
+| its gateway did not say which version it runs | The gateway answered the first read with something other than how the update stands, which is a failure to ask: a missing or wrong gateway password (HTTP 401), or a failure of the gateway's own. | As it was: nothing was asked of it. |
+| the release does not say which version | The release's `system/config/doorway.toml` is neither a version nor none, so the machine was asked for nothing. | As it was. The release is at fault: report it. |
+| it did not start that update, or any other word | The machine refused the request or failed to start its updater (the HTTP status and what it said are quoted), or a newer machine used a word this release of the skill does not know. | Not known from here: pass what it said on as it is. |
+
+In every row but `NO_WAY_BACK` and the two "not known", the workspace keeps
+working on the template and the machine software it had.
+
+A gateway that refuses the read as not permitted (HTTP 403) or has no such
+route (HTTP 404) is not in this table: it is the gateway of a machine that
+does not update itself, and the command goes on. So it does for a workspace
+whose gateway is the Imbue Studio app's while that app is closed: the user's
+own computer does not update its software from a workspace.
+
+**End the pass**, each command on its own:
+
+1. When it was the apply that stopped (5b), bring the paused chats back
+   (`run-status resume-chats`, without `--landed`, and with `--wip-commit <sha>`
+   when 5b's save made a commit), release the `editing critical app` leases
+   you took, and stop the worker, keeping its branch (`mngr stop update-self`).
+2. Run SKILL.md Step 6's opening commands, then release the `updating
+   workspace` lease (`tk close "$UPDATE_LEASE_ID" "The machine did not take its
+   update."`) and close the tracking ticket if Step 3b opened one.
+3. Tell the user, as `results-message.md` has it for a `stuck` result: that
+   the update did not start on the workspace and nothing in it was changed,
+   what the machine did (the row above, in plain words), and a technical
+   block with the `error:` text verbatim. Then show them this chat, as Step 6
+   ends.
+
+**What happens next is the user's and yours to decide together**; the pass
+does neither by itself:
+
+- **Try again.** A retry is a new pass from SKILL.md Step 1, never a re-run
+  of the command inside this one: it asks the machine again, and each ask has
+  the machine install again. It is worth it once the cause is gone: the
+  repository can be reached, the other update has ended. The workspace's own
+  schedule does not try a release again after an update it started for that
+  release failed, so a retry starts when the user asks for one, here or with
+  "Update now".
+- **Look into why.** The machine answers how its last update went to any
+  agent in the workspace, whenever it is asked:
+
+  ```bash
+  curl -sS -H "X-Latchkey-Gateway-Password: $LATCHKEY_GATEWAY_PASSWORD" \
+      "$LATCHKEY_GATEWAY/machine/update"
+  ```
+
+  `last_run` holds the outcome, the reason, and `log_tail`, which is what the
+  machine's package tools printed. The workspace's Updates tab in Imbue Studio
+  shows the user the machine's version and how its last update ended. The
+  machine's software lives outside the workspace and cannot be repaired from
+  inside it. A cause in the release itself (its doorway does not start on
+  this machine, or its release channel does not list the version it names) is
+  a defect in built-in code: report it per
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/report-built-in-issues.md`.
 
 ## An interrupted apply
 
@@ -229,7 +319,9 @@ reports the workspace by it. Choose it by what happened:
   a step the update depends on failed, the apply ended in an emergency
   (exit 3), Step 2 reported a fault, or this chat keeps stopping for a reason
   you cannot find or fix (`resuming-after-a-restart.md`). The watchdog
-  records it for a lead whose chat was deleted.
+  records it for a lead whose chat was deleted, and `update-machine` and the
+  apply record it themselves for a machine that did not take the release's
+  software ("The machine did not take its update").
 
 `STUCK` and `REFUSED` say different things to the user, but the app reports
 both, and `NEEDS_RECREATION`, as failures. `NEEDS_DECISION` is not a failure:

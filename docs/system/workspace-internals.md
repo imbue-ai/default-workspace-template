@@ -58,6 +58,9 @@ is named `<app>-<role>`.
 - `apps` / `skills` / `routines` - Top-level symlinks to `system/apps/`,
   `.agents/skills/` and `system/routines/` for discoverability
 - `system/config/parent.toml` - Upstream repo for pulling updates
+- `system/config/doorway.toml` - The version of the machine's doorway a
+  release was released with, which a workspace's update asks its machine for
+  before it changes anything in the workspace
 - `.mngr/settings.toml` - Agent types, create templates, command defaults
 - `.agents/skills/` - Agent skills (task delegation, app building, self-update)
 - `system/scripts/` - Utility and provisioning scripts

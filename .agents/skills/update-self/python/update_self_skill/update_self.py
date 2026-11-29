@@ -116,6 +116,21 @@ belong in tested code rather than agent prose:
     that drops the graft once a merge has landed. ``--drop`` removes the
     recorded graft whatever the histories: the pass's teardown.
 
+``update-machine``
+    Ask the workspace's machine for the doorway the release names, before the
+    update changes anything in the workspace. A release names the version of the
+    machine's doorway it was released with in ``system/config/doorway.toml``, and
+    this reads the target ref's copy of that file, not the checkout's. It asks
+    nothing when the release names no version, when the environment names no
+    gateway, when the gateway does not serve the machine's update (it answers
+    403 or 404), when the gateway is the Imbue Studio app's and the app is
+    closed, and when the machine runs that version already. Otherwise it asks the machine to update
+    to exactly that version on the workspace's release channel and waits for
+    the run to end. A machine that updated, or that runs a later version, lets
+    the update go on. Any other answer ends the run: the command records the
+    ``STUCK`` verdict with the reason (the version asked for, what the machine
+    answered, and the end of its log) and exits non-zero with the same reason.
+
 ``apply``
     Land a prepared merge and make the live workspace consistent with it, as
     one atomic, idempotent, rollback-on-failure motion inside a single
@@ -129,7 +144,10 @@ belong in tested code rather than agent prose:
     ``mngr``. A full-information marker under ``data/.state/update-apply/``
     makes an interruption detectable: written before the merge, updated per
     phase, cleared on every exit path. Exit codes: 0 applied / 2 rolled back /
-    3 emergency / 1 precondition (nothing changed).
+    3 emergency / 1 precondition (nothing changed). An update's landing
+    (``--target-ref``) first asks the machine as ``update-machine`` does, so no
+    release lands on a machine that did not take its doorway; that stop is a
+    precondition too.
 
 ``recover``
     Roll an interrupted apply back from its marker. ``--if-stale`` is the
@@ -159,7 +177,8 @@ verdict and record the Imbue Studio app, bootstrap and the system interface read
 ``update_layout``, ``update_banding``, ``update_runtime``,
 ``update_environment``, ``update_probes``, ``update_ledger``,
 ``update_history_bridge``, ``update_whats_new`` (what ``changelog-entries``
-lists), ``update_apply`` (the apply and recover
+lists), ``update_machine`` (asking the machine for the doorway a release
+names), ``update_apply`` (the apply and recover
 orchestration), ``update_chat_pause`` (``run-status stop-chats`` /
 ``resume-chats``), ``update_app_pause`` (``run-status stop-apps`` /
 ``resume-apps``), ``update_resume_note`` (the note a resumed chat is
@@ -208,6 +227,7 @@ from update_self_skill.update_apply import (
 from update_self_skill.update_apply_contract import (
     DEFAULT_RECOVER_GRACE_SECONDS,
     ENV_DRI_AGENT,
+    RUN_VERDICT_STUCK,
     RUN_VERDICTS,
     STARTED_BY_VALUES,
     RunStatus,
@@ -248,6 +268,13 @@ from update_self_skill.update_history_bridge import (
     drop_history_bridge,
 )
 from update_self_skill.update_layout import FRONTEND_BUNDLES, PROVISIONER_SCRIPT
+from update_self_skill.update_machine import (
+    DOORWAY_CONFIG_PATH,
+    MachineGateway,
+    MachineUpdateStoppedError,
+    stop_detail,
+    update_machine_for_release,
+)
 from update_self_skill.update_runtime import (
     ApplyPreconditionError,
     HttpClient,
@@ -263,6 +290,7 @@ from update_self_skill.update_target import (
     fetch_desktop_template_ref,
     is_workspace_without_update_settings,
     read_channel_template_ref,
+    read_release_channel,
     resolve_target,
 )
 from update_self_skill.update_whats_new import list_whats_new
@@ -944,6 +972,52 @@ def _cmd_bridge_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _update_machine_or_stop(ref: str, repo_root: Path) -> str:
+    """Ask this workspace's machine for the doorway ``ref`` names, and say what that came to.
+
+    Asked before the update changes anything in the workspace. A machine that does not take
+    the doorway ends the run: the ``STUCK`` verdict is recorded with the reason, which is
+    where the owner reads it, and the same reason is raised for the agent running the update.
+    """
+    result = update_machine_for_release(
+        _file_at(ref, DOORWAY_CONFIG_PATH, repo_root),
+        read_release_channel(repo_root),
+        MachineGateway.from_environ(os.environ),
+    )
+    if not result.is_stopped:
+        return result.summary
+    reason = f"{result.summary} Nothing in this workspace was changed."
+    _record_run_verdict(
+        repo_root,
+        os.environ.get(ENV_DRI_AGENT, ""),
+        RUN_VERDICT_STUCK,
+        detail=stop_detail(reason, result.log_tail),
+    )
+    log_tail = result.log_tail.strip()
+    raise MachineUpdateStoppedError(
+        f"{reason}\n"
+        "The update stops here, and its STUCK verdict is recorded with this reason: record "
+        "no other, and do not ask the machine again in this pass. What the machine has done "
+        "by itself, and what you and the user decide next, is in this skill's "
+        'references/apply-outcomes.md, "The machine did not take its update".'
+        + (f"\n--- the end of the machine's log ---\n{log_tail}" if log_tail else "")
+    )
+
+
+def _cmd_update_machine(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    if not _names_commit(args.ref, repo_root):
+        print(
+            f"error: {args.ref} does not name a commit in this workspace, so there is no "
+            "release to read the machine's version from. The machine was asked for nothing, "
+            "and no verdict was recorded.",
+            file=sys.stderr,
+        )
+        return 1
+    print(_update_machine_or_stop(args.ref, repo_root))
+    return 0
+
+
 def _parse_worker_bundles(values: list[str] | None) -> dict[str, str] | None:
     """``--worker-bundle APP=PATH`` occurrences as a mapping; None when none were given."""
     if not values:
@@ -996,9 +1070,14 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         )
     except ValueError as exc:
         raise SystemExit(f"error: --pass-scope: {exc}") from exc
+    repo_root = _repo_root(args).resolve()
+
+    def require_machine(target_ref: str) -> None:
+        sys.stderr.write(f"{_update_machine_or_stop(target_ref, repo_root)}\n")
+
     return apply_update(
         args.merge_ref,
-        _repo_root(args).resolve(),
+        repo_root,
         ff_only=args.ff_only,
         worker_bundles=_parse_worker_bundles(args.worker_bundle),
         target_ref=args.target_ref,
@@ -1008,6 +1087,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         sweep_homes=default_sweep_homes(),
         keep_rollback_point=args.keep_rollback_point,
         pass_scope=pass_scope,
+        require_machine=require_machine,
     )
 
 
@@ -1077,17 +1157,24 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
-    repo_root = _repo_root(args).resolve()
+def _record_run_verdict(
+    repo_root: Path,
+    recorder: str,
+    verdict: str,
+    *,
+    detail: str = "",
+    resulting_ref: str = "",
+    in_place_compatible_ref: str = "",
+) -> None:
+    """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
-    recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
     status = _run_status_for_recorder(repo_root, recorder, now)
-    status.verdict = args.verdict
-    status.detail = args.detail
-    status.resulting_ref = args.resulting_ref
-    status.in_place_compatible_ref = args.in_place_compatible_ref
+    status.verdict = verdict
+    status.detail = detail
+    status.resulting_ref = resulting_ref
+    status.in_place_compatible_ref = in_place_compatible_ref
     status.verdict_at = now()
     # A verdict ends the run, so a hold it was recorded under ends with it,
     # and so does the worker it had delegated to.
@@ -1095,6 +1182,17 @@ def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
     status.hold_detail = ""
     status.worker_agent_name = None
     write_run_status(status, repo_root, now)
+
+
+def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    _record_run_verdict(
+        _repo_root(args).resolve(),
+        args.chat or os.environ.get(ENV_DRI_AGENT, ""),
+        args.verdict,
+        detail=args.detail,
+        resulting_ref=args.resulting_ref,
+        in_place_compatible_ref=args.in_place_compatible_ref,
+    )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
@@ -1530,6 +1628,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bridge_parser.set_defaults(func=_cmd_bridge_history)
 
+    machine_parser = sub.add_parser(
+        "update-machine",
+        help="Ask the workspace's machine for the doorway the release names, before "
+        "the update changes anything in the workspace; a machine that does not take "
+        "it ends the run, with the reason recorded and printed.",
+        parents=[common],
+    )
+    machine_parser.add_argument(
+        "--ref",
+        required=True,
+        help="The resolved target ref, whose system/config/doorway.toml names the version.",
+    )
+    machine_parser.set_defaults(func=_cmd_update_machine)
+
     apply_parser = sub.add_parser(
         "apply",
         help="Land a prepared merge and make the live workspace consistent with "
@@ -1567,8 +1679,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="The release this update lands (update-self mode, which requires "
         "--ff-only): enables the VERSION_HISTORY.md ledger entry and the post-success "
-        "`env-converge upgrade`, and refuses a merge ref that still carries a "
-        "rollback of an earlier update it has not reverted.",
+        "`env-converge upgrade`, refuses a merge ref that still carries a "
+        "rollback of an earlier update it has not reverted, and first asks the "
+        "workspace's machine for the doorway the release names, as update-machine does.",
     )
     apply_parser.add_argument(
         "--keep-rollback-point",
