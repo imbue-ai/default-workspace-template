@@ -71,7 +71,7 @@ def parse_candidates(entries: Any) -> tuple[MediaCandidate, ...]:
 
 @pure
 def parse_ice_servers_answer(document: Any) -> IceServersAnswer:
-    """The ``{"ice_servers", "expires_at"}`` shape both brokers answer; an entry off the shape is skipped."""
+    """The ``{"ice_servers", "expires_at"}`` shape every broker answers; an entry off the shape is skipped."""
     if not isinstance(document, dict):
         raise ConnectivityBrokerError("the broker answered no ICE servers document")
     raw_servers = document.get("ice_servers")
