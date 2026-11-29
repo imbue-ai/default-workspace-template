@@ -1,7 +1,7 @@
 [project]
 name = "workspace-backup-setup"
 version = "0.1.0"
-description = "A workspace's own setup of its backups: the destination a client names, the backup-setup program that initialises the repository and installs restic.env, and the verification flag"
+description = "A workspace's own setup of its backups: the destination a client names, the backup-setup program that initialises the repository and installs restic.env, and the backup state a client reads"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
