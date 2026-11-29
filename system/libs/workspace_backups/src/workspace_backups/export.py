@@ -226,6 +226,10 @@ def _dump_file(
         dump.path.lstrip("/"), date_time=_zip_time_of(dump.modified_at)
     )
     info.compress_type = zipfile.ZIP_DEFLATED
+    # An entry written through ``open`` is deflated at its own level and not the zip's. Only from Python 3.13
+    # can a caller set that level; before it, such an entry is deflated at zlib's default.
+    if sys.version_info >= (3, 13):
+        info.compress_level = _ZIP_COMPRESS_LEVEL
     info.external_attr = (stat.S_IFREG | dump.permissions) << 16
     with errors_path.open("wb") as errors:
         dumping = subprocess.Popen(

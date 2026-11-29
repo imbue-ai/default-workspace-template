@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import zipfile
+import zlib
 from collections.abc import Buffer
 from pathlib import Path
 
@@ -202,6 +203,43 @@ class _MeasuringSink(io.RawIOBase):
         )
         self.most_staged_bytes = max(self.most_staged_bytes, staged)
         return memoryview(data).nbytes
+
+
+def _deflated_size(data: bytes, level: int) -> int:
+    """How many bytes ``data`` comes to as a zip entry deflated at ``level``."""
+    deflating = zlib.compressobj(level, zlib.DEFLATED, -zlib.MAX_WBITS)
+    return len(deflating.compress(data) + deflating.flush())
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 13),
+    reason="only from Python 3.13 can the level of an entry written as a stream be set",
+)
+def test_a_file_streamed_by_itself_is_deflated_at_the_level_of_the_rest_of_the_zip(
+    tmp_path: Path, restic_wrapper_control: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = b"".join(
+        b"line %d of notes that compress better the harder a zip tries\n" % number
+        for number in range(3000)
+    )
+    source = tmp_path / "source"
+    (source / "big").mkdir(parents=True)
+    (source / "big" / "notes.txt").write_bytes(text)
+    env_values = init_local_repository(tmp_path / "repository")
+    for key, value in env_values.items():
+        monkeypatch.setenv(key, value)
+    snapshot_id = back_up_tree(source, env_values, ())
+
+    _export_to(tmp_path / "backup.zip", snapshot_id, tmp_path / "scratch")
+
+    assert f"--no-lock dump {snapshot_id} /big/notes.txt" in restic_wrapper_calls(
+        restic_wrapper_control
+    )
+    with zipfile.ZipFile(tmp_path / "backup.zip") as archive:
+        entry = archive.getinfo("big/notes.txt")
+        assert archive.read(entry) == text
+    assert _deflated_size(text, 1) != _deflated_size(text, 6)
+    assert entry.compress_size == _deflated_size(text, 1)
 
 
 def test_the_scratch_space_never_holds_more_than_one_batch_and_is_empty_of_batches_afterwards(
