@@ -1081,6 +1081,23 @@ def test_a_members_listing_that_failed_sends_nothing(
     assert "`mngr list` exited with code 1" in capsys.readouterr().err
 
 
+def test_a_members_listing_with_no_mngr_to_run_tries_no_send(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    monkeypatch.setenv("PATH", str(empty_bin))
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_FAILED
+    err = capsys.readouterr().err
+    # The one try is the listing's: the send it would have chosen an agent for never runs.
+    assert err.count("could not run `mngr`") == 1
+    assert "there is no `mngr` to list the chat's agents" in err
+
+
 @pytest.mark.parametrize(
     "unreadable_line",
     [f"{_SUCCESSOR_ID}|2", f"{_SUCCESSOR_ID}|2||extra", "|2|", "Warning: slow host"],
