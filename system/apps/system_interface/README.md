@@ -116,10 +116,15 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   rest are who the workspace is shared with and which of its apps can be
   shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
   timezone (`profile`, `timezone`), the backups (`backups`, which answers where
-  they go and how the workspace's own setup of them stands;
+  they go, how the workspace's own setup of them stands, how the backup runs
+  stand and how often they run;
   `backups/destination`, which names where they go; `backups/credentials`,
-  which answers the credentials in use to the owner alone; and
-  `backups/verification`), the updates
+  which answers the credentials in use to the owner alone;
+  `backups/verification`; `backups/runs`, which asks the backup service for a
+  backup now; `backups/settings`, which sets how often backups run;
+  `backups/snapshots`, which lists the backups at the destination in use; and
+  `backups/export`, where a `POST` reserves the download of one backup and a
+  `GET` streams it as a zip), the updates
   (`update`, which answers what an update is doing as the workspace works it
   out when asked, and `update/start|schedule|skip|dismissals|settings`,
   whose writes each answer that state as they left it), and
@@ -132,7 +137,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   a schedule that names no version takes
   the one that channel is on. What each one does lives in a library
   (`share_grants`, `workspace_profile`, `workspace_backup_setup`,
-  `workspace_update_control`). The suggestion switches are the settings of
+  `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
   whichever registered app names a `suggestion_settings_path`, and the shell
   passes a read and a write there over loopback
   (`shell/suggestion_settings.py`), naming no app. A preview shell names

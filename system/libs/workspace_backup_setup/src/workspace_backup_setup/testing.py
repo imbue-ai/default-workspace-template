@@ -1,12 +1,13 @@
 """A stand-in ``restic`` and a clock a test moves, for the tests of everything that sets up backups."""
 
+import json
 import os
 import stat
 from pathlib import Path
 from typing import Final
 
 # Read by the stand-in: the directory holding its ``mode`` file, its ``calls`` log, the ``refused-tokens``
-# it turns away, and the ``refusal-words`` it turns them away with.
+# it turns away, the ``refusal-words`` it turns them away with, and the ``snapshots`` it lists.
 FAKE_RESTIC_CONTROL_DIR_ENV: Final[str] = "FAKE_RESTIC_CONTROL_DIR"
 
 # What the stand-in does, by the word in its ``mode`` file; with no file it creates the repository.
@@ -28,6 +29,10 @@ fi
 if [ "$mode" = "fail" ]; then
   echo "Fatal: could not reach $RESTIC_REPOSITORY with password $RESTIC_PASSWORD" >&2
   exit 1
+fi
+if [ "$1 $2" = "--no-lock snapshots" ] && [ -f "$control/snapshots" ]; then
+  cat "$control/snapshots"
+  exit 0
 fi
 if [ "$1" = "init" ]; then
   case "$mode" in
@@ -73,6 +78,13 @@ def refuse_fake_restic_token(control_directory: Path, token: str) -> None:
 def word_fake_restic_refusals(control_directory: Path, words: str) -> None:
     """Have the stand-in turn a token away with ``words``, where it otherwise answers a REST server's 401."""
     (control_directory / "refusal-words").write_text(words + "\n")
+
+
+def set_fake_restic_snapshots(
+    control_directory: Path, snapshots: list[dict[str, object]]
+) -> None:
+    """Have the stand-in list ``snapshots``, as ``restic snapshots --json`` prints a repository's."""
+    (control_directory / "snapshots").write_text(json.dumps(snapshots))
 
 
 def path_with_fake_restic_first(bin_directory: Path) -> str:

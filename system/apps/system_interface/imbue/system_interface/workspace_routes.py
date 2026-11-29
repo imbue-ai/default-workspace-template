@@ -3,14 +3,16 @@ client outside it, where a client used to run a command in the workspace.
 
 This module holds only what turns a request into a call and an answer into a response. What each route does lives
 in a library: the grants in ``share_grants``, the profile snapshot and the timezone in ``workspace_profile``, the
-backup configuration in ``workspace_backup_setup``, and the updates in ``workspace_update_control``. What the shell
+backup configuration in ``workspace_backup_setup``, the backup runs, the list of backups and the export of one in
+``workspace_backups``, and the updates in ``workspace_update_control``. What the shell
 itself holds comes from the shell: the workspace's apps and its first desktop's wallpaper, and the suggestion
 switches, which it passes to the app that keeps them.
 
 A route asks for no more than the request guard already does: it reads the requester's identity, so a header that
 does not parse is refused, and it does not ask for the owner, since whoever a proxy admits to this internal app
-already reaches the terminal, and with it every file a route writes. The one exception is the read of the backup
-credentials, which answers a secret to a client outside the workspace, and so answers the owner alone.
+already reaches the terminal, and with it every file a route writes or a backup holds. The one exception is the
+read of the backup credentials, which answers a secret to a client outside the workspace, and so answers the owner
+alone.
 
 A refusal is ``{"detail", "code"}`` under a 4xx, a route that could not do what it was asked is the same under a
 5xx, and an answer that describes what the workspace did, including that it declined, is a 200 with an ``outcome``.
@@ -18,12 +20,14 @@ A refusal is ``{"detail", "code"}`` under a 4xx, a route that could not do what 
 
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 from typing import TypeVar
+from urllib.parse import urlencode
 
 from app_manifest.registry import RegistryRow
 from app_schema.api_schema import AlternateResponse
@@ -34,6 +38,7 @@ from app_schema.errors import InvalidRequestBodyError
 from app_schema.routes import model_response
 from app_schema.routes import parse_request_body
 from flask import Flask
+from flask import Response
 from flask import request
 from flask import send_file
 from flask.typing import ResponseReturnValue
@@ -62,8 +67,21 @@ from workspace_backup_setup.state import BackupState
 from workspace_backup_setup.state import read_backup_credentials
 from workspace_backup_setup.state import read_backup_state
 from workspace_backup_setup.state import workspace_id_from_environment
-from workspace_backup_setup.verification import read_verification_disabled
-from workspace_backup_setup.verification import write_verification_disabled
+from workspace_backups.credentials import read_restic_credentials
+from workspace_backups.errors import BackupsNotConfiguredError
+from workspace_backups.errors import ExportRunningError
+from workspace_backups.errors import InvalidBackupSettingsError
+from workspace_backups.errors import NoRoomToExportError
+from workspace_backups.errors import SnapshotsUnavailableError
+from workspace_backups.errors import UnknownExportError
+from workspace_backups.errors import UnknownSnapshotError
+from workspace_backups.runs import ask_for_backup_run
+from workspace_backups.runs import backup_events_directory
+from workspace_backups.settings import read_verification_disabled
+from workspace_backups.settings import write_backup_interval
+from workspace_backups.settings import write_verification_disabled
+from workspace_bare_scripts.backup_lease import HOLDER_SETUP
+from workspace_bare_scripts.backup_lease import read_lease
 from workspace_initial_data.status import read_initial_data_status
 from workspace_profile.errors import InvalidProfileSnapshotError
 from workspace_profile.errors import InvalidTimezoneError
@@ -89,6 +107,7 @@ from workspace_update_control.settings import InvalidUpdateSettingsError
 from workspace_update_control.settings import take_update_settings
 from workspace_update_control.state import read_update_state
 
+from imbue.imbue_common.event_envelope import parse_iso_timestamp
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import SuggestionSettingsUnavailableError
@@ -96,8 +115,10 @@ from imbue.system_interface.shell.errors import SuggestionSettingsUnsupportedErr
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST
 from imbue.system_interface.shell.route_helpers import HTTP_CONFLICT
+from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_FORBIDDEN
 from imbue.system_interface.shell.route_helpers import HTTP_INTERNAL_ERROR
+from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_IMPLEMENTED
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
 from imbue.system_interface.shell.route_helpers import HTTP_OK
@@ -107,21 +128,32 @@ from imbue.system_interface.shell.suggestion_settings import change_suggestion_s
 from imbue.system_interface.shell.suggestion_settings import read_suggestion_switches
 from imbue.system_interface.shell.wallpapers import resolve_wallpaper_file
 from imbue.system_interface.template_ref import read_template_ref
+from imbue.system_interface.workspace_api_models import BackupExportRequest
+from imbue.system_interface.workspace_api_models import BackupExportReserved
 from imbue.system_interface.workspace_api_models import BackupOperationRunningRefusal
+from imbue.system_interface.workspace_api_models import BackupSettingsRequest
+from imbue.system_interface.workspace_api_models import BackupSnapshotsResponse
 from imbue.system_interface.workspace_api_models import BackupVerificationModel
+from imbue.system_interface.workspace_api_models import CODE_BACKUPS_NOT_CONFIGURED
 from imbue.system_interface.workspace_api_models import CODE_BACKUP_OPERATION_RUNNING
+from imbue.system_interface.workspace_api_models import CODE_EXPORT_RUNNING
 from imbue.system_interface.workspace_api_models import CODE_GRANTS_UNREADABLE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_DESTINATION
 from imbue.system_interface.workspace_api_models import CODE_INVALID_GRANTS
 from imbue.system_interface.workspace_api_models import CODE_INVALID_PROFILE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_REQUEST
+from imbue.system_interface.workspace_api_models import CODE_INVALID_SETTINGS
 from imbue.system_interface.workspace_api_models import CODE_INVALID_TIMEZONE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_UPDATE_SETTINGS
 from imbue.system_interface.workspace_api_models import CODE_NOT_AT_WORKSPACE_ROOT
+from imbue.system_interface.workspace_api_models import CODE_NO_ROOM_TO_EXPORT
 from imbue.system_interface.workspace_api_models import CODE_OWNER_ONLY
 from imbue.system_interface.workspace_api_models import CODE_PREVIEW
+from imbue.system_interface.workspace_api_models import CODE_SNAPSHOTS_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_SUGGESTIONS_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_SUGGESTIONS_UNSUPPORTED
+from imbue.system_interface.workspace_api_models import CODE_UNKNOWN_EXPORT
+from imbue.system_interface.workspace_api_models import CODE_UNKNOWN_SNAPSHOT
 from imbue.system_interface.workspace_api_models import CODE_WRITE_FAILED
 from imbue.system_interface.workspace_api_models import GRANTS_ERROR_UNREADABLE
 from imbue.system_interface.workspace_api_models import GRANTS_PER_APP_KEY
@@ -133,7 +165,12 @@ from imbue.system_interface.workspace_api_models import InvalidGrantsError
 from imbue.system_interface.workspace_api_models import OPERATION_APPS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_CREDENTIALS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_DESTINATION_WRITE
+from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_EXPORT_READ
+from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_EXPORT_START
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_READ
+from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_RUN_START
+from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_SETTINGS_WRITE
+from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_SNAPSHOTS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_VERIFICATION_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_PROFILE_WRITE
 from imbue.system_interface.workspace_api_models import OPERATION_SHARING_GRANTS_WRITE
@@ -192,6 +229,12 @@ BACKUPS_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/backups"
 BACKUP_DESTINATION_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/destination"
 BACKUP_CREDENTIALS_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/credentials"
 BACKUP_VERIFICATION_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/verification"
+BACKUP_RUNS_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/runs"
+BACKUP_SETTINGS_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/settings"
+BACKUP_SNAPSHOTS_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/snapshots"
+BACKUP_EXPORT_ROUTE: Final[str] = f"{BACKUPS_ROUTE}/export"
+# The parameter of the export's fetch that names the export a client reserved.
+BACKUP_EXPORT_ID_PARAMETER: Final[str] = "export"
 UPDATE_ROUTE: Final[str] = f"{WORKSPACE_ROUTE_PREFIX}/update"
 UPDATE_START_ROUTE: Final[str] = f"{UPDATE_ROUTE}/start"
 UPDATE_SCHEDULE_ROUTE: Final[str] = f"{UPDATE_ROUTE}/schedule"
@@ -209,6 +252,8 @@ _OWNER_ONLY_REFUSAL_DETAIL: Final[str] = "Only the workspace's owner may read it
 # changed wallpaper is seen at once and an unchanged one is not sent twice.
 _WALLPAPER_CACHE_CONTROL: Final[str] = "private, no-cache"
 _INVALID_UNICODE_REFUSAL_DETAIL: Final[str] = "the request body holds text that is not valid Unicode"
+_UNSAFE_FILE_NAME_CHARACTERS: Final[re.Pattern[str]] = re.compile(r"[^A-Za-z0-9._-]+")
+_FALLBACK_EXPORT_NAME: Final[str] = "workspace"
 
 _RequestModel = TypeVar("_RequestModel", bound=BaseModel)
 _Answer = TypeVar("_Answer")
@@ -462,13 +507,16 @@ def _backup_state() -> BackupState:
         lease_path=get_state().backup_lease_path,
         now=time.time(),
         workspace_id=workspace_id_from_environment(os.environ),
+        events_directory=backup_events_directory(os.environ),
     )
 
 
 def read_backups() -> ResponseReturnValue:
     """Everything a client reads about the workspace's backups: where they go, how the setup of that destination
     stands (with what failed and when the workspace tries again), whether restic.env is in place, the
-    verification flag, the repository, the digest of the credentials in use, and who holds the backup lease."""
+    verification flag, the repository, the digest of the credentials in use, who holds the backup lease, how the
+    backup runs stand (whether one is running, when the last succeeded, why they are failing), and how often
+    they run."""
     _admit(is_changing_the_workspace=False)
     return model_response(_backup_state())
 
@@ -499,6 +547,7 @@ def write_backup_destination() -> ResponseReturnValue:
             lease_path=get_state().backup_lease_path,
             now=time.time(),
             workspace_id=workspace_id_from_environment(os.environ),
+            events_directory=backup_events_directory(os.environ),
         )
     except InvalidBackupDestinationError as e:
         raise WorkspaceRouteRefusal(str(e), CODE_INVALID_DESTINATION, HTTP_BAD_REQUEST) from e
@@ -557,6 +606,161 @@ def write_backup_verification() -> ResponseReturnValue:
             f"The backup verification flag could not be written: {e}", CODE_WRITE_FAILED, HTTP_INTERNAL_ERROR
         ) from e
     return model_response(BackupVerificationModel(is_enabled=not read_verification_disabled(workspace_root)))
+
+
+def start_backup_run() -> ResponseReturnValue:
+    """Ask the backup service for a backup now, and answer the backup state under 202.
+
+    The route does not wait for the backup: the service takes the request within seconds, and a backup already
+    in flight is followed by another, so the one after the request holds what the workspace held when it was
+    made. How it ended is read from the backup state. A workspace with no restic.env in place is refused with
+    409 BACKUPS_NOT_CONFIGURED.
+    """
+    _admit(is_changing_the_workspace=True)
+    try:
+        ask_for_backup_run(_workspace_root(), time.time())
+    except BackupsNotConfiguredError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_BACKUPS_NOT_CONFIGURED, HTTP_CONFLICT) from e
+    except OSError as e:
+        logger.opt(exception=e).error("Could not ask the backup service for a backup")
+        raise WorkspaceRouteRefusal(
+            f"The backup could not be asked for: {e}", CODE_WRITE_FAILED, HTTP_INTERNAL_ERROR
+        ) from e
+    return model_response(_backup_state(), HTTP_ACCEPTED)
+
+
+def write_backup_settings() -> ResponseReturnValue:
+    """Set how often the backup service starts a backup, and answer the backup state.
+
+    The interval is from 15 minutes to 7 days; any other is refused with 400 INVALID_SETTINGS. The write
+    replaces one line of the workspace's backup config and keeps every other, and starts a backup, as any
+    change to that file does.
+    """
+    _admit(is_changing_the_workspace=True)
+    body = _body(BackupSettingsRequest)
+    try:
+        write_backup_interval(_workspace_root(), body.interval_seconds)
+    except InvalidBackupSettingsError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_INVALID_SETTINGS, HTTP_BAD_REQUEST) from e
+    except OSError as e:
+        logger.opt(exception=e).error("Could not write the backup settings")
+        raise WorkspaceRouteRefusal(
+            f"The backup settings could not be written: {e}", CODE_WRITE_FAILED, HTTP_INTERNAL_ERROR
+        ) from e
+    return model_response(_backup_state())
+
+
+def read_backup_snapshots() -> ResponseReturnValue:
+    """The backups at the destination in use, newest first, every one of them.
+
+    The workspace lists them with its own credentials. The listing is kept and answered again until the
+    credentials change, a backup ends, or ten minutes pass. A workspace with no restic.env in place is refused
+    with 409 BACKUPS_NOT_CONFIGURED, and a repository that could not be listed with 409 SNAPSHOTS_UNAVAILABLE,
+    which says what restic said.
+    """
+    _admit(is_changing_the_workspace=False)
+    try:
+        snapshots = get_state().backup_snapshots.list_snapshots(
+            _workspace_root(), backup_events_directory(os.environ), time.time()
+        )
+    except BackupsNotConfiguredError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_BACKUPS_NOT_CONFIGURED, HTTP_CONFLICT) from e
+    except SnapshotsUnavailableError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_SNAPSHOTS_UNAVAILABLE, HTTP_CONFLICT) from e
+    return model_response(BackupSnapshotsResponse(snapshots=snapshots))
+
+
+def start_backup_export() -> ResponseReturnValue:
+    """Reserve the download of one backup, and answer where to fetch it.
+
+    A download is a navigation, whose refusal a page cannot read, so a client asks here first and is refused in
+    words it can show, each under 409: UNKNOWN_SNAPSHOT for a backup the repository does not hold,
+    BACKUPS_NOT_CONFIGURED, SNAPSHOTS_UNAVAILABLE for a repository that could not be listed, EXPORT_RUNNING while
+    another export is reserved or running, BACKUP_OPERATION_RUNNING while a restore or another of the desktop's
+    programs holds the backup lease, and NO_ROOM_TO_EXPORT when the scratch space has too little room. The
+    reserved export is fetched once, within a minute, at the address this answers. A preview is refused, since
+    reserving clears the scratch space it shares with the live shell, from under a download that shell runs.
+    """
+    _admit(is_changing_the_workspace=True)
+    body = _body(BackupExportRequest)
+    state = get_state()
+    try:
+        snapshot = state.backup_snapshots.find_snapshot(
+            _workspace_root(), backup_events_directory(os.environ), time.time(), body.snapshot_id
+        )
+    except BackupsNotConfiguredError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_BACKUPS_NOT_CONFIGURED, HTTP_CONFLICT) from e
+    except SnapshotsUnavailableError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_SNAPSHOTS_UNAVAILABLE, HTTP_CONFLICT) from e
+    except UnknownSnapshotError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_UNKNOWN_SNAPSHOT, HTTP_CONFLICT) from e
+    # Finding the backup may have listed the repository, which can take most of a minute: the minute a reserved
+    # export is fetched within starts once that is done.
+    now = time.time()
+    lease = read_lease(state.backup_lease_path, now)
+    if lease is not None and lease.holder != HOLDER_SETUP:
+        return model_response(
+            BackupOperationRunningRefusal(
+                detail=f"A backup operation is running ({lease.holder}); a backup cannot be downloaded until it ends.",
+                code=CODE_BACKUP_OPERATION_RUNNING,
+                lease=BackupLeaseHolder(holder=lease.holder, taken_at=lease.taken_at, expires_at=lease.expires_at),
+            ),
+            HTTP_CONFLICT,
+        )
+    try:
+        reservation = state.backup_exports.reserve(snapshot, now)
+    except ExportRunningError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_EXPORT_RUNNING, HTTP_CONFLICT) from e
+    except NoRoomToExportError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_NO_ROOM_TO_EXPORT, HTTP_CONFLICT) from e
+    return model_response(
+        BackupExportReserved(
+            export_id=reservation.export_id,
+            path=f"{BACKUP_EXPORT_ROUTE}?{urlencode({BACKUP_EXPORT_ID_PARAMETER: reservation.export_id})}",
+            total_size_bytes=snapshot.total_size_bytes,
+        ),
+        HTTP_CREATED,
+    )
+
+
+def _export_file_name(snapshot_time: str) -> str:
+    """The name a downloaded backup is saved under: the workspace's name and when the backup was taken."""
+    name = _UNSAFE_FILE_NAME_CHARACTERS.sub("-", get_state().workspace_name.resolve()).strip("-.")
+    taken_at = parse_iso_timestamp(snapshot_time)
+    stamp = taken_at.strftime("%Y%m%dT%H%M%SZ") if taken_at is not None else "undated"
+    return f"{name or _FALLBACK_EXPORT_NAME}-backup-{stamp}.zip"
+
+
+def read_backup_export() -> ResponseReturnValue:
+    """One backup as a zip, streamed while the workspace builds it, for the export a client reserved.
+
+    The workspace restores the backup a batch at a time into scratch space outside every backup and adds each
+    batch to the zip, so it never holds a whole backup on disk. The answer is an attachment with no length,
+    since the zip's size is not known before it is built; one that fails part of the way ends unfinished, which
+    a browser reports as a failed download. An export that was never reserved, was already fetched, or was
+    reserved more than a minute ago is a 404 UNKNOWN_EXPORT.
+    """
+    _admit(is_changing_the_workspace=False)
+    state = get_state()
+    try:
+        reservation = state.backup_exports.take(request.args.get(BACKUP_EXPORT_ID_PARAMETER, ""), time.time())
+    except UnknownExportError as e:
+        raise WorkspaceRouteRefusal(str(e), CODE_UNKNOWN_EXPORT, HTTP_NOT_FOUND) from e
+    stream = state.backup_exports.stream(reservation, _export_environment())
+    response = Response(stream, mimetype="application/zip")
+    response.headers["Content-Disposition"] = f'attachment; filename="{_export_file_name(reservation.snapshot.time)}"'
+    # The body holds the workspace's secrets, the repository's own password among them, which no cache may keep.
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _export_environment() -> dict[str, str]:
+    """The variables restic is run with for an export; none when the credentials went away since it was
+    reserved, which restic then says in its own words."""
+    try:
+        return read_restic_credentials(_workspace_root()).env_values
+    except BackupsNotConfiguredError:
+        return {}
 
 
 # Updates
@@ -926,7 +1130,7 @@ def read_wallpaper() -> ResponseReturnValue:
 
 def _route(
     request_model: type[BaseModel] | None,
-    response_model: type[BaseModel],
+    response_model: type[BaseModel] | None,
     success_status: int = HTTP_OK,
     other_answers: tuple[AlternateResponse, ...] = (),
 ) -> RouteModels:
@@ -970,6 +1174,19 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
     ),
     ("GET", BACKUP_CREDENTIALS_ROUTE): _route(None, BackupCredentials),
     ("PUT", BACKUP_VERIFICATION_ROUTE): _route(BackupVerificationModel, BackupVerificationModel),
+    ("POST", BACKUP_RUNS_ROUTE): _route(None, BackupState, success_status=HTTP_ACCEPTED),
+    ("PUT", BACKUP_SETTINGS_ROUTE): _route(BackupSettingsRequest, BackupState),
+    ("GET", BACKUP_SNAPSHOTS_ROUTE): _route(None, BackupSnapshotsResponse),
+    ("POST", BACKUP_EXPORT_ROUTE): _route(
+        BackupExportRequest,
+        BackupExportReserved,
+        success_status=HTTP_CREATED,
+        other_answers=(AlternateResponse(status=HTTP_CONFLICT, model=BackupOperationRunningRefusal),),
+    ),
+    # The zip itself is no JSON, so the answer names no model; the route is modelled for its refusals.
+    ("GET", BACKUP_EXPORT_ROUTE): _route(
+        None, None, other_answers=(AlternateResponse(status=HTTP_NOT_FOUND, model=WorkspaceRouteError),)
+    ),
     ("GET", UPDATE_ROUTE): _route(None, UpdateStateResponse),
     ("POST", UPDATE_START_ROUTE): _route(
         UpdateStartRequest,
@@ -1003,6 +1220,11 @@ WORKSPACE_OPERATION_BY_ROUTE: Final[dict[tuple[str, str], str]] = {
     ("PUT", BACKUP_DESTINATION_ROUTE): OPERATION_BACKUPS_DESTINATION_WRITE,
     ("GET", BACKUP_CREDENTIALS_ROUTE): OPERATION_BACKUPS_CREDENTIALS_READ,
     ("PUT", BACKUP_VERIFICATION_ROUTE): OPERATION_BACKUPS_VERIFICATION_WRITE,
+    ("POST", BACKUP_RUNS_ROUTE): OPERATION_BACKUPS_RUN_START,
+    ("PUT", BACKUP_SETTINGS_ROUTE): OPERATION_BACKUPS_SETTINGS_WRITE,
+    ("GET", BACKUP_SNAPSHOTS_ROUTE): OPERATION_BACKUPS_SNAPSHOTS_READ,
+    ("POST", BACKUP_EXPORT_ROUTE): OPERATION_BACKUPS_EXPORT_START,
+    ("GET", BACKUP_EXPORT_ROUTE): OPERATION_BACKUPS_EXPORT_READ,
     ("GET", UPDATE_ROUTE): OPERATION_UPDATE_READ,
     ("POST", UPDATE_START_ROUTE): OPERATION_UPDATE_START,
     ("PUT", UPDATE_SCHEDULE_ROUTE): OPERATION_UPDATE_SCHEDULE_WRITE,
@@ -1027,6 +1249,11 @@ _VIEW_BY_ROUTE: Final[dict[tuple[str, str], Callable[[], ResponseReturnValue]]] 
     ("PUT", BACKUP_DESTINATION_ROUTE): write_backup_destination,
     ("GET", BACKUP_CREDENTIALS_ROUTE): read_backup_credentials_of_workspace,
     ("PUT", BACKUP_VERIFICATION_ROUTE): write_backup_verification,
+    ("POST", BACKUP_RUNS_ROUTE): start_backup_run,
+    ("PUT", BACKUP_SETTINGS_ROUTE): write_backup_settings,
+    ("GET", BACKUP_SNAPSHOTS_ROUTE): read_backup_snapshots,
+    ("POST", BACKUP_EXPORT_ROUTE): start_backup_export,
+    ("GET", BACKUP_EXPORT_ROUTE): read_backup_export,
     ("GET", UPDATE_ROUTE): read_update,
     ("POST", UPDATE_START_ROUTE): start_update_now,
     ("PUT", UPDATE_SCHEDULE_ROUTE): arm_update_schedule,

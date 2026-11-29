@@ -1,13 +1,13 @@
 # host_backup
 
-Background service that continuously backs up the agent's full `host_dir`
-(`/home/user/.mngr/`) to a remote restic repository (Imbue Studio's backup store,
+Background service that continuously backs up the whole home tree
+(`/home/user`) to a remote restic repository (Imbue Studio's backup store,
 a restic REST server, by default).
 
 Distinct from the opt-in `github_sync` service, which only ships git commits
 to a GitHub orphan branch as a fine-grained checkpoint. `host_backup` covers the whole
-host_dir (code, worktrees, agent state, chat sessions, logs) and pushes to
-an encrypted restic repo on cheaper object storage.
+home tree (code, worktrees, agent state, chat sessions, logs, the workspace's data) and
+pushes to an encrypted restic repo on cheaper object storage.
 
 ## Slow backups
 
@@ -169,6 +169,10 @@ is rewritten out of history by its path pattern.
   `~/.rustup/toolchains`, `~/.rustup/downloads`) are excluded by default while
   the user-data parts of those trees (`~/.cargo/bin` binaries, config,
   credentials, rustup's `settings.toml`) ride the backup.
+- `backup.toml`'s `backup_interval_seconds` is also what a client sets through the
+  shell's backup settings route, and `host-backup-now` has a route of its own
+  (`system/libs/workspace_backups`): both come down to a write of `backup.toml`,
+  which this service already answers with a tick.
 - Restic runs from inside the directory it reads and backs up `.`, so each
   snapshot stores that tree at its root. `--pack-size 16` pins the pack size
   (restic's default target) on the backup and on the prune's repack, so no
@@ -360,6 +364,20 @@ library alone:
   `host_backup/config.py`, and `init_repo(env_overrides)` and
   `run_restic(args, *, env_overrides, timeout_seconds)` in
   `host_backup/restic.py`. Every release has them in that shape.
+
+- what `system/libs/workspace_backups` reads, which answers how the backup runs
+  stand, starts a backup, sets how often they run, and lists and exports backups,
+  across an update that puts an older or a newer version of this service in place:
+  - the file that names this service's events directory,
+    `$MNGR_HOST_DIR/host_backup/service_events_dir`;
+  - the members of an event that library reads: `type` and `timestamp` of
+    every event, the `CAPABILITIES_DETECTED` this service writes once as it
+    starts among them, `tick_id` of every event of a tick, `reason` and `stderr`
+    of a `RESTIC_BACKUP_FAILED`, and `error_message` of a `SNAPSHOT_FAILED` and a
+    `TICK_ERROR`;
+  - `backup_interval_seconds` as a top-level key of `backup.toml`;
+  - that a change of `backup.toml`'s modification time starts a tick.
+  From this release on, every release keeps them.
 
 Dependency changes are absorbed by regenerating `uv.lock` on the workspace
 with a plain `uv sync`. `host_backup/config.py` additionally keeps no-op
