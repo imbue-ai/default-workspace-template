@@ -1,0 +1,1 @@
+Fixed: When the chat app cannot take a message, `message_chat.py`'s `mngr` fallback (and its `--interrupt` restart) goes to the chat's active agent, found with `mngr list` by the `chat_id` label, rather than restarting a moved chat's archived first agent; when that listing cannot name one agent, it sends nothing and exits 1.
