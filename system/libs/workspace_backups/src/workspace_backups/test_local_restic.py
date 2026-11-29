@@ -183,6 +183,39 @@ def test_the_large_file_is_streamed_by_itself_and_the_rest_is_restored_in_batche
     assert any("--include /we\\[i]rd dir\\*" in call for call in restores)
 
 
+def test_an_entry_whose_name_is_not_valid_utf_8_is_exported_from_a_directory_too_large_for_one_batch(
+    tmp_path: Path, restic_wrapper_control: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    big = source / "big"
+    big.mkdir(parents=True)
+    # Latin-1 names, as an old archive unpacks them: restic lists the byte that is no UTF-8 as U+FFFD.
+    small_name = os.fsencode(big) + b"/caf\xe9.txt"
+    large_name = os.fsencode(big) + b"/r\xe9sum\xe9.bin"
+    small_bytes = os.urandom(300)
+    large_bytes = os.urandom(40 * _KIB)
+    try:
+        Path(os.fsdecode(small_name)).write_bytes(small_bytes)
+        Path(os.fsdecode(large_name)).write_bytes(large_bytes)
+    except OSError:
+        pytest.skip("this filesystem takes no name that is not valid UTF-8")
+    for number in range(4):
+        _write(big / f"filler-{number}.bin", 10 * _KIB)
+    env_values = init_local_repository(tmp_path / "repository")
+    for key, value in env_values.items():
+        monkeypatch.setenv(key, value)
+    snapshot_id = back_up_tree(source, env_values, ())
+
+    _export_to(tmp_path / "backup.zip", snapshot_id, tmp_path / "scratch")
+
+    with zipfile.ZipFile(tmp_path / "backup.zip") as archive:
+        assert archive.read("big/caf\ufffd.txt") == small_bytes
+        assert archive.read("big/r\ufffdsum\ufffd.bin") == large_bytes
+        assert len(archive.namelist()) == len(set(archive.namelist()))
+    calls = restic_wrapper_calls(restic_wrapper_control)
+    assert not any(" dump " in f" {call} " for call in calls)
+
+
 class _MeasuringSink(io.RawIOBase):
     """A zip's destination that discards what it is given, and notes how much the scratch space holds each time
     it is written to."""

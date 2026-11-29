@@ -30,6 +30,10 @@ _ENTRY_KIND_BY_RESTIC_TYPE: Final[dict[str, str]] = {
 _ROOT: Final[str] = "/"
 # The characters a restic pattern gives a meaning to, each matched as itself once escaped.
 _PATTERN_SPECIAL_CHARACTERS: Final[str] = "\\*?["
+# How restic's listing prints a byte of a name that is no valid UTF-8, and the pattern character restic
+# matches such a byte by: any one character.
+_UNPRINTED_NAME_BYTE: Final[str] = "\ufffd"
+_ANY_ONE_CHARACTER: Final[str] = "?"
 # The permission bits of a mode as restic lists it; the bits above them say what kind of entry it is.
 _PERMISSION_BITS: Final[int] = 0o777
 
@@ -61,12 +65,22 @@ class FileDump(NamedTuple):
     modified_at: str
 
 
+def _pattern_character(character: str) -> str:
+    if character == _UNPRINTED_NAME_BYTE:
+        return _ANY_ONE_CHARACTER
+    if character in _PATTERN_SPECIAL_CHARACTERS:
+        return "\\" + character
+    return character
+
+
 def pattern_matching_only(path: str) -> str:
-    """A restic pattern that matches ``path`` and what lies under it, and nothing else."""
-    return "".join(
-        "\\" + character if character in _PATTERN_SPECIAL_CHARACTERS else character
-        for character in path
-    )
+    """A restic pattern that matches ``path`` and what lies under it, and nothing else.
+
+    The one exception is a path the listing could not print as it is, a name with a byte that is no valid UTF-8:
+    the pattern takes any one character for each such byte, so it also matches a sibling whose name differs in
+    those bytes alone.
+    """
+    return "".join(_pattern_character(character) for character in path)
 
 
 def write_compact_listing(
@@ -154,7 +168,9 @@ def plan_export(
     ``read_entries`` is called twice, once for each pass over the listing. No batch holds more than
     ``batch_bytes`` of files or more than ``max_patterns`` patterns. A file is streamed by itself only where its
     directory is too large to be one batch and the file holds at least ``big_file_bytes``; inside a directory
-    that fits, it is restored with the rest.
+    that fits, it is restored with the rest. A file whose name the listing could not print as it is cannot be
+    named to ``restic dump``, so it is restored by its pattern whatever it holds, and it alone may take its batch
+    past ``batch_bytes``.
     """
     totals = directory_totals(read_entries())
     patterns: list[str] = []
@@ -169,7 +185,10 @@ def plan_export(
             if unit_bytes > batch_bytes:
                 continue
         elif entry.kind == ENTRY_FILE:
-            if entry.size_bytes >= big_file_bytes:
+            if (
+                entry.size_bytes >= big_file_bytes
+                and _UNPRINTED_NAME_BYTE not in entry.path
+            ):
                 yield FileDump(
                     entry.path, entry.size_bytes, entry.permissions, entry.modified_at
                 )

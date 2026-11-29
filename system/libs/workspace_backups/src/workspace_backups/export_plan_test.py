@@ -207,6 +207,40 @@ def test_a_pattern_names_a_path_with_every_special_character_escaped(
     assert pattern_matching_only(path) == pattern
 
 
+def test_a_pattern_takes_any_one_character_for_a_byte_the_listing_could_not_print() -> (
+    None
+):
+    assert (
+        pattern_matching_only("/caf\ufffd menu*/r\ufffdsum\ufffd.txt")
+        == "/caf? menu\\*/r?sum?.txt"
+    )
+
+
+def test_a_large_file_whose_name_the_listing_could_not_print_is_restored_and_not_streamed() -> (
+    None
+):
+    plan = _plan(
+        [
+            _directory("/media"),
+            _file("/media/cover.jpg", 20),
+            _file("/media/film-\ufffd.mkv", 500),
+            _file("/media/notes.txt", 30),
+            _file("/media/trailer.mkv", 90),
+        ],
+        batch_bytes=100,
+        big_file_bytes=80,
+    )
+
+    assert plan == [
+        RestoreBatch(("/media/cover.jpg",), 20),
+        RestoreBatch(("/media/film-?.mkv",), 500),
+        FileDump(
+            "/media/trailer.mkv", 90, 0o640, "2026-11-28T14:07:26.645579266-08:00"
+        ),
+        RestoreBatch(("/media/notes.txt",), 30),
+    ]
+
+
 def test_the_totals_hold_every_directory_s_whole_tree_and_the_root_s() -> None:
     totals = directory_totals(
         [
