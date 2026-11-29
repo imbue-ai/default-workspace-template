@@ -4453,6 +4453,7 @@ dependencies = [
     { name = "oom-priority" },
     { name = "pydantic" },
     { name = "werkzeug" },
+    { name = "workspace-backups" },
 ]
 
 [package.dev-dependencies]
@@ -4473,6 +4474,7 @@ requires-dist = [
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
+    { name = "workspace-backups", editable = "system/libs/workspace_backups" },
 ]
 
 [package.metadata.requires-dev]
