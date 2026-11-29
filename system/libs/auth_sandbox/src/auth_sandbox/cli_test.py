@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -45,6 +46,10 @@ from auth_sandbox.testing import (
 )
 
 _NO_SETTINGS = '{"fingerprint_seed": null, "timezone": null}'
+# The line the service logs once it listens. A log line is coloured where the
+# logger takes its stream for a terminal, as it does in CI, so the port is read
+# by its digits and not by where the line ends.
+_SERVING_LINE = re.compile(r"Serving at 127\.0\.0\.1:(\d+)")
 _SLACK_INFO = {"type": "built-in", "authOptions": ["browser", "set"], "credentials": {}}
 _AWS_INFO = {"type": "built-in", "authOptions": ["set"], "credentials": {}}
 _LISTING = {
@@ -478,10 +483,11 @@ def test_the_service_answers_its_health_with_the_screens_and_stops_on_sigterm(
                 assert process.stderr is not None
                 port = ""
                 for line in process.stderr:
-                    if "Serving at 127.0.0.1:" in line:
-                        port = line.rsplit(":", 1)[1].strip()
+                    served = _SERVING_LINE.search(line)
+                    if served is not None:
+                        port = served.group(1)
                         break
-                assert port.isdigit(), "the service never said where it serves"
+                assert port, "the service never said where it serves"
                 url = f"http://127.0.0.1:{port}"
 
                 health = httpx2.get(f"{url}/health")

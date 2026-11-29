@@ -37,7 +37,8 @@ from auth_sandbox.sign_in_program import (
     RUNTIME_DIR_OPTION,
 )
 
-# own-process: deadline -- a sign-in waits on a person for as long as they take, and cancelling one ends it with the browser it launched
+# The sign-in is a program of its own because it waits on a person for as long as they take, and cancelling one
+# has to end it with the browser it launched.
 SIGN_IN_COMMAND_NAME: Final[str] = "auth-sandbox-sign-in"
 # How long an ended sign-in gets to close its browser before what is left of it is killed.
 SIGN_IN_STOP_GRACE_SECONDS: Final[float] = 3.0
