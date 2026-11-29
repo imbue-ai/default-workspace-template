@@ -268,6 +268,17 @@ def is_workspace_without_update_settings(repo_root: Path) -> bool:
     return _read_json_object(repo_root / _UPDATE_SETTINGS_PATH) is None
 
 
+# The release channel of a workspace whose update settings name none.
+DEFAULT_RELEASE_CHANNEL = "stable"
+
+
+def read_release_channel(repo_root: Path) -> str:
+    """The release channel the workspace's update settings name, or the default for a workspace that holds none."""
+    settings = _read_json_object(repo_root / _UPDATE_SETTINGS_PATH) or {}
+    channel = settings.get("channel")
+    return channel if isinstance(channel, str) and channel else DEFAULT_RELEASE_CHANNEL
+
+
 # CLEANUP: everything below, with ``is_workspace_without_update_settings`` above and their use in
 # ``update_self.py``, goes once no supported Imbue Studio desktop app predates the update settings
 # (the first with them is the one that ships phase 5 of the web and desktop consolidation). Such

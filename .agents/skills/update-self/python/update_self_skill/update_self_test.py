@@ -35,6 +35,7 @@ from update_self_skill import (
     update_environment,
     update_layout,
     update_ledger,
+    update_machine,
     update_probes,
     update_runtime,
     update_self,
@@ -2456,6 +2457,7 @@ def _apply(
     expend: Callable[[Sequence[str]], list[str]] = _tagging_expend,
     sweep_homes: Sequence[Path] = (),
     clock: _Clock | None = None,
+    require_machine: Callable[[str], None] | None = None,
 ) -> int:
     return update_apply.apply_update(
         merge_ref,
@@ -2473,6 +2475,7 @@ def _apply(
         is_pid_live=is_pid_live,
         expend=expend,
         sweep_homes=sweep_homes,
+        require_machine=require_machine,
     )
 
 
@@ -3255,6 +3258,97 @@ def test_a_merge_that_reverts_the_rollback_first_is_applied(
     assert [
         argv[-1] for argv in runner.argvs_starting("git", "log", "--topo-order")
     ] == [f"minds-v0.4.2..{_MERGE_REF}"]
+
+
+def test_an_updates_landing_asks_the_machine_before_it_merges_or_writes_its_marker(
+    apply_repo: Path,
+) -> None:
+    runner = _apply_runner(_BACKEND_DIFF, apply_repo)
+    seen_when_asked: list[tuple[str, bool, bool]] = []
+
+    def require_machine(target_ref: str) -> None:
+        seen_when_asked.append(
+            (target_ref, runner.ran("git", "merge"), _marker_exists(apply_repo))
+        )
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        target_ref="minds-v0.4.2",
+        require_machine=require_machine,
+    )
+
+    assert code == 0
+    assert seen_when_asked == [("minds-v0.4.2", False, False)]
+
+
+def test_a_machine_that_does_not_take_the_releases_doorway_stops_the_landing_untouched(
+    apply_repo: Path,
+) -> None:
+    runner = _apply_runner(_BACKEND_DIFF, apply_repo)
+
+    def require_machine(target_ref: str) -> None:
+        raise update_machine.MachineUpdateStoppedError(
+            f"the machine did not take {target_ref}"
+        )
+
+    with pytest.raises(update_runtime.ApplyPreconditionError) as raised:
+        _apply(
+            runner,
+            _FakeHttp(_all_healthy),
+            _FakeSpawner(),
+            apply_repo,
+            target_ref="minds-v0.4.2",
+            require_machine=require_machine,
+        )
+
+    assert "did not take minds-v0.4.2" in str(raised.value)
+    assert not runner.ran("git", "merge")
+    assert not runner.ran("mngr", "stop")
+    assert not _marker_exists(apply_repo)
+
+
+def test_a_landing_that_is_no_update_asks_nothing_of_the_machine(
+    apply_repo: Path,
+) -> None:
+    """The careful flow for a critical app lands the workspace's own work, which names no release."""
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+    asked: list[str] = []
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        ff_only=False,
+        require_machine=asked.append,
+    )
+
+    assert code == 0
+    assert asked == []
+
+
+def test_an_apply_that_resumes_an_interrupted_one_does_not_ask_the_machine_again(
+    apply_repo: Path,
+) -> None:
+    _plant_marker(apply_repo, phase=update_apply_contract.PHASE_STARTED)
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+    asked: list[str] = []
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        target_ref="minds-v0.4.2",
+        require_machine=asked.append,
+    )
+
+    assert code == 0
+    assert runner.ran("git", "merge")
+    assert asked == []
 
 
 def _rolled_back_update(message: str) -> str:
