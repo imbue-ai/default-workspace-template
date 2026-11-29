@@ -629,7 +629,12 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
         )
     unarchived_by_seq: dict[int, str] = {}
     for line in completed.stdout.splitlines():
-        agent_id, seq, archived_at = line.split("|")
+        fields = [field.strip() for field in line.split("|")]
+        if len(fields) != 3 or not fields[0]:
+            raise _ActiveAgentUnknownError(
+                f"`mngr list` printed a line that is not an agent's id|chat_seq|archived_at: {line!r}"
+            )
+        agent_id, seq, archived_at = fields
         if not archived_at:
             unarchived_by_seq[int(seq)] = agent_id
     if not unarchived_by_seq:
