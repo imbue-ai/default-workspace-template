@@ -87,9 +87,6 @@ def _ended(
     )
 
 
-# Which machines are asked nothing
-
-
 @pytest.mark.parametrize(
     "doorway_config",
     ["", "# This release names none.\n", '# version = "0.3.0"\nother = "0.3.0"\n'],
@@ -188,9 +185,6 @@ def test_a_machine_that_runs_the_version_named_is_not_asked_to_update(
 
     assert not result.is_stopped
     assert fake_machine_gateway.requests_of("POST") == []
-
-
-# A run, from its start to its outcome
 
 
 def test_a_run_that_ends_updated_lets_the_update_go_on(
@@ -372,9 +366,6 @@ def test_a_start_the_machine_refuses_as_malformed_stops_the_update(
     assert len(fake_machine_gateway.requests_of("GET")) == 1
 
 
-# Requests that reach nothing
-
-
 def test_reads_that_reach_nothing_in_the_middle_of_a_run_are_tried_again(
     fake_machine_gateway: FakeMachineGateway,
 ) -> None:
@@ -437,9 +428,6 @@ def test_a_gateway_that_never_answers_stops_the_update_after_ten_minutes() -> No
     assert "did not say which version it runs in 10 minutes" in result.summary
     assert "the request reached nothing" in result.summary
     assert sum(clock.sleeps) == 600.0
-
-
-# Which run the outcome is read from
 
 
 def test_the_outcome_of_a_run_that_ended_before_the_start_is_not_taken_for_the_new_runs(
@@ -505,9 +493,6 @@ def test_what_a_newer_machine_adds_to_its_answer_is_ignored(
     assert not result.is_stopped
 
 
-# The release's file, the workspace's channel, and the recorded reason
-
-
 @pytest.mark.parametrize("version", ["0.3.0", "0.3.0~dev.20261130.3f2a9c1d0b7e"])
 def test_the_version_a_release_names_is_read_as_written(version: str) -> None:
     assert update_machine.read_doorway_version(f'version = "{version}"\n') == version
@@ -567,9 +552,6 @@ def test_the_recorded_reason_carries_the_end_of_the_machines_log() -> None:
         update_machine.stop_detail("The machine did not take it.", " \n")
         == "The machine did not take it."
     )
-
-
-# The step as the update runs it
 
 
 def _git(repo: Path, *args: str) -> str:
