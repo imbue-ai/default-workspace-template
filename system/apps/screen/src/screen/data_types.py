@@ -128,7 +128,7 @@ class VideoQuality(UpperCaseStrEnum):
 
 
 class DisplaySettings(FrozenModel):
-    """What a Screen's environment decides for the service's life (spec sections 4.3, 5.3, 7.2 and 8.1): its picture
+    """What a Screen's environment decides for the service's life (spec sections 5.3, 7.1, 7.2 and 8.1): its picture
     and video profile, its desktop session's panel and neko's ICE mode."""
 
     video_codec: VideoCodec = Field(default=VideoCodec.H264, description="The codec of the WebRTC video")
@@ -140,7 +140,7 @@ class DisplaySettings(FrozenModel):
         description="The display's one mode, which viewers' size reports do not change; None to follow them",
     )
     is_desktop_panel_shown: bool = Field(
-        default=True, description="Whether the desktop session runs the XFCE panel (spec section 4.3)"
+        default=True, description="Whether the desktop session runs the XFCE panel (spec section 7.1)"
     )
     is_ice_lite: bool = Field(
         default=False, description="Whether neko runs ICE lite, answering connectivity checks without starting its own"

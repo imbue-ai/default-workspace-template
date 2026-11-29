@@ -1,5 +1,5 @@
 """The display settings a Screen reads from its environment at service start (docs/system/specs/screen/spec.md
-sections 4.3, 5.3, 7.2 and 8.1): the video codec and quality, a fixed display size, a pinned video profile, whether the
+sections 5.3, 7.1, 7.2 and 8.1): the video codec and quality, a fixed display size, a pinned video profile, whether the
 desktop session runs its panel, and whether neko runs ICE lite. An auth sandbox sets all six; a workspace sets none."""
 
 from collections.abc import Mapping

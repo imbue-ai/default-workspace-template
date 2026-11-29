@@ -1,4 +1,4 @@
-"""A desktop session without the XFCE panel (docs/system/specs/screen/spec.md section 4.3), for a Screen whose
+"""A desktop session without the XFCE panel (docs/system/specs/screen/spec.md section 7.1), for a Screen whose
 environment turns the panel off (``SCREEN_DESKTOP_PANEL=off``, which an auth sandbox sets): its user signs in to one
 service through one browser window, so a panel would only offer what the sandbox does not have.
 
