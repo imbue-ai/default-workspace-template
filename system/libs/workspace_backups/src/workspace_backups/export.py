@@ -61,6 +61,10 @@ _RESTORE_RETRIES: Final[int] = 3
 DEFAULT_RETRY_WAIT_SECONDS: Final[float] = 15.0
 _COPY_CHUNK_BYTES: Final[int] = 1024 * 1024
 _ZIP_COMPRESS_LEVEL: Final[int] = 1
+# Where a zip's entry keeps its own level: Python 3.13 gave the member a public name, and it has no other before.
+_ENTRY_LEVEL_ATTRIBUTE: Final[str] = (
+    "compress_level" if sys.version_info >= (3, 13) else "_compresslevel"
+)
 # The zip format holds no time before 1980.
 _EARLIEST_ZIP_TIME: Final[tuple[int, int, int, int, int, int]] = (1980, 1, 1, 0, 0, 0)
 _EXCESS_SUBSECOND_DIGITS: Final[re.Pattern[str]] = re.compile(r"(\.\d{6})\d+")
@@ -227,10 +231,8 @@ def _dump_file(
         dump.path.lstrip("/"), date_time=_zip_time_of(dump.modified_at)
     )
     info.compress_type = zipfile.ZIP_DEFLATED
-    # An entry written through ``open`` is deflated at its own level and not the zip's. Only from Python 3.13
-    # can a caller set that level; before it, such an entry is deflated at zlib's default.
-    if sys.version_info >= (3, 13):
-        info.compress_level = _ZIP_COMPRESS_LEVEL
+    # An entry written through ``open`` is deflated at its own level and not the zip's.
+    setattr(info, _ENTRY_LEVEL_ATTRIBUTE, _ZIP_COMPRESS_LEVEL)
     info.external_attr = (stat.S_IFREG | dump.permissions) << 16
     with errors_path.open("wb") as errors:
         dumping = subprocess.Popen(

@@ -249,10 +249,6 @@ def _deflated_size(data: bytes, level: int) -> int:
     return len(deflating.compress(data) + deflating.flush())
 
 
-@pytest.mark.skipif(
-    sys.version_info < (3, 13),
-    reason="only from Python 3.13 can the level of an entry written as a stream be set",
-)
 def test_a_file_streamed_by_itself_is_deflated_at_the_level_of_the_rest_of_the_zip(
     tmp_path: Path, restic_wrapper_control: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
