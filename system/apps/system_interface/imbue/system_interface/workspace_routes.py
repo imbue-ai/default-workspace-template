@@ -684,10 +684,9 @@ def start_backup_export() -> ResponseReturnValue:
     _admit(is_changing_the_workspace=True)
     body = _body(BackupExportRequest)
     state = get_state()
-    now = time.time()
     try:
         snapshot = state.backup_snapshots.find_snapshot(
-            _workspace_root(), backup_events_directory(os.environ), now, body.snapshot_id
+            _workspace_root(), backup_events_directory(os.environ), time.time(), body.snapshot_id
         )
     except BackupsNotConfiguredError as e:
         raise WorkspaceRouteRefusal(str(e), CODE_BACKUPS_NOT_CONFIGURED, HTTP_CONFLICT) from e
@@ -695,6 +694,9 @@ def start_backup_export() -> ResponseReturnValue:
         raise WorkspaceRouteRefusal(str(e), CODE_SNAPSHOTS_UNAVAILABLE, HTTP_CONFLICT) from e
     except UnknownSnapshotError as e:
         raise WorkspaceRouteRefusal(str(e), CODE_UNKNOWN_SNAPSHOT, HTTP_CONFLICT) from e
+    # Finding the backup may have listed the repository, which can take most of a minute: the minute a reserved
+    # export is fetched within starts once that is done.
+    now = time.time()
     lease = read_lease(state.backup_lease_path, now)
     if lease is not None and lease.holder != HOLDER_SETUP:
         return model_response(

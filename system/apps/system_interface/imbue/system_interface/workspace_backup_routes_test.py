@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from pydantic import Field
 from workspace_backup_setup.program import BackupSetupProgram
 from workspace_backup_setup.state import WORKSPACE_ID_ENV
 from workspace_backup_setup.testing import FAKE_RESTIC_FAILS
@@ -23,6 +24,8 @@ from workspace_backups.exports import BackupExportFailedError
 from workspace_backups.exports import BackupExports
 from workspace_backups.runs import AGENT_STATE_DIRECTORY_ENV
 from workspace_backups.settings import BACKUP_TOML_RELATIVE_PATH
+from workspace_backups.snapshots import BackupSnapshot
+from workspace_backups.snapshots import BackupSnapshotLister
 from workspace_bare_scripts.backup_lease import HOLDER_SETUP
 from workspace_bare_scripts.backup_lease import release_lease
 from workspace_bare_scripts.backup_lease import take_lease
@@ -388,6 +391,34 @@ def test_a_second_export_is_refused_until_the_first_has_been_fetched(
     }
     assert client.get(first["path"]).data.startswith(b"PK-zip-of-8d696d91")
     assert _reserve(client, _OLDER_SNAPSHOT_ID).status_code == 201
+
+
+class _ListerNotingWhenItFoundABackup(BackupSnapshotLister):
+    """Lists as the shell's own lister does, and notes when it had found the backup it was asked for."""
+
+    found_at: float = Field(default=0.0, description="When the last backup asked for was found")
+
+    def find_snapshot(
+        self, workspace_root: Path, events_directory: Path | None, now: float, snapshot_id: str
+    ) -> BackupSnapshot:
+        snapshot = super().find_snapshot(workspace_root, events_directory, now, snapshot_id)
+        self.found_at = time.time()
+        return snapshot
+
+
+def test_the_minute_a_reserved_export_is_fetched_within_starts_once_its_backup_was_found(
+    client: FlaskClient, app: Flask, fake_restic_control: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_up_backups(client, app, monkeypatch)
+    set_fake_restic_snapshots(fake_restic_control, _SNAPSHOTS)
+    lister = _ListerNotingWhenItFoundABackup()
+    state_of(app).backup_snapshots = lister
+
+    reservation = _reserve(client).get_json()
+
+    # Finding the backup lists the repository, which can take most of the minute the fetch is given.
+    taken = state_of(app).backup_exports.take(reservation["export_id"], time.time())
+    assert taken.reserved_at >= lister.found_at > 0.0
 
 
 def test_an_export_is_refused_while_a_program_of_the_desktop_s_holds_the_backup_lease(
