@@ -35,6 +35,7 @@ from auth_sandbox.testing import (
     CHROME_ORIGIN,
     CONTROL_TOKEN,
     LATCHKEY_KEY,
+    SLACK_LISTING,
     FakeSignInFiles,
     bearer,
     claim,
@@ -57,10 +58,6 @@ _STATE = b"\x00the machine's browser state, under K"
 _STORE = "the store the sign-in wrote, under K"
 _FORMAT_STAMP = "the store's format stamp"
 _STATE_AFTER = "the browser state the sign-in left, under K"
-_SLACK_LISTING: dict[str, object] = {
-    "slack": {"me@example.com": {"credentialType": "browser"}},
-    "linear": {"": {"credentialType": "rawCurl"}},
-}
 
 
 def _plan(files: FakeSignInFiles, **overrides: object) -> FakeSignInPlan:
@@ -68,7 +65,7 @@ def _plan(files: FakeSignInFiles, **overrides: object) -> FakeSignInPlan:
     fields: dict[str, object] = {
         "record_path": files.record_path,
         "release_path": files.release_path,
-        "listing": _SLACK_LISTING,
+        "listing": SLACK_LISTING,
         "store_files": {
             "credentials.json.enc": _STORE,
             "data-format-version": _FORMAT_STAMP,

@@ -39,6 +39,17 @@ REAL_SIGN_IN_COMMAND: Final[tuple[str, ...]] = (
     "-c",
     "from auth_sandbox.cli import sign_in_command; sign_in_command()",
 )
+# Latchkey's description of a service that offers a browser sign-in, and its listing of a store that holds one
+# account of it beside another service's unnamed default.
+SLACK_SERVICE_INFO: Final[dict[str, object]] = {
+    "type": "built-in",
+    "authOptions": ["browser", "set"],
+    "credentials": {},
+}
+SLACK_LISTING: Final[dict[str, object]] = {
+    "slack": {"me@example.com": {"credentialType": "browser"}},
+    "linear": {"": {"credentialType": "rawCurl"}},
+}
 # How long a test waits on a sign-in program, which is a Python process that has to start first.
 SIGN_IN_WAIT_SECONDS: Final[float] = 30.0
 _POLL_SECONDS: Final[float] = 0.02

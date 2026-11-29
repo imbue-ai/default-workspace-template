@@ -17,12 +17,8 @@ from auth_sandbox.sign_in import (
     run_sign_in,
     write_outcome,
 )
+from auth_sandbox.testing import SLACK_LISTING, SLACK_SERVICE_INFO
 
-_SLACK_INFO = {"type": "built-in", "authOptions": ["browser", "set"], "credentials": {}}
-_LISTING = {
-    "slack": {"me@example.com": {"credentialType": "browser"}},
-    "linear": {"": {"credentialType": "rawCurl"}},
-}
 _REGISTRATION = {"origin": "https://api.example.com", "login": None}
 
 
@@ -38,12 +34,15 @@ def _request(**overrides: object) -> SignInRequest:
 
 
 def _runner(
-    services_info: FinishedCommand | None = None, listing: str = json.dumps(_LISTING)
+    services_info: FinishedCommand | None = None,
+    listing: str = json.dumps(SLACK_LISTING),
 ) -> FakeLatchkeyRunner:
     return FakeLatchkeyRunner(
         answer_by_subcommand={
             "services info": services_info
-            or FinishedCommand(returncode=0, stdout=json.dumps(_SLACK_INFO), stderr=""),
+            or FinishedCommand(
+                returncode=0, stdout=json.dumps(SLACK_SERVICE_INFO), stderr=""
+            ),
             "auth list": FinishedCommand(returncode=0, stdout=listing, stderr=""),
         }
     )

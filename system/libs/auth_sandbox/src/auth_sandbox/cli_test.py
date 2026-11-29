@@ -36,6 +36,8 @@ from auth_sandbox.testing import (
     LATCHKEY_KEY,
     REAL_SIGN_IN_COMMAND,
     SIGN_IN_WAIT_SECONDS,
+    SLACK_LISTING,
+    SLACK_SERVICE_INFO,
     bearer,
     build_service_app,
     claim,
@@ -50,12 +52,7 @@ _NO_SETTINGS = '{"fingerprint_seed": null, "timezone": null}'
 # logger takes its stream for a terminal, as it does in CI, so the port is read
 # by its digits and not by where the line ends.
 _SERVING_LINE = re.compile(r"Serving at 127\.0\.0\.1:(\d+)")
-_SLACK_INFO = {"type": "built-in", "authOptions": ["browser", "set"], "credentials": {}}
 _AWS_INFO = {"type": "built-in", "authOptions": ["set"], "credentials": {}}
-_LISTING = {
-    "slack": {"me@example.com": {"credentialType": "browser"}},
-    "linear": {"": {"credentialType": "rawCurl"}},
-}
 _REAL_SERVICE_COMMAND = (
     sys.executable,
     "-c",
@@ -72,7 +69,7 @@ def _installed_session(paths: SandboxPaths) -> None:
 def _stub_latchkey(
     tmp_path: Path,
     services_info: str,
-    auth_list: str = json.dumps(_LISTING),
+    auth_list: str = json.dumps(SLACK_LISTING),
     auth_browser: str = "exit 0",
 ) -> Path:
     """A stand-in ``latchkey`` that logs each invocation (and whether the store held a browser state then) and
@@ -168,7 +165,7 @@ def test_a_browser_sign_in_leaves_the_one_account_it_stored_as_its_outcome(
 ) -> None:
     _installed_session(sandbox_paths)
     sandbox_paths.latchkey_browser_state_path.write_bytes(b"machine session")
-    latchkey = _stub_latchkey(tmp_path, f"echo '{json.dumps(_SLACK_INFO)}'")
+    latchkey = _stub_latchkey(tmp_path, f"echo '{json.dumps(SLACK_SERVICE_INFO)}'")
 
     exit_code, outcome, _ = _sign_in(
         sandbox_paths, latchkey, "slack", "--account", "me@example.com"
@@ -197,7 +194,7 @@ def test_a_fresh_sign_in_starts_without_the_machines_session(
 ) -> None:
     _installed_session(sandbox_paths)
     sandbox_paths.latchkey_browser_state_path.write_bytes(b"machine session")
-    latchkey = _stub_latchkey(tmp_path, f"echo '{json.dumps(_SLACK_INFO)}'")
+    latchkey = _stub_latchkey(tmp_path, f"echo '{json.dumps(SLACK_SERVICE_INFO)}'")
 
     exit_code, _, _ = _sign_in(sandbox_paths, latchkey, "slack", "--fresh")
 
@@ -229,7 +226,7 @@ def test_a_refused_browser_sign_in_fails_with_latchkeys_reason(
     _installed_session(sandbox_paths)
     latchkey = _stub_latchkey(
         tmp_path,
-        f"echo '{json.dumps(_SLACK_INFO)}'",
+        f"echo '{json.dumps(SLACK_SERVICE_INFO)}'",
         auth_browser="echo 'Error: Login cancelled by the user' >&2; exit 1",
     )
 
@@ -338,7 +335,7 @@ def test_the_service_runs_the_real_sign_in_program_to_its_result(
 ) -> None:
     latchkey = _stub_latchkey(
         tmp_path,
-        f"echo '{json.dumps(_SLACK_INFO)}'",
+        f"echo '{json.dumps(SLACK_SERVICE_INFO)}'",
         auth_browser=(
             'printf store > "$LATCHKEY_DIRECTORY/credentials.json.enc";'
             ' printf 3 > "$LATCHKEY_DIRECTORY/data-format-version"'
@@ -369,7 +366,7 @@ def test_cancelling_ends_the_real_sign_in_program_and_the_latchkey_it_runs(
     pid_file = tmp_path / "latchkey.pid"
     latchkey = _stub_latchkey(
         tmp_path,
-        f"echo '{json.dumps(_SLACK_INFO)}'",
+        f"echo '{json.dumps(SLACK_SERVICE_INFO)}'",
         auth_browser=f'echo $$ > "{pid_file}"; exec sleep 600',
     )
     session = _real_session(sandbox_paths, latchkey)

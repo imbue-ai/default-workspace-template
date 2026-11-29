@@ -9,8 +9,8 @@ from auth_sandbox.store_queries import (
     describe_service,
     stored_accounts,
 )
+from auth_sandbox.testing import SLACK_SERVICE_INFO
 
-_SLACK_INFO = {"type": "built-in", "authOptions": ["browser", "set"], "credentials": {}}
 _LISTING = {
     "slack": {"": {"credentialType": "rawCurl", "credentialStatus": "unknown"}},
     "github": {
@@ -28,8 +28,10 @@ def _answering(
 
 
 def test_describe_service_answers_latchkeys_offline_description() -> None:
-    runner = _answering(json.dumps(_SLACK_INFO, indent=2))
-    assert describe_service(runner, "/opt/lk", {"K": "v"}, "slack") == _SLACK_INFO
+    runner = _answering(json.dumps(SLACK_SERVICE_INFO, indent=2))
+    assert (
+        describe_service(runner, "/opt/lk", {"K": "v"}, "slack") == SLACK_SERVICE_INFO
+    )
     (run,) = runner.runs
     assert run.argv == ("/opt/lk", "services", "info", "slack", "--offline")
     assert run.environment == {"K": "v"}
