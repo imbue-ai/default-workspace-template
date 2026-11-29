@@ -1034,3 +1034,26 @@ def test_a_handed_off_chat_is_messaged_through_its_active_agent_never_its_archiv
     [message_call] = _calls_after_the_listing(fake_mngr)
     assert message_call["argv"][:3] == ["message", _SUCCESSOR_ID, "--start"]
     assert _CHAT_ID not in message_call["argv"]
+
+
+def test_the_active_agent_is_the_unarchived_member_with_the_highest_chat_seq(
+    fake_mngr: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mngr lists in its own order, and a successor is labelled before its predecessor is
+    archived, so the listing's first unarchived member need not be the active one. The
+    positions are compared as numbers: as text, 9 would outrank 10."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        _listed_member("agent-9", 9)
+        + _listed_member("agent-11", 11, _ARCHIVED_AT)
+        + _listed_member(_CHAT_ID, 1, _ARCHIVED_AT)
+        + _listed_member("agent-10", 10),
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_DELIVERED
+    [message_call] = _calls_after_the_listing(fake_mngr)
+    assert message_call["argv"][:3] == ["message", "agent-10", "--start"]

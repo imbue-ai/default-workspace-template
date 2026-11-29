@@ -616,11 +616,14 @@ def active_agent_id(chat_id: str, cwd: Path | None = None) -> str:
     )
     if completed is None:
         return chat_id
+    unarchived_by_seq: dict[int, str] = {}
     for line in completed.stdout.splitlines():
-        agent_id, _seq, archived_at = line.split("|")
+        agent_id, seq, archived_at = line.split("|")
         if not archived_at:
-            return agent_id
-    return chat_id
+            unarchived_by_seq[int(seq)] = agent_id
+    if not unarchived_by_seq:
+        return chat_id
+    return unarchived_by_seq[max(unarchived_by_seq)]
 
 
 def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
