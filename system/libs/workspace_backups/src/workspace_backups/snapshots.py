@@ -9,10 +9,12 @@ ends, or it grows old.
 import json
 import subprocess
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
 
 from host_backup.restic import run_restic
+from imbue.imbue_common.event_envelope import parse_iso_timestamp
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from pydantic import Field, PrivateAttr
@@ -24,6 +26,10 @@ from workspace_backups.runs import scan_recent_backup_ticks
 # Inside the minute a client gives a request to a workspace.
 LISTING_TIMEOUT_SECONDS: Final[float] = 45.0
 LISTING_MAX_AGE_SECONDS: Final[float] = 600.0
+_UNREADABLE_LISTING: Final[str] = (
+    "restic listed the backups in a form this workspace cannot read."
+)
+_EARLIEST_INSTANT: Final[datetime] = datetime.min.replace(tzinfo=timezone.utc)
 
 
 class BackupSnapshot(FrozenModel):
@@ -59,6 +65,32 @@ def _snapshot_of(raw: object) -> BackupSnapshot | None:
     )
 
 
+def _instant_of(snapshot: BackupSnapshot) -> datetime:
+    """When the backup was taken; the earliest instant there is for a time that does not parse."""
+    return parse_iso_timestamp(snapshot.time) or _EARLIEST_INSTANT
+
+
+def parse_restic_snapshots(listed_json: str) -> tuple[BackupSnapshot, ...]:
+    """The backups ``restic snapshots --json`` printed, newest first.
+
+    restic prints each time with the offset of the zone the workspace was in when the backup was taken, so the
+    order is that of the instants the times name and not of their text. Raises SnapshotsUnavailableError for
+    output that is no list.
+    """
+    try:
+        raw_snapshots = json.loads(listed_json)
+    except ValueError as e:
+        raise SnapshotsUnavailableError(_UNREADABLE_LISTING) from e
+    if not isinstance(raw_snapshots, list):
+        raise SnapshotsUnavailableError(_UNREADABLE_LISTING)
+    snapshots = [
+        snapshot
+        for snapshot in (_snapshot_of(raw) for raw in raw_snapshots)
+        if snapshot is not None
+    ]
+    return tuple(sorted(snapshots, key=_instant_of, reverse=True))
+
+
 def list_backup_snapshots(workspace_root: Path) -> tuple[BackupSnapshot, ...]:
     """The backups at the destination in use, newest first.
 
@@ -83,22 +115,7 @@ def list_backup_snapshots(workspace_root: Path) -> tuple[BackupSnapshot, ...]:
         raise SnapshotsUnavailableError(
             f"restic could not list the backups (exit {listed.returncode}): {words}"
         )
-    try:
-        raw_snapshots = json.loads(listed.stdout)
-    except ValueError as e:
-        raise SnapshotsUnavailableError(
-            "restic listed the backups in a form this workspace cannot read."
-        ) from e
-    if not isinstance(raw_snapshots, list):
-        raise SnapshotsUnavailableError(
-            "restic listed the backups in a form this workspace cannot read."
-        )
-    snapshots = [
-        snapshot
-        for snapshot in (_snapshot_of(raw) for raw in raw_snapshots)
-        if snapshot is not None
-    ]
-    return tuple(sorted(snapshots, key=lambda snapshot: snapshot.time, reverse=True))
+    return parse_restic_snapshots(listed.stdout)
 
 
 class _KeptListing(FrozenModel):
