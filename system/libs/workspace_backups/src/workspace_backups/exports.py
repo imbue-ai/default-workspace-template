@@ -127,7 +127,10 @@ class BackupExports(MutableModel):
             reserved = self._reservation
             if (
                 reserved is None
-                or not secrets.compare_digest(reserved.export_id, export_id)
+                or not secrets.compare_digest(
+                    reserved.export_id.encode("utf-8"),
+                    export_id.encode("utf-8", "replace"),
+                )
                 or now - reserved.reserved_at > RESERVATION_SECONDS
             ):
                 raise UnknownExportError()

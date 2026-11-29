@@ -81,6 +81,8 @@ def test_an_export_that_was_never_reserved_or_was_reserved_too_long_ago_cannot_b
 
     reservation = exports.reserve(_SNAPSHOT, 1000.0)
     with pytest.raises(UnknownExportError):
+        exports.take("an id no workspace makes: \u00e9", 1001.0)
+    with pytest.raises(UnknownExportError):
         exports.take(reservation.export_id, 1000.0 + RESERVATION_SECONDS + 1)
 
 
