@@ -283,7 +283,11 @@ class ChatMessagePath(str):
 
     def for_chat(self, chat_id: str) -> str:
         """The path for the chat ``chat_id``, whose id is percent-encoded whole, so it stays the one segment."""
-        return self.replace(CHAT_ID_PLACEHOLDER, quote(chat_id, safe=""))
+        segment = quote(chat_id, safe="")
+        # Whatever sends the request would take a dot segment out of the path, and its neighbour with it.
+        if segment in (".", ".."):
+            segment = segment.replace(".", "%2E")
+        return self.replace(CHAT_ID_PLACEHOLDER, segment)
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:

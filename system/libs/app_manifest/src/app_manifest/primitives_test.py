@@ -82,6 +82,9 @@ def test_a_message_that_cannot_fill_a_page_template_is_refused(fields: dict[str,
         # An id is one segment whatever it holds, so it names no other route and adds no query.
         ("a chat?is_repeat=true#x", "/api/chats/a%20chat%3Fis_repeat%3Dtrue%23x/message"),
         ("../settings", "/api/chats/..%2Fsettings/message"),
+        # A dot segment would be taken out of the path by whatever sends the request.
+        ("..", "/api/chats/%2E%2E/message"),
+        (".", "/api/chats/%2E/message"),
     ],
 )
 def test_a_chat_message_path_takes_the_chat_as_one_percent_encoded_segment(chat_id: str, expected: str) -> None:

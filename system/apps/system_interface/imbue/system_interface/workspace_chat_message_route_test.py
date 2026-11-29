@@ -120,17 +120,24 @@ def test_a_message_the_chat_app_holds_is_answered_as_the_chat_app_answered_it(
     assert (response.status_code, response.get_json()) == (202, held)
 
 
+@pytest.mark.parametrize(
+    ("chat_id_in_the_route", "chat_id"),
+    [
+        ("a%20chat%3Fis_repeat=true%23x", "a chat?is_repeat=true#x"),
+        ("%2E%2E", ".."),
+    ],
+)
 def test_the_chat_id_reaches_the_chat_app_as_one_path_segment(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, chat_id_in_the_route: str, chat_id: str
 ) -> None:
     received: list[dict[str, Any]] = []
     with serve_app(_chat_app_answering({"status": "ok"}, 200, received)) as served:
         client = _shell_over_chat_app(tmp_path, broadcaster, served.http_url).test_client()
 
-        response = client.post(_message_route("a%20chat%3Fis_repeat=true%23x"), json=_VERDICT)
+        response = client.post(_message_route(chat_id_in_the_route), json=_VERDICT)
 
     assert response.status_code == 200
-    assert [send["chat_id"] for send in received] == ["a chat?is_repeat=true#x"]
+    assert [send["chat_id"] for send in received] == [chat_id]
 
 
 @pytest.mark.parametrize(
