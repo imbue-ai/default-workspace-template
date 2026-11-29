@@ -54,5 +54,7 @@ def test_a_backup_whose_time_does_not_parse_is_listed_last_and_an_entry_with_no_
 
 @pytest.mark.parametrize("listed", ["not json", '{"id": "one-backup"}'])
 def test_output_that_is_no_list_cannot_be_read(listed: str) -> None:
-    with pytest.raises(SnapshotsUnavailableError, match="a form this workspace cannot read"):
+    with pytest.raises(
+        SnapshotsUnavailableError, match="a form this workspace cannot read"
+    ):
         parse_restic_snapshots(listed)
