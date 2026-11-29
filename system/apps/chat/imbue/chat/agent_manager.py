@@ -622,7 +622,7 @@ def _build_chat_stop_command(mngr_binary: str, agent_name: str) -> list[str]:
 
 
 def _build_chat_destroy_command(mngr_binary: str, agent_ids: Sequence[str]) -> list[str]:
-    """Build the one ``mngr destroy --force`` argv that names every agent of a chat, archived ones included.
+    """Build the one ``mngr destroy --force`` argv that names a chat's agents, archived ones included.
 
     The agents are addressed by id, which a rename never changes, so an archived member's
     archival name need not be known here. Pure: argv assembly only, so the repo<->mngr CLI
@@ -4088,9 +4088,12 @@ class AgentManager:
     # Chat-level: the verbs (destroy, stop, rename, create).
 
     def destroy_chat(self, chat_id: ChatId) -> None:
-        """Run one ``mngr destroy --force`` naming every agent of a chat, archived ones included, then drop them at once.
+        """Run one ``mngr destroy --force`` naming every agent of a chat that mngr still lists, archived ones
+        included, then drop them all at once.
 
-        The chat's folder (its record, if it has one, and its fast mode) goes with its agents.
+        mngr destroys nothing, and exits 0, when one name it is given matches no agent, so a member
+        destroyed by hand is left out of the command. The chat's folder (its record, if it has one,
+        and its fast mode) goes with its agents.
         Raises ``AgentDestroyError`` when the chat is unknown, mngr refuses or fails, or the
         folder cannot be removed once the agents are gone (a record left behind would resurrect
         the chat at the next build; the observe stream drops the destroyed agents from the
@@ -4101,9 +4104,10 @@ class AgentManager:
             chat = self._resolve_chat_locked(chat_id)
             is_active_tracked = chat is not None and chat.active_agent_id in self._agents
             agent_ids = self._destroyed_with_chat_locked(chat) if chat is not None else ()
+            listed_agent_ids = tuple(agent_id for agent_id in agent_ids if agent_id in self._agents)
         if chat is None or not is_active_tracked:
             raise AgentDestroyError(f"Chat '{chat_id}' not found")
-        result = self._run_mngr_destroy(agent_ids)
+        result = self._run_mngr_destroy(listed_agent_ids)
         if result.returncode != 0:
             raise AgentDestroyError(f"Failed to destroy chat '{chat_id}': {result.stderr.strip()}")
         try:
@@ -4116,7 +4120,7 @@ class AgentManager:
             self._chat_record_by_id.pop(chat_id, None)
         # Reflect the destruction immediately rather than waiting for mngr observe. With the
         # record gone, the first member is its own chat again, so removing it forgets the
-        # chat's per-chat records.
+        # chat's per-chat records, which is why the members mngr no longer lists are removed too.
         for agent_id in agent_ids:
             self.remove_agent(agent_id)
 
