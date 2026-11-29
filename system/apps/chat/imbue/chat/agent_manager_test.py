@@ -3912,6 +3912,14 @@ def test_chat_create_argv_builds_from_the_create_template_it_is_given_where_chat
     assert as_chat == _chat_create_argv(extra_role_templates=(FAST_ROLE_TEMPLATE,))
 
 
+def test_every_create_template_a_chat_can_be_built_from_is_one_the_workspace_defines() -> None:
+    """mngr refuses a create naming a template its settings lack, and the argv validator cannot see that: so each
+    value is pinned against ``.mngr/settings.toml`` here, where a rename of either fails at merge time."""
+    settings = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
+    for create_template in CreateTemplate:
+        assert create_template.value in settings["create_templates"], f"no [create_templates.{create_template}]"
+
+
 # A chat is an agent, so the project it was created inside rides the label mngr
 # already propagates to the agent's children rather than a parallel list. The
 # label is where a chat starts out filed, not an owner: membership is
