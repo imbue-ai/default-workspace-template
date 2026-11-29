@@ -25,8 +25,9 @@ the user's own storage is refused.
 ## Modules
 
 - `destination` -- `request_backup_destination(workspace_root, body, *, lease_path,
-  now, workspace_id)` records a request for `backup-setup` and answers the backup
-  state. It is what the shell's route calls and what the workspace's initial data
+  now, workspace_id, events_directory=None)` records a request for `backup-setup`
+  and answers the backup state. It is what the shell's route calls and what the
+  workspace's initial data
   calls. It raises `InvalidBackupDestinationError` for a destination it cannot
   take, and `BackupOperationRunningError` for a request that would change
   something while another backup operation holds the backup lease. The
@@ -58,7 +59,10 @@ the user's own storage is refused.
   starts), whether `restic.env` is in place, the verification flag, the
   repository, the digest of the credentials in use, who holds the backup
   lease, how the backup runs stand, and how often they run (the last two from
-  `workspace_backups`). `read_backup_credentials` answers the text of `restic.env` and its digest,
+  `workspace_backups`). The runs are read from the backup service's event log, so
+  they are answered only to a caller that names where the service writes it
+  (`events_directory`, which the shell's routes pass); any other caller reads
+  none. `read_backup_credentials` answers the text of `restic.env` and its digest,
   for the route that answers them to the owner.
 - `env_files` -- `restic.env`, the copies of it kept aside, and the credentials of a
   setup that has not finished.
