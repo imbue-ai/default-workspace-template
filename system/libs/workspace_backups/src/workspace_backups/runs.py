@@ -356,7 +356,7 @@ def read_backup_runs(
     backup service wrote no log this process can find, and for one whose service read the file as incomplete."""
     env_path = workspace_root / RESTIC_ENV_PATH
     try:
-        env_text = env_path.read_text(encoding="utf-8")
+        env_text = env_path.read_text(encoding="utf-8", errors="replace")
         installed_at = env_path.stat().st_mtime
     except FileNotFoundError:
         return None

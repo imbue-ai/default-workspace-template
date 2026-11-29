@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from host_backup.config import RESTIC_ENV_PATH
 from pydantic import Field
 from workspace_backup_setup.program import BackupSetupProgram
 from workspace_backup_setup.state import WORKSPACE_ID_ENV
@@ -134,6 +135,22 @@ def test_a_configured_workspace_with_no_service_log_answers_no_runs_and_the_defa
 
     assert state["runs"] is None
     assert state["settings"] == {"interval_seconds": 3600.0}
+
+
+def test_the_state_is_answered_for_a_workspace_whose_credentials_are_not_valid_utf_8(
+    client: FlaskClient, app: Flask, tmp_path: Path, fake_restic_control: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_up_backups(client, app, monkeypatch)
+    _write_events(tmp_path, monkeypatch, [])
+    with (_workspace_root(app) / RESTIC_ENV_PATH).open("ab") as env_file:
+        env_file.write(b"AWS_SECRET_ACCESS_KEY=caf\xe9\n")
+
+    response = client.get(BACKUPS_ROUTE)
+
+    assert response.status_code == 200
+    state = response.get_json()
+    assert state["is_configured"] is True
+    assert state["runs"]["state"] == "NONE_YET"
 
 
 def test_the_state_says_how_the_backup_runs_stand(

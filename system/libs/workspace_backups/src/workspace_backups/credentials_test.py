@@ -25,6 +25,21 @@ def test_the_credentials_are_the_variables_of_restic_env_and_a_digest_of_its_tex
     )
 
 
+def test_a_restic_env_that_is_not_valid_utf_8_is_read_with_the_byte_replaced(
+    workspace_root: Path,
+) -> None:
+    env_path = workspace_root / RESTIC_ENV_PATH
+    env_path.parent.mkdir(parents=True)
+    env_path.write_bytes(b"RESTIC_REPOSITORY=/a/repository\nRESTIC_PASSWORD=caf\xe9\n")
+
+    credentials = read_restic_credentials(workspace_root)
+
+    assert credentials.env_values == {
+        "RESTIC_REPOSITORY": "/a/repository",
+        "RESTIC_PASSWORD": "caf\ufffd",
+    }
+
+
 def test_a_workspace_with_no_restic_env_is_not_set_up_and_one_that_cannot_be_read_says_so_in_the_log(
     workspace_root: Path, tmp_path: Path
 ) -> None:

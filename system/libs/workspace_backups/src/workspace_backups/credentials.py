@@ -25,10 +25,11 @@ class ResticCredentials(FrozenModel):
 
 def read_restic_credentials(workspace_root: Path) -> ResticCredentials:
     """The credentials in use. Raises BackupsNotConfiguredError when no ``restic.env`` is in place, and when the
-    one in place cannot be read."""
+    one in place cannot be read. A byte of the file that is no valid UTF-8 is read as U+FFFD, as the backup
+    state reads it, and restic then says what it makes of the value."""
     env_path = workspace_root / RESTIC_ENV_PATH
     try:
-        env_text = env_path.read_text(encoding="utf-8")
+        env_text = env_path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         raise BackupsNotConfiguredError() from None
     except OSError as e:

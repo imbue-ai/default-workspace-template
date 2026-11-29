@@ -104,6 +104,24 @@ def test_a_workspace_with_no_credentials_in_place_has_no_runs(tmp_path: Path) ->
     )
 
 
+def test_a_workspace_whose_credentials_are_not_valid_utf_8_still_has_runs(
+    tmp_path: Path,
+) -> None:
+    workspace_root = _configured_workspace(tmp_path, _NOW - timedelta(days=3))
+    with (workspace_root / RESTIC_ENV_PATH).open("ab") as env_file:
+        env_file.write(b"AWS_SECRET_ACCESS_KEY=caf\xe9\n")
+    events_directory = _events_directory(
+        tmp_path, [_event("RESTIC_BACKUP_SUCCEEDED", _NOW - timedelta(minutes=5), "t1")]
+    )
+
+    runs = read_backup_runs(
+        workspace_root, events_directory, _INTERVAL_SECONDS, _NOW.timestamp()
+    )
+
+    assert runs is not None
+    assert runs.state is BackupRunState.UP_TO_DATE
+
+
 def test_a_workspace_whose_service_log_cannot_be_found_has_no_runs(
     tmp_path: Path,
 ) -> None:
