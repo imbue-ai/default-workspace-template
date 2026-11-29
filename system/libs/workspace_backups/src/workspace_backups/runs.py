@@ -8,7 +8,6 @@ with an older or a newer version, and the log's shape is what the service's READ
 
 import json
 import os
-import re
 from collections.abc import Mapping
 from datetime import datetime
 from enum import auto
@@ -19,6 +18,7 @@ from host_backup.config import RESTIC_ENV_PATH, parse_restic_env_file
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.event_envelope import parse_iso_timestamp
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.logging import ROTATED_JSONL_PATTERN
 from loguru import logger
 from pydantic import Field
 
@@ -33,9 +33,6 @@ EVENTS_DIRECTORY_POINTER_RELATIVE_PATH: Final[Path] = Path(
     "host_backup/service_events_dir"
 )
 EVENTS_FILENAME: Final[str] = "events.jsonl"
-_ROTATED_EVENTS_LOG_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"^events\.jsonl\.(\d+)$"
-)
 
 # The service writes this once as it starts, with no tick.
 EVENT_SERVICE_STARTED: Final[str] = "CAPABILITIES_DETECTED"
@@ -235,7 +232,7 @@ def _newest_rotated_log(events_directory: Path) -> Path | None:
         rotated = [
             child
             for child in events_directory.iterdir()
-            if _ROTATED_EVENTS_LOG_PATTERN.match(child.name)
+            if ROTATED_JSONL_PATTERN.match(child.name)
         ]
     except OSError as e:
         logger.warning(
