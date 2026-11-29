@@ -136,9 +136,7 @@ def test_health_is_unavailable_until_the_screen_answers_too(
     assert up.headers["Access-Control-Allow-Origin"] == CHROME_ORIGIN
 
 
-def test_the_screen_is_asked_over_http_and_anything_but_its_200_is_down(
-    tmp_path: Path,
-) -> None:
+def test_the_screen_is_asked_over_http_and_anything_but_its_200_is_down() -> None:
     screen = Flask("fake-screen")
     answers = {"status": 200}
 
