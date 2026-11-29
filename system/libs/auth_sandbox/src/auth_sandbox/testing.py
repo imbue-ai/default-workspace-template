@@ -7,10 +7,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Final
 
 import psutil
+from flask import Flask
 from flask.testing import FlaskClient
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr.utils.polling import wait_for
@@ -18,17 +20,25 @@ from imbue.mngr_latchkey.core import BROWSER_STATE_FILENAME
 from pydantic import Field, SecretStr
 
 from auth_sandbox.errors import LatchkeyCommandError
+from auth_sandbox.interfaces import ScreenProbeInterface
 from auth_sandbox.mock_sign_in_program_test import (
     FakeSignInPlan,
     FakeSignInRecord,
     read_record,
 )
 from auth_sandbox.runtime_files import SandboxPaths, write_private_file
+from auth_sandbox.service import ServiceSettings, build_app
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
 
 CHROME_ORIGIN: Final[str] = "https://studio.example.com"
 CONTROL_TOKEN: Final[str] = "control-token-AbCdEf0123456789_-AbCdEf0123456789xyz"
 LATCHKEY_KEY: Final[str] = base64.b64encode(bytes(range(32))).decode("ascii")
+# The real sign-in program, as a session starts it.
+REAL_SIGN_IN_COMMAND: Final[tuple[str, ...]] = (
+    sys.executable,
+    "-c",
+    "from auth_sandbox.cli import sign_in_command; sign_in_command()",
+)
 # How long a test waits on a sign-in program, which is a Python process that has to start first.
 SIGN_IN_WAIT_SECONDS: Final[float] = 30.0
 _POLL_SECONDS: Final[float] = 0.02
@@ -71,6 +81,20 @@ def claim(paths: SandboxPaths, control_token: str) -> None:
     """Install the control token's digest, as the claim watcher does."""
     digest = hashlib.sha256(control_token.encode("utf-8")).hexdigest()
     write_private_file(paths.control_token_sha256_path, (digest + "\n").encode("ascii"))
+
+
+def build_service_app(
+    session: SandboxSession, paths: SandboxPaths, screen_probe: ScreenProbeInterface
+) -> Flask:
+    """The sandbox's service over ``session``, admitting whoever ``claim`` installs."""
+    return build_app(
+        session,
+        ServiceSettings(
+            control_token_sha256_path=paths.control_token_sha256_path,
+            chrome_origin=CHROME_ORIGIN,
+        ),
+        screen_probe,
+    )
 
 
 def bearer(token: str) -> dict[str, str]:

@@ -1,5 +1,4 @@
 import os
-import sys
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,13 +11,13 @@ from auth_sandbox.mock_sign_in_program_test import (
 )
 from auth_sandbox.primitives import LATCHKEY_BINARY_ENV_VAR, LATCHKEY_GATEWAY_ENV_VAR
 from auth_sandbox.runtime_files import SandboxPaths
-from auth_sandbox.service import ServiceSettings, build_app
 from auth_sandbox.sign_in_session import SandboxSession
 from auth_sandbox.template_config import render_template_config
 from auth_sandbox.testing import (
-    CHROME_ORIGIN,
     CONTROL_TOKEN,
+    REAL_SIGN_IN_COMMAND,
     FakeSignInFiles,
+    build_service_app,
     claim,
     latchkey_on_path,
 )
@@ -73,14 +72,7 @@ def service_app(
     sandbox_paths: SandboxPaths,
     screen_probe: FakeScreenProbe,
 ) -> Flask:
-    return build_app(
-        sandbox_session,
-        ServiceSettings(
-            control_token_sha256_path=sandbox_paths.control_token_sha256_path,
-            chrome_origin=CHROME_ORIGIN,
-        ),
-        screen_probe,
-    )
+    return build_service_app(sandbox_session, sandbox_paths, screen_probe)
 
 
 @pytest.fixture
@@ -155,11 +147,7 @@ def real_latchkey_session(
     }
     session = SandboxSession(
         paths=booted_sandbox,
-        sign_in_command=(
-            sys.executable,
-            "-c",
-            "from auth_sandbox.cli import sign_in_command; sign_in_command()",
-        ),
+        sign_in_command=REAL_SIGN_IN_COMMAND,
         base_environment={
             **environment,
             LATCHKEY_BINARY_ENV_VAR: str(latchkey_without_a_browser),
@@ -178,11 +166,6 @@ def real_latchkey_client(
     screen_probe: FakeScreenProbe,
 ) -> FlaskClient:
     claim(booted_sandbox, CONTROL_TOKEN)
-    return build_app(
-        real_latchkey_session,
-        ServiceSettings(
-            control_token_sha256_path=booted_sandbox.control_token_sha256_path,
-            chrome_origin=CHROME_ORIGIN,
-        ),
-        screen_probe,
+    return build_service_app(
+        real_latchkey_session, booted_sandbox, screen_probe
     ).test_client()

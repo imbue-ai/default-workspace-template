@@ -24,7 +24,6 @@ from auth_sandbox.environment import sandbox_identity, sign_in_environment
 from auth_sandbox.mock_latchkey_test import FakeScreenProbe
 from auth_sandbox.primitives import CHROME_ORIGIN_ENV_VAR, LATCHKEY_BINARY_ENV_VAR
 from auth_sandbox.runtime_files import SandboxPaths
-from auth_sandbox.service import ServiceSettings, build_app
 from auth_sandbox.serving import serve_in_background
 from auth_sandbox.session import SessionSettings
 from auth_sandbox.sign_in import SignInOutcome, read_outcome
@@ -34,8 +33,10 @@ from auth_sandbox.testing import (
     CHROME_ORIGIN,
     CONTROL_TOKEN,
     LATCHKEY_KEY,
+    REAL_SIGN_IN_COMMAND,
     SIGN_IN_WAIT_SECONDS,
     bearer,
+    build_service_app,
     claim,
     is_process_gone,
     put_session,
@@ -50,11 +51,6 @@ _LISTING = {
     "slack": {"me@example.com": {"credentialType": "browser"}},
     "linear": {"": {"credentialType": "rawCurl"}},
 }
-_REAL_SIGN_IN_COMMAND = (
-    sys.executable,
-    "-c",
-    "from auth_sandbox.cli import sign_in_command; sign_in_command()",
-)
 _REAL_SERVICE_COMMAND = (
     sys.executable,
     "-c",
@@ -321,7 +317,7 @@ def test_a_registration_that_is_not_its_origins_fails_the_sign_in_and_launches_n
 def _real_session(paths: SandboxPaths, latchkey: Path) -> SandboxSession:
     return SandboxSession(
         paths=paths,
-        sign_in_command=_REAL_SIGN_IN_COMMAND,
+        sign_in_command=REAL_SIGN_IN_COMMAND,
         base_environment={**os.environ, LATCHKEY_BINARY_ENV_VAR: str(latchkey)},
         stop_grace_seconds=1.0,
     )
@@ -329,14 +325,7 @@ def _real_session(paths: SandboxPaths, latchkey: Path) -> SandboxSession:
 
 def _client(session: SandboxSession, paths: SandboxPaths) -> FlaskClient:
     claim(paths, CONTROL_TOKEN)
-    return build_app(
-        session,
-        ServiceSettings(
-            control_token_sha256_path=paths.control_token_sha256_path,
-            chrome_origin=CHROME_ORIGIN,
-        ),
-        FakeScreenProbe(),
-    ).test_client()
+    return build_service_app(session, paths, FakeScreenProbe()).test_client()
 
 
 def test_the_service_runs_the_real_sign_in_program_to_its_result(
@@ -353,18 +342,20 @@ def test_the_service_runs_the_real_sign_in_program_to_its_result(
     session = _real_session(sandbox_paths, latchkey)
     client = _client(session, sandbox_paths)
     put_session(client, timezone="Europe/Paris")
+    try:
+        started = client.post(
+            "/sign-in", json=sign_in_body(), headers=bearer(CONTROL_TOKEN)
+        )
+        assert started.status_code == 202
 
-    started = client.post(
-        "/sign-in", json=sign_in_body(), headers=bearer(CONTROL_TOKEN)
-    )
-    assert started.status_code == 202
-
-    assert wait_for_sign_in_to_end(session) == SignInState.SUCCEEDED
-    result = client.get("/result", headers=bearer(CONTROL_TOKEN)).get_json()
-    assert result == {
-        "account": "me@example.com",
-        "bundle": {"store": "c3RvcmU=", "data_format_version": "Mw=="},
-    }
+        assert wait_for_sign_in_to_end(session) == SignInState.SUCCEEDED
+        result = client.get("/result", headers=bearer(CONTROL_TOKEN)).get_json()
+        assert result == {
+            "account": "me@example.com",
+            "bundle": {"store": "c3RvcmU=", "data_format_version": "Mw=="},
+        }
+    finally:
+        session.shut_down()
 
 
 def test_cancelling_ends_the_real_sign_in_program_and_the_latchkey_it_runs(
