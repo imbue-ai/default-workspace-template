@@ -1057,3 +1057,22 @@ def test_the_active_agent_is_the_unarchived_member_with_the_highest_chat_seq(
     assert rc == message_chat.EXIT_DELIVERED
     [message_call] = _calls_after_the_listing(fake_mngr)
     assert message_call["argv"][:3] == ["message", "agent-10", "--start"]
+
+
+def test_a_members_listing_that_failed_sends_nothing(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Without the listing nothing says whether the chat's first agent is still its active
+    one, and `--start` on an archived one relaunches it into its old conversation."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_MNGR_LIST_EXIT", "1")
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_FAILED
+    assert _calls_after_the_listing(fake_mngr) == []
+    assert "`mngr list` exited with code 1" in capsys.readouterr().err
