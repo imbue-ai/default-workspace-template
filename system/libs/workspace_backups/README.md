@@ -70,9 +70,10 @@ space is `/var/tmp/backup-export/<export id>/`: outside `/home/user`, so in no b
 and on disk. It holds the listing and at most one batch, and is removed when the
 export ends, however it ends.
 
-The zip holds the backup's tree as restic holds it: files, directories and symbolic
-links, each with its mode and its time (a time before 1980 is moved to 1980, the
-earliest a zip holds). A device, a socket and a named pipe are left out.
+The zip holds the backup's tree as restic holds it: files and directories, each with
+its mode and its time (a time before 1980 is moved to 1980, the earliest a zip holds),
+and symbolic links, each kept as a link, with no time of its own. A device, a socket
+and a named pipe are left out.
 
 An entry whose name is not valid UTF-8 is kept, and each byte of its name that is not
 is U+FFFD in the zip. restic lists each such byte as U+FFFD too, which is not what the
