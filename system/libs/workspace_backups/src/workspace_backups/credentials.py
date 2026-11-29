@@ -7,6 +7,7 @@ from typing import Final
 
 from host_backup.config import RESTIC_ENV_PATH, parse_restic_env_file
 from imbue.imbue_common.frozen_model import FrozenModel
+from loguru import logger
 from pydantic import Field
 
 from workspace_backups.errors import BackupsNotConfiguredError
@@ -23,11 +24,20 @@ class ResticCredentials(FrozenModel):
 
 
 def read_restic_credentials(workspace_root: Path) -> ResticCredentials:
-    """The credentials in use. Raises BackupsNotConfiguredError when no ``restic.env`` is in place."""
+    """The credentials in use. Raises BackupsNotConfiguredError when no ``restic.env`` is in place, and when the
+    one in place cannot be read."""
+    env_path = workspace_root / RESTIC_ENV_PATH
     try:
-        env_text = (workspace_root / RESTIC_ENV_PATH).read_text(encoding="utf-8")
-    except OSError:
+        env_text = env_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         raise BackupsNotConfiguredError() from None
+    except OSError as e:
+        logger.warning(
+            "Could not read the backup credentials in {}: {}; taking backups as not set up",
+            env_path,
+            e,
+        )
+        raise BackupsNotConfiguredError() from e
     return ResticCredentials(
         env_values=parse_restic_env_file(env_text),
         digest=hashlib.sha256(env_text.encode("utf-8")).hexdigest(),
