@@ -93,6 +93,7 @@ from workspace_update_control.state import read_update_state
 
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.app_context import get_state
+from imbue.system_interface.shell.chat_messages import NOT_AN_ANSWER_DETAIL
 from imbue.system_interface.shell.chat_messages import pass_message_to_chat
 from imbue.system_interface.shell.desktop_routes import wallpaper_directories
 from imbue.system_interface.shell.errors import ChatAppUnavailableError
@@ -220,7 +221,6 @@ _CREDENTIALS_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = "Only the workspace's owner
 _CHAT_MESSAGE_OWNER_ONLY_REFUSAL_DETAIL: Final[str] = (
     "Only the workspace's owner may send a message to a chat through this route."
 )
-_CHAT_ANSWER_UNREADABLE_DETAIL: Final[str] = "The chat app answered something other than an answer to a message."
 
 # What the wallpaper is answered under: a browser may keep it for the one user and asks again before each use, so a
 # changed wallpaper is seen at once and an unchanged one is not sent twice.
@@ -956,12 +956,12 @@ def send_chat_message(chat_id: str) -> ResponseReturnValue:
         answer_model = ChatMessageRefusal
     else:
         logger.warning("The chat app answered a message for {} under {}", chat_id, answer.status)
-        raise _chat_unavailable(_CHAT_ANSWER_UNREADABLE_DETAIL)
+        raise _chat_unavailable(NOT_AN_ANSWER_DETAIL)
     try:
         return model_response(answer_model.model_validate(answer.body), answer.status)
     except ValidationError as e:
         logger.warning("The chat app answered a message for {} under {} unreadably: {}", chat_id, answer.status, e)
-        raise _chat_unavailable(_CHAT_ANSWER_UNREADABLE_DETAIL) from e
+        raise _chat_unavailable(NOT_AN_ANSWER_DETAIL) from e
 
 
 # The apps and the wallpaper

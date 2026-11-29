@@ -28,7 +28,8 @@ from imbue.system_interface.shell.errors import ChatAppUnavailableError
 CHAT_MESSAGE_TIMEOUT_SECONDS: Final[float] = 120.0
 # An app that is not listening refuses at once, and one that does not take the connection this fast has hung.
 _CHAT_MESSAGE_CONNECT_TIMEOUT_SECONDS: Final[float] = 5.0
-_NOT_AN_ANSWER_DETAIL: Final[str] = "The chat app answered something other than an answer to a message."
+# What a caller is told of an answer that is no answer to a message, whichever part of it shows that.
+NOT_AN_ANSWER_DETAIL: Final[str] = "The chat app answered something other than an answer to a message."
 
 
 class ChatAppAnswer(FrozenModel):
@@ -79,8 +80,8 @@ def pass_message_to_chat(
         body: Any = response.json()
     except ValueError as e:
         logger.warning("The chat app's send route at {} answered {} with no JSON", url, response.status_code)
-        raise ChatAppUnavailableError(_NOT_AN_ANSWER_DETAIL) from e
+        raise ChatAppUnavailableError(NOT_AN_ANSWER_DETAIL) from e
     if not isinstance(body, dict):
         logger.warning("The chat app's send route at {} answered {} with no JSON object", url, response.status_code)
-        raise ChatAppUnavailableError(_NOT_AN_ANSWER_DETAIL)
+        raise ChatAppUnavailableError(NOT_AN_ANSWER_DETAIL)
     return ChatAppAnswer(status=response.status_code, body=body)
