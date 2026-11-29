@@ -686,6 +686,35 @@ def test_a_handoffs_successor_starts_fast_only_when_the_chats_mode_calls_for_it(
         manager.stop()
 
 
+def test_a_successor_is_created_from_the_create_template_its_spec_names_and_a_handoffs_from_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A recurrence creates its next agent through the successor's create, from its recipe's template; a handoff's
+    spec names none, and its create is the one every chat's is."""
+    arguments: dict[str, Any] = {
+        "name": "Morning digest",
+        "chat_id": ChatId("agent-digest"),
+        "agent_id": "agent-next",
+        "harness": HarnessType.CLAUDE,
+        "project_id": "",
+        "account_id": "acct-1",
+        "extra_labels": ("chat_id=agent-digest", "chat_seq=2"),
+    }
+    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats")
+    try:
+        handoff = manager._build_successor_create_command(SuccessorCreateSpec(**arguments))
+        recurrence = manager._build_successor_create_command(
+            SuccessorCreateSpec(**arguments, create_template=CreateTemplate.AUTOMATION)
+        )
+    finally:
+        manager.stop()
+
+    assert [handoff[i + 1] for i, tok in enumerate(handoff) if tok == "--template"] == ["chat"]
+    assert [recurrence[i + 1] for i, tok in enumerate(recurrence) if tok == "--template"] == ["automation"]
+    assert [CreateTemplate.CHAT if tok == CreateTemplate.AUTOMATION else tok for tok in recurrence] == handoff
+    assert_mngr_argv_valid(recurrence)
+
+
 def test_a_chat_that_launches_fast_switches_only_the_fast_axis_on() -> None:
     """A codex agent's launch speed is set by a switch once it is up: fast on, its own model and effort kept."""
     live = ModelIdentity(model_id="gpt-6.1-sol", effort="medium", fast=False)

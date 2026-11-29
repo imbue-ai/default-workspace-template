@@ -76,6 +76,7 @@ from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -428,6 +429,9 @@ class SuccessorCreateSpec(FrozenModel):
     account_id: str = Field(description="The account the successor is bound to")
     extra_labels: tuple[str, ...] = Field(
         description="Further ``KEY=VALUE`` labels: the chat membership and its idle compaction setting"
+    )
+    create_template: CreateTemplate = Field(
+        default=CreateTemplate.CHAT, description="The role template the successor is built from"
     )
 
 
