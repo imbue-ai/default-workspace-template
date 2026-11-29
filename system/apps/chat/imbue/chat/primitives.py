@@ -57,6 +57,14 @@ class ChatKind(LowerCaseStrEnum):
     ROOM = auto()
 
 
+class CreateTemplate(LowerCaseStrEnum):
+    """The ``[create_templates.<value>]`` of ``.mngr/settings.toml`` a chat's agent is built from: ``chat`` for every
+    chat the app makes for itself, ``automation`` for the agent a routine runs in."""
+
+    CHAT = auto()
+    AUTOMATION = auto()
+
+
 class ChatId(NonEmptyStr):
     """A chat's id: the id of its first agent, distinct from an agent id in code.
 

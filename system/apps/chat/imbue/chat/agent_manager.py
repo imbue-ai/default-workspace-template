@@ -232,6 +232,7 @@ from imbue.chat.presence import PresenceTracker
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
+from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
@@ -263,7 +264,7 @@ from imbue.mngr.primitives import HostName
 # The role template every UI-created agent gets. The harness is chosen separately via
 # `--type` (see `_build_chat_create_command`); only the role varies in the template list,
 # and it travels as `harness`, not folded into the role name.
-CHAT_ROLE_TEMPLATE: Final[str] = "chat"
+CHAT_ROLE_TEMPLATE: Final[CreateTemplate] = CreateTemplate.CHAT
 
 # The ``-S`` that waves the claude version check for one create: the in-container mngr
 # refuses every claude create on a pin mismatch, including the update run that would fix
@@ -462,12 +463,15 @@ def _build_chat_create_command(
     account_args: Sequence[str] = (),
     initial_message: str = "",
     extra_labels: Sequence[str] = (),
+    create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
 ) -> list[str]:
     """Build the ``mngr create`` argv for a chat's agent on a given harness.
 
     The harness is selected with ``--type <harness>`` (which resolves
-    ``[agent_types.<harness>]`` directly), and the `chat` role template supplies
-    everything else -- the shared work directory and the output style. Every harness
+    ``[agent_types.<harness>]`` directly), and the role template ``create_template``
+    supplies everything else -- the shared work directory and, for `chat`, the output
+    style; a routine's agent is built from `automation` instead. A room takes no role
+    template, so it ignores ``create_template`` as it does ``extra_role_templates``. Every harness
     shares this one builder: adding a harness means passing a different name here, not
     writing another near-identical builder, and not adding a per-harness create template.
     ``MINDS_CHAT_ID`` names the chat the agent belongs to in its env file, so the agent and
@@ -497,7 +501,7 @@ def _build_chat_create_command(
             if harness is HarnessType.ROOM
             else (
                 "--template",
-                CHAT_ROLE_TEMPLATE,
+                create_template,
                 *[arg for role in extra_role_templates for arg in ("--template", role)],
             )
         ),
