@@ -627,8 +627,12 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
         raise _ActiveAgentUnknownError(
             f"`mngr list` exited with code {completed.returncode}"
         )
+    lines = completed.stdout.splitlines()
+    if not lines:
+        # No agent carries the chat's label, so it never changed agent and is its own first.
+        return chat_id
     unarchived_by_seq: dict[int, str] = {}
-    for line in completed.stdout.splitlines():
+    for line in lines:
         fields = [field.strip() for field in line.split("|")]
         if len(fields) != 3 or not fields[0]:
             raise _ActiveAgentUnknownError(
@@ -643,7 +647,9 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
             )
         unarchived_by_seq[int(seq)] = agent_id
     if not unarchived_by_seq:
-        return chat_id
+        raise _ActiveAgentUnknownError(
+            "every agent `mngr list` shows for the chat is archived"
+        )
     return unarchived_by_seq[max(unarchived_by_seq)]
 
 
