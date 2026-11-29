@@ -1120,6 +1120,32 @@ def test_a_chat_whose_every_listed_member_is_archived_sends_nothing(
     )
 
 
+def test_two_unarchived_members_at_the_highest_chat_seq_send_nothing(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The chat app gives each member its own position, so two at the top leave the listing
+    naming no one agent as the active one."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+    monkeypatch.setenv(
+        "FAKE_MNGR_LIST_STDOUT",
+        _listed_member(_CHAT_ID, 1, _ARCHIVED_AT)
+        + _listed_member(_SUCCESSOR_ID, 2)
+        + _listed_member("agent-2b", 2),
+    )
+    monkeypatch.setenv("FAKE_MNGR_STDOUT", _MESSAGE_SENT_LINE)
+
+    rc, _ = _run("-m", "hello")
+
+    assert rc == message_chat.EXIT_FAILED
+    assert _calls_after_the_listing(fake_mngr) == []
+    assert f"agents {_SUCCESSOR_ID}, agent-2b share chat_seq 2" in (
+        capsys.readouterr().err
+    )
+
+
 @pytest.mark.parametrize(
     "unreadable_line",
     [f"{_SUCCESSOR_ID}|2", f"{_SUCCESSOR_ID}|2||extra", "|2|", "Warning: slow host"],
