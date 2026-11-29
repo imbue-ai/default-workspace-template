@@ -635,8 +635,13 @@ def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
                 f"`mngr list` printed a line that is not an agent's id|chat_seq|archived_at: {line!r}"
             )
         agent_id, seq, archived_at = fields
-        if not archived_at:
-            unarchived_by_seq[int(seq)] = agent_id
+        if archived_at:
+            continue
+        if not seq.isdecimal():
+            raise _ActiveAgentUnknownError(
+                f"agent {agent_id} has no readable chat_seq ({seq!r}) and is not archived"
+            )
+        unarchived_by_seq[int(seq)] = agent_id
     if not unarchived_by_seq:
         return chat_id
     return unarchived_by_seq[max(unarchived_by_seq)]
