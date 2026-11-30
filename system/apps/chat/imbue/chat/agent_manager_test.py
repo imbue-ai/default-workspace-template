@@ -211,6 +211,7 @@ from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
+from imbue.chat.testing import ScriptedMngr
 from imbue.chat.testing import block_onboarding_markers
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import drain_is_connecting_pushes
@@ -235,13 +236,16 @@ from imbue.chat.testing import write_compacting_marker
 from imbue.chat.testing import write_gated_mngr_binary
 from imbue.chat.testing import write_last_compaction_record
 from imbue.chat.testing import write_recording_mngr_binary
+from imbue.chat.testing import write_scripted_mngr_binary
 from imbue.chat.testing import write_summary_for_request
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
 from imbue.concurrency_group.subprocess_utils import ProcessSetupError
 from imbue.concurrency_group.thread_utils import ObservableThread
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.observe import acquire_observe_lock
 from imbue.mngr.api.observe import append_observe_event
@@ -250,6 +254,7 @@ from imbue.mngr.api.observe import make_agent_removed_event
 from imbue.mngr.api.observe import make_agent_state_event
 from imbue.mngr.api.observe import make_full_agent_state_event
 from imbue.mngr.api.observe import release_observe_lock
+from imbue.mngr.errors import SendFailureKind
 from imbue.mngr.interfaces.data_types import AgentDetails
 from imbue.mngr.interfaces.data_types import HostDetails
 from imbue.mngr.primitives import AgentId as MngrAgentId
@@ -11480,6 +11485,7 @@ def _digest_call(
     account: str | None = None,
     labels: dict[str, str] | None = None,
     title: str = "Morning digest",
+    interrupt: bool = False,
 ) -> RecurrenceCall:
     """A routine's call for its recurring chat, under a request id of its own unless one is given."""
     return RecurrenceCall(
@@ -11490,7 +11496,7 @@ def _digest_call(
         ),
         opening_message=_DIGEST_OPENING_MESSAGE,
         request_id=request_id if request_id is not None else uuid4().hex,
-        interrupt=False,
+        interrupt=interrupt,
         account=account,
     )
 
@@ -12750,3 +12756,151 @@ def test_an_opening_message_that_follows_the_create_and_lands_starts_the_recurre
     assert landed_sends == [(answer.chat_id, _DIGEST_OPENING_MESSAGE)]
     assert answer.answer.recurrence == 1
     assert store.read().chats[_DIGEST_KEY].in_flight is None
+
+
+_DIGEST_CHAT_NAME: Final[str] = "Morning-digest"
+_DIGEST_CHAT_TITLE: Final[str] = "Morning digest"
+_DIGEST_FIRST_REQUEST_ID: Final[str] = "first-run"
+
+
+class _LoggingSender(MutableModel):
+    """The send a manager's switches take, logging each send among the stand-in mngr's calls as
+    ``deliver <agent id> <message id>``; a send under a refused id is not taken."""
+
+    mngr: ScriptedMngr
+    refused_message_ids: set[str] = Field(default_factory=set)
+
+    def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        self.mngr.note(f"deliver {agent_info.id} {message_id}")
+        if message_id in self.refused_message_ids:
+            raise SendFailedError("The agent is blocked on a dialog", kind=str(SendFailureKind.INPUT_BLOCKED))
+        return SendOutcome.OK
+
+
+class _RecurringChat(FrozenModel):
+    """A key's chat on its first recurrence, of one agent, and the manager and stores around it."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    manager: AgentManager
+    pointer_store: InMemoryRecurringChatsStore
+    record_store: InMemoryChatRecordStore
+    chat_id: ChatId
+    account_id: str
+    sender: _LoggingSender
+
+
+def _signed_in_anthropic_account() -> str:
+    account_id, _ = mint_account_dir()
+    commit_account(account_id, "anthropic", "Anthropic")
+    return account_id
+
+
+def _recurring_chat(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    *,
+    agent_state: str = "RUNNING",
+    activity_state: ActivityState | None = None,
+    account_id: str | None = None,
+) -> _RecurringChat:
+    """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
+    ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    account = account_id if account_id is not None else _signed_in_anthropic_account()
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(
+            chats={
+                _DIGEST_KEY: RecurringChatEntry(
+                    chat_id=chat_id,
+                    recurrence=1,
+                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                    last_request=FinishedRecurrenceRequest(
+                        request_id=_DIGEST_FIRST_REQUEST_ID,
+                        answer=StartedRecurrenceAnswer(
+                            outcome=RecurrenceOutcome.STARTED,
+                            agent_id=chat_id,
+                            recurrence=1,
+                            is_chat_created=True,
+                            is_busy_replaced=False,
+                            opening_event_id=None,
+                        ),
+                    ),
+                    in_flight=None,
+                    abandoned_requests=(),
+                )
+            }
+        )
+    )
+    record_store = InMemoryChatRecordStore()
+    manager, _store = _recurrence_manager(
+        broadcaster, tmp_path, monkeypatch, mngr.binary, store=pointer_store, chat_record_store=record_store
+    )
+    sender = _LoggingSender(mngr=mngr)
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader(["e-1", "e-2", "e-3"]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=sender.deliver,
+        )
+    )
+    labels = {
+        "display_name": _DIGEST_CHAT_TITLE,
+        "routine": "morning-digest",
+        "project": "inbox",
+        RECURRENCE_ID_LABEL_KEY: f"recurrence-{chat_id}",
+        RECURRENCE_SEQ_LABEL_KEY: "1",
+    }
+    if account:
+        labels["account"] = account
+    seed_agent_state(
+        manager, chat_id, name=_DIGEST_CHAT_NAME, state=agent_state, labels=labels, activity_state=activity_state
+    )
+    return _RecurringChat(
+        manager=manager,
+        pointer_store=pointer_store,
+        record_store=record_store,
+        chat_id=chat_id,
+        account_id=account,
+        sender=sender,
+    )
+
+
+def test_a_recurrence_of_a_chat_stops_renames_aside_creates_delivers_and_archives_in_that_order(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2: the previous agent is stopped and renamed aside before the next agent is created under the
+    chat's name, from the recipe, as an agent of a new recurrence; the opening message reaches it before the
+    previous agent is archived."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call()
+    try:
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        chat.manager.stop()
+
+    next_id = answer.answer.agent_id
+    stop, aside, create, delivery, archive = mngr.lines()
+    assert stop == f"stop {_DIGEST_CHAT_NAME}"
+    (swap_name,) = aside.removeprefix(f"rename {chat.chat_id} ").split()
+    assert swap_name.startswith("recurrence-swap-") and len(swap_name) == len("recurrence-swap-") + 8
+    argv = create.split()
+    assert argv[:2] == ["create", _DIGEST_CHAT_NAME] and argv[argv.index("--id") + 1] == next_id
+    assert [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"] == ["automation"]
+    for label in (
+        "routine=morning-digest",
+        f"chat_id={chat.chat_id}",
+        "chat_seq=2",
+        f"recurrence_id=recurrence-{next_id}",
+        "recurrence_seq=2",
+    ):
+        assert f"--label {label}" in create
+    assert f"--env MINDS_RECURRENCE_ID=recurrence-{next_id}" in create
+    assert delivery == f"deliver {next_id} recurrence-{call.request_id}"
+    assert archive.startswith(f"rename {chat.chat_id} archived-1-{_DIGEST_CHAT_NAME}-{chat.chat_id} ")
+    for label in (f"display_name={_DIGEST_CHAT_TITLE} (archived 1)", f"chat_id={chat.chat_id}", "chat_seq=1"):
+        assert f"--label {label}" in archive
+    assert "--label archived_at=" in archive

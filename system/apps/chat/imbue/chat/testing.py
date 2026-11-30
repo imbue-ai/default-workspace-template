@@ -806,6 +806,60 @@ def write_gated_mngr_binary(tmp_path: Path, exit_code: int = 0) -> tuple[str, Pa
     return str(script), log_path, gate_path
 
 
+class ScriptedMngr(FrozenModel):
+    """A stand-in ``mngr`` that logs each argv on one line, as ``write_recording_mngr_binary``'s does, and that a test
+    tells to refuse, or to hold until released, every call whose argv holds a given text."""
+
+    binary: str = Field(description="The stand-in's path, for the manager to run")
+    log: Path = Field(description="Where each call's argv is logged, one line each")
+    control_dir: Path = Field(description="Where the test's instructions are kept, one file each")
+
+    def refuse(self, name: str, argv_part: str) -> None:
+        """Make every call whose argv holds ``argv_part`` exit 3, until ``stop_refusing(name)``."""
+        (self.control_dir / f"refuse-{name}").write_text(argv_part)
+
+    def stop_refusing(self, name: str) -> None:
+        (self.control_dir / f"refuse-{name}").unlink()
+
+    def hold(self, name: str, argv_part: str) -> None:
+        """Make every call whose argv holds ``argv_part`` wait, once it is logged, until ``release(name)``."""
+        (self.control_dir / f"hold-{name}").write_text(argv_part)
+
+    def release(self, name: str) -> None:
+        (self.control_dir / f"hold-{name}").unlink()
+
+    def note(self, line: str) -> None:
+        """Log a line of the test's own among the calls, such as a send the test's stand-in delivered."""
+        with self.log.open("a") as log:
+            log.write(f"{line}\n")
+
+    def lines(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+
+def write_scripted_mngr_binary(tmp_path: Path) -> ScriptedMngr:
+    """A ``ScriptedMngr`` under ``tmp_path``: a call it is not told about succeeds and prints nothing."""
+    log_path = tmp_path / "mngr-argv.log"
+    control_dir = tmp_path / "mngr-control"
+    control_dir.mkdir()
+    script = tmp_path / "scripted-mngr"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"printf '%s\\n' \"$(printf '%s' \"$*\" | tr '\\n' ' ')\" >> \"{log_path}\"\n"
+        f'for f in "{control_dir}"/hold-*; do\n'
+        '  [ -f "$f" ] || continue\n'
+        '  case "$*" in *"$(cat "$f")"*) while [ -f "$f" ]; do sleep 0.05; done ;; esac\n'
+        "done\n"
+        f'for f in "{control_dir}"/refuse-*; do\n'
+        '  [ -f "$f" ] || continue\n'
+        '  case "$*" in *"$(cat "$f")"*) echo "the test refused: $(cat "$f")" >&2; exit 3 ;; esac\n'
+        "done\n"
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return ScriptedMngr(binary=str(script), log=log_path, control_dir=control_dir)
+
+
 def put_stand_in_cli_on_path(tmp_path: Path, name: str, body: str, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Put a shell script named ``name`` first on PATH that logs its argv, then runs ``body``; returns the log.
 
