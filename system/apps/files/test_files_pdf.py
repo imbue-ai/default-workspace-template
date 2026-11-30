@@ -4,6 +4,7 @@ The page draws the PDF with PDF.js in a frame of its own that has no origin and 
 into that frame to read what it drew.
 """
 
+import base64
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -23,6 +24,28 @@ OpenFilesPage = Callable[..., Page]
 _FRAMED_FILES_PAGE = "iframe#files-page"
 
 _THREE_PAGES = ["Page one says hello", "Page two says hello", "Page three says hello"]
+
+# A one-page PDF that opens only with a password (AES-128, the password "secret"), as pypdf writes one.
+_PASSWORD_PROTECTED_PDF = base64.b64decode(
+    "JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PAovUHJvZHVjZXIgPGQwMGQ0MzlhOGFmMDZjZWYyOTA3YjBmOWNlZDU4ZTZjYTM0NDk2"
+    "MGFkYmFiOGNkOTMwNDZjZGUyNGJhZjlhMWY+Cj4+CmVuZG9iagoyIDAgb2JqCjw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lk"
+    "cyBbIDQgMCBSIF0KPj4KZW5kb2JqCjMgMCBvYmoKPDwKL1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDIgMCBSCj4+CmVuZG9iago0IDAg"
+    "b2JqCjw8Ci9UeXBlIC9QYWdlCi9NZWRpYUJveCBbIDAgMCA2MTIgNzkyIF0KL0NvbnRlbnRzIDUgMCBSCi9SZXNvdXJjZXMgPDwK"
+    "L0ZvbnQgPDwKL0YxIDYgMCBSCj4+Cj4+Ci9QYXJlbnQgMiAwIFIKPj4KZW5kb2JqCjUgMCBvYmoKPDwKL0xlbmd0aCAxMTIKPj4K"
+    "c3RyZWFtCnzkEY53FN5l44v5MxADxP87R0OiCAcbLy/Heac4jC6JrXcBnK/S9Bz8XTDQBOaYuvRFsmIxTAhQSFLVUZYN+rl3bHzW"
+    "ghSQU4j3CGe8cMvch8MiPFozHOzAf0KpFj0noFcMLbc50y8dE1a8xham5IgKZW5kc3RyZWFtCmVuZG9iago2IDAgb2JqCjw8Ci9U"
+    "eXBlIC9Gb250Ci9TdWJ0eXBlIC9UeXBlMQovQmFzZUZvbnQgL0hlbHZldGljYQo+PgplbmRvYmoKNyAwIG9iago8PAovViA0Ci9S"
+    "IDQKL0xlbmd0aCAxMjgKL1AgNDI5NDk2NzI5MgovRmlsdGVyIC9TdGFuZGFyZAovTyA8MGRiNTg1NWZjNTMyNjU2OWU3NjU5MDZj"
+    "YWY2NGU0NDI5YTRjMjBkNmU5OTZmZGVmOTYzZTliNTA4MGY5ZTA4Mz4KL1UgPGQ0YmY3ODllOWQ3YjA5ZTEwZmRhMWVmYWMzZjJh"
+    "MDBmMjhiZjRlNWU0ZTc1OGE0MTY0MDA0ZTU2ZmZmYTAxMDg+Ci9DRiA8PAovU3RkQ0YgPDwKL0F1dGhFdmVudCAvRG9jT3Blbgov"
+    "Q0ZNIC9BRVNWMgovTGVuZ3RoIDE2Cj4+Cj4+Ci9TdG1GIC9TdGRDRgovU3RyRiAvU3RkQ0YKPj4KZW5kb2JqCnhyZWYKMCA4CjAw"
+    "MDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAxNSAwMDAwMCBuIAowMDAwMDAwMTEzIDAwMDAwIG4gCjAwMDAwMDAxNzIgMDAwMDAg"
+    "biAKMDAwMDAwMDIyMSAwMDAwMCBuIAowMDAwMDAwMzQ5IDAwMDAwIG4gCjAwMDAwMDA1MTIgMDAwMDAgbiAKMDAwMDAwMDU4MiAw"
+    "MDAwMCBuIAp0cmFpbGVyCjw8Ci9TaXplIDgKL1Jvb3QgMyAwIFIKL0luZm8gMSAwIFIKL0lEIFsgPDMwMzAzNDMwNjUzNjY0NjYz"
+    "OTM0MzI2NjY1NjUzMjYxNjUzNzM3MzAzNTMwMzg2NTM5MzMzNjMxMzg2MjMzMzI+IDwzMDMwMzQzMDY1MzY2NDY2MzkzNDMyNjY2"
+    "NTY1MzI2MTY1MzczNzMwMzUzMDM4NjUzOTMzMzYzMTM4NjIzMzMyPiBdCi9FbmNyeXB0IDcgMCBSCj4+CnN0YXJ0eHJlZgo4ODkK"
+    "JSVFT0YK"
+)
 
 _LIVE_PAGES_SOURCE = Path(__file__).parents[1] / "system_interface" / "frontend" / "src" / "pages" / "livePages.ts"
 
@@ -136,14 +159,13 @@ def test_a_pdf_page_draws_every_page_with_its_text_and_says_how_many_there_are(
 ) -> None:
     (files_root / "report.pdf").write_bytes(_pdf_of(_THREE_PAGES))
     page = open_files_page("/report.pdf?view")
-    expect(page.locator("iframe.files-pdf-frame")).to_be_visible()
+    expect(page.locator("iframe.files-pdf-frame")).to_have_attribute("title", "report.pdf")
     frame = _wait_for_drawn_page(page, 1)
 
     expect(frame.locator('.page[data-page-number="1"] .textLayer')).to_contain_text("Page one says hello")
     expect(frame.locator(".page")).to_have_count(3)
     expect(page.locator(".files-pdf-page-count")).to_have_text("of 3")
     expect(page.locator("input.files-pdf-page-input")).to_have_value("1")
-    # The page's own header stays as it is.
     expect(page.locator(".files-file-name")).to_have_text("report.pdf")
     expect(page.locator('[data-action="download"]')).to_be_visible()
 
@@ -172,7 +194,7 @@ def test_a_pdf_page_jumps_to_a_page_and_zooms(open_files_page: OpenFilesPage, fi
 def test_a_pdf_page_draws_inside_a_frame_with_the_shells_sandbox(
     open_files_page: OpenFilesPage, files_root: Path
 ) -> None:
-    # Where the shipped page stayed blank: every Files page sits in a frame the shell sandboxes.
+    # Every Files page sits in a frame the shell sandboxes.
     (files_root / "report.pdf").write_bytes(_pdf_of(_THREE_PAGES))
     page = open_files_page("/report.pdf?view", sandbox=_shell_page_sandbox())
     files_page = page.frame_locator(_FRAMED_FILES_PAGE)
@@ -260,6 +282,16 @@ def test_a_damaged_pdf_says_so_and_offers_the_download(open_files_page: OpenFile
     expect(failed).to_contain_text("damaged")
     expect(failed.locator('[data-action="download-pdf"]')).to_be_visible()
     expect(page.locator("iframe.files-pdf-frame")).to_have_count(0)
+
+
+def test_a_password_protected_pdf_says_so_and_offers_the_download(
+    open_files_page: OpenFilesPage, files_root: Path
+) -> None:
+    (files_root / "locked.pdf").write_bytes(_PASSWORD_PROTECTED_PDF)
+    page = open_files_page("/locked.pdf?view")
+    failed = page.locator(".files-pdf-failed")
+    expect(failed).to_contain_text("protected by a password")
+    expect(failed.locator('[data-action="download-pdf"]')).to_be_visible()
 
 
 def test_a_large_pdf_draws_its_first_page_before_the_whole_file_is_read(

@@ -1,6 +1,6 @@
 /**
  * A PDF's view page body: the PDF drawn by PDF.js in a frame of its own (`frame/main.ts`), under a bar of the
- * workspace's own controls: the page most in view, a field to jump to a page, the page count, and the zoom.
+ * workspace's own controls.
  *
  * Why a frame: the browser's own PDF viewer does not run inside a sandboxed frame, and every Files page sits inside
  * two (Imbue Studio's and the shell's). Why one with no origin and no network (`frameDocument.ts`): PDF.js parses
@@ -103,10 +103,10 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
   };
 
   /** Make the frame, its sandbox set before its document loads, in a host the view never fills itself. */
-  const mountFrame = ({ dom }: m.VnodeDOM): void => {
+  const mountFrame = (name: string, { dom }: m.VnodeDOM): void => {
     const iframe = document.createElement("iframe");
     iframe.className = "files-pdf-frame absolute inset-0 h-full w-full border-0";
-    iframe.title = "PDF";
+    iframe.title = name;
     iframe.setAttribute("sandbox", "allow-scripts");
     iframe.srcdoc = frameDocumentOf(randomNonce());
     let loads = 0;
@@ -202,7 +202,7 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
         m("div", { class: "relative min-h-0 flex-1 bg-page" }, [
           m("div.files-pdf-stage", {
             class: "absolute inset-0",
-            oncreate: mountFrame,
+            oncreate: (vnode: m.VnodeDOM) => mountFrame(nameOf(attrs.path), vnode),
             onremove: () => {
               frame = null;
             },

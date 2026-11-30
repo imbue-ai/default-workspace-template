@@ -1,7 +1,5 @@
 /**
- * The page's side of a PDF's frame: the one party that talks to the Files server for it. It hands the frame the
- * viewer's code, opens the file with its first range, answers each later range and each of PDF.js's own files the
- * frame asks for, follows the document's state for the page's controls, and steers the frame from them.
+ * The page's side of a PDF's frame: the one party that talks to the Files server for it.
  *
  * Every message reaching it has been read by `readFrameMessage`; on top of that it reads only ranges inside the one
  * file it opened, and only once it has opened it.

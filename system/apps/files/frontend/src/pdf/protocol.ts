@@ -2,9 +2,8 @@
  * The messages between a PDF's view page and the frame its PDF is drawn in (`frame/main.ts`).
  *
  * The frame runs PDF.js on bytes nobody vouches for, so it has no origin and no network, and everything it says is
- * read as if a stranger said it: `readFrameMessage` takes only the shapes below, a range of the one file being shown,
- * one of PDF.js's own files by a plain name, or a link to the web, mail, or a phone. The page trusts nothing else in
- * a message, and the frame can ask for nothing else.
+ * read as if a stranger said it: `readFrameMessage` takes only the shapes below, and the page trusts nothing else in
+ * a message.
  */
 
 /** How many bytes PDF.js reads at a time, and so how many the page's first read of a file asks for: PDF.js takes

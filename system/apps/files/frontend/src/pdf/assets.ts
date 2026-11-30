@@ -1,7 +1,7 @@
 /**
  * Where PDF.js's own files sit in the Files build: its character maps, standard fonts, and image decoders, under
  * stable names in a subfolder, which the Files server has a browser revalidate (`built_assets.py`). The PDF frame
- * cannot fetch, so the page reads each one it asks for from here (`PdfViewer.ts`); `runtimeAssets.ts` puts them here.
+ * cannot fetch, so the page reads each one it asks for from here.
  */
 
 import type { AssetKind } from "./protocol";
