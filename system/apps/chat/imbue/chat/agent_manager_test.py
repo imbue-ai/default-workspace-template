@@ -19,6 +19,9 @@ from uuid import uuid4
 import pytest
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
+from onboarding_activity.markers import MARKER_DIR_ENV
+from onboarding_activity.markers import Marker
+from onboarding_activity.markers import is_marked
 from oom_priority import bands
 from pydantic import SecretStr
 from workspace_layout.primitives import ParticipantKey
@@ -92,10 +95,12 @@ from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
+from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import read_seed_events
+from imbue.chat.chat_seed import read_seed_first_message
 from imbue.chat.chat_seed import seed_event_id
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import ChatSettingsStore
@@ -104,6 +109,11 @@ from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import read_compaction_request
 from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.create_defaults import create_defaults_path
+from imbue.chat.first_run_tree import FIRST_RUN_TREE_FILENAME
+from imbue.chat.first_run_tree import FirstRunTreeStep
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
+from imbue.chat.first_run_tree import START_FEATURES_LABEL
+from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
@@ -160,9 +170,13 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
+from imbue.chat.suggestions import ChatSuggestions
+from imbue.chat.suggestions import Suggestion
+from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
+from imbue.chat.testing import block_onboarding_markers
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import drain_is_connecting_pushes
 from imbue.chat.testing import is_chat_connecting
@@ -854,7 +868,7 @@ def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first
     """The sign-in that makes the workspace's first account launches the welcome chat's agent before the user has
     typed: the create carries no message, the record marks the seed as pending, and the first send since carries
     the conversation ahead of the user's words, once it has gone through; a slash command goes as typed and leaves
-    the seed pending, and so does a send the harness could not take yet."""
+    the seed pending, and so do a send to a room and one the harness could not take yet."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
@@ -876,23 +890,39 @@ def test_a_seeded_chat_launched_as_the_user_signs_in_starts_silent_and_its_first
 
         delivered: list[str] = []
         assert (
-            manager.carry_pending_seed(chat_id, "/model opus", _delivering(delivered, SendOutcome.OK))
+            manager.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, "/model opus", _delivering(delivered, SendOutcome.OK)
+            )
             is SendOutcome.OK
         )
         assert delivered == ["/model opus"]
         assert _is_seed_pending(store, chat_id) is True
         assert (
-            manager.carry_pending_seed(chat_id, "1", _delivering(delivered, SendOutcome.NOT_READY))
+            manager.carry_pending_seed(
+                chat_id, HarnessType.ROOM, "just say hi", _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        assert delivered[-1] == "just say hi"
+        assert _is_seed_pending(store, chat_id) is True
+        assert (
+            manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "1", _delivering(delivered, SendOutcome.NOT_READY))
             is SendOutcome.NOT_READY
         )
         assert delivered[-1].startswith(f"<{SEED_CONTEXT_TAG}>")
         assert _is_seed_pending(store, chat_id) is True
-        assert manager.carry_pending_seed(chat_id, "1", _delivering(delivered, SendOutcome.OK)) is SendOutcome.OK
+        assert (
+            manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "1", _delivering(delivered, SendOutcome.OK))
+            is SendOutcome.OK
+        )
         carried = delivered[-1]
         assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\n1")
         assert "Wait.. what is honest software?" in carried
         assert _is_seed_pending(store, chat_id) is False
-        assert manager.carry_pending_seed(chat_id, "2", _delivering(delivered, SendOutcome.OK)) is SendOutcome.OK
+        assert (
+            manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "2", _delivering(delivered, SendOutcome.OK))
+            is SendOutcome.OK
+        )
         assert delivered[-1] == "2"
     finally:
         manager.stop()
@@ -919,13 +949,87 @@ def test_a_send_that_overlaps_the_one_carrying_the_seed_goes_as_typed(
 
         def deliver_while_another_send_arrives(text: str) -> SendOutcome:
             delivered.append(text)
-            assert manager.carry_pending_seed(chat_id, "2", _delivering(delivered, SendOutcome.OK)) is SendOutcome.OK
+            assert (
+                manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "2", _delivering(delivered, SendOutcome.OK))
+                is SendOutcome.OK
+            )
             return SendOutcome.OK
 
-        assert manager.carry_pending_seed(chat_id, "1", deliver_while_another_send_arrives) is SendOutcome.OK
+        assert (
+            manager.carry_pending_seed(chat_id, HarnessType.CLAUDE, "1", deliver_while_another_send_arrives)
+            is SendOutcome.OK
+        )
         assert delivered[0].startswith(f"<{SEED_CONTEXT_TAG}>") and delivered[0].endswith("\n1")
         assert delivered[1] == "2"
         assert _is_seed_pending(store, chat_id) is False
+    finally:
+        manager.stop()
+
+
+def test_a_send_kept_while_a_seeded_chats_silent_launch_ran_carries_the_conversation_as_the_agent_lands(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A send the chat app kept while the silent launch's create ran is the first send since: it carries the
+    seeded conversation ahead of the user's words as the agent lands, and the send kept behind it goes as typed."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log, gate = write_gated_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    delivered: list[str] = []
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: delivered.append(text) or SendOutcome.OK,
+        )
+    )
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns())
+        chat_id = ChatId(seeded.chat_id)
+        manager.create_chat("", chat_id=seeded.chat_id)
+        assert manager.hold_send_for_chat_being_created(chat_id, "m-1", "1", HeldSendOrigin.CLIENT)
+        assert manager.hold_send_for_chat_being_created(chat_id, "m-2", "2", HeldSendOrigin.CLIENT)
+
+        gate.touch()
+        wait_until_true(lambda: len(delivered) == 2, 10, "the delivery of the sends kept for the agent")
+
+        carried, plain = delivered
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\n1")
+        assert "Wait.. what is honest software?" in carried
+        assert plain == "2"
+        assert _is_seed_pending(store, chat_id) is False
+    finally:
+        manager.stop()
+
+
+def test_a_send_kept_while_a_seeded_chat_was_made_a_room_is_appended_as_typed(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A room has no agent to need the seeded conversation, and its page shows it as the chat's earlier segment:
+    the send kept for it lands as typed and the seed stays pending, as a send to the room does."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log, gate = write_gated_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    delivered: list[str] = []
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: delivered.append(text) or SendOutcome.OK,
+        )
+    )
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns())
+        chat_id = ChatId(seeded.chat_id)
+        manager.create_chat("", chat_id=seeded.chat_id, kind=ChatKind.ROOM)
+        assert manager.hold_send_for_chat_being_created(chat_id, "m-1", "just say hi", HeldSendOrigin.CLIENT)
+
+        gate.touch()
+        wait_until_true(lambda: len(delivered) == 1, 10, "the delivery of the send kept for the room")
+
+        assert delivered == ["just say hi"]
+        assert _is_seed_pending(store, chat_id) is True
     finally:
         manager.stop()
 
@@ -953,7 +1057,9 @@ def test_a_send_to_an_unseeded_or_unknown_chat_is_delivered_as_given(
     delivered: list[str] = []
     try:
         assert (
-            manager.carry_pending_seed(ChatId("agent-nobody"), "hello", _delivering(delivered, SendOutcome.OK))
+            manager.carry_pending_seed(
+                ChatId("agent-nobody"), HarnessType.CLAUDE, "hello", _delivering(delivered, SendOutcome.OK)
+            )
             is SendOutcome.OK
         )
         assert delivered == ["hello"]
@@ -961,12 +1067,12 @@ def test_a_send_to_an_unseeded_or_unknown_chat_is_delivered_as_given(
         manager.stop()
 
 
-def test_a_first_run_chat_launched_with_no_words_is_started_with_the_kickoff_note_and_owes_no_seed(
+def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_nothing_until_they_pick(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A first-run workspace's owner connects a provider and has typed nothing: the agent is started with a note
-    of the chat app's own (the welcome, what they picked, what to open with), so it speaks first, and since the
-    note carries the seed no later send owes it."""
+    """A first-run workspace's owner connects a provider and has typed nothing: the agent is started with no
+    message, as any seeded chat's is, so it says nothing until the user picks or types. The first send then
+    carries the welcome, what the user told the first run, and where the reply to a start suggestion is written."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
@@ -975,19 +1081,242 @@ def test_a_first_run_chat_launched_with_no_words_is_started_with_the_kickoff_not
         seeded = manager.seed_chat(
             "Main", FIRST_RUN_WELCOME, first_run_context="I want to use Studio for: Music.", is_first_run=True
         )
-        manager.create_chat("", chat_id=seeded.chat_id)
+        chat_id = ChatId(seeded.chat_id)
+        manager.finish_first_run_provider_step()
         wait_until_true(
             lambda: manager.get_provisional_chat(seeded.chat_id) is None, 10, "the provisional chat's completion"
         )
-        record = store.read(ChatId(seeded.chat_id))
+
+        record = store.read(chat_id)
+        assert record is not None
+        assert len(record.agents) == 2 and record.is_seed_pending is True
+        (create_line,) = [line for line in argv_log.read_text().splitlines() if line.startswith("create ")]
+        assert "--message" not in create_line.split()
+        assert FIRST_RUN_KICKOFF_TAG not in create_line and FIRST_RUN_WELCOME[0].text not in create_line
+
+        delivered: list[str] = []
+        assert (
+            manager.carry_pending_seed(
+                chat_id, HarnessType.CLAUDE, START_FEATURES_LABEL, _delivering(delivered, SendOutcome.OK)
+            )
+            is SendOutcome.OK
+        )
+        (carried,) = delivered
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>")
+        assert carried.endswith(f"</{SEED_CONTEXT_TAG}>\n{START_FEATURES_LABEL}")
+        for turn in FIRST_RUN_WELCOME:
+            assert turn.text in carried
+        assert "I want to use Studio for: Music." in carried
+        assert FIRST_RUN_SKILL_PATH in carried
+        assert _is_seed_pending(store, chat_id) is False
     finally:
         manager.stop()
 
-    (recorded,) = argv_log.read_text().splitlines()
-    assert f"<{FIRST_RUN_KICKOFF_TAG}>" in recorded and recorded.rstrip().endswith(f"</{FIRST_RUN_KICKOFF_TAG}>")
-    assert "I want to use Studio for: Music." in recorded
-    assert FIRST_RUN_WELCOME[0].text in recorded
-    assert record is not None and record.is_seed_pending is False
+
+def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_turn(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The first-run chat opens with replies to click, stored before any agent exists; a chat seeded on
+    another conversation gets none."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        first_run = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        ordinary = manager.seed_chat("Getting started", _seed_turns())
+
+        chat_id = ChatId(first_run.chat_id)
+        last_event = read_seed_events(_seed_files_root(tmp_path) / chat_id)[-1]
+        assert last_event["text"] == "**How do you want to start?**"
+        assert manager.get_chat_suggestions(chat_id) == ChatSuggestions(
+            after_event_id=last_event["event_id"],
+            source=SuggestionSource.FIXED,
+            suggestions=(
+                Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL, is_recommended=False),
+                Suggestion(suggestion_id="start-ideas", label=START_IDEAS_LABEL, is_recommended=False),
+                Suggestion(suggestion_id="start-features", label=START_FEATURES_LABEL, is_recommended=False),
+            ),
+        )
+        assert manager.get_chat_suggestions(ChatId(ordinary.chat_id)) is None
+    finally:
+        manager.stop()
+
+
+def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_message_its_user_sends(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        steps = [manager.get_first_run_tree_step(chat_id)]
+
+        for message in (START_IDEAS_LABEL, "Sales, Money, ", "Show me some ideas", "More ideas", "Something else"):
+            manager.advance_first_run_tree(chat_id, message)
+            steps.append(manager.get_first_run_tree_step(chat_id))
+
+        assert steps == [
+            FirstRunTreeStep.START,
+            FirstRunTreeStep.CATEGORIES,
+            FirstRunTreeStep.CONNECTORS,
+            FirstRunTreeStep.IDEAS,
+            FirstRunTreeStep.IDEAS,
+            FirstRunTreeStep.DONE,
+        ]
+    finally:
+        manager.stop()
+
+
+def test_a_slash_command_leaves_a_first_run_chats_tree_where_it_stands(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A command is a word to the harness, not an answer to the welcome, so the start suggestions still apply."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+
+        manager.advance_first_run_tree(chat_id, "/model")
+
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.START
+    finally:
+        manager.stop()
+
+
+def test_a_chat_that_is_no_first_run_chat_has_no_tree(broadcaster: WebSocketBroadcaster, tmp_path: Path) -> None:
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Getting started", _seed_turns()).chat_id)
+
+        manager.advance_first_run_tree(chat_id, START_IDEAS_LABEL)
+
+        assert manager.get_first_run_tree_step(chat_id) is None
+        assert not (_seed_files_root(tmp_path) / chat_id / FIRST_RUN_TREE_FILENAME).exists()
+    finally:
+        manager.stop()
+
+
+def test_a_first_run_chat_seeded_before_the_tree_was_recorded_is_at_the_start_until_its_agent_joins(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workspace updated across the change keeps a first conversation already under way out of the tree."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(seeded.chat_id)
+        (_seed_files_root(tmp_path) / chat_id / FIRST_RUN_TREE_FILENAME).unlink()
+        step_before_any_agent = manager.get_first_run_tree_step(chat_id)
+        is_pending_before_any_agent = manager.is_first_conversation_pending()
+
+        manager.finish_first_run_provider_step()
+        wait_until_true(
+            lambda: manager.get_provisional_chat(seeded.chat_id) is None, 10, "the provisional chat's completion"
+        )
+
+        assert step_before_any_agent is FirstRunTreeStep.START
+        assert is_pending_before_any_agent is True
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+        assert manager.is_first_conversation_pending() is False
+    finally:
+        manager.stop()
+
+
+def _queued_chat_listings(q: queue.Queue[str | None]) -> list[dict[str, Any]]:
+    """Every ``chats_updated`` message waiting on ``q``, in order, taking all that is queued off it."""
+    listings: list[dict[str, Any]] = []
+    while not q.empty():
+        raw = q.get_nowait()
+        assert raw is not None
+        message = json.loads(raw)
+        if message["type"] == "chats_updated":
+            listings.append(message)
+    return listings
+
+
+def test_no_first_conversation_is_pending_in_a_workspace_with_no_first_run_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    q = broadcaster.register()
+    try:
+        is_pending_with_no_chat = manager.is_first_conversation_pending()
+        manager.seed_chat("Getting started", _seed_turns())
+
+        assert is_pending_with_no_chat is False
+        assert manager.is_first_conversation_pending() is False
+        assert [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)] == [False]
+    finally:
+        manager.stop()
+
+
+def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_list_is_pushed_as_it_ends(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The shell holds its tour on this, so the message that ends the tree is pushed at once; a message that
+    only moves the tree on changes nothing a page reads off the list."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    q = broadcaster.register()
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        pushed_with_the_seed = [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)]
+        pending_by_step: dict[FirstRunTreeStep | None, bool] = {
+            manager.get_first_run_tree_step(chat_id): manager.is_first_conversation_pending()
+        }
+
+        for message in (START_IDEAS_LABEL, "Sales, Money, ", "Show me some ideas"):
+            manager.advance_first_run_tree(chat_id, message)
+            pending_by_step[manager.get_first_run_tree_step(chat_id)] = manager.is_first_conversation_pending()
+        pushed_while_in_progress = _queued_chat_listings(q)
+        manager.advance_first_run_tree(chat_id, "Something else")
+        pending_by_step[manager.get_first_run_tree_step(chat_id)] = manager.is_first_conversation_pending()
+
+        assert pushed_with_the_seed == [True]
+        assert pending_by_step == {
+            FirstRunTreeStep.START: True,
+            FirstRunTreeStep.CATEGORIES: True,
+            FirstRunTreeStep.CONNECTORS: True,
+            FirstRunTreeStep.IDEAS: True,
+            FirstRunTreeStep.DONE: False,
+        }
+        assert pushed_while_in_progress == []
+        assert [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)] == [False]
+    finally:
+        manager.stop()
+
+
+def test_a_first_run_chat_deleted_while_its_tree_is_in_progress_leaves_no_first_conversation_pending(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    q = broadcaster.register()
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        manager.advance_first_run_tree(ChatId(seeded.chat_id), START_IDEAS_LABEL)
+        is_pending_before_the_delete = manager.is_first_conversation_pending()
+        _queued_chat_listings(q)
+
+        assert manager.discard_provisional_chat(seeded.chat_id) is True
+
+        assert is_pending_before_the_delete is True
+        assert manager.is_first_conversation_pending() is False
+        assert [listing["is_first_conversation_pending"] for listing in _queued_chat_listings(q)] == [False]
+    finally:
+        manager.stop()
+
+
+def test_a_first_run_chat_that_is_not_listed_leaves_no_first_conversation_pending(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A record can outlive its chat (its agents destroyed outside this app); the tour is not held on one."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        with manager._lock:
+            del manager._provisional_chats[ChatId(seeded.chat_id)]
+
+        assert manager.get_first_run_tree_step(ChatId(seeded.chat_id)) is FirstRunTreeStep.START
+        assert manager.is_first_conversation_pending() is False
+    finally:
+        manager.stop()
 
 
 def test_a_waited_launch_of_a_seeded_chat_reports_the_member_agent_it_created(
@@ -1234,6 +1563,440 @@ def test_a_seeded_chats_failed_create_destroys_the_agent_mngr_had_already_made(
         assert manager.get_chat_snapshots() == []
     finally:
         go_path.touch()
+        manager.stop()
+
+
+_SEED_FIRST_MESSAGE = "/install-app https://github.com/example/pantry"
+
+
+def _sign_out_of_every_account() -> None:
+    for account in read_index().accounts:
+        delete_account(account.id)
+
+
+def _sign_in() -> str:
+    account_id, _ = mint_account_dir()
+    commit_account(account_id, "anthropic", "Anthropic")
+    return account_id
+
+
+def _create_lines(argv_log: Path) -> list[str]:
+    """The ``mngr create`` calls a recording mngr logged, one line each; none while it has not been run."""
+    if not argv_log.exists():
+        return []
+    return [line for line in argv_log.read_text().splitlines() if line.startswith("create ")]
+
+
+def _wait_until_launched(manager: AgentManager, chat_id: str) -> None:
+    wait_until_true(lambda: manager.get_provisional_chat(chat_id) is None, 10, "the provisional chat's completion")
+
+
+def test_a_seeds_first_message_is_kept_beside_its_seed_and_waits_while_nothing_is_signed_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workspace created from an app is seeded with the command that sets the app up, before the user has
+    signed in to anything: the message is stored with the seed and nothing is launched. The record is the one a
+    seed without a message writes, so a chat app from before the field reads it."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=f"  {_SEED_FIRST_MESSAGE}\n")
+
+        record = store.read(ChatId(seeded.chat_id))
+        assert record is not None and record.is_seed_only
+        assert read_seed_first_message(_seed_files_root(tmp_path) / seeded.chat_id) == _SEED_FIRST_MESSAGE
+        plain = manager.seed_chat("Another", _seed_turns())
+        plain_record = store.read(ChatId(plain.chat_id))
+        assert plain_record is not None
+        assert set(record.model_dump()) == set(plain_record.model_dump())
+        awaiting = manager.get_provisional_chat(seeded.chat_id)
+        assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        assert _create_lines(argv_log) == []
+    finally:
+        manager.stop()
+
+
+def test_a_chat_seeded_with_a_first_message_is_launched_at_once_on_the_signed_in_account(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With an account signed in nothing is left to wait for: the seed launches the chat's first agent, whose
+    create carries the message as the user's first. A slash command cannot follow the seeded conversation in one
+    message, so the conversation stays pending for the first send after it."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        _wait_until_launched(manager, seeded.chat_id)
+
+        record = store.read(ChatId(seeded.chat_id))
+        assert record is not None
+        _seed, agent = record.agents
+        assert agent.seq == 2 and agent.ended_at is None
+        assert record.is_seed_pending is True
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        assert f"chat_id={seeded.chat_id}" in create_line.split()
+    finally:
+        manager.stop()
+
+
+def test_a_seeds_first_message_in_words_is_delivered_after_the_seeded_conversation(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first message that is not a command reaches the agent the way the user's first words do: the seeded
+    conversation ahead of it, in the one message, with nothing left pending."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message="Set up the pantry app")
+        _wait_until_launched(manager, seeded.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert "Wait.. what is honest software?" in create_line
+        assert create_line.endswith(f"</{SEED_CONTEXT_TAG}> Set up the pantry app")
+        assert _is_seed_pending(store, ChatId(seeded.chat_id)) is False
+    finally:
+        manager.stop()
+
+
+def test_a_seeds_first_message_is_sent_by_the_launch_the_sign_in_makes(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With nothing signed in the chat's page asks for a provider, and the sign-in launches the chat with no
+    message of its own: that launch is the chat's first, so it sends the seed's message."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        assert _create_lines(argv_log) == []
+
+        manager.create_chat("", chat_id=seeded.chat_id, account_id=_sign_in())
+        _wait_until_launched(manager, seeded.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        record = store.read(ChatId(seeded.chat_id))
+        assert record is not None and not record.is_seed_only
+    finally:
+        manager.stop()
+
+
+def test_a_seeds_first_message_is_sent_once_across_restarts_of_the_app(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The message is on disk beside the seed, so a restart between the seed and the launch keeps it for the
+    launch; and it is read only for a chat with no agent yet, so a restart after the launch sends nothing again."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    first, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = first.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+    finally:
+        first.stop()
+    _sign_in()
+
+    second, _ = _seed_manager(broadcaster, tmp_path, store=store, mngr_binary=mngr_binary)
+    try:
+        restored = second.get_provisional_chat(seeded.chat_id)
+        assert restored is not None and restored.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        second.create_chat("", chat_id=seeded.chat_id)
+        _wait_until_launched(second, seeded.chat_id)
+    finally:
+        second.stop()
+
+    third, _ = _seed_manager(broadcaster, tmp_path, store=store, mngr_binary=mngr_binary)
+    try:
+        assert third.get_provisional_chat(seeded.chat_id) is None
+        with pytest.raises(AgentCreationError, match="not waiting to be launched"):
+            third.create_chat("", chat_id=seeded.chat_id)
+    finally:
+        third.stop()
+
+    (create_line,) = _create_lines(argv_log)
+    assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+
+
+def _write_mngr_binary_failing_creates_until_fixed(directory: Path) -> tuple[str, Path, Path]:
+    """A stand-in ``mngr`` whose create exits 3 until the returned file exists, and from then on succeeds and
+    appends its argv to the returned log, like ``write_recording_mngr_binary``'s."""
+    directory.mkdir(parents=True, exist_ok=True)
+    fixed_path = directory / "mngr-fixed"
+    log_path = directory / "mngr-argv.log"
+    script = directory / "fake-mngr"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = "create" ] && [ ! -e "{fixed_path}" ]; then exit 3; fi\n'
+        f'printf "%s\\n" "$*" >> "{log_path}"\n'
+    )
+    script.chmod(0o755)
+    return str(script), fixed_path, log_path
+
+
+def _is_launch_failed(manager: AgentManager, chat_id: str) -> bool:
+    provisional = manager.get_provisional_chat(chat_id)
+    return provisional is not None and provisional.phase is ProvisionalChatPhase.FAILED
+
+
+def test_a_seeds_first_message_goes_back_to_wait_when_its_launch_fails_and_the_retry_sends_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A create that failed left no agent holding the message: the chat is back to its seed alone, so the page's
+    "Try again" sends the message, once, since the failed create never ran a turn."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, fixed_path, argv_log = _write_mngr_binary_failing_creates_until_fixed(tmp_path / "mngr")
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        chat_id = ChatId(seeded.chat_id)
+        wait_until_true(lambda: _is_launch_failed(manager, seeded.chat_id), 10, "the failed creation")
+
+        withdrawn = store.read(chat_id)
+        assert withdrawn is not None and withdrawn.is_seed_only
+        assert _create_lines(argv_log) == []
+
+        fixed_path.touch()
+        manager.create_chat("", chat_id=seeded.chat_id)
+        _wait_until_launched(manager, seeded.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        relaunched = store.read(chat_id)
+        assert relaunched is not None and len(relaunched.agents) == 2
+    finally:
+        manager.stop()
+
+
+def test_a_first_run_seeds_first_message_waits_for_the_provider_page_and_moves_the_tree_once_across_a_retry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A first-run chat is launched by its owner leaving the provider page, not by its seed, and that launch
+    sends the seed's first message. The message answers the welcome as the user's own would, once: the retry of
+    a create that failed sends it again and moves the tree no further."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, fixed_path, argv_log = _write_mngr_binary_failing_creates_until_fixed(tmp_path / "mngr")
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        turns = (*FIRST_RUN_WELCOME, SeedTurn(role=SeedRole.ASSISTANT, text="The pantry app is installed."))
+        seeded = manager.seed_chat("Main", turns, first_message=START_IDEAS_LABEL, is_first_run=True)
+        chat_id = ChatId(seeded.chat_id)
+        awaiting = manager.get_provisional_chat(seeded.chat_id)
+        assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.START
+        suggestions = manager.get_chat_suggestions(chat_id)
+        assert suggestions is not None and suggestions.after_event_id == seed_event_id(chat_id, len(turns) - 1)
+
+        manager.finish_first_run_provider_step()
+        wait_until_true(lambda: _is_launch_failed(manager, seeded.chat_id), 10, "the failed creation")
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+        withdrawn = store.read(chat_id)
+        assert withdrawn is not None and withdrawn.is_seed_only
+
+        fixed_path.touch()
+        manager.create_chat("", chat_id=seeded.chat_id)
+        _wait_until_launched(manager, seeded.chat_id)
+
+        # The stand-in logs the message as it came, so the one create's line runs on over the conversation's.
+        assert len(_create_lines(argv_log)) == 1
+        logged = argv_log.read_text()
+        assert FIRST_RUN_SKILL_PATH in logged and logged.rstrip().endswith(START_IDEAS_LABEL)
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+    finally:
+        manager.stop()
+
+
+def test_a_seeds_first_message_outlives_a_restart_after_its_launch_failed(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The failed chat's retry state is in memory, but the message is on disk beside the seed: after a restart
+    the chat awaits its launch again and that launch sends the message."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, fixed_path, argv_log = _write_mngr_binary_failing_creates_until_fixed(tmp_path / "mngr")
+    first, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = first.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        wait_until_true(lambda: _is_launch_failed(first, seeded.chat_id), 10, "the failed creation")
+    finally:
+        first.stop()
+    fixed_path.touch()
+
+    second, _ = _seed_manager(broadcaster, tmp_path, store=store, mngr_binary=mngr_binary)
+    try:
+        restored = second.get_provisional_chat(seeded.chat_id)
+        assert restored is not None and restored.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        second.create_chat("", chat_id=seeded.chat_id)
+        _wait_until_launched(second, seeded.chat_id)
+    finally:
+        second.stop()
+
+    (create_line,) = _create_lines(argv_log)
+    assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+
+
+def test_the_users_own_first_words_follow_a_seeds_first_message(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user who signed in somewhere other than the chat's own chooser can type before anything has launched
+    the chat. Their send is the launch, and the seed's message still goes first: it rides the create, and the
+    user's words, which the chat keeps as the launch's own, are delivered through the send path once the agent
+    is up. They are the first send after the seed's command, so they carry the seeded conversation it left
+    pending."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    delivered: list[tuple[str, str]] = []
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        delivered.append((message_id, text))
+        return SendOutcome.OK
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=deliver,
+        )
+    )
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        _sign_in()
+
+        manager.create_chat("", chat_id=seeded.chat_id, message="1", message_id="m-1")
+
+        creating = manager.get_provisional_chat(seeded.chat_id)
+        assert creating is not None and creating.phase is ProvisionalChatPhase.CREATING
+        assert creating.message == "1"
+        assert delivered == []
+        go_path.touch()
+        _wait_until_launched(manager, seeded.chat_id)
+        wait_until_true(lambda: len(delivered) == 1, 10, "the held send's delivery")
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        ((message_id, carried),) = delivered
+        assert message_id == "m-1"
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\n1")
+        assert "Wait.. what is honest software?" in carried
+        wait_until_true(
+            lambda: _is_seed_pending(store, ChatId(seeded.chat_id)) is False, 10, "the seed marked as delivered"
+        )
+    finally:
+        go_path.touch()
+        manager.stop()
+
+
+def test_a_seeds_first_message_follows_a_create_that_picks_a_model_and_the_users_words_follow_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A model picked at the launch is set before the chat's first turn, so nothing rides the create. The seed's
+    message is then sent first, under an id of its own, and the user's words after it, carrying the seeded
+    conversation the command left pending."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    delivered: list[tuple[str, str]] = []
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        delivered.append((message_id, text))
+        return SendOutcome.OK
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=deliver,
+        )
+    )
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        _sign_in()
+
+        manager.create_chat(
+            "", chat_id=seeded.chat_id, message="1", message_id="m-1", model_pick=ModelPick(model_id="haiku")
+        )
+        _wait_until_launched(manager, seeded.chat_id)
+        wait_until_true(lambda: len(delivered) == 2, 10, "both deliveries")
+
+        (create_line,) = _create_lines(argv_log)
+        assert "--message" not in create_line.split()
+        (seed_message_id, seed_message), (user_message_id, carried) = delivered
+        assert seed_message == _SEED_FIRST_MESSAGE
+        assert seed_message_id not in ("", "m-1")
+        assert user_message_id == "m-1"
+        assert carried.startswith(f"<{SEED_CONTEXT_TAG}>") and carried.endswith(f"</{SEED_CONTEXT_TAG}>\n1")
+        wait_until_true(
+            lambda: _is_seed_pending(store, ChatId(seeded.chat_id)) is False, 10, "the seed marked as delivered"
+        )
+    finally:
+        manager.stop()
+
+
+def test_a_room_launched_on_a_seed_with_a_first_message_is_not_sent_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A room has no agent to act on the message, and words appended to it are a visitor's: the seed's message
+    is left where it is."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        manager.create_chat("", chat_id=seeded.chat_id, kind=ChatKind.ROOM)
+        _wait_until_launched(manager, seeded.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert "--message" not in create_line.split() and "/install-app" not in create_line
+        record = store.read(ChatId(seeded.chat_id))
+        assert record is not None and record.agents[-1].harness is HarnessType.ROOM
+    finally:
+        manager.stop()
+
+
+def test_a_handoff_of_a_chat_that_sent_its_seeds_first_message_does_not_send_it_again(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chat's second agent is a successor, not a first launch: its create and its prompt carry the handoff
+    and the message that asked for it, never the message the seed had the first agent sent."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    sent: list[tuple[str, str, str]] = []
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    manager.note_agent_list_known()
+    try:
+        seeded = manager.seed_chat("Getting started", _seed_turns(), first_message=_SEED_FIRST_MESSAGE)
+        chat_id = ChatId(seeded.chat_id)
+        _wait_until_launched(manager, seeded.chat_id)
+        assert len(_create_lines(argv_log)) == 1
+
+        manager.begin_handoff(chat_id, _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, chat_id)
+
+        assert [entry.harness for entry in record.agents] == [HarnessType.SEED, HarnessType.CLAUDE, HarnessType.CODEX]
+        first_create, successor_create = _create_lines(argv_log)
+        assert first_create.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        assert "/install-app" not in successor_create
+        assert all("/install-app" not in text for _agent, text, _message_id in sent)
+    finally:
         manager.stop()
 
 
@@ -5402,6 +6165,42 @@ def test_a_turn_the_transcript_ends_before_its_hooks_do_reads_working_until_they
         manager.stop()
 
 
+def test_a_turns_end_is_reported_once_and_only_after_its_harness_has_closed_the_turn(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude's transcript ends a turn before its Stop hooks have run. The listener that works out the chat's
+    suggestions hears the end only once the ``active`` marker is gone, so it never reads a chat still closing."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    manager, _reader = _manager_reading_tasks(broadcaster, tmp_path)
+    state_dir = tmp_path / "agents" / "agent-1"
+    state_dir.mkdir(parents=True)
+    ended_chat_ids: list[ChatId] = []
+    manager.set_turn_end_listener(ended_chat_ids.append)
+    try:
+        seed_agent_state(manager, "agent-1", name="Chat-1", state="WAITING")
+        manager._ensure_activity_tracking("agent-1")
+        manager.update_session_events(
+            "agent-1", [{"type": "user_message", "timestamp": "2026-07-28T00:00:00Z", "content": "go"}]
+        )
+        (state_dir / "active").touch()
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        manager.update_session_events(
+            "agent-1", [{"type": "assistant_message", "timestamp": "2026-07-28T00:00:05Z", "content": "done"}]
+        )
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        assert [snapshot.status for snapshot in manager.get_chat_snapshots()] == [ChatStatus.WORKING]
+        assert ended_chat_ids == []
+
+        (state_dir / "active").unlink()
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+        manager._recompute_activity_state("agent-1", broadcast_on_change=False)
+
+        assert [snapshot.status for snapshot in manager.get_chat_snapshots()] == [ChatStatus.IDLE]
+        assert ended_chat_ids == [ChatId("agent-1")]
+    finally:
+        manager.stop()
+
+
 def test_an_observe_event_during_a_closing_turn_keeps_it_closing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -5957,6 +6756,60 @@ def test_a_filed_permission_request_is_pending_until_its_verdict_lands(
         settled = _last_chats_updated(_drain(listener))
         assert settled is not None
         assert [chat["status"] for chat in settled["chats"]] == ["working"]
+    finally:
+        agent_manager.stop()
+
+
+def test_a_filed_permission_request_sets_its_onboarding_marker_once_whichever_chat_filed_it(
+    agent_manager: AgentManager,
+) -> None:
+    """The marker records that a request was ever filed, settled since or not, and by any agent the app reads,
+    tracked for activity or not. Once written it is left alone, so a transcript read again does not refresh it."""
+    marker_path = Path(os.environ[MARKER_DIR_ENV]) / Marker.PERMISSION_REQUEST_FILED.value
+    filed_and_settled = [
+        {"type": "tool_result", "tool_call_id": "x", "permission_request": {"request_id": "evt-1"}},
+        {"type": "user_message", "content": "ok", "display": "permission_resolution", "request_id": "evt-1"},
+    ]
+    try:
+        agent_manager.update_session_events("agent-1", [{"type": "tool_result", "tool_call_id": "x"}])
+        agent_manager.update_session_events(
+            "agent-1", [{"type": "tool_result", "permission_request": "not a request"}]
+        )
+        assert not is_marked(Marker.PERMISSION_REQUEST_FILED)
+
+        agent_manager.update_session_events("agent-untracked", filed_and_settled)
+
+        assert is_marked(Marker.PERMISSION_REQUEST_FILED)
+        long_ago = time.time() - 3600
+        os.utime(marker_path, (long_ago, long_ago))
+
+        agent_manager.update_session_events("agent-1", filed_and_settled)
+
+        assert marker_path.stat().st_mtime == pytest.approx(long_ago)
+    finally:
+        agent_manager.stop()
+
+
+def test_a_permission_marker_that_cannot_be_written_is_tried_again_at_the_next_filed_request(
+    agent_manager: AgentManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filed = [{"type": "tool_result", "tool_call_id": "x", "permission_request": {"request_id": "evt-1"}}]
+    marker_directory = os.environ[MARKER_DIR_ENV]
+    block_onboarding_markers(tmp_path, monkeypatch)
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+    try:
+        agent_manager.update_session_events("agent-1", filed)
+
+        # The read goes on as it would have: the request is pending all the same.
+        assert agent_manager.has_pending_permission(ChatId("agent-1"))
+
+        monkeypatch.setenv(MARKER_DIR_ENV, marker_directory)
+        assert not is_marked(Marker.PERMISSION_REQUEST_FILED)
+        agent_manager.update_session_events("agent-1", filed)
+
+        assert is_marked(Marker.PERMISSION_REQUEST_FILED)
     finally:
         agent_manager.stop()
 
