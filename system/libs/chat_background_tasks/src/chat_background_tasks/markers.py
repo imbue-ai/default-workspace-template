@@ -331,11 +331,12 @@ def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
     A runner leads a session of its own and its command is a plain child in its process group, so
     one SIGTERM to the group ends both. A harness's tasks are left alone: they end with the agent's
     process and never report.
+
+    A chat with no directory has no runners. Any other OSError from listing the chat's directory
+    propagates, since its runners may then still be running.
     """
     signalled: list[BackgroundTask] = []
-    for task in read_markers(chat_dir(root, chat_id)):
-        if task.source is not TaskSource.RUN_IN_BACKGROUND:
-            continue
+    for task in _runner_markers(chat_dir(root, chat_id)):
         if is_task_live(task):
             try:
                 os.killpg(task.pid, signal.SIGTERM)
@@ -344,3 +345,23 @@ def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
             signalled.append(task)
         remove_marker(root, chat_id, task.source, task.id)
     return _oldest_first(signalled)
+
+
+def _runner_markers(directory: Path) -> list[BackgroundTask]:
+    try:
+        paths = sorted(directory.iterdir())
+    except FileNotFoundError:
+        return []
+    tasks: list[BackgroundTask] = []
+    for path in paths:
+        if path.name.startswith(".") or path.suffix != MARKER_SUFFIX:
+            continue
+        try:
+            task = BackgroundTask.from_json(
+                json.loads(path.read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError):
+            continue
+        if task is not None and task.source is TaskSource.RUN_IN_BACKGROUND:
+            tasks.append(task)
+    return tasks
