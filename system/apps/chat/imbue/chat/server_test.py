@@ -9245,3 +9245,32 @@ def test_a_recurrence_call_the_chat_app_cannot_read_is_answered_400_invalid_and_
     answer = response.get_json()
     assert sorted(answer) == ["detail", "outcome"] and answer["outcome"] == "invalid"
     assert store.read().chats == {} and not argv_log.exists()
+
+
+def test_the_body_the_routines_library_posts_with_no_account_is_taken_on_the_account_a_new_chat_gets(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The routines library sends no ``account`` key at all (``routines.chat_app.HttpChatApp.new_recurrence``): the
+    route reads it as null, so the chat is created on the account any new chat gets."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
+    body = {
+        "recipe": {
+            "title": "Morning digest",
+            "template": "automation",
+            "labels": {"routine": "morning-digest", "workspace": "ws-1"},
+        },
+        "opening_message": "Run the routine morning-digest",
+        "request_id": uuid4().hex,
+        "interrupt": True,
+        "adopt_chat_id": None,
+    }
+    try:
+        response = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=body)
+    finally:
+        manager.stop()
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json()["outcome"] == "started"
+    (create_line,) = argv_log.read_text().splitlines()
+    assert f"--label account={signed_in_account}" in create_line
