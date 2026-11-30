@@ -243,7 +243,6 @@ from update_self_skill.update_apply import (
 from update_self_skill.update_apply_contract import (
     DEFAULT_RECOVER_GRACE_SECONDS,
     ENV_DRI_AGENT,
-    ENV_RECURRENCE_ID,
     RUN_VERDICT_STUCK,
     RUN_VERDICTS,
     STARTED_BY_VALUES,
@@ -1304,8 +1303,24 @@ def _record_run_verdict(
 
 
 def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    # A recorder outside the run that names its recurrence is closing out that run alone: a
+    # record of another recurrence is a run started since, which a fresh record would replace.
+    current = read_run_status(repo_root)
+    if (
+        args.recurrence_id
+        and current is not None
+        and current.recurrence_id not in (None, args.recurrence_id)
+    ):
+        print(
+            f"error: {run_status_path(repo_root)} records "
+            f"{describe_run(current.chat_agent_name, current.recurrence_id)}, another run than "
+            f"{args.recurrence_id}'s; recorded nothing.",
+            file=sys.stderr,
+        )
+        return 1
     _record_run_verdict(
-        _repo_root(args).resolve(),
+        repo_root,
         args.chat or os.environ.get(ENV_DRI_AGENT, ""),
         args.verdict,
         detail=args.detail,
@@ -1950,8 +1965,9 @@ def build_parser() -> argparse.ArgumentParser:
     verdict_parser.add_argument(
         "--recurrence-id",
         default=None,
-        help=f"The recurrence of the run this verdict is for, when the recorder is outside it "
-        f"(default: ${ENV_RECURRENCE_ID}).",
+        help="The recurrence of the run this verdict is for, from a recorder outside it (the "
+        "app's dispatcher): a record of another recurrence is left as it is and the command "
+        "exits 1, and a record with no recurrence id is matched by --chat.",
     )
     verdict_parser.add_argument(
         "--in-place-compatible-ref",

@@ -9417,6 +9417,20 @@ def test_run_status_verdict_records_the_dispatchers_stuck_on_the_run_of_its_recu
     assert record["recurrence_id"] == "recurrence-agent-1"
 
 
+def test_run_status_verdict_for_another_recurrence_leaves_the_newer_runs_record_alone(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """The dispatcher closing out a gone run must not mark the run that started since as stuck,
+    nor replace its record with a fresh one."""
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-2")
+    before = update_apply_contract.run_status_path(tmp_path).read_bytes()
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 1
+
+    assert update_apply_contract.run_status_path(tmp_path).read_bytes() == before
+    assert "recurrence-agent-2" in capsys.readouterr().err
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
