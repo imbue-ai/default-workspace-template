@@ -332,8 +332,8 @@ def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
     one SIGTERM to the group ends both. A harness's tasks are left alone: they end with the agent's
     process and never report.
 
-    A chat with no directory has no runners. Any other OSError from listing the chat's directory
-    propagates, since its runners may then still be running.
+    A chat with no directory has no runners. Any other OSError from listing the chat's directory or
+    reading a marker in it propagates, since its runners may then still be running.
     """
     signalled: list[BackgroundTask] = []
     for task in _runner_markers(chat_dir(root, chat_id)):
@@ -348,6 +348,8 @@ def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
 
 
 def _runner_markers(directory: Path) -> list[BackgroundTask]:
+    """The well-formed ``run_in_background`` markers in one chat's directory, read as ``read_markers`` reads
+    them except that an OSError other than a missing directory or marker is not taken for no marker."""
     try:
         paths = sorted(directory.iterdir())
     except FileNotFoundError:
@@ -360,7 +362,8 @@ def _runner_markers(directory: Path) -> list[BackgroundTask]:
             task = BackgroundTask.from_json(
                 json.loads(path.read_text(encoding="utf-8"))
             )
-        except (OSError, ValueError):
+        except (FileNotFoundError, ValueError):
+            # Removed once its runner reported, or not a marker.
             continue
         if task is not None and task.source is TaskSource.RUN_IN_BACKGROUND:
             tasks.append(task)
