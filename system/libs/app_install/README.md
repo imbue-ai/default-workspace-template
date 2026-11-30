@@ -10,7 +10,7 @@ It logs to stderr, and only warnings unless `APP_INSTALL_LOG_LEVEL` asks for mor
 
 ```bash
 uv run --no-sync app-install add <package> [--port <n>]
-uv run --no-sync app-install install <url> [--branch <ref>]
+uv run --no-sync app-install install <url> [--branch <ref>] [--hand-over-to-first-chat]
 uv run --no-sync app-install update <name> [--branch <ref>] [--continue]
 uv run --no-sync app-install regenerate [<name>]
 uv run --no-sync app-install uninstall <name>
@@ -127,6 +127,22 @@ An app whose project depends by path on code of the workspace was locked against
 After landing, the command installs the system packages and tools the app's `[environment]` declares, has supervisord start the app's programs, and waits for the app's port to answer.
 Its result lists what the app still needs from the user under `needs`: the permissions and secret files it declares (and whether each file exists yet), whether it calls a model, its adaptation notes, the apps it expects that are not here, anything of its environment that could not be installed, and the directories of the workspace its project depends on (`workspace_packages`).
 A program that runs under a secret file that does not exist yet cannot start, so its port is not waited for.
+
+`--hand-over-to-first-chat` is for the install that ends the creation of a workspace made with an app, which the Imbue Studio app runs before anyone is in the workspace.
+With it, once the install has run, the installer leaves two things for the workspace's first chat with the chat app (`POST /api/chats/first-chat-handover`, see the chat app's README): an assistant turn saying what the install came to, and `/install-app <url>` as the message that chat sends as the user's own when its first agent launches, so the `install-app` skill sets the app up with the user.
+Both are left whatever the install came to: for an install that fell short the turn carries the installer's own words (its `detail`, else its `problems`), and the skill is how it is tried again.
+The chat app is found through its row in the app registry, else at its fixed port, and one that is not listening yet or has not read its agent list is tried again for two minutes.
+The result line gains `first_chat_handover`, an object with `result`, `chat_id` and `detail`; its other fields and its exit status are those of the same install without the flag, so a handover that fails leaves an installed app installed.
+
+| `result` | Meaning |
+| --- | --- |
+| `taken` | The first chat is open and nobody has sent to it: it shows the turn and holds the message. `chat_id` names it. |
+| `kept` | The first chat is not open yet: the chat app keeps both and opens the chat on them. |
+| `not_taken` | Somebody has already sent to the first chat, or the workspace has no first-run chat and is owed none. Nothing was left; the caller hands the app over some other way. |
+| `unreachable` | The chat app could not be connected to, or stayed unready, for the whole wait. `detail` says which. |
+| `failed` | The chat app was reached and did not give one of the answers above: it refused, or the request was cut off. `detail` has its words. |
+
+`chat_id` is empty unless `result` is `taken`, and `detail` is empty for the first three.
 
 ## Updating an installed app
 

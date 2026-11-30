@@ -5,6 +5,8 @@ import shutil
 import socket
 import subprocess
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -14,10 +16,14 @@ import pytest
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_frame_ancestors_policy
 from share_gateway.caddyfile import build_grantable_service_names
+from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
 from share_gateway.caddyfile import parse_registered_apps
 from share_gateway.caddyfile import render_caddyfile
 from share_gateway.caddyfile import render_compression
+from share_gateway.caddyfile import render_service_route
+from share_gateway.caddyfile import render_web_client_access
+from share_gateway.testing import origins_that_look_like
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
 _AUTH_LABEL = "auth-x7k9q2w1"
@@ -328,24 +334,30 @@ def _caddy_binary() -> str | None:
     return shutil.which("caddy")
 
 
-def test_the_rendered_caddyfile_adapts_with_the_access_log_filters_in_place(tmp_path: Path) -> None:
-    """The log block's syntax is caddy's to judge: ``caddy adapt`` parses the rendered file exactly as the gateway
-    would start it. Skipped where no caddy is installed; the workspace image and CI's both install the pinned one."""
-    caddy = _caddy_binary()
-    if caddy is None:
-        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+def _adapted_by_caddy(caddy: str, rendered: str, tmp_path: Path) -> dict:
+    """``rendered`` as ``caddy adapt`` reads it: the configuration the gateway's caddy would run."""
     caddyfile = tmp_path / "Caddyfile"
-    caddyfile.write_text(_render())
-
+    caddyfile.write_text(rendered)
     adapted = subprocess.run(
         [caddy, "adapt", "--config", str(caddyfile), "--adapter", "caddyfile"],
         capture_output=True,
         text=True,
         timeout=60,
     )
-
     assert adapted.returncode == 0, adapted.stderr
-    logs = json.loads(adapted.stdout)["logging"]["logs"]
+    return json.loads(adapted.stdout)
+
+
+def test_the_rendered_caddyfile_adapts_with_the_access_log_filters_in_place(tmp_path: Path) -> None:
+    """The log block's syntax is caddy's to judge: ``caddy adapt`` parses the rendered file exactly as the gateway
+    would start it. Skipped where no caddy is installed; the workspace image and CI's both install the pinned one."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+
+    adapted = _adapted_by_caddy(caddy, _render(), tmp_path)
+
+    logs = adapted["logging"]["logs"]
     (access_log,) = [log for name, log in logs.items() if name != "default"]
     assert access_log["writer"] == {
         "filename": "/state/share_gateway/access.log",
@@ -355,7 +367,7 @@ def test_the_rendered_caddyfile_adapts_with_the_access_log_filters_in_place(tmp_
         "roll_size_mb": 8,
     }
     assert access_log["encoder"]["format"] == "filter" and access_log["encoder"]["wrap"] == {"format": "json"}
-    (server,) = json.loads(adapted.stdout)["apps"]["http"]["servers"].values()
+    (server,) = adapted["apps"]["http"]["servers"].values()
     encoders = [
         handler for route in server["routes"] for handler in _handlers_of(route) if handler["handler"] == "encode"
     ]
@@ -440,27 +452,15 @@ def _request(
     return connection.getresponse()
 
 
-def test_caddy_compresses_a_plain_get_but_not_a_head_a_range_or_an_event_stream(tmp_path: Path) -> None:
-    """The rendered compression, run by caddy in front of an app: a plain GET is compressed, while a HEAD keeps the
-    real length, a ranged request gets a plain 206, and an event stream's headers arrive while it is still quiet,
-    before its first event. Skipped where no caddy is installed, as the adapt test is."""
-    caddy = _caddy_binary()
-    if caddy is None:
-        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
-    backend = ThreadingHTTPServer(("127.0.0.1", 0), _AppBackend)
-    threading.Thread(target=backend.serve_forever, daemon=True).start()
-    port = _free_port()
+@contextmanager
+def _caddy_running(caddy: str, caddyfile_text: str, tmp_path: Path) -> Generator[None, None, None]:
+    """Run caddy on ``caddyfile_text`` for as long as the block lasts, entered once caddy is serving it."""
     caddyfile = tmp_path / "Caddyfile"
-    caddyfile.write_text(
-        "{\n    admin off\n    auto_https off\n}\n"
-        f"http://127.0.0.1:{port} {{\n{render_compression(indent='    ')}\n"
-        f"    reverse_proxy 127.0.0.1:{backend.server_port}\n}}\n"
-    )
+    caddyfile.write_text(caddyfile_text)
     caddy_env = {**os.environ, "XDG_DATA_HOME": str(tmp_path / "data"), "XDG_CONFIG_HOME": str(tmp_path / "config")}
-    # Caddy connects back to this listener once its config is running, so the requests below never race its start.
+    # Caddy connects back to this listener once its config is running, so no request races its start.
     ready = socket.create_server(("127.0.0.1", 0))
     ready.settimeout(15)
-    _STREAM_RELEASED.clear()
     with (tmp_path / "caddy.log").open("w") as caddy_log:
         server = subprocess.Popen(
             [
@@ -482,32 +482,644 @@ def test_caddy_compresses_a_plain_get_but_not_a_head_a_range_or_an_event_stream(
             ready.accept()[0].close()
         except TimeoutError:
             pytest.fail((tmp_path / "caddy.log").read_text())
-
-        whole = _request(port, "GET", "/app.js", {"Accept-Encoding": "gzip"})
-        assert whole.getheader("Content-Encoding") == "gzip"
-        assert len(whole.read()) < len(_APP_SCRIPT)
-
-        head = _request(port, "HEAD", "/app.js", {"Accept-Encoding": "gzip"})
-        assert head.getheader("Content-Encoding") is None
-        assert head.getheader("Content-Length") == str(len(_APP_SCRIPT))
-
-        # Well past the size caddy starts compressing at, so only the matcher keeps the range plain.
-        ranged = _request(port, "GET", "/app.js", {"Accept-Encoding": "gzip", "Range": "bytes=0-9999"})
-        assert ranged.status == 206
-        assert ranged.getheader("Content-Encoding") is None
-        assert ranged.read() == _APP_SCRIPT[:10000]
-
-        # The headers arrive while the stream has sent nothing yet: an encoder holding them would time this out,
-        # well before the app gives up waiting and sends its event anyway.
-        stream = _request(
-            port, "GET", "/events", {"Accept-Encoding": "gzip", "Accept": "text/event-stream"}, timeout_seconds=5
-        )
-        assert stream.getheader("Content-Encoding") is None
-        _STREAM_RELEASED.set()
-        assert stream.read() == b"data: hello\n\n"
+        yield
     finally:
-        _STREAM_RELEASED.set()
         ready.close()
         server.terminate()
         server.wait(timeout=10)
+
+
+def test_caddy_compresses_a_plain_get_but_not_a_head_a_range_or_an_event_stream(tmp_path: Path) -> None:
+    """The rendered compression, run by caddy in front of an app: a plain GET is compressed, while a HEAD keeps the
+    real length, a ranged request gets a plain 206, and an event stream's headers arrive while it is still quiet,
+    before its first event. Skipped where no caddy is installed, as the adapt test is."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), _AppBackend)
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    port = _free_port()
+    caddyfile_text = (
+        "{\n    admin off\n    auto_https off\n}\n"
+        f"http://127.0.0.1:{port} {{\n{render_compression(indent='    ')}\n"
+        f"    reverse_proxy 127.0.0.1:{backend.server_port}\n}}\n"
+    )
+    _STREAM_RELEASED.clear()
+    try:
+        with _caddy_running(caddy, caddyfile_text, tmp_path):
+            whole = _request(port, "GET", "/app.js", {"Accept-Encoding": "gzip"})
+            assert whole.getheader("Content-Encoding") == "gzip"
+            assert len(whole.read()) < len(_APP_SCRIPT)
+
+            head = _request(port, "HEAD", "/app.js", {"Accept-Encoding": "gzip"})
+            assert head.getheader("Content-Encoding") is None
+            assert head.getheader("Content-Length") == str(len(_APP_SCRIPT))
+
+            # Well past the size caddy starts compressing at, so only the matcher keeps the range plain.
+            ranged = _request(port, "GET", "/app.js", {"Accept-Encoding": "gzip", "Range": "bytes=0-9999"})
+            assert ranged.status == 206
+            assert ranged.getheader("Content-Encoding") is None
+            assert ranged.read() == _APP_SCRIPT[:10000]
+
+            # The headers arrive while the stream has sent nothing yet: an encoder holding them would time this
+            # out, well before the app gives up waiting and sends its event anyway.
+            stream = _request(
+                port, "GET", "/events", {"Accept-Encoding": "gzip", "Accept": "text/event-stream"}, timeout_seconds=5
+            )
+            assert stream.getheader("Content-Encoding") is None
+            _STREAM_RELEASED.set()
+            assert stream.read() == b"data: hello\n\n"
+    finally:
+        _STREAM_RELEASED.set()
         backend.shutdown()
+
+
+# The apps of ``_APPS_TOML``, with the shell registered as a workspace registers it: internal.
+_APPS_TOML_WITH_AN_INTERNAL_APP = """
+[[apps]]
+name = "system_interface"
+url = "http://localhost:8000"
+label = "shell-dddd4444"
+internal = true
+
+[[apps]]
+name = "terminal"
+url = "http://localhost:7681"
+label = "terminal-bbbb2222"
+
+[[apps]]
+name = "my-app"
+url = "http://127.0.0.1:5000"
+label = "my-app-cccc3333"
+"""
+_INTERNAL_HOST = f"shell-dddd4444.{_DOMAIN}"
+_GRANTABLE_HOST = f"my-app-cccc3333.{_DOMAIN}"
+_AUTH_HOST = f"{_AUTH_LABEL}.{_DOMAIN}"
+
+
+def test_caddyfile_lets_the_web_client_call_the_workspace_routes_of_internal_apps_alone() -> None:
+    rendered = _render(apps_toml=_APPS_TOML_WITH_AN_INTERNAL_APP)
+
+    matcher = rendered.split("@web_client_workspace_routes {", 1)[1].split("}", 1)[0]
+    assert f"host {_INTERNAL_HOST}\n" in matcher
+    assert "path /api/workspace/*" in matcher
+    assert f"header Origin {_CHROME_ORIGIN}" in matcher
+    # An app a per-app grant admits a visitor to is never one of the hosts.
+    assert _GRANTABLE_HOST not in matcher
+    assert f'Access-Control-Allow-Origin "{_CHROME_ORIGIN}"' in rendered
+    assert 'Access-Control-Allow-Credentials "true"' in rendered
+    # The permission check is answered ahead of the auth label's routes and of the auth step.
+    assert rendered.index("handle @web_client_workspace_routes_permission_check") < rendered.index("handle @auth")
+    assert rendered.index("handle @web_client_agent_routes_permission_check") < rendered.index("handle @auth")
+    assert rendered.index("handle @web_client_workspace_routes_permission_check") < rendered.index(
+        "forward_auth 127.0.0.1"
+    )
+
+
+def _web_client_permission_check(host: str, path: str) -> dict:
+    """The matcher caddy adapts for the web client's permission check of ``path`` on ``host``."""
+    return {"header": {"Origin": [_CHROME_ORIGIN]}, "host": [host], "method": ["OPTIONS"], "path": [path]}
+
+
+def test_caddy_orders_the_web_clients_permission_checks_and_the_identity_strip_ahead_of_the_auth_step(
+    tmp_path: Path,
+) -> None:
+    """Caddy orders a site block's directives by its own rules, so where the rendered file states one decides
+    nothing. In the whole file as caddy adapts it, the permission check of each set of routes the web client
+    calls is answered ahead of the auth label's routes and of the step that asks for a session, and an identity
+    header that arrives is deleted ahead of that step, which is what keeps a client from setting the web client's
+    mark. Skipped where no caddy is installed, as the adapt test is."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+
+    adapted = _adapted_by_caddy(caddy, _render(apps_toml=_APPS_TOML_WITH_AN_INTERNAL_APP), tmp_path)
+
+    (server,) = adapted["apps"]["http"]["servers"].values()
+    (site,) = server["routes"]
+    (site_handler,) = site["handle"]
+    # The site's handle blocks are one group, of which the first whose matcher fits a request is the only one run.
+    handle_routes = [route for route in site_handler["routes"] if "group" in route]
+    assert len({route["group"] for route in handle_routes}) == 1
+    matchers = [route.get("match") for route in handle_routes]
+    workspace_check = [_web_client_permission_check(_INTERNAL_HOST, "/api/workspace/*")]
+    agent_check = [_web_client_permission_check(_AUTH_HOST, "/_agent/*")]
+    auth_label = [{"host": [_AUTH_HOST]}]
+    assert matchers[-1] is None
+    assert matchers.index(workspace_check) < matchers.index(auth_label)
+    assert matchers.index(agent_check) < matchers.index(auth_label)
+    for check in (workspace_check, agent_check):
+        answer = _handlers_of(handle_routes[matchers.index(check)])[-1]
+        assert answer == {"handler": "static_response", "status_code": 204}
+
+    (behind_the_auth_step,) = handle_routes[-1]["handle"]
+    first_handlers = behind_the_auth_step["routes"][0]["handle"]
+    assert first_handlers[0] == {"handler": "headers", "request": {"delete": ["X-Imbue-Identity"]}}
+    assert first_handlers[1]["handler"] == "reverse_proxy"
+    assert first_handlers[1]["rewrite"]["uri"] == "/_auth/verify"
+
+
+def test_caddyfile_lets_the_web_client_call_the_agent_routes_on_the_auth_label() -> None:
+    rendered = _render()
+
+    matcher = rendered.split("@web_client_agent_routes {", 1)[1].split("}", 1)[0]
+    assert f"host {_AUTH_HOST}\n" in matcher
+    assert "path /_agent/*" in matcher
+    # With no internal app registered there is no workspace route to call.
+    assert "@web_client_workspace_routes" not in rendered
+
+
+def test_caddyfile_names_no_other_origin_when_the_share_carries_no_web_client() -> None:
+    rendered = _render(apps_toml=_APPS_TOML_WITH_AN_INTERNAL_APP, chrome_origin="")
+
+    assert "Access-Control-Allow-Origin" not in rendered
+    assert "@web_client" not in rendered
+
+
+def test_only_an_internal_row_is_an_internal_app() -> None:
+    apps = parse_registered_apps(_APPS_TOML_WITH_AN_INTERNAL_APP)
+
+    assert build_internal_app_names(apps) == frozenset({"system_interface"})
+
+
+class _RecordingBackend(BaseHTTPRequestHandler):
+    """An app behind the share that answers every request and records which ones reached it."""
+
+    protocol_version = "HTTP/1.1"
+    reached: list[tuple[str, str]] = []
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _answer(self) -> None:
+        type(self).reached.append((self.command, self.path))
+        body = b'{"ok":true}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_GET = _answer
+    do_PUT = _answer
+    do_OPTIONS = _answer
+
+
+def test_caddy_answers_the_web_clients_permission_check_and_lets_it_read_answers(tmp_path: Path) -> None:
+    """The rendered web client access, run by caddy in front of an app: the browser's permission check is answered
+    by caddy and never reaches the app, an answer to the web client's origin carries the headers that let its page
+    read it, and no other origin, path or host gets either. Skipped where no caddy is installed."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+    _RecordingBackend.reached = []
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), _RecordingBackend)
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    port = _free_port()
+    access = render_web_client_access(
+        _DOMAIN, parse_registered_apps(_APPS_TOML_WITH_AN_INTERNAL_APP), _AUTH_LABEL, _CHROME_ORIGIN
+    )
+    caddyfile_text = (
+        "{\n    admin off\n    auto_https off\n}\n"
+        f"http://:{port} {{\n{access}\n"
+        f"    handle {{\n        reverse_proxy 127.0.0.1:{backend.server_port}\n    }}\n}}\n"
+    )
+
+    def ask(method: str, host: str, path: str, origin: str) -> http.client.HTTPResponse:
+        response = _request(port, method, path, {"Host": host, "Origin": origin})
+        response.read()
+        return response
+
+    try:
+        with _caddy_running(caddy, caddyfile_text, tmp_path):
+            check = ask("OPTIONS", _INTERNAL_HOST, "/api/workspace/update/schedule", _CHROME_ORIGIN)
+            assert check.status == 204
+            assert check.getheader("Access-Control-Allow-Origin") == _CHROME_ORIGIN
+            assert check.getheader("Access-Control-Allow-Credentials") == "true"
+            assert check.getheader("Access-Control-Allow-Methods") == "GET, POST, PUT, PATCH, DELETE"
+            assert check.getheader("Access-Control-Allow-Headers") == "Content-Type"
+            assert _RecordingBackend.reached == []
+
+            call = ask("PUT", _INTERNAL_HOST, "/api/workspace/profile", _CHROME_ORIGIN)
+            assert call.status == 200
+            assert call.getheader("Access-Control-Allow-Origin") == _CHROME_ORIGIN
+            assert call.getheader("Access-Control-Allow-Credentials") == "true"
+            assert {value.strip() for value in (call.getheader("Vary") or "").split(",")} == {
+                "Accept-Encoding",
+                "Origin",
+            }
+
+            agent_check = ask("OPTIONS", _AUTH_HOST, "/_agent/grants/agent-1", _CHROME_ORIGIN)
+            assert agent_check.status == 204
+            agent_call = ask("GET", _AUTH_HOST, "/_agent/grants", _CHROME_ORIGIN)
+            assert agent_call.getheader("Access-Control-Allow-Origin") == _CHROME_ORIGIN
+            assert _RecordingBackend.reached == [("PUT", "/api/workspace/profile"), ("GET", "/_agent/grants")]
+
+            # Another origin, one that only looks like the web client's, another path, and an app a per-app grant
+            # admits to: each reaches the app as it always did, permission check included, and its answer names no
+            # origin.
+            _RecordingBackend.reached = []
+            unanswered = (
+                *(
+                    (method, _INTERNAL_HOST, "/api/workspace/profile", origin)
+                    for origin in ("https://evil.example.com", *origins_that_look_like(_CHROME_ORIGIN))
+                    for method in ("OPTIONS", "PUT")
+                ),
+                ("OPTIONS", _INTERNAL_HOST, "/api/chats", _CHROME_ORIGIN),
+                ("PUT", _INTERNAL_HOST, "/api/chats", _CHROME_ORIGIN),
+                ("OPTIONS", _GRANTABLE_HOST, "/api/workspace/profile", _CHROME_ORIGIN),
+                ("PUT", _GRANTABLE_HOST, "/api/workspace/profile", _CHROME_ORIGIN),
+                ("OPTIONS", _INTERNAL_HOST, "/_agent/grants", _CHROME_ORIGIN),
+            )
+            for method, host, path, origin in unanswered:
+                other = ask(method, host, path, origin)
+                assert other.status == 200, (method, host, path, origin)
+                assert other.getheader("Access-Control-Allow-Origin") is None, (method, host, path, origin)
+            assert _RecordingBackend.reached == [(method, path) for method, _host, path, _origin in unanswered]
+    finally:
+        backend.shutdown()
+
+
+_WALLPAPER_IMAGE = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 8
+_WALLPAPER_ETAG = '"1795000000.0-2056-1234567"'
+
+
+class _ImageBackend(BaseHTTPRequestHandler):
+    """The shell behind the share, as far as a route that answers no JSON goes: an image a browser may keep, nothing
+    to a browser that holds it already, and nothing where there is no image."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_GET(self) -> None:
+        if self.path == "/api/workspace/none":
+            self.send_response(204)
+            self.end_headers()
+            return
+        is_held = self.headers.get("If-None-Match") == _WALLPAPER_ETAG
+        self.send_response(304 if is_held else 200)
+        self.send_header("ETag", _WALLPAPER_ETAG)
+        self.send_header("Cache-Control", "private, no-cache")
+        if is_held:
+            self.end_headers()
+            return
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(_WALLPAPER_IMAGE)))
+        self.end_headers()
+        self.wfile.write(_WALLPAPER_IMAGE)
+
+
+def test_caddy_lets_the_web_client_read_a_workspace_routes_answer_that_is_no_json(tmp_path: Path) -> None:
+    """The headers that let the web client's page read an answer are added by the request's path and origin, not by
+    what the answer is: an image, the 304 a browser that holds it gets, and an answer with no body all carry them,
+    and the image arrives as the app sent it, with what a browser needs to keep it. Skipped where no caddy is
+    installed."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), _ImageBackend)
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    port = _free_port()
+    access = render_web_client_access(
+        _DOMAIN, parse_registered_apps(_APPS_TOML_WITH_AN_INTERNAL_APP), _AUTH_LABEL, _CHROME_ORIGIN
+    )
+    compression = render_compression(indent="    ")
+    caddyfile_text = (
+        "{\n    admin off\n    auto_https off\n}\n"
+        f"http://:{port} {{\n{compression}\n{access}\n"
+        f"    handle {{\n        reverse_proxy 127.0.0.1:{backend.server_port}\n    }}\n}}\n"
+    )
+
+    def ask(path: str, headers: dict[str, str]) -> tuple[http.client.HTTPResponse, bytes]:
+        response = _request(port, "GET", path, {"Host": _INTERNAL_HOST, "Accept-Encoding": "gzip, zstd", **headers})
+        return response, response.read()
+
+    try:
+        with _caddy_running(caddy, caddyfile_text, tmp_path):
+            image, image_body = ask("/api/workspace/wallpaper", {"Origin": _CHROME_ORIGIN})
+            held, held_body = ask(
+                "/api/workspace/wallpaper", {"Origin": _CHROME_ORIGIN, "If-None-Match": _WALLPAPER_ETAG}
+            )
+            none, none_body = ask("/api/workspace/none", {"Origin": _CHROME_ORIGIN})
+            elsewhere, _elsewhere_body = ask("/api/workspace/wallpaper", {"Origin": "https://evil.example.com"})
+    finally:
+        backend.shutdown()
+
+    assert (image.status, image_body) == (200, _WALLPAPER_IMAGE)
+    assert image.getheader("Content-Type") == "image/png"
+    assert image.getheader("Content-Encoding") is None
+    assert (held.status, held_body) == (304, b"")
+    assert (none.status, none_body) == (204, b"")
+    for answer in (image, held, none):
+        assert answer.getheader("Access-Control-Allow-Origin") == _CHROME_ORIGIN, answer.status
+        assert answer.getheader("Access-Control-Allow-Credentials") == "true", answer.status
+        assert "Origin" in {value.strip() for value in (answer.getheader("Vary") or "").split(",")}, answer.status
+    for answer in (image, held):
+        assert answer.getheader("ETag") == _WALLPAPER_ETAG
+        assert answer.getheader("Cache-Control") == "private, no-cache"
+    # A page of any other origin is given nothing to read the image with.
+    assert elsewhere.status == 200
+    assert elsewhere.getheader("Access-Control-Allow-Origin") is None
+
+
+# The machine origin
+
+# A shared workspace as its boot registers it: the shell, an app, and the machine origin.
+_APPS_TOML_WITH_A_MACHINE_ORIGIN = (
+    _APPS_TOML_WITH_AN_INTERNAL_APP
+    + """
+[[apps]]
+name = "machine"
+url = "http://host.docker.internal:1990"
+label = "machine-eeee5555"
+internal = true
+"""
+)
+_MACHINE_HOST = f"machine-eeee5555.{_DOMAIN}"
+_MACHINE_ALLOWED_HEADERS = (
+    "Content-Type, Content-Digest, Signature, Signature-Input, X-Exec-Audience, X-Exec-Public-Key"
+)
+_MACHINE_EXPOSED_HEADERS = "Content-Digest, Signature, Signature-Input"
+# The content types of every body the doorway's signed listener sends and takes (``libs/doorway/src/signed/types.ts``
+# in the mngr repo).
+_DOORWAY_CONTENT_TYPES = (
+    "application/vnd.imbue.doorway-key",
+    "application/vnd.imbue.doorway-envelope",
+    "application/vnd.imbue.doorway-refusal",
+)
+
+
+def test_caddyfile_answers_the_permission_check_for_every_path_of_the_machine_origin() -> None:
+    rendered = _render(apps_toml=_APPS_TOML_WITH_A_MACHINE_ORIGIN)
+
+    matcher = rendered.split("@web_client_machine_origin {", 1)[1].split("}", 1)[0]
+    assert f"host {_MACHINE_HOST}\n" in matcher
+    assert "path /*\n" in matcher
+    assert f"header Origin {_CHROME_ORIGIN}" in matcher
+    answered_headers = rendered.split("header @web_client_machine_origin {", 1)[1].split("}", 1)[0]
+    assert f'Access-Control-Allow-Origin "{_CHROME_ORIGIN}"' in answered_headers
+    assert 'Access-Control-Allow-Credentials "true"' in answered_headers
+    assert f'Access-Control-Expose-Headers "{_MACHINE_EXPOSED_HEADERS}"' in answered_headers
+    permission_check = rendered.split("handle @web_client_machine_origin_permission_check {", 1)[1].split("}", 1)[0]
+    assert 'Access-Control-Allow-Methods "GET, POST"' in permission_check
+    assert f'Access-Control-Allow-Headers "{_MACHINE_ALLOWED_HEADERS}"' in permission_check
+    assert 'Access-Control-Max-Age "600"' in permission_check
+    assert "respond 204" in permission_check
+    assert rendered.index("handle @web_client_machine_origin_permission_check") < rendered.index("handle @auth")
+    # No other answer of the share names headers for a page of another origin to read.
+    assert rendered.count("Access-Control-Expose-Headers") == 1
+
+
+def test_the_workspace_routes_block_does_not_cover_the_machine_origin() -> None:
+    apps = parse_registered_apps(_APPS_TOML_WITH_A_MACHINE_ORIGIN)
+    rendered = _render(apps_toml=_APPS_TOML_WITH_A_MACHINE_ORIGIN)
+
+    for matcher_name in ("@web_client_workspace_routes {", "@web_client_workspace_routes_permission_check {"):
+        matcher = rendered.split(matcher_name, 1)[1].split("}", 1)[0]
+        assert f"host {_INTERNAL_HOST}\n" in matcher
+        assert _MACHINE_HOST not in matcher
+    # The row is internal, so no per-app grant admits to it, and it is still no app that serves workspace routes.
+    assert "machine" not in build_grantable_service_names(apps)
+    assert build_internal_app_names(apps) == frozenset({"system_interface"})
+
+
+def test_caddyfile_proxies_the_machine_origin_to_the_signed_listener_under_the_path_it_was_asked() -> None:
+    (machine,) = [app for app in parse_registered_apps(_APPS_TOML_WITH_A_MACHINE_ORIGIN) if app.name == "machine"]
+
+    route = render_service_route(machine, _DOMAIN)
+
+    assert route in _render(apps_toml=_APPS_TOML_WITH_A_MACHINE_ORIGIN)
+    # Nothing rewrites the path or sets a header: the one header taken off is the auth step's own.
+    directives = [line.strip() for line in route.splitlines() if line.strip() and not line.strip().startswith("#")]
+    assert directives == [
+        f"@service_machine host {_MACHINE_HOST}",
+        "handle @service_machine {",
+        "reverse_proxy host.docker.internal:1990 {",
+        "header_up -Authorization",
+        "}",
+        "}",
+    ]
+
+
+def test_caddyfile_names_no_machine_origin_without_a_web_client_or_without_the_row() -> None:
+    without_a_web_client = _render(apps_toml=_APPS_TOML_WITH_A_MACHINE_ORIGIN, chrome_origin="")
+    without_the_row = _render(apps_toml=_APPS_TOML_WITH_AN_INTERNAL_APP)
+
+    for rendered in (without_a_web_client, without_the_row):
+        assert "@web_client_machine_origin" not in rendered
+        assert "Access-Control-Expose-Headers" not in rendered
+    # The origin itself is still routed for a share with no web client: the row decides that.
+    assert f"@service_machine host {_MACHINE_HOST}" in without_a_web_client
+
+
+def test_no_content_type_of_the_doorway_is_one_caddy_compresses() -> None:
+    """A signed body's digest is over the bytes the doorway sent, so the browser has to receive those bytes. Caddy
+    matches an answer's content type by prefix, so none of the doorway's may begin with a type it compresses."""
+    matched_prefixes = [
+        line.split("header Content-Type ", 1)[1].removesuffix("*")
+        for line in render_compression(indent="").splitlines()
+        if "header Content-Type " in line
+    ]
+
+    assert "application/json" in matched_prefixes
+    for content_type in _DOORWAY_CONTENT_TYPES:
+        assert [prefix for prefix in matched_prefixes if content_type.startswith(prefix)] == [], content_type
+
+
+def test_caddy_orders_the_machine_origins_permission_check_ahead_of_the_auth_step(tmp_path: Path) -> None:
+    """In the whole file as caddy adapts it, the permission check of the machine origin is answered ahead of the
+    auth label's routes and of the step that asks for a session, for every path of the origin. Skipped where no
+    caddy is installed, as the adapt test is."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+
+    adapted = _adapted_by_caddy(caddy, _render(apps_toml=_APPS_TOML_WITH_A_MACHINE_ORIGIN), tmp_path)
+
+    (server,) = adapted["apps"]["http"]["servers"].values()
+    (site,) = server["routes"]
+    (site_handler,) = site["handle"]
+    handle_routes = [route for route in site_handler["routes"] if "group" in route]
+    matchers = [route.get("match") for route in handle_routes]
+    machine_check = [_web_client_permission_check(_MACHINE_HOST, "/*")]
+    assert matchers.index(machine_check) < matchers.index([{"host": [_AUTH_HOST]}])
+    assert matchers[-1] is None
+    assert _handlers_of(handle_routes[matchers.index(machine_check)])[-1] == {
+        "handler": "static_response",
+        "status_code": 204,
+    }
+    # The workspace routes' check names the shell alone.
+    assert [_web_client_permission_check(_INTERNAL_HOST, "/api/workspace/*")] in matchers
+
+
+# A body a compressor would shrink: what an envelope's base64 would do far less well.
+_SIGNED_ANSWER_BODY = (
+    b'{"nonce":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","ciphertext":"' + b"QUJD" * 4000 + b'"}'
+)
+_SIGNED_ANSWER_HEADERS = {
+    "Content-Digest": "sha-256=:X48E9qOokqqrvdts8nOJRJN3OWDUoyWxBf7kbu9DBPE=:",
+    "Signature": "sig1=:dGhlIGRvb3J3YXkgc2lnbmVkIHRoaXMgYW5zd2Vy:",
+    "Signature-Input": 'sig1=("@status" "content-digest" "content-type");created=1795000000;keyid="SHA256:abc"',
+}
+_SIGNED_REQUEST_HEADERS = {
+    "Content-Type": "application/vnd.imbue.doorway-envelope",
+    "Content-Digest": "sha-256=:RK/0qy18MlBSVnWgjwz6lZEWjP/lF5HF9bvEF8FabDg=:",
+    "Signature": "sig1=:dGhlIHRhYiBzaWduZWQgdGhpcyByZXF1ZXN0:",
+    "Signature-Input": (
+        'sig1=("@method" "@path" "content-digest" "content-type" "x-exec-audience");created=1795000000;nonce="n1"'
+    ),
+    "X-Exec-Audience": "vm:host-" + "a" * 32,
+    "X-Exec-Public-Key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ4Yc1n0Tq3o0a0X2m4oT9rY8yq1L0dG3fWmH1cQe2aB",
+}
+
+
+class _SignedListenerBackend(BaseHTTPRequestHandler):
+    """The doorway's signed listener, as far as what reaches it and what it answers goes: it records every request
+    whole, and answers a body under the content type the path names, with the three headers that sign it."""
+
+    protocol_version = "HTTP/1.1"
+    reached: list[tuple[str, str, dict[str, str], bytes]] = []
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _answer(self) -> None:
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        type(self).reached.append((self.command, self.path, dict(self.headers.items()), body))
+        # ``/as/<subtype>`` answers under ``application/<subtype>``, and every other path as the listener does.
+        content_type = (
+            f"application/{self.path.removeprefix('/as/')}"
+            if self.path.startswith("/as/")
+            else "application/vnd.imbue.doorway-envelope"
+        )
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        for name, value in _SIGNED_ANSWER_HEADERS.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(_SIGNED_ANSWER_BODY)))
+        self.end_headers()
+        self.wfile.write(_SIGNED_ANSWER_BODY)
+
+    do_GET = _answer
+    do_POST = _answer
+    do_OPTIONS = _answer
+
+
+def test_caddy_carries_a_signed_request_to_the_machine_origin_and_its_signed_answer_back_untouched(
+    tmp_path: Path,
+) -> None:
+    """The rendered compression, web client access and route of the machine origin, run by caddy in front of a
+    stand-in for the signed listener. The browser's permission check is answered by caddy for any path of the
+    origin, with the headers a signed request carries. A signed request reaches the listener under the path it was
+    sent to, with the headers its signature covers as they were sent and without the one the auth step owns. Its
+    answer comes back with the bytes and the three headers the listener sent, never compressed, and names those
+    headers for the page to read. Skipped where no caddy is installed."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+    _SignedListenerBackend.reached = []
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), _SignedListenerBackend)
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    port = _free_port()
+    registered = parse_registered_apps(_APPS_TOML_WITH_A_MACHINE_ORIGIN)
+    behind_caddy = [
+        RegisteredApp(app.name, app.label, "127.0.0.1", backend.server_port, app.is_grantable) for app in registered
+    ]
+    access = render_web_client_access(_DOMAIN, registered, _AUTH_LABEL, _CHROME_ORIGIN)
+    routes = "".join(render_service_route(app, _DOMAIN) for app in behind_caddy)
+    caddyfile_text = (
+        "{\n    admin off\n    auto_https off\n}\n"
+        f"http://:{port} {{\n{render_compression(indent='    ')}\n{access}\n{routes}}}\n"
+    )
+
+    def ask(
+        method: str, host: str, path: str, headers: dict[str, str], body: bytes | None = None
+    ) -> tuple[http.client.HTTPResponse, bytes]:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request(method, path, body=body, headers={"Host": host, **headers})
+        response = connection.getresponse()
+        return response, response.read()
+
+    from_the_web_client = {"Origin": _CHROME_ORIGIN, "Accept-Encoding": "gzip, zstd"}
+    try:
+        with _caddy_running(caddy, caddyfile_text, tmp_path):
+            checks = [
+                ask("OPTIONS", _MACHINE_HOST, path, {"Origin": _CHROME_ORIGIN})[0]
+                for path in ("/doorway/v1/signed", "/doorway/v1/signed/key", "/", "/api/workspace/status")
+            ]
+            assert _SignedListenerBackend.reached == []
+
+            sent_body = b'{"key_id":"0011223344556677","enc":"AAAA","ciphertext":"BBBB"}'
+            envelope, envelope_body = ask(
+                "POST",
+                _MACHINE_HOST,
+                "/doorway/v1/signed",
+                {**from_the_web_client, **_SIGNED_REQUEST_HEADERS, "Authorization": "Bearer admission-token"},
+                sent_body,
+            )
+            key, key_body = ask("GET", _MACHINE_HOST, "/doorway/v1/signed/key", from_the_web_client)
+            reached = list(_SignedListenerBackend.reached)
+
+            # The same bytes under a type caddy does compress, which is what the listener's own types are spared.
+            as_json, as_json_body = ask("GET", _MACHINE_HOST, "/as/json", from_the_web_client)
+            spared = [
+                ask("GET", _MACHINE_HOST, f"/as/{content_type.removeprefix('application/')}", from_the_web_client)
+                for content_type in _DOORWAY_CONTENT_TYPES
+            ]
+
+            elsewhere, _elsewhere_body = ask(
+                "POST", _MACHINE_HOST, "/doorway/v1/signed", {"Origin": "https://evil.example.com"}, sent_body
+            )
+            _SignedListenerBackend.reached = []
+            # The shell's workspace routes keep their own answer, and the shell answers no check for another path.
+            shell_check, _ = ask("OPTIONS", _INTERNAL_HOST, "/api/workspace/status", {"Origin": _CHROME_ORIGIN})
+            shell_other, _ = ask("OPTIONS", _INTERNAL_HOST, "/doorway/v1/signed", {"Origin": _CHROME_ORIGIN})
+            reached_through_the_shell = [(method, path) for method, path, _, _ in _SignedListenerBackend.reached]
+    finally:
+        backend.shutdown()
+
+    for check in checks:
+        assert check.status == 204
+        assert check.getheader("Access-Control-Allow-Origin") == _CHROME_ORIGIN
+        assert check.getheader("Access-Control-Allow-Credentials") == "true"
+        assert check.getheader("Access-Control-Allow-Methods") == "GET, POST"
+        assert check.getheader("Access-Control-Allow-Headers") == _MACHINE_ALLOWED_HEADERS
+        assert check.getheader("Access-Control-Expose-Headers") == _MACHINE_EXPOSED_HEADERS
+        assert check.getheader("Access-Control-Max-Age") == "600"
+
+    (posted, fetched) = reached
+    assert (posted[0], posted[1], posted[3]) == ("POST", "/doorway/v1/signed", sent_body)
+    assert (fetched[0], fetched[1]) == ("GET", "/doorway/v1/signed/key")
+    arrived = {name.lower(): value for name, value in posted[2].items()}
+    for name, value in _SIGNED_REQUEST_HEADERS.items():
+        assert arrived[name.lower()] == value, name
+    assert "authorization" not in arrived
+
+    for answer, body in ((envelope, envelope_body), (key, key_body), *spared):
+        assert answer.status == 200
+        assert answer.getheader("Content-Encoding") is None
+        assert body == _SIGNED_ANSWER_BODY
+        for name, value in _SIGNED_ANSWER_HEADERS.items():
+            assert answer.getheader(name) == value, name
+        assert answer.getheader("Access-Control-Allow-Origin") == _CHROME_ORIGIN
+        assert answer.getheader("Access-Control-Allow-Credentials") == "true"
+        assert answer.getheader("Access-Control-Expose-Headers") == _MACHINE_EXPOSED_HEADERS
+        assert "Origin" in {value.strip() for value in (answer.getheader("Vary") or "").split(",")}
+    assert [answer.getheader("Content-Type") for answer, _ in spared] == list(_DOORWAY_CONTENT_TYPES)
+    assert as_json.getheader("Content-Encoding") in ("gzip", "zstd")
+    assert len(as_json_body) < len(_SIGNED_ANSWER_BODY)
+
+    # A page of any other origin is given nothing to read an answer with.
+    assert elsewhere.status == 200
+    assert elsewhere.getheader("Access-Control-Allow-Origin") is None
+    assert elsewhere.getheader("Access-Control-Expose-Headers") is None
+
+    assert shell_check.status == 204
+    assert shell_check.getheader("Access-Control-Allow-Methods") == "GET, POST, PUT, PATCH, DELETE"
+    assert shell_check.getheader("Access-Control-Allow-Headers") == "Content-Type"
+    assert shell_check.getheader("Access-Control-Expose-Headers") is None
+    assert shell_other.getheader("Access-Control-Allow-Origin") is None
+    assert reached_through_the_shell == [("OPTIONS", "/doorway/v1/signed")]

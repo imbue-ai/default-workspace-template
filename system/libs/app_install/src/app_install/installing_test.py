@@ -5,6 +5,7 @@ import pytest
 from click.testing import CliRunner
 
 from app_install.cli import main
+from app_install.conftest import ChatAppStandIn
 from app_install.conftest import RepositoryHostStandIn
 from app_install.errors import CollisionError
 from app_install.errors import NotAnAppError
@@ -21,6 +22,7 @@ from app_install.testing import commit_all
 from app_install.testing import make_published_app_repository
 from app_install.testing import make_workspace_repository
 from app_install.testing import never_bound
+from app_install.testing import register_chat_app
 from app_install.testing import write_app_file
 from app_install.testing import write_user_app
 from app_install.testing import write_workspace_file
@@ -280,6 +282,95 @@ def test_the_command_reports_what_was_installed_and_what_the_app_still_needs(tmp
     assert report["problems"][0].startswith("supervisord did not start the app's programs")
     assert (again.exit_code, json.loads(again.output)["result"]) == (1, "collision")
     assert (not_an_app.exit_code, json.loads(not_an_app.output)["result"]) == (1, "not_an_app")
+
+
+def test_an_install_at_the_end_of_a_creation_hands_the_app_over_to_the_first_chat(
+    tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published, _released = _published_notes(tmp_path)
+    register_chat_app(workspace, chat_app.url)
+    chat_app.answers = [(200, {"outcome": "taken", "chat_id": "agent-1"})]
+    url = f"file://{published}"
+
+    installed = CliRunner().invoke(main, ["--repo-root", str(workspace), "install", url, "--hand-over-to-first-chat"])
+
+    report = json.loads(installed.output)
+    assert (installed.exit_code, report["result"], report["name"]) == (0, "installed", "notes")
+    assert report["first_chat_handover"] == {"result": "taken", "chat_id": "agent-1", "detail": ""}
+    assert chat_app.posted == [
+        (
+            "/api/chats/first-chat-handover",
+            {
+                "turn_text": "**notes** is installed in this workspace. "
+                "Setting it up continues here once you sign in.",
+                "first_message": f"/install-app {url}",
+            },
+        )
+    ]
+
+
+def test_an_install_that_fell_short_is_handed_over_too_and_stays_refused(
+    tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    register_chat_app(workspace, chat_app.url)
+    url = f"file://{workspace}"
+    before = _state(workspace)
+
+    not_an_app = CliRunner().invoke(main, ["--repo-root", str(workspace), "install", url, "--hand-over-to-first-chat"])
+
+    report = json.loads(not_an_app.output)
+    assert (not_an_app.exit_code, report["result"]) == (1, "not_an_app")
+    assert report["first_chat_handover"] == {"result": "kept", "chat_id": "", "detail": ""}
+    assert chat_app.posted == [
+        (
+            "/api/chats/first-chat-handover",
+            {
+                "turn_text": "The app wasn't installed: that address doesn't hold an app. "
+                f"({report['detail']}) Installing it continues here once you sign in.",
+                "first_message": f"/install-app {url}",
+            },
+        )
+    ]
+    assert _state(workspace) == before
+
+
+def test_a_handover_the_chat_app_does_not_take_leaves_the_install_installed(
+    tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published, _released = _published_notes(tmp_path)
+    register_chat_app(workspace, chat_app.url)
+    chat_app.answers = [(500, {"detail": "Internal server error: the disk is full"})]
+
+    installed = CliRunner().invoke(
+        main, ["--repo-root", str(workspace), "install", f"file://{published}", "--hand-over-to-first-chat"]
+    )
+
+    report = json.loads(installed.output)
+    assert (installed.exit_code, report["result"], report["name"]) == (0, "installed", "notes")
+    assert report["first_chat_handover"] == {
+        "result": "failed",
+        "chat_id": "",
+        "detail": "Internal server error: the disk is full",
+    }
+    assert load_record(workspace, "notes").origin is AppOrigin.INSTALLED
+
+
+def test_an_install_run_without_the_flag_leaves_nothing_for_the_first_chat(
+    tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published, _released = _published_notes(tmp_path)
+    register_chat_app(workspace, chat_app.url)
+
+    installed = CliRunner().invoke(main, ["--repo-root", str(workspace), "install", f"file://{published}"])
+
+    report = json.loads(installed.output)
+    assert (installed.exit_code, report["result"]) == (0, "installed")
+    assert "first_chat_handover" not in report
+    assert chat_app.posted == []
 
 
 _PROJECT_ON_WORKSPACE_CODE = """\
