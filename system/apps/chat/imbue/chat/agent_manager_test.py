@@ -12594,3 +12594,49 @@ def test_a_recurrence_call_whose_thread_cannot_be_started_is_let_go_and_its_call
 
     assert store.read() == RecurringChatsFile()
     assert not argv_log.exists()
+
+
+@pytest.mark.parametrize("is_rebind", [False, True], ids=["a handoff", "a rebind"])
+def test_a_switch_of_a_keys_first_chat_is_refused_as_converging_until_its_call_has_closed(
+    is_rebind: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once the create has landed the chat is listed as any chat is, while the opening message is still on its way
+    to the agent. A switch taken then would retire the agent the message is going to, and an undo of the call
+    would destroy an agent under a running handoff."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    settings = ChatSettingsStore(path=None)
+    settings.write(ChatSettings(fast_mode_default=FastModeMode.ON))
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, chat_settings=settings)
+    is_opening_message_on_its_way = threading.Event()
+    may_land = threading.Event()
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        is_opening_message_on_its_way.set()
+        return SendOutcome.OK if may_land.wait(timeout=20) else SendOutcome.FAILED
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=deliver,
+        )
+    )
+    (anthropic_account,) = read_index().accounts
+    account_of_the_call = _openai_account()
+    account_to_switch_to = _openai_account() if is_rebind else anthropic_account.id
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call(account=account_of_the_call))
+            assert is_opening_message_on_its_way.wait(timeout=10)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+            begin = manager.begin_rebind if is_rebind else manager.begin_handoff
+            with pytest.raises(ChatConvergingError, match="recurrence"):
+                begin(chat_id, account_to_switch_to, "", "m-1", HeldSendOrigin.CLIENT)
+            may_land.set()
+            answer = _started(in_flight.result(timeout=10))
+        finally:
+            may_land.set()
+            manager.stop()
+
+    assert answer.chat_id == chat_id
+    assert [line.split()[0] for line in argv_log.read_text().splitlines()] == ["create"]

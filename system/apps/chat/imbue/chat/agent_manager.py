@@ -358,6 +358,11 @@ _RESENT_SENDS_KEPT_PER_CHAT: Final[int] = 20
 # background-task poller passes instead.
 _FINISHED_TASK_TURN_GRACE_PASSES: Final[int] = 3
 
+# What a switch refused while a recurrence is starting on the chat tells the user (the 409's ``detail``, shown as is).
+_RECURRENCE_STARTING_DETAIL: Final[str] = (
+    "This chat is starting a new recurrence; wait for it to start, then try again."
+)
+
 # What a waited create says of a chat that was deleted while its create ran, which keeps no provisional chat to say it.
 _CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
 
@@ -3313,9 +3318,9 @@ class AgentManager:
         once the switch lands, applied before ``message``: a handoff's successor, which starts on
         its harness's default without one, or a rebind's restarted agent, which keeps its own
         model without one. ``on_begun`` runs once the switch is written, before any page is told
-        of it. Raises ``ChatConvergingError`` for a chat already converging and
-        ``HandoffError`` for a chat with no active agent, an unknown account, or the chat's own
-        account.
+        of it. Raises ``ChatConvergingError`` for a chat already converging, or one a recurrence is
+        starting on, and ``HandoffError`` for a chat with no active agent, an unknown account, or the
+        chat's own account.
         """
         target = _resolve_switch_target(account_id, kind)
         with self._lock:
@@ -3468,6 +3473,8 @@ class AgentManager:
             raise HandoffError(f"Chat '{chat_id}' has no active agent to move")
         if chat.transition is not None:
             raise ChatConvergingError(_converging_detail_of(chat.transition))
+        if self._is_recurrence_call_in_flight_locked(chat_id):
+            raise ChatConvergingError(_RECURRENCE_STARTING_DETAIL)
         if is_primary_agent(agent_state):
             raise HandoffError("The workspace's services agent is not a chat")
         if target.account is None and agent_state.harness is HarnessType.ROOM:
@@ -4024,6 +4031,14 @@ class AgentManager:
         if isinstance(recurring_chats, RecurringChatsError):
             return None
         return recurring_chats.key_for_chat(chat_id)
+
+    def _is_recurrence_call_in_flight_locked(self, chat_id: ChatId) -> bool:
+        """Whether a call of ``new_recurrence`` is in flight on the chat, by the pointer file. Lock held."""
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return False
+        key = recurring_chats.key_for_chat(chat_id)
+        return key is not None and recurring_chats.chats[key].in_flight is not None
 
     def _write_recurring_chats_locked(self, recurring_chats: RecurringChatsFile) -> None:
         """Persist the pointer file and make it the one the manager reads. Lock held."""
