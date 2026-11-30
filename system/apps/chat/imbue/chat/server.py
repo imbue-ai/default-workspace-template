@@ -3185,6 +3185,8 @@ def _new_recurrence_endpoint(key: str) -> Response:
     if refusal is not None:
         return refusal
     agent_manager: AgentManager = get_state().agent_manager
+    if not agent_manager.is_agent_list_known():
+        return _agent_list_not_known_response()
     request_body = parse_request_body(NewRecurrenceRequest)
     call = RecurrenceCall(
         recipe=request_body.recipe,
