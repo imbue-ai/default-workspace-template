@@ -3,7 +3,6 @@
 import json
 from pathlib import Path
 
-
 from system_monitor import programs
 
 
