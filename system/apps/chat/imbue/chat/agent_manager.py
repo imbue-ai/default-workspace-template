@@ -310,7 +310,16 @@ ROOM_CREATE_SETTINGS: Final[tuple[str, ...]] = ("-S", "commands.create.label=", 
 # The labels a chat create sets from what it knows (``_build_chat_create_command`` and the
 # handoff's successor labels); a caller's extra labels may not restate them.
 APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
-    {"user_created", "display_name", ACCOUNT_LABEL_KEY, "project", "chat_id", "chat_seq", "autocompact"}
+    {
+        "user_created",
+        "display_name",
+        ACCOUNT_LABEL_KEY,
+        "project",
+        "chat_id",
+        "chat_seq",
+        "autocompact",
+        RECURRENCE_ID_LABEL_KEY,
+    }
 )
 
 # How long a create the caller waits on may run before the wait answers on its own. A
