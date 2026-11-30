@@ -16156,3 +16156,29 @@ def test_with_every_recurrence_kept_no_recurrence_is_pruned(
 
     assert not any(line.startswith("destroy ") for line in mngr.lines())
     assert is_first_tracked
+
+
+def test_a_prune_whose_destroy_fails_is_logged_and_fails_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    """Spec section 9.2: a failure in pruning is logged and fails nothing; the agent mngr would not destroy stays
+    listed, and the key's next call starts its recurrence."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
+    mngr.refuse("prune", "destroy ")
+    try:
+        second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_logged(mngr, "destroy ")
+        wait_until_true(
+            lambda: any(line.startswith("WARNING") and chat.chat_id in line for line in loguru_records),
+            5,
+            "the failed prune's warning",
+        )
+        is_first_tracked = chat.manager.get_agent_by_id(chat.chat_id) is not None
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    assert is_first_tracked
+    assert (second.answer.recurrence, third.answer.recurrence) == (2, 3)
