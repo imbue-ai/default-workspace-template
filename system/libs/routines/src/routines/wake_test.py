@@ -8,6 +8,7 @@ from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
+from routines.primitives import RunWarning
 from routines.testing import TEST_NOW
 from routines.testing import started_answer
 from routines.wake import NEVER_LISTED_SUMMARY
@@ -91,6 +92,24 @@ def test_a_chat_the_state_names_that_is_not_listed_gives_way_to_the_labelled_cha
     _wake(chat_app, clock, "agent-gone")
 
     assert [call.adopt_chat_id for call in chat_app.calls] == ["agent-labelled", None]
+
+
+def test_a_call_that_replaced_a_busy_recurrence_warns_and_one_that_did_not_says_nothing(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [
+        started_answer("agent-1", is_chat_created=False, is_busy_replaced=True),
+        started_answer("agent-1", is_chat_created=False),
+    ]
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    replaced, _, _ = _wake(chat_app, clock, None)
+    not_replaced, _, _ = _wake(chat_app, clock, None)
+
+    assert replaced.outcome is RunOutcome.SUCCEEDED
+    assert replaced.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
+    assert not_replaced.outcome is RunOutcome.SUCCEEDED
+    assert not_replaced.warnings == ()
 
 
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
