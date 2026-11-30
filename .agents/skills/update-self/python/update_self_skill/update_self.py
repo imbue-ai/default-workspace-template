@@ -1228,16 +1228,16 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # (re-taking its lease, resuming after an override) or a lead's that ended before its resume:
     # nothing else could ever resume them.
     earlier = read_run_status(repo_root)
+    recurrence_id = recurrence_id_from_environ()
+    is_earlier_another_run = earlier is not None and not earlier.is_run_of(
+        chat_agent_name, recurrence_id
+    )
     still_paused = (
         [entry for entry in earlier.stopped_agents if not entry.is_resume_done]
         if earlier is not None
         else []
     )
-    if (
-        still_paused
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_paused and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_paused)} chat(s) or agent(s) {earlier.chat_agent_name} paused and "
             "did not bring back; this run's resume-chats brings them back."
@@ -1245,11 +1245,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # Apps an earlier start stopped and did not bring back carry over for the same reason the
     # chats do, and more sharply: nothing else ever starts them.
     still_stopped = list(earlier.stopped_programs) if earlier is not None else []
-    if (
-        still_stopped
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_stopped and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_stopped)} app(s) {earlier.chat_agent_name} stopped and did "
             "not start again; this run's resume-apps starts them."
@@ -1262,7 +1258,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
             updated_at=0.0,
             started_by=args.started_by
             or dispatched_started_by(
-                repo_root, chat_agent_name, lead.chat_id, recurrence_id_from_environ()
+                repo_root, chat_agent_name, lead.chat_id, recurrence_id
             ),
             stopped_agents=still_paused,
             stopped_programs=still_stopped,
