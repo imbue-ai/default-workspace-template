@@ -2049,10 +2049,17 @@ def plan_stop(
     ]
     if not rows:
         return None, f"no {kind.value} is called {target!r}"
-    if len(rows) > 1:
-        names = ", ".join(row.name for row in rows)
-        return None, f"{target!r} names {len(rows)} of them ({names}); give its NAME"
-    row = rows[0]
+    names = sorted({row.name for row in rows})
+    if len(names) > 1:
+        return (
+            None,
+            f"{target!r} names {len(names)} of them ({', '.join(names)}); give its NAME",
+        )
+    # Rows sharing a NAME are one stop: each app on a program is its own row, NAMEd by the program.
+    row = next(
+        (row for row in rows if row.can_stop in (CanStop.YES, CanStop.ON_SCREEN)),
+        rows[0],
+    )
     if row.can_stop is CanStop.NO:
         return None, f"{row.name} cannot be stopped: {row.detail}"
     if row.can_stop is CanStop.UNKNOWN:

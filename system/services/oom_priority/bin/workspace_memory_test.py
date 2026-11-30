@@ -1660,6 +1660,37 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
     )
 
 
+def test_stopping_a_program_two_apps_share_quits_both_rather_than_asking_which(
+    tmp_path: Path, runtime_dir: Path
+) -> None:
+    _, sources = _whole_workspace(tmp_path, runtime_dir)
+    report = workspace_memory.collect_report(sources)
+    (notes,) = [
+        app for app in report.apps.candidates or () if app.program == "notes-app"
+    ]
+    # A second app served by the same program is a second row with the same NAME.
+    shared = report._replace(
+        apps=report.apps._replace(
+            candidates=(
+                *(report.apps.candidates or ()),
+                notes._replace(name="notes-archive", display_name="Notes archive"),
+            )
+        )
+    )
+    endpoints = StopEndpoints(tmp_path, "http://chat.test", _SHELL_URL, _SCREEN_URL)
+    stopped: list[tuple[StopKind, str]] = []
+
+    def stop(kind: StopKind, target: str, _: StopEndpoints) -> None:
+        stopped.append((kind, target))
+
+    printed, is_stopped = workspace_memory.run_stop(
+        shared, StopKind.APP, "notes-app", endpoints, stop
+    )
+
+    assert is_stopped, printed
+    assert stopped == [(StopKind.APP, "notes"), (StopKind.APP, "notes-archive")]
+
+
 def test_the_guard_order_is_the_memory_guards_own_score(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
