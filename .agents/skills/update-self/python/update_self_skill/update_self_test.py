@@ -8852,6 +8852,49 @@ def test_run_status_verdict_tells_its_own_run_from_another_by_the_recurrence_id(
     assert "recurrence-agent-1" in capsys.readouterr().err
 
 
+def _start_run_of_updates(
+    repo_root: Path, monkeypatch, recurrence_id: str | None
+) -> None:
+    """Record a run of the Updates chat, then leave the environment as the dispatcher's cron job
+    has it: no agent and no recurrence."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    if recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", recurrence_id)
+    assert update_self.main(["run-status", "start", "--repo-root", str(repo_root)]) == 0
+    monkeypatch.delenv("MNGR_AGENT_NAME")
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+
+
+def _dispatchers_stuck_verdict(repo_root: Path, recurrence_id: str) -> int:
+    return update_self.main(
+        [
+            "run-status",
+            "verdict",
+            "STUCK",
+            "--chat",
+            "Updates",
+            "--recurrence-id",
+            recurrence_id,
+            "--detail",
+            "The update stopped making progress.",
+            "--repo-root",
+            str(repo_root),
+        ]
+    )
+
+
+def test_run_status_verdict_records_the_dispatchers_stuck_on_the_run_of_its_recurrence(
+    tmp_path, monkeypatch
+) -> None:
+    _start_run_of_updates(tmp_path, monkeypatch, "recurrence-agent-1")
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["verdict"] == "STUCK"
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
