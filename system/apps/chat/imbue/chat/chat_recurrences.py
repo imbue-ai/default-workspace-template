@@ -287,6 +287,10 @@ def replacement_refusal(check: ReplacementCheck) -> RecurrenceRefused | None:
 class TakeUpCheck(FrozenModel):
     """What the check of a chat a call names to take up reads, in the hold of the lock that admits the call."""
 
+    is_listed: bool = Field(
+        description="Whether the chat app lists the chat, as a chat with an agent: not one being created, an archived "
+        "member's id, or the workspace's services agent"
+    )
     is_room: bool = Field(description="Whether the chat's active agent is a room")
     is_main_chat: bool = Field(description="Whether the chat is the workspace's main chat")
     other_key: RecurringChatKey | None = Field(description="The key that points at the chat already, or None")
@@ -296,6 +300,10 @@ class TakeUpCheck(FrozenModel):
 def take_up_refusal(chat_id: ChatId, check: TakeUpCheck) -> RecurrenceRefused | None:
     """The refusal of a chat a call names to take up that waiting would not cure, or None when the call may go on as
     one that replaces the chat's agent (spec section 5.3)."""
+    if not check.is_listed:
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail=f"Chat {chat_id} is not a chat this chat app lists"
+        )
     if check.is_room:
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail=f"Chat {chat_id} is a room, which has no agent"

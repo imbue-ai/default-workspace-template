@@ -14674,3 +14674,29 @@ def test_a_chat_another_key_points_at_named_to_take_up_is_refused_not_adoptable(
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
 
     assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
+
+
+def test_an_archived_members_id_named_to_take_up_is_refused_not_adoptable(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: an id the chat app knows, but does not list as a chat, names no chat that may be taken up."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    archived_id, active_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
+    chat.record_store.write(
+        ChatRecord(
+            chat_id=chat.chat_id,
+            agents=(
+                make_chat_agent_entry(1, chat.chat_id, is_archived=True),
+                make_chat_agent_entry(2, archived_id, is_archived=True),
+                make_chat_agent_entry(3, active_id, is_archived=False),
+            ),
+        )
+    )
+    chat.manager.refresh_chat_records()
+    seed_agent_state(chat.manager, archived_id, name=f"archived-2-Daily-news-{archived_id}")
+    seed_agent_state(chat.manager, active_id, name="Daily-news", labels={"display_name": _ROUTINE_CHAT_TITLE})
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=ChatId(archived_id)))
+
+    assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
