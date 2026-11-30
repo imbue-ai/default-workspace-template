@@ -187,6 +187,28 @@ def test_the_startup_seed_holds_every_undelivered_chat_the_ledger_does_not_name(
     assert shell.shows == [_shown("waiting", "c1")]
 
 
+def test_a_chat_owed_its_window_stays_owed_across_restarts_until_it_is_shown(tmp_path: Path) -> None:
+    """No label says at startup that this chat was owed a window, so only the owed list itself can carry it across a
+    restart of this app, which the update run makes while nobody may be connected."""
+    path = tmp_path / "ledger.json"
+    first = _reactor(FakeShell(), AutoOpenLedger(path=path))
+    first.seed_at_startup({})
+    first.request_open(ChatId("chat-1"))
+
+    shell = FakeShell()
+    second = _reactor(shell, AutoOpenLedger(path=path))
+    second.seed_at_startup({ChatId("chat-1"): {"user_created": "true"}})
+    assert second.pending_chat_ids() == {ChatId("chat-1")}
+    shell.clients = [connected_client("c1")]
+    second.flush()
+
+    third = _reactor(shell, AutoOpenLedger(path=path))
+    third.seed_at_startup({ChatId("chat-1"): {"user_created": "true"}})
+    third.flush()
+    assert shell.shows == [_shown("chat-1", "c1")]
+    assert third.pending_chat_ids() == set()
+
+
 def test_a_workspace_with_no_ledger_adopts_what_it_already_has_instead_of_popping_every_window(
     tmp_path: Path,
 ) -> None:

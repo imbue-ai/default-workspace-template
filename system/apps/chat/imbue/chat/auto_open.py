@@ -56,6 +56,7 @@ FLUSH_INTERVAL_SECONDS: Final[float] = 3.0
 LEDGER_FILENAME: Final[str] = "auto_opened_chats.json"
 
 _DELIVERED_KEY: Final = "delivered"
+_OWED_KEY: Final = "owed"
 
 # The chat root: the chat list, beside whichever chat is selected.
 CHAT_ROOT_PAGE: Final[WindowPage] = WindowPage("/")
@@ -71,33 +72,34 @@ def chat_root_path(chat_id: ChatId) -> WindowPath:
 
 
 class AutoOpenLedger(MutableModel):
-    """The set of chat ids whose open has reached a client.
+    """Which chats are owed their open and which have had it reach a client.
 
-    A ``path`` of None keeps the set in memory only (tests, and a boot with no workspace to
+    A ``path`` of None keeps both sets in memory only (tests, and a boot with no workspace to
     persist into).
     """
 
     model_config = {"extra": "forbid", "frozen": False}
 
-    path: Path | None = Field(description="Where the set is kept, or None for memory only")
+    path: Path | None = Field(description="Where the sets are kept, or None for memory only")
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _delivered: set[ChatId] = PrivateAttr(default_factory=set)
+    _owed: set[ChatId] = PrivateAttr(default_factory=set)
     _is_history_known: bool = PrivateAttr(default=True)
 
     def model_post_init(self, context: object, /) -> None:
-        self._delivered, self._is_history_known = self._load()
+        self._delivered, self._owed, self._is_history_known = self._load()
 
-    def _load(self) -> tuple[set[ChatId], bool]:
+    def _load(self) -> tuple[set[ChatId], set[ChatId], bool]:
         if self.path is None:
             # Nothing is kept here at all, so an empty set is the whole history rather than a lost one.
-            return set(), True
+            return set(), set(), True
         if not self.path.exists():
-            return set(), False
+            return set(), set(), False
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             logger.opt(exception=e).warning("Ignoring an unreadable auto-open ledger at {}", self.path)
-            return set(), False
+            return set(), set(), False
         delivered = data.get(_DELIVERED_KEY) if isinstance(data, dict) else None
         if not isinstance(delivered, list):
             logger.warning(
@@ -107,8 +109,10 @@ class AutoOpenLedger(MutableModel):
                 _DELIVERED_KEY,
                 type(data).__name__,
             )
-            return set(), False
-        return {ChatId(str(chat_id)) for chat_id in delivered}, True
+            return set(), set(), False
+        # A ledger written before this app kept its owed list has no such key: nothing was owed in it.
+        owed = data.get(_OWED_KEY, [])
+        return {ChatId(str(chat_id)) for chat_id in delivered}, {ChatId(str(chat_id)) for chat_id in owed}, True
 
     def _save_unlocked(self) -> None:
         if self.path is None:
@@ -116,7 +120,9 @@ class AutoOpenLedger(MutableModel):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp_path = self.path.with_suffix(".tmp")
-            tmp_path.write_text(json.dumps({_DELIVERED_KEY: sorted(self._delivered)}), encoding="utf-8")
+            tmp_path.write_text(
+                json.dumps({_DELIVERED_KEY: sorted(self._delivered), _OWED_KEY: sorted(self._owed)}), encoding="utf-8"
+            )
             os.replace(tmp_path, self.path)
         except OSError as e:
             logger.opt(exception=e).warning("Failed to write the auto-open ledger at {}", self.path)
@@ -134,11 +140,25 @@ class AutoOpenLedger(MutableModel):
         with self._lock:
             return chat_id in self._delivered
 
+    def owed_chat_ids(self) -> set[ChatId]:
+        with self._lock:
+            return set(self._owed)
+
+    def owe(self, chat_id: ChatId) -> bool:
+        """Record that the chat is owed its open; False when it already had it or is owed it already."""
+        with self._lock:
+            if chat_id in self._delivered or chat_id in self._owed:
+                return False
+            self._owed.add(chat_id)
+            self._save_unlocked()
+            return True
+
     def mark_delivered(self, chat_id: ChatId) -> None:
         with self._lock:
-            if chat_id in self._delivered:
+            if chat_id in self._delivered and chat_id not in self._owed:
                 return
             self._delivered.add(chat_id)
+            self._owed.discard(chat_id)
             self._save_unlocked()
 
     def adopt_delivered(self, chat_ids: Iterable[ChatId]) -> None:
@@ -157,27 +177,26 @@ class AutoOpenLedger(MutableModel):
     def forget(self, chat_id: ChatId) -> None:
         """Drop a destroyed chat's entry, so the ledger only ever names live chats."""
         with self._lock:
-            if chat_id not in self._delivered:
+            if chat_id not in self._delivered and chat_id not in self._owed:
                 return
             self._delivered.discard(chat_id)
+            self._owed.discard(chat_id)
             self._save_unlocked()
 
 
 class AutoOpenReactor(MutableModel):
     """Delivers the open a labeled chat is owed, once, to the clients connected when it can.
 
-    ``flush`` is what delivers: it is run from a thread of its own, woken by every change to
-    the pending set and otherwise every ``FLUSH_INTERVAL_SECONDS`` while anything is pending,
-    so a client arriving later is found without the shell having to say so.
+    ``flush`` is what delivers: it is run from a thread of its own, woken by every chat newly
+    owed its open and otherwise every ``FLUSH_INTERVAL_SECONDS`` while anything is owed, so a
+    client arriving later is found without the shell having to say so.
     """
 
     model_config = {"arbitrary_types_allowed": True, "extra": "forbid", "frozen": False}
 
-    ledger: AutoOpenLedger = Field(description="Which chats' opens have already reached a client")
+    ledger: AutoOpenLedger = Field(description="Which chats are owed their open and which have had it")
     shell: ShellLayoutInterface = Field(description="The shell's client list and its show op")
 
-    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
-    _pending_chat_ids: set[ChatId] = PrivateAttr(default_factory=set)
     _wake: threading.Event = PrivateAttr(default_factory=threading.Event)
     _stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _thread: threading.Thread | None = PrivateAttr(default=None)
@@ -198,13 +217,8 @@ class AutoOpenReactor(MutableModel):
         workspace opens its first chat at its first boot, before any window shows the workspace)
         gets its window when the first client connects.
         """
-        if self.ledger.is_delivered(chat_id):
-            return
-        with self._lock:
-            if chat_id in self._pending_chat_ids:
-                return
-            self._pending_chat_ids.add(chat_id)
-        self._wake.set()
+        if self.ledger.owe(chat_id):
+            self._wake.set()
 
     def seed_at_startup(self, labels_by_chat_id: Mapping[ChatId, Mapping[str, str]]) -> None:
         """Decide what each labeled chat found at startup is owed: its open, or nothing.
@@ -230,13 +244,10 @@ class AutoOpenReactor(MutableModel):
             self.note_appeared(chat_id, labels)
 
     def forget(self, chat_id: ChatId) -> None:
-        with self._lock:
-            self._pending_chat_ids.discard(chat_id)
         self.ledger.forget(chat_id)
 
     def pending_chat_ids(self) -> set[ChatId]:
-        with self._lock:
-            return set(self._pending_chat_ids)
+        return self.ledger.owed_chat_ids()
 
     def flush(self) -> None:
         """Try every held chat against every connected client; the first client the shell shows it to delivers it."""
@@ -259,7 +270,6 @@ class AutoOpenReactor(MutableModel):
             if accepted:
                 logger.info("Opened chat {} in {} client(s): {}", chat_id, len(accepted), ", ".join(accepted))
                 self.ledger.mark_delivered(chat_id)
-                self._drop(chat_id)
 
     def start(self) -> None:
         """Start the flush thread. Idempotent."""
@@ -308,7 +318,3 @@ class AutoOpenReactor(MutableModel):
             logger.info("The shell did not show chat {} to client {}, so it is held: {}", chat_id, client_id, e)
             return False
         return True
-
-    def _drop(self, chat_id: ChatId) -> None:
-        with self._lock:
-            self._pending_chat_ids.discard(chat_id)
