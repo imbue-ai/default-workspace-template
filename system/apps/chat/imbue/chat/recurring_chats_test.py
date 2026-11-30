@@ -1,6 +1,8 @@
 """The recurring chats' pointer file: its models, the key's syntax, and the store that reads and writes it whole."""
 
 import json
+import subprocess
+import sys
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -42,6 +44,29 @@ _EXAMPLE_FILE: Final[str] = """
   }
 }
 """
+
+# A file-size limit lets the store make its temporary file but not write all of it: a stand-in for a full disk. It
+# binds the whole process, so the write runs in a child of its own, which exits 0 when the store raised its write error.
+_WRITE_UNDER_A_FILE_SIZE_LIMIT: Final[str] = """
+import resource
+import signal
+import sys
+from pathlib import Path
+
+from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import RecurringChatsWriteError
+
+recurring_chats = RecurringChatsFile.model_validate_json(sys.argv[2])
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[3]), resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
+try:
+    FileRecurringChatsStore(path=Path(sys.argv[1])).write(recurring_chats)
+except RecurringChatsWriteError:
+    raise SystemExit(0)
+raise SystemExit(3)
+"""
+_FILE_SIZE_LIMIT_BYTES: Final[int] = 97
 
 
 def _agent_id() -> str:
@@ -96,3 +121,30 @@ def test_a_write_followed_by_a_read_returns_the_call_in_flight_with_every_field(
     store.write(written)
 
     assert FileRecurringChatsStore(path=tmp_path / RECURRING_CHATS_FILENAME).read() == written
+
+
+def test_a_write_that_fails_part_way_leaves_the_earlier_file_and_no_temporary_file(tmp_path: Path) -> None:
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    FileRecurringChatsStore(path=path).write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+    earlier_bytes = path.read_bytes()
+    larger = RecurringChatsFile(
+        chats={"update": _replacement_in_flight_entry(), "routine:morning-digest": _replacement_in_flight_entry()}
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _WRITE_UNDER_A_FILE_SIZE_LIMIT,
+            str(path),
+            larger.model_dump_json(),
+            str(_FILE_SIZE_LIMIT_BYTES),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=8,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert path.read_bytes() == earlier_bytes
+    assert [child.name for child in tmp_path.iterdir()] == [RECURRING_CHATS_FILENAME]
