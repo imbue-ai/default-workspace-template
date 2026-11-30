@@ -4043,6 +4043,7 @@ class AgentManager:
             close_replacement_started=self._close_replacement_started,
             keep_commit_unfinished=self._keep_recurrence_commit_unfinished,
             note_archival_owed=self._note_archival_owed,
+            request_window=self._request_recurrence_window,
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,

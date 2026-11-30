@@ -12822,10 +12822,12 @@ def _recurring_chat(
     harness: HarnessType = HarnessType.CLAUDE,
     pointer_writes_left: int | None = None,
     record_store: ChatRecordStore | None = None,
+    auto_open: AutoOpenReactor | None = None,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
-    ``pointer_writes_left`` writes when it is given, and the records are kept in memory unless a store is given."""
+    ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, and the
+    manager raises windows through ``auto_open`` when it is given."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
     recurring_chats = RecurringChatsFile(
@@ -12856,7 +12858,13 @@ def _recurring_chat(
     )
     records = record_store if record_store is not None else InMemoryChatRecordStore()
     manager, _store = _recurrence_manager(
-        broadcaster, tmp_path, monkeypatch, mngr.binary, store=pointer_store, chat_record_store=records
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=pointer_store,
+        chat_record_store=records,
+        auto_open=auto_open,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -14113,3 +14121,30 @@ def test_a_keys_first_call_raises_its_chats_window_once(
         manager.stop()
 
     assert _windows_shown(shell) == [(chat_root_path(answer.chat_id), "c1")]
+
+
+def _flush_once_owed(reactor: AutoOpenReactor, chat_id: ChatId) -> None:
+    """Flush the reactor once the chat is owed a window: a later call asks for it after its answer."""
+    wait_until_true(lambda: chat_id in reactor.pending_chat_ids(), 5, f"chat {chat_id} to be owed its window")
+    reactor.flush()
+
+
+def test_each_later_call_of_a_key_raises_its_chats_window_again(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 10.2 and 15.1: the window is raised once for each recurrence, though the chat was shown
+    before."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, shell = _reactor_over_one_client()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
+    reactor.request_open(chat.chat_id)
+    reactor.flush()
+    try:
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _flush_once_owed(reactor, chat.chat_id)
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _flush_once_owed(reactor, chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert _windows_shown(shell) == [(chat_root_path(chat.chat_id), "c1")] * 3
