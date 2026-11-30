@@ -15,7 +15,6 @@ from pydantic import Field
 from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import ChatCreationOutcome
-from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
@@ -156,14 +155,14 @@ class RecurrenceDeps(FrozenModel):
 
     shutdown_event: ShutdownEvent
     # The manager's chat create, from the call's recipe and under the id minted for the chat.
-    create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
+    create_chat: Callable[[RecurrenceCall, ChatId], None]
     # Wait, with no bound, until the chat's create has settled.
     wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
     # Stamp the chat as just messaged, as a send to it does: the opening message is one.
     record_message_sent: Callable[[ChatId], None]
-    # Close the call of the given request id as started, and answer it: the key's entry on its new recurrence, with
-    # the answer kept for a repeat.
-    close_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
+    # Close the call of the given request id as started, and answer it under the names the chat then has: the key's
+    # entry on its new recurrence, with the answer kept for a repeat.
+    close_started: Callable[[RecurringChatKey, str, ChatId, StartedRecurrenceAnswer], None]
     # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder. False
     # when the agent could not be destroyed, and so lives on.
     discard_created_chat: Callable[[ChatId], bool]
@@ -195,7 +194,7 @@ class RecurrenceRunner:
         again. An undo the chat app's own stop caused is not answered as a failure.
         """
         try:
-            created = self._deps.create_chat(call, chat_id)
+            self._deps.create_chat(call, chat_id)
         except (AgentCreationError, OSError) as e:
             logger.warning("Recurring chat {}: the create of its chat {} could not start: {}", key, chat_id, e)
             self._undo_first_call(key, chat_id, str(e))
@@ -204,21 +203,16 @@ class RecurrenceRunner:
         if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
             self._undo_first_call(key, chat_id, _failed_first_call_detail(outcome))
             return
-        started = RecurrenceStarted(
-            chat_id=created.chat_id,
-            name=created.name,
-            display_name=created.display_name,
-            answer=StartedRecurrenceAnswer(
-                outcome=RecurrenceOutcome.STARTED,
-                agent_id=str(created.chat_id),
-                recurrence=1,
-                is_chat_created=True,
-                is_busy_replaced=False,
-                opening_event_id=None,
-            ),
+        answer = StartedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.STARTED,
+            agent_id=str(chat_id),
+            recurrence=1,
+            is_chat_created=True,
+            is_busy_replaced=False,
+            opening_event_id=None,
         )
         self._deps.record_message_sent(chat_id)
-        self._deps.close_started(key, call.request_id, started)
+        self._deps.close_started(key, call.request_id, chat_id, answer)
 
     def _undo_first_call(self, key: RecurringChatKey, chat_id: ChatId, detail: str) -> None:
         """Undo a call that would have created its key's chat, and answer it ``failed`` with ``detail``; or give its

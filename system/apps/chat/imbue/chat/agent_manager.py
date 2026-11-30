@@ -4003,8 +4003,8 @@ class AgentManager:
         )
         return RecurrenceRunner.build(deps)
 
-    def _create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> CreatedChat:
-        return self.create_chat(
+    def _create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> None:
+        self.create_chat(
             call.recipe.title,
             account_id=call.account or "",
             message=call.opening_message,
@@ -4043,16 +4043,19 @@ class AgentManager:
         self._recurring_chats_store.write(recurring_chats)
         self._recurring_chats = recurring_chats
 
-    def _close_started_recurrence(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
-        """Close a call that started a recurrence, and answer it.
+    def _close_started_recurrence(
+        self, key: RecurringChatKey, request_id: str, chat_id: ChatId, answer: StartedRecurrenceAnswer
+    ) -> None:
+        """Close a call that started a recurrence, and answer it under the names the chat has now.
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
         message. The entry then stays in flight for the next start to settle, and the call stays the key's running
         one, so that a repeat of the request gets this answer and no other call is taken for the key.
         """
-        entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
         with self._lock:
             running = self._recurrence_calls_by_key[key]
+            started = self._started_recurrence_locked(chat_id, answer)
+            entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
             try:
                 self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
             except RecurringChatsError as e:
@@ -4238,18 +4241,23 @@ class AgentManager:
             case FailedRecurrenceAnswer() as failed:
                 return RecurrenceFailed(answer=failed)
             case StartedRecurrenceAnswer() as started:
-                chat = self._resolve_chat_locked(chat_id)
-                agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
-                if agent is None:
-                    raise NotImplementedError(f"Chat {chat_id} is recurring, and mngr lists no agent it runs on")
-                return RecurrenceStarted(
-                    chat_id=chat_id,
-                    name=agent.name,
-                    display_name=agent.labels.get("display_name") or agent.name,
-                    answer=started,
-                )
+                return self._started_recurrence_locked(chat_id, started)
             case _ as unreachable:
                 assert_never(unreachable)
+
+    def _started_recurrence_locked(self, chat_id: ChatId, answer: StartedRecurrenceAnswer) -> RecurrenceStarted:
+        """A ``started`` answer under the names the chat has now, which a caller records and cannot compute: a
+        rename taken since the chat was minted shows in them. Lock held."""
+        chat = self._resolve_chat_locked(chat_id)
+        agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        if agent is None:
+            raise NotImplementedError(f"Chat {chat_id} is recurring, and mngr lists no agent it runs on")
+        return RecurrenceStarted(
+            chat_id=chat_id,
+            name=agent.name,
+            display_name=agent.labels.get("display_name") or agent.name,
+            answer=answer,
+        )
 
     def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:
         """The refusal of a call that would create its key's chat on an account that cannot run it (spec section

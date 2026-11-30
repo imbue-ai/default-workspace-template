@@ -12715,3 +12715,27 @@ def test_a_waited_create_that_fails_is_told_its_reason_though_the_stream_lists_t
     assert outcome == ChatCreationOutcome(is_created=False, error="mngr create exited with code 3")
     assert failed is not None and failed.phase is ProvisionalChatPhase.FAILED and failed.error == outcome.error
     assert [line.split()[0] for line in argv_lines_when_told] == ["create", "destroy", "create"]
+
+
+def test_a_keys_first_call_answers_with_the_name_its_chat_has_when_the_call_closes(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rename is taken while the chat is created, and its agent takes the new name as it lands. The caller
+    records the names the answer carries, so the answer, and a repeat's, name the chat as it is."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
+            _wait_until_the_create_has_started(argv_log)
+            manager.rename_chat(store.read().chats[_DIGEST_KEY].chat_id, "Evening digest")
+            go_path.touch()
+            answer = _started(in_flight.result(timeout=10))
+            answer_to_the_repeat = manager.new_recurrence(_DIGEST_KEY, call)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert (answer.name, answer.display_name) == ("Evening-digest", "Evening digest")
+    assert answer_to_the_repeat == answer
