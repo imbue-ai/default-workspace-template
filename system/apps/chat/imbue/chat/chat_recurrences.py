@@ -511,8 +511,9 @@ class RecurrenceRunner:
             self._stop_previous_agent(chat_id, previous_id)
             self._raise_unless_current(replacement)
             step = ReplacementStep.RENAME
-            self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
+            # Marked first: a rename mngr reports as failed, one that ran out of time, may have happened.
             undo = undo.model_copy_update(to_update(undo.field_ref().is_renamed_aside, True))
+            self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
             self._raise_unless_current(replacement)
             step = ReplacementStep.CREATE
             undo = undo.model_copy_update(to_update(undo.field_ref().next_agent_id, handoff.next_agent_id))

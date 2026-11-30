@@ -580,14 +580,10 @@ class ReplacementSteps:
 
     def rename_agent(self, chat_id: ChatId, agent_id: str, name: str) -> None:
         """Give an agent another mngr name, and change nothing else: a recurrence moves the retiring agent aside so
-        that its successor can take the chat's name, and back when it does not. An agent that has the name already
-        is left as it is.
+        that its successor can take the chat's name, and back when it does not.
 
         Raises ``ReplacementStepError`` when mngr refuses the rename.
         """
-        agent_state = self._deps.get_agent_state(agent_id)
-        if agent_state is not None and agent_state.name == name:
-            return
         result = run_local_command_modern_version(
             command=archive_rename_command(self._deps.mngr_binary, agent_id, name, {}),
             cwd=None,
