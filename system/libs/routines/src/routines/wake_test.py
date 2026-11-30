@@ -66,6 +66,19 @@ def test_a_wake_with_no_chat_makes_one_call_and_started_ends_it_with_the_agents_
     assert known == ["agent-created"]
 
 
+def test_a_chat_the_state_names_that_the_chat_app_lists_is_the_chat_to_take_up(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.script("agent-1", (ChatStatusWord.IDLE, ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+    chat_app.findable[DIGEST] = "agent-labelled"
+
+    outcome, _, _ = _wake(chat_app, clock, "agent-1")
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert chat_app.calls == [_call("agent-1")]
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:

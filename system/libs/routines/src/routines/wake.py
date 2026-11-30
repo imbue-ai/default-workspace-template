@@ -59,6 +59,13 @@ def slash_command_of(skill: str) -> str:
     return f"/{skill}"
 
 
+def _chat_to_take_up(chat_app: ChatAppInterface, known_chat_id: str | None) -> str | None:
+    """The chat the call names to take up: the one the state names, when the chat app lists it."""
+    if known_chat_id is not None and chat_app.chat_status(known_chat_id) is not None:
+        return known_chat_id
+    return None
+
+
 def _wait_for_turn(
     chat_app: ChatAppInterface,
     clock: ClockInterface,
@@ -162,8 +169,9 @@ def wake_skill(
 ) -> WakeOutcome:
     """Section 6.4 of the spec: start a new recurrence of the routine's chat, wait for the turn, summarize."""
     deadline = clock.now() + timeout
+    adopt_chat_id = _chat_to_take_up(chat_app, known_chat_id)
     answer = chat_app.new_recurrence(
-        routine_id, title, slash_command_of(skill), request_id, None, min(CALL_WAIT, deadline - clock.now())
+        routine_id, title, slash_command_of(skill), request_id, adopt_chat_id, min(CALL_WAIT, deadline - clock.now())
     )
     assert isinstance(answer, RecurrenceStarted)
     on_chat_known(answer.chat_id)
