@@ -629,6 +629,12 @@ def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
     except ChatAppUnreachableError as exc:
         print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
         return EXIT_RECURRENCE_NOT_TAKEN
+    if answer.status == 404:
+        print(
+            f"The chat app has no route for recurrences: {answer.detail}",
+            file=sys.stderr,
+        )
+        return EXIT_RECURRENCE_NOT_TAKEN
     print(json.dumps(answer.body))
     return _exit_for_recurrence_outcome(RecurrenceOutcome(answer.body["outcome"]))
 
