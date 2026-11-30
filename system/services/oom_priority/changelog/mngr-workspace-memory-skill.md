@@ -10,4 +10,4 @@
 
 - `guard-order` prints the processes in the order earlyoom would stop them, by its own score.
 
-A source it cannot read now leaves the rows it would have decided listed as unknown instead of dropping them. New `oom_priority.processes` holds the process reader and the rule for who each process belongs to, moved from the System Monitor so both use one; `oom_priority.meminfo` gains `read_smaps_memory` and `is_tmpfs`.
+A source it cannot read now leaves the rows it would have decided listed as unknown instead of dropping them. New `oom_priority.processes` holds the process reader and the rule for who each process belongs to, moved from the System Monitor so both use one; `oom_priority.meminfo` gains `read_smaps_memory` and `is_tmpfs` and loses `read_process_anonymous_kib`: the resource sampler reads a process's anonymous memory through `oom_priority.processes` too.
