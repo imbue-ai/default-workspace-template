@@ -2205,9 +2205,12 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
         work_dir=workspace.tmp_path / "work",
         shutdown_event=ShutdownEvent.build_root(),
         update_record=workspace.update_record,
+        take_next_held_send=workspace.take_next_held_send,
         get_agent_state=workspace.get_agent_state,
         get_agent_info=workspace.get_agent_info,
         resolve_account=lambda account_id: _OPENAI_ACCOUNT,
+        deliver=workspace.deliver,
+        report_undelivered=workspace.report_undelivered,
         apply_model=workspace.apply_model,
         apply_launch_fast_mode=workspace.apply_launch_fast_mode,
         ensure_watcher=workspace.ensure_watcher,
@@ -2219,6 +2222,7 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
         get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
         broadcast_transcript_events=workspace.broadcast,
         now=lambda: _NOW,
+        sleep=workspace.sleep,
     )
     return ReplacementSteps.build(ReplacementDeps(**{**bound, **overrides}), "Recurrence")
 
@@ -2725,3 +2729,115 @@ def test_the_adopt_step_broadcasts_nothing_for_a_switch_the_record_no_longer_car
         )
 
     assert workspace.broadcasts == [] and workspace.record() == before
+
+
+def test_the_delivery_step_hands_the_successor_the_held_sends_in_order_and_then_clears_the_switch(
+    tmp_path: Path,
+) -> None:
+    """Run by itself once the successor is the record's last entry: each held send is taken and delivered in
+    turn, one the agent does not take is reported and leaves the delivered list, and the record lets go of the
+    switch only when none is left."""
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _track_archived_retiring_and_running_successor(workspace, first, successor)
+    mid_delivery = _write_record_mid_delivery(workspace, successor)
+    last_send = HeldSend(message_id="m-3", text="and that", origin=HeldSendOrigin.CLIENT, received_at=_NOW)
+    _change_handoff(
+        workspace,
+        lambda handoff: handoff.model_copy_update(
+            to_update(handoff.field_ref().held_sends, (*handoff.held_sends, last_send))
+        ),
+    )
+    chat_id = workspace.chat_id
+    tries: list[tuple[str, str, str, list[str]]] = []
+    watched: list[str] = []
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        handoff = workspace.record().handoff
+        assert handoff is not None
+        tries.append((agent_info.id, text, message_id, [held.message_id for held in handoff.delivered_sends]))
+        return SendOutcome.FAILED if message_id == "m-late" else SendOutcome.OK
+
+    def watch(agent_info: AgentInfo) -> _EventsReader:
+        watched.append(agent_info.id)
+        return workspace.ensure_watcher(agent_info)
+
+    _replacement_steps(workspace, deliver=deliver, ensure_watcher=watch).deliver_held_sends(chat_id, "h-1", successor)
+
+    # Each send is on the delivered list while it is tried, so the page shows it until its turn appears.
+    assert tries == [
+        (successor, "one more", "m-late", ["m-late"]),
+        (successor, "and that", "m-3", ["m-3"]),
+    ]
+    assert workspace.undelivered == [(str(chat_id), "m-late", UNDELIVERED_HELD_SEND_DETAIL, "failed")]
+    assert watched == [successor]
+    assert workspace.record() == mid_delivery.model_copy_update(to_update(mid_delivery.field_ref().handoff, None))
+    assert workspace.argv_lines() == [] and workspace.broadcasts == []
+
+
+def test_the_delivery_step_takes_no_held_send_while_the_successor_is_untracked(tmp_path: Path) -> None:
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _track_archived_retiring_and_running_successor(workspace, first, successor)
+    del workspace.agents[successor]
+    mid_delivery = _write_record_mid_delivery(workspace, successor)
+
+    with pytest.raises(SuccessorUntrackedError, match="its held sends stay on the record"):
+        _replacement_steps(workspace).deliver_held_sends(workspace.chat_id, "h-1", successor)
+
+    assert workspace.record() == mid_delivery and workspace.delivered == []
+
+
+def test_the_steps_serve_the_order_a_recurrence_runs_them_in(tmp_path: Path) -> None:
+    """A handoff archives first and stops beside the create. The other order stops, creates and sets the model
+    before anything is archived, then archives, closes and adopts together, and delivers what was held last. The
+    same steps run it; setting the previous agent aside under another name, which frees the chat's name for the
+    create, is that caller's own work and is only stood in for here."""
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _as_fresh_start(workspace)
+    journal = _SwitchJournal(workspace=workspace, first=first, successor=successor)
+    steps = _replacement_steps(workspace, **journal.deps())
+    chat_id = workspace.chat_id
+    retiring = workspace.record().agents[0]
+
+    steps.stop_retiring_agent(chat_id, first)
+    _rename_the_first_agent(workspace, first, "Chat-1-set-aside")
+    created = steps.create_successor(chat_id, _successor_from_a_recipe(successor), _nothing_to_check)
+    steps.track_successor_and_apply_model(chat_id, created, _PICK)
+    steps.archive_retiring_agent(chat_id, retiring, "Chat-1", "Chat 1")
+    closed = steps.close_retiring_entry(chat_id, "h-1", retiring, "Chat-1")
+    entry = ChatAgentEntry(
+        seq=2,
+        agent_id=successor,
+        lane="openai",
+        account_id=_OPENAI_ACCOUNT.id,
+        harness=HarnessType.CODEX,
+        started_at=journal.now(),
+        is_fresh_start=True,
+    )
+    steps.adopt_successor(chat_id, "h-1", closed, entry)
+    steps.deliver_held_sends(chat_id, "h-1", successor)
+
+    adopted = f"{_first_closed_at(1)}, 2:successor active since T+2"
+    assert journal.read() == [
+        "stopped first, named Chat-1",
+        "resolved account acct-openai",
+        "built the create of {'name': 'Chat 1', 'chat_id': 'first', 'agent_id': 'successor', 'harness': 'codex', "
+        "'project_id': 'inbox', 'account_id': 'acct-openai', 'extra_labels': ['chat_id=first', 'chat_seq=2', "
+        "'autocompact=off', 'routine=morning-digest'], 'create_template': 'automation'}",
+        "mngr create, as built",
+        "tracked successor as Chat-1, RUNNING on codex in <tmp>/work, with labels {'user_created': 'true', "
+        "'display_name': 'Chat 1', 'account': 'acct-openai', 'project': 'inbox', 'chat_id': 'first', "
+        "'chat_seq': '2', 'autocompact': 'off', 'routine': 'morning-digest'}",
+        "asked successor for model gpt-6-astra, effort high, fast False",
+        _ARCHIVE_COMMAND,
+        _ARCHIVE_NOTED,
+        "opened the transcript of first",
+        f"record [{_first_closed_at(1)}] phase=switching held=['m-trigger'] delivered=[] prompted=False",
+        f"record [{adopted}] phase=switching held=['m-trigger'] delivered=[] prompted=False",
+        "broadcast to chat first: ['agent_switch']",
+        "opened the transcript of successor",
+        f"took m-trigger; record [{adopted}] phase=switching held=[] delivered=['m-trigger'] prompted=False",
+        "delivered m-trigger to successor: 'Now do it in Codex'",
+        f"took nothing; record [{adopted}] no handoff",
+    ]
+    assert workspace.record().agents == (_closed_first_entry(first, _NOW + timedelta(seconds=1)), entry)
+    assert workspace.agents[first].name == archived_agent_name(1, "Chat-1", first)
