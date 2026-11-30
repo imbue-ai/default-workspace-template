@@ -67,6 +67,32 @@ def test_a_removal_whose_commit_is_refused_still_stops_the_chat_and_drops_the_st
     assert not paths.workspace_definition_path(SYNC).exists()
 
 
+def test_a_removal_stops_the_chat_and_removes_the_key_once_going_ahead_when_the_key_cannot_be_removed(
+    paths: RoutinesPaths,
+    repository: RecordingRepository,
+    clock: FakeClock,
+    chat_app: ScriptedChatApp,
+    notifier: RecordingNotifier,
+) -> None:
+    service = build_test_service(paths, repository, FileStateStore(paths=paths), clock, chat_app, notifier)
+    definition = RoutineDefinition.model_validate({"title": "Digest", "what": "Digests.", "every": "1d", "skill": "x"})
+    never_run = RoutineId("never-run")
+    service.add(SYNC, definition)
+    service.add(never_run, definition)
+    service.states.update(SYNC, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "agent-1")))
+    chat_app.is_key_removal_refused = True
+
+    service.remove(SYNC)
+    chat_app.is_key_removal_refused = False
+    service.remove(never_run)
+
+    assert chat_app.verbs == [("agent-1", "stop")]
+    assert chat_app.key_removals == [SYNC, never_run]
+    assert not paths.definition_path(SYNC).exists()
+    assert not paths.routine_state_dir(SYNC).exists()
+    assert not paths.definition_path(never_run).exists()
+
+
 def test_a_run_record_a_dead_runner_left_is_not_a_run_in_flight(
     paths: RoutinesPaths,
     clock: FakeClock,
