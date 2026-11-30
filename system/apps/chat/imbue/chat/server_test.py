@@ -9434,7 +9434,7 @@ class _RecurringChatOfThreeAgents(FrozenModel):
     model_config = {"arbitrary_types_allowed": True}
 
 
-def _recurring_chat_of_three_agents(
+def _key_on_a_chat_of_three_agents(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **build_arguments: Any
 ) -> _RecurringChatOfThreeAgents:
     first, second, third = (f"agent-{uuid4().hex}" for _ in range(3))
@@ -9480,7 +9480,7 @@ def test_a_recurring_chat_is_answered_with_its_current_recurrence_and_the_id_its
 ) -> None:
     """Spec section 4.3 and ruling 5 of Choice 25: the id is carried forward through the chat's agents, so an agent
     with none belongs to the recurrence of the agent before it."""
-    chat = _recurring_chat_of_three_agents(tmp_path, monkeypatch)
+    chat = _key_on_a_chat_of_three_agents(tmp_path, monkeypatch)
     try:
         response = chat.client.get(f"/api/recurring-chats/{_RECURRING_KEY}")
     finally:
@@ -9535,3 +9535,56 @@ def test_a_chat_taken_up_on_its_first_recurrence_whose_agent_carries_no_id_is_an
         manager.stop()
 
     assert response.get_json() == {"chat_id": chat_id, "recurrence": 1, "recurrence_id": f"recurrence-{chat_id}"}
+
+
+def _store_pointing_at(chat_id: ChatId, recurrence: int = 1) -> InMemoryRecurringChatsStore:
+    """The pointer file with the key's entry on the chat, its last call finished."""
+    entry = RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=recurrence,
+        started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    return InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={RecurringChatKey(_RECURRING_KEY): entry})
+    )
+
+
+def _listed_agent(agent_id: str, tmp_path: Path, labels: Mapping[str, str] | None = None) -> AgentInfo:
+    """An agent as a fresh ``mngr list`` reports it."""
+    return AgentInfo(
+        id=agent_id,
+        name=f"agent-{agent_id[-4:]}",
+        state="STOPPED",
+        agent_state_dir=tmp_path / "agents" / agent_id,
+        claude_config_dir=tmp_path / "claude_config",
+        labels=dict(labels) if labels is not None else {},
+    )
+
+
+@pytest.mark.parametrize("is_still_listed", [False, True])
+def test_a_key_whose_chat_is_gone_is_answered_404_and_dropped_once_a_fresh_listing_confirms_it(
+    is_still_listed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 9 and spec section 8.4: a chat whose agents were destroyed with mngr directly is one the chat app no
+    longer lists; a fresh listing that still shows an agent of it says the chat app is behind, not that it is
+    gone."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    listing = [_listed_agent(chat_id, tmp_path)] if is_still_listed else []
+    client, manager, store = _recurrence_client(
+        tmp_path, monkeypatch, store=_store_pointing_at(chat_id), agent_lister=lambda: listing
+    )
+    try:
+        response = client.get(f"/api/recurring-chats/{_RECURRING_KEY}")
+    finally:
+        manager.stop()
+
+    if is_still_listed:
+        assert response.status_code == 200
+        assert RecurringChatKey(_RECURRING_KEY) in store.read().chats
+    else:
+        assert response.status_code == 404
+        assert list(response.get_json()) == ["detail"]
+        assert store.read().chats == {}

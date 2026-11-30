@@ -17,6 +17,7 @@ from pydantic import Field
 from pydantic import computed_field
 
 from imbue.chat.accounts import Account
+from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.chat_handoffs import HandoffCancelledError
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import ReplacementDeps
@@ -401,6 +402,16 @@ def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateIt
         if membership is not None:
             carried = membership.recurrence_id
     return carried if carried is not None else recurrence_id_of_first_agent(chat_id)
+
+
+@pure
+def is_any_agent_of_chat_listed(
+    chat_id: ChatId, member_agent_ids: Sequence[str], listing: Sequence[AgentInfo]
+) -> bool:
+    """Whether a listing of mngr's agents shows an agent of the chat: its first agent, one its record names, or one
+    labelled as the chat's, which every agent a chat moved to is."""
+    member_ids = {str(chat_id), *member_agent_ids}
+    return any(agent.id in member_ids or agent.labels.get("chat_id") == chat_id for agent in listing)
 
 
 @pure
