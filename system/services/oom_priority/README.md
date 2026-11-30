@@ -570,6 +570,10 @@ one way the rest of the workspace expects:
   skill), which stops it and the workers under it. It archives them, so
   dead-worker recovery does not take them for a crash and restart them, as it
   would after a plain `mngr stop`.
+- **A chat's code checkers** (the System Monitor's Stop only; `list` offers no
+  such row): `SIGTERM` to each language server the chat's agent started, found
+  through the owner walk in `oom_priority.processes`. The agent starts them
+  again when it needs them.
 - **An app**, by its program: the shell's `POST /api/apps/<app>/quit` for every
   app on it, which closes the app's windows and stops the program. Closing them is
   the point: while the program is down the shell parks its port, and any
