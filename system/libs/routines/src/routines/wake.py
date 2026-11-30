@@ -15,6 +15,7 @@ from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.data_types import WakeOutcome
 from routines.errors import ChatAppError
+from routines.errors import ChatAppNoAnswerError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.primitives import ChatStatusWord
@@ -33,7 +34,7 @@ START_DEADLINE: Final[timedelta] = timedelta(seconds=60)
 CHAT_APP_OUTAGE_GRACE: Final[timedelta] = timedelta(minutes=2)
 # How long one call waits for its answer: somewhat longer than the chat app gives a replacement.
 CALL_WAIT: Final[timedelta] = timedelta(seconds=330)
-# How long a wake waits before it asks again, of a chat in the middle of a change.
+# How long a wake waits before it asks again, of a chat in the middle of a change or a chat app that gave no answer.
 RETRY_PAUSE_SECONDS: Final[float] = 5.0
 SUMMARY_MAX_CHARS: Final[int] = 200
 NEVER_STARTED_SUMMARY: Final[str] = "The agent never started on the message."
@@ -221,6 +222,12 @@ def wake_skill(
                 adopt_chat_id,
                 min(CALL_WAIT, deadline - clock.now()),
             )
+        except ChatAppNoAnswerError as e:
+            # The attempt may have started the recurrence; the same request id makes the repeat safe either way.
+            logger.warning("No answer from the chat app for {}; asking again: {}", routine_id, e)
+            hold_up = str(e)
+            clock.pause(RETRY_PAUSE_SECONDS)
+            continue
         except ChatAppError as e:
             return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
         match answer:

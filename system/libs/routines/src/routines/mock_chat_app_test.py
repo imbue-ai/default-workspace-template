@@ -5,6 +5,7 @@ from pydantic import Field
 from imbue.imbue_common.frozen_model import FrozenModel
 from routines.data_types import RecurrenceAnswer
 from routines.errors import ChatAppError
+from routines.errors import ChatAppNoAnswerError
 from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
 from routines.primitives import ChatStatusWord
@@ -59,6 +60,9 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=list, description="What each call of newRecurrence answers, in order; the last repeats"
     )
     calls: list[RecurrenceCall] = Field(default_factory=list, description="Every call of newRecurrence, in order")
+    unanswered_call_attempts: set[int] = Field(
+        default_factory=set, description="Which calls, counted from 0, the app gives no answer to"
+    )
     cursors: list[str | None] = Field(
         default_factory=list, description="The cursor of every read of the agent's message, in order"
     )
@@ -132,6 +136,8 @@ class ScriptedChatApp(ChatAppInterface):
                 wait=wait,
             )
         )
+        if len(self.calls) - 1 in self.unanswered_call_attempts:
+            raise ChatAppNoAnswerError("The chat app could not be reached (the connection dropped).")
         return self.recurrence_answers.pop(0) if len(self.recurrence_answers) > 1 else self.recurrence_answers[0]
 
     def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:

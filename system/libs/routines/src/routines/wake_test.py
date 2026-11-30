@@ -205,6 +205,19 @@ def test_a_recurrence_that_failed_to_start_is_a_failed_run_in_the_chat_apps_word
     assert known == []
 
 
+def test_a_call_that_got_no_answer_is_repeated_with_the_same_request_id(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.unanswered_call_attempts = {0, 1}
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert [call.request_id for call in chat_app.calls] == [REQUEST_ID, REQUEST_ID, REQUEST_ID]
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
