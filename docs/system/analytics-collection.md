@@ -80,8 +80,9 @@ disk without opening them:
   state and how it last ended, and how many bytes each source's stores take
   up on disk;
 - each step process datalib's sync finished: which source type and step,
-  when it started, how long it took, and whether it succeeded or which kind
-  of failure stopped it (`auth`, `rate_limited`, ...).
+  when it started, how long it took, how many attempts it made, its exit
+  code or signal, and whether it succeeded or which kind of failure stopped
+  it (`auth`, `rate_limited`, ...).
 
 A source's id and name, everything a step is configured with (channels,
 labels, folders, accounts), datalib's error messages, and anything in the
