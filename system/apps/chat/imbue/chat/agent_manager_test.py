@@ -11268,6 +11268,8 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
 
 _DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest")
 _DIGEST_OPENING_MESSAGE: Final[str] = "Write today's digest"
+# Long against the microseconds a refusal or a stored answer takes, short against the suite.
+_TIME_AN_UNANSWERED_REPEAT_IS_GIVEN_SECONDS: Final[float] = 0.5
 
 
 def _digest_call(
@@ -11668,11 +11670,15 @@ def test_a_recipe_label_the_chat_app_owns_is_a_request_it_cannot_read_and_writes
     assert not argv_log.exists()
 
 
-def test_a_repeat_of_the_call_in_flight_waits_for_it_and_gets_its_answer(
+def test_a_repeat_of_the_call_in_flight_has_no_answer_while_the_call_runs_and_then_gets_the_calls_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 4.4: a caller whose connection dropped repeats the call, and must neither start a second
-    recurrence nor be refused while the first attempt still runs."""
+    recurrence nor be refused while the first attempt still runs.
+
+    The create is held open, so nothing can answer the repeat yet. A repeat refused or answered on its own would
+    have its answer well within the time it is given here.
+    """
     mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     call = _digest_call()
@@ -11681,8 +11687,8 @@ def test_a_repeat_of_the_call_in_flight_waits_for_it_and_gets_its_answer(
             first = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
             _wait_until_the_create_has_started(argv_log)
             repeat = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
-            wait_until_true(repeat.running, 10, "the repeat's start")
-            is_repeat_answered_before_the_call = repeat.done()
+            with pytest.raises(TimeoutError):
+                repeat.result(timeout=_TIME_AN_UNANSWERED_REPEAT_IS_GIVEN_SECONDS)
             go_path.touch()
             answer = _started(first.result(timeout=10))
             answer_to_the_repeat = repeat.result(timeout=10)
@@ -11690,7 +11696,6 @@ def test_a_repeat_of_the_call_in_flight_waits_for_it_and_gets_its_answer(
             go_path.touch()
             manager.stop()
 
-    assert not is_repeat_answered_before_the_call
     assert answer_to_the_repeat == answer
     (create_line,) = argv_log.read_text().splitlines()
     assert create_line.startswith("create ")
