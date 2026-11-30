@@ -247,9 +247,11 @@ def test_a_fresh_workspace_adopting_nothing_still_leaves_a_ledger_behind(tmp_pat
     assert AutoOpenLedger(path=path).is_history_known
 
 
-def test_a_removed_chat_is_forgotten_everywhere() -> None:
-    ledger = AutoOpenLedger(path=None)
+def test_a_removed_chat_is_forgotten_everywhere(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.json"
+    ledger = AutoOpenLedger(path=path)
     reactor = _reactor(FakeShell(), ledger)
+    reactor.seed_at_startup({})
     reactor.note_appeared(ChatId("pending"), _LABELED)
     ledger.mark_delivered(ChatId("done"))
 
@@ -258,6 +260,9 @@ def test_a_removed_chat_is_forgotten_everywhere() -> None:
 
     assert reactor.pending_chat_ids() == set()
     assert not ledger.is_delivered(ChatId("done"))
+    reloaded = AutoOpenLedger(path=path)
+    assert reloaded.owed_chat_ids() == set()
+    assert not reloaded.is_delivered(ChatId("done"))
 
 
 def test_a_ledger_of_the_wrong_shape_starts_empty_and_says_its_history_is_gone(
