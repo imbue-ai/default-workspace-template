@@ -38,6 +38,7 @@ NEVER_STARTED_SUMMARY: Final[str] = "The agent never started on the message."
 NO_ANSWER_SUMMARY: Final[str] = "The agent finished without answering."
 STOPPED_SUMMARY: Final[str] = "The agent stopped before it finished."
 NEVER_LISTED_SUMMARY: Final[str] = "The chat app never listed the agent's chat."
+NOT_STARTED_IN_TIME_SUMMARY: Final[str] = "The time ran out before the chat app could start the run."
 _BUSY_STATUSES: Final[frozenset[ChatStatusWord]] = frozenset(
     (ChatStatusWord.WORKING, ChatStatusWord.BACKGROUND, ChatStatusWord.ATTENTION)
 )
@@ -203,6 +204,8 @@ def wake_skill(
 ) -> WakeOutcome:
     """Section 6.4 of the spec: start a new recurrence of the routine's chat, wait for the turn, summarize."""
     deadline = clock.now() + timeout
+    # What kept the recurrence from starting, which a wake that runs out of time reports.
+    hold_up = NOT_STARTED_IN_TIME_SUMMARY
     while clock.now() < deadline:
         try:
             adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id)
@@ -217,8 +220,9 @@ def wake_skill(
         except ChatAppError as e:
             return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
         if isinstance(answer, RecurrenceRefused) and answer.reason is RecurrenceRefusalReason.CONVERGING:
+            hold_up = answer.detail
             clock.pause(RETRY_PAUSE_SECONDS)
             continue
         assert isinstance(answer, RecurrenceStarted)
         return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
-    return WakeOutcome(outcome=RunOutcome.TIMED_OUT, summary="", chat_id=known_chat_id, warnings=())
+    return WakeOutcome(outcome=RunOutcome.TIMED_OUT, summary=hold_up, chat_id=known_chat_id, warnings=())

@@ -130,6 +130,25 @@ def test_a_converging_chat_is_asked_again_with_the_same_request_id_until_it_star
     assert clock.pauses, "the second call waits a moment after the first"
 
 
+def test_a_chat_converging_until_the_deadline_is_a_timed_out_run_in_the_chat_apps_words(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [
+        RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING, detail="A handoff is in flight.")
+    ]
+    chat_app.script("agent-1", (ChatStatusWord.IDLE,), None)
+
+    outcome, _, known = _wake(chat_app, clock, "agent-1", timeout=timedelta(minutes=2))
+
+    assert outcome == WakeOutcome(
+        outcome=RunOutcome.TIMED_OUT, summary="A handoff is in flight.", chat_id="agent-1", warnings=()
+    )
+    assert clock.now() - TEST_NOW >= timedelta(minutes=2)
+    assert len(chat_app.calls) > 2
+    assert chat_app.verbs == []
+    assert known == []
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
