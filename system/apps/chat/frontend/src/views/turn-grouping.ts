@@ -353,7 +353,8 @@ interface DecorationResult {
   deco: Map<string, Decoration>;
   /** Ids known to be steps (seen in a create / tk-step line / create input). */
   knownSteps: Set<string>;
-  /** Step ids in first-created (transcript) order, for the pending roster. */
+  /** Step ids created since the last recurrence began, in first-created (transcript) order, for the pending
+   *  roster. */
   createdOrder: string[];
 }
 
@@ -380,6 +381,11 @@ function buildDecorationMap(events: TranscriptEvent[], toolResults: Map<string, 
   };
 
   for (const e of events) {
+    if (e.type === "agent_switch" && e.recurrence_start !== undefined) {
+      // A recurrence has steps of its own (spec 7.3): the earlier ones are no longer pending.
+      createdOrder.splice(0);
+      continue;
+    }
     if (e.type !== "assistant_message") continue;
     for (const tc of e.tool_calls) {
       const command = tkCommand(tc);
