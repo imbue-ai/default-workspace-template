@@ -1,21 +1,34 @@
 """The call of ``newRecurrence``, its answers, and the runner that orders a call's steps."""
 
 from collections.abc import Callable
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 from typing import Any
+from typing import Final
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
+from imbue.chat.accounts import Account
+from imbue.chat.chat_autocompact import ChatAutocompactState
+from imbue.chat.chat_records import ChatAgentEntry
+from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceReplacement
 from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.errors import ChatAppError
+from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.models import AgentCreationError
+from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ChatCreationOutcome
+from imbue.chat.models import ModelPick
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
@@ -25,6 +38,7 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.testing import FakeHandoffWorkspace
 from imbue.chat.testing import write_failing_mngr_binary
 from imbue.concurrency_group.event_utils import ShutdownEvent
+from imbue.imbue_common.frozen_model import FrozenModel
 
 
 def test_the_refusal_reasons_are_exactly_the_codes_of_the_spec() -> None:
@@ -167,3 +181,134 @@ def test_a_call_cut_short_by_the_stop_raises_an_error_of_the_chat_apps_own() -> 
     """Every error the chat app raises has its base, so that a caller can tell the chat app's errors from any other."""
     with pytest.raises(ChatAppError):
         raise RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
+
+
+_NOW: Final[datetime] = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+_ANTHROPIC_ACCOUNT: Final[Account] = Account(id="acct-anthropic", lane="anthropic", seq=1, display="Anthropic")
+_OPENAI_ACCOUNT: Final[Account] = Account(id="acct-openai", lane="openai", seq=2, display="OpenAI")
+_PREVIOUS_MODEL: Final[ModelPick] = ModelPick(model_id="claude-opus-4-1", effort="high", fast=False)
+
+
+class _ReplacementInFlight(FrozenModel):
+    """A replacement a call wrote down, over the workspace stand-in, and what the runner told the manager."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    workspace: FakeHandoffWorkspace
+    replacement: RecurrenceReplacement
+    told: list[tuple[Any, ...]]
+
+
+def _replacement_in_flight(tmp_path: Path, account: Account, harness: HarnessType) -> _ReplacementInFlight:
+    """A claude chat of one agent whose key's call is in flight, moving to ``account`` on ``harness``."""
+    log, fail_dir = write_failing_mngr_binary(tmp_path)
+    (tmp_path / "work").mkdir()
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    workspace = FakeHandoffWorkspace(tmp_path=tmp_path, chat_id=chat_id, mngr_log=log, fail_dir=fail_dir)
+    workspace.agents[chat_id] = AgentStateItem(
+        id=chat_id,
+        name="Morning-digest",
+        state="RUNNING",
+        labels={"display_name": "Morning digest", "account": _ANTHROPIC_ACCOUNT.id},
+        work_dir=str(tmp_path / "work"),
+        harness=HarnessType.CLAUDE,
+    )
+    retiring = ChatAgentEntry(
+        seq=1,
+        agent_id=chat_id,
+        lane="anthropic",
+        account_id=_ANTHROPIC_ACCOUNT.id,
+        harness=HarnessType.CLAUDE,
+        started_at=_NOW,
+    )
+    call = _updates_call()
+    handoff = replacement_handoff_record(
+        handoff_id=uuid4().hex,
+        request_id=call.request_id,
+        started_at=_NOW,
+        account=account,
+        harness=harness,
+        retiring=retiring,
+        next_agent_id=f"agent-{uuid4().hex}",
+        chat_name="Morning-digest",
+        chat_title="Morning digest",
+        project_label="",
+    )
+    workspace.store.write(ChatRecord(chat_id=chat_id, agents=(retiring,), handoff=handoff))
+    replacement = RecurrenceReplacement(
+        key=RecurringChatKey("update"),
+        call=call,
+        chat_id=chat_id,
+        handoff=handoff,
+        retiring=retiring,
+        recurrence=2,
+        is_busy_replaced=False,
+    )
+    return _ReplacementInFlight(workspace=workspace, replacement=replacement, told=[])
+
+
+def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> RecurrenceRunner:
+    """A runner over the stand-in, whose previous agent recorded ``_PREVIOUS_MODEL``; every close it asks of the
+    manager is written down in ``in_flight.told``."""
+    told = in_flight.told
+    bound: dict[str, Any] = {
+        **_replacement_deps(in_flight.workspace),
+        "resolve_account": lambda account_id: _OPENAI_ACCOUNT
+        if account_id == _OPENAI_ACCOUNT.id
+        else _ANTHROPIC_ACCOUNT,
+        "get_autocompact_state": lambda chat_id: ChatAutocompactState(is_enabled=False),
+        "now": lambda: _NOW,
+        "read_model_pick": lambda agent_id: _PREVIOUS_MODEL,
+        "close_replacement_started": lambda key, request_id, started: told.append(("started", started)),
+        "close_undone_replacement": lambda key, undo, ending: told.append(("undone", ending)) or (),
+        "end_call": lambda key, ending: told.append(("ended", ending)),
+        "shutdown_event": ShutdownEvent.build_root(),
+        "create_chat": lambda call, chat_id: None,
+        "wait_for_chat_creation": lambda chat_id: None,
+        "record_message_sent": lambda chat_id: None,
+        "close_started": lambda key, request_id, chat_id, answer: None,
+        "discard_created_chat": lambda chat_id: True,
+        "close_undone_first_call": lambda key, ending: None,
+        "leave_first_call_in_flight": lambda key, ending: None,
+    }
+    return RecurrenceRunner.build(RecurrenceDeps(**{**bound, **overrides}))
+
+
+def test_the_next_agent_on_the_same_harness_takes_the_previous_agents_model_before_its_opening_message(
+    tmp_path: Path,
+) -> None:
+    """Spec section 7.1: the model and the effort carry, and are in force before the first turn."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+    _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
+
+    next_id = in_flight.replacement.handoff.next_agent_id
+    assert in_flight.workspace.applied == [(next_id, _PREVIOUS_MODEL)]
+    assert in_flight.workspace.steps == ["apply", f"deliver:recurrence-{in_flight.replacement.call.request_id}"]
+    assert [told[0] for told in in_flight.told] == ["started"]
+
+
+def test_the_next_agent_on_another_harness_starts_on_that_harnesss_default_model(tmp_path: Path) -> None:
+    """Spec section 7.1: a model is the harness's own, so an account on another harness resets it."""
+    in_flight = _replacement_in_flight(tmp_path, _OPENAI_ACCOUNT, HarnessType.CODEX)
+    _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
+
+    next_id = in_flight.replacement.handoff.next_agent_id
+    assert in_flight.workspace.applied == []
+    assert in_flight.workspace.launch_fast_applied == [(in_flight.replacement.chat_id, next_id)]
+    assert in_flight.workspace.steps == [f"deliver:recurrence-{in_flight.replacement.call.request_id}"]
+
+
+def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_names_the_model(tmp_path: Path) -> None:
+    """Reading 23: the setting is not dropped for a default; the call fails, and says which setting was refused."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+    in_flight.workspace.is_model_apply_refused = True
+    _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
+
+    (undone, ended) = in_flight.told
+    match ended:
+        case ("ended", RecurrenceFailed() as failed):
+            assert "claude-opus-4-1" in failed.answer.detail and "effort high" in failed.answer.detail
+        case _:
+            raise AssertionError(f"the call did not fail: {in_flight.told}")
+    assert undone[0] == "undone"
+    assert in_flight.workspace.steps == []
