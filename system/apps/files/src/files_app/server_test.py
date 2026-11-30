@@ -123,16 +123,23 @@ def test_a_folders_page_carries_its_listing_with_or_without_its_slash(tmp_path: 
         assert _page_data(response) == json_of(client.get("/projects/?json"))
 
 
-def test_a_files_page_says_whether_it_reads_as_text(tmp_path: Path) -> None:
+def test_a_files_page_says_whether_it_reads_as_text_and_its_size(tmp_path: Path) -> None:
     client = _app(None, tmp_path)
     root = tmp_path / "root"
     (root / "notes.md").write_text("# hi\n" + "\u00e9" * 5000)
     (root / "photo.png").write_bytes(b"\x89PNG\x00\x00")
     (root / "big.txt").write_bytes(b"a" * (4 * 1024 * 1024 + 1))
-    assert _page_data(client.get("/notes.md?view")) == {"kind": "file", "is_text": True}
-    assert _page_data(client.get("/notes.md?edit")) == {"kind": "file", "is_text": True}
-    assert _page_data(client.get("/photo.png?view")) == {"kind": "file", "is_text": False}
-    assert _page_data(client.get("/big.txt?view")) == {"kind": "file", "is_text": False}
+    assert _page_data(client.get("/notes.md?view")) == {"kind": "file", "is_text": True, "size": 10005}
+    assert _page_data(client.get("/notes.md?edit")) == {"kind": "file", "is_text": True, "size": 10005}
+    assert _page_data(client.get("/photo.png?view")) == {"kind": "file", "is_text": False, "size": 6}
+    assert _page_data(client.get("/big.txt?view")) == {"kind": "file", "is_text": False, "size": 4 * 1024 * 1024 + 1}
+    assert json_of(client.get("/photo.png?json")) == {"kind": "file", "is_text": False, "size": 6}
+
+
+def test_a_link_to_nothing_has_no_size_on_its_page(tmp_path: Path) -> None:
+    client = _app(None, tmp_path)
+    (tmp_path / "root" / "gone").symlink_to(tmp_path / "root" / "nowhere")
+    assert json_of(client.get("/gone?json")) == {"kind": "file", "is_text": False, "size": None}
 
 
 def test_a_file_is_served_as_its_bytes_with_ranges_and_a_safe_name_header(tmp_path: Path) -> None:
@@ -533,6 +540,15 @@ def test_a_shared_file_is_streamed_from_the_computer_and_written_back_with_write
 
     assert client.put(f"/__remote/{DEVICE}/Users/kim/photo.png", data=b"new").status_code == 201
     assert computer.files["/Users/kim/photo.png"] == b"new"
+
+
+def test_a_shared_files_page_carries_the_size_its_computer_lists(tmp_path: Path) -> None:
+    computer = FakeComputer(permissions=["minds-file-server-read-/Users/kim/notes.txt"], folders={})
+    computer.files["/Users/kim/notes.txt"] = b"a note kept on the laptop\n"
+    client = _app(computer, tmp_path)
+    described = {"kind": "file", "is_text": True, "size": 26}
+    assert json_of(client.get(f"/__remote/{DEVICE}/Users/kim/notes.txt?json")) == described
+    assert _page_data(client.get(f"/__remote/{DEVICE}/Users/kim/notes.txt?view")) == described
 
 
 def test_a_change_the_computer_refuses_is_answered_as_read_only(tmp_path: Path) -> None:

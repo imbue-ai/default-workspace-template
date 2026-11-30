@@ -250,8 +250,8 @@ def create_app(
         """A file or folder shared from one of the person's computers, read and changed live on it.
 
         The same verbs and answers as a workspace path (``?json`` the page data: a folder's entries, each with
-        ``name``, ``is_folder``, ``is_symlink``, ``size`` and ``mtime``, or a file's ``is_text``); a 503 while the
-        workspace is not connected to Imbue Studio, and moving onto or off a computer is not supported.
+        ``name``, ``is_folder``, ``is_symlink``, ``size`` and ``mtime``, or a file's ``is_text`` and ``size``); a 503
+        while the workspace is not connected to Imbue Studio, and moving onto or off a computer is not supported.
         """
         if gateway is None:
             return _text(_NO_GATEWAY, 503)
@@ -270,9 +270,9 @@ def create_app(
 
         GET answers a folder's page (or ``?json`` its page data: ``{"kind": "folder", "entries": [...]}``, each entry
         with ``name``, ``is_folder``, ``is_symlink``, ``size`` and ``mtime``), a file's bytes (``?view`` or ``?edit``
-        its page, ``?json`` ``{"kind": "file", "is_text": ...}``), or ``?zip`` a folder as a zip. PUT writes a file
-        from the body, MKCOL makes a folder, MOVE (to the ``Destination`` header) renames, DELETE removes. A refusal
-        is plain words under its status.
+        its page, ``?json`` ``{"kind": "file", "is_text": ..., "size": ...}``, the size in bytes), or ``?zip`` a
+        folder as a zip. PUT writes a file from the body, MKCOL makes a folder, MOVE (to the ``Destination`` header)
+        renames, DELETE removes. A refusal is plain words under its status.
         """
         return answer(local, "", _requested_path())
 
