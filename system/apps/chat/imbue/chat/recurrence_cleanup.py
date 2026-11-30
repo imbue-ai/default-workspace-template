@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from typing import Final
 
+from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentStateItem
 from imbue.imbue_common.pure import pure
@@ -45,7 +46,9 @@ def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -
     ordered_ids: list[str] = []
     for lead_id in lead_id_tuple:
         _append_workers_deepest_first(lead_id, worker_ids_by_lead_id, seen_ids, ordered_ids)
-    return tuple(ordered_ids)
+    # A dead worker has nothing left to stop, but the workers it launched may still run.
+    dead_ids = frozenset(agent.id for agent in agents if is_lifecycle_dead(agent.state))
+    return tuple(agent_id for agent_id in ordered_ids if agent_id not in dead_ids)
 
 
 def _append_workers_deepest_first(
