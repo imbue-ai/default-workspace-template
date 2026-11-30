@@ -4027,13 +4027,18 @@ class AgentManager:
         The key's entry is written with the call in flight before anything is created, so that a restart in the
         middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
 
-        Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself, and
-        ``RecurrenceInterruptedError`` when the chat app's stop cut the call short, or came before it.
+        Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself, or
+        whose title no agent can be named after, and ``RecurrenceInterruptedError`` when the chat app's stop cut
+        the call short, or came before it.
         """
         owned_keys = sorted(APP_OWNED_LABEL_KEYS.intersection(call.recipe.labels))
         if owned_keys:
             raise InvalidRecurrenceRequestError(
                 f"The chat app sets {', '.join(owned_keys)} itself; a recipe cannot restate them"
+            )
+        if not canonical_agent_name(call.recipe.title):
+            raise InvalidRecurrenceRequestError(
+                f"The recipe's title {call.recipe.title!r} contains no usable characters to name a chat by"
             )
         if self._shutdown_event.is_set():
             raise RecurrenceInterruptedError("The chat app is stopping and takes no recurrence call")
