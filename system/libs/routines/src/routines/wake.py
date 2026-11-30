@@ -71,7 +71,7 @@ def slash_command_of(skill: str) -> str:
 
 
 # CLEANUP: drop the chat to take up, and the lookup by label behind it, once the oldest release the desktop app
-# updates in place carries newRecurrence: by then every routine's chat is under its key.
+# updates in place carries newRecurrence.
 def _chat_to_take_up(chat_app: ChatAppInterface, routine_id: RoutineId, known_chat_id: str | None) -> str | None:
     """The chat a routine had before it had a key: the one its state names, when the chat app lists it, else the
     one an agent carrying the routine's label belongs to; None for neither."""
