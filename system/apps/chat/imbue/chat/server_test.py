@@ -9492,3 +9492,19 @@ def test_a_recurring_chat_is_answered_with_its_current_recurrence_and_the_id_its
         "recurrence": 2,
         "recurrence_id": f"recurrence-{chat.agent_ids[1]}",
     }
+
+
+@pytest.mark.parametrize("is_first_call_in_flight", [False, True])
+def test_a_key_whose_first_recurrence_has_not_started_is_answered_404(
+    is_first_call_in_flight: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3: a key no call has been made for, and a key whose first call is still creating its chat."""
+    store = _store_with_a_first_call_in_flight() if is_first_call_in_flight else InMemoryRecurringChatsStore()
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store)
+    try:
+        response = client.get(f"/api/recurring-chats/{_RECURRING_KEY}")
+    finally:
+        manager.stop()
+
+    assert response.status_code == 404
+    assert list(response.get_json()) == ["detail"]
