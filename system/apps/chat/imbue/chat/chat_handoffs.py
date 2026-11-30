@@ -578,6 +578,29 @@ class ReplacementSteps:
         logger.info("{} of chat {}: stopping agent {}", self._operation, chat_id, agent_id)
         self._deps.stop_agent(agent_info)
 
+    def rename_agent(self, chat_id: ChatId, agent_id: str, name: str) -> None:
+        """Give an agent another mngr name, and change nothing else: a recurrence moves the retiring agent aside so
+        that its successor can take the chat's name, and back when it does not. An agent that has the name already
+        is left as it is.
+
+        Raises ``ReplacementStepError`` when mngr refuses the rename.
+        """
+        agent_state = self._deps.get_agent_state(agent_id)
+        if agent_state is not None and agent_state.name == name:
+            return
+        result = run_local_command_modern_version(
+            command=archive_rename_command(self._deps.mngr_binary, agent_id, name, {}),
+            cwd=None,
+            is_checked=False,
+            timeout=_RENAME_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            raise ReplacementStepError(
+                f"could not rename agent {agent_id} of chat {chat_id} to {name}: "
+                f"{mngr_failure_reason('rename', result, _RENAME_TIMEOUT_SECONDS)}"
+            )
+        self._deps.note_agent_renamed(agent_id, name, {})
+
     def archive_retiring_agent(
         self, chat_id: ChatId, retiring: ChatAgentEntry, chat_name: str, chat_title: str
     ) -> None:

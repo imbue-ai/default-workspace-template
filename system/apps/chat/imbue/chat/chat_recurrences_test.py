@@ -1,6 +1,7 @@
 """The call of ``newRecurrence``, its answers, and the runner that orders a call's steps."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +22,8 @@ from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.testing import FakeHandoffWorkspace
+from imbue.chat.testing import write_failing_mngr_binary
 from imbue.concurrency_group.event_utils import ShutdownEvent
 
 
@@ -65,8 +68,46 @@ def _updates_call() -> RecurrenceCall:
     )
 
 
+def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
+    """The replacement steps' callables, bound to the workspace stand-in, as a handoff's runner is."""
+    return dict(
+        mngr_binary=str(workspace.tmp_path / "fake-mngr"),
+        work_dir=workspace.tmp_path,
+        update_record=workspace.update_record,
+        take_next_held_send=workspace.take_next_held_send,
+        get_agent_state=workspace.get_agent_state,
+        get_agent_info=workspace.get_agent_info,
+        resolve_account=lambda account_id: None,
+        deliver=workspace.deliver,
+        report_undelivered=workspace.report_undelivered,
+        apply_model=workspace.apply_model,
+        apply_launch_fast_mode=workspace.apply_launch_fast_mode,
+        ensure_watcher=workspace.ensure_watcher,
+        stop_agent=workspace.stop_agent,
+        destroy_agent=workspace.destroy_agent,
+        note_agent_renamed=workspace.note_agent_renamed,
+        note_agent_created=workspace.note_agent_created,
+        build_create_command=workspace.build_create_command,
+        get_autocompact_state=lambda chat_id: None,
+        broadcast_transcript_events=workspace.broadcast,
+        now=lambda: None,
+        sleep=workspace.sleep,
+        read_record=workspace.read_record,
+        read_model_pick=lambda agent_id: None,
+        wait_for_sends_to_land=lambda agent_id: None,
+        remove_agent=lambda agent_id: None,
+        deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
+        close_replacement_started=lambda key, request_id, started: None,
+        note_archival_owed=lambda key, owed: None,
+        close_undone_replacement=lambda key, undo, ending: (),
+        end_call=lambda key, ending: None,
+        leave_undo_stuck=lambda key, undo, ending: None,
+        close_call_of_deleted_chat=lambda key, ending: None,
+    )
+
+
 def _runner_recording_its_steps(
-    steps: list[tuple[Any, ...]], create_chat: Callable[[RecurrenceCall, ChatId], None]
+    tmp_path: Path, steps: list[tuple[Any, ...]], create_chat: Callable[[RecurrenceCall, ChatId], None]
 ) -> RecurrenceRunner:
     """A runner over a manager that only writes down what it is asked to do, whose every create settles as one
     that made nothing, and whose every undo finds nothing it cannot remove."""
@@ -75,8 +116,11 @@ def _runner_recording_its_steps(
         steps.append(("discard_created_chat", chat_id))
         return True
 
+    log, fail_dir = write_failing_mngr_binary(tmp_path)
+    workspace = FakeHandoffWorkspace(tmp_path=tmp_path, chat_id=ChatId("agent-1f0e"), mngr_log=log, fail_dir=fail_dir)
     return RecurrenceRunner.build(
         RecurrenceDeps(
+            **_replacement_deps(workspace),
             shutdown_event=ShutdownEvent.build_root(),
             create_chat=create_chat,
             wait_for_chat_creation=lambda chat_id: ChatCreationOutcome(is_created=False, error="mngr said no"),
@@ -91,7 +135,7 @@ def _runner_recording_its_steps(
     )
 
 
-def test_a_create_that_cannot_start_is_undone_and_answered_failed_with_its_reason() -> None:
+def test_a_create_that_cannot_start_is_undone_and_answered_failed_with_its_reason(tmp_path: Path) -> None:
     """A title no agent can be named after, or a folder that cannot be written, refuses the create before any
     ``mngr create`` runs. The key's entry is on disk by then, so the call is undone as a failed create is."""
     steps: list[tuple[Any, ...]] = []
@@ -101,7 +145,9 @@ def test_a_create_that_cannot_start_is_undone_and_answered_failed_with_its_reaso
     def refuse_the_create(call: RecurrenceCall, chat_id: ChatId) -> None:
         raise AgentCreationError("Chat name '!!!' contains no usable characters")
 
-    _runner_recording_its_steps(steps, refuse_the_create).create_recurring_chat(key, _updates_call(), chat_id)
+    _runner_recording_its_steps(tmp_path, steps, refuse_the_create).create_recurring_chat(
+        key, _updates_call(), chat_id
+    )
 
     assert steps == [
         ("discard_created_chat", chat_id),

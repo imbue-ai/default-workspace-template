@@ -112,6 +112,7 @@ from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
 from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
+from imbue.chat.chat_recurrences import OwedArchival
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
@@ -119,11 +120,20 @@ from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
+from imbue.chat.chat_recurrences import RecurrenceReplacement
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import RecurrenceStarted
+from imbue.chat.chat_recurrences import RecurrenceUndo
+from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
+from imbue.chat.chat_recurrences import entry_of_recurrence_started
+from imbue.chat.chat_recurrences import entry_of_replacement_undone
+from imbue.chat.chat_recurrences import entry_with_call_in_flight
+from imbue.chat.chat_recurrences import is_busy_status
+from imbue.chat.chat_recurrences import replacement_handoff_record
+from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -259,6 +269,9 @@ from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RecurrenceCallInFlight
+from imbue.chat.recurring_chats import RecurrenceOutcome
+from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsError
 from imbue.chat.recurring_chats import RecurringChatsFile
@@ -372,6 +385,11 @@ _RESENT_SENDS_KEPT_PER_CHAT: Final[int] = 20
 # starts none (a task the user stopped from the harness's own task list) goes after this many
 # background-task poller passes instead.
 _FINISHED_TASK_TURN_GRACE_PASSES: Final[int] = 3
+
+# How long a recurrence waits for a send already on its way to the chat's previous agent before it stops that agent:
+# a send's own wait for a stopped agent to start is 15 seconds, and mngr's delivery takes a few more.
+_RECURRENCE_SEND_LANDING_WAIT_SECONDS: Final[float] = 60.0
+_RECURRENCE_SEND_LANDING_POLL_SECONDS: Final[float] = 0.1
 
 # What a switch refused while a recurrence is starting on the chat tells the user (the 409's ``detail``, shown as is).
 _RECURRENCE_STARTING_DETAIL: Final[str] = (
@@ -1436,6 +1454,13 @@ class _RunningRecurrenceCall(FrozenModel):
 
     request_id: str = Field(description="The caller's id for the call, by which a repeat of it is known")
     answer: Future[RecurrenceAnswer] = Field(description="Where the call's answer lands, for every caller of it")
+    unwritten_entry: RecurringChatEntry | None = Field(
+        default=None,
+        description=(
+            "The key's entry a started call could not write at its close, which the key's next call writes first; "
+            "None while the call runs"
+        ),
+    )
 
 
 class _RecurrenceAdmission(FrozenModel):
@@ -1449,6 +1474,18 @@ class _RecurrenceAdmission(FrozenModel):
     chat_id_to_create: ChatId | None = Field(
         description="The id minted for the chat a new call creates, whose steps have still to be started; else None"
     )
+    replacement: RecurrenceReplacement | None = Field(
+        default=None,
+        description="A new call that replaces its chat's agent, whose steps have still to be started; else None",
+    )
+
+
+class _ReplacementAccount(FrozenModel):
+    """The account the next agent of a key's chat would run on, resolved for the chat's active agent."""
+
+    agent_id: str = Field(description="The active agent the account was resolved for")
+    account: Account | None = Field(description="The account; None when it cannot run the next agent")
+    refusal: RecurrenceRefused | None = Field(description="Why it cannot, or None when it can")
 
 
 def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: UnstartedRecurrenceEnding) -> None:
@@ -1664,6 +1701,10 @@ class AgentManager:
     _recurring_chats: RecurringChatsFile | RecurringChatsError
     # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
+    # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
+    _stuck_recurrence_undos_by_key: dict[RecurringChatKey, RecurrenceUndo]
+    # A previous agent whose archival failed at a key's commit, which the key's next call archives first.
+    _owed_archivals_by_key: dict[RecurringChatKey, OwedArchival]
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
     _chat_settings: ChatSettingsStore
     # Where a chat's handoff files live (its summaries and prompts), beside its record.
@@ -1966,6 +2007,8 @@ class AgentManager:
             _loguru_logger.error("Recurring chats are unavailable until the chat app restarts: {}", e)
             manager._recurring_chats = e
         manager._recurrence_calls_by_key = {}
+        manager._stuck_recurrence_undos_by_key = {}
+        manager._owed_archivals_by_key = {}
         manager._seed_carries_in_flight = set()
         manager._title_override_by_chat = {}
         manager._recent_rename_by_agent_id = {}
@@ -4022,7 +4065,39 @@ class AgentManager:
 
     def _recurrence_runner(self) -> RecurrenceRunner:
         deps = RecurrenceDeps(
+            mngr_binary=self._mngr_binary,
+            work_dir=Path(self._own_work_dir) if self._own_work_dir else Path.cwd(),
             shutdown_event=self._shutdown_event,
+            update_record=self._update_record_for_handoff,
+            take_next_held_send=self._take_next_held_send,
+            get_agent_state=self.get_agent_by_id,
+            get_agent_info=self.get_agent_info_by_id,
+            resolve_account=resolve_account,
+            deliver=self._deliver_through_switch_capabilities,
+            report_undelivered=self._report_undelivered_held_send,
+            apply_model=self.apply_model_pick,
+            apply_launch_fast_mode=self.apply_launch_fast_mode,
+            ensure_watcher=self._watch_through_switch_capabilities,
+            stop_agent=self.stop_agent_process,
+            destroy_agent=self.destroy_agent_process,
+            note_agent_renamed=self._note_agent_renamed,
+            note_agent_created=self._note_agent_created,
+            build_create_command=self._build_successor_create_command,
+            get_autocompact_state=self.get_autocompact_state,
+            broadcast_transcript_events=self._broadcast_chat_events,
+            now=lambda: datetime.now(timezone.utc),
+            sleep=self._pause,
+            read_record=self._read_chat_record,
+            read_model_pick=self._recorded_model_pick,
+            wait_for_sends_to_land=self._wait_for_sends_to_land,
+            remove_agent=self.remove_agent,
+            deliver_to_agent=self._deliver_held_sends,
+            close_replacement_started=self._close_replacement_started,
+            note_archival_owed=self._note_archival_owed,
+            close_undone_replacement=self._close_undone_replacement,
+            end_call=self._end_recurrence_call,
+            leave_undo_stuck=self._leave_recurrence_undo_stuck,
+            close_call_of_deleted_chat=self._close_recurrence_call_of_deleted_chat,
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
             record_message_sent=self.record_message_sent,
@@ -4096,9 +4171,131 @@ class AgentManager:
                     started.chat_id,
                     e,
                 )
+                self._recurrence_calls_by_key[key] = running.model_copy_update(
+                    to_update(running.field_ref().unwritten_entry, entry)
+                )
             else:
                 del self._recurrence_calls_by_key[key]
         running.answer.set_result(started)
+
+    def _close_replacement_started(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
+        """Close a call that replaced its chat's agent as started, and answer its callers.
+
+        The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
+        and the record lists it. The entry then stays in flight, for the key's next call or the next start to
+        finish, and the call stays the key's running one, so that a repeat of the request gets this answer.
+        """
+        with self._lock:
+            running = self._recurrence_calls_by_key[key]
+            entry = entry_of_recurrence_started(
+                self._recurring_chats_locked().chats[key], request_id, started.answer, datetime.now(timezone.utc)
+            )
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: recurrence {} of chat {} started, but the file could not be closed: {}",
+                    key,
+                    started.answer.recurrence,
+                    started.chat_id,
+                    e,
+                )
+                self._recurrence_calls_by_key[key] = running.model_copy_update(
+                    to_update(running.field_ref().unwritten_entry, entry)
+                )
+            else:
+                del self._recurrence_calls_by_key[key]
+        running.answer.set_result(started)
+
+    def _note_archival_owed(self, key: RecurringChatKey, owed: OwedArchival) -> None:
+        with self._lock:
+            self._owed_archivals_by_key[key] = owed
+
+    def _close_undone_replacement(
+        self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
+    ) -> tuple[HeldSend, ...]:
+        """Clear an undone call off the chat's record, then off the key's entry, keeping ``failed`` for a repeat
+        unless the chat app's stop caused the undo. Returns the sends the call held, for the agent the chat stays on.
+
+        The record keeps its agents: a chat of one agent keeps a record of one, since dropping the record would
+        remove the chat's folder, and the settings kept there.
+        """
+        with self._lock:
+            record = self._chat_record_by_id.get(undo.chat_id)
+            held: tuple[HeldSend, ...] = ()
+            if record is not None and record.handoff is not None and record.handoff.handoff_id == undo.handoff_id:
+                held = record.handoff.held_sends
+                self._write_record_locked(record.with_converging(None))
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(key)
+            if entry is not None and entry.in_flight is not None and entry.in_flight.handoff_id == undo.handoff_id:
+                finished = (
+                    FinishedRecurrenceRequest(request_id=undo.request_id, answer=ending.answer)
+                    if isinstance(ending, RecurrenceFailed)
+                    else None
+                )
+                try:
+                    self._write_recurring_chats_locked(
+                        recurring_chats.with_entry(key, entry_of_replacement_undone(entry, finished))
+                    )
+                except RecurringChatsError as e:
+                    _loguru_logger.error(
+                        "Recurring chat {}: the call was undone, but the file could not be cleared: {}", key, e
+                    )
+        self._broadcast_chats_updated()
+        return held
+
+    def _end_recurrence_call(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        with self._lock:
+            running = self._recurrence_calls_by_key.pop(key)
+        _end_unstarted_recurrence_call(running, ending)
+
+    def _leave_recurrence_undo_stuck(
+        self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
+    ) -> None:
+        """End a call whose undo failed for its callers, and keep what is left to undo for the key's next call. The
+        key's entry and the record stay as the call wrote them, so the chat stays converging."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.pop(key)
+            self._stuck_recurrence_undos_by_key[key] = undo
+        _end_unstarted_recurrence_call(running, ending)
+
+    def _close_recurrence_call_of_deleted_chat(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        """End a call whose chat was deleted under it: the key has no entry, so that its next call creates a chat,
+        and no answer is kept."""
+        with self._lock:
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error("Recurring chat {}: the entry of a deleted chat could not be removed: {}", key, e)
+            running = self._recurrence_calls_by_key.pop(key)
+        _end_unstarted_recurrence_call(running, ending)
+
+    def _recorded_model_pick(self, agent_id: str) -> ModelPick | None:
+        """The agent's model on all three axes, as its harness last recorded it, or None when it recorded none."""
+        agent_state = self.get_agent_by_id(agent_id)
+        if agent_state is None:
+            return None
+        identity = read_model_identity(get_model_state_path(agent_state.harness, self._get_agent_state_dir(agent_id)))
+        if identity is None:
+            return None
+        return ModelPick(model_id=identity.model_id, effort=identity.effort, fast=identity.fast)
+
+    def _wait_for_sends_to_land(self, agent_id: str) -> None:
+        """Wait, bounded, while a send is on its way to the agent, which a stop would cut off."""
+        deadline = time.monotonic() + _RECURRENCE_SEND_LANDING_WAIT_SECONDS
+        while time.monotonic() < deadline and not self._shutdown_event.is_set():
+            with self._lock:
+                if not self._is_connecting_locked(agent_id):
+                    return
+            self._pause(_RECURRENCE_SEND_LANDING_POLL_SECONDS)
+        _loguru_logger.warning("A send to agent {} had not landed when its recurrence went on", agent_id)
+
+    def _deliver_through_switch_capabilities(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        return self._require_switch_capabilities().deliver(agent_info, text, message_id)
+
+    def _watch_through_switch_capabilities(self, agent_info: AgentInfo) -> TranscriptReader:
+        return self._require_switch_capabilities().ensure_watcher(agent_info)
 
     def _discard_recurring_chat_create(self, chat_id: ChatId) -> bool:
         """Remove what the create of a key's first chat left: its agent, tracked or half made, its provisional chat
@@ -4182,10 +4379,19 @@ class AgentManager:
             )
         if self._shutdown_event.is_set():
             raise RecurrenceInterruptedError("The chat app is stopping and takes no recurrence call")
-        # Resolved before the lock is taken, as every create resolves its account.
-        account_refusal = self._first_recurrence_account_refusal(call)
+        refusal = self._settle_what_the_keys_last_call_left(key)
+        if refusal is not None:
+            return refusal
         with self._lock:
-            admission = self._admit_recurrence_call_locked(key, call, account_refusal)
+            active_agent = self._active_agent_of_recurring_chat_locked(key)
+        # Resolved before the lock is taken, as every create and every switch resolves its account.
+        replacement_account = self._replacement_account(call, active_agent) if active_agent is not None else None
+        account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
+        with self._lock:
+            admission = self._admit_recurrence_call_locked(key, call, account_refusal, replacement_account)
+        if admission.replacement is not None:
+            self._broadcast_chats_updated()
+            self._start_replacement(admission.replacement)
         if admission.chat_id_to_create is not None:
             try:
                 self._creation_cg.start_new_thread(
@@ -4203,6 +4409,93 @@ class AgentManager:
                 )
         return admission.answer.result()
 
+    def _start_replacement(self, replacement: RecurrenceReplacement) -> None:
+        """Run a call that replaces its chat's agent on a thread of the creation group, as a handoff runs."""
+        key = replacement.key
+        try:
+            self._creation_cg.start_new_thread(
+                target=self._recurrence_runner().replace_chat_agent,
+                args=(replacement,),
+                name=f"recurrence-{str(replacement.chat_id)[:14]}",
+                is_checked=False,
+                on_failure=lambda error: self._abandon_recurrence_call(key, error),
+            )
+        except ConcurrencyGroupError as e:
+            # Nothing ran for the call, so nothing is left to undo but what it wrote.
+            _loguru_logger.warning("Recurring chat {}: the call's thread could not be started: {}", key, e)
+            undo = RecurrenceUndo(
+                chat_id=replacement.chat_id,
+                handoff_id=replacement.handoff.handoff_id,
+                request_id=replacement.call.request_id,
+                previous_agent_id=replacement.retiring.agent_id,
+                chat_name=replacement.handoff.chat_name,
+                detail="",
+                next_agent_id=None,
+                is_renamed_aside=False,
+            )
+            ending = RecurrenceInterruptedError("The chat app is stopping and could not start the recurrence")
+            self._close_undone_replacement(key, undo, ending)
+            self._end_recurrence_call(key, ending)
+
+    def _settle_what_the_keys_last_call_left(self, key: RecurringChatKey) -> RecurrenceRefused | None:
+        """Before a call is taken in, finish what the key's last call left in this process: archive a previous agent
+        whose archival failed at its commit, and try a stuck undo again (spec section 6.2's warning). The refusal of
+        the call when that undo fails again, else None."""
+        with self._lock:
+            owed = self._owed_archivals_by_key.pop(key, None)
+            stuck = self._stuck_recurrence_undos_by_key.pop(key, None)
+        runner = self._recurrence_runner() if owed is not None or stuck is not None else None
+        if owed is not None and runner is not None and not runner.archive_owed(owed):
+            with self._lock:
+                self._owed_archivals_by_key.setdefault(key, owed)
+        if stuck is None or runner is None:
+            return None
+        if runner.retry_undo(key, stuck):
+            return None
+        with self._lock:
+            self._stuck_recurrence_undos_by_key.setdefault(key, stuck)
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.CONVERGING,
+            detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
+        )
+
+    def _active_agent_of_recurring_chat_locked(self, key: RecurringChatKey) -> AgentStateItem | None:
+        """The tracked agent the key's chat runs on, or None when the key has no chat this process can read. Lock
+        held."""
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return None
+        entry = recurring_chats.chats.get(key)
+        chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
+        return self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+
+    def _replacement_account(self, call: RecurrenceCall, active_agent: AgentStateItem) -> _ReplacementAccount:
+        """The account a call's next agent runs on (spec section 7.4): the one the call names, which must be signed
+        in on a lane this build has; else the chat's own, which must still be signed in; else, for an agent that names
+        none, the account a new chat would take."""
+        own_account_id = account_id_of(active_agent.harness, active_agent.labels)
+        try:
+            account = resolve_binding(call.account or own_account_id or "")
+        except NoAccountsError as e:
+            reason = (
+                RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+                if call.account
+                else RecurrenceRefusalReason.SIGNED_OUT
+                if own_account_id
+                else RecurrenceRefusalReason.NO_ACCOUNT
+            )
+            refusal = RecurrenceRefused(reason=reason, detail=str(e))
+        except (AccountError, BindingError) as e:
+            reason = (
+                RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+                if call.account or not own_account_id
+                else RecurrenceRefusalReason.SIGNED_OUT
+            )
+            refusal = RecurrenceRefused(reason=reason, detail=str(e))
+        else:
+            return _ReplacementAccount(agent_id=active_agent.id, account=account, refusal=None)
+        return _ReplacementAccount(agent_id=active_agent.id, account=None, refusal=refusal)
+
     def _abandon_recurrence_call(self, key: RecurringChatKey, error: BaseException) -> None:
         """Let go of a call whose thread ended on an error it had no answer for, and give its callers that error
         rather than leave them waiting.
@@ -4218,7 +4511,11 @@ class AgentManager:
         running.answer.set_exception(error)
 
     def _admit_recurrence_call_locked(
-        self, key: RecurringChatKey, call: RecurrenceCall, account_refusal: RecurrenceRefused | None
+        self,
+        key: RecurringChatKey,
+        call: RecurrenceCall,
+        account_refusal: RecurrenceRefused | None,
+        replacement_account: _ReplacementAccount | None,
     ) -> _RecurrenceAdmission:
         """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
         of the same request already running, or write its entry and register it as the key's running call."""
@@ -4236,6 +4533,15 @@ class AgentManager:
         running = self._recurrence_calls_by_key.get(key)
         if running is not None and running.request_id == call.request_id:
             return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
+        if running is not None and running.unwritten_entry is not None:
+            try:
+                recurring_chats = recurring_chats.with_entry(key, running.unwritten_entry)
+                self._write_recurring_chats_locked(recurring_chats)
+            except RecurringChatsError as e:
+                _loguru_logger.warning("Recurring chat {}: the last call's close is still not written: {}", key, e)
+            else:
+                del self._recurrence_calls_by_key[key]
+                running = None
         entry = recurring_chats.chats.get(key)
         # A call in flight that no call of this process runs is an earlier process's: until it is settled, whether
         # its chat was made is not known, so not even a repeat of it may go ahead.
@@ -4249,7 +4555,7 @@ class AgentManager:
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
         if entry is not None:
-            raise NotImplementedError(f"The recurring chat {key} has a chat, and replacing its agent is not built")
+            return self._admit_replacement_locked(key, call, recurring_chats, entry, replacement_account)
         if account_refusal is not None:
             return _answered_at_once(account_refusal)
         chat_id = ChatId(str(AgentId()))
@@ -4262,6 +4568,130 @@ class AgentManager:
         admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
         self._recurrence_calls_by_key[key] = admitted
         return _RecurrenceAdmission(answer=admitted.answer, chat_id_to_create=chat_id)
+
+    def _admit_replacement_locked(
+        self,
+        key: RecurringChatKey,
+        call: RecurrenceCall,
+        recurring_chats: RecurringChatsFile,
+        entry: RecurringChatEntry,
+        replacement_account: _ReplacementAccount | None,
+    ) -> _RecurrenceAdmission:
+        """Take in a call that replaces its chat's agent: refuse it as section 6.1 says, or write it down as in
+        flight, in the pointer file and then in the chat's record, and register it. Lock held."""
+        chat = self._resolve_chat_locked(entry.chat_id)
+        agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        if chat is None or agent is None:
+            return _answered_at_once(
+                RecurrenceFailed(
+                    answer=FailedRecurrenceAnswer(
+                        outcome=RecurrenceOutcome.FAILED,
+                        detail=f"The chat of the recurring chat {key} is not one this chat app lists",
+                    )
+                )
+            )
+        transition = chat.transition
+        status = self._chat_status_locked(chat.chat_id, agent)
+        refusal = replacement_refusal(
+            ReplacementCheck(
+                is_room=agent.harness is HarnessType.ROOM,
+                converging_detail=_converging_detail_of(transition) if transition is not None else None,
+                status=status,
+                interrupt=call.interrupt,
+                account_refusal=replacement_account.refusal if replacement_account is not None else None,
+            )
+        )
+        if refusal is not None:
+            return _answered_at_once(refusal)
+        account = replacement_account.account if replacement_account is not None else None
+        harness = harness_for(account) if account is not None else None
+        if (
+            replacement_account is None
+            or replacement_account.agent_id != agent.id
+            or account is None
+            or harness is None
+        ):
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"The chat of the recurring chat {key} moved to another agent while the call was taken in",
+                )
+            )
+        now = datetime.now(timezone.utc)
+        record = self._chat_record_by_id.get(chat.chat_id)
+        record = record if record is not None else self._first_record_locked(chat.chat_id, agent, now)
+        handoff = replacement_handoff_record(
+            handoff_id=uuid4().hex,
+            request_id=call.request_id,
+            started_at=now,
+            account=account,
+            harness=harness,
+            retiring=record.agents[-1],
+            next_agent_id=str(AgentId()),
+            chat_name=agent.name,
+            chat_title=agent.labels.get("display_name") or agent.name,
+            project_label=agent.labels.get("project", ""),
+        )
+        is_busy_replaced = is_busy_status(status)
+        in_flight = RecurrenceCallInFlight(
+            request_id=call.request_id,
+            handoff_id=handoff.handoff_id,
+            next_agent_id=handoff.next_agent_id,
+            recipe=call.recipe,
+            opening_message=call.opening_message,
+            account=call.account,
+            interrupt=call.interrupt,
+            is_busy_replaced=is_busy_replaced,
+        )
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_with_call_in_flight(entry, in_flight))
+            )
+        except RecurringChatsError as e:
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        try:
+            self._write_record_locked(record.with_converging(handoff))
+        except (ChatRecordError, OSError) as e:
+            try:
+                self._write_recurring_chats_locked(recurring_chats)
+            except RecurringChatsError as restore_error:
+                _loguru_logger.error(
+                    "Recurring chat {}: the call is written down only in the file, which stays in flight: {}",
+                    key,
+                    restore_error,
+                )
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
+        self._recurrence_calls_by_key[key] = admitted
+        return _RecurrenceAdmission(
+            answer=admitted.answer,
+            chat_id_to_create=None,
+            replacement=RecurrenceReplacement(
+                key=key,
+                call=call,
+                chat_id=chat.chat_id,
+                handoff=handoff,
+                retiring=record.agents[-1],
+                recurrence=entry.recurrence + 1,
+                is_busy_replaced=is_busy_replaced,
+            ),
+        )
+
+    def _chat_status_locked(self, chat_id: ChatId, agent: AgentStateItem) -> ChatStatus:
+        """The status of a chat that is not converging, from its active agent, as its snapshot reports it. Lock held."""
+        is_busy = resolve_is_busy(
+            activity_state=agent.activity_state,
+            is_turn_closing=agent.is_turn_closing,
+            lifecycle_state=agent.state,
+            has_background_task=bool(self._background_tasks_by_chat.get(chat_id, ())),
+        )
+        return chat_status_for_agent(
+            agent.state,
+            agent.activity_state,
+            bool(self._pending_permission_ids_by_agent.get(agent.id)),
+            is_busy,
+            agent.is_turn_closing,
+        )
 
     def _stored_recurrence_answer_locked(
         self, chat_id: ChatId, finished: FinishedRecurrenceRequest
@@ -4305,10 +4735,13 @@ class AgentManager:
         if self._handoff_capabilities is None:
             return
         with self._lock:
+            calls_handoff_ids = self._recurrence_calls_handoff_ids_locked()
             unfinished = [
                 (chat_id, record.converging)
                 for chat_id, record in self._chat_record_by_id.items()
-                if record.converging is not None and record.converging.phase is not HandoffPhase.FAILED
+                if record.converging is not None
+                and record.converging.phase is not HandoffPhase.FAILED
+                and record.converging.transition_id not in calls_handoff_ids
             ]
         for chat_id, transition in unfinished:
             if transition is None:
@@ -4318,6 +4751,18 @@ class AgentManager:
                 self._spawn_rebind(chat_id, transition.rebind_id)
             else:
                 self._spawn_handoff(chat_id, transition.handoff_id)
+
+    def _recurrence_calls_handoff_ids_locked(self) -> frozenset[str]:
+        """The replacements the pointer file names as calls in flight, which only a recurrence may finish. Lock
+        held."""
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return frozenset()
+        return frozenset(
+            entry.in_flight.handoff_id
+            for entry in recurring_chats.chats.values()
+            if entry.in_flight is not None and entry.in_flight.handoff_id is not None
+        )
 
     def _read_chat_record(self, chat_id: ChatId) -> ChatRecord | None:
         with self._lock:
