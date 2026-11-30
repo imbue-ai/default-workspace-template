@@ -160,6 +160,10 @@ members = [
     "system/libs/workspace_layout",
     "system/libs/workspace_profile",
     "system/libs/workspace_themes",
+    "system/libs/workspace_backup_setup",
+    "system/libs/workspace_backups",
+    "system/libs/workspace_initial_data",
+    "system/libs/workspace_update_control",
     "system/services/caretaker",
     "system/services/env_converge",
     "system/services/host_backup",
@@ -179,6 +183,11 @@ members = [
     ".agents/shared/scripts",
     ".agents/skills/*/python",
 ]
+# Built-in packages that are their own uv project, each with its own lock and venv, which no
+# workspace syncs: the auth sandbox library, which only the auth sandbox image installs (its
+# imbue-mngr-latchkey would give a workspace's mngr plugins system/config/mngr_plugins.toml
+# does not assign it). Neither members nor user packages (user_packages.py).
+exclude = ["system/libs/auth_sandbox"]
 
 [tool.uv.sources]
 bootstrap = { workspace = true }
@@ -205,6 +214,10 @@ workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
 routines = { workspace = true }
 disk-headroom = { workspace = true }
+workspace-backup-setup = { workspace = true }
+workspace-backups = { workspace = true }
+workspace-initial-data = { workspace = true }
+workspace-update-control = { workspace = true }
 # The built-in apps, which the root dependencies name so a root-closure sync keeps them.
 chat = { workspace = true }
 files-app = { workspace = true }
