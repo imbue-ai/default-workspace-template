@@ -1,9 +1,20 @@
 """Concrete fakes of the library's interfaces, shared by its tests."""
 
+import io
+import json
+import tarfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Final
+from uuid import uuid4
 
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.mutable_model import MutableModel
+from imbue.mngr_latchkey.service_plugins import (
+    PluginService,
+    ServicePlugin,
+    ServicePluginError,
+)
 from pydantic import Field, JsonValue
 
 from auth_sandbox.errors import AuthSandboxError, RegistrationRefusedError
@@ -15,6 +26,31 @@ from auth_sandbox.interfaces import (
     ScreenProbeInterface,
     SignInLatchkeyInterface,
 )
+
+# A plugin's entry module, as latchkey's own tests write one: a factory that adds a service per name.
+_PLUGIN_ENTRY_TEMPLATE: Final[str] = """
+const SERVICE_NAMES = %s;
+export default (sdk) => {
+  class PluginService extends sdk.Service {
+    constructor(name) {
+      super();
+      this.name = name;
+      this.displayName = name;
+      this.baseApiUrls = [`https://${name}.example.com/`];
+      this.loginUrl = '';
+      this.info = `Plugin service ${name}.`;
+      this.credentialCheckCurlArguments = [];
+    }
+    setCredentialsExample(serviceName) {
+      return `latchkey auth set ${serviceName} -H "Authorization: Bearer <token>"`;
+    }
+  }
+  return {
+    latchkeyVersion: '>=3.15.0',
+    services: SERVICE_NAMES.map((name) => new PluginService(name)),
+  };
+};
+"""
 
 
 class FakeLatchkey(SignInLatchkeyInterface):
@@ -167,3 +203,58 @@ class FakeScreenProbe(ScreenProbeInterface):
 
     def is_healthy(self) -> bool:
         return self.is_up
+
+
+def example_plugin() -> ServicePlugin:
+    """A plugin pin of a repository that does not exist, adding one service nothing else names."""
+    name = f"example-{uuid4().hex[:12]}"
+    return ServicePlugin(
+        name=name,
+        repository=f"example-org/latchkey-{name}",
+        commit=uuid4().hex + uuid4().hex[:8],
+        services=(
+            PluginService(
+                service_name=name,
+                display_name=name,
+                api_domains=(f"{name}.example.com",),
+            ),
+        ),
+    )
+
+
+def plugin_archive(plugin: ServicePlugin) -> bytes:
+    """The tarball GitHub serves for ``plugin``'s repository at its commit: one directory wrapping a package latchkey
+    loads, which adds the plugin's services."""
+    files = {
+        "package.json": json.dumps({"type": "module", "main": "index.js"}),
+        "index.js": _PLUGIN_ENTRY_TEMPLATE
+        % json.dumps([service.service_name for service in plugin.services]),
+    }
+    wrapper = f"{plugin.repository.partition('/')[2]}-{plugin.commit}"
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, text in files.items():
+            content = text.encode("utf-8")
+            member = tarfile.TarInfo(f"{wrapper}/{name}")
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    return buffer.getvalue()
+
+
+class FakePluginHost(MutableModel):
+    """Stands in for GitHub: answers a plugin's archive, and fails as the network does for the ones the test names."""
+
+    unreachable_plugin_names: tuple[str, ...] = Field(
+        default=(), description="The plugins whose archive cannot be downloaded"
+    )
+    fetched_plugin_names: list[str] = Field(
+        default_factory=list, description="Every plugin asked for, in order"
+    )
+
+    def fetch_archive(self, plugin: ServicePlugin) -> bytes:
+        self.fetched_plugin_names.append(plugin.name)
+        if plugin.name in self.unreachable_plugin_names:
+            raise ServicePluginError(
+                f"Failed to download latchkey plugin {plugin.name}: unreachable"
+            )
+        return plugin_archive(plugin)

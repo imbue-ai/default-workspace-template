@@ -24,6 +24,7 @@ auth-sandbox-service = "auth_sandbox.cli:service_command"
 auth-sandbox-sign-in = "auth_sandbox.cli:sign_in_command"
 auth-sandbox-await-claim = "auth_sandbox.cli:await_claim_command"
 auth-sandbox-render-config = "auth_sandbox.cli:render_config_command"
+auth-sandbox-install-plugins = "auth_sandbox.cli:install_plugins_command"
 
 [build-system]
 requires = ["hatchling"]

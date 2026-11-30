@@ -41,6 +41,9 @@ export PATH="/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:
 umask 077
 mkdir -p "$RUNTIME_DIR/latchkey"
 cp "$INSTALL_DIR/config.json" "$RUNTIME_DIR/latchkey/config.json"
+# The latchkey plugins the image carries (Spotify, Garmin Connect, Strava). Latchkey loads whatever is under its
+# directory's plugins/ and a sign-in only reads them, so the image's copy is linked in rather than copied.
+ln -sfn "$INSTALL_DIR/plugins" "$RUNTIME_DIR/latchkey/plugins"
 umask 022
 
 export LATCHKEY_DIRECTORY="$RUNTIME_DIR/latchkey"

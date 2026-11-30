@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from imbue.mngr_latchkey.core import LATCHKEY_MIN_VERSION
+from imbue.mngr_latchkey.service_plugins import KNOWN_SERVICE_PLUGIN_SERVICE_NAMES
 from pydantic import ValidationError
 
 from auth_sandbox.errors import ImageBuildError
@@ -13,6 +14,7 @@ from auth_sandbox.image_build import (
     BOOT_SCRIPT_SOURCE,
     CLAIM_WATCHER_COMMAND,
     DEFAULT_SNAPSHOT_TTL_SECONDS,
+    INSTALL_PLUGINS_COMMAND,
     LIBRARY_SOURCE_DIR,
     RENDER_CONFIG_COMMAND,
     SANDBOX_COMMANDS,
@@ -92,7 +94,42 @@ def test_build_steps_seed_then_screen_then_the_sign_in_pieces_each_checked() -> 
     )
     assert "latchkey ensure-browser --source existing-config" in commands[8]
     assert "LATCHKEY_ENCRYPTION_KEY=" in commands[8]
-    assert len(commands) == 9
+    # The plugins land beside the template config, under the name latchkey reads them by.
+    assert commands[9] == (
+        "/opt/auth-sandbox/venv/bin/auth-sandbox-install-plugins /opt/auth-sandbox"
+    )
+    assert len(commands) == 11
+
+
+def test_build_steps_check_every_plugin_service_from_a_directory_laid_out_as_the_boot_lays_one_out() -> (
+    None
+):
+    settings = ImageBuildSettings(
+        latchkey_version="3.27.0", plugin_service_names=("first", "second")
+    )
+    check = build_steps(settings)[-1]
+    environment = (
+        'LATCHKEY_DIRECTORY="$d" LATCHKEY_ENCRYPTION_KEY="$(openssl rand -base64 32)"'
+        " LATCHKEY_DISABLE_COUNTING=1"
+    )
+    assert check.command == (
+        'd="$(mktemp -d)" && cp /opt/auth-sandbox/config.json "$d/config.json"'
+        ' && ln -s /opt/auth-sandbox/plugins "$d/plugins"'
+        f" && {environment} latchkey services info first --offline >/dev/null"
+        f" && {environment} latchkey services info second --offline >/dev/null"
+        ' && rm -rf "$d"'
+    )
+    assert check.description.endswith(": first, second")
+
+
+def test_the_build_checks_the_services_of_the_plugins_its_mngr_latchkey_pins() -> None:
+    assert len(KNOWN_SERVICE_PLUGIN_SERVICE_NAMES) > 0
+    assert _SETTINGS.plugin_service_names == tuple(
+        sorted(KNOWN_SERVICE_PLUGIN_SERVICE_NAMES)
+    )
+    check = build_steps(_SETTINGS)[-1].command
+    for name in KNOWN_SERVICE_PLUGIN_SERVICE_NAMES:
+        assert f" latchkey services info {name} --offline " in check
 
 
 def test_build_steps_install_files_this_library_ships() -> None:
@@ -105,7 +142,11 @@ def test_the_sandboxs_commands_are_this_librarys_console_scripts() -> None:
     scripts = tomllib.loads(
         (_REPO_ROOT / LIBRARY_SOURCE_DIR / "pyproject.toml").read_text()
     )["project"]["scripts"]
-    assert set(scripts) == {*SANDBOX_COMMANDS, RENDER_CONFIG_COMMAND}
+    assert set(scripts) == {
+        *SANDBOX_COMMANDS,
+        RENDER_CONFIG_COMMAND,
+        INSTALL_PLUGINS_COMMAND,
+    }
     assert set(SANDBOX_COMMANDS) == {
         SERVICE_COMMAND,
         SIGN_IN_COMMAND_NAME,

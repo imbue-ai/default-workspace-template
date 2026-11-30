@@ -224,7 +224,7 @@ The service decides from that file and not from what the program prints, so a pr
 It exits 0 when the sign-in succeeded, 1 when it failed, and 3 when the sandbox itself could not run it (no key or settings, no `latchkey` binary, a config or a directory that cannot be read or written).
 It never runs `latchkey --version`: the image build pins the version and checks it.
 
-Two more console scripts are not for the service: `auth-sandbox-await-claim`, the claim watcher (it exits 0 at the claim's end and 3 when it cannot install the claim), and `auth-sandbox-render-config`, which runs at image build only and writes the template `config.json`.
+Three more console scripts are not for the service: `auth-sandbox-await-claim`, the claim watcher (it exits 0 at the claim's end and 3 when it cannot install the claim), and two that run at image build only: `auth-sandbox-render-config`, which writes the template `config.json`, and `auth-sandbox-install-plugins`, which fetches the latchkey plugins.
 
 ## The tmpfs layout
 
@@ -238,13 +238,13 @@ Everything user-specific lives under `/run/auth-sandbox/` (mode 0700), which die
 | `session_settings.json` | the service, from the session | `{"fingerprint_seed", "timezone"}` for the sign-in's fingerprint |
 | `sign_in_registration.json` | the service, at a sign-in's start | the registration of the service being signed in to, when the request carried one |
 | `sign_in_outcome.json` | the sign-in program | how the last sign-in ended |
-| `latchkey/` | the boot script, the service, then latchkey | the sandbox's `LATCHKEY_DIRECTORY`: `config.json`, and under `K` `browser_state.json.enc`, `credentials.json.enc` and `data-format-version` |
+| `latchkey/` | the boot script, the service, then latchkey | the sandbox's `LATCHKEY_DIRECTORY`: `config.json`, `plugins` (a link to the image's `/opt/auth-sandbox/plugins`), and under `K` `browser_state.json.enc`, `credentials.json.enc` and `data-format-version` |
 
 Two files are beside that directory, because the connector may write them before the boot script has made it: `/run/auth-sandbox-claim.json` and `/run/auth-sandbox-connect-info.json`.
 
 ## The boot script and how the sandbox is reached
 
-The boot script (`sandbox/boot.sh`, installed at `/opt/auth-sandbox/boot.sh`) creates the tmpfs layout, copies the template `config.json` into the latchkey directory, starts the claim watcher and the sandbox's supervisord, asks the Screen to start its stack (`POST http://127.0.0.1:8090/api/start`), and waits for whichever of the watcher and supervisord ends first; then it stops the other and exits.
+The boot script (`sandbox/boot.sh`, installed at `/opt/auth-sandbox/boot.sh`) creates the tmpfs layout, copies the template `config.json` into the latchkey directory and links the image's plugins there, starts the claim watcher and the sandbox's supervisord, asks the Screen to start its stack (`POST http://127.0.0.1:8090/api/start`), and waits for whichever of the watcher and supervisord ends first; then it stops the other and exits.
 
 The sandbox's supervisord (`sandbox/supervisord.conf`) runs two services and the Screen's stack, and nothing else: no share gateway, no chat, no agents, no env-converge.
 
@@ -307,8 +307,21 @@ The steps are:
 3. This library installed from its own lock into `/opt/auth-sandbox/venv`, on the workspace venv's Python, and a check that its packages import and accept that latchkey.
 4. The boot script, the sign-in browser script and the supervisord config installed at `/opt/auth-sandbox/`, and a check that the service, the sign-in program and the claim watcher are in the library's environment.
 5. The template `config.json` rendered with the sign-in browser script as its browser, and verified with `latchkey ensure-browser --source existing-config`.
+6. The latchkey plugins fetched into `/opt/auth-sandbox/plugins/`, and a check that latchkey describes each service they add (`latchkey services info <service> --offline`) from a directory laid out as the boot script lays one out.
 
 Nothing of a user is in the image, and nothing is linked onto `PATH`.
+
+### Latchkey plugins
+
+Spotify, Garmin Connect and Strava are not built into latchkey.
+Each is a plugin: a package under `<LATCHKEY_DIRECTORY>/plugins/<name>/`, which latchkey loads as it starts.
+Without it latchkey answers `Unknown service`, and with a plugin it cannot load latchkey refuses to start, which is why the build checks them.
+
+The image carries the plugins that `imbue-mngr-latchkey` pins (`imbue.mngr_latchkey.service_plugins.KNOWN_SERVICE_PLUGINS`: a repository and a commit each), installed with that package's own installer.
+They are the ones the desktop and a workspace's machine install, and this template holds no copy of the commits: moving the mngr pin moves them, and a new image is what delivers them.
+
+`auth-sandbox-install-plugins /opt/auth-sandbox` fetches each plugin's repository at its commit from GitHub during the build, and fails the build if one cannot be fetched.
+The boot script makes `/run/auth-sandbox/latchkey/plugins` a link to `/opt/auth-sandbox/plugins`, so every sandbox's latchkey reads the image's copy and no sign-in downloads anything.
 
 A tier's image is baked and recorded by the mngr repository's `just sandbox-image-bake <tag>` and `just sandbox-image-bake-from-worktree [dir]`, which run this build in the tier's Modal workspace and write the image's id into the tier's database under the template ref it was built at.
 A tier's connector makes each sandbox from the image recorded for the ref its client's release channel pins.
@@ -333,6 +346,7 @@ An image can be used only in the Modal workspace that built it, in every environ
 Modal removes it once its lifetime has passed: a year, or what `--snapshot-ttl-seconds` names, where Modal's own lifetime for a filesystem snapshot is thirty days.
 
 The build fetches `imbue-mngr-latchkey` from the commit this library pins, with no credential, so it needs the template on a public pin of mngr (`python3 system/scripts/set_mngr_pin.py --check` prints `public`).
+The plugins come from public repositories, with no credential either.
 The steps are plain data over a small sandbox interface, and the tests run them over a fake.
 
 ## Tests

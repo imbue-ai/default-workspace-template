@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 import pytest
+from imbue.mngr_latchkey.service_plugins import PLUGINS_DIR_NAME
 
 from auth_sandbox.image_build import (
     BOOT_SCRIPT_SOURCE,
@@ -21,6 +22,7 @@ from auth_sandbox.primitives import (
     CONNECT_INFO_PATH,
     FORTRESS_LAUNCHER_PATH,
     INSTALL_DIR,
+    LATCHKEY_DIRNAME,
     RUNTIME_DIR,
     SCREEN_PORT,
     SCREEN_SERVICE_URL,
@@ -172,9 +174,14 @@ def test_boot_script_hands_the_screen_its_sandbox_settings() -> None:
     # The connector may write the connect-info file before the script runs: the script never touches it.
     assert text.count("$CONNECT_INFO_PATH") == 1
     assert f'export HOME="{WORKSPACE_ROOT.parent}"' in exports
-    # The sandbox's latchkey directory starts as the image's template config and nothing else.
+    # The sandbox's latchkey directory starts as the image's template config and a link to the image's plugins,
+    # under the name latchkey loads plugins from, and nothing else.
     assert (
         'cp "$INSTALL_DIR/config.json" "$RUNTIME_DIR/latchkey/config.json"' in exports
+    )
+    assert (
+        f'ln -sfn "$INSTALL_DIR/{PLUGINS_DIR_NAME}" "$RUNTIME_DIR/{LATCHKEY_DIRNAME}/{PLUGINS_DIR_NAME}"'
+        in exports
     )
 
 

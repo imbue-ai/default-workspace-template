@@ -1,5 +1,6 @@
 """The library's console scripts, each a thin entry point over the modules beside it: the sandbox's service, the
-sign-in program the service starts, the claim watcher the boot script runs, and the image build's config renderer.
+sign-in program the service starts, the claim watcher the boot script runs, and the image build's config renderer
+and plugin installer.
 """
 
 import os
@@ -11,10 +12,15 @@ from pathlib import Path
 
 import click
 from imbue.mngr_latchkey.core import Latchkey
+from imbue.mngr_latchkey.service_plugins import (
+    KNOWN_SERVICE_PLUGINS,
+    fetch_plugin_archive,
+)
 from loguru import logger
 
 from auth_sandbox.claim import CLAIM_POLL_INTERVAL_SECONDS, ClaimPaths, serve_claim
 from auth_sandbox.errors import MissingMaterialError, ServiceConfigurationError
+from auth_sandbox.image_plugins import build_install_plugins_command
 from auth_sandbox.latchkey_adapter import (
     LatchkeyAdapter,
     SubprocessLatchkeyRunner,
@@ -200,3 +206,8 @@ def render_config_command(output: Path, browser_executable: Path) -> None:
     output.write_text(
         render_template_config(browser_executable, datetime.now(timezone.utc))
     )
+
+
+install_plugins_command = build_install_plugins_command(
+    KNOWN_SERVICE_PLUGINS, fetch_plugin_archive
+)

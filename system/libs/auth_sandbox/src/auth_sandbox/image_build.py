@@ -14,6 +14,10 @@ from typing import Final
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
+from imbue.mngr_latchkey.service_plugins import (
+    KNOWN_SERVICE_PLUGIN_SERVICE_NAMES,
+    plugins_dir,
+)
 from pydantic import Field
 
 from auth_sandbox.errors import ImageBuildError
@@ -34,6 +38,7 @@ from auth_sandbox.sign_in_session import SIGN_IN_COMMAND_NAME
 SERVICE_COMMAND: Final[str] = "auth-sandbox-service"
 CLAIM_WATCHER_COMMAND: Final[str] = "auth-sandbox-await-claim"
 RENDER_CONFIG_COMMAND: Final[str] = "auth-sandbox-render-config"
+INSTALL_PLUGINS_COMMAND: Final[str] = "auth-sandbox-install-plugins"
 SANDBOX_COMMANDS: Final[tuple[str, ...]] = (
     SERVICE_COMMAND,
     SIGN_IN_COMMAND_NAME,
@@ -115,6 +120,10 @@ class ImageBuildSettings(FrozenModel):
         default=FORTRESS_LAUNCHER_PATH,
         description="The Fortress launcher the sign-in browser script runs",
     )
+    plugin_service_names: tuple[str, ...] = Field(
+        default=tuple(sorted(KNOWN_SERVICE_PLUGIN_SERVICE_NAMES)),
+        description="The services the pinned latchkey plugins add, each of which the image's latchkey must know",
+    )
     snapshot_timeout_seconds: int = Field(
         default=DEFAULT_SNAPSHOT_TIMEOUT_SECONDS, description="The snapshot's bound"
     )
@@ -149,8 +158,21 @@ def build_steps(settings: ImageBuildSettings) -> tuple[BuildStep, ...]:
         str(settings.install_dir / SUPERVISORD_CONF_PATH.name)
     )
     config = shlex.quote(str(settings.install_dir / TEMPLATE_CONFIG_PATH.name))
+    plugins = plugins_dir(settings.install_dir)
     command_checks = " && ".join(
         f"test -x {venv_bin}/{name}" for name in SANDBOX_COMMANDS
+    )
+    # A latchkey directory as the boot script lays one out, so the check reads the plugins the way a sign-in does.
+    plugin_service_checks = " && ".join(
+        (
+            f'd="$(mktemp -d)" && cp {config} "$d/config.json"',
+            f'ln -s {shlex.quote(str(plugins))} "$d/{plugins.name}"',
+            *(
+                f"{_OFFLINE_LATCHKEY_ENVIRONMENT} latchkey services info {shlex.quote(name)} --offline >/dev/null"
+                for name in settings.plugin_service_names
+            ),
+            'rm -rf "$d"',
+        )
     )
     return (
         BuildStep(
@@ -229,6 +251,19 @@ def build_steps(settings: ImageBuildSettings) -> tuple[BuildStep, ...]:
                 f" && {_OFFLINE_LATCHKEY_ENVIRONMENT} latchkey ensure-browser --source existing-config"
                 ' && rm -rf "$d"'
             ),
+            timeout_seconds=_QUICK_STEP_TIMEOUT_SECONDS,
+        ),
+        BuildStep(
+            description="fetch the latchkey plugins this library's mngr pins, each at its pinned commit",
+            command=f"{venv_bin}/{INSTALL_PLUGINS_COMMAND} {install_dir}",
+            timeout_seconds=_QUICK_STEP_TIMEOUT_SECONDS,
+        ),
+        BuildStep(
+            description=(
+                "check latchkey loads the plugins and knows each service they add:"
+                f" {', '.join(settings.plugin_service_names)}"
+            ),
+            command=plugin_service_checks,
             timeout_seconds=_QUICK_STEP_TIMEOUT_SECONDS,
         ),
     )

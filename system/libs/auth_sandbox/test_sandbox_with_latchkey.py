@@ -1,19 +1,27 @@
 """The sandbox against the real latchkey CLI (the one setup_system.sh installs in the image): the session lands the
-machine's browser state under the session's key K, latchkey describes services as the sign-in reads them, and what a
-sign-in leaves is a store K opens, which is what the web client carries to the workspace's machine."""
+machine's browser state under the session's key K, latchkey describes services as the sign-in reads them, the image's
+plugins add their services to a sandbox they are linked into, and what a sign-in leaves is a store K opens, which is
+what the web client carries to the workspace's machine."""
 
 import base64
 import json
 import os
+import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 from auth_sandbox.environment import sandbox_identity, sign_in_environment
+from auth_sandbox.image_build import ImageBuildSettings, build_steps
+from auth_sandbox.image_plugins import install_image_plugins
 from auth_sandbox.latchkey_adapter import LatchkeyAdapter, SubprocessLatchkeyRunner
+from auth_sandbox.mock_latchkey_test import FakePluginHost, example_plugin
+from auth_sandbox.primitives import LATCHKEY_GATEWAY_ENV_VAR, TEMPLATE_CONFIG_PATH
 from auth_sandbox.runtime_files import SandboxPaths, write_private_file
 from auth_sandbox.session import SessionSettings
 from auth_sandbox.sign_in import offers_browser_sign_in
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
 from auth_sandbox.store_queries import describe_service, stored_accounts
+from auth_sandbox.template_config import render_template_config
 from auth_sandbox.testing import (
     CONTROL_TOKEN,
     LATCHKEY_KEY,
@@ -28,6 +36,7 @@ from auth_sandbox.testing import (
 )
 from flask.testing import FlaskClient
 from imbue.mngr_latchkey.core import Latchkey
+from imbue.mngr_latchkey.service_plugins import PLUGINS_DIR_NAME
 from pydantic import SecretStr
 
 _STATE: dict[str, object] = {"cookies": [{"name": "sid", "value": "1"}], "origins": []}
@@ -110,6 +119,83 @@ def test_latchkey_describes_services_and_lists_accounts_as_the_sign_in_reads_the
     assert list(stored_accounts(runner, latchkey_binary, environment, "slack")) == [
         "me@example"
     ]
+
+
+def test_latchkey_knows_a_plugins_service_once_the_images_plugins_are_linked_into_the_sandbox(
+    booted_sandbox: SandboxPaths, latchkey_binary: str, tmp_path: Path
+) -> None:
+    plugin = example_plugin()
+    (service,) = plugin.services
+    image_plugins = install_image_plugins(
+        tmp_path / "image", (plugin,), FakePluginHost().fetch_archive
+    )
+    runner = SubprocessLatchkeyRunner()
+    environment = _store_environment(booted_sandbox)
+    assert (
+        describe_service(runner, latchkey_binary, environment, service.service_name)
+        == {}
+    )
+
+    # The boot script's link: the image's plugins under the sandbox's latchkey directory.
+    (booted_sandbox.latchkey_directory / PLUGINS_DIR_NAME).symlink_to(
+        image_plugins, target_is_directory=True
+    )
+
+    described = describe_service(
+        runner, latchkey_binary, environment, service.service_name
+    )
+    assert described["baseApiUrls"] == [f"https://{service.service_name}.example.com/"]
+    # A plugin adds to what latchkey builds in, and takes nothing away.
+    assert describe_service(runner, latchkey_binary, environment, "slack") != {}
+
+
+def test_the_builds_plugin_check_passes_only_once_the_image_holds_the_plugins(
+    latchkey_binary: str, tmp_path: Path
+) -> None:
+    plugin = example_plugin()
+    image = tmp_path / "image"
+    image.mkdir()
+    (image / TEMPLATE_CONFIG_PATH.name).write_text(
+        render_template_config(Path("/bin/true"), datetime.now(timezone.utc))
+    )
+    check = build_steps(
+        ImageBuildSettings(
+            latchkey_version="3.27.0",
+            install_dir=image,
+            plugin_service_names=tuple(
+                service.service_name for service in plugin.services
+            ),
+        )
+    )[-1]
+    # The check runs the ``latchkey`` on PATH, and leaves its directory behind when it fails.
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name != LATCHKEY_GATEWAY_ENV_VAR
+    }
+    environment["TMPDIR"] = str(tmp_path)
+
+    def run_check() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", "-c", check.command],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+
+    without_the_plugins = run_check()
+    assert without_the_plugins.returncode != 0
+    assert "Unknown service:" in without_the_plugins.stderr
+
+    image_plugins = install_image_plugins(
+        image, (plugin,), FakePluginHost().fetch_archive
+    )
+    with_the_plugins = run_check()
+    assert with_the_plugins.returncode == 0, with_the_plugins.stderr
+    # Removing the check's own directory removed its link, not the plugins the link named.
+    assert (image_plugins / plugin.name / "index.js").is_file()
 
 
 def test_what_a_sign_in_leaves_is_a_store_the_sessions_key_opens(
