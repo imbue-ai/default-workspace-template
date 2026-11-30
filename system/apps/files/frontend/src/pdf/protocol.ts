@@ -7,6 +7,10 @@
  * a message, and the frame can ask for nothing else.
  */
 
+/** How many bytes PDF.js reads at a time, and so how many the page's first read of a file asks for: PDF.js takes
+ *  the bytes it starts with only as whole reads of this size, or as the whole file. */
+export const RANGE_CHUNK_BYTES = 64 * 1024;
+
 /** The kinds of file of its own PDF.js asks for while it reads a document: a character map, a standard font, or
  *  an image decoder's WebAssembly. */
 export type AssetKind = "cMapUrl" | "standardFontDataUrl" | "wasmUrl";

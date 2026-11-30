@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ServerError } from "../models/server";
-import { RANGE_CHUNK_BYTES, contentRangeLength, openRanged, readRange } from "./ranges";
+import { RANGE_CHUNK_BYTES } from "./protocol";
+import { contentRangeLength, openRanged, readRange } from "./ranges";
 
 function bytes(...values: number[]): Uint8Array {
   return Uint8Array.from(values);

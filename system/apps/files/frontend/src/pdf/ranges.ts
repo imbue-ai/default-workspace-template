@@ -8,14 +8,12 @@
  */
 
 import { ServerError, failureOf, urlOf } from "../models/server";
-
-/** How many bytes each read asks for: the first one, and each range PDF.js asks for after it. */
-export const RANGE_CHUNK_BYTES = 64 * 1024;
+import { RANGE_CHUNK_BYTES } from "./protocol";
 
 export interface PdfOpening {
   length: number;
   /** The file's first bytes: all of them when the file is no longer than one read. */
-  initial: Uint8Array;
+  initial: Uint8Array<ArrayBuffer>;
   /** The version the first answer was, to name in each later read: its ETag, else its Last-Modified. */
   validator: string | null;
 }
@@ -75,7 +73,7 @@ export async function readRange(
   end: number,
   validator: string | null,
   fetchFn: Fetch = browserFetch,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const what = `Couldn't read ${path}`;
   const headers: Record<string, string> = { Range: `bytes=${begin}-${end - 1}` };
   if (validator !== null) headers["If-Range"] = validator;
