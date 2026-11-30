@@ -126,11 +126,20 @@ class StartedRecurrenceAnswer(FrozenModel):
     )
 
 
+class FailedRecurrenceAnswer(FrozenModel):
+    """The answer to a call that failed."""
+
+    outcome: Literal[RecurrenceOutcome.FAILED] = Field(description="Always failed")
+    detail: str = Field(description="Why the call failed")
+
+
 class FinishedRecurrenceRequest(FrozenModel):
     """The last finished call on a key and its answer, so that a repeat of it gets the same answer."""
 
     request_id: str = Field(description="The caller's id for the call")
-    answer: StartedRecurrenceAnswer = Field(description="The answer the call got")
+    answer: StartedRecurrenceAnswer | FailedRecurrenceAnswer = Field(
+        discriminator="outcome", description="The answer the call got; a refusal is never stored"
+    )
 
 
 class RecurringChatEntry(FrozenModel):
