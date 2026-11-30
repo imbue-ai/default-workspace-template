@@ -14044,3 +14044,19 @@ def test_a_recurrence_whose_pointer_file_cannot_be_written_is_refused_unavailabl
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
 
     assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+
+
+def test_a_recurrence_whose_record_cannot_be_written_is_refused_unavailable_and_its_pointer_file_put_back(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: the call is written down in the pointer file and then in the record; when the record
+    cannot be written, the pointer file is put back as it was and the call is refused."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, record_store=RefusingChatRecordStore(is_refusing=True)
+    )
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    assert chat.pointer_store.writes_left == _WRITES_ENOUGH_FOR_ANY_TEST - 2
