@@ -96,6 +96,7 @@ import type {
   ToolResultEvent,
   ToolCall,
   CompactionCause,
+  RecurrenceStart,
 } from "../models/Response";
 import type { HandoffState } from "../models/Chats";
 import { landedCompaction, runningCompaction, type CompactionPart } from "./compaction-chips";
@@ -201,6 +202,13 @@ export type TimelineItem =
    *  request in the window, at the switch itself, when its prompt reached it). */
   | { kind: "handoff"; node: HandoffNode };
 
+/** Where a recurrence begins: the divider drawn above the section the switch into it opens. */
+export interface RecurrenceDivider {
+  /** The switch that carries it. */
+  switch_event_id: string;
+  start: RecurrenceStart;
+}
+
 /** A turn: the user message, its timeline, and the wrap-up reply below it. */
 export interface SectionView {
   /** The user message that opened this section -- a human turn, or a system chip
@@ -211,6 +219,8 @@ export interface SectionView {
   key: string;
   /** Whether the section opens on an agent switch: what follows is another agent's. */
   is_after_switch: boolean;
+  /** The divider of the recurrence the section begins, when it opens on the switch into one. */
+  recurrence_divider: RecurrenceDivider | null;
   items: TimelineItem[];
   /** The final run of ungrouped prose: the user-facing reply, rendered below
    *  the timeline. */
@@ -495,6 +505,7 @@ interface SectionBuilder {
   user_event: UserMessageEvent | null;
   key: string;
   is_after_switch: boolean;
+  recurrence_divider: RecurrenceDivider | null;
   /** Step nodes in first-appearance (transcript) order. */
   steps: Map<string, StepNode>;
   step_order: string[];
@@ -523,11 +534,17 @@ interface SectionBuilder {
   open_handoff: HandoffNode | null;
 }
 
-function newSection(user_event: UserMessageEvent | null, key: string, is_after_switch: boolean): SectionBuilder {
+function newSection(
+  user_event: UserMessageEvent | null,
+  key: string,
+  is_after_switch: boolean,
+  recurrence_divider: RecurrenceDivider | null,
+): SectionBuilder {
   return {
     user_event,
     key,
     is_after_switch,
+    recurrence_divider,
     steps: new Map(),
     step_order: [],
     entries: [],
@@ -685,8 +702,9 @@ export function buildSections(
     user_event: UserMessageEvent | null,
     key: string,
     is_after_switch = false,
+    recurrence_divider: RecurrenceDivider | null = null,
   ): SectionBuilder => {
-    const section = newSection(user_event, key, is_after_switch);
+    const section = newSection(user_event, key, is_after_switch, recurrence_divider);
     // Re-open carried-over steps at the top of the new section.
     for (const id of carryover) {
       openStep(section, id, /* is_carryover */ true);
@@ -703,10 +721,11 @@ export function buildSections(
     key: string,
     isNewRequest: boolean,
     isAfterSwitch = false,
+    recurrenceDivider: RecurrenceDivider | null = null,
   ): void => {
     const previous = current;
     carryover = previous === null ? [] : openStepsAtEnd(previous);
-    current = ensureSection(user_event, key, isAfterSwitch);
+    current = ensureSection(user_event, key, isAfterSwitch, recurrenceDivider);
     if (isNewRequest) {
       setCarryoverDormant(current);
       current.awaiting_answer = true;
@@ -753,6 +772,7 @@ export function buildSections(
         `section-switch-${e.event_id}`,
         /* isNewRequest */ true,
         /* isAfterSwitch */ true,
+        e.recurrence_start === undefined ? null : { switch_event_id: e.event_id, start: e.recurrence_start },
       );
       continue;
     }
@@ -1263,6 +1283,7 @@ function finalizeSection(
     user_event: section.user_event,
     key: section.key,
     is_after_switch: section.is_after_switch,
+    recurrence_divider: section.recurrence_divider,
     items,
     trailing_reply,
     trailing_status,

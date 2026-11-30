@@ -240,6 +240,14 @@ export const SEED_SOURCE = "seed";
 /** The pseudo-harness a seed segment reads as (the backend's ``HarnessType.SEED``). */
 export const SEED_HARNESS = "seed";
 
+/** Where a recurrence of a recurring chat begins (the backend's ``RECURRENCE_START_FIELD``): its number, and when
+ *  its first agent started. */
+export interface RecurrenceStart {
+  recurrence: number;
+  // ISO 8601.
+  started_at: string;
+}
+
 /**
  * The chat moved from one agent to the next (a handoff between harnesses): the chat-level
  * event the backend synthesizes between two agents' segments (`chat_transcript.py`), never
@@ -264,6 +272,8 @@ export interface AgentSwitchEvent extends BaseTranscriptEvent {
   // asked for and no handoff prompt delivered. There was no handoff to show, so the page shows no
   // node for it.
   is_fresh_start: boolean;
+  // Present only on the switch into the first agent of another recurrence, where the page draws a divider.
+  recurrence_start?: RecurrenceStart;
 }
 
 /**
