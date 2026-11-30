@@ -62,11 +62,14 @@ def slash_command_of(skill: str) -> str:
     return f"/{skill}"
 
 
-def _chat_to_take_up(chat_app: ChatAppInterface, known_chat_id: str | None) -> str | None:
-    """The chat the call names to take up: the one the state names, when the chat app lists it."""
+# CLEANUP: drop the chat to take up, and the lookup by label behind it, once the oldest release the desktop app
+# updates in place carries newRecurrence: by then every routine's chat is under its key.
+def _chat_to_take_up(chat_app: ChatAppInterface, routine_id: RoutineId, known_chat_id: str | None) -> str | None:
+    """The chat a routine had before it had a key: the one its state names, when the chat app lists it, else the
+    one an agent carrying the routine's label belongs to; None for neither."""
     if known_chat_id is not None and chat_app.chat_status(known_chat_id) is not None:
         return known_chat_id
-    return None
+    return chat_app.find_chat(routine_id)
 
 
 def _wait_for_turn(
@@ -173,7 +176,7 @@ def wake_skill(
 ) -> WakeOutcome:
     """Section 6.4 of the spec: start a new recurrence of the routine's chat, wait for the turn, summarize."""
     deadline = clock.now() + timeout
-    adopt_chat_id = _chat_to_take_up(chat_app, known_chat_id)
+    adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id)
     answer = chat_app.new_recurrence(
         routine_id, title, slash_command_of(skill), request_id, adopt_chat_id, min(CALL_WAIT, deadline - clock.now())
     )
