@@ -11842,3 +11842,26 @@ def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_
     assert destroy_line == f"destroy {chat_id} --force"
     assert store.read() == RecurringChatsFile()
     assert manager.get_agent_by_id(chat_id) is None
+
+
+def test_a_keys_first_call_stamps_the_chat_as_messaged_and_leaves_the_most_recently_used_account_alone(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The opening message counts as a message, as a routine's run does today; a recurrence does not become the
+    account the user's next new chat starts on."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    stamps = MessageStampStore(path=None)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, message_stamps=stamps)
+    (account_of_the_users_chats,) = read_index().accounts
+    account_of_the_call = _anthropic_account("Automations")
+    set_mru(account_of_the_users_chats.id)
+    called_at = time.time()
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call(account=account_of_the_call)))
+        agent = manager.get_agent_by_id(answer.chat_id)
+    finally:
+        manager.stop()
+
+    assert agent is not None and agent.labels["account"] == account_of_the_call
+    assert called_at <= stamps.read()[answer.chat_id] <= time.time()
+    assert read_index().mru == account_of_the_users_chats.id

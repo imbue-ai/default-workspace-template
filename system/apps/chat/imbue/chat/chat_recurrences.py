@@ -142,6 +142,8 @@ class RecurrenceDeps(FrozenModel):
     create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
     # Wait, with no bound, until the chat's create has settled.
     wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
+    # Stamp the chat as just messaged, as a send to it does: the opening message is one.
+    record_message_sent: Callable[[ChatId], None]
     # Close the call of the given request id as started, and answer it: the key's entry on its new recurrence, with
     # the answer kept for a repeat.
     close_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
@@ -195,4 +197,5 @@ class RecurrenceRunner:
                 opening_event_id=None,
             ),
         )
+        self._deps.record_message_sent(chat_id)
         self._deps.close_started(key, call.request_id, started)

@@ -3908,6 +3908,7 @@ class AgentManager:
         deps = RecurrenceDeps(
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
+            record_message_sent=self.record_message_sent,
             close_started=self._close_started_recurrence,
             discard_created_chat=self._discard_recurring_chat_create,
             close_undone_first_call=self._close_undone_first_recurrence_call,
@@ -5606,7 +5607,7 @@ class AgentManager:
         ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
         pointer file names already; the chat is created under it. A program's title is fixed, so one another
         chat holds takes the first free number ("Updates 2") rather than refuse the create. A create that fails
-        keeps no provisional chat.
+        keeps no provisional chat, and the account is not recorded as the most recently used one.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
@@ -5730,7 +5731,9 @@ class AgentManager:
         # otherwise escape as a 500 before the creation thread starts -- leaving a provisional
         # record nothing ever pops, its name burned forever and every new socket replaying a
         # chat stuck at "creating".
-        if account is not None:
+        #
+        # A recurring chat's create is a program's, not the user's choice of an account, so it records none.
+        if account is not None and recurring_chat_id is None:
             _record_mru(account.id)
         account_args = _account_binding_args(
             harness, account.id if account is not None else "", self._get_agent_state_dir(agent_id)
