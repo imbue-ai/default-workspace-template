@@ -383,3 +383,24 @@ def test_a_chat_with_no_recurrence_ids_has_exactly_todays_switches() -> None:
         "message": None,
         "is_fresh_start": True,
     }
+
+
+def test_the_first_recurrence_after_agents_with_no_id_draws_its_divider() -> None:
+    between_unlabelled, into_b = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, started_at=_started_at(1)),
+            _segment("agent-unlabelled", 2, 1, HarnessType.CLAUDE, is_fresh_start=True, started_at=_started_at(2)),
+            _segment(
+                "agent-second",
+                3,
+                None,
+                HarnessType.CLAUDE,
+                is_fresh_start=True,
+                recurrence=_RECURRENCE_B,
+                started_at=_started_at(3),
+            ),
+        )
+    )
+
+    assert RECURRENCE_START_FIELD not in between_unlabelled
+    assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
