@@ -233,7 +233,7 @@ def quit_program(program: str, repo_root: Path) -> None:
                 raise
             raise StopRefusedError(
                 refused.status,
-                f"Quit only {', '.join(quit_so_far)}: {refused.detail}",
+                f"{refused.detail} ({', '.join(quit_so_far)} already quit)",
             ) from refused
         quit_so_far.append(app_registry.app_title(app))
 

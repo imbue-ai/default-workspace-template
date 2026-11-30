@@ -100,7 +100,7 @@ def test_a_program_two_apps_share_quits_both_and_says_which_quit_when_one_will_n
     assert owners.asked == ["/api/apps/notes/quit", "/api/apps/archive/quit"]
     assert (refused.value.status, refused.value.detail) == (
         502,
-        "Quit only Notes: the shell failed",
+        "the shell failed (Notes already quit)",
     )
 
 
