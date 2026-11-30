@@ -10,6 +10,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from collections.abc import Sequence
+from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from datetime import timezone
@@ -12904,3 +12905,130 @@ def test_a_recurrence_of_a_chat_stops_renames_aside_creates_delivers_and_archive
     for label in (f"display_name={_DIGEST_CHAT_TITLE} (archived 1)", f"chat_id={chat.chat_id}", "chat_seq=1"):
         assert f"--label {label}" in archive
     assert "--label archived_at=" in archive
+
+
+def test_after_a_recurrence_the_record_has_closed_the_previous_agent_and_lists_the_next_as_starting_fresh(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 11.2: a finished recurrence is one more entry, marked as having started fresh, after an entry
+    closed with the time its agent ended; nothing is left in flight."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record = _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    previous, following = record.agents
+    assert (previous.agent_id, previous.seq, previous.final_event_count) == (chat.chat_id, 1, 3)
+    assert previous.ended_at is not None
+    assert previous.archived_name == f"archived-1-{_DIGEST_CHAT_NAME}-{chat.chat_id}"
+    assert (following.agent_id, following.seq, following.is_fresh_start) == (answer.answer.agent_id, 2, True)
+    assert (following.account_id, following.lane, following.harness) == (
+        chat.account_id,
+        "anthropic",
+        HarnessType.CLAUDE,
+    )
+    assert following.ended_at is None and record.handoff is None and record.rebind is None
+
+
+def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_entry_on(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.1 and 11.1: the count goes up by one, the answer opens on the switch event after the previous
+    agent's segment, carries the next agent's recurrence id, and is kept for a repeat; the chat was not created."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call()
+    called_at = datetime.now(timezone.utc)
+    try:
+        answer = chat.manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        chat.manager.stop()
+
+    started = _started(answer)
+    next_id = started.answer.agent_id
+    assert started == RecurrenceStarted(
+        chat_id=chat.chat_id,
+        name=_DIGEST_CHAT_NAME,
+        display_name=_DIGEST_CHAT_TITLE,
+        answer=StartedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.STARTED,
+            agent_id=next_id,
+            recurrence=2,
+            is_chat_created=False,
+            is_busy_replaced=False,
+            opening_event_id=f"{chat.chat_id}:switch:1",
+        ),
+    )
+    assert next_id != chat.chat_id and started.recurrence_id == f"recurrence-{next_id}"
+    entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+    assert entry.started_at is not None and called_at <= entry.started_at
+    assert entry == RecurringChatEntry(
+        chat_id=chat.chat_id,
+        recurrence=2,
+        started_at=entry.started_at,
+        last_request=FinishedRecurrenceRequest(request_id=call.request_id, answer=started.answer),
+        in_flight=None,
+        abandoned_requests=(),
+    )
+
+
+def _start_recurrence_in_the_background(
+    chat: _RecurringChat, call: RecurrenceCall
+) -> tuple[ThreadPoolExecutor, Future[RecurrenceAnswer]]:
+    pool = ThreadPoolExecutor(max_workers=1)
+    return pool, pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, call)
+
+
+def _wait_until_logged(mngr: ScriptedMngr, line_start: str) -> None:
+    wait_until_true(lambda: any(line.startswith(line_start) for line in mngr.lines()), 10, f"mngr {line_start!r}")
+
+
+def test_while_a_recurrence_runs_the_record_and_the_pointer_file_name_one_replacement_that_starts_fresh(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 2: the record's entry is a replacement in switching that starts fresh, holds nothing and names the
+    chat's account, and the pointer file's call names it by its id."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call()
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "create ")
+        record = chat.record_store.read(chat.chat_id)
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert record is not None and record.handoff is not None and in_flight is not None
+    handoff = record.handoff
+    assert (handoff.phase, handoff.is_fresh_start, handoff.trigger_text) == (HandoffPhase.SWITCHING, True, "")
+    assert handoff.trigger_message_id == f"recurrence-{call.request_id}"
+    assert (handoff.held_sends, handoff.model_pick, handoff.prompt) == ((), None, None)
+    assert (handoff.target_account_id, handoff.target_lane, handoff.target_harness) == (
+        chat.account_id,
+        "anthropic",
+        HarnessType.CLAUDE,
+    )
+    assert (handoff.chat_name, handoff.chat_title, handoff.retiring_seq, handoff.next_seq) == (
+        _DIGEST_CHAT_NAME,
+        _DIGEST_CHAT_TITLE,
+        1,
+        2,
+    )
+    assert in_flight == RecurrenceCallInFlight(
+        request_id=call.request_id,
+        handoff_id=handoff.handoff_id,
+        next_agent_id=handoff.next_agent_id,
+        recipe=call.recipe,
+        opening_message=call.opening_message,
+        account=None,
+        interrupt=False,
+        is_busy_replaced=False,
+    )
