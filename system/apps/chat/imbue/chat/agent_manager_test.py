@@ -15013,3 +15013,42 @@ def test_an_archived_members_id_named_to_take_up_is_refused_not_adoptable(
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=ChatId(archived_id)))
 
     assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
+
+
+@pytest.mark.parametrize("switch", ["handoff-in-flight", "failed-handoff", "rebind-in-flight"])
+def test_a_chat_in_a_switch_named_to_take_up_is_refused_converging_even_when_the_call_may_interrupt(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: str
+) -> None:
+    """Spec section 5.3 (ruling 7 of Choice 25): waiting cures a switch, so the routine asks again and keeps its chat,
+    as section 6.1 refuses any chat in a switch."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    entry = make_chat_agent_entry(1, chat.chat_id, is_archived=False, account_id=chat.account_id)
+    match switch:
+        case "handoff-in-flight":
+            record = ChatRecord(
+                chat_id=chat.chat_id,
+                agents=(entry,),
+                handoff=make_chat_handoff_record(
+                    retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.SUMMARIZING
+                ),
+            )
+        case "failed-handoff":
+            record = ChatRecord(
+                chat_id=chat.chat_id,
+                agents=(entry,),
+                handoff=make_chat_handoff_record(
+                    retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.FAILED
+                ),
+            )
+        case _:
+            assert switch == "rebind-in-flight"
+            record = ChatRecord(
+                chat_id=chat.chat_id, agents=(entry,), rebind=make_chat_rebind_record(agent_id=chat.chat_id)
+            )
+    chat.record_store.write(record)
+    chat.manager.refresh_chat_records()
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(interrupt=True, adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
