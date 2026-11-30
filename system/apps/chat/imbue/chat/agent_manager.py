@@ -4868,13 +4868,15 @@ class AgentManager:
         return None
 
     def _recurring_chats_unavailable_locked(self) -> RecurrenceRefused | None:
-        """The refusal of every recurring chats' route in a chat app that may not act on them, else None. Lock
-        held."""
+        """The refusal of every recurring chats' route in a chat app that may not act on them, or that cannot read
+        the pointer file, else None. Lock held."""
         if self._is_secondary:
             return RecurrenceRefused(
                 reason=RecurrenceRefusalReason.UNAVAILABLE,
                 detail="A preview of the chat app acts on no recurring chat; call the live chat app",
             )
+        if isinstance(self._recurring_chats, RecurringChatsError):
+            return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(self._recurring_chats))
         return None
 
     def _is_call_on_key_locked(self, key: RecurringChatKey, entry: RecurringChatEntry | None) -> bool:

@@ -152,12 +152,14 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
+from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
@@ -9141,10 +9143,10 @@ def _recurrence_client(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mngr_binary: str = "mngr",
-    store: InMemoryRecurringChatsStore | None = None,
+    store: RecurringChatsStore | None = None,
     is_agent_list_known: bool = True,
     **build_arguments: Any,
-) -> tuple[FlaskClient, AgentManager, InMemoryRecurringChatsStore]:
+) -> tuple[FlaskClient, AgentManager, RecurringChatsStore]:
     """The chat app over a manager that runs the stand-in ``mngr`` given and keeps the pointer file in memory, with
     mngr's agents read unless ``is_agent_list_known`` is off; with it, the manager and the store."""
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
@@ -9714,3 +9716,22 @@ def test_a_secondary_chat_app_refuses_every_recurring_chats_route_unavailable_an
     answer = response.get_json()
     assert (answer["outcome"], answer["reason"]) == ("refused", "unavailable")
     assert store.read().chats == {RecurringChatKey(_RECURRING_KEY): entry_before} and not argv_log.exists()
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_reading_or_removing_a_key_in_a_pointer_file_the_chat_app_cannot_read_is_refused_unavailable(
+    method: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.3 and 11.1: a file this build cannot read is neither read nor written."""
+    path = tmp_path / "recurring_chats.json"
+    path.write_text("{not json")
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=FileRecurringChatsStore(path=path))
+    try:
+        response = client.open(f"/api/recurring-chats/{_RECURRING_KEY}", method=method)
+    finally:
+        manager.stop()
+
+    assert response.status_code == 409, response.get_data(as_text=True)
+    answer = response.get_json()
+    assert (answer["outcome"], answer["reason"]) == ("refused", "unavailable")
+    assert path.read_text() == "{not json"
