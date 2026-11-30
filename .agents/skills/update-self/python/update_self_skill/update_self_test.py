@@ -8909,6 +8909,20 @@ def test_run_status_verdict_for_another_recurrence_leaves_the_newer_runs_record_
     assert "recurrence-agent-2" in capsys.readouterr().err
 
 
+def test_run_status_verdict_for_a_recurrence_matches_a_record_with_no_id_by_its_chat(
+    tmp_path, monkeypatch
+) -> None:
+    """A writer older than the field left the run's record without its id."""
+    _start_run_of_updates(tmp_path, monkeypatch, None)
+    started_at = _raw_run_record(tmp_path)["started_at"]
+
+    assert _dispatchers_stuck_verdict(tmp_path, "recurrence-agent-1") == 0
+
+    record = _raw_run_record(tmp_path)
+    assert (record["verdict"], record["started_at"]) == ("STUCK", started_at)
+    assert "recurrence_id" not in record
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
