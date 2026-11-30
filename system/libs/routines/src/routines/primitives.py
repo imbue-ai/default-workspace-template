@@ -50,6 +50,10 @@ class RunId(RandomId):
     PREFIX = "run"
 
 
+class RecurrenceRequestId(NonEmptyStr):
+    """The id a wake gives every attempt of its call of ``newRecurrence``, so that a repeat gets the first answer."""
+
+
 class DurationUnit(UpperCaseStrEnum):
     """The units a duration is written in."""
 

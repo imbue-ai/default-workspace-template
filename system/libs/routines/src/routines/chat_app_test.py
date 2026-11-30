@@ -1,4 +1,6 @@
+import json
 import os
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -9,8 +11,23 @@ from routines.errors import ChatCreateError
 from routines.mock_clock_test import FakeClock
 from routines.mock_http_server_test import FakeHttpServer
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import SendVerdict
+
+DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
+STARTED_BODY: dict[str, object] = {
+    "outcome": "started",
+    "chat_id": "agent-1f0a",
+    "agent_id": "agent-9c2e",
+    "recurrence": 42,
+    "recurrence_id": "recurrence-agent-9c2e",
+    "is_chat_created": False,
+    "is_busy_replaced": True,
+    "opening_event_id": "agent-1f0a:switch:41",
+    "name": "morning-digest",
+    "display_name": "Morning digest",
+}
 
 
 def test_the_status_is_read_from_the_chat_list_and_unknown_words_read_as_unknown(
@@ -213,3 +230,39 @@ def test_a_send_the_chat_app_holds_for_a_handoff_is_told_apart_from_one_it_took(
     http_server.answer("POST", "/api/chats/a/message", (202, {"status": "held", "phase": "starting"}), (200, {}))
     assert http_chat_app.send_message("a", "/clear") is SendVerdict.HELD
     assert http_chat_app.send_message("a", "/digest") is SendVerdict.ACCEPTED
+
+
+def test_the_call_posts_under_the_routines_key_with_the_whole_recipe_and_no_account(
+    tmp_path: Path, http_server: FakeHttpServer, clock: FakeClock
+) -> None:
+    host_dir = tmp_path / "host"
+    host_dir.mkdir()
+    (host_dir / "data.json").write_text(json.dumps({"host_name": "my-workspace"}))
+    registry = tmp_path / "apps.toml"
+    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
+    chat_app = HttpChatApp(
+        repo_root=tmp_path, registry_path=registry, environ={"MNGR_HOST_DIR": str(host_dir)}, clock=clock
+    )
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (200, STARTED_BODY))
+
+    chat_app.new_recurrence(
+        RoutineId("digest"), "Morning digest", "/digest", RecurrenceRequestId("run-1"), "agent-old", timedelta(seconds=330)
+    )
+
+    assert [(request.method, request.path, request.body) for request in http_server.requests] == [
+        (
+            "POST",
+            DIGEST_RECURRENCES_PATH,
+            {
+                "recipe": {
+                    "title": "Morning digest",
+                    "template": "automation",
+                    "labels": {"routine": "digest", "workspace": "my-workspace"},
+                },
+                "opening_message": "/digest",
+                "request_id": "run-1",
+                "interrupt": True,
+                "adopt_chat_id": "agent-old",
+            },
+        )
+    ]
