@@ -72,6 +72,38 @@ Description
     return ticket_path
 
 
+def run_command_as_agent(context, command, agent_name, recurrence_id):
+    """Run a command as the agent ``agent_name``, in the recurrence
+    ``recurrence_id`` when one is given and in none otherwise."""
+    command = command.replace('\\"', '"')
+    ticket_script = get_ticket_script(context)
+    cmd = command.replace('ticket ', f'{ticket_script} ', 1)
+    env = os.environ.copy()
+    env['MNGR_AGENT_NAME'] = agent_name
+    env.pop('MINDS_RECURRENCE_ID', None)
+    if recurrence_id is not None:
+        env['MINDS_RECURRENCE_ID'] = recurrence_id
+    cwd = getattr(context, 'working_dir', context.test_dir)
+    result = subprocess.run(
+        cmd,
+        shell=True,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env=env,
+    )
+    context.result = result
+    context.stdout = result.stdout.strip()
+    context.stderr = result.stderr.strip()
+    context.returncode = result.returncode
+    context.last_command = command
+    # Mirror step_run_command: track the created ticket id so subsequent
+    # "the created ticket should ..." assertions can find the file.
+    if 'ticket create' in command and result.returncode == 0:
+        context.last_created_id = created_id_from_output(result.stdout)
+
+
 # ============================================================================
 # Given Steps
 # ============================================================================
@@ -277,35 +309,20 @@ def step_run_command_no_stdin(context, command):
     context.returncode = result.returncode
 
 
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" in recurrence "(?P<recurrence_id>[^"]+)"')
+def step_run_command_as_agent_in_recurrence(context, command, agent_name, recurrence_id):
+    """Run a command as an agent of a recurring chat, which carries its
+    recurrence's id in MINDS_RECURRENCE_ID."""
+    run_command_as_agent(context, command, agent_name, recurrence_id)
+
+
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)"')
 def step_run_command_as_agent(context, command, agent_name):
     """Run a command with MNGR_AGENT_NAME set so create/start exercise
     the agent-aware code paths (stamping `agent:`, auto-self-assign on
     start, etc)."""
-    command = command.replace('\\"', '"')
-    ticket_script = get_ticket_script(context)
-    cmd = command.replace('ticket ', f'{ticket_script} ', 1)
-    env = os.environ.copy()
-    env['MNGR_AGENT_NAME'] = agent_name
-    cwd = getattr(context, 'working_dir', context.test_dir)
-    result = subprocess.run(
-        cmd,
-        shell=True,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
-        env=env,
-    )
-    context.result = result
-    context.stdout = result.stdout.strip()
-    context.stderr = result.stderr.strip()
-    context.returncode = result.returncode
-    context.last_command = command
-    # Mirror step_run_command: track the created ticket id so subsequent
-    # "the created ticket should ..." assertions can find the file.
-    if 'ticket create' in command and result.returncode == 0:
-        context.last_created_id = created_id_from_output(result.stdout)
+    run_command_as_agent(context, command, agent_name, None)
+
 
 
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" with TICKETS_DIR set to "(?P<tickets_dir>[^"]+)"')

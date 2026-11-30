@@ -106,3 +106,13 @@ Feature: Ticket Creation
     When I run "ticket create 'First' 'Second'"
     Then the command should fail
     And the output should contain "makes ONE ticket per call"
+
+  Scenario: A ticket made in a recurrence carries its id beside the agent
+    When I run "ticket create 'In a recurrence'" as agent "Updates" in recurrence "recurrence-agent-1"
+    Then the command should succeed
+    And the created ticket should have field "recurrence_id" with value "recurrence-agent-1"
+    And the created ticket should have field "agent" with value "Updates"
+    When I run "ticket create 'Outside a recurrence'" as agent "Updates"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "Updates"
+    And the created ticket should not contain "recurrence_id:"
