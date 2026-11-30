@@ -1123,11 +1123,11 @@ def _browser_run_reasons(
     """The reasons of every run that may drive a browser, which needs the bundles built first:
     a run of an own-root suite with an npm package beneath it that includes its browser-marked
     tests, or one of its files named on their own (those tests skip, rather than fail, when the
-    bundles are missing). A user package builds no bundle, and its tests run from its own
-    directory, where nothing reads this tree's built modules. When the tree lacks the shell's
-    built modules, as a fresh worktree does, also every root-collected run of an app and the
-    full root suite: an app's pages import those modules, so its browser tests fail or hang
-    without them."""
+    bundles are missing). A user package is no npm workspace package, so the shared build makes
+    nothing its run uses, and its tests run from its own directory, where nothing reads this
+    tree's built modules. When the tree lacks the shell's built modules, as a fresh worktree
+    does, also every root-collected run of an app and the full root suite: an app's pages
+    import those modules, so its browser tests fail or hang without them."""
     runs_browser = [
         request
         for request in requests

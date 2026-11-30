@@ -524,13 +524,13 @@ tests, in `system/scripts`, `.agents` and the skills, are its consumers.
 A run that can drive a browser comes after `npm ci && npm run build`: a run of
 an own-root suite with an npm package beneath it that includes its `browser`
 tests, or its files named on their own (those tests skip when the bundles are
-missing). A user package's run needs no build: it builds no bundle, and its
-tests run from its own directory, where nothing reads this tree's built
-modules. An app's pages import the shell's built modules
-(`_static/app_contract.js` and `_static/context_menu.js`, in the shell's
-gitignored `static/`), so when the tree lacks them, as a fresh worktree does,
-the full root suite and every root-collected run of an app come after the build
-too. A tree that has them, like the live workspace, gets no build for those
+missing). A user package's run needs no build: it is no npm workspace package,
+so the shared build makes nothing its run uses, and its tests run from its own
+directory, where nothing reads this tree's built modules. An app's pages
+import the shell's built modules (`_static/app_contract.js` and
+`_static/context_menu.js`, in the shell's gitignored `static/`), so when the
+tree lacks them, as a fresh worktree does, the full root suite and every
+root-collected run of an app come after the build too. A tree that has them, like the live workspace, gets no build for those
 runs: the modules change only when a frontend does, which selects the build
 itself, and a build in the live workspace rewrites the bundles the running
 shell serves.
