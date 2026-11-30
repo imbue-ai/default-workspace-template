@@ -15754,3 +15754,27 @@ def test_a_background_tasks_report_held_during_a_recurrence_reaches_no_agent_and
     held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
     assert held_deliveries == [f"deliver {next_id} m-held"]
     assert record.handoff is None
+
+
+def test_a_background_tasks_report_held_during_a_recurrence_that_fails_reaches_the_previous_agent_with_the_rest(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.2 and 7.3: the chat stays on its previous recurrence, whose task the report is, so the undo
+    hands it to the previous agent with the message held beside it, in the order they came."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("cause", "create ")
+    mngr.hold("stop", "stop ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "stop ")
+        chat.manager.hold_send(chat.chat_id, "r-held", _HELD_REPORT_TEXT, HeldSendOrigin.SCRIPT)
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        mngr.release("stop")
+        _failed(answer.result(timeout=30))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    deliveries = [line for line in mngr.lines() if line.startswith("deliver ")]
+    assert deliveries == [f"deliver {chat.chat_id} r-held", f"deliver {chat.chat_id} m-held"]
