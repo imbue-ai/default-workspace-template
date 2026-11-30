@@ -13272,32 +13272,6 @@ def _chat_to_take_up(
     )
 
 
-def test_taking_up_a_chat_stops_its_agent_creates_the_next_delivers_and_archives_with_no_rename_aside(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Spec section 5.3: the call goes on as in section 5.2, and the routine's agent, which does not hold the name the
-    next agent is created under, is not moved aside; the chat is entered as recurrence 1, so the answer is the
-    recurrence 2 that opens on the switch after it (ruling 3 of Choice 25)."""
-    mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
-    call = _digest_call(adopt_chat_id=chat.chat_id)
-    try:
-        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
-    finally:
-        chat.manager.stop()
-
-    next_id = started.answer.agent_id
-    stop, create, delivery, archive = mngr.lines()
-    assert stop == f"stop {_ROUTINE_ID}"
-    assert create.split()[:2] == ["create", "Daily-news"] and f"--id {next_id}" in create
-    assert delivery == f"deliver {next_id} recurrence-{call.request_id}"
-    assert archive.startswith(f"rename {chat.chat_id} archived-1-Daily-news-{chat.chat_id} ")
-    assert started.chat_id == chat.chat_id and next_id != chat.chat_id
-    assert (started.answer.recurrence, started.answer.is_chat_created) == (2, False)
-    assert started.answer.opening_event_id == f"{chat.chat_id}:switch:1"
-    assert started.recurrence_id == f"recurrence-{next_id}"
-
-
 def test_a_recurrence_of_a_chat_stops_renames_aside_creates_delivers_and_archives_in_that_order(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -14730,3 +14704,59 @@ def test_a_keys_second_call_broadcasts_the_switch_into_recurrence_2_and_answers_
     (switch,) = (event for event in broadcast if event["type"] == AGENT_SWITCH_EVENT_TYPE)
     assert switch["recurrence_start"]["recurrence"] == 2
     assert answer.answer.opening_event_id == switch["event_id"]
+
+
+def test_taking_up_a_chat_stops_its_agent_creates_the_next_delivers_and_archives_with_no_rename_aside(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: the call goes on as in section 5.2, and the routine's agent, which does not hold the name the
+    next agent is created under, is not moved aside; the chat is entered as recurrence 1, so the answer is the
+    recurrence 2 that opens on the switch after it (ruling 3 of Choice 25)."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        chat.manager.stop()
+
+    next_id = started.answer.agent_id
+    stop, create, delivery, archive = mngr.lines()
+    assert stop == f"stop {_ROUTINE_ID}"
+    assert create.split()[:2] == ["create", "Daily-news"] and f"--id {next_id}" in create
+    assert delivery == f"deliver {next_id} recurrence-{call.request_id}"
+    assert archive.startswith(f"rename {chat.chat_id} archived-1-Daily-news-{chat.chat_id} ")
+    assert started.chat_id == chat.chat_id and next_id != chat.chat_id
+    assert (started.answer.recurrence, started.answer.is_chat_created) == (2, False)
+    assert started.answer.opening_event_id == f"{chat.chat_id}:switch:1"
+    assert started.recurrence_id == f"recurrence-{next_id}"
+
+
+def test_a_chat_taken_up_is_the_keys_on_recurrence_2_and_its_record_closes_the_routines_agent_as_the_first(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.3, 11.1 and 11.2: the key points at the chat taken up, on the recurrence the call started, with
+    the answer kept for a repeat; the record closes the routine's agent and lists the next agent as starting fresh."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        record = _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+    assert entry == RecurringChatEntry(
+        chat_id=chat.chat_id,
+        recurrence=2,
+        started_at=entry.started_at,
+        last_request=FinishedRecurrenceRequest(request_id=call.request_id, answer=started.answer),
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    previous, following = record.agents
+    assert (previous.agent_id, previous.seq, previous.is_fresh_start) == (chat.chat_id, 1, False)
+    assert previous.ended_at is not None and previous.archived_name == f"archived-1-Daily-news-{chat.chat_id}"
+    assert (following.agent_id, following.seq, following.is_fresh_start) == (started.answer.agent_id, 2, True)
+    assert following.ended_at is None and record.handoff is None
