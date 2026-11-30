@@ -4073,13 +4073,20 @@ class AgentManager:
         with self._lock:
             admission = self._admit_recurrence_call_locked(key, call, account_refusal)
         if admission.chat_id_to_create is not None:
-            self._creation_cg.start_new_thread(
-                target=self._recurrence_runner().create_recurring_chat,
-                args=(key, call, admission.chat_id_to_create),
-                name=f"recurrence-{str(admission.chat_id_to_create)[:14]}",
-                is_checked=False,
-                on_failure=lambda error: self._abandon_recurrence_call(key, error),
-            )
+            try:
+                self._creation_cg.start_new_thread(
+                    target=self._recurrence_runner().create_recurring_chat,
+                    args=(key, call, admission.chat_id_to_create),
+                    name=f"recurrence-{str(admission.chat_id_to_create)[:14]}",
+                    is_checked=False,
+                    on_failure=lambda error: self._abandon_recurrence_call(key, error),
+                )
+            except ConcurrencyGroupError as e:
+                # Nothing ran for the call, so nothing is left to undo but its entry.
+                _loguru_logger.warning("Recurring chat {}: the call's thread could not be started: {}", key, e)
+                self._close_undone_first_recurrence_call(
+                    key, RecurrenceInterruptedError("The chat app is stopping and could not start the recurrence")
+                )
         return admission.answer.result()
 
     def _abandon_recurrence_call(self, key: RecurringChatKey, error: BaseException) -> None:
