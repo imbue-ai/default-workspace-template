@@ -279,6 +279,24 @@ def test_a_chat_already_shown_asked_to_be_shown_again_is_shown_on_every_client_a
     assert reactor.pending_chat_ids() == set()
 
 
+def test_a_chat_asked_to_be_shown_again_with_no_client_is_held_until_one_arrives() -> None:
+    shell = FakeShell(clients=[connected_client("c1")])
+    reactor = _reactor(shell)
+    reactor.request_open(ChatId("chat-1"))
+    reactor.flush()
+    shell.clients = []
+
+    reactor.request_open_again(ChatId("chat-1"))
+    reactor.flush()
+    assert shell.shows == [_shown("chat-1", "c1")]
+    assert reactor.pending_chat_ids() == {ChatId("chat-1")}
+
+    shell.clients = [connected_client("c2")]
+    reactor.flush()
+    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
+    assert reactor.ledger.is_delivered(ChatId("chat-1"))
+
+
 @pytest.mark.parametrize(
     "contents",
     [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],
