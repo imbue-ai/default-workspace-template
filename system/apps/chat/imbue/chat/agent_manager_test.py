@@ -11583,12 +11583,15 @@ _DIGEST_OPENING_MESSAGE: Final[str] = "Write today's digest"
 
 
 def _digest_call(
-    request_id: str | None = None, account: str | None = None, labels: dict[str, str] | None = None
+    request_id: str | None = None,
+    account: str | None = None,
+    labels: dict[str, str] | None = None,
+    title: str = "Morning digest",
 ) -> RecurrenceCall:
     """A routine's call for its recurring chat, under a request id of its own unless one is given."""
     return RecurrenceCall(
         recipe=RecurrenceRecipe(
-            title="Morning digest",
+            title=title,
             template=CreateTemplate.AUTOMATION,
             labels=labels if labels is not None else {"routine": "morning-digest"},
         ),
@@ -12324,4 +12327,23 @@ def test_a_recurrence_call_that_arrives_once_the_chat_app_is_stopping_is_not_tak
         manager.new_recurrence(_DIGEST_KEY, _digest_call())
 
     assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
+
+
+@pytest.mark.parametrize("title", ["", "   ", "!!!"])
+def test_a_recipe_title_no_agent_can_be_named_after_is_a_request_the_chat_app_cannot_read(
+    title: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A recurring chat is created under its recipe's title, so a title with no usable characters, the empty one
+    included, can never work: it is rejected before the key's entry is written, and nothing is kept as an answer."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    try:
+        with pytest.raises(InvalidRecurrenceRequestError, match="title"):
+            manager.new_recurrence(_DIGEST_KEY, _digest_call(title=title))
+    finally:
+        manager.stop()
+
+    assert store.read() == RecurringChatsFile()
+    assert manager.get_provisional_chats() == []
     assert not argv_log.exists()
