@@ -488,9 +488,13 @@ class ReplacementDeps(FrozenModel):
     # The primary agent's work dir: where the successor's create runs, like every chat create.
     work_dir: Path
     shutdown_event: ShutdownEvent
+    # Replace the record under the manager's lock, given the current record; raises the caller's cancelled error
+    # (``HandoffCancelledError`` for a handoff) when the record no longer carries the switch the id names.
+    update_record: Callable[[ChatId, str, Callable[[ChatRecord], ChatRecord]], ChatRecord]
     get_agent_state: Callable[[str], AgentStateItem | None]
     get_agent_info: Callable[[str], AgentInfo | None]
     resolve_account: Callable[[str], Account]
+    ensure_watcher: Callable[[AgentInfo], TranscriptReader]
     # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
     stop_agent: Callable[[AgentInfo], None]
     # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
@@ -674,6 +678,29 @@ class ReplacementSteps:
             return None
         return failure_notice(f"mngr create exited with code {result.returncode}", output_tail.text())
 
+    def close_retiring_entry(
+        self, chat_id: ChatId, transition_id: str, retiring: ChatAgentEntry, chat_name: str
+    ) -> ChatAgentEntry:
+        """Close the retiring agent's entry on the record: when it ended, its archival name, and its segment's
+        length. Returns the closed entry; one that is closed already is returned as it is, with nothing measured
+        or written.
+
+        The record has to carry the switch ``transition_id`` names, with ``retiring`` as its last entry.
+        """
+        if _is_entry_closed(retiring):
+            return retiring
+        agent_info = self._deps.get_agent_info(retiring.agent_id)
+        count = self._deps.ensure_watcher(agent_info).get_total_event_count() if agent_info is not None else 0
+        closed = retiring.model_copy_update(
+            to_update(retiring.field_ref().ended_at, self._deps.now()),
+            to_update(
+                retiring.field_ref().archived_name, archived_agent_name(retiring.seq, chat_name, retiring.agent_id)
+            ),
+            to_update(retiring.field_ref().final_event_count, count),
+        )
+        self._deps.update_record(chat_id, transition_id, lambda record: _with_last_entry(record, closed))
+        return closed
+
 
 class HandoffDeps(ReplacementDeps):
     """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
@@ -683,9 +710,6 @@ class HandoffDeps(ReplacementDeps):
     chat_files_root: Path
     prompt_template_path: Path
     read_record: Callable[[ChatId], ChatRecord | None]
-    # Replace the record's handoff entry under the manager's lock, given the current record;
-    # raises ``HandoffCancelledError`` when the record no longer carries this handoff.
-    update_record: Callable[[ChatId, str, Callable[[ChatRecord], ChatRecord]], ChatRecord]
     # Move the next held send onto the delivered list, or clear the handoff and return None when none remain; atomic
     # with the message route's hold, so a send can never be appended to a handoff that just
     # finished. Raises ``HandoffCancelledError`` for another handoff.
@@ -702,7 +726,6 @@ class HandoffDeps(ReplacementDeps):
     apply_launch_fast_mode: Callable[[ChatId, AgentInfo], None]
     # Interrupt the agent's turn and return its queue as one block (the stop button's path).
     drain_to_composer: Callable[[AgentInfo], str]
-    ensure_watcher: Callable[[AgentInfo], TranscriptReader]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
     note_agent_created: Callable[[AgentStateItem], None]
@@ -1022,7 +1045,7 @@ class HandoffRunner:
                 self._replacement.stop_retiring_agent(chat_id, retiring.agent_id)
                 raise
             successor_state = self._create_successor_while_stopping(chat_id, handoff_id, retiring, handoff)
-            record_after_count = self._record_final_count(chat_id, handoff_id, retiring)
+            closed_retiring = self._close_retiring_entry(chat_id, handoff_id, retiring, handoff)
             if successor_state is None:
                 return
             # Tracked first: the record's handoff names the successor, so a tracked successor
@@ -1031,7 +1054,7 @@ class HandoffRunner:
             self._deps.note_agent_created(successor_state)
             if not self._apply_model_pick(chat_id, handoff_id, handoff):
                 return
-            self._adopt_successor(chat_id, handoff_id, _retiring_entry(record_after_count, handoff), handoff)
+            self._adopt_successor(chat_id, handoff_id, closed_retiring, handoff)
         self._deliver_prompt(chat_id, handoff_id)
         self._deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
 
@@ -1059,16 +1082,17 @@ class HandoffRunner:
         stopper.maybe_raise()
         return successor_state
 
-    def _record_final_count(self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry) -> ChatRecord:
-        """Close the retiring agent's entry: when it ended, its archival name, and its segment's length."""
-        if retiring.ended_at is not None and retiring.final_event_count is not None:
-            return self._current(chat_id, handoff_id)[0]
-        agent_info = self._deps.get_agent_info(retiring.agent_id)
-        count = self._deps.ensure_watcher(agent_info).get_total_event_count() if agent_info is not None else 0
-        ended_at = self._deps.now()
-        return self._deps.update_record(
-            chat_id, handoff_id, lambda record: _with_retiring_closed(record, retiring, ended_at, count)
-        )
+    def _close_retiring_entry(
+        self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
+    ) -> ChatAgentEntry:
+        """The retiring agent's entry, closed: when it ended, its archival name, and its segment's length.
+
+        An entry an earlier attempt closed is read off the record again rather than written, which stops a
+        handoff called off since then, or an app that is shutting down, before the successor is tracked.
+        """
+        if _is_entry_closed(retiring):
+            return _retiring_entry(self._current(chat_id, handoff_id)[0], handoff)
+        return self._replacement.close_retiring_entry(chat_id, handoff_id, retiring, handoff.chat_name)
 
     def _create_successor(self, chat_id: ChatId, handoff_id: str, handoff: ChatHandoffRecord) -> AgentStateItem | None:
         """Create the successor under its pre-minted id, or adopt one an earlier attempt already made.
@@ -1406,18 +1430,15 @@ def _with_handoff_changed(record: ChatRecord, change: Callable[[ChatHandoffRecor
 
 
 @pure
-def _with_retiring_closed(record: ChatRecord, retiring: ChatAgentEntry, ended_at: datetime, count: int) -> ChatRecord:
-    """The record with its last entry closed: when it ended, its archival name, and its segment's length."""
-    assert record.handoff is not None, "update_record only applies to the record carrying this handoff"
-    closed = retiring.model_copy_update(
-        to_update(retiring.field_ref().ended_at, ended_at),
-        to_update(
-            retiring.field_ref().archived_name,
-            archived_agent_name(retiring.seq, record.handoff.chat_name, retiring.agent_id),
-        ),
-        to_update(retiring.field_ref().final_event_count, count),
-    )
-    return record.model_copy_update(to_update(record.field_ref().agents, (*record.agents[:-1], closed)))
+def _is_entry_closed(entry: ChatAgentEntry) -> bool:
+    """Whether an agent's entry carries both when the agent ended and its segment's length."""
+    return entry.ended_at is not None and entry.final_event_count is not None
+
+
+@pure
+def _with_last_entry(record: ChatRecord, entry: ChatAgentEntry) -> ChatRecord:
+    """The record with ``entry`` in place of its last one."""
+    return record.model_copy_update(to_update(record.field_ref().agents, (*record.agents[:-1], entry)))
 
 
 def _non_empty_mtime(path: Path) -> float | None:
