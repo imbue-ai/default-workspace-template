@@ -746,7 +746,8 @@ export function buildSections(
     recurrenceDivider: RecurrenceDivider | null = null,
   ): void => {
     const previous = current;
-    carryover = previous === null ? [] : openStepsAtEnd(previous);
+    // A step does not cross into another recurrence (spec 7.3).
+    carryover = previous === null || recurrenceDivider !== null ? [] : openStepsAtEnd(previous);
     current = ensureSection(user_event, key, isAfterSwitch, recurrenceDivider);
     if (isNewRequest) {
       setCarryoverDormant(current);

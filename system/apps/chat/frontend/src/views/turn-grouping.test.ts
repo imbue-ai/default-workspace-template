@@ -1423,6 +1423,35 @@ describe("carryover", () => {
     expect(carried.map((s) => s.ticket_id)).toEqual(["s1"]);
     expect(carried[0].events.map((e) => e.event_id)).toEqual(["a-w2"]);
   });
+
+  // A recurrence starts fresh (spec 7.3): a step the previous recurrence left in progress is not its successor's, even
+  // once the successor works.
+  it("carries no step into another recurrence, and still carries one over a switch inside a recurrence", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
+    const freshStart = agentSwitch("t3", "sw1", "claude", "claude", null, true);
+    const transcript = (switchEvent: AgentSwitchEvent): TranscriptEvent[] => [
+      userMsg("t0", "run the routine", "u1"),
+      tkMsg("t1", "tk start cod-step-aaaa", "k1"),
+      result("t1", "k1", startOut("cod-step-aaaa", "Check the inbox")),
+      workMsg("t2", "Bash", "w1"),
+      result("t2", "w1", "ok"),
+      switchEvent,
+      userMsg("t4", "run the routine again", "u2"),
+      workMsg("t5", "Bash", "w2"),
+      result("t5", "w2", "ok"),
+    ];
+
+    const across = run(transcript({ ...freshStart, recurrence_start: start }), /* idle */ false);
+    expect(across.map((s) => s.user_event?.event_id ?? null)).toEqual(["u1", null, "u2"]);
+    expect(stepItems(across[2].items)).toEqual([]);
+    expect(across[2].items.map((i) => i.kind)).toEqual(["ungrouped"]);
+    expect(across[2].live_step_id).toBeNull();
+
+    const inside = run(transcript(freshStart), /* idle */ false);
+    const carried = stepItems(inside[2].items);
+    expect(carried.map((s) => s.ticket_id)).toEqual(["cod-step-aaaa"]);
+    expect(carried[0].events.map((e) => e.event_id)).toEqual(["a-w2"]);
+  });
 });
 
 describe("pending roster", () => {
