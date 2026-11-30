@@ -15326,3 +15326,98 @@ def test_a_chat_only_its_record_names_named_to_take_up_is_refused_not_adoptable_
     assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
     assert chat.pointer_store.read() == pointer_file_before and chat.record_store.read(recorded_id) == record
     assert mngr.lines() == []
+
+
+def _key_whose_chat_is_gone(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr_binary: str,
+    listing_of: Callable[[ChatId], Sequence[AgentInfo]] = lambda _chat_id: (),
+) -> tuple[AgentManager, WriteLimitedRecurringChatsStore, ChatId]:
+    """A key on its chat's recurrence 3, started by ``_DIGEST_FIRST_REQUEST_ID``, whose chat's agents were destroyed
+    with mngr directly: the manager, which has read mngr's agents, tracks none of them, and a fresh listing shows
+    what ``listing_of`` gives for the chat. With it, the pointer file and the chat's id."""
+    gone_chat_id = ChatId(f"agent-{uuid4().hex}")
+    entry = RecurringChatEntry(
+        chat_id=gone_chat_id,
+        recurrence=3,
+        started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+        last_request=FinishedRecurrenceRequest(
+            request_id=_DIGEST_FIRST_REQUEST_ID,
+            answer=StartedRecurrenceAnswer(
+                outcome=RecurrenceOutcome.STARTED,
+                agent_id=f"agent-{uuid4().hex}",
+                recurrence=3,
+                is_chat_created=False,
+                is_busy_replaced=False,
+                opening_event_id=f"{gone_chat_id}:switch:2",
+            ),
+        ),
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    store = WriteLimitedRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={_DIGEST_KEY: entry}), writes_left=_WRITES_ENOUGH_FOR_ANY_TEST
+    )
+    manager, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr_binary,
+        store=store,
+        agent_lister=lambda: list(listing_of(gone_chat_id)),
+    )
+    manager.note_agent_list_known()
+    return manager, store, gone_chat_id
+
+
+def test_a_call_for_a_key_whose_chat_is_gone_drops_its_entry_and_creates_a_chat_on_recurrence_1(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 9 and spec section 8.4: once a fresh listing shows no agent of the key's chat, the key points at
+    nothing, and its call is a key's first."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store, gone_chat_id = _key_whose_chat_is_gone(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert answer.chat_id != gone_chat_id
+    assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
+    entry = store.read().chats[_DIGEST_KEY]
+    assert (entry.chat_id, entry.recurrence) == (answer.chat_id, 1)
+
+
+def test_a_call_for_a_key_whose_chat_a_fresh_listing_still_shows_keeps_its_entry_and_creates_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 9: an agent the chat moved to, which mngr still lists under the chat's label, means the chat app is
+    behind, not that the chat is gone; the call is answered as one whose chat this chat app does not list."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    successor_id = f"agent-{uuid4().hex}"
+
+    def listing_of(chat_id: ChatId) -> Sequence[AgentInfo]:
+        return (
+            AgentInfo(
+                id=successor_id,
+                name="Morning-digest",
+                state="STOPPED",
+                agent_state_dir=tmp_path / "agents" / successor_id,
+                claude_config_dir=tmp_path / "claude_config",
+                labels={"chat_id": chat_id},
+            ),
+        )
+
+    manager, store, _gone_chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=listing_of
+    )
+    entry_before = store.read().chats[_DIGEST_KEY]
+    try:
+        answer = _failed(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert "not one this chat app lists" in answer.answer.detail
+    assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
