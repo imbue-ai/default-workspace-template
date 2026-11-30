@@ -5286,11 +5286,39 @@ class AgentManager:
             ) from e
         with self._lock:
             self._chat_record_by_id.pop(chat_id, None)
+            self._drop_key_of_deleted_chat_locked(chat_id)
         # Reflect the destruction immediately rather than waiting for mngr observe. With the
         # record gone, the first member is its own chat again, so removing it forgets the
         # chat's per-chat records, which is why the members mngr no longer lists are removed too.
         for agent_id in agent_ids:
             self.remove_agent(agent_id)
+
+    def _drop_key_of_deleted_chat_locked(self, chat_id: ChatId) -> None:
+        """Drop the key that points at a chat just deleted, so that the key's next call creates a new chat (spec
+        section 8.4), and with it what the manager keeps for the key that no running call owns: a stuck undo, a
+        close or a commit kept for a repeat, and archivals owed. A call this process is running on the chat is left
+        to close the entry itself, as it does for any chat deleted under it. Lock held.
+
+        An entry that cannot be dropped is logged; the key's next call finds the chat gone (reading 9).
+        """
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return
+        key = recurring_chats.key_for_chat(chat_id)
+        if key is None:
+            return
+        running = self._recurrence_calls_by_key.get(key)
+        if running is not None and running.unwritten_entry is None and running.unfinished_commit is None:
+            return
+        self._recurrence_calls_by_key.pop(key, None)
+        self._stuck_recurrence_undos_by_key.pop(key, None)
+        self._owed_archivals_by_key.pop(key, None)
+        try:
+            self._write_recurring_chats_locked(recurring_chats.without_key(key))
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: its chat {} was deleted, but its entry was not dropped: {}", key, chat_id, e
+            )
 
     def _run_mngr_destroy(self, agent_ids: Sequence[str]) -> FinishedProcess:
         """Run the one ``mngr destroy --force`` naming ``agent_ids``; the caller reads the exit code."""

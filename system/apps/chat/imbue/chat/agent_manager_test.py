@@ -15227,3 +15227,41 @@ def test_removing_a_key_whose_undo_is_stuck_is_refused_converging_and_keeps_the_
 
     assert refusal is not None and refusal.reason is RecurrenceRefusalReason.CONVERGING
     assert chat.pointer_store.read().chats[_DIGEST_KEY] == entry_before
+
+
+def test_deleting_a_recurring_chat_drops_its_key_so_the_next_call_creates_a_chat_on_recurrence_1(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.4: the chat app drops the key's entry as part of deleting the chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        chat.manager.destroy_chat(chat.chat_id)
+        entries_after_the_delete = dict(chat.pointer_store.read().chats)
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    assert entries_after_the_delete == {}
+    assert answer.chat_id != chat.chat_id
+    assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
+
+
+def test_deleting_a_recurring_chat_whose_undo_is_stuck_drops_the_undo_with_the_key(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.4: what is left to undo was the deleted chat's, so the key's next call, which creates a chat,
+    touches none of its agents."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat, _call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.stop_refusing("back")
+    mngr.stop_refusing("create")
+    try:
+        chat.manager.destroy_chat(chat.chat_id)
+        calls_before = len(mngr.lines())
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
+    assert [line for line in mngr.lines()[calls_before:] if chat.chat_id in line] == []
