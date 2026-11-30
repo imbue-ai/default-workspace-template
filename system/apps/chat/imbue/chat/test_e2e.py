@@ -103,7 +103,6 @@ from imbue.system_interface.shell.testing import message_handling_app
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import running_files
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
-from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import serve_app
 
 
@@ -183,8 +182,6 @@ def _running_e2e_server(
     """The two-server workspace, the shell and the chat each on a free port of their own."""
     return running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         session_events=session_events,
         additional_agents=additional_agents,
         is_account_signed_in=is_account_signed_in,
@@ -490,7 +487,7 @@ def _offer_fixed_suggestions(server: RunningWorkspace, labels: Sequence[str]) ->
 
 
 def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) -> None:
-    """One pill to a row, all as wide as the widest, their right edge 16px in from the column's."""
+    """One pill to a row, all as wide as the widest, their right edge on the column's."""
     boxes = [_box(pills.nth(index)) for index in range(pills.count())]
     assert len(boxes) > 1
     column_box = _box(column)
@@ -498,7 +495,7 @@ def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) 
         assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
     assert max(box["right"] - box["left"] for box in boxes) - min(box["right"] - box["left"] for box in boxes) < 1
     for box in boxes:
-        assert abs(column_box["right"] - 16 - box["right"]) < 1, "the pills are set in 16px from the column's edge"
+        assert abs(column_box["right"] - box["right"]) < 1, "the pills end at the column's edge"
         assert box["left"] > column_box["left"] + (column_box["right"] - column_box["left"]) / 3, (
             "the pills sit on the user's side of the column"
         )
@@ -550,16 +547,18 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     first_reply_event_id = _offer_fixed_suggestions(e2e_server, fixed_labels)
 
     expect(pills).to_have_text(fixed_labels, timeout=15000)
-    expect(toggle).to_have_text("Hide suggestions")
+    expect(toggle).to_have_text("Hide")
     disable = column.locator(".suggestion-strip-disable")
-    expect(disable).to_have_text("disable suggestions")
+    expect(disable).to_have_text("Disable")
     _assert_pills_are_a_list_on_the_users_side(pills, column)
     assert _box(pills.last)["bottom"] <= _box(line)["top"]
     assert _box(line) == empty_line_box, "the line stays where it was"
     assert _box(composer) == composer_box, "the composer does not move"
-    assert abs(_box(toggle)["right"] - _box(composer)["right"]) < 1
-    # The link sits immediately left of the button that hides the suggestions, 16px away, on the same line.
-    assert abs(_box(toggle)["left"] - _box(disable)["right"] - 16) < 1
+    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
+        "the line's words end 16px in from the box's edge"
+    )
+    # The link sits immediately left of the button that hides the suggestions, 12px away, on the same line.
+    assert abs(_box(toggle)["left"] - _box(disable)["right"] - 12) < 1
     assert abs(_box(toggle)["top"] - _box(disable)["top"]) < 1
     page.screenshot(path=str(tmp_path / "1-fixed-set-shown.png"))
 
@@ -589,14 +588,16 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     expect(pills).to_have_count(0)
     expect(column.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(composer) == composer_box_before_the_set, "the set's arrival moves nothing"
-    assert abs(_box(toggle)["right"] - _box(composer)["right"]) < 1
+    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
+        "the line's words end 16px in from the box's edge"
+    )
     page.screenshot(path=str(tmp_path / "2-generated-set-line.png"))
 
     toggle.click()
 
     expect(pills).to_have_text(generated_labels)
     expect(pills.first).to_have_class(re.compile(r"suggestion-pill--recommended"))
-    expect(toggle).to_have_text("Hide suggestions")
+    expect(toggle).to_have_text("Hide")
     _assert_pills_are_a_list_on_the_users_side(pills, column)
     assert _box(composer) == composer_box_before_the_set
     page.screenshot(path=str(tmp_path / "3-generated-set-shown.png"))
@@ -609,7 +610,7 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
 
     answered_pills = first_answered.locator(".suggestion-pill")
     expect(answered_pills).to_have_text(fixed_labels)
-    expect(answered_toggle).to_have_text("Hide suggestions")
+    expect(answered_toggle).to_have_text("Hide")
     expect(first_answered.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(answered_toggle)["bottom"] <= _box(answered_pills.first)["top"]
     _assert_pills_are_a_list_on_the_users_side(answered_pills, chat.locator(".message-list"))
@@ -618,7 +619,7 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     answered_pills.nth(1).click()
 
     wait_for(lambda: (FIXTURE_AGENT_ID, fixed_labels[1]) in messenger.sent, timeout=10.0)
-    expect(answered_toggle).to_have_text("Hide suggestions")
+    expect(answered_toggle).to_have_text("Hide")
     # That send answered the second reply, whose set joins the first's in the transcript.
     expect(answered_lines).to_have_count(2)
     expect(toggle).to_have_count(0)
@@ -647,14 +648,16 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         # No Imbue Studio app frames this workspace, so the two suggestions that need one are not offered.
         expect(pills).to_have_text(["Work in parallel by starting a new chat", "Build an app"], timeout=15000)
         expect(shown).to_have_attribute("aria-label", "Things to try")
-        expect(disable).to_have_text("disable new chat suggestions")
+        expect(disable).to_have_text("Disable new chat suggestions")
         # The strip's line is the column's one quiet line, and holds the link alone.
         expect(line).to_have_count(1)
-        expect(line).to_have_text("disable new chat suggestions")
+        expect(line).to_have_text("Disable new chat suggestions")
         expect(column.get_by_role("button")).to_have_count(1)
         _assert_pills_are_a_list_on_the_users_side(pills, column)
         assert _box(disable)["top"] >= _box(pills.last)["bottom"]
-        assert abs(_box(disable)["right"] - _box(composer)["right"]) < 1
+        assert abs(_box(composer)["right"] - 16 - _box(disable)["right"]) < 1, (
+            "the line's words end 16px in from the box's edge"
+        )
         assert _box(line)["bottom"] <= _box(composer)["top"]
         page.screenshot(path=str(tmp_path / "new-chat-strip.png"))
 
@@ -919,7 +922,7 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
 def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_with_its_messages(
     tmp_path: Path, page: Page
 ) -> None:
-    """At a phone's width the pills float over the transcript the same way: set in 16px from the edge of the
+    """At a phone's width the pills float over the transcript the same way: ending at the edge of the
     transcript's own column, above a footer that keeps its box, the last reply ending just above them."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _set_fixture_agent(server, "WAITING", ActivityState.IDLE)
@@ -2335,7 +2338,7 @@ def test_a_send_mngr_could_not_confirm_is_sent_again_and_says_so_under_the_messa
     text = "did you get this?"
     sent: list[str] = []
     messenger = scripted_send_mngr_messenger([SendFailureKind.SUBMISSION_UNCONFIRMED], sent)
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2413,7 +2416,7 @@ def test_a_long_paste_is_sent_as_an_attachment_the_agent_reads_whole(tmp_path: P
     folder."""
     sent: list[str] = []
     messenger = scripted_send_mngr_messenger([], sent)
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2443,7 +2446,7 @@ def test_a_long_paste_is_sent_as_an_attachment_the_agent_reads_whole(tmp_path: P
 @pytest.mark.timeout(120, func_only=False)
 def test_a_long_paste_goes_back_into_the_box_as_text(tmp_path: Path, page: Page) -> None:
     """The chip's "Paste as text" puts the whole paste back where the caret is and deletes its uploaded copy."""
-    with running_workspace(tmp_path, find_free_port(), find_free_port()) as server:
+    with running_workspace(tmp_path) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
         textbox = chat.locator(".message-input-textbox")
@@ -2479,7 +2482,7 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
         failure_reason=f"Timeout waiting for message submission evidence: no evidence probe confirmed the submission "
         f"within 30s\npane content:\n❯ {text}",
     )
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2517,7 +2520,7 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
     messenger = scripted_send_mngr_messenger(
         [SendFailureKind.SUBMISSION_UNCONFIRMED, SendFailureKind.SUBMISSION_UNCONFIRMED], sent
     )
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2637,8 +2640,6 @@ def test_a_new_workspace_with_nothing_signed_in_shows_the_provider_chooser_befor
     lands under the same chooser, whose page opens no second one."""
     with running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         is_account_signed_in=False,
         is_first_listing_running=True,
         is_chat_pinned=True,
@@ -2685,8 +2686,6 @@ def test_the_provider_chooser_shown_at_entry_closes_reopens_from_the_empty_list_
     welcome chat's own notice offers it."""
     with running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         is_account_signed_in=False,
         is_first_listing_running=True,
         is_chat_pinned=True,
@@ -2803,7 +2802,7 @@ def test_a_message_sent_while_a_new_chat_starts_stays_where_it_is_and_is_the_cha
     release_create = tmp_path / "release-create"
     monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
     messenger = RecordingMngrMessenger()
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         try:
             chat = _start_new_chat(page, server)
             # The create is held until released below, so the long wait only covers the chat page's socket,
@@ -2826,6 +2825,48 @@ def test_a_message_sent_while_a_new_chat_starts_stays_where_it_is_and_is_the_cha
         box_once_landed = bubble.bounding_box()
         assert box_once_landed is not None
         assert box_once_landed["y"] == box_while_starting["y"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left_is_sent_to_the_main_chat(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new workspace's owner presses Next on the provider page, which starts the main chat's agent, and sends a
+    message with the launcher's Enter before that agent is up: the message shows in the main chat as a sent one,
+    the composer stays empty, and the agent takes it as it lands, with the welcome ahead of it."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    messenger = RecordingMngrMessenger()
+    with running_workspace(tmp_path, messenger=messenger, is_chat_pinned=True) as server:
+        main_chat_id = server.chat_state.agent_manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        try:
+            _land(page, server)
+            # Entering the workspace, the Imbue Studio app asks for the chat list, whose page tells the shell the
+            # provider page is owed.
+            _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": _client_id(page)})
+            page.frame_locator("#first-run-cover").locator("#first-run-next").click(timeout=30000)
+            expect(page.locator("#first-run-cover")).to_have_count(0, timeout=15000)
+
+            launcher_field = page.locator("[data-launcher-field] textarea")
+            launcher_field.fill("Write hello.py")
+            main_chat_row = page.locator(f'[data-launcher-overlay] [data-launch="{CHAT_APP_NAME}:main"]')
+            expect(main_chat_row).to_have_attribute("data-highlighted", "true", timeout=10000)
+            launcher_field.press("Enter")
+
+            chat = _chat(page, main_chat_id)
+            # The long wait covers the chat page's socket connecting and bringing the provisional record; the
+            # create itself is held until released below.
+            expect(chat.locator(".held-send", has_text="Write hello.py")).to_be_visible(timeout=45000)
+            expect(chat.locator(".message-input-textbox")).to_have_value("")
+            assert messenger.sent == [], "the create is still running, so nothing can have been delivered"
+        finally:
+            release_create.touch()
+
+        wait_for(lambda: len(messenger.sent) > 0, timeout=30.0, error_message="the message never reached the agent")
+        ((_agent_id, delivered),) = messenger.sent
+        assert FIRST_RUN_WELCOME[0].text in delivered
+        assert delivered.endswith("\nWrite hello.py")
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
@@ -2945,8 +2986,6 @@ def _switched_workspace(
 ) -> AbstractContextManager[RunningWorkspace]:
     return running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         session_events=session_events,
         additional_accounts=additional_accounts,
         messenger=messenger,
@@ -4156,8 +4195,6 @@ def _running_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace,
         )
         with running_workspace(
             tmp_path,
-            find_free_port(),
-            find_free_port(),
             extra_rows=(checklist_row,),
             is_chat_pinned=True,
             chat_message_handlers=[
@@ -4467,7 +4504,7 @@ def test_the_tour_waits_for_the_first_conversation_to_leave_its_tree_and_starts_
     """In a new workspace whose first-run chat is still following its tree, an agent going to work starts no tour:
     the chat root told the shell the conversation is under way. The message that ends the tree reaches the shell
     through the chat list's push, and the tour's first card pops out while that same stretch of work goes on."""
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), is_chat_pinned=True) as server:
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
         server.state_dir.mkdir(parents=True, exist_ok=True)
         # A new workspace: the bootstrap marked it on its first boot, so the tour may start by itself.
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
