@@ -188,6 +188,9 @@ NOT_READY_RETRY_INTERVAL_SECONDS = 1.0
 # second or two of its create.
 UNKNOWN_RETRY_WINDOW_SECONDS = 5.0
 UNKNOWN_RETRY_INTERVAL_SECONDS = 0.5
+# The pause before a recurrence's call is repeated after its connection dropped, and before
+# each repeat that follows it.
+DROPPED_RETRY_INTERVAL_SECONDS = 1.0
 
 
 class Outcome(Enum):
@@ -622,26 +625,47 @@ def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
 def _start_recurrence(
     base_url: str,
     request: RecurrenceRequest,
+    post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer],
     clock: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> int:
+    """Make the call of ``newRecurrence``, every attempt with the same body, and print its answer.
+
+    Provisional (C1): once an attempt was dropped after its request was sent, the call may have
+    started, and a 2 would have the caller start it again its older way; so from then on only an
+    answer ends the call. A failed connect and a 503 are repeated too, with no bound but the
+    caller's own.
+    """
     path = recurrence_request_path(request.key)
     body = recurrence_request_body(request)
     started_at = clock()
+    is_any_attempt_dropped = False
     while True:
         try:
-            answer = post_json(base_url, path, body)
+            answer = post(base_url, path, body)
         except ChatAppUnreachableError as exc:
-            print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
-            return EXIT_RECURRENCE_NOT_TAKEN
+            if not is_any_attempt_dropped:
+                print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
+                return EXIT_RECURRENCE_NOT_TAKEN
+            print(
+                f"The chat app is not back since it dropped the recurrence's request: {exc}",
+                file=sys.stderr,
+            )
+            sleep(DROPPED_RETRY_INTERVAL_SECONDS)
+            continue
         except (OSError, http.client.HTTPException) as exc:
+            is_any_attempt_dropped = True
             print(
                 f"The chat app dropped the recurrence's request, which is repeated: {exc}",
                 file=sys.stderr,
             )
+            sleep(DROPPED_RETRY_INTERVAL_SECONDS)
             continue
         if answer.status == 503:
-            if clock() - started_at >= NOT_READY_RETRY_WINDOW_SECONDS:
+            if (
+                not is_any_attempt_dropped
+                and clock() - started_at >= NOT_READY_RETRY_WINDOW_SECONDS
+            ):
                 return _end_a_recurrence_with_no_answer_to_print(answer.detail)
             sleep(NOT_READY_RETRY_INTERVAL_SECONDS)
             continue
@@ -1174,6 +1198,7 @@ def main(
     stdin: IO[str] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer] = post_json,
 ) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -1200,6 +1225,7 @@ def main(
                 account=args.account,
                 adopt_chat_id=args.adopt_chat,
             ),
+            post,
             clock,
             sleep,
         )
