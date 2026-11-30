@@ -175,7 +175,7 @@ def wake_skill(
             answer.is_chat_created,
             clock.now(),
             START_DEADLINE,
-            None,
+            answer.opening_event_id,
             deadline,
             (),
             on_blocked,

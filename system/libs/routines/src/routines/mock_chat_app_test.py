@@ -59,6 +59,9 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=list, description="What each call of newRecurrence answers, in order; the last repeats"
     )
     calls: list[RecurrenceCall] = Field(default_factory=list, description="Every call of newRecurrence, in order")
+    cursors: list[str | None] = Field(
+        default_factory=list, description="The cursor of every read of the agent's message, in order"
+    )
 
     def script(self, chat_id: str, statuses: tuple[ChatStatusWord, ...], reply: str | None) -> None:
         self.chats[chat_id] = ScriptedChat(statuses=statuses, reply=reply)
@@ -103,6 +106,7 @@ class ScriptedChatApp(ChatAppInterface):
         return self.event_ids.get(chat_id)
 
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
+        self.cursors.append(cursor_event_id)
         chat = self.chats.get(chat_id)
         return chat.reply if chat is not None else None
 
