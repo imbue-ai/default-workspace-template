@@ -1138,15 +1138,27 @@ def _attributed_send(
     )
 
 
+def _attribution_for_chat(
+    state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
+) -> _AttributedSend:
+    """The text the agent is handed for a send to an existing chat, and its annotation, for the harness the chat's
+    state says the words are for; nothing is recorded yet."""
+    return _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
+
+
+def _recorded_delivery(state: ChatAppState, chat_id: ChatId, attributed: _AttributedSend) -> str:
+    """The text the agent is handed, its annotation recorded before delivery."""
+    if attributed.annotation is not None:
+        state.authors.record(chat_id, attributed.annotation)
+    return attributed.delivered_text
+
+
 def _attributed_delivery(
     state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
 ) -> str:
     """The text the agent is handed for a send to an existing chat, its annotation recorded before delivery, for
     the harness the chat's state says the words are for."""
-    attributed = _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
-    if attributed.annotation is not None:
-        state.authors.record(chat_id, attributed.annotation)
-    return attributed.delivered_text
+    return _recorded_delivery(state, chat_id, _attribution_for_chat(state, chat_id, message, message_id, identity))
 
 
 def _is_author_prefixed(state: ChatAppState, chat_id: ChatId, target_kind: ChatKind | None) -> bool:
@@ -1330,7 +1342,12 @@ def _send_message(
     # chats' folders for an id that is no chat's, such as ``..``).
     if _find_active_agent(chat_id) is None and not _is_chat_being_created(agent_manager, parsed):
         return _chat_not_found_response(chat_id)
-    delivered_text = _attributed_delivery(state, parsed, send_message_request.message, message_id, request_identity())
+    attributed = _attribution_for_chat(state, parsed, send_message_request.message, message_id, request_identity())
+    # A late answer to a request a previous recurrence left pending reaches no chat, so it has no effect on one: no
+    # annotation is recorded, and no chat is named from it.
+    if agent_manager.drop_late_answer(parsed, attributed.delivered_text):
+        return model_response(SendMessageResponse(status="ok"))
+    delivered_text = _recorded_delivery(state, parsed, attributed)
     if _find_active_agent(chat_id) is None:
         if _hold_send_for_chat_being_created(
             state, parsed, send_message_request, delivered_text, message_id, request_identity()
