@@ -92,7 +92,11 @@ class BackgroundTaskReader(FrozenModel):
 
     def end_runners(self, chat_id: ChatId) -> tuple[BackgroundTask, ...]:
         """End the chat's ``run_in_background.py`` runners, their commands with them, and remove their markers, so
-        that none reports into the agent that takes the chat over next; returns those it signalled, oldest first."""
+        that none reports into the agent that takes the chat over next; returns those it signalled, oldest first.
+
+        An OSError from listing the chat's directory or reading a marker in it propagates: the chat's runners may
+        then still be running, which the caller must not take for none.
+        """
         return tuple(BackgroundTask(**task._asdict()) for task in markers.end_runners(self.root, str(chat_id)))
 
     def create_root(self) -> None:
