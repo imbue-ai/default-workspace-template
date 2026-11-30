@@ -24,6 +24,7 @@ from imbue.chat.harnesses.message_display import SecretResolutionVerdict
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_NOTE_TAG
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_LANDED
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_NOT_LANDED
+from imbue.chat.harnesses.message_display import answered_request_id
 from imbue.chat.harnesses.message_display import classify_user_message
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.harnesses.message_display import is_non_turn_tail
@@ -634,3 +635,10 @@ def test_a_message_without_a_prefix_is_stamped_as_before() -> None:
     assert "author_name" not in event
     assert event["display"] == DisplayKind.HIDDEN.value
     assert event["non_turn_tail"] is True
+
+
+@pytest.mark.parametrize("resolution", ["granted", "denied", "error"])
+def test_a_tagged_permission_notice_answers_the_request_it_names(resolution: str) -> None:
+    notice = f"Your permission request for GitHub was {resolution}. (resolution: {resolution}, request_id: r1)"
+
+    assert answered_request_id(notice) == "r1"

@@ -574,6 +574,14 @@ def classify_delivered_message(content: str, *, is_meta: bool = False) -> Messag
 
 
 @pure
+def answered_request_id(text: str) -> str | None:
+    decision = classify_delivered_message(text)
+    if decision is None or decision.display is not DisplayKind.PERMISSION_RESOLUTION:
+        return None
+    return decision.request_id
+
+
+@pure
 def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
     """True for a user message that is NOT a genuine turn awaiting a reply.
 
