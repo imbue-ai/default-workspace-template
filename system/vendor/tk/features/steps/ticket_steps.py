@@ -72,17 +72,19 @@ Description
     return ticket_path
 
 
-def run_command_as_agent(context, command, agent_name, recurrence_id):
-    """Run a command as the agent ``agent_name``, in the recurrence
-    ``recurrence_id`` when one is given and in none otherwise."""
+def run_command_as_agent(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command as the agent ``agent_name``, of the chat ``chat_id`` and
+    in the recurrence ``recurrence_id``. A chat or recurrence of None leaves
+    its variable out of the environment, whatever the runner's own holds."""
     command = command.replace('\\"', '"')
     ticket_script = get_ticket_script(context)
     cmd = command.replace('ticket ', f'{ticket_script} ', 1)
     env = os.environ.copy()
     env['MNGR_AGENT_NAME'] = agent_name
-    env.pop('MINDS_RECURRENCE_ID', None)
-    if recurrence_id is not None:
-        env['MINDS_RECURRENCE_ID'] = recurrence_id
+    for name, value in (('MINDS_CHAT_ID', chat_id), ('MINDS_RECURRENCE_ID', recurrence_id)):
+        env.pop(name, None)
+        if value is not None:
+            env[name] = value
     cwd = getattr(context, 'working_dir', context.test_dir)
     result = subprocess.run(
         cmd,
@@ -319,7 +321,16 @@ def step_run_command_on_created_ticket(context, command):
 def step_run_command_as_agent_in_recurrence(context, command, agent_name, recurrence_id):
     """Run a command as an agent of a recurring chat, which carries its
     recurrence's id in MINDS_RECURRENCE_ID."""
-    run_command_as_agent(context, command, agent_name, recurrence_id)
+    run_command_as_agent(context, command, agent_name, None, recurrence_id)
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" of chat "(?P<chat_id>[^"]+)"(?: in recurrence "(?P<recurrence_id>[^"]*)")?')
+def step_run_command_as_agent_of_chat(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command as an agent the chat app made for the chat ``chat_id``
+    (MINDS_CHAT_ID), in the recurrence ``recurrence_id`` (MINDS_RECURRENCE_ID)
+    when the step names one, which may be empty, and with no recurrence
+    otherwise."""
+    run_command_as_agent(context, command, agent_name, chat_id, recurrence_id)
 
 
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)"')
@@ -327,7 +338,7 @@ def step_run_command_as_agent(context, command, agent_name):
     """Run a command with MNGR_AGENT_NAME set so create/start exercise
     the agent-aware code paths (stamping `agent:`, auto-self-assign on
     start, etc)."""
-    run_command_as_agent(context, command, agent_name, None)
+    run_command_as_agent(context, command, agent_name, None, None)
 
 
 
