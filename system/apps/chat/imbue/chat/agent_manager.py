@@ -3952,7 +3952,7 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
-            deliver=capabilities.deliver,
+            deliver=self._dropping_late_answers(capabilities.deliver),
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             apply_launch_fast_mode=self.apply_launch_fast_mode,
@@ -3984,7 +3984,7 @@ class AgentManager:
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
             account_dir=account_dir,
-            deliver=capabilities.deliver,
+            deliver=self._dropping_late_answers(capabilities.deliver),
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             drain_to_composer=capabilities.drain_to_composer,
@@ -4011,7 +4011,7 @@ class AgentManager:
 
     def _held_send_delivery(self, capabilities: HandoffCapabilities) -> HeldSendDelivery:
         return HeldSendDelivery(
-            deliver=capabilities.deliver,
+            deliver=self._dropping_late_answers(capabilities.deliver),
             sleep=self._pause,
             is_stopping=self._shutdown_event.is_set,
             report_undelivered=self._report_undelivered_held_send,
@@ -4076,7 +4076,7 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
-            deliver=self._deliver_through_switch_capabilities,
+            deliver=self._dropping_late_answers(self._deliver_through_switch_capabilities),
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             apply_launch_fast_mode=self.apply_launch_fast_mode,
@@ -4443,6 +4443,19 @@ class AgentManager:
             _loguru_logger.info(
                 "Chat {}: ended {} background command(s) before its next recurrence", chat_id, len(ended)
             )
+
+    def _dropping_late_answers(
+        self, deliver: Callable[[AgentInfo, str, str], SendOutcome]
+    ) -> Callable[[AgentInfo, str, str], SendOutcome]:
+        """``deliver``, through which every held send is handed over, except that the late answer to a request a
+        previous recurrence of the agent's chat left pending is dropped, and counts as delivered (spec section 7.3)."""
+
+        def deliver_unless_late_answer(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+            if self.drop_late_answer(self.chat_id_of_agent(agent_info.id), text):
+                return SendOutcome.OK
+            return deliver(agent_info, text, message_id)
+
+        return deliver_unless_late_answer
 
     def _deliver_through_switch_capabilities(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
         return self._require_switch_capabilities().deliver(agent_info, text, message_id)

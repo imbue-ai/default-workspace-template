@@ -15660,3 +15660,37 @@ def test_the_requests_a_commit_that_could_not_write_the_record_noted_are_written
 
     assert abandoned_while_unwritten == ()
     assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == (request_id,)
+
+
+def _permission_answer(request_id: str) -> str:
+    """The desktop app's notice that the user answered a permission request."""
+    return f"Your permission request for GitHub was granted. (resolution: granted, request_id: {request_id})"
+
+
+def test_a_late_answer_held_during_the_recurrence_that_abandons_its_request_is_dropped_where_the_held_sends_go(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3: the user answers while the call that replaces the asking run is in flight; the answer is
+    held, the commit notes the request as abandoned, and the handover of the held sends drops the answer, which
+    reaches no agent, and lets the request leave the list. A message held beside it is delivered."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    request_id = f"perm-{uuid4().hex}"
+    with chat.manager._lock:
+        chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {request_id}
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call(interrupt=True))
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(chat.chat_id, "m-answer", _permission_answer(request_id), HeldSendOrigin.SCRIPT)
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        mngr.release("create")
+        started = _started(answer.result(timeout=30))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
+    assert held_deliveries == [f"deliver {started.answer.agent_id} m-held"]
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == ()
