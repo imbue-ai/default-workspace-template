@@ -15409,3 +15409,35 @@ def test_a_recurrence_whose_runners_cannot_be_ended_fails_naming_that_step_is_un
     assert record is not None and record.handoff is None and record.member_agent_ids == (chat.chat_id,)
     assert previous is not None and previous.state == ("STOPPED" if is_after_the_stop else "RUNNING")
     assert following.answer.recurrence == 2
+
+
+_HELD_REPORT_TEXT: Final[str] = (
+    "<background-task-report>\n<summary>nightly export finished (exit 0)</summary>\n"
+    "wrote 7193 rows\n</background-task-report>"
+)
+
+
+def test_a_background_tasks_report_held_during_a_recurrence_reaches_no_agent_and_a_message_held_beside_it_does(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3: a report held during the call is the previous recurrence's task's, so the commit's
+    delivery of the held sends drops it; a person's message held beside it reaches the next agent."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(chat.chat_id, "r-held", _HELD_REPORT_TEXT, HeldSendOrigin.SCRIPT)
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        mngr.release("create")
+        started = _started(answer.result(timeout=30))
+        record = _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    next_id = started.answer.agent_id
+    held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
+    assert held_deliveries == [f"deliver {next_id} m-held"]
+    assert record.handoff is None

@@ -36,6 +36,7 @@ from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.message_display import split_background_task_reports
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentStateItem
@@ -65,6 +66,7 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 
 logger = _loguru_logger
@@ -829,8 +831,9 @@ class RecurrenceRunner:
         handoff = replacement.handoff
         self._deps.request_window(replacement.chat_id)
         try:
+            self._deps.update_record(replacement.chat_id, handoff.handoff_id, _without_held_background_task_reports)
             self._replacement.deliver_held_sends(replacement.chat_id, handoff.handoff_id, handoff.next_agent_id)
-        except (HandoffCancelledError, ReplacementStepError) as e:
+        except (HandoffCancelledError, ReplacementStepError, ChatRecordError, OSError) as e:
             logger.warning(
                 "Recurring chat {}: the sends held during the call were not all delivered: {}", replacement.key, e
             )
@@ -995,6 +998,23 @@ def _successor_creation(replacement: RecurrenceReplacement) -> SuccessorCreation
             recurrence_id=recurrence_id_of_first_agent(handoff.next_agent_id), recurrence_seq=replacement.recurrence
         ),
     )
+
+
+@pure
+def _is_background_task_report(text: str) -> bool:
+    """Whether a message is wholly a background task's report, with no person's words beside it."""
+    words, reports = split_background_task_reports(text)
+    return bool(reports) and not words
+
+
+@pure
+def _without_held_background_task_reports(record: ChatRecord) -> ChatRecord:
+    """The record with the background tasks' reports off its call's held sends: each was held during the call, so
+    it is a task of the previous recurrence's, and reaches no agent (spec section 7.3)."""
+    handoff = record.handoff
+    assert handoff is not None, "update_record only applies to the record carrying the call"
+    kept = tuple(held for held in handoff.held_sends if not _is_background_task_report(held.text))
+    return record.with_converging(handoff.model_copy_update(to_update(handoff.field_ref().held_sends, kept)))
 
 
 @pure
