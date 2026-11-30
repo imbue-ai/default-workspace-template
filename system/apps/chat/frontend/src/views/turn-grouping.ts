@@ -45,6 +45,11 @@
  * A turn the agent did nothing in (two boundaries back to back) keeps no copy
  * either, so the step is drawn again at most once, under the later boundary.
  *
+ * A switch into another recurrence of a recurring chat (one that carries
+ * `recurrence_start`) is where both step rules stop: it carries no step over, and
+ * the pending roster at the tail lists only the steps created after the last such
+ * switch. The section it opens holds its divider.
+ *
  * A system chip or notice (Stop-hook feedback, a browser-fleet nudge, a finished
  * background task, a bash-mode command and its output) breaks the timeline the
  * same way, though it is not a turn the user took: it lands between two of the
