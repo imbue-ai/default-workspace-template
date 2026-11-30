@@ -161,6 +161,7 @@ from imbue.chat.models import AgentStateItem
 from imbue.chat.models import AgentStopError
 from imbue.chat.models import ChatAccountBinding
 from imbue.chat.models import ChatConvergingError
+from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import CreatedChat
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffFailedStep
@@ -12034,3 +12035,123 @@ def test_a_recipe_title_no_agent_can_be_named_after_is_a_request_the_chat_app_ca
     assert store.read() == RecurringChatsFile()
     assert manager.get_provisional_chats() == []
     assert not argv_log.exists()
+
+
+def _write_mngr_binary_whose_gated_first_create_fails(tmp_path: Path) -> tuple[str, Path, Path]:
+    """A stand-in ``mngr`` whose first create blocks until the returned go-file exists and then exits 3; every later
+    create, and every other command, succeeds at once. Every argv is appended to the returned log."""
+    go_path = tmp_path / "mngr-go"
+    log_path = tmp_path / "mngr-argv.log"
+    count_path = tmp_path / "mngr-creates"
+    script = tmp_path / "fake-mngr"
+    script.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log_path}"\n'
+        'if [ "$1" = "create" ]; then\n'
+        f'    echo x >> "{count_path}"\n'
+        f'    if [ "$(wc -l < "{count_path}")" -eq 1 ]; then\n'
+        f'        while [ ! -e "{go_path}" ]; do sleep 0.05; done\n'
+        "        exit 3\n"
+        "    fi\n"
+        "fi\n"
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return str(script), go_path, log_path
+
+
+def _wait_for_the_create_and_read_the_log(
+    manager: AgentManager, chat_id: ChatId, argv_log: Path, is_waiting: threading.Event
+) -> tuple[ChatCreationOutcome | None, list[str]]:
+    """What a caller that waits on the chat's create is told, and what ``mngr`` had been asked to do by then."""
+    is_waiting.set()
+    outcome = manager.wait_for_chat_creation(chat_id, timeout=10.0)
+    return outcome, argv_log.read_text().splitlines()
+
+
+def test_a_waited_create_whose_chat_is_discarded_is_told_of_the_delete_once_the_create_has_landed(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ordinary chat discarded while it is created: whoever waits on its create is answered when the create
+    lands and its agent has been destroyed, not left to wait out the bound of the wait."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    is_waiting = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            created = manager.create_chat("Short lived")
+            waiter = pool.submit(_wait_for_the_create_and_read_the_log, manager, created.chat_id, argv_log, is_waiting)
+            _wait_until_the_create_has_started(argv_log)
+            assert is_waiting.wait(timeout=10)
+            assert manager.discard_provisional_chat(created.chat_id) is True
+            go_path.touch()
+            outcome, argv_lines_when_told = waiter.result(timeout=20)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert outcome == ChatCreationOutcome(is_created=False, error="The chat was deleted while it was being created.")
+    assert argv_lines_when_told[-1] == f"destroy {created.chat_id} --force"
+
+
+def test_a_waited_create_that_fails_after_its_chat_was_discarded_is_told_of_the_delete(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chat is gone from every page, so the reason its create failed for is nobody's to act on: the waiter
+    is told the chat was deleted, once the create and its one second try have both ended."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    is_waiting = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            created = manager.create_chat("Short lived")
+            waiter = pool.submit(_wait_for_the_create_and_read_the_log, manager, created.chat_id, argv_log, is_waiting)
+            _wait_until_the_create_has_started(argv_log)
+            assert is_waiting.wait(timeout=10)
+            assert manager.discard_provisional_chat(created.chat_id) is True
+            go_path.touch()
+            outcome, argv_lines_when_told = waiter.result(timeout=20)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert outcome == ChatCreationOutcome(is_created=False, error="The chat was deleted while it was being created.")
+    assert [line.split()[0] for line in argv_lines_when_told] == ["create", "destroy", "create"]
+
+
+def test_a_waited_create_is_told_how_its_second_try_ended_when_the_stream_saw_the_first_tries_agent_come_and_go(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mngr lists an agent once it is provisioned, so a first try that fails later leaves one the stream has
+    listed, and the destroy ahead of the second try has the stream drop it again. That removal forgets the chat's
+    per-chat records, and the waiter is still owed the answer of the second try."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    mngr_binary, go_path, argv_log = _write_mngr_binary_whose_gated_first_create_fails(tmp_path)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    manager.note_agent_list_known()
+    is_waiting = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            created = manager.create_chat("Second try")
+            waiter = pool.submit(_wait_for_the_create_and_read_the_log, manager, created.chat_id, argv_log, is_waiting)
+            _wait_until_the_create_has_started(argv_log)
+            assert is_waiting.wait(timeout=10)
+            half_made = _agent_details("Second-try", agent_id=MngrAgentId(created.chat_id))
+            manager._handle_observe_event(make_agent_state_event(half_made))
+            manager._handle_observe_event(make_agent_removed_event(half_made.id, half_made.name, half_made.host.id))
+            go_path.touch()
+            outcome, argv_lines_when_told = waiter.result(timeout=20)
+            agent = manager.get_agent_by_id(created.chat_id)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert outcome is not None and outcome.is_created and outcome.error == ""
+    assert agent is not None
+    assert [line.split()[0] for line in argv_lines_when_told] == ["create", "destroy", "create"]
