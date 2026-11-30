@@ -83,3 +83,14 @@ def test_a_leads_worker_is_stopped_and_an_unlabelled_agent_or_another_leads_work
     )
 
     assert workers_to_stop(agents, lead_ids=(lead_id,)) == (worker_id,)
+
+
+def test_a_workers_own_worker_is_stopped_before_it() -> None:
+    lead_id, worker_id, nested_worker_id = (_agent_id() for _ in range(3))
+    agents = (
+        _running_agent(lead_id, lead_id=None),
+        _running_agent(worker_id, lead_id=lead_id),
+        _running_agent(nested_worker_id, lead_id=worker_id),
+    )
+
+    assert workers_to_stop(agents, lead_ids=(lead_id,)) == (nested_worker_id, worker_id)
