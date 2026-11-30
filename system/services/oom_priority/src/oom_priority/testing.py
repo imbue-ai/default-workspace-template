@@ -2,18 +2,21 @@
 
 The cgroup headroom publisher's policy (``cgroup_meminfo``) and the supervisord program that
 runs it (``bin/publish_cgroup_meminfo.py``) are tested against the same fake cgroup v2 memory
-controller; the supervisord socket reader (``supervisor_rpc``) and the System Monitor app's
-Stop actions against the same stand-in for supervisord's control socket; the agent-pid
-registry and its readers against the same fake ``/proc`` processes.
+controller; the supervisord socket reader (``supervisor_rpc``) against a stand-in for
+supervisord's control socket; ``stopping`` and the System Monitor app's Stop actions against
+the same stand-in for the routes that stop things; the agent-pid registry and its readers
+against the same fake ``/proc`` processes.
 """
 
+import json
 import socketserver
 import tempfile
 import threading
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from xmlrpc.server import SimpleXMLRPCDispatcher, SimpleXMLRPCRequestHandler
 
 
@@ -107,3 +110,47 @@ def fake_supervisord(**methods: Callable[..., Any]) -> Generator[Path, None, Non
             server.shutdown()
             serving.join(timeout=5)
             server.server_close()
+
+
+class FakeStopRoutes(NamedTuple):
+    """The stand-in's base URL, and the path of every POST it has answered, in order."""
+
+    url: str
+    asked: list[str]
+
+
+@contextmanager
+def fake_stop_routes(
+    refusals: Mapping[str, tuple[int, dict[str, Any]]] | None = None,
+) -> Generator[FakeStopRoutes, None, None]:
+    """A stand-in for the chat app, the shell and the Screen service, served on a thread for the duration of
+    the block: it records the path of each POST and answers 200, or the status and JSON body ``refusals``
+    gives for that path."""
+    asked: list[str] = []
+    answers = dict(refusals or {})
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            asked.append(self.path)
+            status, body = answers.get(self.path, (200, {"ok": True}))
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    serving = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}
+    )
+    serving.start()
+    try:
+        yield FakeStopRoutes(f"http://127.0.0.1:{server.server_port}", asked)
+    finally:
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()

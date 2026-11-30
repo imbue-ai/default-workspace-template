@@ -1,54 +1,27 @@
 """Tests for what the Stop buttons do: a chat's code checkers by signal, one of the user's apps by quitting it
 through the shell, and a chat or a browser through its owner, as ``oom_priority.stopping`` stops them."""
 
-import json
 import subprocess
 import sys
-import threading
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 from oom_priority.processes import Process
 from oom_priority.stopping import StopEndpoints
+from oom_priority.testing import FakeStopRoutes, fake_stop_routes
 
 from system_monitor import actions
 
 
-class _Owners(BaseHTTPRequestHandler):
-    """A stand-in for the chat app, the shell and the Screen service: it records each request and answers 200."""
-
-    asked: list[str] = []
-
-    def do_POST(self) -> None:
-        _Owners.asked.append(self.path)
-        payload = json.dumps({"ok": True}).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
-
-
 @pytest.fixture
-def endpoints(tmp_path: Path) -> Iterator[StopEndpoints]:
-    server = HTTPServer(("127.0.0.1", 0), _Owners)
-    serving = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.05}
-    )
-    serving.start()
-    _Owners.asked = []
-    url = f"http://127.0.0.1:{server.server_port}"
-    try:
-        yield StopEndpoints(tmp_path, url, url, url)
-    finally:
-        server.shutdown()
-        serving.join(timeout=5)
-        server.server_close()
+def owners() -> Iterator[FakeStopRoutes]:
+    with fake_stop_routes() as routes:
+        yield routes
+
+
+def _endpoints(tmp_path: Path, owners: FakeStopRoutes) -> StopEndpoints:
+    return StopEndpoints(tmp_path, owners.url, owners.url, owners.url)
 
 
 def _registry(tmp_path: Path) -> Path:
@@ -61,9 +34,10 @@ def _registry(tmp_path: Path) -> Path:
 
 
 def test_only_the_users_own_apps_are_quit_and_through_the_shell_which_closes_their_windows(
-    tmp_path: Path, endpoints: StopEndpoints
+    tmp_path: Path, owners: FakeStopRoutes
 ) -> None:
     registry = _registry(tmp_path)
+    endpoints = _endpoints(tmp_path, owners)
 
     actions.stop_app("budget-app", registry=registry, endpoints=endpoints)
     with pytest.raises(actions.StopRefusedError) as built_in:
@@ -71,16 +45,17 @@ def test_only_the_users_own_apps_are_quit_and_through_the_shell_which_closes_the
 
     assert built_in.value.status == 403
     # The app is quit by its name, not its program; the built-in one was never asked about.
-    assert _Owners.asked == ["/api/apps/budget/quit"]
+    assert owners.asked == ["/api/apps/budget/quit"]
 
 
 def test_a_chat_and_a_browser_are_stopped_through_their_owners(
-    endpoints: StopEndpoints,
+    tmp_path: Path, owners: FakeStopRoutes
 ) -> None:
+    endpoints = _endpoints(tmp_path, owners)
     actions.stop("chat", "chat-123", endpoints)
     actions.stop("browser", "browser-1", endpoints)
 
-    assert _Owners.asked == ["/api/chats/chat-123/stop", "/browsers/browser-1/stop"]
+    assert owners.asked == ["/api/chats/chat-123/stop", "/browsers/browser-1/stop"]
 
 
 def test_a_chats_code_checkers_are_told_to_stop_and_a_chat_without_any_is_refused() -> (
