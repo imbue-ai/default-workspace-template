@@ -4634,7 +4634,9 @@ class AgentManager:
         now = datetime.now(timezone.utc)
         record = self._chat_record_by_id.get(chat.chat_id)
         record = record if record is not None else self._first_record_locked(chat.chat_id, agent, now)
-        names = next_agent_names(agent.name, agent.labels.get("display_name") or agent.name)
+        names = next_agent_names(
+            agent.name, agent.labels.get("display_name") or agent.name, self._taken_names_locked(agent.id)
+        )
         handoff = replacement_handoff_record(
             handoff_id=uuid4().hex,
             request_id=call.request_id,
