@@ -179,8 +179,10 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
@@ -11530,4 +11532,36 @@ def test_a_keys_first_call_naming_an_account_that_is_not_signed_in_is_refused_an
     assert refusal.reason is RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
     assert "signed out" in refusal.detail
     assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
+
+
+@pytest.mark.parametrize(
+    ("payload", "words_of_the_detail"),
+    [
+        pytest.param('{"version": 2, "chats": {}}', "is version 2", id="a newer version"),
+        pytest.param("{not json", "not valid JSON", id="cannot be parsed"),
+    ],
+)
+def test_a_pointer_file_this_build_cannot_read_refuses_every_call_as_unavailable_and_is_never_written(
+    payload: str,
+    words_of_the_detail: str,
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Spec section 11.1: a chat app that cannot read the file must not create a second chat for a key it holds."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    path.write_text(payload)
+    manager, _store = _recurrence_manager(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, store=FileRecurringChatsStore(path=path)
+    )
+    try:
+        refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    assert words_of_the_detail in refusal.detail
+    assert path.read_text() == payload
     assert not argv_log.exists()
