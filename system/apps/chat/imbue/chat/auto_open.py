@@ -194,9 +194,9 @@ class AutoOpenReactor(MutableModel):
     def request_open(self, chat_id: ChatId) -> None:
         """A chat this app opened on its own (a seeded chat) is owed its window like a labeled one.
 
-        Held and retried the same way, so a chat seeded while nobody was connected (the Imbue
-        Studio app seeds the workspace's first chat before its window shows the workspace) gets its
-        window when the first client connects.
+        Held and retried the same way, so a chat seeded while nobody was connected (a new
+        workspace opens its first chat at its first boot, before any window shows the workspace)
+        gets its window when the first client connects.
         """
         if self.ledger.is_delivered(chat_id):
             return
