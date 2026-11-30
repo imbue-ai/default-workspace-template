@@ -466,3 +466,21 @@ def test_a_call_in_flight_always_says_whether_it_stopped_a_busy_recurrence() -> 
 
     with pytest.raises(ValidationError, match="is_busy_replaced"):
         RecurrenceCallInFlight.model_validate(without_busy_replaced)
+
+
+@pytest.mark.parametrize(
+    ("entry", "handoff_id"),
+    [
+        pytest.param(_first_call_entry(), uuid4().hex, id="creating_the_chat_with_a_replacement"),
+        pytest.param(_replacement_in_flight_entry(), None, id="replacing_with_no_replacement"),
+    ],
+)
+def test_a_call_in_flight_names_a_replacement_exactly_when_the_chat_exists(
+    entry: RecurringChatEntry, handoff_id: str | None
+) -> None:
+    """The replacement's id is minted before either file is written, and a chat being created has no record."""
+    assert entry.in_flight is not None
+    call = {**entry.in_flight.model_dump(), "handoff_id": handoff_id}
+
+    with pytest.raises(ValidationError, match="handoff_id"):
+        entry.model_validate({**entry.model_dump(), "in_flight": call})
