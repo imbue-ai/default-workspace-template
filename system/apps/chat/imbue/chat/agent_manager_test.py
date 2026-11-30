@@ -15780,3 +15780,13 @@ def test_the_idle_recurring_chats_are_the_keyed_chats_whose_status_the_chat_list
         )
 
     assert manager.list_idle_recurring_chat_ids() == [idle]
+
+
+def test_the_manager_gives_its_prioritizer_the_idle_recurring_chats(broadcaster: WebSocketBroadcaster) -> None:
+    """Spec section 8.1: the prioritizer reads the idle recurring chats from the manager on each pass. Its pass reads
+    pids from the workspace's registry and writes ``/proc``, so the wiring is pinned as the writer's is above."""
+    manager = AgentManager.build(broadcaster)
+    try:
+        assert manager._oom_prioritizer._list_idle_recurring_chat_ids == manager.list_idle_recurring_chat_ids
+    finally:
+        manager.stop()
