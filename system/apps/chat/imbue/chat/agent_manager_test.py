@@ -14475,3 +14475,24 @@ def test_the_next_agent_of_a_chat_taken_up_is_created_from_the_recipe_as_the_fir
     ):
         assert f"--label {label}" in create
     assert f"--env MINDS_RECURRENCE_ID=recurrence-{next_id}" in create
+
+
+def test_the_next_agent_of_a_chat_taken_up_is_named_after_the_chats_title_and_not_the_recipes(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.1 and 5.3: the title is the chat's, which its agent's ``display_name`` carries, and a recipe's
+    title is used only when the call creates the chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        started = _started(
+            chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(title="Morning digest", adopt_chat_id=chat.chat_id))
+        )
+        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    create = next(line for line in mngr.lines() if line.startswith("create "))
+    assert create.split()[1] == "Daily-news" and f"--label display_name={_ROUTINE_CHAT_TITLE}" in create
+    assert (started.name, started.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
+    assert snapshot is not None and (snapshot.name, snapshot.title) == ("Daily-news", _ROUTINE_CHAT_TITLE)
