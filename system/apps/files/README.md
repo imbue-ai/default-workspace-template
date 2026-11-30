@@ -252,5 +252,5 @@ windows.
 drawn with its text and the page count, jumping and zooming, drawing inside a frame
 with the shell's sandbox list, the PDF frame's lack of an origin and of the network,
 links within and out of a document, the character maps reaching the frame through
-the page, a damaged PDF, and a large PDF whose first page shows after under half of
-it is read.
+the page, a damaged PDF and a password-protected one, and a large PDF whose first
+page shows after under half of it is read.
