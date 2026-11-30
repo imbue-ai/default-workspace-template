@@ -131,17 +131,19 @@ class RecurrenceDeps(FrozenModel):
     create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
     # Wait, with no bound, until the chat's create has settled.
     wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
-    # Close the call of the given request id as started: the key's entry on its new recurrence, the answer kept.
+    # Close the call of the given request id as started, and answer it: the key's entry on its new recurrence, with
+    # the answer kept for a repeat.
     close_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
     # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder.
     discard_created_chat: Callable[[ChatId], None]
-    # Close a call that created nothing that is kept: the key has no entry again, and no answer is stored.
-    close_undone_first_call: Callable[[RecurringChatKey], None]
+    # Close a call that created nothing that is kept, and answer it: the key has no entry again, and no answer is
+    # stored.
+    close_undone_first_call: Callable[[RecurringChatKey, RecurrenceFailed], None]
 
 
 class RecurrenceRunner:
-    """Orders the steps of one call. The manager's callables take the manager's lock, so no step may be called with
-    that lock held."""
+    """Orders the steps of one call and answers it, each through the manager's callables. Those take the manager's
+    lock, so no step may be called with that lock held."""
 
     _deps: RecurrenceDeps
 
@@ -151,8 +153,8 @@ class RecurrenceRunner:
         runner._deps = deps
         return runner
 
-    def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> RecurrenceAnswer:
-        """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1).
+    def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> None:
+        """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1), and answer the call.
 
         A create that fails is undone: no chat exists, the key has no entry, and no answer is kept, so a repeat
         of the request tries again.
@@ -161,9 +163,10 @@ class RecurrenceRunner:
         outcome = self._deps.wait_for_chat_creation(chat_id)
         if outcome is None or not outcome.is_created:
             self._deps.discard_created_chat(chat_id)
-            self._deps.close_undone_first_call(key)
             detail = outcome.error if outcome is not None and outcome.error else _NO_REASON_GIVEN_DETAIL
-            return RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
+            failed = RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
+            self._deps.close_undone_first_call(key, failed)
+            return
         started = RecurrenceStarted(
             chat_id=created.chat_id,
             name=created.name,
@@ -178,4 +181,3 @@ class RecurrenceRunner:
             ),
         )
         self._deps.close_started(key, call.request_id, started)
-        return started
