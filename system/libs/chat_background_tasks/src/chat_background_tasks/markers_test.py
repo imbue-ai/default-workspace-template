@@ -223,3 +223,23 @@ def test_ending_the_runners_of_a_chat_with_no_directory_ends_nothing(
 ) -> None:
     assert markers.end_runners(marker_root, _CHAT_ID) == []
     assert not marker_root.exists()
+
+
+@pytest.mark.skipif(
+    not Path("/proc/self/stat").exists(),
+    reason="needs Linux's /proc/<pid>/stat for a process's start time",
+)
+def test_ending_a_chats_runners_spares_a_process_that_took_a_dead_runners_pid(
+    marker_root: Path,
+) -> None:
+    """After a restart pids are handed out again; the process now holding a dead runner's pid is not the runner."""
+    with stand_in_runner() as stranger:
+        pid = stranger.process.pid
+        task = runner_task("recycled", "2026-10-08T10:00:00+00:00", pid=pid)._replace(
+            pid_start=str(int(markers.process_start_time(pid)) + 1)
+        )
+        markers.write_marker(marker_root, _CHAT_ID, task)
+
+        assert markers.end_runners(marker_root, _CHAT_ID) == []
+        assert stranger.process.poll() is None
+        assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
