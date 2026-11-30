@@ -396,8 +396,9 @@ every module here -- is stdlib-only, so the hooks (which run under a plain
 
 `system/services/oom_priority/bin/workspace_memory.py` says what holds the
 workspace's memory, measured the way the memory guard measures it, and what
-could be stopped to free some (the `free-workspace-memory` skill is the flow around
-it). It only reads: it never stops, kills, or re-tags anything.
+could be stopped to free some, and stops one of those when asked (the
+`free-workspace-memory` skill is the flow around it). Only `stop` changes anything,
+and nothing here kills or re-tags a process.
 
 ```bash
 python3 system/services/oom_priority/bin/workspace_memory.py free               # only the free memory line
@@ -406,6 +407,7 @@ python3 system/services/oom_priority/bin/workspace_memory.py list               
 python3 system/services/oom_priority/bin/workspace_memory.py list --json        # the whole report as JSON
 python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name> # one process, or one row's processes
 python3 system/services/oom_priority/bin/workspace_memory.py guard-order        # the order the guard stops processes in
+python3 system/services/oom_priority/bin/workspace_memory.py stop <KIND> <NAME> # stop one row the list offers
 ```
 
 `free` reads nothing but the meminfo files and earlyoom's program file (for its
@@ -543,33 +545,42 @@ reached takes both sections to "unknown" together.
 A lead runs `list --stoppable` when one of its agents reports a shed. It shows the
 user the list and the free memory, and stops only what the user approves (a scheduled
 update is the one flow that may go further on its own judgment; see the
-`update-self` skill's "What this pass may do without asking"):
+`update-self` skill's "What this pass may do without asking").
 
-- **A chat**: `mngr stop <name>`, the same command the chat app's own stop
-  runs. The chat restarts on its next message. mngr's send starts a `STOPPED`
-  or `DONE` agent before it delivers: `send_message_to_agents` with
+`stop <KIND> <NAME>` stops one row, named exactly by its NAME, TITLE or an alias,
+and only a row `list` says could be stopped (`yes` or `on screen`); any other
+is refused with the reason `list` gives. It goes through `oom_priority.stopping`,
+which the System Monitor app's Stop buttons use too, so each kind is stopped the
+one way the rest of the workspace expects:
+
+- **A chat**: the chat app's `POST /api/chats/<chat id>/stop`, the reversible
+  `mngr stop` the chat's own stop runs. The chat app refuses the main chat and a
+  chat mid-change. The chat restarts on its next message: mngr's send starts a
+  `STOPPED` or `DONE` agent before it delivers (`send_message_to_agents` with
   `is_start_desired=True`, which the chat app passes from
-  `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`.
-  For codex, which reports "not ready" rather than stopped, `_revive_and_retry_send`
-  in `system/apps/chat/imbue/chat/server.py` starts the agent and retries.
+  `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`),
+  and for codex, which reports "not ready" rather than stopped,
+  `_revive_and_retry_send` in `system/apps/chat/imbue/chat/server.py` starts the
+  agent and retries.
 - **A worker**: `create_worker.py stop --name <name>` (the `launch-task`
-  skill). It archives the worker, so dead-worker recovery does not take it for
-  a crash and restart it. A plain `mngr stop` would look like a crash.
-- **A browser**: `POST /browsers/<name>/stop` on the Screen service. This
-  keeps the browser's profile and tabs; the browser launch path, `uv run --no-sync
+  skill), which stops it and the workers under it. It archives them, so
+  dead-worker recovery does not take them for a crash and restart them, as it
+  would after a plain `mngr stop`.
+- **An app**: the shell's `POST /api/apps/<app>/quit` for every app on the row's
+  program, which closes the app's windows and stops the program. Closing them is
+  the point: while the program is down the shell parks its port, and any
+  connection to it (a page reloading, polling, or reconnecting a socket) wakes
+  the app (`system_interface/shell/app_lifecycle.py`), so an app stopped with a
+  window open comes back within seconds and frees nothing. Opening the app again
+  starts it. Every program carries `autostart=true`, so a restart of the
+  services agent (`mngr start --restart system-services`, which every apply
+  runs) starts them all again whether or not anything remembered to.
+- **A browser**: the Screen service's `POST /browsers/<name>/stop`. This keeps
+  the browser's profile and tabs; the browser launch path, `uv run --no-sync
   agentic-browser-fleet new` or `POST /browsers/<name>/start` starts it again.
-- **An app**: `supervisorctl stop <program>`, and `supervisorctl start
-  <program>` to put it back. Stopping the program leaves the app's windows
-  where they are: a window is the shell's, not the app's, and only an explicit
-  close or the shell's own "quit the app" takes one away. While the program is
-  down the shell parks its port, and a connection to that port both answers
-  "Starting <app>" and wakes the app
-  (`system_interface/shell/app_lifecycle.py`). So a window someone is actually
-  looking at starts the app again the moment its page reloads, and only an app
-  nothing is loading stays down. Read the free memory again rather than assuming
-  it did. Every program carries `autostart=true`, so a restart of the services
-  agent (`mngr start --restart system-services`, which every apply runs) starts
-  them all again whether or not anything remembered to.
+
+Read the free memory again afterwards rather than assuming what a stop freed:
+a quit program exits a moment after the shell answers.
 
 ## Protection is soft
 

@@ -33,6 +33,11 @@ def snapshot(
     chats = programs.chats()
     names = {agent_id: chat.name for agent_id, chat in chats.items()}
     chat_ids = {agent_id: chat.chat_id for agent_id, chat in chats.items()}
+    worker_names = {
+        agent_id: chat.worker_name
+        for agent_id, chat in chats.items()
+        if chat.worker_name is not None
+    }
     meminfo = read_meminfo()
     apps, supervised = programs.user_apps(), supervised_pids()
     agents = programs.agents_by_pid()
@@ -75,6 +80,7 @@ def snapshot(
             chat_ids=chat_ids,
             program_names=program_names,
             cpu_usage=reading.usage if reading else None,
+            worker_names=worker_names,
         ),
         # "exact": rows are anonymous memory plus Shared and System; "scaled": rows are resident
         # sizes shrunk by one factor, then System for the rest (no process's own memory is readable).

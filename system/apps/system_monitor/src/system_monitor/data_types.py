@@ -43,12 +43,14 @@ class CpuFigures(FrozenModel):
 class StopTarget(FrozenModel):
     """What the Stop button beside an item stops (``POST /api/stop`` takes the same two fields)."""
 
-    kind: Literal["chat", "checkers", "app"] = Field(
-        description="chat: stop the chat's agent; checkers: stop the code checkers a chat started; app: quit one of "
-        "the user's apps"
+    kind: Literal["chat", "worker", "checkers", "app", "browser"] = Field(
+        description="chat: stop the chat's agent; worker: stop a background agent and the ones under it; checkers: "
+        "stop the code checkers a chat started; app: quit one of the user's apps, closing its windows; browser: stop "
+        "a browser on the Screen, keeping its tabs"
     )
     id: str = Field(
-        description="The chat's id, the agent id whose code checkers, or the app's supervisord program"
+        description="The chat's id, the worker's agent name, the agent id whose code checkers, the app's supervisord "
+        "program, or the browser's name"
     )
 
 

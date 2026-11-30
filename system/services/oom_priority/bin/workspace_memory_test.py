@@ -24,6 +24,7 @@ from imbue.chat.primitives import ChatId
 from imbue.mngr.cli.field_catalog import FieldContext, build_list_field_catalog
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.meminfo import HOST_MEMINFO_MAX_AGE_SECONDS
+from oom_priority.stopping import StopEndpoints, StopKind, StopRefusedError
 from oom_priority.testing import FAKE_BOOT_ID, write_fake_process
 
 _SCRIPT = Path(__file__).parent / "workspace_memory.py"
@@ -1591,6 +1592,72 @@ def test_show_asks_for_one_name_when_several_rows_match_and_says_when_none_does(
     for missing in ("no-such-thing", "99999"):
         _, is_found = workspace_memory.render_show(report, missing, proc)
         assert not is_found
+
+
+def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
+    tmp_path: Path, runtime_dir: Path
+) -> None:
+    _, sources = _whole_workspace(tmp_path, runtime_dir)
+    report = workspace_memory.collect_report(sources)
+    endpoints = StopEndpoints(tmp_path, "http://chat.test", _SHELL_URL, _SCREEN_URL)
+    stopped: list[tuple[StopKind, str]] = []
+
+    def stop(kind: StopKind, target: str, _: StopEndpoints) -> None:
+        if target == "browser-1":
+            raise StopRefusedError(409, "the browser is being driven")
+        stopped.append((kind, target))
+
+    outcomes = {
+        (kind, target): workspace_memory.run_stop(
+            report, kind, target, endpoints, stop
+        )
+        for kind, target in (
+            (StopKind.CHAT, "Trip plan"),
+            (StopKind.APP, "notes-app"),
+            (StopKind.APP, "Daily Digest"),
+            (StopKind.BROWSER, "browser-1"),
+            (StopKind.CHAT, "budget"),
+            (StopKind.APP, "chat"),
+            (StopKind.WORKER, "trip-plan"),
+            (StopKind.CHAT, "trip"),
+        )
+    }
+
+    (trip_plan,) = [
+        agent for agent in report.agents.candidates or () if agent.name == "trip-plan"
+    ]
+    # A chat by its chat id, and an app by its name, whether or not a window shows it: quitting it closes
+    # the window, which would otherwise start it again.
+    assert stopped == [
+        (StopKind.CHAT, trip_plan.chat_id),
+        (StopKind.APP, "notes"),
+        (StopKind.APP, "digest"),
+    ]
+    assert outcomes[(StopKind.CHAT, "Trip plan")] == (
+        "Stopped chat trip-plan (Trip plan).\n",
+        True,
+    )
+    assert outcomes[(StopKind.BROWSER, "browser-1")] == (
+        "Not stopped: the browser is being driven\n",
+        False,
+    )
+    # What the list does not offer is refused with its reason, and nothing is asked of its owner.
+    assert outcomes[(StopKind.CHAT, "budget")] == (
+        "Not stopped: budget cannot be stopped: mid-turn.\n",
+        False,
+    )
+    assert outcomes[(StopKind.APP, "chat")][0].startswith(
+        "Not stopped: chat cannot be stopped: a critical app"
+    )
+    assert outcomes[(StopKind.WORKER, "trip-plan")] == (
+        "Not stopped: no worker is called 'trip-plan'.\n",
+        False,
+    )
+    # Only an exact name stops anything, never a partial match.
+    assert outcomes[(StopKind.CHAT, "trip")] == (
+        "Not stopped: no chat is called 'trip'.\n",
+        False,
+    )
 
 
 def test_the_guard_order_is_the_memory_guards_own_score(

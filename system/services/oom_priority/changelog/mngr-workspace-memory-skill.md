@@ -10,4 +10,6 @@
 
 - `guard-order` prints the processes in the order earlyoom would stop them, by its own score.
 
-A source it cannot read now leaves the rows it would have decided listed as unknown instead of dropping them. New `oom_priority.processes` holds the process reader and the rule for who each process belongs to, moved from the System Monitor so both use one; `oom_priority.meminfo` gains `read_smaps_memory` and `is_tmpfs` and loses `read_process_anonymous_kib`: the resource sampler reads a process's anonymous memory through `oom_priority.processes` too.
+- `stop <KIND> <NAME>` stops one row the list offers, and refuses anything else with the reason the list gives: a chat through the chat app's stop route, a worker with `create_worker.py stop`, an app by quitting it through the shell (which closes its windows), a browser through the Screen service.
+
+A source it cannot read now leaves the rows it would have decided listed as unknown instead of dropping them. New `oom_priority.stopping` stops each kind through its owner, for `stop` and the System Monitor's Stop buttons alike; `supervisor_rpc.stop_program`, which the System Monitor quit apps with, is gone. New `oom_priority.processes` holds the process reader and the rule for who each process belongs to, moved from the System Monitor so both use one; `oom_priority.meminfo` gains `read_smaps_memory` and `is_tmpfs` and loses `read_process_anonymous_kib`: the resource sampler reads a process's anonymous memory through `oom_priority.processes` too.

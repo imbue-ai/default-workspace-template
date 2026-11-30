@@ -29,8 +29,8 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    - **Can be stopped**: chats and workers nobody has used for a while, apps no window shows,
      and the browser while no window shows it. A chat mid-turn or waiting on a background task is
      never here, and neither is the main chat.
-   - **On screen now**: apps a window shows. Stopping one leaves its window reading "Starting"
-     until the page is reloaded, which also starts the app again.
+   - **On screen now**: apps a window shows. Stopping one closes its windows, since a window left
+     open would start it again; opening the app again starts it.
 
    A line starting `unknown:` means a group may be missing rows, not that it is empty.
 
@@ -43,18 +43,18 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    never offer the chat they are talking to you in.
 
    Bring up the second group only when the first does not free enough, or the user asks, and say
-   what stopping one does to the window they have open.
+   that stopping one closes its window, which they can open again whenever they want it.
 
-3. **Stop only what they approve**, each by the NAME its row carries:
+3. **Stop only what they approve**, each by the KIND and NAME its row carries:
 
-   | What | How |
-   |---|---|
-   | a chat | `mngr stop <NAME>` |
-   | a worker | `uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py stop --name <NAME>` (a plain `mngr stop` would look like a crash, and it would be restarted) |
-   | an app | `supervisorctl stop <NAME>`, and `supervisorctl start <NAME>` to put it back |
-   | the browser | `curl -sf -X POST http://127.0.0.1:8090/browsers/<NAME>/stop`, which keeps its tabs |
+   ```bash
+   python3 system/services/oom_priority/bin/workspace_memory.py stop <KIND> <NAME>
+   ```
 
-   Then read what is free now, and tell them:
+   It stops each kind the way the rest of the workspace expects (a worker with the workers under
+   it, marked as stopped on purpose so it is not restarted; an app by quitting it; the browser with
+   its tabs kept), and refuses, with the reason, anything the list does not offer. Then read what is
+   free now, and tell them:
 
    ```bash
    python3 system/services/oom_priority/bin/workspace_memory.py free

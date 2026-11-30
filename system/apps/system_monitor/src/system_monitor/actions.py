@@ -1,7 +1,9 @@
-"""What the Stop buttons do (``docs/system/specs/system-monitor.md`` section 4.6): stop a chat's agent through
-the chat app (the reversible ``mngr stop`` its own Stop runs; the next message brings the chat back), stop the
-code checkers a chat started (the chat's agent starts them again when it needs them), or quit one of the apps
-the user built through supervisord (the shell starts it again when a window opens it).
+"""What the Stop buttons do (``docs/system/specs/system-monitor.md`` section 4.6). A chat, a worker, an app or a
+browser is stopped through ``oom_priority.stopping``, the one way the workspace stops each (the memory command's
+``stop`` shares it): a chat through the chat app (its next message brings it back), a worker with the workers
+under it, archived so its lead does not take it for a crash, an app by quitting it, which closes its windows
+(opening it starts it again), and a browser with its tabs kept. A chat's code checkers are stopped here, by signal
+(the chat's agent starts them again when it needs them).
 
 The workspace's own programs cannot be stopped from here: the breakdown gives them no target.
 """
@@ -10,65 +12,17 @@ import os
 import signal
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
-from urllib.parse import quote
 
-import httpx
+from oom_priority import stopping
 from oom_priority.processes import Process, read_processes
-from oom_priority.supervisor_rpc import SUPERVISOR_SOCKET, stop_program
+from oom_priority.stopping import StopEndpoints, StopKind, StopRefusedError
 
 from system_monitor import programs, usage
 
-CHAT_PROGRAM: Final[str] = "chat"
-# The chat app stops an agent with mngr, which can take a few seconds.
-_CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 30.0
 
-
-class StopRefusedError(Exception):
-    """A stop that could not be carried out, with the HTTP status the route answers and why."""
-
-    def __init__(self, status: int, detail: str) -> None:
-        super().__init__(detail)
-        self.status = status
-        self.detail = detail
-
-
-def app_url(program: str, registry: Path = programs.APPS_REGISTRY) -> str | None:
-    """Where the app the ``program`` runs is served, from the app registry; None when it is not registered."""
-    for row in programs.registry_rows(registry):
-        if row.get("program") == program and row.get("url"):
-            return str(row["url"])
-    return None
-
-
-def stop_chat(chat_id: str, registry: Path = programs.APPS_REGISTRY) -> None:
-    """Ask the chat app to stop the chat's agent. Raises StopRefusedError when it cannot or will not."""
-    url = app_url(CHAT_PROGRAM, registry)
-    if url is None:
-        raise StopRefusedError(
-            503, "The chat app is not running, so the chat cannot be stopped from here"
-        )
-    try:
-        response = httpx.post(
-            f"{url.rstrip('/')}/api/chats/{quote(chat_id, safe='')}/stop",
-            timeout=_CHAT_STOP_TIMEOUT_SECONDS,
-        )
-    except httpx.HTTPError as error:
-        raise StopRefusedError(502, f"Could not reach the chat app: {error}") from error
-    if response.status_code >= 400:
-        detail = _detail_of(response)
-        raise StopRefusedError(
-            response.status_code if response.status_code < 500 else 502,
-            detail or f"The chat app answered {response.status_code}",
-        )
-
-
-def _detail_of(response: httpx.Response) -> str:
-    try:
-        body = response.json()
-    except ValueError:
-        return response.text.strip()
-    return str(body.get("detail", "")) if isinstance(body, dict) else ""
+def _endpoints() -> StopEndpoints:
+    # supervisord runs the app from the repo root, which the app registry's path is relative to.
+    return stopping.resolve_endpoints(Path.cwd())
 
 
 def stop_checkers(
@@ -98,24 +52,35 @@ def stop_checkers(
 def stop_app(
     program: str,
     apps: Mapping[str, str] | None = None,
-    sock: Path = SUPERVISOR_SOCKET,
+    registry: Path = programs.APPS_REGISTRY,
+    endpoints: StopEndpoints | None = None,
 ) -> None:
-    """Quit one of the user's apps through supervisord. Raises StopRefusedError for any other program."""
-    user_apps = apps if apps is not None else programs.user_apps()
+    """Quit the apps the user built that ``program`` runs, which closes their windows and stops it. Raises
+    StopRefusedError for any other program."""
+    user_apps = apps if apps is not None else programs.user_apps(registry)
     if program not in user_apps:
         raise StopRefusedError(403, "Only the apps you built can be quit from here")
-    if not stop_program(program, sock):
-        raise StopRefusedError(502, f"The workspace did not stop {user_apps[program]}")
+    names = [
+        str(row["name"])
+        for row in programs.registry_rows(registry)
+        if row.get("program") == program and row.get("name")
+    ]
+    if not names:
+        raise StopRefusedError(
+            404, f"{user_apps[program]} is not registered, so it cannot be quit"
+        )
+    for name in names:
+        stopping.quit_app(name, endpoints or _endpoints())
 
 
-def stop(kind: str, target_id: str) -> None:
+def stop(kind: str, target_id: str, endpoints: StopEndpoints | None = None) -> None:
     """Carry out one Stop button's request. Raises StopRefusedError when it cannot be."""
     match kind:
-        case "chat":
-            stop_chat(target_id)
         case "checkers":
             stop_checkers(target_id)
         case "app":
-            stop_app(target_id)
+            stop_app(target_id, endpoints=endpoints)
+        case "chat" | "worker" | "browser":
+            stopping.stop(StopKind(kind), target_id, endpoints or _endpoints())
         case _:
             raise StopRefusedError(400, f"Nothing of kind {kind!r} can be stopped")

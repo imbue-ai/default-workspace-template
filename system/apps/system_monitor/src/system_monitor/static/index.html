@@ -422,8 +422,10 @@
   // What each kind of Stop button asks before it acts, and what it is called.
   const STOP_WORDS = {
     chat: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat? Its next message starts it again." },
+    worker: { verb: "Stop", busy: "Stopping…", ask: "Stop this background agent? Its work so far is kept." },
     checkers: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's code checkers? The chat starts them again when it needs them." },
-    app: { verb: "Quit", busy: "Quitting…", ask: "Quit this app? Opening it starts it again." },
+    app: { verb: "Quit", busy: "Quitting…", ask: "Quit this app? Its windows close, and opening it starts it again." },
+    browser: { verb: "Stop", busy: "Stopping…", ask: "Stop this browser? Its tabs come back the next time it starts." },
   };
   const tableShapes = {};
   // columns: which figures each row shows, in order: "cpu", "mem".

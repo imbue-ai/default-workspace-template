@@ -192,6 +192,57 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
     )
 
 
+def test_a_worker_is_stopped_by_its_name_and_each_browser_by_its_own() -> None:
+    profile = "--user-data-dir=/home/user/.mngr/browser-profiles/browser-use-user-data-dir-"
+    procs = {
+        10: Process(10, 1, 0, ["supervisord"]),
+        20: Process(20, 10, 100 * _MIB, ["claude", "/home/user/.mngr/agents/agent-w/x"]),
+        30: Process(30, 10, 10 * _MIB, ["screen"]),
+        31: Process(31, 30, 400 * _MIB, ["tilion", f"{profile}browser-1"]),
+        32: Process(32, 31, 100 * _MIB, ["tilion", "--type=renderer", f"{profile}browser-1"]),
+        33: Process(33, 30, 200 * _MIB, ["tilion", f"{profile}research"]),
+    }
+
+    groups = usage.group_usage(
+        procs,
+        {"agent-w": "Fix the tests"},
+        {},
+        {"screen": 30},
+        program_names={"screen": "Screen"},
+        worker_names={"agent-w": "fix-tests"},
+    )
+
+    by_id = {group["id"]: group for group in groups}
+    assert by_id["chats"]["items"] == [
+        {
+            "name": "Fix the tests",
+            "bytes": 100 * _MIB,
+            "cpu": None,
+            "stop": {"kind": "worker", "id": "fix-tests"},
+        }
+    ]
+    assert by_id["workspace"]["items"] == [
+        {
+            "name": "Browser (browser-1)",
+            "bytes": 500 * _MIB,
+            "cpu": None,
+            "stop": {"kind": "browser", "id": "browser-1"},
+        },
+        {
+            "name": "Browser (research)",
+            "bytes": 200 * _MIB,
+            "cpu": None,
+            "stop": {"kind": "browser", "id": "research"},
+        },
+        {"name": "Screen", "bytes": 10 * _MIB, "cpu": None, "stop": None},
+    ]
+
+    # A lone browser is simply the Browser.
+    del procs[33]
+    alone = usage.group_usage(procs, {}, {}, {"screen": 30})
+    assert [item["name"] for item in alone[2]["items"]] == ["Browser", "screen"]
+
+
 def test_scaling_shrinks_every_figure_to_the_memory_in_use_and_never_grows_them() -> (
     None
 ):

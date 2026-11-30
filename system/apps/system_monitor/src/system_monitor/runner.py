@@ -235,8 +235,8 @@ def start_disk_scan() -> Response:
 
 @app.route("/api/stop", methods=["POST"])
 def stop_item() -> Response:
-    """Stop what one of the breakdown's Stop buttons names: a chat's agent, a chat's code checkers, or one of the
-    user's apps; 400 for a body that names nothing, else the refusal's own status and reason."""
+    """Stop what one of the breakdown's Stop buttons names: a chat's agent, a worker, a chat's code checkers, one
+    of the user's apps, or a browser; 400 for a body that names nothing, else the refusal's own status and reason."""
     body = parse_request_body(StopRequest)
     try:
         STOP(body.kind, body.id)

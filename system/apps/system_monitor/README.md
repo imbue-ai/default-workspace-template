@@ -80,15 +80,20 @@ runs there.
   fall short of the whole (the sampler leaves the smallest shares out of its
   file), so the column adds up to the tile.
 
-**Stopping things** (`actions`): every chat, code checker and user app in the
-breakdown ends in a Stop button (shown while the pointer is over the row, and
-always on a touch screen) that asks before it acts. A chat is stopped through
-the chat app's own stop route (the reversible `mngr stop`; the next message
-starts it again), a chat's code checkers by signal (the chat starts them again
-when it needs them), and one of the user's apps through supervisord's control
-socket (`oom_priority.supervisor_rpc.stop_program`; opening the app starts it
-again). The workspace's own programs have no button: nothing here can stop
-the chat app, the desktop, or a service.
+**Stopping things** (`actions`): every chat, worker, code checker, user app and
+browser in the breakdown ends in a Stop button (shown while the pointer is over
+the row, and always on a touch screen) that asks before it acts. A chat, a
+worker, an app and a browser are stopped through `oom_priority.stopping`, the
+same path the workspace memory command's `stop` takes: a chat through the chat
+app's own stop route (the reversible `mngr stop`; the next message starts it
+again), a worker with `create_worker.py stop`, which archives it and the workers
+under it so their lead does not take them for a crash, one of the user's apps
+by quitting it through the shell, which closes its windows (a window left open
+would start it again on its next request; opening the app starts it), and a
+browser through the Screen service, which keeps its tabs. A chat's code
+checkers are stopped by signal (the chat starts them again when it needs them).
+The workspace's own programs have no button: nothing here can stop the chat app,
+the desktop, or a service.
 
 **The resource sampler.** CPU and the graphs come from the `resource_sampler`
 program beside the memory guard (`system/services/oom_priority`), which walks

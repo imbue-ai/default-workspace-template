@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from oom_priority.agent_identity import WORKER_LABEL, is_label_true
 from oom_priority.meminfo import PROC
 from oom_priority.registry import live_pids_by_agent_id
 
@@ -62,6 +63,8 @@ class Chat(NamedTuple):
 
     name: str  # the name the user knows the chat by
     chat_id: str  # the id the chat app knows it by: its chat_id label, else the agent id itself
+    # The agent's name when it is a worker (a background agent another chat launched), which its stop takes.
+    worker_name: str | None
 
 
 def mngr_agents_dir(environ: Mapping[str, str] = os.environ) -> Path:
@@ -79,6 +82,9 @@ def chats(agents_dir: Path | None = None) -> dict[str, Chat]:
         found[agent_id] = Chat(
             str(name).removesuffix(" Agent").removesuffix("-Agent"),
             str(labels.get("chat_id") or agent_id),
+            str(record.get("name") or agent_id)
+            if is_label_true(labels, WORKER_LABEL)
+            else None,
         )
     return found
 

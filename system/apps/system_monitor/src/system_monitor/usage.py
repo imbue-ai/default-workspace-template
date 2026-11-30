@@ -38,7 +38,8 @@ from oom_priority.processes import (
 )
 
 SCRATCH_DIR = Path("/tmp")
-# The Workspace item for the browsers on the Screen, whose processes the Screen's service starts.
+# The Workspace item for a browser on the Screen, whose processes the Screen's service starts; each is named
+# beside it when there are several.
 BROWSER_ITEM = "Browser"
 
 
@@ -103,12 +104,14 @@ def checker_pids_of_chat(
 def _workspace_item(
     owner: Owner | None, p: Process, program_names: Mapping[str, str]
 ) -> str:
-    """The Workspace item for a process that is no chat's and no user app's."""
+    """The Workspace item for a process that is no chat's, no user app's and no browser's."""
     if owner is None:
         return unowned_item(p)
-    if owner.kind is OwnerKind.BROWSER:
-        return BROWSER_ITEM
     return program_names.get(owner.key, owner.key)
+
+
+def _browser_item(name: str, browsers: Mapping[str, int]) -> str:
+    return BROWSER_ITEM if len(browsers) == 1 else f"{BROWSER_ITEM} ({name})"
 
 
 def group_usage(
@@ -121,6 +124,7 @@ def group_usage(
     cpu_by_pid: Mapping[int, float] | None = None,
     chat_ids: Mapping[str, str] | None = None,
     program_names: Mapping[str, str] | None = None,
+    worker_names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Split the memory programs hold into the groups the page shows, counting ``size`` of each, and the CPU
     beside it when the sampler's per-process shares (``cpu_by_pid``) are at hand.
@@ -133,8 +137,9 @@ def group_usage(
     the name shown) are the items of the Workspace row, beside the browsers on the Screen as one
     Browser item; what none of them started is "SSH access", "Internal system" or "Other" by its
     command (``unowned_item``).
-    Chats, checkers and apps carry the target their Stop button acts on: the chat's id
-    (``chat_ids``: agent id -> chat id), the agent whose checkers, or the app's program.
+    Chats, checkers, apps and browsers carry the target their Stop button acts on: the chat's id
+    (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name), the
+    agent whose checkers, the app's program, or the browser's name.
     """
     chats: dict[str, int] = {}
     checkers: dict[str, int] = {}
@@ -147,6 +152,8 @@ def group_usage(
     chat_stops: dict[str, dict[str, str]] = {}
     checker_stops: dict[str, dict[str, str]] = {}
     app_stops: dict[str, dict[str, str]] = {}
+    browser_mem: dict[str, int] = {}
+    browser_cpu: dict[str, float] = {}
     roots = owner_roots(procs, agents, supervised)
 
     for pid, p in procs.items():
@@ -170,18 +177,32 @@ def group_usage(
             # the chat itself and whatever it is running right now (a test run, a browser)
             chats[chat] = chats.get(chat, 0) + amount
             chats_cpu[chat] = chats_cpu.get(chat, 0.0) + share
+            worker_name = (worker_names or {}).get(who.key)
             chat_stops.setdefault(
-                chat, {"kind": "chat", "id": (chat_ids or {}).get(who.key, who.key)}
+                chat,
+                {"kind": "worker", "id": worker_name}
+                if worker_name is not None
+                else {"kind": "chat", "id": (chat_ids or {}).get(who.key, who.key)},
             )
         elif who is not None and who.kind is OwnerKind.PROGRAM and who.key in apps:
             app = apps[who.key]
             app_mem[app] = app_mem.get(app, 0) + amount
             app_cpu[app] = app_cpu.get(app, 0.0) + share
             app_stops.setdefault(app, {"kind": "app", "id": who.key})
+        elif who is not None and who.kind is OwnerKind.BROWSER:
+            browser_mem[who.key] = browser_mem.get(who.key, 0) + amount
+            browser_cpu[who.key] = browser_cpu.get(who.key, 0.0) + share
         else:
             key = _workspace_item(who, p, program_names or {})
             programs_mem[key] = programs_mem.get(key, 0) + amount
             programs_cpu[key] = programs_cpu.get(key, 0.0) + share
+
+    workspace_stops: dict[str, dict[str, str]] = {}
+    for name, amount in browser_mem.items():
+        item = _browser_item(name, browser_mem)
+        programs_mem[item] = programs_mem.get(item, 0) + amount
+        programs_cpu[item] = programs_cpu.get(item, 0.0) + browser_cpu[name]
+        workspace_stops[item] = {"kind": "browser", "id": name}
 
     has_cpu = cpu_by_pid is not None
     return [
@@ -201,6 +222,7 @@ def group_usage(
             "Workspace",
             programs_mem,
             programs_cpu if has_cpu else None,
+            workspace_stops,
             hint="chat app, desktop, built-in apps, background services",
         ),
         _group("apps", "Your apps", app_mem, app_cpu if has_cpu else None, app_stops),
@@ -239,6 +261,7 @@ def exact_usage(
     chat_ids: Mapping[str, str] | None = None,
     program_names: Mapping[str, str] | None = None,
     cpu_usage: float | None = None,
+    worker_names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The groups by anonymous memory, then Shared, Temporary files, and System rows, adding up to ``used``.
 
@@ -260,6 +283,7 @@ def exact_usage(
         cpu_by_pid=cpu_by_pid,
         chat_ids=chat_ids,
         program_names=program_names,
+        worker_names=worker_names,
     )
     shared = sum(p.shmem for p in procs.values() if p.shmem is not None)
     groups.append(
@@ -284,6 +308,7 @@ def scaled_usage(
     chat_ids: Mapping[str, str] | None = None,
     program_names: Mapping[str, str] | None = None,
     cpu_usage: float | None = None,
+    worker_names: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The groups by resident size, shrunk to the memory in use less the scratch space's, then a
     Temporary files row (when /tmp is held in memory) and a System row for what the programs
@@ -299,6 +324,7 @@ def scaled_usage(
             cpu_by_pid=cpu_by_pid,
             chat_ids=chat_ids,
             program_names=program_names,
+            worker_names=worker_names,
         ),
         max(0, used - in_scratch),
     )

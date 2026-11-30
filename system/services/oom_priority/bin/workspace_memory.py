@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""What holds this workspace's memory, measured the way the memory guard measures it, and what
-could be stopped to free some.
+"""What holds this workspace's memory, measured the way the memory guard measures it, what could be
+stopped to free some, and stopping it.
 
     workspace_memory.py free                  the free memory the guard acts on
     workspace_memory.py list                  everything holding memory, largest first
@@ -8,11 +8,14 @@ could be stopped to free some.
     workspace_memory.py list --json           the whole report as JSON
     workspace_memory.py show <pid or name>    one process, or one chat, app, service or browser
     workspace_memory.py guard-order           the processes in the order the guard would stop them
+    workspace_memory.py stop <kind> <name>    stop one row ``list`` says could be stopped
 
 The ``free-workspace-memory`` skill is the flow around it: a lead runs ``list --stoppable`` after one of
 its agents reports a shed, shows the user the list next to the free memory, and stops only what the
-user approves (a scheduled update may go further; see the ``update-self`` skill). This command only
-reads: it never stops, kills, or re-tags anything.
+user approves (a scheduled update may go further; see the ``update-self`` skill). Only ``stop`` changes
+anything, and only for a row the listing offers, through ``oom_priority.stopping`` (each kind the one
+way the workspace stops it, which the System Monitor's Stop buttons share). Nothing here kills or
+re-tags a process.
 
 Every figure is anonymous memory, what a process made for itself and roughly what stopping it
 frees, summed over the processes that belong to a chat, an app, a service or a browser. Which
@@ -78,7 +81,6 @@ sys.path.insert(
 )
 
 from chat_background_tasks import markers
-from oom_priority import app_registry
 from oom_priority.agent_identity import (
     CHAT_LABEL,
     PRIMARY_LABEL,
@@ -103,6 +105,16 @@ from oom_priority.processes import (
     unowned_item,
 )
 from oom_priority.registry import live_pids_by_agent_id
+from oom_priority.stopping import (
+    SCREEN_APP_NAME,
+    StopEndpoints,
+    StopKind,
+    StopRefusedError,
+    resolve_endpoints,
+    resolve_screen_service_url,
+    resolve_shell_url,
+)
+from oom_priority.stopping import stop as stop_one
 from oom_priority.supervisor_rpc import supervised_pids
 
 # An agent counts as idle once its turn has ended (``WAITING``) and nothing -- a message to it,
@@ -187,17 +199,10 @@ MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
 MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 60.0
 HTTP_TIMEOUT_SECONDS: Final[float] = 10.0
 
-# The Screen service's address, resolved as its commands (system/apps/screen/src/screen/cli.py) do: the browser
-# runs on the Screen and its fleet API lives in the Screen service.
-SCREEN_APP_NAME: Final[str] = "screen"
-ENV_SCREEN_SERVICE_URL: Final[str] = "MINDS_SCREEN_SERVICE_URL"
-DEFAULT_SCREEN_SERVICE_URL: Final[str] = "http://127.0.0.1:8090"
 BROWSER_RUNNING_LIFECYCLE: Final[str] = "running"
 
-# The shell's address and its inventory document, as workspace_layout's shell_url and INVENTORY_ROUTE read them.
-# The one document carries both every app and every desktop's windows, so one read answers both sections.
-ENV_SHELL_URL: Final[str] = "MINDS_WORKSPACE_SERVER_URL"
-DEFAULT_SHELL_URL: Final[str] = "http://127.0.0.1:8000"
+# The shell's inventory document, as workspace_layout's INVENTORY_ROUTE reads it. The one document carries both
+# every app and every desktop's windows, so one read answers both sections.
 INVENTORY_ROUTE: Final[str] = "/api/inventory"
 
 MEMINFO_PREFERRED_FIELD: Final[str] = "MemAvailable"
@@ -2016,25 +2021,83 @@ def _belongs_to(row: Row | None) -> str:
 # Entry point
 
 
+class StopPlan(NamedTuple):
+    """What stopping one row takes: the row, and each target ``oom_priority.stopping`` stops for it (a chat by
+    its chat id, a worker by its name, an app's program by the name of every app on it, a browser by its
+    name)."""
+
+    row: Row
+    kind: StopKind
+    targets: tuple[str, ...]
+
+
+def plan_stop(
+    report: Report, kind: StopKind, target: str
+) -> tuple[StopPlan | None, str]:
+    """What stopping the row of ``kind`` that ``target`` names exactly (its NAME, TITLE or an alias, case
+    aside) takes, else None and why it will not be stopped: only a row ``list`` says could be stopped is.
+
+    An app is stopped by quitting every app its program serves, which closes their windows: a window left
+    open would start the program again on its next request."""
+    wanted = target.casefold()
+    rows = [
+        row
+        for row in report_rows(report)
+        if row.kind == kind.value
+        and wanted
+        in {text.casefold() for text in (row.name, row.title or "", *row.aliases)}
+    ]
+    if not rows:
+        return None, f"no {kind.value} is called {target!r}"
+    if len(rows) > 1:
+        names = ", ".join(row.name for row in rows)
+        return None, f"{target!r} names {len(rows)} of them ({names}); give its NAME"
+    row = rows[0]
+    if row.can_stop is CanStop.NO:
+        return None, f"{row.name} cannot be stopped: {row.detail}"
+    if row.can_stop is CanStop.UNKNOWN:
+        return None, f"whether {row.name} can be stopped is unknown: {row.detail}"
+    if kind is StopKind.CHAT:
+        targets = tuple(
+            agent.chat_id
+            for agent in report.agents.candidates or ()
+            if agent.name == row.name
+        )
+    elif kind is StopKind.APP:
+        targets = tuple(
+            app.name for app in report.apps.candidates or () if app.program == row.name
+        )
+    else:
+        targets = (row.name,)
+    return StopPlan(row, kind, targets), ""
+
+
+def run_stop(
+    report: Report,
+    kind: StopKind,
+    target: str,
+    endpoints: StopEndpoints,
+    stop: Callable[[StopKind, str, StopEndpoints], None] = stop_one,
+) -> tuple[str, bool]:
+    """Stop the row ``target`` names, if ``list`` says it could be stopped; what to print, and whether it was
+    stopped."""
+    plan, refusal = plan_stop(report, kind, target)
+    if plan is None:
+        return f"Not stopped: {refusal}.\n", False
+    try:
+        for each in plan.targets:
+            stop(plan.kind, each, endpoints)
+    except StopRefusedError as refused:
+        return f"Not stopped: {refused.detail}\n", False
+    title = f" ({plan.row.title})" if plan.row.title else ""
+    return f"Stopped {kind.value} {plan.row.name}{title}.\n", True
+
+
 def _run_command(
     argv: Sequence[str], timeout_seconds: float
 ) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(
         list(argv), capture_output=True, text=True, timeout=timeout_seconds, check=False
-    )
-
-
-def resolve_screen_service_url() -> str:
-    """The Screen service's base URL: the env override, the app registry's row, then the default."""
-    override = os.environ.get(ENV_SCREEN_SERVICE_URL, "")
-    if override:
-        return override.rstrip("/")
-    registry = app_registry.registry_path()
-    if not registry.is_absolute():
-        registry = _REPO_ROOT / registry
-    return (
-        app_registry.read_app_url(registry, SCREEN_APP_NAME)
-        or DEFAULT_SCREEN_SERVICE_URL
     )
 
 
@@ -2047,7 +2110,7 @@ def busy_chat_check(environ: Mapping[str, str]) -> IsChatBusy:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="What holds this workspace's memory, measured the way the memory guard "
-        "measures it, and what could be stopped to free some. Stops nothing."
+        "measures it, what could be stopped to free some, and stopping it. Only `stop` stops anything."
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser(
@@ -2085,6 +2148,18 @@ def build_parser() -> argparse.ArgumentParser:
         "target",
         help="A pid, or the NAME or TITLE `list` prints (a chat's title, an app's program).",
     )
+    stop_parser = commands.add_parser(
+        "stop",
+        help="Stop one row `list` says could be stopped: a chat through the chat app, a worker and the "
+        "workers under it, an app by quitting it (which closes its windows), or a browser (which keeps "
+        "its tabs). Only after the user has approved it.",
+    )
+    stop_parser.add_argument(
+        "kind", choices=[kind.value for kind in StopKind], help="The row's KIND."
+    )
+    stop_parser.add_argument(
+        "target", help="The row's NAME, or its TITLE (a chat's title, an app's name)."
+    )
     guard_parser = commands.add_parser(
         "guard-order",
         help="Print the processes in the order the memory guard would stop them.",
@@ -2108,6 +2183,10 @@ def run(args: argparse.Namespace, now: datetime) -> tuple[str, bool]:
         )
         return render_free_memory(free) + "\n", True
     report = _collect_live_report(now)
+    if args.command == "stop":
+        return run_stop(
+            report, StopKind(args.kind), args.target, resolve_endpoints(_REPO_ROOT)
+        )
     if args.command == "show":
         return render_show(report, args.target, _PROC_DIR)
     if args.command == "guard-order":
@@ -2142,8 +2221,8 @@ def _collect_live_report(now: datetime) -> Report:
             fetch_json=fetch_json_over_http,
             read_supervised_pids=supervised_pids,
             read_scratch_kib=read_scratch_kib,
-            screen_service_url=resolve_screen_service_url(),
-            shell_url=os.environ.get(ENV_SHELL_URL, DEFAULT_SHELL_URL).rstrip("/"),
+            screen_service_url=resolve_screen_service_url(_REPO_ROOT, os.environ),
+            shell_url=resolve_shell_url(os.environ),
             now=now,
             is_chat_busy=busy_chat_check(os.environ),
             main_chat_file=markers.main_checkout(_REPO_ROOT) / MAIN_CHAT_FILE,

@@ -193,7 +193,7 @@ Memory: the 10-minute ring (120 samples) and the per-pid dictionaries, under 100
 | `GET /api/history?span=1h\|24h` | both histories over the span from `history.jsonl`: 1-minute points for an hour, 5-minute means for a day |
 | `GET /api/disk` | the disk's figures, the backups summary, and the last on-demand breakdown with its state |
 | `POST /api/disk/scan` | starts a breakdown unless one is running; answers the state |
-| `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a chat's code checkers, or one of the user's apps; 400 for a body that names nothing, else the refusal's status and reason |
+| `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a worker, a chat's code checkers, one of the user's apps, or a browser; 400 for a body that names nothing, else the refusal's status and reason |
 | `GET /_static/<basename>`, `/health`, `/api/schema` | as today |
 
 Moving between views is a real navigation (`location.href`), so the shell's handshake reports the new path and a reopened window lands on the same view.
@@ -213,7 +213,7 @@ Moving between views is a real navigation (`location.href`), so the shell's hand
 - Where the kernel reports `smaps_rollup`, a group's memory is its programs' anonymous memory (what they made for themselves, which stopping them frees; the file pages they map are cache the kernel drops under pressure and the guard's own figure of what is in use leaves out), the Shared row is the shared memory segments programs map (the sum of `Pss_Shmem`), and the System row is the rest, so the rows add up to the memory in use.
   Under gVisor, which has no `smaps_rollup` and reports every page as private (`Pss` equals `Rss`), the same figures come from `smaps`: each process's `Anonymous` lines, and each shared memory segment (a memfd, a `/dev/shm` file, a System V segment) counted once, at the largest resident size any process that maps it reports (each one's covers only the pages it touched). A whole-workspace pass reads about 260 processes' `smaps` in about 0.6 s there (measured 2026-11-25 on a loaded production workspace).
   Where neither file can be read (resident sizes shrunk by one factor) a System row holds whatever the programs do not account for, so both modes have the same rows.
-- Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the agent id whose code checkers, or the app's program; null for the workspace's own programs, which cannot be stopped from here.
+- Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the worker's agent name, the agent id whose code checkers, the app's program, or the browser's name; null for the workspace's own programs, which cannot be stopped from here.
 - `events`: stops (as today's `stops`, kept for the memory view) and the stretches of the last 24 hours from the sampler's events file, each with `at`, `kind` (`stop` or `busy`), `what` in plain words, and for a stretch its `duration_seconds` and `top` with agent ids resolved to chat names.
 
 The approximate-usage mode (`usage_mode`), used only where no process's own memory can be read, applies to memory only; CPU shares are exact where the sampler's file is fresh.
@@ -269,11 +269,13 @@ The link opens `system/services/host_backup/README.md` in Files through the app 
 
 ### 4.6 Stop actions
 
-Every item a chat, a code checker or one of the user's apps owns ends in a Stop button (an "×", shown while the pointer is over the row, and always where there is no pointer to hover with). Clicking it turns the cell into a question ("Stop this chat? Its next message starts it again." / "Quit this app? Opening it starts it again.") with the action and Cancel; the action posts `{kind, id}` to `POST /api/stop` and the next refresh shows the row gone, or the refusal in the cell until the row is next rebuilt. The route (`actions`) does one of:
+Every item a chat, a worker, a code checker, one of the user's apps or a browser owns ends in a Stop button (an "×", shown while the pointer is over the row, and always where there is no pointer to hover with). A worker is an agent another chat launched (its record carries `agent_created=true`); it sits under Chats like a chat. Each browser on the Screen is its own Workspace item, "Browser", or "Browser (<name>)" when there are several. Clicking the button turns the cell into a question ("Stop this chat? Its next message starts it again." / "Quit this app? Its windows close, and opening it starts it again.") with the action and Cancel; the action posts `{kind, id}` to `POST /api/stop` and the next refresh shows the row gone, or the refusal in the cell until the row is next rebuilt. The route (`actions`) does one of the following, each but `checkers` through `oom_priority.stopping`, which the workspace memory command's `stop` shares:
 
-- `chat`: `POST /api/chats/<id>/stop` on the chat app (its URL from the app registry), the reversible `mngr stop` the chat's own Stop runs; the chat app's refusal (converging, unknown) is relayed with its status.
+- `chat`: `POST /api/chats/<id>/stop` on the chat app (its URL from the app registry), the reversible `mngr stop` the chat's own Stop runs; the chat app's refusal (the main chat, converging, unknown) is relayed with its status.
+- `worker`: `create_worker.py stop --name <name>` from the repo root, which stops the worker and the workers under it with `mngr stop --archive`, so their lead takes them for stopped on purpose rather than crashed.
 - `checkers`: `SIGTERM` to the code checkers the chat's agent started, found by a fresh walk of `/proc` through the same owner walk as the breakdown; 404 when it has none.
-- `app`: supervisord's `stopProcess` over its socket (`supervisor_rpc.stop_program`), only for a program the registry lists in the user band; anything else is 403. The shell starts the app again when a window opens it.
+- `app`: the shell's `POST /api/apps/<name>/quit` for each registered app the program runs, only for a program the registry lists in the user band; anything else is 403. Quitting closes the app's windows and stops the program: a window left open would wake the parked app on its next request. Opening the app starts it again.
+- `browser`: the Screen service's `POST /browsers/<name>/stop`, which ends its Chromium and keeps its tabs for the next start.
 
 The workspace's own programs carry no target: nothing on the page can stop the chat app, the desktop, or a service.
 
