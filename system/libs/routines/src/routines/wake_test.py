@@ -149,6 +149,30 @@ def test_a_chat_converging_until_the_deadline_is_a_timed_out_run_in_the_chat_app
     assert known == []
 
 
+def test_a_chat_that_may_not_be_taken_up_gives_way_at_once_and_for_good_to_a_new_chat(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [
+        RecurrenceRefused(reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail="The chat is a room."),
+        RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING, detail="A call is in flight."),
+        started_answer("agent-created", is_chat_created=True),
+    ]
+    chat_app.script("agent-room", (ChatStatusWord.IDLE,), None)
+    chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    outcome, _, known = _wake(chat_app, clock, "agent-room", timeout=timedelta(seconds=200))
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert outcome.chat_id == "agent-created"
+    # The second call goes at once; the third waits out the converging chat, and still names none.
+    assert chat_app.calls == [
+        _call("agent-room", wait=timedelta(seconds=200)),
+        _call(None, wait=timedelta(seconds=200)),
+        _call(None, wait=timedelta(seconds=195)),
+    ]
+    assert known == ["agent-created"]
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
