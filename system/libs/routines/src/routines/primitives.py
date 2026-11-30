@@ -212,6 +212,19 @@ class SendVerdict(UpperCaseStrEnum):
     HELD = "HELD"
 
 
+class RecurrenceRefusalReason(UpperCaseStrEnum):
+    """Why ``newRecurrence`` refused a call, the chat untouched."""
+
+    UNAVAILABLE = auto()
+    NOT_ADOPTABLE = auto()
+    ROOM = auto()
+    CONVERGING = auto()
+    BUSY = auto()
+    SIGNED_OUT = auto()
+    ACCOUNT_UNAVAILABLE = auto()
+    NO_ACCOUNT = auto()
+
+
 class RestartVerdict(UpperCaseStrEnum):
     """How a restarted chat came back: ready, gone for good, or not within the run's time."""
 

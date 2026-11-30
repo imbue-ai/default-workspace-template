@@ -3,7 +3,7 @@ from datetime import timedelta
 from pydantic import Field
 
 from imbue.imbue_common.frozen_model import FrozenModel
-from routines.data_types import RecurrenceStarted
+from routines.data_types import RecurrenceAnswer
 from routines.errors import ChatAppError
 from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
@@ -55,7 +55,7 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=set, description="Which status polls, counted from 0 over every chat, the app cannot answer"
     )
     poll_attempts: int = Field(default=0, description="How many status polls were asked for, refused ones included")
-    recurrence_answers: list[RecurrenceStarted] = Field(
+    recurrence_answers: list[RecurrenceAnswer] = Field(
         default_factory=list, description="What each call of newRecurrence answers, in order; the last repeats"
     )
     calls: list[RecurrenceCall] = Field(default_factory=list, description="Every call of newRecurrence, in order")
@@ -117,7 +117,7 @@ class ScriptedChatApp(ChatAppInterface):
         request_id: RecurrenceRequestId,
         adopt_chat_id: str | None,
         wait: timedelta,
-    ) -> RecurrenceStarted:
+    ) -> RecurrenceAnswer:
         self.calls.append(
             RecurrenceCall(
                 routine_id=routine_id,

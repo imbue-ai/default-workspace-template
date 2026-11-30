@@ -13,7 +13,11 @@ from uuid import uuid4
 import httpx
 from loguru import logger
 from pydantic import Field
+from pydantic import ValidationError
 
+from routines.data_types import RecurrenceAnswer
+from routines.data_types import RecurrenceFailed
+from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatCreateError
@@ -42,6 +46,9 @@ ROUTINE_LABEL: Final[str] = "routine"
 LEGACY_AUTOMATION_LABEL: Final[str] = "automation"
 # A routine's chat is the recurring chat under this key.
 ROUTINE_KEY_PREFIX: Final[str] = "routine:"
+_RECURRENCE_ANSWER_MODEL_BY_STATUS: Final[
+    dict[int, type[RecurrenceStarted] | type[RecurrenceRefused] | type[RecurrenceFailed]]
+] = {200: RecurrenceStarted, 409: RecurrenceRefused, 502: RecurrenceFailed}
 _EVENTS_PAGE_LIMIT: Final[int] = 200
 _ASSISTANT_MESSAGE_TYPE: Final[str] = "assistant_message"
 
@@ -230,7 +237,7 @@ class HttpChatApp(ChatAppInterface):
         request_id: RecurrenceRequestId,
         adopt_chat_id: str | None,
         wait: timedelta,
-    ) -> RecurrenceStarted:
+    ) -> RecurrenceAnswer:
         labels = {ROUTINE_LABEL: str(routine_id)}
         workspace = workspace_label(self.environ)
         if workspace:
@@ -243,7 +250,13 @@ class HttpChatApp(ChatAppInterface):
             "adopt_chat_id": adopt_chat_id,
         }
         response = self._request_until_ready("POST", _routine_recurrences_path(routine_id), body, wait.total_seconds())
-        return RecurrenceStarted.model_validate(response.json())
+        answer_model = _RECURRENCE_ANSWER_MODEL_BY_STATUS.get(response.status_code)
+        if answer_model is None:
+            raise ChatAppError(f"The chat app refused the call: {self._detail(response)}")
+        try:
+            return answer_model.model_validate_json(response.content)
+        except ValidationError as e:
+            raise ChatAppError(f"The chat app's answer to the call cannot be read: {self._detail(response)}") from e
 
     def _run_mngr(self, argv: list[str], timeout_seconds: float) -> subprocess.CompletedProcess[str]:
         """Run ``uv run --no-sync mngr <argv>`` from the repo root; raises OSError or TimeoutExpired as they come."""
