@@ -12468,3 +12468,65 @@ def test_a_waited_create_is_told_how_its_second_try_ended_when_the_stream_saw_th
     assert outcome is not None and outcome.is_created and outcome.error == ""
     assert agent is not None
     assert [line.split()[0] for line in argv_lines_when_told] == ["create", "destroy", "create"]
+
+
+def _write_mngr_binary_that_cannot_destroy(tmp_path: Path) -> tuple[str, Path]:
+    """A stand-in ``mngr`` that logs every argv and succeeds, except that every destroy is refused."""
+    log_path = tmp_path / "mngr-argv.log"
+    script = tmp_path / "fake-mngr"
+    script.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log_path}"\n'
+        'if [ "$1" = "destroy" ]; then echo "the host did not answer" >&2; exit 1; fi\n'
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return str(script), log_path
+
+
+def _codex_manager_whose_opening_message_does_not_land(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr_binary: str
+) -> tuple[AgentManager, RecurringChatsStore]:
+    """A manager whose chats launch fast, so that a codex chat's first message follows its create, and whose every
+    send is refused: a key's first call on a codex account creates the agent and then has to undo it."""
+    settings = ChatSettingsStore(path=None)
+    settings.write(ChatSettings(fast_mode_default=FastModeMode.ON))
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, chat_settings=settings)
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: SendOutcome.FAILED,
+        )
+    )
+    return manager, store
+
+
+def test_an_undo_that_cannot_destroy_the_agent_answers_failed_and_leaves_the_call_in_flight(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2, the warning: the agent lives on, so the key must go on naming it. Removing the entry
+    would leave an agent no key points at, and the next call would create a second chat beside it."""
+    mngr_binary, argv_log = _write_mngr_binary_that_cannot_destroy(tmp_path)
+    manager, store = _codex_manager_whose_opening_message_does_not_land(
+        broadcaster, tmp_path, monkeypatch, mngr_binary
+    )
+    call = _digest_call(account=_openai_account())
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, call)
+        (entry,) = store.read().chats.values()
+        agent = manager.get_agent_by_id(entry.chat_id)
+        refusal_of_the_repeat = _refused(manager.new_recurrence(_DIGEST_KEY, call))
+        refusal_of_another_call = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert answer == RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.FAILED, detail="The chat's agent did not take the opening message."
+        )
+    )
+    assert entry == entry_of_first_call_in_flight(call, entry.chat_id)
+    assert agent is not None
+    assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
+    assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
+    assert [line.split()[0] for line in argv_log.read_text().splitlines()] == ["create", "destroy"]

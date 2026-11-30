@@ -67,8 +67,13 @@ def _updates_call() -> RecurrenceCall:
 def _runner_recording_its_steps(
     steps: list[tuple[Any, ...]], create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
 ) -> RecurrenceRunner:
-    """A runner over a manager that only writes down what it is asked to do, and whose every create settles as
-    one that made nothing."""
+    """A runner over a manager that only writes down what it is asked to do, whose every create settles as one
+    that made nothing, and whose every undo finds nothing it cannot remove."""
+
+    def discard_created_chat(chat_id: ChatId) -> bool:
+        steps.append(("discard_created_chat", chat_id))
+        return True
+
     return RecurrenceRunner.build(
         RecurrenceDeps(
             shutdown_event=ShutdownEvent.build_root(),
@@ -76,11 +81,9 @@ def _runner_recording_its_steps(
             wait_for_chat_creation=lambda chat_id: ChatCreationOutcome(is_created=False, error="mngr said no"),
             record_message_sent=lambda chat_id: steps.append(("record_message_sent", chat_id)),
             close_started=lambda key, request_id, started: steps.append(("close_started", key, request_id, started)),
-            discard_created_chat=lambda chat_id: steps.append(("discard_created_chat", chat_id)),
-            close_undone_first_call=lambda key, failed: steps.append(("close_undone_first_call", key, failed)),
-            close_interrupted_first_call=lambda key, interruption: steps.append(
-                ("close_interrupted_first_call", key, interruption)
-            ),
+            discard_created_chat=discard_created_chat,
+            close_undone_first_call=lambda key, ending: steps.append(("close_undone_first_call", key, ending)),
+            leave_first_call_in_flight=lambda key, ending: steps.append(("leave_first_call_in_flight", key, ending)),
         )
     )
 
