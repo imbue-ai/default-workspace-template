@@ -102,6 +102,7 @@ from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
@@ -11865,3 +11866,28 @@ def test_a_keys_first_call_stamps_the_chat_as_messaged_and_leaves_the_most_recen
     assert agent is not None and agent.labels["account"] == account_of_the_call
     assert called_at <= stamps.read()[answer.chat_id] <= time.time()
     assert read_index().mru == account_of_the_users_chats.id
+
+
+def test_a_stop_of_the_chat_app_during_a_keys_first_call_undoes_it_and_gives_its_caller_no_answer(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An undo the chat app's own stop caused is not a failure of the call: nothing is stored and the caller is
+    not answered failed, so that it repeats the request once the chat app is back."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            _wait_until_the_create_has_started(argv_log)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+        finally:
+            manager.stop()
+            go_path.touch()
+        with pytest.raises(RecurrenceInterruptedError):
+            in_flight.result(timeout=10)
+
+    assert store.read() == RecurringChatsFile()
+    create_line, destroy_line = argv_log.read_text().splitlines()
+    assert create_line.startswith("create ")
+    assert destroy_line == f"destroy {chat_id} --force"
+    assert manager.get_provisional_chats() == []

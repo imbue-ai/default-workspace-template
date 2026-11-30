@@ -23,6 +23,7 @@ from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
+from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
@@ -34,6 +35,11 @@ _OPENING_MESSAGE_NOT_TAKEN_DETAIL: Final[str] = "The chat's agent did not take t
 
 class InvalidRecurrenceRequestError(ChatAppError, ValueError):
     """A request the chat app cannot read at all (spec section 4.3): nothing was looked at, and no answer is due."""
+
+
+class RecurrenceInterruptedError(RuntimeError):
+    """The chat app's stop cut the call short: what it did was undone, and it has no answer. Its caller, whose
+    connection drops with the chat app, repeats the request."""
 
 
 class RecurrenceRefusalReason(LowerCaseStrEnum):
@@ -138,6 +144,7 @@ class RecurrenceDeps(FrozenModel):
 
     model_config = {"arbitrary_types_allowed": True}
 
+    shutdown_event: ShutdownEvent
     # The manager's chat create, from the call's recipe and under the id minted for the chat.
     create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
     # Wait, with no bound, until the chat's create has settled.
@@ -152,6 +159,8 @@ class RecurrenceDeps(FrozenModel):
     # Close a call that created nothing that is kept, and answer it: the key has no entry again, and no answer is
     # stored.
     close_undone_first_call: Callable[[RecurringChatKey, RecurrenceFailed], None]
+    # The same close for a call the chat app's stop cut short, whose callers get the error and no answer.
+    close_interrupted_first_call: Callable[[RecurringChatKey, RecurrenceInterruptedError], None]
 
 
 class RecurrenceRunner:
@@ -171,12 +180,17 @@ class RecurrenceRunner:
 
         The recurrence has started once the agent exists and has taken the opening message. Anything less is
         undone: no chat exists, the key has no entry, and no answer is kept, so a repeat of the request tries
-        again.
+        again. An undo the chat app's own stop caused is not answered as a failure.
         """
         created = self._deps.create_chat(call, chat_id)
         outcome = self._deps.wait_for_chat_creation(chat_id)
         if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
             self._deps.discard_created_chat(chat_id)
+            if self._deps.shutdown_event.is_set():
+                self._deps.close_interrupted_first_call(
+                    key, RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
+                )
+                return
             failed = RecurrenceFailed(
                 answer=FailedRecurrenceAnswer(
                     outcome=RecurrenceOutcome.FAILED, detail=_failed_first_call_detail(outcome)
