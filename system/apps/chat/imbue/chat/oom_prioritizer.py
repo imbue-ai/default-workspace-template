@@ -115,11 +115,10 @@ class ChatOomPrioritizer:
     ``presence`` holds the per-instance presence reports the open and visible
     signals are read from; one on the same clock is built when none is given.
     ``list_idle_recurring_chat_ids`` returns the chats a key points at whose status
-    word is ``idle`` and whose active agent's pending permission requests the chat app
-    has read in this process: without that read, a recurring chat blocked on a
-    permission request after a restart of the chat app would read as idle. Each pass
-    places those chats at ``bands.IDLE_RECURRING_CHAT`` whatever their other signals,
-    and every other chat as before. The default names no chat.
+    word is ``idle``, as the chat app answers every chat's status, and trusted as it is.
+    Each pass places those chats at ``bands.IDLE_RECURRING_CHAT`` whatever their other
+    signals, and every other chat as before; a chat that turns idle with no event to ask
+    for a pass gets there at the next sweep. The default names no chat.
     """
 
     def __init__(

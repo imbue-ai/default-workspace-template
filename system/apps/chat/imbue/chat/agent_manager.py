@@ -2175,6 +2175,7 @@ class AgentManager:
             set_adj=None if is_secondary else set_oom_score_adj,
             resolve_process_started_at=manager._read_active_process_started_at,
             presence=manager._presence,
+            list_idle_recurring_chat_ids=manager.list_idle_recurring_chat_ids,
         )
         manager._autocompactor = (
             autocompactor
