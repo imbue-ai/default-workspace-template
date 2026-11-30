@@ -2,6 +2,7 @@ import pytest
 
 from imbue.chat.naming import canonical_agent_name
 from imbue.chat.naming import first_free_numbered_name
+from imbue.chat.naming import first_free_title
 from imbue.chat.naming import is_minted_chat_name
 from imbue.chat.naming import is_name_conflict
 
@@ -54,6 +55,20 @@ def test_first_free_numbered_name_matches_case_insensitively() -> None:
 
 def test_first_free_numbered_name_ignores_other_words_and_near_misses() -> None:
     assert first_free_numbered_name("Chat", ("Terminal 1", "Chat", "Chat 1a", "MyChat 1")) == "Chat 1"
+
+
+def test_first_free_title_is_the_title_itself_when_no_taken_name_collides_with_it() -> None:
+    assert first_free_title("Updates", ("Chat 1", "Updates notes")) == "Updates"
+
+
+def test_first_free_title_takes_the_first_free_number_from_two_when_the_title_is_taken() -> None:
+    assert first_free_title("Updates", ("Updates",)) == "Updates 2"
+    assert first_free_title("Updates", ("Updates", "Updates 2", "Updates 4")) == "Updates 3"
+
+
+def test_first_free_title_collides_by_canonical_form_as_a_minted_name_does() -> None:
+    # A true name "Morning-digest" holds the title "Morning digest", and "morning digest 2" its second number.
+    assert first_free_title("Morning digest", ("Morning-digest", "morning digest 2")) == "Morning digest 3"
 
 
 def test_is_name_conflict_compares_canonical_forms_case_insensitively() -> None:
