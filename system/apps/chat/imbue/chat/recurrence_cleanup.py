@@ -15,4 +15,5 @@ def prunable_agent_ids(recurrences: Sequence[Sequence[str]], kept: int | None) -
     if kept is None:
         return ()
     ended = recurrences[:-1]
-    return tuple(agent_id for recurrence in ended[: len(ended) - kept] for agent_id in recurrence)
+    pruned = ended[: max(len(ended) - kept, 0)]
+    return tuple(agent_id for recurrence in pruned for agent_id in recurrence)
