@@ -1,0 +1,92 @@
+"""The recurring chats' pointer file: which chat each key names, and the call in flight on it (spec section 11.1).
+
+A recurring chat is an ordinary chat that a key in this file points at; everything about it that an ordinary chat
+does not have lives here, in ``data/.apps/chat/recurring_chats.json`` beside the main chat's pointer.
+"""
+
+from datetime import datetime
+from enum import auto
+from typing import Final
+from typing import Literal
+
+from pydantic import Field
+
+from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
+from imbue.imbue_common.enums import LowerCaseStrEnum
+from imbue.imbue_common.frozen_model import FrozenModel
+
+RECURRING_CHATS_VERSION: Final[int] = 1
+
+
+class RecurrenceOutcome(LowerCaseStrEnum):
+    """How a call of ``newRecurrence`` ended (spec section 4.1), the ``outcome`` of its answer."""
+
+    STARTED = auto()
+    REFUSED = auto()
+    FAILED = auto()
+
+
+class RecurrenceRecipe(FrozenModel):
+    """What the chat app needs to create a recurrence's agent."""
+
+    title: str = Field(description="The chat's title")
+    template: CreateTemplate = Field(description="The create template the agent is built from")
+    labels: dict[str, str] = Field(description="The labels the agent carries beside the ones the chat app sets")
+
+
+class RecurrenceCallInFlight(FrozenModel):
+    """The call now running on a key: what a restart needs to finish or undo it (spec section 6.3)."""
+
+    request_id: str = Field(description="The caller's id for the call")
+    handoff_id: str | None = Field(
+        description=(
+            "The id of the replacement the call wrote into the chat's record; None while the call creates the chat, "
+            "which has no record yet"
+        )
+    )
+    next_agent_id: str = Field(description="The id minted for the agent the call creates")
+    recipe: RecurrenceRecipe = Field(description="What the call creates the agent from")
+    opening_message: str = Field(description="The first message of the recurrence")
+    account: str | None = Field(description="The account the call named, or None when it named none")
+    interrupt: bool = Field(description="Whether the call stops a busy recurrence")
+
+
+class StartedRecurrenceAnswer(FrozenModel):
+    """The answer to a call that started a recurrence."""
+
+    outcome: Literal[RecurrenceOutcome.STARTED] = Field(description="Always started")
+    agent_id: str = Field(description="The recurrence's agent")
+    recurrence: int = Field(ge=1, description="The recurrence's number")
+    is_chat_created: bool = Field(description="Whether the call created the chat")
+    is_busy_replaced: bool = Field(description="Whether the call stopped a busy recurrence")
+    opening_event_id: str | None = Field(
+        description="The id of the event that opens the recurrence; None when the call created the chat"
+    )
+
+
+class FinishedRecurrenceRequest(FrozenModel):
+    """The last finished call on a key and its answer, so that a repeat of it gets the same answer."""
+
+    request_id: str = Field(description="The caller's id for the call")
+    answer: StartedRecurrenceAnswer = Field(description="The answer the call got")
+
+
+class RecurringChatEntry(FrozenModel):
+    """What the pointer file keeps for one key."""
+
+    chat_id: ChatId = Field(description="The chat the key points at")
+    recurrence: int = Field(description="The number of the chat's current recurrence")
+    started_at: datetime | None = Field(description="When the current recurrence began")
+    last_request: FinishedRecurrenceRequest | None = Field(description="The last finished call, or None")
+    in_flight: RecurrenceCallInFlight | None = Field(description="The call now running, or None")
+    abandoned_requests: tuple[str, ...] = Field(
+        description="The permission requests still pending when the recurrence that made them was replaced"
+    )
+
+
+class RecurringChatsFile(FrozenModel):
+    """The whole pointer file."""
+
+    version: int = Field(default=RECURRING_CHATS_VERSION, description="The on-disk shape the file was written with")
+    chats: dict[str, RecurringChatEntry] = Field(default_factory=dict, description="Each key's entry")
