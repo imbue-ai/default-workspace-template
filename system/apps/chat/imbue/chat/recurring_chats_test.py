@@ -312,3 +312,10 @@ def test_an_entry_keeps_at_most_64_abandoned_requests() -> None:
     )
     with pytest.raises(ValidationError, match="abandoned_requests"):
         entry.model_validate({**entry.model_dump(), "abandoned_requests": request_ids})
+
+
+def test_two_keys_that_point_at_one_chat_are_refused() -> None:
+    entry = _replacement_in_flight_entry()
+
+    with pytest.raises(ValidationError, match=entry.chat_id):
+        RecurringChatsFile(chats={_UPDATE_KEY: entry, _DIGEST_KEY: entry})

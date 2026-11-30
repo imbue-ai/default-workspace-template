@@ -173,6 +173,16 @@ class RecurringChatsFile(FrozenModel):
     )
     chats: dict[RecurringChatKey, RecurringChatEntry] = Field(default_factory=dict, description="Each key's entry")
 
+    @model_validator(mode="after")
+    def _check_no_two_keys_point_at_one_chat(self) -> Self:
+        """Everything that asks whether a chat is recurring, and under which key, assumes one key per chat."""
+        key_by_chat_id: dict[ChatId, RecurringChatKey] = {}
+        for key, entry in self.chats.items():
+            other_key = key_by_chat_id.setdefault(entry.chat_id, key)
+            if other_key != key:
+                raise InvalidRecurringChatsError(f"keys {other_key!r} and {key!r} both point at chat {entry.chat_id}")
+        return self
+
 
 class RecurringChatsStore(MutableModel, ABC):
     """Where the chat app keeps the pointer file; its caller holds the manager's lock."""
