@@ -14833,3 +14833,28 @@ def test_a_call_naming_no_chat_at_all_to_take_up_creates_the_keys_chat_on_recurr
     assert (started.answer.recurrence, started.answer.is_chat_created) == (1, True)
     assert chat.pointer_store.read().chats[_DIGEST_KEY].chat_id == started.chat_id
     assert not any(line.startswith(("stop ", "rename ")) for line in mngr.lines())
+
+
+def test_a_call_naming_a_chat_to_take_up_for_a_key_that_has_one_replaces_the_keys_chat_and_leaves_the_other(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: the argument applies only when the key has no chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    other_id = ChatId(f"agent-{uuid4().hex}")
+    seed_agent_state(
+        chat.manager,
+        other_id,
+        name=_ROUTINE_ID,
+        labels={"routine": _ROUTINE_ID, "display_name": _ROUTINE_CHAT_TITLE, "workspace": "ws-1"},
+    )
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=other_id)))
+        other = chat.manager.get_agent_by_id(other_id)
+    finally:
+        chat.manager.stop()
+
+    assert (started.chat_id, started.answer.recurrence) == (chat.chat_id, 2)
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].chat_id == chat.chat_id
+    assert not any(other_id in line or _ROUTINE_ID in line.split()[:2] for line in mngr.lines())
+    assert other is not None and other.name == _ROUTINE_ID and other.state == "RUNNING"
