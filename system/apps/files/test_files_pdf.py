@@ -72,6 +72,32 @@ def _pdf_of(texts: list[str], padding_per_page: int = 0, link_out: str | None = 
             b"<< /Type /Annot /Subtype /Link /Rect [72 520 372 580] /Border [0 0 0]"
             + f" /A << /S /URI /URI ({link_out}) >> >>".encode()
         )
+    return _assembled(objects)
+
+
+def _japanese_pdf(text: str) -> bytes:
+    """A PDF saying ``text`` in a Japanese font it does not carry, encoded with a character map PDF.js ships rather
+    than the PDF (UCS-2, by ``UniJIS-UCS2-H``), so PDF.js has to ask for that map to read the text."""
+    drawing = f"BT /F1 36 Tf 72 700 Td <{text.encode('utf-16-be').hex().upper()}> Tj ET\n".encode()
+    return _assembled(
+        [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >>"
+            b" /Contents 4 0 R >>",
+            b"<< /Length %d >>\nstream\n" % len(drawing) + drawing + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPro-Regular /Encoding /UniJIS-UCS2-H"
+            b" /DescendantFonts [6 0 R] >>",
+            b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPro-Regular"
+            b" /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 7 0 R >>",
+            b"<< /Type /FontDescriptor /FontName /KozMinPro-Regular /Flags 4 /FontBBox [0 -200 1000 900]"
+            b" /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>",
+        ]
+    )
+
+
+def _assembled(objects: list[bytes]) -> bytes:
+    """A PDF file of ``objects``, numbered from 1 with the first the catalog, and the table that finds them."""
     document = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, start=1):
@@ -209,6 +235,21 @@ def test_the_pdf_frame_has_no_origin_and_cannot_reach_the_files_server(
         "(url) => fetch(url).then(() => 'reached', (error) => 'blocked: ' + error.name)", f"{files_origin}/notes.txt"
     )
     assert reached == "blocked: TypeError"
+
+
+def test_the_files_pdfjs_reads_for_itself_reach_the_frame_through_the_page(
+    open_files_page: OpenFilesPage, files_root: Path, files_origin: str
+) -> None:
+    (files_root / "japanese.pdf").write_bytes(_japanese_pdf("日本語"))
+    page = open_files_page("/notes.txt?view")
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url) if "/pdfjs/" in request.url else None)
+    page.goto(f"{files_origin}/japanese.pdf?view")
+    frame = page.locator("iframe.files-pdf-frame").element_handle().content_frame()
+    assert frame is not None
+
+    expect(frame.locator('.page[data-page-number="1"] .textLayer')).to_have_text("日本語")
+    assert f"{files_origin}/__files/assets/pdfjs/cmaps/UniJIS-UCS2-H.bcmap" in asked
 
 
 def test_a_damaged_pdf_says_so_and_offers_the_download(open_files_page: OpenFilesPage, files_root: Path) -> None:
