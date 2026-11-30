@@ -961,6 +961,10 @@ def _send_to_chat(
     while the chat converges, else deliver it to the active agent; either way record the client's activity and the
     chat's last message. A send that could not be taken is the refusal the caller answers or logs."""
     agent_manager: AgentManager = state.agent_manager
+    # The late answer to a request a previous recurrence left pending reaches no agent; its sender is told it was
+    # delivered, so it stops repeating it.
+    if agent_manager.drop_late_answer(chat_id, delivered_text):
+        return _SendAccepted(held_phase=None)
     # While the chat converges on a new agent every send is held for it (spec 5.7): accepted,
     # persisted on the record, and delivered in order once the successor runs.
     held_phase = agent_manager.hold_send(chat_id, message_id, delivered_text, _held_send_origin(send_message_request))

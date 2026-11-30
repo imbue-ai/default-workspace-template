@@ -135,6 +135,7 @@ from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
+from imbue.chat.chat_recurrences import entry_without_abandoned_request
 from imbue.chat.chat_recurrences import is_any_agent_of_chat_listed
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
@@ -189,6 +190,7 @@ from imbue.chat.harnesses.harness_type import chat_kind_of
 from imbue.chat.harnesses.harness_type import parse_harness
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import MessageDisplay
+from imbue.chat.harnesses.message_display import answered_request_id
 from imbue.chat.harnesses.message_display import classify_delivered_message
 from imbue.chat.harnesses.message_display import classify_user_message
 from imbue.chat.harnesses.model import InvalidModelPickError
@@ -4134,6 +4136,37 @@ class AgentManager:
         if isinstance(recurring_chats, RecurringChatsError):
             raise UnreadableRecurringChatsError(str(recurring_chats))
         return recurring_chats
+
+    def drop_late_answer(self, chat_id: ChatId, text: str) -> bool:
+        """Whether ``text``, as the chat's agent would be handed it, announces the answer to a request a previous
+        recurrence of the chat left pending; such a message is dropped, and the request leaves the key's list
+        (spec section 7.3). A write of the list that fails is logged, and the message is still dropped."""
+        request_id = answered_request_id(text)
+        if request_id is None:
+            return False
+        with self._lock:
+            recurring_chats = self._recurring_chats
+            if isinstance(recurring_chats, RecurringChatsError):
+                return False
+            key = recurring_chats.key_for_chat(chat_id)
+            entry = recurring_chats.chats[key] if key is not None else None
+            if key is None or entry is None or request_id not in entry.abandoned_requests:
+                return False
+            try:
+                self._write_recurring_chats_locked(
+                    recurring_chats.with_entry(key, entry_without_abandoned_request(entry, request_id))
+                )
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: request {} stays listed as abandoned, the file could not be written: {}",
+                    key,
+                    request_id,
+                    e,
+                )
+        _loguru_logger.info(
+            "Chat {}: dropped the answer to request {}, which a previous recurrence left pending", chat_id, request_id
+        )
+        return True
 
     def _recurring_chat_key_locked(self, chat_id: ChatId) -> RecurringChatKey | None:
         """The key that points at the chat, or None for a chat that is not recurring. Lock held."""
