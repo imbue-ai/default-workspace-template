@@ -13,6 +13,8 @@ from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -147,6 +149,10 @@ from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
+from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RecurringChatEntry
+from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
 from imbue.chat.server import _agent_switch_options
@@ -6556,6 +6562,38 @@ def test_a_recurring_chats_divider_is_decided_from_the_agents_mngr_still_lists(
     (switch,) = _switches(events)
     assert (switch["from_agent_id"], switch["to_agent_id"]) == (first, third)
     assert switch["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T12:03:00+00:00"}
+
+
+def test_a_chat_no_key_points_at_keeps_the_dividers_its_agents_labels_draw(config: Config, tmp_path: Path) -> None:
+    """Spec section 10.1, "After a key is removed": no command removes a label, so the chat keeps its dividers; where
+    one falls is read off the agents' labels, never off the pointer file, which here names only another chat."""
+    pointer_file = RecurringChatsFile(
+        chats={
+            RecurringChatKey("routine:other"): RecurringChatEntry(
+                chat_id=ChatId(f"agent-{uuid4().hex}"),
+                recurrence=1,
+                started_at=datetime(2026, 9, 1, 9, 0, tzinfo=timezone.utc),
+                last_request=None,
+                in_flight=None,
+                abandoned_requests=(),
+            )
+        }
+    )
+    manager = AgentManager.build(
+        WebSocketBroadcaster(),
+        messenger=RecordingMngrMessenger(),
+        chat_files_root=tmp_path / "chats",
+        recurring_chats_store=InMemoryRecurringChatsStore(recurring_chats=pointer_file),
+    )
+    manager.note_agent_list_known()
+    app = create_application(build_test_state(config=config, agent_manager=manager))
+    first, _second, third = _recurring_chat_of_three_agents(app, tmp_path)
+
+    events = app.test_client().get(f"/api/chats/{first}/events").get_json()["events"]
+
+    inside, into_the_second = _switches(events)
+    assert "recurrence_start" not in inside
+    assert (into_the_second["to_agent_id"], into_the_second["recurrence_start"]["recurrence"]) == (third, 2)
 
 
 def _recording_app(tmp_path: Path) -> tuple[Flask, Path]:
