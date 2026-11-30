@@ -622,10 +622,12 @@ def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
 def _start_recurrence(
     base_url: str,
     request: RecurrenceRequest,
+    clock: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> int:
     path = recurrence_request_path(request.key)
     body = recurrence_request_body(request)
+    started_at = clock()
     while True:
         try:
             answer = post_json(base_url, path, body)
@@ -639,6 +641,8 @@ def _start_recurrence(
             )
             continue
         if answer.status == 503:
+            if clock() - started_at >= NOT_READY_RETRY_WINDOW_SECONDS:
+                return _end_a_recurrence_with_no_answer_to_print(answer.detail)
             sleep(NOT_READY_RETRY_INTERVAL_SECONDS)
             continue
         break
@@ -650,6 +654,13 @@ def _start_recurrence(
         return EXIT_RECURRENCE_NOT_TAKEN
     print(json.dumps(answer.body))
     return _exit_for_recurrence_outcome(RecurrenceOutcome(answer.body["outcome"]))
+
+
+def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
+    """Provisional (C2): with no answer to print, the script exits 1 with nothing on stdout, never 2,
+    which would have the caller take its older path behind a call that may yet start."""
+    print(f"The chat app gave the recurrence no answer: {detail}", file=sys.stderr)
+    return EXIT_FAILED
 
 
 def _exit_for_recurrence_outcome(outcome: RecurrenceOutcome) -> int:
@@ -1189,6 +1200,7 @@ def main(
                 account=args.account,
                 adopt_chat_id=args.adopt_chat,
             ),
+            clock,
             sleep,
         )
     if args.create:
