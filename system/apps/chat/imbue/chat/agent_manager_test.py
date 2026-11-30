@@ -15084,3 +15084,32 @@ def test_a_chat_named_to_take_up_is_refused_for_what_it_is_before_what_it_is_doi
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
 
     assert refusal.reason is expected
+
+
+def test_a_working_chat_named_to_take_up_is_refused_busy_when_the_call_may_not_interrupt_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: a chat taken up is checked as any chat a call replaces the agent of."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is RecurrenceRefusalReason.BUSY
+
+
+def test_a_working_chat_named_to_take_up_by_a_call_that_may_interrupt_it_is_replaced_and_the_answer_says_so(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: with ``interrupt`` the routine's busy run is stopped and its chat taken up."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
+    try:
+        started = _started(
+            chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True, adopt_chat_id=chat.chat_id))
+        )
+    finally:
+        chat.manager.stop()
+
+    assert started.answer.is_busy_replaced is True and started.chat_id == chat.chat_id
+    assert mngr.lines()[0] == f"stop {_ROUTINE_ID}"
