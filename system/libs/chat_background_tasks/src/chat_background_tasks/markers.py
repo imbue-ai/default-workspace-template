@@ -32,7 +32,7 @@ import os
 import re
 import signal
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, NamedTuple, Self
@@ -289,10 +289,13 @@ def read_markers(directory: Path) -> list[BackgroundTask]:
     return tasks
 
 
+def _oldest_first(tasks: Iterable[BackgroundTask]) -> list[BackgroundTask]:
+    return sorted(tasks, key=lambda task: (task.started_at, task.source.value, task.id))
+
+
 def live_tasks_in(directory: Path) -> list[BackgroundTask]:
     """The markers in one chat's directory whose pid is alive, oldest first."""
-    live = [task for task in read_markers(directory) if is_task_live(task)]
-    return sorted(live, key=lambda task: (task.started_at, task.source.value, task.id))
+    return _oldest_first(task for task in read_markers(directory) if is_task_live(task))
 
 
 def list_live_tasks(root: Path, chat_id: str) -> list[BackgroundTask]:
@@ -330,4 +333,4 @@ def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
                 pass
             signalled.append(task)
         remove_marker(root, chat_id, task.source, task.id)
-    return signalled
+    return _oldest_first(signalled)

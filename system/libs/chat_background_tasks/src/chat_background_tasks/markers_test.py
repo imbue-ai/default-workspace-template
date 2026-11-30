@@ -243,3 +243,17 @@ def test_ending_a_chats_runners_spares_a_process_that_took_a_dead_runners_pid(
         assert markers.end_runners(marker_root, _CHAT_ID) == []
         assert stranger.process.poll() is None
         assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
+
+
+def test_ending_a_chats_runners_returns_them_oldest_first(marker_root: Path) -> None:
+    with stand_in_runner() as newer, stand_in_runner() as older:
+        newer_task = runner_task(
+            "a-newer", "2026-10-08T10:05:00+00:00", pid=newer.process.pid
+        )
+        older_task = runner_task(
+            "b-older", "2026-10-08T10:00:00+00:00", pid=older.process.pid
+        )
+        markers.write_marker(marker_root, _CHAT_ID, newer_task)
+        markers.write_marker(marker_root, _CHAT_ID, older_task)
+
+        assert markers.end_runners(marker_root, _CHAT_ID) == [older_task, newer_task]
