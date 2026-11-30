@@ -33,7 +33,7 @@ describe("the engine registry", () => {
   });
 
   it("pins only each engine's 8-bit weights: 66.9 MB for Moonshine Base and 32 MB for Moonshine Tiny", () => {
-    // The spec's D10: the full-precision weights (251 MB for Base) are not downloaded.
+    // The spec's D10 fixes the weights at the 8-bit set.
     expect(engineBytes(engineSpec("moonshine-base"))).toBe(66_910_619);
     expect(engineBytes(engineSpec("moonshine-tiny"))).toBe(32_079_632);
     for (const spec of ENGINES) {

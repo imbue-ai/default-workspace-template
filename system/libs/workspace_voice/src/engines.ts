@@ -4,9 +4,9 @@
  * engines are data, ``voice_models.json``, read and checked here once at load; the only code an engine needs is
  * its runtime adapter, which the worker alone imports.
  *
- * Every engine runs its 8-bit weights on WebAssembly, on every device (D10). Every file is named by a Hugging Face
- * commit, so the same bytes come down every time, and carries the size and SHA-256 the download is checked against
- * (``download.ts``).
+ * Every engine runs its 8-bit weights (D10) on WebAssembly (D11), on every device. Every file is named by a Hugging
+ * Face commit, so the same bytes come down every time, and carries the size and SHA-256 the download is checked
+ * against (``download.ts``).
  */
 
 import registry from "./voice_models.json";
@@ -44,7 +44,7 @@ export interface EngineSpec {
   /** The commit every file is taken at. */
   readonly commit: string;
   readonly dtype: Dtype;
-  /** Every file the engine needs: its configuration, its tokenizer, and its weights. */
+  /** Every file the engine needs. */
   readonly files: readonly PinnedFile[];
   /** The most audio one call may carry; sizes the streaming window. */
   readonly maxSecondsPerCall: number;

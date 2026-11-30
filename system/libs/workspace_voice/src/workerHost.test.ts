@@ -68,9 +68,8 @@ function fakeHuggingFace(spec: EngineSpec) {
   return { fetched, download };
 }
 
-/** Where a browser kept Moonshine Base before the update, on a desktop that ran it on WebGPU: its configuration
- *  and tokenizer, which the update keeps, and its full-precision weights (251 MB), which the registry no longer
- *  pins. */
+/** Moonshine Base's full-precision weights (251 MB), which a browser that ran the engine on WebGPU still keeps and
+ *  the registry no longer pins. */
 const FULL_PRECISION_PATHS = ["onnx/encoder_model.onnx", "onnx/decoder_model_merged.onnx"];
 
 /** The engine's weights, as against its configuration and tokenizer. */

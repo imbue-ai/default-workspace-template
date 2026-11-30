@@ -1,7 +1,7 @@
 /**
  * The transformers.js runtime adapter: loads an engine from the bytes the worker got and checked, with the
  * library's own caches off, so the one copy the page keeps is the checked one in its own store (the
- * workspace-voice-input spec, D6), and runs it on WebAssembly (D10). Imported by the worker alone: it carries the
+ * workspace-voice-input spec, D6), and runs it on WebAssembly (D11). Imported by the worker alone: it carries the
  * speech runtime.
  */
 
