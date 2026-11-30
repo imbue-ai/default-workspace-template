@@ -19,6 +19,9 @@ Each marker names the pid whose death makes it stale (the runner, or the harness
 and where ``/proc`` has it, that process's start time, so a pid recycled after a restart does not
 bring a marker back. Readers skip a stale marker and never delete it; its writer's next pass does,
 and the chat app takes out a dead runner's to tell the agent its command will never report.
+Before the chat app hands a chat to its next recurrence's agent it ends the chat's runners, their
+commands with them, and removes their markers (``end_runners``), so that no task reports into the
+next recurrence and no dead runner's marker reads to that agent as a task ended without a report.
 
 The marker root is ``data/.apps/chat/background_tasks`` under the workspace's main checkout: the
 repo the caller names (by default the one this package is in), or, when that is a git worktree (a
@@ -322,6 +325,13 @@ def live_tasks_by_chat(root: Path) -> dict[str, list[BackgroundTask]]:
 
 
 def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
+    """End the chat's ``run_in_background.py`` runners that still run, and remove every one of their
+    markers; returns the runners it signalled, oldest first.
+
+    A runner leads a session of its own and its command is a plain child in its process group, so
+    one SIGTERM to the group ends both. A harness's tasks are left alone: they end with the agent's
+    process and never report.
+    """
     signalled: list[BackgroundTask] = []
     for task in read_markers(chat_dir(root, chat_id)):
         if task.source is not TaskSource.RUN_IN_BACKGROUND:
