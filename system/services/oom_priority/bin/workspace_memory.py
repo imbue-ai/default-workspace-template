@@ -2068,18 +2068,21 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
         raise StopNotOfferedError(
             f"whether {row.name} can be stopped is unknown: {row.detail}"
         )
-    if kind is StopKind.CHAT:
-        targets = tuple(
-            agent.chat_id
-            for agent in report.agents.candidates or ()
-            if agent.name == row.name
-        )
-    elif kind is StopKind.APP:
-        targets = tuple(
-            app.name for app in report.apps.candidates or () if app.program == row.name
-        )
-    else:
-        targets = (row.name,)
+    match kind:
+        case StopKind.CHAT:
+            targets = tuple(
+                agent.chat_id
+                for agent in report.agents.candidates or ()
+                if agent.name == row.name
+            )
+        case StopKind.APP:
+            targets = tuple(
+                app.name
+                for app in report.apps.candidates or ()
+                if app.program == row.name
+            )
+        case StopKind.WORKER | StopKind.BROWSER:
+            targets = (row.name,)
     return StopPlan(row, kind, targets)
 
 
