@@ -1428,3 +1428,23 @@ def test_a_recurrence_the_chat_app_cannot_read_exits_one_and_prints_why(
     assert len(fake_chat_app.posted) == 1
     assert capsys.readouterr().out == json.dumps(invalid) + "\n"
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_with_no_chat_app_to_reach_exits_two_with_nothing_on_stdout(
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Nothing was sent, so nothing started: 2 has the caller take the path it took before the
+    operation, as it does for a script that predates the argument."""
+    _make_the_chat_app_unreachable(tmp_path, monkeypatch)
+
+    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 2
+    assert slept == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "could not connect" in captured.err
+    assert _mngr_calls(fake_mngr) == []
