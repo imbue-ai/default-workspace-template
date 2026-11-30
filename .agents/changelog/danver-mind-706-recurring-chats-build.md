@@ -8,4 +8,4 @@
 
 - The lease check reads a lease's `recurrence_id:`: your own earlier attempt when it is your id, held while an unarchived running or waiting agent carries it. A kept pass is set aside when `run.json`'s id is not yours.
 
-The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence.
+The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence. It and the `manage-routines` skill say that each run of a routine is a new agent in the routine's one chat, carrying nothing of the earlier runs but what they wrote to disk, where they said the runner clears the chat with `/clear`.

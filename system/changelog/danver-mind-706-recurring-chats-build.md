@@ -4,4 +4,6 @@
 
 The `automation` create template no longer tells a routine's agent to show its own chat window after its first message of each run, as the chat app raises a recurring chat's window itself at every recurrence.
 
+The routines spec (`docs/system/specs/routines/spec.md`, section 6.4) describes a skill run as one call of the chat app's recurring-chat route under `routine:<id>`: what the run does with each answer, and how its first call takes up the chat the routine already had. The chat-agent-split plan's rule that step records follow the chat now says that in a recurring chat they follow the recurrence.
+
 Fixed: When the chat app cannot take a message, `message_chat.py`'s `mngr` fallback (and its `--interrupt` restart) goes to the chat's active agent, found with `mngr list` by the `chat_id` label, rather than restarting a moved chat's archived first agent; when that listing cannot name one agent, it sends nothing and exits 1.
