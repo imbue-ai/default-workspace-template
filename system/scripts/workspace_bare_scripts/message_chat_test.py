@@ -1359,3 +1359,25 @@ def test_a_recurrence_with_no_request_id_carries_one_minted_for_it(
     [(_path, body)] = fake_chat_app.posted
     assert re.fullmatch("[0-9a-f]{32}", body["request_id"])
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrences_opening_message_from_a_file_or_stdin_is_sent_as_written(
+    fake_chat_app: Any, fake_mngr: Path, tmp_path: Path
+) -> None:
+    fake_chat_app.answers = [(200, _STARTED_BODY)]
+    message_file = tmp_path / "opening.md"
+    message_file.write_text("/update-self from the file\n")
+
+    from_file, _ = _run_recurrence(
+        "--recurrence-key", "update", "--message-file", str(message_file)
+    )
+    from_stdin, _ = _run_recurrence(
+        "--recurrence-key", "update", stdin="/update-self from stdin\n"
+    )
+
+    assert (from_file, from_stdin) == (0, 0)
+    assert [body["opening_message"] for _path, body in fake_chat_app.posted] == [
+        "/update-self from the file\n",
+        "/update-self from stdin\n",
+    ]
+    assert _mngr_calls(fake_mngr) == []
