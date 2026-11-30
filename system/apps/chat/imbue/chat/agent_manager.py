@@ -4141,14 +4141,10 @@ class AgentManager:
         """
         with self._lock:
             started = self._started_recurrence_locked(chat_id, answer)
-            running = (
-                self._close_started_call_locked(
-                    key, entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc)), started
-                )
-                if started is not None
-                else None
-            )
-        if started is None or running is None:
+            if started is not None:
+                entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
+                running = self._close_started_call_locked(key, entry, started)
+        if started is None:
             self._close_recurrence_call_of_deleted_chat(key, chat_deleted_while_starting())
             return
         self._request_recurrence_window(chat_id)
@@ -4941,7 +4937,10 @@ class AgentManager:
             case FailedRecurrenceAnswer() as failed:
                 return RecurrenceFailed(answer=failed)
             case StartedRecurrenceAnswer() as started:
-                return self._started_recurrence_locked(chat_id, started) or RecurrenceFailed(
+                named = self._started_recurrence_locked(chat_id, started)
+                if named is not None:
+                    return named
+                return RecurrenceFailed(
                     answer=FailedRecurrenceAnswer(
                         outcome=RecurrenceOutcome.FAILED, detail=f"Chat {chat_id} is not one this chat app lists"
                     )
