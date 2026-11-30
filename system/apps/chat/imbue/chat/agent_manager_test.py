@@ -15368,3 +15368,44 @@ def test_a_recurrence_ends_the_chats_runners_before_and_after_it_stops_the_previ
         f"end-runners {chat.chat_id}",
     )
     assert aside.startswith(f"rename {chat.chat_id} recurrence-swap-")
+
+
+@pytest.mark.parametrize("is_after_the_stop", [False, True])
+def test_a_recurrence_whose_runners_cannot_be_ended_fails_naming_that_step_is_undone_and_the_next_call_goes_ahead(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_after_the_stop: bool
+) -> None:
+    """Spec section 6.2: a runner that may still run would report into the next recurrence, so the call fails, is
+    undone, and the chat stays on its previous recurrence, stopped once the stop has run."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    runners = _runner_ending_log(tmp_path, mngr)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, background_tasks=runners)
+    call = _digest_call()
+    if is_after_the_stop:
+        mngr.hold("stop", "stop ")
+    else:
+        runners.is_refusing.set()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        if is_after_the_stop:
+            _wait_until_logged(mngr, "stop ")
+            runners.is_refusing.set()
+            mngr.release("stop")
+        failed = _failed(answer.result(timeout=30))
+        lines_after_the_call = mngr.lines()
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record = chat.record_store.read(chat.chat_id)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+        runners.is_refusing.clear()
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert failed.answer.detail.startswith("The chat's background tasks could not be ended: ")
+    assert (f"stop {_DIGEST_CHAT_NAME}" in lines_after_the_call) is is_after_the_stop
+    assert not any(line.startswith(("rename ", "create ")) for line in lines_after_the_call)
+    assert entry.recurrence == 1 and entry.in_flight is None
+    assert entry.last_request == FinishedRecurrenceRequest(request_id=call.request_id, answer=failed.answer)
+    assert record is not None and record.handoff is None and record.member_agent_ids == (chat.chat_id,)
+    assert previous is not None and previous.state == ("STOPPED" if is_after_the_stop else "RUNNING")
+    assert following.answer.recurrence == 2

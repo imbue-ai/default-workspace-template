@@ -92,6 +92,10 @@ class RecurrenceInterruptedError(ChatAppError, RuntimeError):
     connection drops with the chat app, repeats the request."""
 
 
+class RunnersNotEndedError(ChatAppError, RuntimeError):
+    """The chat's background tasks could not be ended, so one may still run and report into the next recurrence."""
+
+
 class RecurrenceCall(FrozenModel):
     """One call of ``newRecurrence`` on a key: every argument but the key."""
 
@@ -196,6 +200,7 @@ def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
 class ReplacementStep(LowerCaseStrEnum):
     """The step of a replacement that failed, which its failure's sentence names."""
 
+    END_RUNNERS = auto()
     STOP = auto()
     RENAME = auto()
     CREATE = auto()
@@ -210,6 +215,8 @@ def replacement_failure_detail(step: ReplacementStep, reason: str, model_pick: M
     """The sentence a failed replacement answers with: which step failed and why, and for a setting the next agent
     refused, the setting (spec section 6.2)."""
     match step:
+        case ReplacementStep.END_RUNNERS:
+            return f"The chat's background tasks could not be ended: {reason}"
         case ReplacementStep.STOP:
             return f"The chat's previous agent could not be stopped: {reason}"
         case ReplacementStep.RENAME:
@@ -655,6 +662,8 @@ class RecurrenceRunner:
             logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
             self._end_call_of_deleted_chat(replacement, next_agent_id)
             return
+        except RunnersNotEndedError as e:
+            detail = replacement_failure_detail(ReplacementStep.END_RUNNERS, str(e), None)
         except SuccessorAccountError as e:
             detail = replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None)
         except SuccessorUntrackedError as e:
@@ -674,9 +683,16 @@ class RecurrenceRunner:
         landed: that message belongs to the previous recurrence. The tasks are ended again after the stop, for one
         the agent started in between."""
         self._deps.wait_for_sends_to_land(agent_id)
-        self._deps.end_runners(chat_id)
+        self._end_runners(chat_id)
         self._replacement.stop_retiring_agent(chat_id, agent_id)
-        self._deps.end_runners(chat_id)
+        self._end_runners(chat_id)
+
+    def _end_runners(self, chat_id: ChatId) -> None:
+        """End the chat's background tasks; raises ``RunnersNotEndedError`` when they may still run."""
+        try:
+            self._deps.end_runners(chat_id)
+        except OSError as e:
+            raise RunnersNotEndedError(str(e)) from e
 
     def _raise_unless_current(self, replacement: RecurrenceReplacement) -> None:
         """Raise ``HandoffCancelledError`` once the record no longer carries the call, and ``ReplacementStepError``
