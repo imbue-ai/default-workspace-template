@@ -27,6 +27,14 @@ RECURRING_CHATS_FILENAME: Final[str] = "recurring_chats.json"
 RECURRING_CHATS_VERSION: Final[int] = 1
 
 
+class RecurringChatsError(RuntimeError):
+    """The pointer file could not be read or written."""
+
+
+class RecurringChatsWriteError(RecurringChatsError, OSError):
+    """The pointer file could not be written; the file on disk is as it was."""
+
+
 class RecurrenceOutcome(LowerCaseStrEnum):
     """How a call of ``newRecurrence`` ended (spec section 4.1), the ``outcome`` of its answer."""
 
@@ -126,5 +134,9 @@ class FileRecurringChatsStore(RecurringChatsStore):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(recurring_chats.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
         temp_path = self.path.with_name(f"{self.path.name}.tmp-{uuid4().hex}")
-        temp_path.write_text(payload, encoding="utf-8")
-        os.replace(temp_path, self.path)
+        try:
+            temp_path.write_text(payload, encoding="utf-8")
+            os.replace(temp_path, self.path)
+        except OSError as e:
+            temp_path.unlink(missing_ok=True)
+            raise RecurringChatsWriteError(f"the recurring chats file at {self.path} could not be written: {e}") from e
