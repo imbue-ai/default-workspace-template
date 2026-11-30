@@ -376,6 +376,7 @@ def chat_agent_oom_score_adj(
     recency_rank: int | None,
     idle_seconds: float | None,
     is_mid_turn: bool,
+    is_idle_recurring: bool = False,
     stages: Mapping[str, ChatStage] = CHAT_STAGES,
 ) -> int:
     """Map a chat agent's live activity to its ``oom_score_adj``.
