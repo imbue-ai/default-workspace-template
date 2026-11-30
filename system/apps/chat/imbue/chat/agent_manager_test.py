@@ -63,6 +63,7 @@ from imbue.chat.agent_manager import _FINISHED_TASK_TURN_GRACE_PASSES
 from imbue.chat.agent_manager import _SwitchTarget
 from imbue.chat.agent_manager import _UNRECORDED_SEND_KEPT_SECONDS
 from imbue.chat.agent_manager import _UnrecordedSend
+from imbue.chat.agent_manager import _account_binding_args
 from imbue.chat.agent_manager import _build_chat_create_command
 from imbue.chat.agent_manager import _build_chat_display_label_command
 from imbue.chat.agent_manager import _build_chat_rename_command
@@ -8676,6 +8677,35 @@ def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_sam
     assert f"--label recurrence_id={recurrence_id}" in create_line
     assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in create_line
     assert successor is not None and successor.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+
+
+def test_a_handoff_off_an_agent_of_no_recurrence_creates_its_successor_exactly_as_before(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Choice 24, point 5: a retiring agent without the ``recurrence_id`` label passes nothing on, which is every
+    ordinary chat's agent and every agent an older build made, so the successor's create is the one it always was."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    first = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, first, name="Chat-1", labels={"display_name": "Chat 1", "account": "acct-anthropic"})
+    account = _openai_account()
+    try:
+        manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        successor_id = _wait_until_settled(store, ChatId(first)).agents[1].agent_id
+        successor = manager.get_agent_by_id(successor_id)
+        binding = " ".join(
+            _account_binding_args(HarnessType.CODEX, account, manager._get_agent_state_dir(successor_id))
+        )
+    finally:
+        manager.stop()
+
+    create_line = next(line for line in argv_log.read_text().splitlines() if line.startswith("create "))
+    assert create_line == (
+        f"create Chat-1 --id {successor_id} --transfer none --type codex --template chat --label user_created=true "
+        f"--label display_name=Chat 1 --env MINDS_CHAT_ID={first} --no-connect {binding} "
+        f"--label chat_id={first} --label chat_seq=2 --label autocompact=on"
+    )
+    assert successor is not None and RECURRENCE_ID_LABEL_KEY not in successor.labels
 
 
 def test_a_fresh_start_switch_is_pushed_as_one_so_the_page_shows_no_handoff(
