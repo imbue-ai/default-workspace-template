@@ -6,9 +6,10 @@ clock, a dict of process-start times, and a capturing ``set_adj`` so the exact
 ``oom_score_adj`` written per pid is asserted against the band policy.
 """
 
-import functools
 import threading
 import time
+from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Sequence
 
 from oom_priority import bands
@@ -53,18 +54,23 @@ class _Harness:
         # A band write blocks here while a test holds the gate closed, so the test can act mid-pass.
         self.write_gate = threading.Event()
         self.write_gate.set()
-        build_prioritizer = functools.partial(
-            ChatOomPrioritizer,
-            list_chat_ids=lambda: list(self.chat_ids),
-            resolve_pids_by_chat_id=self._resolve_pids_by_chat_id,
-            set_adj=self._set_adj,
-            resolve_process_started_at=self.process_started_at.get,
-            clock=lambda: self.now,
-            sweep_interval_seconds=sweep_interval_seconds,
-            # Tests drive passes by hand or wait for them with ``poll_until``; pacing would only slow them.
-            min_pass_interval_seconds=min_pass_interval_seconds,
-            presence=PresenceTracker(clock=lambda: self.now),
-        )
+
+        def build_prioritizer(
+            **idle_recurring_collaborator: Callable[[], Iterable[ChatId]],
+        ) -> ChatOomPrioritizer:
+            return ChatOomPrioritizer(
+                list_chat_ids=lambda: list(self.chat_ids),
+                resolve_pids_by_chat_id=self._resolve_pids_by_chat_id,
+                set_adj=self._set_adj,
+                resolve_process_started_at=self.process_started_at.get,
+                clock=lambda: self.now,
+                sweep_interval_seconds=sweep_interval_seconds,
+                # Tests drive passes by hand or wait for them with ``poll_until``; pacing would only slow them.
+                min_pass_interval_seconds=min_pass_interval_seconds,
+                presence=PresenceTracker(clock=lambda: self.now),
+                **idle_recurring_collaborator,
+            )
+
         self.prioritizer = (
             build_prioritizer()
             if idle_recurring_chat_ids is None
