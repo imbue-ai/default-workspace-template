@@ -6,6 +6,7 @@ from pathlib import Path
 from click.testing import CliRunner
 from click.testing import Result
 
+from imbue.imbue_common.model_update import to_update
 from routines.cli import DEFAULT_WAKE_TIMEOUT
 from routines.cli import LEAST_WAKE_WAIT
 from routines.cli import WAKE_MARGIN_BEFORE_RUN_DEADLINE
@@ -19,6 +20,7 @@ from routines.data_types import RoutineDefinition
 from routines.data_types import WakeOutcome
 from routines.migrate import LEGACY_ENV_WRAPPER_PATH
 from routines.migrate import LIVE_CRON_DIR_ENV
+from routines.mock_http_server_test import FakeHttpServer
 from routines.paths import REPO_ROOT_ENV
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
@@ -27,6 +29,7 @@ from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
 from routines.runner import ROUTINE_ID_ENV
+from routines.runner import RUN_ID_ENV
 from routines.state import FileStateStore
 from routines.testing import TEST_NOW
 from routines.testing import legacy_runner_line
@@ -43,6 +46,20 @@ def _commit_subjects(paths: RoutinesPaths) -> list[str]:
         ["git", "log", "--format=%s"], cwd=paths.repo_root, capture_output=True, text=True, check=True
     )
     return log.stdout.splitlines()
+
+DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
+STARTED_ON_C1: dict[str, object] = {
+    "outcome": "started",
+    "chat_id": "c1",
+    "agent_id": "agent-next",
+    "recurrence": 42,
+    "recurrence_id": "recurrence-agent-next",
+    "is_chat_created": False,
+    "is_busy_replaced": False,
+    "opening_event_id": "c1:switch:41",
+    "name": "digest",
+    "display_name": "Digest",
+}
 
 
 def _invoke(paths: RoutinesPaths, *args: str, environ: dict[str, str] | None = None) -> Result:
@@ -417,3 +434,48 @@ def test_wake_refuses_a_timeout_that_is_not_a_duration_in_the_commands_words(git
     result = _invoke(git_paths, "wake", "caretaker", "--timeout", "soon")
     assert result.exit_code == 1
     assert "error: 'soon' is not a duration" in result.output
+
+
+def _serve_the_digest_chat(git_paths: RoutinesPaths, http_server: FakeHttpServer) -> None:
+    """The chat app the registry names, where the digest's state names the chat c1, listed idle, whose recurrence
+    the agent answers after the event that opens it."""
+    registry = git_paths.repo_root / "data" / ".state" / "apps.toml"
+    registry.parent.mkdir(parents=True)
+    registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
+    FileStateStore(paths=git_paths).update(
+        RoutineId("digest"), lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
+    )
+    http_server.answer("GET", "/api/chats", (200, {"chats": [{"chat_id": "c1", "status": "idle"}]}))
+    http_server.answer(
+        "GET",
+        "/api/chats/c1/events?after=c1%3Aswitch%3A41&limit=200",
+        (200, {"events": [{"event_id": "e2", "type": "assistant_message", "text": "Done: 3 summarized.\nMore."}]}),
+    )
+
+
+def test_each_wake_calls_with_an_id_of_its_own_inside_one_run_or_outside_any_and_keeps_it_for_its_repeats(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """Two wakes inside one command run are two calls, not a repeat of one; a wake asks again under its own id."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer(
+        "POST", DIGEST_RECURRENCES_PATH, (503, {"detail": "agent list not known yet"}), (200, STARTED_ON_C1)
+    )
+    run_id = RunId.generate()
+    inside_a_run = {RUN_ID_ENV: str(run_id), ROUTINE_ID_ENV: "nightly-check"}
+
+    results = [
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest"),
+        _invoke(git_paths, "wake", "digest"),
+    ]
+
+    assert [result.exit_code for result in results] == [0, 0, 0, 0], [result.output for result in results]
+    request_ids = [
+        request.body["request_id"] for request in http_server.requests if request.method == "POST" and request.body
+    ]
+    assert len(request_ids) == 5
+    assert request_ids[0] == request_ids[1], "the first wake's repeat after the 503 keeps its id"
+    assert len(set(request_ids[1:])) == 4
+    assert str(run_id) not in request_ids
