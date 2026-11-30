@@ -14561,3 +14561,40 @@ def test_a_recurrence_is_owed_its_window_only_once_it_has_started(
 
     assert owed_while_the_create_is_held == set()
     assert _windows_shown(shell) == [(chat_root_path(chat.chat_id), "c1")]
+
+
+def test_a_commit_the_keys_next_call_finishes_asks_for_the_chats_window_as_it_finishes(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.3 and 10.2: asking for the window is a step of the commit, wherever the commit runs; here
+    the key's next call finishes it before its own create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, _shell = _reactor_over_one_client()
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store, auto_open=reactor)
+    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    next_pool, following = None, None
+    try:
+        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
+        record_store.is_refusing = True
+        mngr.release("archive")
+        _started(answer.result(timeout=30))
+        owed_while_unfinished = reactor.pending_chat_ids()
+        record_store.is_refusing = False
+        mngr.hold("next-create", "create ")
+        next_pool, following = _start_recurrence_in_the_background(chat, _digest_call())
+        wait_until_true(
+            lambda: sum(line.startswith("create ") for line in mngr.lines()) == 2, 5, "the next call's create"
+        )
+        owed_while_the_next_call_creates = reactor.pending_chat_ids()
+        mngr.release("next-create")
+        _started(following.result(timeout=30))
+    finally:
+        pool.shutdown()
+        if next_pool is not None:
+            next_pool.shutdown()
+        chat.manager.stop()
+
+    assert owed_while_unfinished == set()
+    assert owed_while_the_next_call_creates == {chat.chat_id}
