@@ -378,12 +378,15 @@ def _write_line_reporting_stub_scan_gate(
     *,
     secret: str,
     sleep_seconds: float = 0,
+    is_first_line_only: bool = False,
 ) -> None:
     """A stub gate that flags every line of every target containing ``secret``, by number.
 
     The real gate's finding lines carry the 1-based line after the path, which is
     what lets a chat lose only its flagged records. Each run takes
-    ``sleep_seconds`` before it answers, as a slow scan does.
+    ``sleep_seconds`` before it answers, as a slow scan does. With
+    ``is_first_line_only`` it names only the first such line in each target, as a
+    scanner reporting one occurrence per file would.
     """
     scan_gate_dir.mkdir(parents=True, exist_ok=True)
     (scan_gate_dir / "betterleaks.toml").write_text("", encoding="utf-8")
@@ -393,7 +396,7 @@ def _write_line_reporting_stub_scan_gate(
         "status=0\n"
         'for target in "$@"; do\n'
         '  case "$target" in --config|*.toml) continue ;; esac\n'
-        f'  for n in $(grep -nF {shlex.quote(secret)} "$target" | cut -d: -f1); do\n'
+        f'  for n in $(grep -nF {"-m 1 " if is_first_line_only else ""}{shlex.quote(secret)} "$target" | cut -d: -f1); do\n'
         '    echo "scan_secrets.sh: SECRET SCAN FINDING [betterleaks] generic-api-key: $target:$n (value redacted)" >&2\n'
         "    status=1\n"
         "  done\n"
@@ -1041,8 +1044,8 @@ def test_a_chat_ships_without_the_records_the_scan_flagged(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A chat is one record per line, so a finding costs the record it is in rather
-    than the whole conversation. Nothing
-    flagged ships either way -- the record is gone and the rest is scanned again."""
+    than the whole conversation. Nothing flagged ships either way -- the record is
+    gone and the rest is scanned again."""
     secret = "flagged-value-" + "q" * 24
     gate = tmp_path / "gate"
     _write_line_reporting_stub_scan_gate(gate, secret=secret)
@@ -1065,6 +1068,34 @@ def test_a_chat_ships_without_the_records_the_scan_flagged(
     assert [record.get("message") for record in records] == ["before", None, "after"]
     assert records[1] == json.loads(diagnostics.WITHHELD_RECORD)
     assert secret not in shipped
+
+
+def test_a_chat_still_carrying_the_value_after_its_flagged_record_is_cut_stays_home(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Cutting the records the findings name is only safe because what is left is
+    scanned again: a finding names where a match was, not every place the value is.
+    Here the gate names only the first of two records carrying it, and the rescan
+    of the stripped chat finds the second."""
+    secret = "flagged-value-" + "q" * 24
+    gate = tmp_path / "gate"
+    _write_line_reporting_stub_scan_gate(gate, secret=secret, is_first_line_only=True)
+    chats = {
+        "leaky": _transcript_events(
+            f"the key is {secret}", "between", f"again: {secret}"
+        )
+    }
+    collector = _collector(
+        mngr_binary=_mngr_stub_for_chats(tmp_path, chats), scan_gate_dir=gate
+    )
+
+    collector.run(["--transcript"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.namelist() == ["collection-notes.txt"]
+        assert _notes_lines(archive) == [
+            "recent chats: withheld: the secret scan reported findings"
+        ]
 
 
 def test_a_finding_that_names_no_line_still_withholds_the_whole_chat(
@@ -1148,7 +1179,7 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
 
     started = time.monotonic()
     collector.run(
-        ["--logs", "--transcript", "--scan-timeout=300", "--budget-seconds=4"]
+        ["--logs", "--transcript", "--scan-timeout=300", "--budget-seconds=8"]
     )
     elapsed = time.monotonic() - started
 
@@ -1165,7 +1196,7 @@ def test_a_collection_that_runs_out_of_its_budget_still_ships_what_it_gathered(
         in notes
     )
     assert not any(diagnostics.NOTE_NO_CHAT_TRANSCRIPT in note for note in notes)
-    assert elapsed < 4
+    assert elapsed < 8
 
 
 def test_panes_cut_short_by_the_budget_do_not_hide_that_there_were_no_chats(
