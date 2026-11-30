@@ -96,6 +96,12 @@ List each, in plain terms:
 - **The work-in-progress commit**: that unfinished work from other chats was
   saved as it stood, so nothing was lost, and that you can split it up or put
   it back uncommitted if they prefer.
+- **The machine's software it had updated** (the line Step 3a's
+  `update-machine` printed, when it says the machine updated): that the
+  workspace's machine was updated to that version first, because the release
+  needs it, and that requests to connected services paused for a few seconds
+  while it restarted. There is no undo to offer: a machine does not go back
+  to an older version.
 - **The browser or an app it stopped**: name each one, say it was stopped to
   make room for the update, and that an app is running again or that a browser
   kept its tabs and starts the next time they open it. One whose window they
