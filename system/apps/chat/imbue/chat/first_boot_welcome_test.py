@@ -70,20 +70,19 @@ def test_a_workspace_that_owes_no_welcome_chat_gets_none(tmp_path: Path) -> None
     assert manager.get_provisional_chats() == []
 
 
-def test_a_client_that_seeded_first_leaves_the_one_chat_and_the_debt_settled(tmp_path: Path) -> None:
+def test_a_welcome_chat_opened_before_its_debt_was_settled_stays_the_one_chat(tmp_path: Path) -> None:
+    """The app stopped between opening the chat and removing the debt: the next start finds the name taken."""
     manager = _manager_that_knows_its_agents(tmp_path / "chats")
     owed = _owe_a_welcome_chat(tmp_path)
-    client = create_application(build_test_state(agent_manager=manager)).test_client()
-    seeded = client.post("/api/chats/seed", json={"title": "Welcome", "turns": [], "is_first_run": True})
-    assert seeded.status_code == 201
+    opened = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
 
     open_welcome_chat_owed_from_first_boot(manager, owed, threading.Event())
 
-    assert [chat.chat_id for chat in manager.get_provisional_chats()] == [seeded.get_json()["chat_id"]]
+    assert [chat.chat_id for chat in manager.get_provisional_chats()] == [opened.chat_id]
     assert not owed.exists()
 
 
-def test_a_client_that_seeded_its_own_turns_first_keeps_its_chat_and_owes_no_provider_page(tmp_path: Path) -> None:
+def test_a_chat_that_already_wears_the_main_chats_name_keeps_it_and_owes_no_provider_page(tmp_path: Path) -> None:
     chats_root = tmp_path / "chats"
     manager = _manager_that_knows_its_agents(chats_root)
     owed = _owe_a_welcome_chat(tmp_path)
@@ -95,20 +94,6 @@ def test_a_client_that_seeded_its_own_turns_first_keeps_its_chat_and_owes_no_pro
     assert not is_first_run_seed(chats_root / seeded.chat_id)
     assert manager.is_first_run_provider_step_pending() is False
     assert not owed.exists()
-
-
-def test_a_client_that_seeds_after_the_workspace_did_is_answered_the_same_chat(tmp_path: Path) -> None:
-    manager = _manager_that_knows_its_agents(tmp_path / "chats")
-    owed = _owe_a_welcome_chat(tmp_path)
-    open_welcome_chat_owed_from_first_boot(manager, owed, threading.Event())
-    (welcome,) = manager.get_provisional_chats()
-    client = create_application(build_test_state(agent_manager=manager)).test_client()
-
-    seeded = client.post("/api/chats/seed", json={"title": "Welcome", "turns": [], "is_first_run": True})
-
-    assert seeded.status_code == 201
-    assert seeded.get_json()["chat_id"] == welcome.chat_id
-    assert len(manager.get_provisional_chats()) == 1
 
 
 def test_the_debt_stays_while_the_app_stops_before_it_knows_its_agents(tmp_path: Path) -> None:
@@ -197,7 +182,7 @@ def test_a_handover_is_not_taken_where_no_welcome_chat_is_open_or_owed(tmp_path:
     assert manager.get_provisional_chats() == []
 
 
-def test_a_handover_kept_for_a_chat_a_client_then_seeded_on_its_own_turns_is_dropped_with_the_debt(
+def test_a_handover_kept_while_another_chat_took_the_main_chats_name_is_dropped_with_the_debt(
     tmp_path: Path,
 ) -> None:
     chats_root = tmp_path / "chats"
@@ -215,7 +200,7 @@ def test_a_handover_kept_for_a_chat_a_client_then_seeded_on_its_own_turns_is_dro
     assert not owed.exists()
 
 
-def test_a_handover_kept_for_a_first_run_chat_a_client_then_opened_is_taken_by_that_chat(tmp_path: Path) -> None:
+def test_a_handover_kept_for_a_welcome_chat_that_turns_out_to_be_open_is_taken_by_that_chat(tmp_path: Path) -> None:
     chats_root = tmp_path / "chats"
     manager = _manager_that_knows_its_agents(chats_root)
     owed = _owe_a_welcome_chat(tmp_path)

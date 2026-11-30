@@ -90,15 +90,13 @@ from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
-from imbue.chat.chat_seed import seed_context_message
+from imbue.chat.chat_seed import mark_first_run_seed
 from imbue.chat.chat_seed import seed_event_id
-from imbue.chat.chat_seed import write_first_run_context
 from imbue.chat.chat_settings import FastModeMode
 from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
-from imbue.chat.first_boot_welcome import open_welcome_chat_owed_from_first_boot
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import write_first_run_tree_step
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
@@ -4003,33 +4001,34 @@ def test_create_chat_refuses_a_message_beside_a_minted_id(
     assert failed_proto is not None and failed_proto.message == "Teach me about Imbue Studio"
 
 
-def _seed_body() -> dict[str, Any]:
-    return {
-        "title": "Getting started",
-        "turns": [
-            {"role": "user", "text": "Wait.. what is honest software?"},
-            {"role": "assistant", "text": "Software that works for you."},
-        ],
-    }
+def _seed_turns() -> tuple[SeedTurn, ...]:
+    return (
+        SeedTurn(role=SeedRole.USER, text="Wait.. what is honest software?"),
+        SeedTurn(role=SeedRole.ASSISTANT, text="Software that works for you."),
+    )
 
 
-def test_seeding_a_chat_lists_it_awaiting_its_first_send_with_the_turns_as_its_transcript(tmp_path: Path) -> None:
-    """The Imbue Studio app's onboarding conversation arrives whole: the chat is created (201) as a
-    provisional chat awaiting the user, named the main chat whatever title the app sent, and its events
-    route reads the seeded turns."""
+def _seeded_chat_id(agent_manager: AgentManager) -> str:
+    """A main chat seeded on a conversation, as a workspace made by an earlier Imbue Studio app holds one."""
+    return agent_manager.seed_chat(MAIN_CHAT_NAME, _seed_turns()).chat_id
+
+
+def _first_run_chat_id(agent_manager: AgentManager) -> str:
+    """The chat a new workspace opens on at its first boot (``first_boot_welcome.py``)."""
+    return agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+
+
+def test_a_seeded_chat_awaiting_its_first_send_reads_its_turns_as_its_transcript(tmp_path: Path) -> None:
     agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
     agent_manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
 
-    response = client.post("/api/chats/seed", json=_seed_body())
+    chat_id = _seeded_chat_id(agent_manager)
 
-    assert response.status_code == 201
-    created = response.get_json()
-    assert created["display_name"] == MAIN_CHAT_NAME
-    provisional = agent_manager.get_provisional_chat(created["chat_id"])
+    provisional = agent_manager.get_provisional_chat(chat_id)
     assert provisional is not None
     assert provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
-    events = client.get(f"/api/chats/{created['chat_id']}/events").get_json()
+    events = client.get(f"/api/chats/{chat_id}/events").get_json()
     assert events["total"] == 2
     assert [(event["type"], event["source"]) for event in events["events"]] == [
         ("user_message", "seed"),
@@ -4042,7 +4041,7 @@ def test_a_seeded_chat_waiting_for_its_first_send_can_be_renamed_and_deleted_thr
     app: Flask, client: FlaskClient
 ) -> None:
     agent_manager = state_of(app).agent_manager
-    chat_id = client.post("/api/chats/seed", json=_seed_body()).get_json()["chat_id"]
+    chat_id = _seeded_chat_id(agent_manager)
 
     renamed = client.post(f"/api/chats/{chat_id}/rename", json={"title": "Planning"})
     provisional = agent_manager.get_provisional_chat(chat_id)
@@ -4055,35 +4054,13 @@ def test_a_seeded_chat_waiting_for_its_first_send_can_be_renamed_and_deleted_thr
     assert client.post(f"/api/chats/{chat_id}/destroy").status_code == 404
 
 
-def test_a_first_run_seed_opens_main_on_the_welcome_and_carries_the_users_words_to_the_first_send(
-    tmp_path: Path,
-) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
-    agent_manager.note_agent_list_known()
-    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
-
-    response = client.post(
-        "/api/chats/seed",
-        json={"title": "Welcome", "turns": [], "is_first_run": True, "context": "I want to use Studio for: Writing."},
-    )
-
-    assert response.status_code == 201
-    chat_id = response.get_json()["chat_id"]
-    events = client.get(f"/api/chats/{chat_id}/events").get_json()["events"]
-    assert [event["text"] for event in events] == [turn.text for turn in FIRST_RUN_WELCOME]
-    launch = seed_context_message(tmp_path / chat_id, "Build an app with your data")
-    assert "I want to use Studio for: Writing." in launch
-    assert launch.endswith("\nBuild an app with your data")
-    assert "I want to use Studio for: Writing." not in json.dumps(events)
-
-
-def test_a_first_run_seed_owes_the_provider_page_until_the_owner_leaves_it(tmp_path: Path) -> None:
+def test_a_first_run_chat_owes_the_provider_page_until_the_owner_leaves_it(tmp_path: Path) -> None:
     agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
     agent_manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
 
-    client.post("/api/chats/seed", json={"turns": [], "is_first_run": True})
+    _first_run_chat_id(agent_manager)
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is True
 
     assert client.post("/api/first-run/provider-step/done").status_code == 200
@@ -4095,96 +4072,21 @@ def test_a_first_run_seed_owes_the_provider_page_until_the_owner_leaves_it(tmp_p
     )
 
 
-def test_a_first_run_seed_handed_over_again_updates_what_the_user_said_on_the_same_chat(tmp_path: Path) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
-    agent_manager.note_agent_list_known()
-    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
-    first = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True, "context": ""})
-
-    again = client.post(
-        "/api/chats/seed", json={"turns": [], "is_first_run": True, "context": "I want to use Studio for: Film."}
-    )
-
-    assert first.status_code == 201 and again.status_code == 201
-    chat_id = first.get_json()["chat_id"]
-    assert again.get_json()["chat_id"] == chat_id
-    assert "I want to use Studio for: Film." in seed_context_message(tmp_path / chat_id, "hello")
-    assert len(agent_manager.get_provisional_chats()) == 1
-
-
-class _OpeningTheWelcomeChatUnderASeedAgentManager(AgentManager):
-    """Opens the workspace's own welcome chat right after a first-run seed found no chat to update, as the
-    first-boot thread may between the seed route's look for the chat and its seed."""
-
-    def update_first_run_context(self, first_run_context: str) -> CreatedChat | None:
-        updated = super().update_first_run_context(first_run_context)
-        if updated is None:
-            self.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, first_run_context="", is_first_run=True)
-        return updated
-
-
-def test_a_first_run_seed_the_workspaces_own_welcome_chat_got_ahead_of_is_answered_that_chat(tmp_path: Path) -> None:
-    agent_manager = _OpeningTheWelcomeChatUnderASeedAgentManager.build(
-        WebSocketBroadcaster(), chat_files_root=tmp_path
-    )
-    agent_manager.note_agent_list_known()
-    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
-
-    response = client.post(
-        "/api/chats/seed", json={"turns": [], "is_first_run": True, "context": "I want to use Studio for: Film."}
-    )
-
-    assert response.status_code == 201
-    (welcome_chat,) = agent_manager.get_provisional_chats()
-    assert response.get_json()["chat_id"] == welcome_chat.chat_id
-    assert "I want to use Studio for: Film." in seed_context_message(tmp_path / welcome_chat.chat_id, "hello")
-
-
-def test_a_seed_with_turns_that_meets_the_workspaces_own_welcome_chat_is_refused_and_leaves_that_chat(
-    tmp_path: Path,
-) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
-    owed = tmp_path / "owes_welcome_chat"
-    owed.touch()
-    open_welcome_chat_owed_from_first_boot(agent_manager, owed, threading.Event())
-    (welcome_chat,) = agent_manager.get_provisional_chats()
-    client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
-
-    response = client.post("/api/chats/seed", json=_seed_body())
-
-    assert response.status_code == 409
-    assert [chat.chat_id for chat in agent_manager.get_provisional_chats()] == [welcome_chat.chat_id]
-    events = client.get(f"/api/chats/{welcome_chat.chat_id}/events").get_json()["events"]
-    assert [event["text"] for event in events] == [turn.text for turn in FIRST_RUN_WELCOME]
-
-
-def test_an_ordinary_seed_owes_no_provider_page(tmp_path: Path) -> None:
+def test_a_chat_seeded_on_another_conversation_owes_no_provider_page(tmp_path: Path) -> None:
     agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
     agent_manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
 
-    client.post("/api/chats/seed", json=_seed_body())
+    _seeded_chat_id(agent_manager)
 
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
-
-
-def test_seeding_a_chat_refuses_a_body_without_turns(client: FlaskClient) -> None:
-    response = client.post("/api/chats/seed", json={"title": "Empty", "turns": []})
-    assert response.status_code == 400
-
-
-def test_seeding_a_chat_is_refused_until_the_agent_list_is_known() -> None:
-    client = create_application(build_test_state()).test_client()
-    response = client.post("/api/chats/seed", json=_seed_body())
-    assert response.status_code == 503
 
 
 _SEED_FIRST_MESSAGE = "/install-app https://github.com/example/pantry"
 
 
 def _seeding_manager(tmp_path: Path) -> tuple[AgentManager, Path]:
-    """A manager whose ``mngr`` records its argv, for the seed route's launches; and the log it writes."""
+    """A manager whose ``mngr`` records its argv, for a seeded chat's launches; and the log it writes."""
     mngr_binary, log_path = write_recording_mngr_binary(tmp_path)
     manager = AgentManager.build(WebSocketBroadcaster(), mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
     # The launch's create runs in the primary agent's work dir, which the isolation fixture only names.
@@ -4199,44 +4101,15 @@ def _logged_creates(log_path: Path) -> list[str]:
     return [line for line in log_path.read_text().splitlines() if line.startswith("create ")]
 
 
-def test_seeding_a_chat_with_a_first_message_launches_it_at_once_with_that_message(
-    tmp_path: Path, signed_in_account: str
-) -> None:
-    """A workspace created from an app: the seed carries the command that sets the app up, and with an account
-    signed in the chat's first agent is launched by the seed itself, the command as its first message."""
-    manager, log_path = _seeding_manager(tmp_path)
-    client = create_application(build_test_state(agent_manager=manager)).test_client()
-    try:
-        response = client.post("/api/chats/seed", json={**_seed_body(), "first_message": _SEED_FIRST_MESSAGE})
-
-        assert response.status_code == 201
-        created = response.get_json()
-        assert created["display_name"] == MAIN_CHAT_NAME
-        wait_until_true(
-            lambda: manager.get_provisional_chat(created["chat_id"]) is None, 10, "the provisional chat's completion"
-        )
-        (create_line,) = _logged_creates(log_path)
-        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
-        record = manager._chat_record_store.read(ChatId(created["chat_id"]))
-        assert record is not None and [entry.harness for entry in record.agents] == [
-            HarnessType.SEED,
-            HarnessType.CLAUDE,
-        ]
-    finally:
-        manager.stop()
-
-
 def test_a_seeds_first_message_waits_for_the_sign_in_and_is_sent_by_the_launch_it_makes(tmp_path: Path) -> None:
-    """With nothing signed in the seed is taken and nothing is launched; the launch the chat's page posts once the
-    user has signed in (a create naming the chat, with no message) sends the seed's message, and a second such
-    launch is refused rather than sending it again."""
+    """With nothing signed in nothing is launched; the launch the chat's page posts once the user has signed in
+    (a create naming the chat, with no message) sends the seed's message, and a second such launch is refused
+    rather than sending it again."""
     manager, log_path = _seeding_manager(tmp_path)
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
-        response = client.post("/api/chats/seed", json={**_seed_body(), "first_message": _SEED_FIRST_MESSAGE})
+        chat_id = manager.seed_chat(MAIN_CHAT_NAME, _seed_turns(), first_message=_SEED_FIRST_MESSAGE).chat_id
 
-        assert response.status_code == 201
-        chat_id = response.get_json()["chat_id"]
         awaiting = manager.get_provisional_chat(chat_id)
         assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
         assert _logged_creates(log_path) == []
@@ -4256,40 +4129,16 @@ def test_a_seeds_first_message_waits_for_the_sign_in_and_is_sent_by_the_launch_i
         manager.stop()
 
 
-@pytest.mark.parametrize("body_extra", [{}, {"first_message": ""}, {"first_message": "  \n"}])
-def test_seeding_a_chat_without_a_first_message_launches_nothing(
-    tmp_path: Path, signed_in_account: str, body_extra: dict[str, str]
-) -> None:
-    """A seed that names no first message is the welcome chat as it always was: it waits for the user's first
-    send, account or no account."""
-    manager, log_path = _seeding_manager(tmp_path)
-    client = create_application(build_test_state(agent_manager=manager)).test_client()
-    try:
-        response = client.post("/api/chats/seed", json={**_seed_body(), **body_extra})
-
-        assert response.status_code == 201
-        chat_id = response.get_json()["chat_id"]
-        awaiting = manager.get_provisional_chat(chat_id)
-        assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
-        record = manager._chat_record_store.read(ChatId(chat_id))
-        assert record is not None and record.is_seed_only
-        assert not (tmp_path / "chats" / chat_id / SEED_FIRST_MESSAGE_FILENAME).exists()
-        assert _logged_creates(log_path) == []
-    finally:
-        manager.stop()
+_APP_TURN = SeedTurn(
+    role=SeedRole.ASSISTANT, text="**Pantry** is installed in this workspace. Setting it up continues here."
+)
 
 
-_APP_TURN = {"role": "assistant", "text": "**Pantry** is installed in this workspace. Setting it up continues here."}
-# What the Imbue Studio app seeds a workspace it created with an app from its own pages with: the first-run
-# arrival every creation page asks for, the app's turn, and the message that hands the app to its skill.
-_APP_FIRST_RUN_SEED_BODY: dict[str, Any] = {
-    "title": "Welcome",
-    "turns": [_APP_TURN],
-    "is_first_run": True,
-    "first_message": _SEED_FIRST_MESSAGE,
-}
-# The same for a workspace created with an app through the API, whose creation page never asked for the arrival.
-_APP_SEED_BODY: dict[str, Any] = {"title": "Welcome", "turns": [_APP_TURN], "first_message": _SEED_FIRST_MESSAGE}
+def _first_run_chat_with_an_apps_turn(manager: AgentManager, first_message: str) -> str:
+    """The first chat of a workspace created with an app, opened on what the installer left for it."""
+    return manager.seed_chat(
+        MAIN_CHAT_NAME, (*FIRST_RUN_WELCOME, _APP_TURN), first_message=first_message, is_first_run=True
+    ).chat_id
 
 
 def _seeded_texts(client: FlaskClient, chat_id: str) -> list[str]:
@@ -4297,21 +4146,19 @@ def _seeded_texts(client: FlaskClient, chat_id: str) -> list[str]:
     return [event["text"] for event in events if event["type"] == "assistant_message"]
 
 
-def test_a_first_run_seed_with_an_apps_turn_and_first_message_plays_the_arrival_and_holds_the_message(
+def test_a_first_run_chat_with_an_apps_turn_and_first_message_plays_the_arrival_and_holds_the_message(
     tmp_path: Path, signed_in_account: str
 ) -> None:
-    """A workspace created with an app from the Imbue Studio app: the chat opens on the welcome with the app's turn
-    after it and the start suggestions under that turn, the provider page is owed, and the first message waits for
-    the launch the owner's leaving that page makes, account or no account, which sends it once. A slash command
-    leaves the first conversation's tree at its start."""
+    """A workspace created with an app: the chat opens on the welcome with the app's turn after it and the start
+    suggestions under that turn, the provider page is owed, and the first message waits for the launch the owner's
+    leaving that page makes, account or no account, which sends it once. A slash command leaves the first
+    conversation's tree at its start."""
     manager, log_path = _seeding_manager(tmp_path)
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
-        response = client.post("/api/chats/seed", json=_APP_FIRST_RUN_SEED_BODY)
+        chat_id = _first_run_chat_with_an_apps_turn(manager, _SEED_FIRST_MESSAGE)
 
-        assert response.status_code == 201
-        chat_id = response.get_json()["chat_id"]
-        assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN["text"]]
+        assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN.text]
         suggestions = manager.get_chat_suggestions(ChatId(chat_id))
         assert suggestions is not None
         assert suggestions.after_event_id == seed_event_id(ChatId(chat_id), len(FIRST_RUN_WELCOME))
@@ -4335,13 +4182,13 @@ def test_a_first_run_seed_with_an_apps_turn_and_first_message_plays_the_arrival_
         manager.stop()
 
 
-def test_a_first_run_seeds_first_message_is_sent_by_the_sign_in_when_the_provider_page_was_skipped(
+def test_a_first_run_chats_first_message_is_sent_by_the_sign_in_when_the_provider_page_was_skipped(
     tmp_path: Path,
 ) -> None:
     manager, log_path = _seeding_manager(tmp_path)
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
-        chat_id = client.post("/api/chats/seed", json=_APP_FIRST_RUN_SEED_BODY).get_json()["chat_id"]
+        chat_id = _first_run_chat_with_an_apps_turn(manager, _SEED_FIRST_MESSAGE)
         assert client.post("/api/first-run/provider-step/done").status_code == 200
         assert _logged_creates(log_path) == []
 
@@ -4357,35 +4204,17 @@ def test_a_first_run_seeds_first_message_is_sent_by_the_sign_in_when_the_provide
         manager.stop()
 
 
-def test_a_first_run_seed_posted_again_answers_the_same_chat_with_its_turns_and_first_message(tmp_path: Path) -> None:
-    manager, _log_path = _seeding_manager(tmp_path)
-    client = create_application(build_test_state(agent_manager=manager)).test_client()
-    try:
-        first = client.post("/api/chats/seed", json=_APP_FIRST_RUN_SEED_BODY)
-        again = client.post("/api/chats/seed", json=_APP_FIRST_RUN_SEED_BODY)
-
-        assert first.status_code == 201 and again.status_code == 201
-        chat_id = first.get_json()["chat_id"]
-        assert again.get_json()["chat_id"] == chat_id
-        assert len(manager.get_provisional_chats()) == 1
-        assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN["text"]]
-        assert (tmp_path / "chats" / chat_id / SEED_FIRST_MESSAGE_FILENAME).read_text() == _SEED_FIRST_MESSAGE
-    finally:
-        manager.stop()
-
-
-def test_a_first_run_seed_with_a_turn_and_no_first_message_launches_its_agent_with_nothing_to_say(
+def test_a_first_run_chat_with_a_turn_and_no_first_message_launches_its_agent_with_nothing_to_say(
     tmp_path: Path, signed_in_account: str
 ) -> None:
-    """The app's turn alone (an app that could not be handed to a skill): the arrival plays with the turn after
-    the welcome, and the launch the owner's leaving the provider page makes brings no message, as for any first run."""
+    """A turn alone: the arrival plays with the turn after the welcome, and the launch the owner's leaving the
+    provider page makes brings no message, as for any first run."""
     manager, log_path = _seeding_manager(tmp_path)
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
-        body = {"title": "Welcome", "turns": [_APP_TURN], "is_first_run": True}
-        chat_id = client.post("/api/chats/seed", json=body).get_json()["chat_id"]
+        chat_id = _first_run_chat_with_an_apps_turn(manager, "")
 
-        assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN["text"]]
+        assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN.text]
         assert not (tmp_path / "chats" / chat_id / SEED_FIRST_MESSAGE_FILENAME).exists()
         assert client.post("/api/first-run/provider-step/done").status_code == 200
         wait_until_true(lambda: manager.get_provisional_chat(chat_id) is None, 10, "the provisional chat's completion")
@@ -4396,7 +4225,7 @@ def test_a_first_run_seed_with_a_turn_and_no_first_message_launches_its_agent_wi
         manager.stop()
 
 
-def test_a_first_run_seeds_first_message_in_words_moves_the_first_conversations_tree(
+def test_a_first_run_chats_first_message_in_words_moves_the_first_conversations_tree(
     tmp_path: Path, signed_in_account: str
 ) -> None:
     """The message is sent as the user's own, so it answers the welcome as a message they sent would: anything
@@ -4404,8 +4233,9 @@ def test_a_first_run_seeds_first_message_in_words_moves_the_first_conversations_
     manager, log_path = _seeding_manager(tmp_path)
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
-        body = {"turns": [], "is_first_run": True, "first_message": "Set up the pantry app"}
-        chat_id = client.post("/api/chats/seed", json=body).get_json()["chat_id"]
+        chat_id = manager.seed_chat(
+            MAIN_CHAT_NAME, FIRST_RUN_WELCOME, first_message="Set up the pantry app", is_first_run=True
+        ).chat_id
         assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.START
 
         assert client.post("/api/first-run/provider-step/done").status_code == 200
@@ -4417,45 +4247,6 @@ def test_a_first_run_seeds_first_message_in_words_moves_the_first_conversations_
         assert create_line.endswith("Set up the pantry app")
     finally:
         manager.stop()
-
-
-def test_an_apps_seed_that_is_no_first_run_is_launched_at_once_and_plays_no_arrival(
-    tmp_path: Path, signed_in_account: str
-) -> None:
-    """A workspace created with an app through the API: the app's turn is the whole seeded conversation, no
-    provider page is owed and the chat has no first-run tree, and the first message goes out with the seed's launch."""
-    manager, log_path = _seeding_manager(tmp_path)
-    client = create_application(build_test_state(agent_manager=manager)).test_client()
-    try:
-        response = client.post("/api/chats/seed", json=_APP_SEED_BODY)
-
-        assert response.status_code == 201
-        chat_id = response.get_json()["chat_id"]
-        assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
-        assert manager.get_first_run_tree_step(ChatId(chat_id)) is None
-        assert manager.get_chat_suggestions(ChatId(chat_id)) is None
-        wait_until_true(lambda: manager.get_provisional_chat(chat_id) is None, 10, "the provisional chat's completion")
-        (create_line,) = _logged_creates(log_path)
-        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
-        assert _seeded_texts(client, chat_id) == [_APP_TURN["text"]]
-    finally:
-        manager.stop()
-
-
-def test_a_seed_with_a_first_message_and_no_turns_is_refused_unless_it_is_a_first_run(client: FlaskClient) -> None:
-    response = client.post("/api/chats/seed", json={"turns": [], "first_message": _SEED_FIRST_MESSAGE})
-    assert response.status_code == 400
-
-
-def test_the_api_schema_lists_the_seeds_first_message_as_an_optional_field(client: FlaskClient) -> None:
-    document = client.get("/api/schema").get_json()
-
-    body = document["paths"]["/api/chats/seed"]["post"]["requestBody"]["content"]["application/json"]["schema"]
-    assert body == {"$ref": "#/components/schemas/SeedChatRequest"}
-    seed_request = document["components"]["schemas"]["SeedChatRequest"]
-    assert seed_request["properties"]["first_message"]["type"] == "string"
-    assert seed_request["properties"]["first_message"]["default"] == ""
-    assert "required" not in seed_request
 
 
 def test_an_empty_chat_list_gets_one_chat_awaiting_its_first_send(tmp_path: Path) -> None:
@@ -4727,7 +4518,7 @@ def test_the_new_chat_route_offers_nothing_in_the_first_run_chat_while_its_tree_
     know yet, is offered the new-chat suggestions meanwhile."""
     manager = state_of(app).agent_manager
     mark(Marker.TOUR_FINISHED)
-    first_run_chat_id = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+    first_run_chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(first_run_chat_id)) is FirstRunTreeStep.START
 
     assert _offered_new_chat_ids(client, first_run_chat_id) == []
@@ -4828,7 +4619,7 @@ def test_launching_the_first_run_chat_by_its_first_message_is_no_second_chat(
     """The chat a workspace opens on exists before its agent does, and its own launch starts no second chat."""
     app, _log_path = _recording_app(tmp_path)
     client = app.test_client()
-    seeded = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+    seeded = _first_run_chat_id(state_of(app).agent_manager)
 
     launched = client.post(
         "/api/chats/create", json={"chat_id": seeded, "message": "See what Studio can do", "client_id": "client-1"}
@@ -4845,7 +4636,7 @@ def test_a_chat_started_while_the_seeded_chat_awaits_its_first_message_is_a_seco
     """A seeded chat with no agent yet is already a chat a person talks to."""
     app, _log_path = _recording_app(tmp_path)
     client = app.test_client()
-    client.post("/api/chats/seed", json={"turns": [], "is_first_run": True})
+    _first_run_chat_id(state_of(app).agent_manager)
 
     started = client.post("/api/chats/create", json={"client_id": "client-1"})
     _wait_for_creates_to_finish(state_of(app).agent_manager)
@@ -4973,7 +4764,7 @@ def test_a_first_run_chat_awaiting_its_first_agent_answers_its_start_suggestions
     agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
     agent_manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
-    chat_id = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+    chat_id = _first_run_chat_id(agent_manager)
     provisional = agent_manager.get_provisional_chat(chat_id)
     assert provisional is not None and provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
 
@@ -5027,7 +4818,7 @@ def test_a_first_message_that_launches_the_first_run_chat_moves_its_tree(
     Path(os.environ["MNGR_AGENT_WORK_DIR"]).mkdir(parents=True, exist_ok=True)
     manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=manager)).test_client()
-    chat_id = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+    chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.START
 
     response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": "Get ideas for what to make"})
@@ -5045,7 +4836,7 @@ def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_
     manager = AgentManager.build(WebSocketBroadcaster(), messenger=RecordingMngrMessenger(), chat_files_root=tmp_path)
     manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=manager)).test_client()
-    chat_id = ChatId(client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"])
+    chat_id = ChatId(_first_run_chat_id(manager))
 
     # Awaiting its first send, the chat has no agent to take a message through this route.
     refused = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
@@ -5071,7 +4862,7 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     chat_id = ChatId("agent-00000000000000000000000000000001")
     _track_claude_agent(app, chat_id, "only", tmp_path / "claude_config")
     manager: AgentManager = state_of(app).agent_manager
-    write_first_run_context(manager.chat_files_root / chat_id, "")
+    mark_first_run_seed(manager.chat_files_root / chat_id)
     write_first_run_tree_step(manager.chat_files_root / chat_id, FirstRunTreeStep.START)
 
     sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
@@ -5098,7 +4889,7 @@ def test_a_chat_with_no_stored_suggestions_answers_none(tmp_path: Path) -> None:
     agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
     agent_manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
-    chat_id = client.post("/api/chats/seed", json=_seed_body()).get_json()["chat_id"]
+    chat_id = _seeded_chat_id(agent_manager)
 
     response = client.get(f"/api/chats/{chat_id}/suggestions")
 
@@ -5196,7 +4987,7 @@ def test_a_destroyed_chats_sets_are_forgotten(tmp_path: Path) -> None:
 def test_a_seeded_chat_deleted_before_its_first_send_has_its_sets_forgotten(app: Flask, client: FlaskClient) -> None:
     """A first-run chat is seeded with its start suggestions, which go from the memory with the chat."""
     agent_manager = state_of(app).agent_manager
-    chat_id = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+    chat_id = _first_run_chat_id(agent_manager)
     remembered_while_listed = agent_manager.get_remembered_suggestions(ChatId(chat_id))
 
     deleted = client.post(f"/api/chats/{chat_id}/destroy")
@@ -6076,7 +5867,7 @@ def test_the_chat_list_a_page_connects_to_says_whether_a_first_conversation_is_s
     app: Flask, client: FlaskClient
 ) -> None:
     """The chat root tells the shell from this, so a page that connects mid-tree learns it without a push."""
-    chat_id = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+    chat_id = _first_run_chat_id(state_of(app).agent_manager)
 
     def replayed_chat_list() -> dict[str, Any]:
         with serve_app(app) as served:
@@ -6758,7 +6549,7 @@ def test_intake_current_chat_falls_back_to_the_main_chat_over_a_more_recently_me
 ) -> None:
     """A text typed where no chat is on screen goes to the welcome chat, even while it still awaits its first send."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    welcome_id = client.post("/api/chats/seed", json=_seed_body()).get_json()["chat_id"]
+    welcome_id = _seeded_chat_id(state_of(app).agent_manager)
     _track_claude_agent(app, "agent-00000000000000000000000000000002", "second", tmp_path / "claude_config")
     state_of(app).agent_manager.record_message_sent(ChatId("agent-00000000000000000000000000000002"))
 
@@ -6999,7 +6790,7 @@ def test_a_launcher_text_sent_as_the_first_run_provider_page_is_left_reaches_the
     manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
-        chat_id = client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).get_json()["chat_id"]
+        chat_id = _first_run_chat_id(manager)
         assert client.post("/api/first-run/provider-step/done").status_code == 200
 
         response = _intake(client, message="Write hello.py", target="main_chat", client_id="c1", desktop_id="d1")
@@ -8714,7 +8505,7 @@ def test_a_seeded_chat_launched_as_a_room_with_a_message_appends_the_words_alone
     already), stamped with the visitor who typed them."""
     app, _log_path = _recording_app(tmp_path)
     client = app.test_client()
-    seeded = client.post("/api/chats/seed", json=_seed_body()).get_json()["chat_id"]
+    seeded = _seeded_chat_id(state_of(app).agent_manager)
 
     response = client.post(
         "/api/chats/create",

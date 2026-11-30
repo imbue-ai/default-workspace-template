@@ -16,7 +16,6 @@ from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_fast_mode import ChatFastModeState
-from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import DEFAULT_HARNESS
@@ -36,10 +35,6 @@ from imbue.chat.suggestions import SuggestionsStatus
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
-
-
-class EmptySeedError(ValueError):
-    """A seed that is not a first-run arrival came with no turns."""
 
 
 class EmptyFirstChatHandoverError(ValueError):
@@ -1032,32 +1027,6 @@ class SetLaunchChoiceRequest(FrozenModel):
 
     account_id: str = Field(description="The account it runs on")
     model: ModelPick | None = Field(default=None, description="The model it runs on; None for the harness's default")
-
-
-class SeedChatRequest(FrozenModel):
-    """Request body for POST /api/chats/seed: the conversation the Imbue Studio app had before the workspace existed."""
-
-    # CLEANUP: drop ``title`` once no Imbue Studio app in use sends it (released ones send "Welcome").
-    title: str = Field(default="", description="Ignored: the seeded chat is named ``MAIN_CHAT_NAME``")
-    turns: tuple[SeedTurn, ...] = Field(default=(), description="The turns, in order")
-    first_message: str = Field(
-        default="",
-        description="A message the chat sends as the user's own when its first agent launches, after the turns: at "
-        "once when a provider account is signed in, else when the sign-in launches the chat; sent once; empty for none",
-    )
-    is_first_run: bool = Field(
-        default=False,
-        description="A first-run arrival: the chat opens on ``FIRST_RUN_WELCOME``, with the turns, if any, after it",
-    )
-    # CLEANUP: drop ``context`` once no supported Imbue Studio app sends it (the ones that ask what type of
-    # studio the user wants to make); the app then sends ``{"turns": [], "is_first_run": true}`` alone.
-    context: str = Field(default="", description="What the user told the first run, for the agent; never shown")
-
-    @model_validator(mode="after")
-    def _require_turns_unless_first_run(self) -> "SeedChatRequest":
-        if not self.is_first_run and len(self.turns) == 0:
-            raise EmptySeedError("A seeded chat needs at least one turn unless it is a first-run arrival")
-        return self
 
 
 class FirstChatHandover(FrozenModel):

@@ -1,6 +1,6 @@
 """Surfacing a chat created from outside the workspace, once, where the user is.
 
-A chat the Imbue Studio app starts -- the welcome chat it seeds, the update run behind "Update now", the
+A chat the Imbue Studio app starts -- the update run behind "Update now", the
 help chat behind "Ask an agent" -- carries a label asking to be shown when it appears. The app
 cannot show it itself: it is outside the workspace, and the user may not be looking yet. So the
 chat app reacts to the label on a newly observed agent and asks the shell's ``show`` op

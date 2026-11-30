@@ -114,7 +114,6 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
-from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
@@ -161,7 +160,6 @@ from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
-from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
@@ -225,7 +223,6 @@ from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
 from imbue.chat.models import ScreenCaptureResponse
-from imbue.chat.models import SeedChatRequest
 from imbue.chat.models import SendFailureResponse
 from imbue.chat.models import SendMessageRequest
 from imbue.chat.models import SendMessageResponse
@@ -2401,63 +2398,6 @@ def _awaiting_chat_for_empty_list() -> Response:
     return model_response(response)
 
 
-def _seed_chat() -> Response:
-    """``POST /api/chats/seed``: open a chat on the turns the Imbue Studio app had before the workspace existed.
-
-    The body is a :class:`SeedChatRequest`. Answers 201 with the chat's id and name pair; the
-    chat is listed at once as a provisional chat awaiting the user's first message, with the
-    turns as its transcript (``chat_seed.py``), named ``MAIN_CHAT_NAME``: it is the workspace's first
-    main chat (``main_chat.py``). Like every create, 503 until the agent list has been read from
-    mngr once, so the Imbue Studio app's seeding retries rather than being refused; 409 when a chat
-    already wears that name. A body with a ``first_message`` has the chat send it as the user's own
-    when its first agent launches (``AgentManager.seed_chat``): the answer is the same either way,
-    and the launch, when an account is signed in to make it on, goes on after it. A body with
-    ``is_first_run`` opens the chat on ``FIRST_RUN_WELCOME``, with the body's own turns after it, and
-    holds a first message until the owner leaves the provider page it owes them.
-
-    A seed with ``is_first_run`` is answered the first-run chat that exists instead, whoever opened it, and
-    that chat takes neither the seed's turns nor its first message. A seed with no ``is_first_run`` is not
-    answered it: where the workspace's own first chat (``first_boot_welcome.py``) wears the name, it is
-    answered 409 like any other taken name, and that chat is left as it is.
-    """
-    agent_manager: AgentManager = get_state().agent_manager
-    if not agent_manager.is_agent_list_known():
-        return _agent_list_not_known_response()
-    seed_request = parse_request_body(SeedChatRequest)
-    if seed_request.is_first_run:
-        # Handed over again as the user enters the workspace: the chat is there already, and only what they
-        # said about themselves may have changed.
-        updated = agent_manager.update_first_run_context(seed_request.context)
-        if updated is not None:
-            return model_response(
-                CreateChatResponse(chat_id=updated.chat_id, name=updated.name, display_name=updated.display_name), 201
-            )
-    try:
-        if seed_request.is_first_run:
-            created = agent_manager.seed_chat(
-                MAIN_CHAT_NAME,
-                (*FIRST_RUN_WELCOME, *seed_request.turns),
-                seed_request.first_message,
-                first_run_context=seed_request.context,
-                is_first_run=True,
-            )
-        else:
-            created = agent_manager.seed_chat(MAIN_CHAT_NAME, seed_request.turns, seed_request.first_message)
-    except AgentNameConflictError as e:
-        # The workspace opens the same chat itself (``first_boot_welcome.py``), on a thread that may get in
-        # between the look for the chat above and this seed.
-        opened_meanwhile = (
-            agent_manager.update_first_run_context(seed_request.context) if seed_request.is_first_run else None
-        )
-        if opened_meanwhile is None:
-            return error_response(str(e), 409)
-        created = opened_meanwhile
-    except AgentCreationError as e:
-        return error_response(str(e), 400)
-    response = CreateChatResponse(chat_id=created.chat_id, name=created.name, display_name=created.display_name)
-    return model_response(response, 201)
-
-
 def _hand_over_to_first_chat() -> Response:
     """``POST /api/chats/first-chat-handover``: leave a turn and a first message for the workspace's first chat.
 
@@ -3374,9 +3314,6 @@ _ROUTE_TABLE: Final[RouteTable] = {
         success_status=201,
         alternate_responses=(_CREATE_REFUSAL,),
     ),
-    ("POST", "/api/chats/seed"): RouteModels(
-        request_model=SeedChatRequest, response_model=CreateChatResponse, success_status=201
-    ),
     ("POST", "/api/chats/first-chat-handover"): RouteModels(
         request_model=FirstChatHandover, response_model=FirstChatHandoverResponse
     ),
@@ -3569,7 +3506,6 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/api/participants", view_func=_participants_endpoint, methods=["GET"])
     application.add_url_rule(PARTICIPANT_PICTURE_ROUTE, view_func=_participant_picture_endpoint, methods=["GET"])
     application.add_url_rule("/api/chats/create", view_func=_create_chat, methods=["POST"])
-    application.add_url_rule("/api/chats/seed", view_func=_seed_chat, methods=["POST"])
     application.add_url_rule("/api/chats/first-chat-handover", view_func=_hand_over_to_first_chat, methods=["POST"])
     application.add_url_rule("/api/chats/awaiting", view_func=_awaiting_chat_for_empty_list, methods=["POST"])
     application.add_url_rule("/api/chats/intake", view_func=_intake_chat, methods=["POST"])

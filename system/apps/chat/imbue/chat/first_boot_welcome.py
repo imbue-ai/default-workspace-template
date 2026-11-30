@@ -1,12 +1,9 @@
 """A new workspace's welcome chat, opened by the workspace itself.
 
 The bootstrap marks a workspace that is booting for the first time as owing its owner a welcome chat
-(``OWES_WELCOME_CHAT_RELATIVE_PATH``). This app opens that chat once it has read its agent list: the same first-run
-chat the seed route opens for a client (``POST /api/chats/seed`` with ``is_first_run``), so a workspace gets one
-whichever client created it, and one created with no client watching gets one too.
-
-A client from before this may still post its own first-run seed. Whichever comes second finds the chat there: the
-seed route answers the chat that exists, and this module reads a taken name as the chat having been opened.
+(``OWES_WELCOME_CHAT_RELATIVE_PATH``). This app opens that chat once it has read its agent list, so a workspace
+gets one whichever client created it, and one created with no client watching gets one too. A name already taken
+reads as the chat having been opened.
 
 A program inside the workspace can leave something for that chat (``hand_over_to_first_chat``): one assistant turn
 and a message the chat sends as the user's own when its first agent launches. The installer does, at the end of a
@@ -113,7 +110,6 @@ def open_welcome_chat_owed_from_first_boot(
                 MAIN_CHAT_NAME,
                 turns,
                 first_message=held.first_message if held is not None else "",
-                first_run_context="",
                 is_first_run=True,
             )
         except AgentNameConflictError:

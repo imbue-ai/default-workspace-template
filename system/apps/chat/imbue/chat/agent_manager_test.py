@@ -1071,15 +1071,13 @@ def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_
 ) -> None:
     """A first-run workspace's owner connects a provider and has typed nothing: the agent is started with no
     message, as any seeded chat's is, so it says nothing until the user picks or types. The first send then
-    carries the welcome, what the user told the first run, and where the reply to a start suggestion is written."""
+    carries the welcome and where the reply to a start suggestion is written."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
     try:
-        seeded = manager.seed_chat(
-            "Main", FIRST_RUN_WELCOME, first_run_context="I want to use Studio for: Music.", is_first_run=True
-        )
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
         chat_id = ChatId(seeded.chat_id)
         manager.finish_first_run_provider_step()
         wait_until_true(
@@ -1105,7 +1103,6 @@ def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_
         assert carried.endswith(f"</{SEED_CONTEXT_TAG}>\n{START_FEATURES_LABEL}")
         for turn in FIRST_RUN_WELCOME:
             assert turn.text in carried
-        assert "I want to use Studio for: Music." in carried
         assert FIRST_RUN_SKILL_PATH in carried
         assert _is_seed_pending(store, chat_id) is False
     finally:
@@ -2461,8 +2458,8 @@ def test_a_new_workspace_opens_no_main_chat_of_its_own_and_its_first_chat_takes_
 def test_a_new_workspaces_welcome_chat_is_its_main_chat_and_no_other_opens(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """The seed route answers only once the agent list is known, which is when the upgrade check has already run
-    on a workspace with no chats; the welcome chat seeded after it is the main chat, on disk at once."""
+    """The welcome chat is opened only once the agent list is known, which is when the upgrade check has already
+    run on a workspace with no chats; the welcome chat seeded after it is the main chat, on disk at once."""
     store = InMemoryChatRecordStore()
     manager = _upgrading_manager(broadcaster, tmp_path, store)
     try:
