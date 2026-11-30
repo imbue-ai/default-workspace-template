@@ -2,4 +2,6 @@
 
 `tk create` stamps every ticket an agent of a recurring chat makes (`MINDS_RECURRENCE_ID` set) with `recurrence_id: <id>`, and `tk start` and `tk close` keep it. The update's lease carries it, so the update dispatcher can tell one update's lease from the next in the one Updates chat. Each recurrence also has its own steps: a step made in one is stamped `agent: <recurrence id>`, and `tk steps`, which the open-steps reminder reads, lists the agent's own recurrence's steps; a regular ticket's `agent:` stays the chat's id, and an agent with no recurrence id behaves as before.
 
+The `automation` create template no longer tells a routine's agent to show its own chat window after its first message of each run, as the chat app raises a recurring chat's window itself at every recurrence.
+
 Fixed: When the chat app cannot take a message, `message_chat.py`'s `mngr` fallback (and its `--interrupt` restart) goes to the chat's active agent, found with `mngr list` by the `chat_id` label, rather than restarting a moved chat's archived first agent; when that listing cannot name one agent, it sends nothing and exits 1.
