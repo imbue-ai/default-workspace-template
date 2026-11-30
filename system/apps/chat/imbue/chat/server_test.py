@@ -9527,3 +9527,59 @@ def test_removing_a_key_whose_call_is_in_flight_is_answered_409_converging_and_k
         "detail": f"A call is in flight for the recurring chat {_RECURRING_KEY}",
     }
     assert store.read().chats[RecurringChatKey(_RECURRING_KEY)] == entry_before
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize("identity", [_OWNERS_IDENTITY, _VISITORS_IDENTITY])
+def test_reading_or_removing_a_key_with_an_identity_header_is_refused_and_touches_nothing(
+    method: str, identity: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.2: the three routes admit only a program inside the workspace."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = _store_pointing_at(chat_id)
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store)
+    seed_agent_state(manager, chat_id, name="Morning-digest")
+    try:
+        response = client.open(
+            f"/api/recurring-chats/{_RECURRING_KEY}", method=method, headers={IDENTITY_HEADER: identity}
+        )
+    finally:
+        manager.stop()
+
+    assert response.status_code == 403
+    assert list(response.get_json()) == ["detail"]
+    assert RecurringChatKey(_RECURRING_KEY) in store.read().chats
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_reading_or_removing_a_key_before_mngrs_agents_are_read_is_answered_503_and_touches_nothing(
+    method: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 37: until mngr's agents are read every chat reads as gone, which ``GET`` would answer and drop."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = _store_pointing_at(chat_id)
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store, is_agent_list_known=False)
+    try:
+        response = client.open(f"/api/recurring-chats/{_RECURRING_KEY}", method=method)
+    finally:
+        manager.stop()
+
+    assert response.status_code == 503
+    assert list(response.get_json()) == ["detail"]
+    assert RecurringChatKey(_RECURRING_KEY) in store.read().chats
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+def test_reading_or_removing_a_key_that_does_not_fit_is_answered_400_invalid(
+    method: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 37: a key that does not fit is a request the chat app cannot read."""
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch)
+    try:
+        response = client.open("/api/recurring-chats/Routine:Morning-Digest", method=method)
+    finally:
+        manager.stop()
+
+    assert response.status_code == 400
+    answer = response.get_json()
+    assert sorted(answer) == ["detail", "outcome"] and answer["outcome"] == "invalid"

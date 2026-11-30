@@ -3161,15 +3161,30 @@ def _presence_endpoint(chat_id: str) -> Response:
     return model_response(OkResponse())
 
 
-def _new_recurrence_endpoint(key: str) -> Response:
-    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence`` (spec section 4.3), answered once the next
-    agent has taken the opening message, or with why the recurrence did not start."""
+def _refuse_before_reading_a_recurring_chat() -> Response | None:
+    """What every recurring chats' route answers before it reads its request, else None: 403 to a caller that is
+    not a program inside the workspace (spec section 4.2), and 503 until mngr's agents are read, before which every
+    chat reads as gone (spec section 4.3)."""
     refusal = require_program_in_the_workspace()
     if refusal is not None:
         return refusal
-    agent_manager: AgentManager = get_state().agent_manager
-    if not agent_manager.is_agent_list_known():
+    if not get_state().agent_manager.is_agent_list_known():
         return _agent_list_not_known_response()
+    return None
+
+
+def _invalid_recurrence_request_response(error: ChatAppError | InvalidRequestBodyError) -> Response:
+    _loguru_logger.warning("{} {} cannot be read: {}", request.method, request.path, error)
+    return model_response(InvalidRecurrenceResponse(outcome="invalid", detail=str(error)), 400)
+
+
+def _new_recurrence_endpoint(key: str) -> Response:
+    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence`` (spec section 4.3), answered once the next
+    agent has taken the opening message, or with why the recurrence did not start."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    agent_manager: AgentManager = get_state().agent_manager
     try:
         recurring_chat_key = RecurringChatKey(key)
         request_body = parse_request_body(NewRecurrenceRequest)
@@ -3183,8 +3198,7 @@ def _new_recurrence_endpoint(key: str) -> Response:
         )
         answer = agent_manager.new_recurrence(recurring_chat_key, call)
     except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
-        _loguru_logger.warning("{} {} cannot be read: {}", request.method, request.path, e)
-        return model_response(InvalidRecurrenceResponse(outcome="invalid", detail=str(e)), 400)
+        return _invalid_recurrence_request_response(e)
     except RecurrenceInterruptedError as e:
         return error_response(str(e), 503)
     return _recurrence_answer_response(answer)
@@ -3192,25 +3206,33 @@ def _new_recurrence_endpoint(key: str) -> Response:
 
 def _current_recurrence_endpoint(key: str) -> Response:
     """``GET /api/recurring-chats/<key>``: the key's chat, and the number and the id of its current recurrence (spec
-    section 4.3); 404 until the key's first recurrence has started."""
-    refusal = require_program_in_the_workspace()
+    section 4.3); 404 until the key's first recurrence has started, and for a key whose chat is gone."""
+    refusal = _refuse_before_reading_a_recurring_chat()
     if refusal is not None:
         return refusal
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+    except InvalidRecurringChatKeyError as e:
+        return _invalid_recurrence_request_response(e)
     agent_manager: AgentManager = get_state().agent_manager
-    current = agent_manager.current_recurrence(RecurringChatKey(key))
+    current = agent_manager.current_recurrence(recurring_chat_key)
     if current is None:
-        return error_response(f"No recurrence has started under the key {key}", 404)
+        return error_response(f"The key {key} points at no chat that has started a recurrence", 404)
     return model_response(current)
 
 
 def _remove_recurring_chat_key_endpoint(key: str) -> Response:
     """``DELETE /api/recurring-chats/<key>``: remove the key; its chat stays, as an ordinary chat (spec section 8.4).
     200 whether or not the key had an entry."""
-    refusal = require_program_in_the_workspace()
+    refusal = _refuse_before_reading_a_recurring_chat()
     if refusal is not None:
         return refusal
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+    except InvalidRecurringChatKeyError as e:
+        return _invalid_recurrence_request_response(e)
     agent_manager: AgentManager = get_state().agent_manager
-    refused = agent_manager.remove_recurring_chat_key(RecurringChatKey(key))
+    refused = agent_manager.remove_recurring_chat_key(recurring_chat_key)
     if refused is not None:
         return _recurrence_refusal_response(refused)
     return model_response(RecurringChatKeyRemoved())
@@ -3536,8 +3558,9 @@ _SEND_FAILURES: Final[tuple[AlternateResponse, ...]] = (
 # A create refused for its account (nothing signed in, or a signed-out account named), with the refusal's kind.
 _CREATE_REFUSAL: Final[AlternateResponse] = AlternateResponse(status=400, model=SendFailureResponse)
 
-# What the recurring chats' routes refuse with (spec section 4.3).
+# What the recurring chats' routes refuse with, and answer a request they cannot read with (spec section 4.3).
 _RECURRENCE_REFUSED: Final[AlternateResponse] = AlternateResponse(status=409, model=RefusedRecurrenceResponse)
+_RECURRENCE_INVALID: Final[AlternateResponse] = AlternateResponse(status=400, model=InvalidRecurrenceResponse)
 
 # The events exchange JSON but are schemaless: their shape is the harness's, not a model's.
 _LOOSE_EVENTS_REASON: Final[str] = (
@@ -3591,9 +3614,11 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ),
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
-    ("GET", "/api/recurring-chats/{key}"): RouteModels(response_model=CurrentRecurrence),
+    ("GET", "/api/recurring-chats/{key}"): RouteModels(
+        response_model=CurrentRecurrence, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
+    ),
     ("DELETE", "/api/recurring-chats/{key}"): RouteModels(
-        response_model=RecurringChatKeyRemoved, alternate_responses=(_RECURRENCE_REFUSED,)
+        response_model=RecurringChatKeyRemoved, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
     ),
     ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
         request_model=NewRecurrenceRequest,
@@ -3601,7 +3626,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
         alternate_responses=(
             _RECURRENCE_REFUSED,
             AlternateResponse(status=502, model=FailedRecurrenceAnswer),
-            AlternateResponse(status=400, model=InvalidRecurrenceResponse),
+            _RECURRENCE_INVALID,
         ),
     ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
