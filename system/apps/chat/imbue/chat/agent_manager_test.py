@@ -14538,3 +14538,26 @@ def test_a_call_whose_closing_write_of_the_pointer_file_fails_still_raises_the_c
     in_flight = store.read().chats[_DIGEST_KEY].in_flight
     assert in_flight is not None and in_flight.next_agent_id == answer.answer.agent_id
     assert _windows_shown(shell) == [(chat_root_path(answer.chat_id), "c1")]
+
+
+def test_a_recurrence_is_owed_its_window_only_once_it_has_started(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 10.2: the window never opens on a run that has not begun, so it is asked for after the commit."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, shell = _reactor_over_one_client()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        owed_while_the_create_is_held = reactor.pending_chat_ids()
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+        _flush_once_owed(reactor, chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert owed_while_the_create_is_held == set()
+    assert _windows_shown(shell) == [(chat_root_path(chat.chat_id), "c1")]
