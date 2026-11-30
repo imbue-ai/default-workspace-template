@@ -12053,3 +12053,32 @@ def test_an_entry_in_flight_that_no_call_of_this_process_runs_refuses_every_call
     assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
     assert store.read() == file_left_behind
     assert not argv_log.exists()
+
+
+def test_a_choice_of_another_account_or_model_is_refused_while_a_keys_first_chat_is_created(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat created on another account moves to it by a handoff as it lands, which would take the opening
+    message to an agent the call did not create."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    other_account, _ = mint_account_dir()
+    commit_account(other_account, "anthropic", "Anthropic")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            _wait_until_the_create_has_started(argv_log)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+            provisional_before_the_choice = manager.get_provisional_chat(chat_id)
+            with pytest.raises(AgentCreationError, match="recurring"):
+                manager.set_launch_choice(chat_id, other_account, ModelPick(model_id="sonnet", effort=None))
+            provisional_after_the_choice = manager.get_provisional_chat(chat_id)
+            go_path.touch()
+            answer = _started(in_flight.result(timeout=10))
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert provisional_before_the_choice is not None
+    assert provisional_after_the_choice == provisional_before_the_choice
+    assert answer.chat_id == chat_id
