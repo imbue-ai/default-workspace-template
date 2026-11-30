@@ -248,8 +248,10 @@ from update_self_skill.update_apply_contract import (
     STARTED_BY_VALUES,
     RunStatus,
     StoppedAgent,
+    describe_run,
     dispatched_started_by,
     read_run_status,
+    recurrence_id_from_environ,
     run_status_path,
     write_run_status,
 )
@@ -1313,17 +1315,23 @@ def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
 def _run_status_for_recorder(
     repo_root: Path, recorder: str, now: Callable[[], float]
 ) -> RunStatus:
-    """The current run record if it is ``recorder``'s, else a fresh one under that name.
+    """The current run record if it is ``recorder``'s run, else a fresh one under that name.
 
-    The app matches a record to a workspace's row by chat name, so writing
-    this pass's facts onto another pass's record would file them under a run
-    the app is not watching.
+    The app matches a record to a workspace's row by its recurrence id, or by chat name when
+    it has none, so writing this pass's facts onto another pass's record would file them under
+    a run the app is not watching.
     """
     status = read_run_status(repo_root)
-    if status is not None and recorder and status.chat_agent_name != recorder:
+    recurrence_id = recurrence_id_from_environ()
+    if (
+        status is not None
+        and recorder
+        and not status.is_run_of(recorder, recurrence_id)
+    ):
+        writer = describe_run(recorder, recurrence_id)
         sys.stderr.write(
-            f"warning: {run_status_path(repo_root)} records {status.chat_agent_name or '<unnamed>'}, "
-            f"not {recorder}; recording under {recorder} instead.\n"
+            f"warning: {run_status_path(repo_root)} records {describe_run(status.chat_agent_name, status.recurrence_id)}, "
+            f"not {writer}; recording under {writer} instead.\n"
         )
         status = None
     if status is None:
