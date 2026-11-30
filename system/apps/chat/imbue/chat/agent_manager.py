@@ -6,6 +6,7 @@ from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
+from concurrent.futures import Future
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
@@ -112,6 +113,7 @@ from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
+from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceRunner
@@ -1345,6 +1347,35 @@ class _CreationSettlement(MutableModel):
     )
 
 
+class _RunningRecurrenceCall(FrozenModel):
+    """A call of ``new_recurrence`` that this process runs."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    request_id: str = Field(description="The caller's id for the call, by which a repeat of it is known")
+    answer: Future[RecurrenceAnswer] = Field(description="Where the call's answer lands, for every caller of it")
+
+
+class _RecurrenceAdmission(FrozenModel):
+    """What one call of ``new_recurrence`` is to do once the lock is released."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    answer: Future[RecurrenceAnswer] = Field(
+        description="Where the call's answer lands; resolved already when the call was answered at once"
+    )
+    chat_id_to_create: ChatId | None = Field(
+        description="The id minted for the chat a new call creates, whose steps have still to be started; else None"
+    )
+
+
+def _answered_at_once(answer: RecurrenceAnswer) -> _RecurrenceAdmission:
+    """The admission of a call that starts nothing: refused, or answered before."""
+    resolved: Future[RecurrenceAnswer] = Future()
+    resolved.set_result(answer)
+    return _RecurrenceAdmission(answer=resolved, chat_id_to_create=None)
+
+
 class _RecentRename(FrozenModel):
     """Renames this server made of one agent that the observe stream has not reported yet.
 
@@ -1535,6 +1566,8 @@ class AgentManager:
     # of that read, which leaves the file unwritten for good and every call of ``new_recurrence`` refused.
     _recurring_chats_store: RecurringChatsStore
     _recurring_chats: RecurringChatsFile | RecurringChatsError
+    # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
+    _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
     _chat_settings: ChatSettingsStore
     # Where a chat's handoff files live (its summaries and prompts), beside its record.
@@ -1824,6 +1857,7 @@ class AgentManager:
         except RecurringChatsError as e:
             _loguru_logger.error("Recurring chats are unavailable until the chat app restarts: {}", e)
             manager._recurring_chats = e
+        manager._recurrence_calls_by_key = {}
         manager._seed_carries_in_flight = set()
         manager._title_override_by_chat = {}
         manager._recent_rename_by_agent_id = {}
@@ -3900,6 +3934,8 @@ class AgentManager:
         entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
         with self._lock:
             self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
+            running = self._recurrence_calls_by_key.pop(key)
+        running.answer.set_result(started)
 
     def _discard_recurring_chat_create(self, chat_id: ChatId) -> None:
         """Remove what the create of a key's first chat left: its agent, tracked or half made, its provisional chat
@@ -3920,9 +3956,11 @@ class AgentManager:
                     "Chat {}: could not remove the folder of the chat that was not made: {}", chat_id, e
                 )
 
-    def _close_undone_first_recurrence_call(self, key: RecurringChatKey) -> None:
+    def _close_undone_first_recurrence_call(self, key: RecurringChatKey, failed: RecurrenceFailed) -> None:
         with self._lock:
             self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            running = self._recurrence_calls_by_key.pop(key)
+        running.answer.set_result(failed)
 
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
         """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
@@ -3940,26 +3978,48 @@ class AgentManager:
             )
         # Resolved before the lock is taken, as every create resolves its account.
         account_refusal = self._first_recurrence_account_refusal(call)
-        chat_id = ChatId(str(AgentId()))
         with self._lock:
-            if self._is_secondary:
-                return RecurrenceRefused(
+            admission = self._admit_recurrence_call_locked(key, call, account_refusal)
+        if admission.chat_id_to_create is not None:
+            self._creation_cg.start_new_thread(
+                target=self._recurrence_runner().create_recurring_chat,
+                args=(key, call, admission.chat_id_to_create),
+                name=f"recurrence-{str(admission.chat_id_to_create)[:14]}",
+                is_checked=False,
+            )
+        return admission.answer.result()
+
+    def _admit_recurrence_call_locked(
+        self, key: RecurringChatKey, call: RecurrenceCall, account_refusal: RecurrenceRefused | None
+    ) -> _RecurrenceAdmission:
+        """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
+        of the same request already running, or write its entry and register it as the key's running call."""
+        if self._is_secondary:
+            return _answered_at_once(
+                RecurrenceRefused(
                     reason=RecurrenceRefusalReason.UNAVAILABLE,
                     detail="A preview of the chat app starts no recurrence; call the live chat app",
                 )
-            try:
-                recurring_chats = self._recurring_chats_locked()
-            except RecurringChatsError as e:
-                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
-            if account_refusal is not None:
-                return account_refusal
-            try:
-                self._write_recurring_chats_locked(
-                    recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
-                )
-            except RecurringChatsError as e:
-                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
-        return self._recurrence_runner().create_recurring_chat(key, call, chat_id)
+            )
+        try:
+            recurring_chats = self._recurring_chats_locked()
+        except RecurringChatsError as e:
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        running = self._recurrence_calls_by_key.get(key)
+        if running is not None and running.request_id == call.request_id:
+            return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
+        if account_refusal is not None:
+            return _answered_at_once(account_refusal)
+        chat_id = ChatId(str(AgentId()))
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
+            )
+        except RecurringChatsError as e:
+            return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
+        admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
+        self._recurrence_calls_by_key[key] = admitted
+        return _RecurrenceAdmission(answer=admitted.answer, chat_id_to_create=chat_id)
 
     def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:
         """The refusal of a call that would create its key's chat on an account that cannot run it (spec section

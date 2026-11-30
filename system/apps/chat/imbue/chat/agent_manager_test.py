@@ -11322,6 +11322,10 @@ def _started(answer: RecurrenceAnswer) -> RecurrenceStarted:
             raise AssertionError(f"the call did not start a recurrence: {answer}")
 
 
+def _wait_until_the_create_has_started(argv_log: Path) -> None:
+    wait_until_true(lambda: argv_log.exists() and "create " in argv_log.read_text(), 10, "the create's start")
+
+
 def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_with_the_opening_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -11408,7 +11412,7 @@ def test_while_a_keys_first_chat_is_created_its_entry_holds_the_call_in_flight_a
     with ThreadPoolExecutor(max_workers=1) as pool:
         try:
             pending = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
-            wait_until_true(lambda: argv_log.exists() and "create " in argv_log.read_text(), 10, "the create's start")
+            _wait_until_the_create_has_started(argv_log)
             entry_during_the_create = store.read().chats[_DIGEST_KEY]
             go_path.touch()
             answer = _started(pending.result(timeout=10))
@@ -11633,3 +11637,31 @@ def test_a_recipe_label_the_chat_app_owns_is_a_request_it_cannot_read_and_writes
     assert store.read() == RecurringChatsFile()
     assert manager.get_provisional_chats() == []
     assert not argv_log.exists()
+
+
+def test_a_repeat_of_the_call_in_flight_waits_for_it_and_gets_its_answer(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4: a caller whose connection dropped repeats the call, and must neither start a second
+    recurrence nor be refused while the first attempt still runs."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            first = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
+            _wait_until_the_create_has_started(argv_log)
+            repeat = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
+            wait_until_true(repeat.running, 10, "the repeat's start")
+            is_repeat_answered_before_the_call = repeat.done()
+            go_path.touch()
+            answer = _started(first.result(timeout=10))
+            answer_to_the_repeat = repeat.result(timeout=10)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert not is_repeat_answered_before_the_call
+    assert answer_to_the_repeat == answer
+    (create_line,) = argv_log.read_text().splitlines()
+    assert create_line.startswith("create ")
