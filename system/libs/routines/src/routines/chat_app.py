@@ -20,6 +20,7 @@ from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
+from routines.errors import ChatAppNoAnswerError
 from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
@@ -119,17 +120,29 @@ class HttpChatApp(ChatAppInterface):
         try:
             return httpx.request(method, url, json=body, timeout=timeout)
         except httpx.HTTPError as e:
-            raise ChatAppError(f"The chat app could not be reached ({e}).") from e
+            raise ChatAppNoAnswerError(f"The chat app could not be reached ({e}).") from e
 
     def _request_until_ready(
         self, method: str, path: str, body: dict[str, Any] | None, read_timeout: float
     ) -> httpx.Response:
-        """Request, retrying a 503 (the chat app up but not ready) for a bounded window."""
+        """Request, retrying a 503 (the chat app up but not ready) for a bounded window, past which it is no answer."""
         deadline = self.clock.now().timestamp() + NOT_READY_RETRY_WINDOW_SECONDS
         response = self._request(method, path, body, read_timeout)
         while response.status_code == 503 and self.clock.now().timestamp() < deadline:
             self.clock.pause(NOT_READY_RETRY_PAUSE_SECONDS)
             response = self._request(method, path, body, read_timeout)
+        if response.status_code == 503:
+            raise ChatAppNoAnswerError(f"The chat app was not ready for {path}: {self._detail(response)}")
+        return response
+
+    def _recurring_chats_request(
+        self, method: str, path: str, body: dict[str, Any] | None, read_timeout: float
+    ) -> httpx.Response:
+        response = self._request_until_ready(method, path, body, read_timeout)
+        # CLEANUP: a 404 is a chat app older than these routes, still running while an update replaces its files;
+        # drop this once the oldest release the desktop app updates in place carries the routes.
+        if response.status_code == 404:
+            raise ChatAppNoAnswerError(f"The chat app has no route for {path} yet.")
         return response
 
     def _detail(self, response: httpx.Response) -> str:
@@ -249,7 +262,9 @@ class HttpChatApp(ChatAppInterface):
             "interrupt": True,
             "adopt_chat_id": adopt_chat_id,
         }
-        response = self._request_until_ready("POST", _routine_recurrences_path(routine_id), body, wait.total_seconds())
+        response = self._recurring_chats_request(
+            "POST", _routine_recurrences_path(routine_id), body, wait.total_seconds()
+        )
         answer_model = _RECURRENCE_ANSWER_MODEL_BY_STATUS.get(response.status_code)
         if answer_model is None:
             raise ChatAppError(f"The chat app refused the call: {self._detail(response)}")
