@@ -313,6 +313,19 @@ def test_a_chat_asked_to_be_shown_again_twice_before_a_flush_is_shown_once() -> 
     assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
 
 
+def test_a_chat_asked_to_be_shown_again_while_its_first_window_is_owed_is_shown_once() -> None:
+    shell = FakeShell(clients=[connected_client("c1"), connected_client("c2")])
+    reactor = _reactor(shell)
+    reactor.request_open(ChatId("chat-1"))
+
+    reactor.request_open_again(ChatId("chat-1"))
+    reactor.flush()
+    reactor.flush()
+
+    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c2")]
+    assert reactor.ledger.is_delivered(ChatId("chat-1"))
+
+
 @pytest.mark.parametrize(
     "contents",
     [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],
