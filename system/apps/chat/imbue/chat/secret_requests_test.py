@@ -225,3 +225,10 @@ def test_a_chats_pending_requests_are_its_own_pending_ones_oldest_first(tmp_path
     (store.requests_directory / f"secret-{uuid4().hex}.json").write_text("{not a record", encoding="utf-8")
 
     assert store.pending_requests(_CHAT) == (older, newer)
+
+
+def test_a_store_that_has_filed_nothing_has_no_pending_requests(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    assert store.pending_requests(_CHAT) == ()
+    assert not store.requests_directory.exists()
