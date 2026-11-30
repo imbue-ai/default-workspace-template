@@ -15171,3 +15171,37 @@ def test_a_call_naming_a_chat_to_take_up_for_a_key_that_has_one_replaces_the_key
     assert chat.pointer_store.read().chats[_DIGEST_KEY].chat_id == chat.chat_id
     assert not any(other_id in line or _ROUTINE_ID in line.split()[:2] for line in mngr.lines())
     assert other is not None and other.name == _ROUTINE_ID and other.state == "RUNNING"
+
+
+def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_key_on_recurrence_1(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.3 and 6.2: the routine's agent is stopped under its own name and not archived, the chat stays
+    under the key on the recurrence it was entered as with ``failed`` kept, and the next call, which names no chat,
+    replaces it, naming its next agent after the chat's title."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    mngr.refuse("create", "create ")
+    try:
+        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        routines_agent = chat.manager.get_agent_by_id(chat.chat_id)
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record = chat.record_store.read(chat.chat_id)
+        mngr.stop_refusing("create")
+        lines_before = mngr.lines()
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        lines_of_the_following_call = mngr.lines()[len(lines_before) :]
+    finally:
+        chat.manager.stop()
+
+    assert failed.answer.detail.startswith("The chat's next agent could not be created: ")
+    assert [line.split()[0] for line in lines_before] == ["stop", "create", "destroy"]
+    assert routines_agent is not None and (routines_agent.name, routines_agent.state) == (_ROUTINE_ID, "STOPPED")
+    assert "archived_at" not in routines_agent.labels
+    assert (entry.chat_id, entry.recurrence, entry.in_flight) == (chat.chat_id, 1, None)
+    assert entry.last_request == FinishedRecurrenceRequest(request_id=call.request_id, answer=failed.answer)
+    assert record is not None and record.handoff is None and record.member_agent_ids == (chat.chat_id,)
+    assert (following.chat_id, following.answer.recurrence) == (chat.chat_id, 2)
+    assert (following.name, following.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
+    assert [line.split()[0] for line in lines_of_the_following_call] == ["create", "deliver", "rename"]
