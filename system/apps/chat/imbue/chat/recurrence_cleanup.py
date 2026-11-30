@@ -7,8 +7,10 @@ from collections.abc import Sequence
 from typing import Final
 
 from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentStateItem
+from imbue.chat.primitives import RecurrenceId
 from imbue.imbue_common.pure import pure
 
 # How many ended recurrences a chat keeps; None keeps every one. Lowering it is the one change a finite K needs.
@@ -21,6 +23,32 @@ LEAD_AGENT_LABEL: Final[str] = "lead_agent"
 
 class NegativeKeptRecurrencesError(ChatAppError, ValueError):
     """Raised when pruning is asked to keep fewer than no ended recurrences."""
+
+
+def recurrences_of_agents(
+    # The chat's agents in its record's order, its seed segment left out.
+    agent_ids: Sequence[str],
+    # The labels of each agent mngr lists; an agent missing here is left out.
+    labels_by_listed_agent_id: Mapping[str, Mapping[str, str]],
+) -> tuple[tuple[str, ...], ...]:
+    """The chat's agents that mngr lists, grouped into recurrences, oldest first.
+
+    The recurrence id is carried forward through the agents in order: one whose id differs from the one carried, a
+    carried "none" included, starts a recurrence, and one with no id belongs to the recurrence before it.
+    """
+    recurrences: list[list[str]] = []
+    carried: RecurrenceId | None = None
+    for agent_id in agent_ids:
+        labels = labels_by_listed_agent_id.get(agent_id)
+        if labels is None:
+            continue
+        membership = recurrence_membership_of_labels(agent_id, labels)
+        if not recurrences or (membership is not None and membership.recurrence_id != carried):
+            recurrences.append([])
+        if membership is not None:
+            carried = membership.recurrence_id
+        recurrences[-1].append(agent_id)
+    return tuple(tuple(recurrence) for recurrence in recurrences)
 
 
 @pure

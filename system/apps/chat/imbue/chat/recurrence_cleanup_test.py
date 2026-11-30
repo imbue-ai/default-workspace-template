@@ -6,8 +6,11 @@ from uuid import uuid4
 import pytest
 
 from imbue.chat.models import AgentStateItem
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.recurrence_cleanup import NegativeKeptRecurrencesError
 from imbue.chat.recurrence_cleanup import prunable_agent_ids
+from imbue.chat.recurrence_cleanup import recurrences_of_agents
 from imbue.chat.recurrence_cleanup import workers_to_stop
 
 
@@ -132,3 +135,38 @@ def test_a_dead_worker_is_left_out_while_its_running_worker_is_stopped() -> None
     )
 
     assert workers_to_stop(agents, lead_ids=(lead_id,)) == (running_worker_id,)
+
+
+def _labels_of_recurrence(first_agent_id: str, number: int) -> dict[str, str]:
+    return {RECURRENCE_ID_LABEL_KEY: f"recurrence-{first_agent_id}", RECURRENCE_SEQ_LABEL_KEY: str(number)}
+
+
+def test_a_chats_agents_group_into_recurrences_where_the_carried_recurrence_id_changes() -> None:
+    """Ruling 2: an agent whose id differs from the one carried, a carried "none" included, starts a recurrence;
+    an agent with no id belongs to the one before it; an agent mngr no longer lists is left out."""
+    taken_up_first, taken_up_second = _agent_id(), _agent_id()
+    second_first, second_handed_off_to, second_unlabelled = _agent_id(), _agent_id(), _agent_id()
+    destroyed, third_first = _agent_id(), _agent_id()
+    labels_by_listed_agent_id = {
+        taken_up_first: {"routine": "morning-digest"},
+        taken_up_second: {},
+        second_first: _labels_of_recurrence(second_first, 2),
+        second_handed_off_to: _labels_of_recurrence(second_first, 2),
+        second_unlabelled: {},
+        third_first: _labels_of_recurrence(third_first, 4),
+    }
+    agent_ids = (
+        taken_up_first,
+        taken_up_second,
+        second_first,
+        second_handed_off_to,
+        second_unlabelled,
+        destroyed,
+        third_first,
+    )
+
+    assert recurrences_of_agents(agent_ids, labels_by_listed_agent_id) == (
+        (taken_up_first, taken_up_second),
+        (second_first, second_handed_off_to, second_unlabelled),
+        (third_first,),
+    )
