@@ -28,6 +28,8 @@ from imbue.chat.chat_handoffs import HandoffDeps
 from imbue.chat.chat_handoffs import HandoffRunner
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import INLINE_SUMMARY_MAX_BYTES
+from imbue.chat.chat_handoffs import ReplacementDeps
+from imbue.chat.chat_handoffs import ReplacementSteps
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import archive_rename_command
@@ -2185,3 +2187,59 @@ def test_a_held_send_the_successor_does_not_take_is_reported_and_leaves_the_deli
         "delivered m-3 to successor: 'and that'",
         f"took nothing; record [{landed}] no handoff",
     ]
+
+
+def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> ReplacementSteps:
+    """The replacement steps as a caller that is no handoff builds them: over the workspace, with nothing of what
+    only a handoff needs."""
+    bound: dict[str, Any] = dict(
+        get_agent_state=workspace.get_agent_state,
+        get_agent_info=workspace.get_agent_info,
+        stop_agent=workspace.stop_agent,
+    )
+    return ReplacementSteps.build(ReplacementDeps(**{**bound, **overrides}), "Recurrence")
+
+
+def test_the_stop_step_stops_a_retiring_agent_under_the_name_it_has_and_leaves_one_with_no_process_alone(
+    tmp_path: Path,
+) -> None:
+    """Run by itself and before any rename, as a recurrence runs it, the step stops the agent under the chat's own
+    name; a handoff, which archives first, has it stopped under its archival name."""
+    workspace, first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+    stopped_as: list[str] = []
+
+    def stop(agent_info: AgentInfo) -> None:
+        stopped_as.append(agent_info.name)
+        workspace.stop_agent(agent_info)
+
+    steps = _replacement_steps(workspace, stop_agent=stop)
+
+    steps.stop_retiring_agent(workspace.chat_id, first)
+
+    assert stopped_as == ["Chat-1"]
+    assert workspace.agents[first].state == "STOPPED"
+
+    # An agent that reads as stopped is stopped again, since its tracked state cannot say a process is gone; one
+    # that mngr no longer lists has no process to stop.
+    steps.stop_retiring_agent(workspace.chat_id, first)
+    steps.stop_retiring_agent(workspace.chat_id, f"agent-{uuid4().hex}")
+
+    assert stopped_as == ["Chat-1", "Chat-1"]
+    assert workspace.argv_lines() == [] and workspace.record() == before
+
+
+def test_the_stop_step_raises_a_refused_stop_and_writes_nothing(tmp_path: Path) -> None:
+    """What to do about a stop mngr refuses is the caller's to decide: the step raises it and leaves the record,
+    and with it the phase of whatever switch the record carries, as they were."""
+    workspace, first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+
+    def refuse(agent_info: AgentInfo) -> None:
+        raise AgentStopError(f"Failed to stop agent '{agent_info.name}': host gone")
+
+    with pytest.raises(AgentStopError, match="Failed to stop agent 'Chat-1': host gone"):
+        _replacement_steps(workspace, stop_agent=refuse).stop_retiring_agent(workspace.chat_id, first)
+
+    assert workspace.record() == before
+    assert workspace.agents[first].state == "RUNNING"
