@@ -183,6 +183,10 @@ class RecurringChatsFile(FrozenModel):
                 raise InvalidRecurringChatsError(f"keys {other_key!r} and {key!r} both point at chat {entry.chat_id}")
         return self
 
+    def key_for_chat(self, chat_id: ChatId) -> RecurringChatKey | None:
+        """The key that points at the chat, or None for a chat that is not recurring."""
+        return next((key for key, entry in self.chats.items() if entry.chat_id == chat_id), None)
+
 
 class RecurringChatsStore(MutableModel, ABC):
     """Where the chat app keeps the pointer file; its caller holds the manager's lock."""
