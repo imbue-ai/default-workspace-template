@@ -458,7 +458,8 @@ def read_log_db(path: str, max_bytes: int = MAX_READ_BYTES) -> str:
     # drops the oldest rows -- the same end-is-the-news rule read_tail applies to
     # the text logs. Whole rows only: a byte-offset trim would leave the first
     # line a fragment starting mid-timestamp, and unlike a text log this one is
-    # being rendered here, so it can be cut where a reader would cut it.
+    # being rendered here, so it can be cut where a reader would cut it. Each row
+    # is costed with its images already stubbed, as they will ship.
     newest_first: list[str] = []
     budget = max_bytes
     for ts, ts_nanos, level, target, body in rows:
@@ -473,7 +474,9 @@ def read_log_db(path: str, max_bytes: int = MAX_READ_BYTES) -> str:
         # bump could take. Nothing here touches the filesystem (the rows are
         # already fetched), so there is no file-level OSError for it to swallow.
         try:
-            line = format_log_db_row(ts, ts_nanos, level, target, body or "")
+            line = stub_inline_images(
+                format_log_db_row(ts, ts_nanos, level, target, body or "")
+            )
         except (TypeError, ValueError, OverflowError, OSError) as e:
             return "(unreadable: {!r})".format(e)
         cost = len(line.encode("utf-8")) + 1

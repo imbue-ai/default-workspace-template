@@ -2407,6 +2407,49 @@ def test_a_log_db_renders_oldest_first_and_drops_whole_oldest_rows_to_fit(
     assert all(line.startswith("2026-") for line in lines)
 
 
+def test_a_log_db_row_carrying_an_image_is_budgeted_at_the_size_of_its_stub(
+    tmp_path: Path,
+) -> None:
+    """The image is replaced by a few dozen bytes before anything is staged, so
+    counting its raw size against the byte ceiling would spend the member on bytes
+    that never ship: an image larger than the ceiling in the newest row would
+    leave the member empty."""
+    image = os.urandom(diagnostics.MAX_READ_BYTES)
+    agents_dir = tmp_path / "agents"
+    _write_log_db(
+        agents_dir,
+        "viewer",
+        [
+            (
+                1789078900,
+                0,
+                "TRACE",
+                "codex_app_server::message_processor",
+                "turn started",
+            ),
+            (
+                1789078901,
+                0,
+                "TRACE",
+                "codex_app_server::message_processor",
+                "tool result {}".format(_png_data_url(image)),
+            ),
+        ],
+    )
+    collector = _collector(agents_dir=agents_dir)
+
+    rendered = diagnostics.read_log_db(
+        str(collector.select_agent_log_dbs("agent-viewer")[0])
+    )
+
+    assert [line.split(": ", 1)[1] for line in rendered.splitlines()] == [
+        "turn started",
+        "tool result [image/png image, {} bytes, left out of the bug report]".format(
+            len(image)
+        ),
+    ]
+
+
 def test_a_log_db_the_collector_cannot_read_reports_itself_rather_than_raising(
     tmp_path: Path,
 ) -> None:
