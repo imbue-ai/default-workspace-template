@@ -90,12 +90,19 @@ grep "updating workspace" /tmp/update-self-inflight.txt
 ```
 
 A match is decided by rule, never by asking. `tk show <id>` names its holder
-(`Held by <name>`):
+(`Held by <name>`) and, for a lease taken in a recurring chat, the holder's
+recurrence (`recurrence_id: <id>`). Every update in the Updates chat runs under
+the same name, so a lease that names a recurrence is decided by it alone, and
+one with none by its holder's name:
 
-- **Your own name**: an earlier attempt of this chat's. `tk close <id>
-  "Superseded: its holder is gone."`.
-- **A holder `mngr list --format "{name}	{state}"` shows `RUNNING` or
-  `WAITING`**: another pass is live. Tell the user an update is already under
+- **Your own**: with a `recurrence_id:`, that id is your
+  `$MINDS_RECURRENCE_ID`; with none, the holder is your own name. An earlier
+  attempt of this run's. `tk close <id> "Superseded: its holder is gone."`.
+- **A live holder**: with a `recurrence_id:`, an agent listed by
+  `mngr list --format "{name}	{state}	{labels.recurrence_id}	{labels.archived_at}"`
+  carries that id, has no `archived_at`, and is `RUNNING` or `WAITING`; with
+  none, `mngr list --format "{name}	{state}"` shows the holder `RUNNING` or
+  `WAITING`. Another pass is live. Tell the user an update is already under
   way and end, recording nothing.
 - **Any other holder** is gone: read
   `.agents/shared/references/harden-contention.md`, then take its pass over,
@@ -110,6 +117,9 @@ Then take it, and `tk start "$UPDATE_LEASE_ID"`:
 UPDATE_LEASE_ID=$(tk create "updating workspace" -t chore \
     -d "Held by $MNGR_AGENT_NAME across the update-self pass; released at teardown.")
 ```
+
+In a recurring chat `tk` stamps the lease with your `$MINDS_RECURRENCE_ID`,
+which is how the next update tells it from its own.
 
 **Record the pass for the Imbue Studio app**, only once the lease is yours
 (it polls `data/.state/update-apply/run.json`, one record per workspace):
