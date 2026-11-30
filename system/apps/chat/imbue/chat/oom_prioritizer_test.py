@@ -6,6 +6,7 @@ clock, a dict of process-start times, and a capturing ``set_adj`` so the exact
 ``oom_score_adj`` written per pid is asserted against the band policy.
 """
 
+import functools
 import threading
 import time
 from collections.abc import Sequence
@@ -32,8 +33,11 @@ class _Harness:
         pids: dict[str, int | list[int]],
         sweep_interval_seconds: float = 3600.0,
         min_pass_interval_seconds: float = 0.0,
+        # The chats the prioritizer is told are idle recurring ones; None builds it without that collaborator.
+        idle_recurring_chat_ids: list[str] | None = None,
     ) -> None:
         self.chat_ids = [ChatId(chat_id) for chat_id in chat_ids]
+        self.idle_recurring_chat_ids = [ChatId(chat_id) for chat_id in idle_recurring_chat_ids or []]
         self.pids = pids
         self.writes: list[tuple[int, int]] = []
         # Wall-clock epoch seconds, advanced explicitly by tests. Starts at a
@@ -49,7 +53,8 @@ class _Harness:
         # A band write blocks here while a test holds the gate closed, so the test can act mid-pass.
         self.write_gate = threading.Event()
         self.write_gate.set()
-        self.prioritizer = ChatOomPrioritizer(
+        build_prioritizer = functools.partial(
+            ChatOomPrioritizer,
             list_chat_ids=lambda: list(self.chat_ids),
             resolve_pids_by_chat_id=self._resolve_pids_by_chat_id,
             set_adj=self._set_adj,
@@ -59,6 +64,11 @@ class _Harness:
             # Tests drive passes by hand or wait for them with ``poll_until``; pacing would only slow them.
             min_pass_interval_seconds=min_pass_interval_seconds,
             presence=PresenceTracker(clock=lambda: self.now),
+        )
+        self.prioritizer = (
+            build_prioritizer()
+            if idle_recurring_chat_ids is None
+            else build_prioritizer(list_idle_recurring_chat_ids=lambda: list(self.idle_recurring_chat_ids))
         )
 
     def report(self, chat_id: str, state: PresenceState, instance_id: str = "page-1", is_input: bool = False) -> None:
@@ -529,3 +539,14 @@ def test_a_pass_that_cannot_read_the_registry_is_retried_by_the_next_one() -> No
         assert h.writes[-1] == (10, _fresh(is_open=False, is_visible=False, recency_rank=0))
     finally:
         h.prioritizer.stop()
+
+
+def test_a_chat_not_among_the_idle_recurring_ones_keeps_its_band_beside_one_that_is() -> None:
+    h = _Harness(
+        chat_ids=["recurring", "ordinary"],
+        pids={"recurring": 10, "ordinary": 20},
+        idle_recurring_chat_ids=["recurring"],
+    )
+    h.report("recurring", PresenceState.VISIBLE)
+    h.report("ordinary", PresenceState.VISIBLE)
+    assert h.latest_adj_by_pid()[20] == _fresh(is_open=True, is_visible=True, recency_rank=None)
