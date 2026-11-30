@@ -131,6 +131,15 @@ class StartedRecurrenceAnswer(FrozenModel):
         description="The id of the event that opens the recurrence; None when the call created the chat"
     )
 
+    @model_validator(mode="after")
+    def _check_a_created_chat_agrees_with_the_rest_of_the_answer(self) -> Self:
+        if (self.opening_event_id is None) != self.is_chat_created:
+            raise InvalidRecurringChatsError(
+                f"a started answer with is_chat_created {self.is_chat_created} has opening_event_id "
+                f"{self.opening_event_id!r}: only a recurrence of a chat that already existed opens on an event"
+            )
+        return self
+
 
 class FailedRecurrenceAnswer(FrozenModel):
     """The answer to a call that failed."""
