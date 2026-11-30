@@ -2202,9 +2202,11 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
         mngr_binary=str(workspace.tmp_path / "fake-mngr"),
         work_dir=workspace.tmp_path / "work",
         shutdown_event=ShutdownEvent.build_root(),
+        update_record=workspace.update_record,
         get_agent_state=workspace.get_agent_state,
         get_agent_info=workspace.get_agent_info,
         resolve_account=lambda account_id: _OPENAI_ACCOUNT,
+        ensure_watcher=workspace.ensure_watcher,
         stop_agent=workspace.stop_agent,
         destroy_agent=workspace.destroy_agent,
         note_agent_renamed=workspace.note_agent_renamed,
@@ -2504,3 +2506,56 @@ def test_the_create_step_lets_its_caller_call_the_create_off_once_the_account_ha
 
     assert order == ["account resolved", "create called off"]
     assert workspace.argv_lines() == []
+
+
+def test_the_close_step_records_when_the_retiring_agent_ended_its_archival_name_and_its_segments_length(
+    tmp_path: Path,
+) -> None:
+    """Run by itself: the entry gets its end, the archival name the archive step gives the agent, and the count
+    read off the agent's transcript, and comes back closed. Nothing else on the record changes, and an entry that
+    is closed already is neither measured nor written a second time."""
+    workspace, first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+    chat_id = workspace.chat_id
+
+    closed = _replacement_steps(workspace).close_retiring_entry(chat_id, "h-1", before.agents[0], "Chat-1")
+
+    assert closed == _closed_first_entry(first, _NOW)
+    after = workspace.record()
+    assert after == before.model_copy_update(to_update(before.field_ref().agents, (closed,)))
+    assert workspace.argv_lines() == [] and workspace.stopped == []
+
+    measured: list[str] = []
+
+    def measure(agent_info: AgentInfo) -> _EventsReader:
+        measured.append(agent_info.id)
+        return workspace.ensure_watcher(agent_info)
+
+    later = _replacement_steps(workspace, ensure_watcher=measure, now=lambda: _NOW + timedelta(hours=1))
+    assert later.close_retiring_entry(chat_id, "h-1", closed, "Chat-1") == closed
+    assert measured == [] and workspace.record() == after
+
+
+def test_the_close_step_counts_no_events_for_an_agent_mngr_no_longer_lists(tmp_path: Path) -> None:
+    workspace, first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    retiring = workspace.record().agents[0]
+    del workspace.agents[first]
+
+    closed = _replacement_steps(workspace).close_retiring_entry(workspace.chat_id, "h-1", retiring, "Chat-1")
+
+    assert (closed.final_event_count, closed.ended_at) == (0, _NOW)
+    assert workspace.record().agents == (closed,)
+
+
+def test_the_close_step_raises_what_the_record_raises_for_a_switch_it_no_longer_carries(tmp_path: Path) -> None:
+    """The record's writer is the caller's, bound to raise the caller's own cancelled error; the step lets it
+    through and has written nothing."""
+    workspace, _first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+
+    with pytest.raises(HandoffCancelledError):
+        _replacement_steps(workspace).close_retiring_entry(
+            workspace.chat_id, "a-switch-called-off", before.agents[0], "Chat-1"
+        )
+
+    assert workspace.record() == before
