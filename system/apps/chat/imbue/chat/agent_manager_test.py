@@ -100,6 +100,7 @@ from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import create_command_env
 from imbue.chat.chat_rebinds import RebindCancelledError
+from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import FileChatRecordStore
@@ -13127,6 +13128,7 @@ def _recurring_chat(
     agent_state: str = "RUNNING",
     activity_state: ActivityState | None = None,
     account_id: str | None = None,
+    harness: HarnessType = HarnessType.CLAUDE,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight."""
@@ -13178,7 +13180,13 @@ def _recurring_chat(
     if account:
         labels["account"] = account
     seed_agent_state(
-        manager, chat_id, name=_DIGEST_CHAT_NAME, state=agent_state, labels=labels, activity_state=activity_state
+        manager,
+        chat_id,
+        name=_DIGEST_CHAT_NAME,
+        state=agent_state,
+        labels=labels,
+        harness=harness,
+        activity_state=activity_state,
     )
     return _RecurringChat(
         manager=manager,
@@ -13585,3 +13593,164 @@ def test_a_recurrence_stamps_the_chat_as_messaged_and_makes_no_account_the_most_
     assert before is not None and before.last_messaged_at is None
     assert after is not None and after.last_messaged_at is not None
     assert read_index().mru == chat.account_id
+
+
+def _refuse_and_change_nothing(chat: _RecurringChat, mngr: ScriptedMngr, call: RecurrenceCall) -> RecurrenceRefused:
+    """Make ``call``, which must be refused, and check that nothing was touched: the record, the pointer file and
+    mngr (spec section 6.1)."""
+    record_before = chat.record_store.read(chat.chat_id)
+    pointer_file_before = chat.pointer_store.read()
+    try:
+        refusal = _refused(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        chat.manager.stop()
+    assert chat.record_store.read(chat.chat_id) == record_before
+    assert chat.pointer_store.read() == pointer_file_before
+    assert mngr.lines() == []
+    return refusal
+
+
+@pytest.mark.parametrize(
+    ("agent_state", "activity_state", "is_permission_pending", "status"),
+    [
+        ("RUNNING", ActivityState.THINKING, False, "working"),
+        ("RUNNING_BACKGROUND", None, False, "background"),
+        ("WAITING", None, True, "attention"),
+    ],
+    ids=["working", "background", "attention"],
+)
+def test_a_busy_chat_is_refused_busy_when_the_call_may_not_interrupt_it(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    agent_state: str,
+    activity_state: ActivityState | None,
+    is_permission_pending: bool,
+    status: str,
+) -> None:
+    """Spec section 6.1: busy is the chat's status, as its snapshot reports it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, agent_state=agent_state, activity_state=activity_state
+    )
+    if is_permission_pending:
+        with chat.manager._lock:
+            chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {"req-1"}
+    snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
+    assert snapshot is not None and snapshot.status.value == status
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.BUSY
+
+
+@pytest.mark.parametrize(
+    "switch",
+    [
+        make_chat_handoff_record(retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.SUMMARIZING),
+        make_chat_handoff_record(retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.FAILED),
+    ],
+    ids=["handoff-in-flight", "failed-handoff"],
+)
+def test_a_chat_in_a_handoff_or_left_in_a_failed_one_is_refused_converging_even_when_the_call_may_interrupt(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: ChatHandoffRecord
+) -> None:
+    """Spec section 6.1: a switch the user started, or one that failed and waits for the user, is theirs to end."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.record_store.write(
+        ChatRecord(
+            chat_id=chat.chat_id,
+            agents=(make_chat_agent_entry(1, chat.chat_id, is_archived=False, account_id=chat.account_id),),
+            handoff=switch,
+        )
+    )
+    chat.manager.refresh_chat_records()
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(interrupt=True))
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+
+
+def test_a_chat_in_a_rebind_is_refused_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: a rebind the user started is a switch in flight like a handoff."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.record_store.write(
+        ChatRecord(
+            chat_id=chat.chat_id,
+            agents=(make_chat_agent_entry(1, chat.chat_id, is_archived=False, account_id=chat.account_id),),
+            rebind=make_chat_rebind_record(agent_id=chat.chat_id),
+        )
+    )
+    chat.manager.refresh_chat_records()
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+
+
+def test_a_chat_whose_account_was_signed_out_is_refused_signed_out_when_the_call_names_no_other(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.4: the chat's account is the default, and a recurrence does not move a chat off it unasked."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    delete_account(chat.account_id)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.SIGNED_OUT
+
+
+def test_a_call_naming_an_account_that_is_not_signed_in_is_refused_account_unavailable(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(account="acct-nobody"))
+
+    assert refusal.reason is RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+
+
+def test_a_chat_whose_agent_names_no_account_with_none_signed_in_is_refused_no_account(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 20: an agent that names no account takes the one a new chat would, and there is none."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, account_id="")
+    for account in read_index().accounts:
+        delete_account(account.id)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.NO_ACCOUNT
+
+
+def test_a_chat_the_user_switched_into_a_room_is_refused_room(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: a room has no agent to replace."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, account_id="", harness=HarnessType.ROOM)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(interrupt=True))
+
+    assert refusal.reason is RecurrenceRefusalReason.ROOM
+
+
+def test_a_working_chat_whose_account_was_signed_out_is_refused_busy(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 30: what the chat is doing comes before where the next agent would run; once idle it reads
+    signed_out."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
+    delete_account(chat.account_id)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.BUSY
