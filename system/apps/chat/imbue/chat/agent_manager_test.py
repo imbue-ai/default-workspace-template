@@ -15276,3 +15276,24 @@ def test_a_take_up_the_chat_apps_stop_cuts_short_keeps_no_answer_and_its_repeat_
     assert (entry_after_the_stop.chat_id, entry_after_the_stop.recurrence) == (chat.chat_id, 1)
     assert (entry_after_the_stop.in_flight, entry_after_the_stop.last_request) == (None, None)
     assert (repeat.chat_id, repeat.answer.recurrence, repeat.answer.is_chat_created) == (chat.chat_id, 2, False)
+
+
+def test_a_call_whose_chat_to_take_up_went_away_while_its_account_was_resolved_is_refused_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: the account was resolved for the chat the call named, which mngr no longer lists by the time
+    the call is taken in; the call is asked again, and then finds no chat and creates one on an account checked for
+    that."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    resolved_for = chat.manager.get_agent_by_id(chat.chat_id)
+    assert resolved_for is not None
+    chat.manager.remove_agent(chat.chat_id)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    try:
+        refusal = _refused(_admit_against(chat, call, resolved_for, resolve_account(chat.account_id)))
+    finally:
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert chat.pointer_store.read().chats == {} and mngr.lines() == []

@@ -4437,14 +4437,9 @@ class AgentManager:
             return refusal
         with self._lock:
             active_agent = self._agent_the_call_replaces_locked(key, call)
-        # Resolved before the lock is taken, as every create and every switch resolves its account. A chat named to
-        # take up may be gone by then, and the call then creates one.
+        # Resolved before the lock is taken, as every create and every switch resolves its account.
         replacement_account = self._replacement_account(call, active_agent) if active_agent is not None else None
-        account_refusal = (
-            self._first_recurrence_account_refusal(call)
-            if active_agent is None or call.adopt_chat_id is not None
-            else None
-        )
+        account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
         with self._lock:
             admission = self._admit_recurrence_call_locked(
                 key, call, account_refusal, active_agent, replacement_account
@@ -4632,6 +4627,15 @@ class AgentManager:
         if call.adopt_chat_id is not None and not self._names_no_chat_locked(call.adopt_chat_id):
             return self._admit_take_up_locked(
                 key, call, recurring_chats, call.adopt_chat_id, resolved_for, replacement_account
+            )
+        # An agent resolved outside the lock for a key that has no chat now is one gone since, the chat named to take
+        # up's or the key's own: the account was resolved for that agent and never checked for a new chat.
+        if resolved_for is not None:
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"The chat of agent {resolved_for.id} went away while the call was taken in",
+                )
             )
         if account_refusal is not None:
             return _answered_at_once(account_refusal)
