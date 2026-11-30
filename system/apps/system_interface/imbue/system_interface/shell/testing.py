@@ -29,8 +29,6 @@ from app_manifest.registry import read_registry
 from flask import Flask
 from flask import request
 from loguru import logger
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import RequestIdentity
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
@@ -46,6 +44,8 @@ from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Window
 from workspace_layout.records import WindowPlacement
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.server import create_application
 from imbue.system_interface.shell.data_types import ClientStateReport
@@ -109,6 +109,7 @@ def registry_row_toml(
     window_closed_path: str | None = None,
     stop_when_no_windows: bool = False,
     uses_microphone: bool = False,
+    seeds_shortcuts: bool = True,
     # Each message handler as ``(type, path)``.
     message_handlers: Sequence[tuple[str, str]] = (),
     # Each ``show`` message handler as ``(type, show, showing)``.
@@ -130,6 +131,8 @@ def registry_row_toml(
         f"stop_when_no_windows = {'true' if stop_when_no_windows else 'false'}",
         f"uses_microphone = {'true' if uses_microphone else 'false'}",
     ]
+    if not seeds_shortcuts:
+        lines.append("seeds_shortcuts = false")
     if program is not None:
         lines.append(f'program = "{program}"')
     if launcher_rank is not None:
