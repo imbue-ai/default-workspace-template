@@ -15297,3 +15297,32 @@ def test_a_call_whose_chat_to_take_up_went_away_while_its_account_was_resolved_i
 
     assert refusal.reason is RecurrenceRefusalReason.CONVERGING
     assert chat.pointer_store.read().chats == {} and mngr.lines() == []
+
+
+def test_a_chat_only_its_record_names_named_to_take_up_is_refused_not_adoptable_and_creates_no_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: whether a named chat is gone is decided on the chat app's own view, which holds its records;
+    a chat whose agents mngr no longer lists is known, so it is no chat to create in its place, and it is not listed,
+    so it may not be taken up."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    recorded_id = ChatId(f"agent-{uuid4().hex}")
+    record = ChatRecord(
+        chat_id=recorded_id,
+        agents=(
+            make_chat_agent_entry(1, recorded_id, is_archived=True),
+            make_chat_agent_entry(2, f"agent-{uuid4().hex}", is_archived=False),
+        ),
+    )
+    chat.record_store.write(record)
+    chat.manager.refresh_chat_records()
+    pointer_file_before = chat.pointer_store.read()
+    try:
+        refusal = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=recorded_id)))
+    finally:
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
+    assert chat.pointer_store.read() == pointer_file_before and chat.record_store.read(recorded_id) == record
+    assert mngr.lines() == []
