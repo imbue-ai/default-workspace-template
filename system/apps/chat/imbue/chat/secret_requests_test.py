@@ -9,7 +9,6 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
@@ -197,11 +196,12 @@ def _write_request_record(
     chat_id: str,
     status: SecretRequestStatus,
     minutes_after_the_first_filing: int,
-    id_first_hex_digit: str,
+    # Every digit of the id's hex part, which sets where the record's file sorts by name.
+    id_digit: str,
 ) -> SecretRequest:
-    """A request record on disk as the store writes one; the id's first digit sets where its file sorts by name."""
+    """A request record on disk as the store writes one."""
     request = SecretRequest(
-        request_id=SecretRequestId(f"secret-{id_first_hex_digit}{uuid4().hex[1:]}"),
+        request_id=SecretRequestId(f"secret-{id_digit * 32}"),
         chat_id=chat_id,
         file=SecretFileName("svc"),
         variables=(SecretVariableName("A"),),
@@ -217,12 +217,13 @@ def _write_request_record(
 def test_a_chats_pending_requests_are_its_own_pending_ones_oldest_first(tmp_path: Path) -> None:
     store = _store(tmp_path)
     # The newer request's file sorts first by name, so only the filing times give the order.
-    newer = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 5, id_first_hex_digit="0")
-    older = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 1, id_first_hex_digit="f")
-    for status in (SecretRequestStatus.STORED, SecretRequestStatus.DECLINED, SecretRequestStatus.SUPERSEDED):
-        _write_request_record(store, _CHAT, status, 3, id_first_hex_digit="8")
-    _write_request_record(store, _OTHER_CHAT, SecretRequestStatus.PENDING, 0, id_first_hex_digit="4")
-    (store.requests_directory / f"secret-{uuid4().hex}.json").write_text("{not a record", encoding="utf-8")
+    newer = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 5, id_digit="0")
+    older = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 1, id_digit="f")
+    _write_request_record(store, _CHAT, SecretRequestStatus.STORED, 2, id_digit="5")
+    _write_request_record(store, _CHAT, SecretRequestStatus.DECLINED, 3, id_digit="6")
+    _write_request_record(store, _CHAT, SecretRequestStatus.SUPERSEDED, 4, id_digit="7")
+    _write_request_record(store, _OTHER_CHAT, SecretRequestStatus.PENDING, 0, id_digit="4")
+    (store.requests_directory / f"secret-{'9' * 32}.json").write_text("{not a record", encoding="utf-8")
 
     assert store.pending_requests(_CHAT) == (older, newer)
 
