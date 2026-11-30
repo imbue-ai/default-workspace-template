@@ -4,6 +4,13 @@ set -euo pipefail
 # ticket - minimal ticket system with dependency tracking
 # Stores markdown files with YAML frontmatter in .tickets/
 
+# A recurring chat's recurrence id: the variable every agent of the recurrence
+# carries it in, and the frontmatter field each ticket such an agent makes is
+# stamped with. The chat app keeps both names in
+# system/apps/chat/imbue/chat/primitives.py; a renaming changes both places.
+RECURRENCE_ID_ENV_VAR="MINDS_RECURRENCE_ID"
+RECURRENCE_ID_FIELD="recurrence_id"
+
 # Find .tickets directory by walking parent directories
 find_tickets_dir() {
     # Explicit env var takes priority
@@ -330,6 +337,7 @@ cmd_create() {
         # attribute each ticket to its source. Absent when not in an mngr
         # context -- no-op upstream.
         [[ -n "$(tk_creator)" ]] && echo "agent: $(tk_creator)"
+        [[ -n "${!RECURRENCE_ID_ENV_VAR:-}" ]] && echo "$RECURRENCE_ID_FIELD: ${!RECURRENCE_ID_ENV_VAR}"
         # `step: true` marks turn-bound progress records to distinguish
         # them from regular tickets. Cross-agent surfaces (`tk ready`,
         # `tk ls`, the open-tickets reminder hook) hide step records by
