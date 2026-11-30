@@ -1319,6 +1319,15 @@ class StartedRecurrenceResponse(FrozenModel):
     display_name: str = Field(description="The chat's human-readable name")
 
 
+class InvalidRecurrenceResponse(FrozenModel):
+    """The answer of ``POST /api/recurring-chats/<key>/recurrences`` to a request the chat app cannot read at all: a
+    key that does not fit, a body that does not fit the route's model, an unknown template, a label the chat app
+    owns, or a title no chat can be named after. Nothing was looked at."""
+
+    outcome: Literal["invalid"] = Field(description="Always invalid")
+    detail: str = Field(description="What in the request cannot be read")
+
+
 class RefusedRecurrenceResponse(FrozenModel):
     """The answer ``refused`` of the recurring chats' routes: nothing was touched."""
 
