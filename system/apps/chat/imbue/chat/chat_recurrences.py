@@ -69,7 +69,14 @@ class RecurrenceFailed(FrozenModel):
     answer: FailedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
 
 
-type RecurrenceAnswer = RecurrenceStarted | RecurrenceFailed
+class RecurrenceRefused(FrozenModel):
+    """The call was refused before anything was touched: the chat, if there is one, is exactly as it was."""
+
+    reason: RecurrenceRefusalReason = Field(description="The code a caller branches on")
+    detail: str = Field(description="A sentence for a log")
+
+
+type RecurrenceAnswer = RecurrenceStarted | RecurrenceRefused | RecurrenceFailed
 
 
 @pure
