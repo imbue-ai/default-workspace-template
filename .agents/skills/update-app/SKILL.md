@@ -21,7 +21,7 @@ program per file under `system/supervisord.conf.d/`:
 Two things are easy to forget, and both leave the user looking at stale state:
 a code change does not take effect until the process is reloaded, and an open
 window keeps showing the old page until it is refreshed. The live change loop
-(steps 3 to 5: make the change, apply and verify it, show it) handles both.
+(steps 3 to 5) handles both.
 
 ## Route the change first
 
@@ -72,8 +72,8 @@ window keeps showing the old page until it is refreshed. The live change loop
   lands your test actions in their view and, for anything wired to real data
   or real agents, in their state.
 - **A window is on the user's screen the moment `workspace-layout open`
-  returns.** Run it only on something you are ready for them to see, and never
-  follow it by telling them to open the window.
+  returns.** Open one only when it is ready for them to see, and never tell
+  them to open it.
 - **The store is the user's real data.** Reading `data/.apps/<name>/` is fine.
   Never let a check or a preview write to it, and never "clean up" by deleting
   from it. A check that must write runs against a copy, and a change that must
@@ -82,7 +82,7 @@ window keeps showing the old page until it is refreshed. The live change loop
 - **Never restart an app with `supervisorctl restart`.** It waits out the
   program's start window (30 s for a scaffolded app); step 4's call does not.
 - **Never edit a generated program file.** An app with a record under
-  `system/config/apps/` has its program files generated from its `app.toml`:
+  `system/config/apps/` has them generated from its `app.toml`:
   `references/applying-a-change.md` says how to change one.
 - **The harden pass comes after the user's feedback, in the background.** Never
   dispatch it in the turn you made the change, and never run the thorough
@@ -127,16 +127,14 @@ The preview takes whichever form is cheaper and still convincing:
   change that touches data). Read `references/verify-against-a-copy.md` ("A
   preview from a worktree") for its commands.
 
-A new page or capability added to an existing app is its own delivery with its
-own feedback gate: confirm and ship it on its own, not bundled with unrelated
-changes.
+A new page or capability is its own delivery with its own feedback gate,
+confirmed and shipped apart from unrelated changes.
 
 ## Step 2: One editor at a time
 
 Every chat shares one working tree and one live process, so two agents editing
-the same app or service at once interleave destructively, with no merge step to
-reconcile them. Edits are serialized by an advisory lease: a regular `tk`
-ticket, which every agent can see.
+the same app or service at once interleave destructively, with nothing to merge
+them. An advisory lease serializes edits: a regular `tk` ticket every agent sees.
 
 1. Check whether another agent is mid-edit:
 
@@ -148,8 +146,8 @@ ticket, which every agent can see.
    If a lease exists and `tk show <id>` says it is not yours, do **not** go
    ahead silently. Tell the user another chat is changing it and let them
    decide: wait, or override. If the holder looks abandoned (its agent is
-   no longer running, or the lease is hours old with no notes), say so and
-   offer to break it. A lease is broken on the user's call, never silently.
+   gone, or the lease is hours old with no notes), say so and offer to break
+   it: a lease is broken only on the user's call, never silently.
 
 2. Take your own:
 
@@ -208,8 +206,8 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - With no window open yet, pass `--open` in place of `--refresh`. The window
-  opens only after the checks pass, and before it does you may add
-  `--screenshot <path>` for a rendered page.
+  opens only after the checks pass; add `--screenshot <path>` for a rendered
+  page before it does.
 - When the change is an API, add one `curl` of the changed route to the same
   call.
 - A frontend-only change (templates, static files served fresh on each
@@ -229,25 +227,24 @@ on the user's screen, the call above is the whole check of the live app (it
 confirms the marker before it refreshes the window), plus the kind that cannot
 touch their view: a `curl`, a health probe, an exit code, a log line. To try
 the change in a browser first, read `references/verify-against-a-copy.md` and
-boot the throwaway instance it gives the command for: never copy the store or
-start the app by hand.
+boot the throwaway instance it gives: never copy the store or start the app by
+hand.
 The thorough pass is the harden worker's, on its own instance.
 
 ## Step 5: Show it, and end the turn
 
 For an app, step 4's call has already refreshed or opened the window. By hand,
-that is `uv run --no-sync workspace-layout refresh --app <name>`, which reloads
-every page of the app on every client, or
+that is `uv run --no-sync workspace-layout refresh --app <name>` (every page of
+the app, on every client), or
 `uv run --no-sync workspace-layout open <name>` when no window is open.
 Anything else about windows is the `manage-desktop` skill. A service has no
 window.
 
 With the change on screen, commit it and start its test gate in the
-background: run what `uv run --no-sync app-manifest select-tests --diff-base
-<the commit before the change>` prints through
-`system/scripts/workspace_bare_scripts/run_in_background.py`. Do not wait for
-it; what it finds is a follow-up fix. Then tell the user what changed, release
-the lease, and end the turn.
+background: what `uv run --no-sync app-manifest select-tests --diff-base <the
+commit before the change>` prints, through `run_in_background.py`. Without
+waiting for it (what it finds is a follow-up fix), tell the user what changed,
+release the lease, and end the turn.
 
 ## Step 6: Harden the change
 
@@ -264,12 +261,11 @@ Then invoke one skill, once, for the whole change:
   did by hand. List every creation it touched: each app as `app:<name>`, each
   service as `service:<package>`, each skill the same change edited as
   `skill:<name>`. Two apps changed to work together are one pass with one
-  worker. It opens the ticket, dispatches the harden worker on its own branch,
+  worker. It opens the ticket, runs the harden worker on its own branch,
   proxies the gates, merges, and refreshes each window on go-live.
 - **`heal-creation`**, when the app or service errored or gave a wrong result
   and you worked around it. Again once, covering every creation the failure
   spans.
 
-Both enforce one pass per creation: if another chat has a pass in flight for
-any creation in yours, they leave a note on its ticket, and that pass catches
-up at merge time to cover both changes.
+Both enforce one pass per creation: a pass another chat has in flight for any
+creation in yours gets a note on its ticket and catches up at merge time.
