@@ -23,6 +23,7 @@ from imbue.chat.chat_handoffs import ReplacementStepError
 from imbue.chat.chat_handoffs import ReplacementSteps
 from imbue.chat.chat_handoffs import SuccessorAccountError
 from imbue.chat.chat_handoffs import SuccessorCreation
+from imbue.chat.chat_handoffs import SuccessorModelError
 from imbue.chat.chat_handoffs import SuccessorUntrackedError
 from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_records import ChatAgentEntry
@@ -200,6 +201,7 @@ class ReplacementStep(LowerCaseStrEnum):
     RENAME = auto()
     CREATE = auto()
     ACCOUNT = auto()
+    TRACK = auto()
     MODEL = auto()
     OPENING_MESSAGE = auto()
 
@@ -217,6 +219,8 @@ def replacement_failure_detail(step: ReplacementStep, reason: str, model_pick: M
             return f"The chat's next agent could not be created: {reason}"
         case ReplacementStep.ACCOUNT:
             return f"The account the chat's next agent was to run on is gone: {reason}"
+        case ReplacementStep.TRACK:
+            return f"The chat's next agent was not tracked: {reason}"
         case ReplacementStep.MODEL:
             setting = (
                 "its model"
@@ -515,7 +519,6 @@ class RecurrenceRunner:
             successor_state = self._replacement.create_successor(
                 chat_id, _successor_creation(replacement), lambda: self._raise_unless_current(replacement)
             )
-            step = ReplacementStep.MODEL
             self._replacement.track_successor_and_apply_model(chat_id, successor_state, model_pick)
             self._raise_unless_current(replacement)
             step = ReplacementStep.OPENING_MESSAGE
@@ -526,6 +529,12 @@ class RecurrenceRunner:
             return
         except SuccessorAccountError as e:
             self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None))
+            return
+        except SuccessorUntrackedError as e:
+            self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.TRACK, str(e), None))
+            return
+        except SuccessorModelError as e:
+            self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.MODEL, str(e), model_pick))
             return
         except (ReplacementStepError, AgentStopError) as e:
             logger.warning("Recurring chat {}: the {} step failed: {}", replacement.key, step.value, e)
