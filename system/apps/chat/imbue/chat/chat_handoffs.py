@@ -63,6 +63,8 @@ from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import is_seed_entry
 from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import agent_switch_event
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
+from imbue.chat.chat_transcript import recurrence_start_of_switch
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
@@ -796,14 +798,17 @@ class ReplacementSteps:
         that marks the switch between the two segments.
 
         The record has to carry the switch ``transition_id`` names, with ``retiring``, closed, as its last entry.
+        Where the successor begins a recurrence the event carries its divider, decided as a read of the chat decides
+        it, from the record's agents still tracked.
         """
-        self._deps.update_record(
+        record = self._deps.update_record(
             chat_id,
             transition_id,
             lambda current: current.model_copy_update(
                 to_update(current.field_ref().agents, (*current.agents, successor))
             ),
         )
+        tracked = self._tracked_segments(record)
         self._deps.broadcast_transcript_events(
             chat_id,
             [
@@ -826,9 +831,30 @@ class ReplacementSteps:
                         opening_message=successor.opening_message,
                         is_fresh_start=successor.is_fresh_start,
                     ),
+                    recurrence_start_of_switch(tracked, len(tracked) - 2) if len(tracked) >= 2 else None,
                 )
             ],
         )
+
+    def _tracked_segments(self, record: ChatRecord) -> tuple[TranscriptSegment, ...]:
+        """The record's agents still tracked, in order, as segments that carry what their labels name."""
+        segments: list[TranscriptSegment] = []
+        for entry in record.agents:
+            agent_state = self._deps.get_agent_state(entry.agent_id)
+            if agent_state is None:
+                continue
+            segments.append(
+                TranscriptSegment(
+                    agent_id=entry.agent_id,
+                    harness=entry.harness,
+                    seq=entry.seq,
+                    recorded_event_count=entry.final_event_count,
+                    ended_at=entry.ended_at,
+                    recurrence=recurrence_membership_of_labels(entry.agent_id, agent_state.labels),
+                    started_at=entry.started_at,
+                )
+            )
+        return tuple(segments)
 
     def deliver_held_sends(self, chat_id: ChatId, transition_id: str, successor_id: str) -> None:
         """Deliver the held sends to the successor in order, then finish the switch by clearing its entry.
