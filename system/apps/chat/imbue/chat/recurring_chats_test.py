@@ -293,3 +293,10 @@ def test_an_entry_from_recurrence_1_on_has_started(recurrence: int) -> None:
 
     with pytest.raises(ValidationError, match=f"recurrence {recurrence}"):
         entry.model_validate({**entry.model_dump(), "recurrence": recurrence, "started_at": None})
+
+
+def test_an_entry_with_a_negative_recurrence_is_refused() -> None:
+    entry = _first_call_entry()
+
+    with pytest.raises(ValidationError, match="recurrence"):
+        entry.model_validate({**entry.model_dump(), "recurrence": -1})

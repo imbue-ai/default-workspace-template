@@ -136,7 +136,9 @@ class RecurringChatEntry(FrozenModel):
     """What the pointer file keeps for one key."""
 
     chat_id: ChatId = Field(description="The chat the key points at")
-    recurrence: int = Field(description="The number of the chat's current recurrence")
+    recurrence: int = Field(
+        ge=0, description="The number of the chat's current recurrence; 0 while the key's first call creates the chat"
+    )
     started_at: datetime | None = Field(description="When the current recurrence began")
     last_request: FinishedRecurrenceRequest | None = Field(description="The last finished call, or None")
     in_flight: RecurrenceCallInFlight | None = Field(description="The call now running, or None")
