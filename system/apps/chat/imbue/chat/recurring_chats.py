@@ -16,6 +16,7 @@ from typing import Literal
 from uuid import uuid4
 
 from pydantic import Field
+from pydantic import ValidationError
 
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
@@ -33,6 +34,10 @@ class RecurringChatsError(RuntimeError):
 
 class UnknownRecurringChatsVersionError(RecurringChatsError):
     """The pointer file is of a version this build does not know, so it is neither read nor overwritten."""
+
+
+class UnreadableRecurringChatsError(RecurringChatsError):
+    """The pointer file cannot be parsed or does not fit the models, so it is neither read nor overwritten."""
 
 
 class RecurringChatsWriteError(RecurringChatsError, OSError):
@@ -125,14 +130,25 @@ class RecurringChatsStore(MutableModel, ABC):
 
 
 def _parse_recurring_chats(payload: str, path: Path) -> RecurringChatsFile:
-    """Raises ``UnknownRecurringChatsVersionError`` for a file of a newer version."""
-    raw = json.loads(payload)
+    """Raises ``UnknownRecurringChatsVersionError`` for a file of a newer version, and
+    ``UnreadableRecurringChatsError`` for one that is not JSON or does not fit the models."""
+    try:
+        raw = json.loads(payload)
+    except json.JSONDecodeError as e:
+        raise UnreadableRecurringChatsError(f"the recurring chats file at {path} is not valid JSON: {e}") from e
+    if not isinstance(raw, dict):
+        raise UnreadableRecurringChatsError(f"the recurring chats file at {path} is not an object")
     version = raw.get("version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise UnreadableRecurringChatsError(f"the recurring chats file at {path} has no numeric version: {version!r}")
     if version > RECURRING_CHATS_VERSION:
         raise UnknownRecurringChatsVersionError(
             f"the recurring chats file at {path} is version {version}, but this build knows {RECURRING_CHATS_VERSION}"
         )
-    return RecurringChatsFile.model_validate(raw)
+    try:
+        return RecurringChatsFile.model_validate(raw)
+    except ValidationError as e:
+        raise UnreadableRecurringChatsError(f"the recurring chats file at {path} does not fit: {e}") from e
 
 
 class FileRecurringChatsStore(RecurringChatsStore):
