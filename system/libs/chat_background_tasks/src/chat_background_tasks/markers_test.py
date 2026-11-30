@@ -216,3 +216,10 @@ def test_ending_a_chats_runners_leaves_another_chats_runner_running(
         assert other.process.poll() is None
         assert not other.has_command_exited(0)
         assert markers.list_live_tasks(marker_root, _OTHER_CHAT_ID) == [other_task]
+
+
+def test_ending_the_runners_of_a_chat_with_no_directory_ends_nothing(
+    marker_root: Path,
+) -> None:
+    assert markers.end_runners(marker_root, _CHAT_ID) == []
+    assert not marker_root.exists()
