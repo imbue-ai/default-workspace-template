@@ -116,14 +116,15 @@ TRANSCRIPT_EVENTS_DIR = "events"
 TRANSCRIPT_STREAM_GLOB = os.path.join("**", "common_transcript", "events.jsonl*")
 CONVERTER_LOG_SOURCE = "logs"
 
-# An image a harness inlined into its transcript (codex puts the screenshots and
-# generated images its tools return there), as a ``data:`` URL. These are most of
-# a busy codex chat's bytes, and long random base64 runs, which the secret
-# scanners' shorter random-token rules match by chance. A reader of a report
-# needs to know an image was there, not its pixels, so each one is replaced by
-# INLINE_IMAGE_STUB before anything is staged.
+# An image inlined as a ``data:`` URL into anything the report collects (codex
+# keeps the screenshots and generated images its tools return that way, in its
+# transcript and its logs). These are most of a busy codex chat's bytes, and long
+# random base64 runs, which the secret scanners' shorter random-token rules match
+# by chance. A reader of a report needs to know an image was there, not its
+# pixels, so each one is replaced by INLINE_IMAGE_STUB before anything is staged.
 # Plain base64 characters only, with no ``\/`` escape: ``mngr transcript``
-# writes json.dumps output, which never escapes ``/``.
+# writes json.dumps output, which never escapes ``/``. An image a log wrote with
+# that escape is left in place, and the scan reads it like any other content.
 INLINE_IMAGE = re.compile(r"data:(image/[A-Za-z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})")
 INLINE_IMAGE_STUB = "[{media_type} image, {size} bytes, left out of the bug report]"
 
