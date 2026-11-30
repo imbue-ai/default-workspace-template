@@ -32,10 +32,12 @@ from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_transcript import agent_switch_event_id
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
+from imbue.chat.models import AgentStateItem
 from imbue.chat.models import AgentStopError
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import HandoffPhase
@@ -353,6 +355,17 @@ def next_agent_names(previous_name: str, title: str, taken_names: Sequence[str])
         chat_title=free_title,
         is_previous_agent_renamed_aside=is_name_conflict(chat_name, (previous_name,)),
     )
+
+
+def recurrence_of_chat_taken_up(listed_agents: Sequence[AgentStateItem]) -> int:
+    """The recurrence a chat taken up is entered as: the highest number among its agents that mngr still lists, which
+    a chat whose key was removed carries, else 1 (ruling 3 of Choice 25)."""
+    numbers = [
+        membership.recurrence_seq
+        for agent in listed_agents
+        if (membership := recurrence_membership_of_labels(agent.id, agent.labels)) is not None
+    ]
+    return max(numbers, default=1)
 
 
 @pure
