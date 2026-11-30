@@ -557,3 +557,21 @@ def test_an_idle_recurring_chat_is_written_the_top_band_though_open_visible_and_
     h.report("recurring", PresenceState.VISIBLE)
     h.prioritizer.record_message(ChatId("recurring"))
     assert h.latest_adj_by_pid()[10] == bands.IDLE_RECURRING_CHAT == 1000
+
+
+def test_the_idle_recurring_chats_are_read_again_on_every_pass() -> None:
+    h = _Harness(
+        chat_ids=["leaving", "joining"],
+        pids={"leaving": 10, "joining": 20},
+        idle_recurring_chat_ids=["leaving"],
+    )
+    h.prioritizer.reapply()
+    assert h.latest_adj_by_pid() == {10: bands.IDLE_RECURRING_CHAT, 20: bands.CHAT_AGENT_BASE}
+
+    # ``leaving`` begins a turn, so it is no longer idle, and ``joining`` has become an idle recurring chat.
+    h.idle_recurring_chat_ids = [ChatId("joining")]
+    h.prioritizer.record_running_chats([ChatId("leaving")])
+    mid_turn = bands.chat_agent_oom_score_adj(
+        is_open=False, is_visible=False, recency_rank=None, idle_seconds=0.0, is_mid_turn=True
+    )
+    assert h.latest_adj_by_pid() == {10: mid_turn, 20: bands.IDLE_RECURRING_CHAT}
