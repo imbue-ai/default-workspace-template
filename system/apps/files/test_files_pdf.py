@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.browser, pytest.mark.timeout(60)]
 
 OpenFilesPage = Callable[..., Page]
 
-# Where ``open_files_page`` puts the Files page when it is given a sandbox.
+# Where ``open_files_page`` puts the Files page when it opens it as the shell does.
 _FRAMED_FILES_PAGE = "iframe#files-page"
 
 _THREE_PAGES = ["Page one says hello", "Page two says hello", "Page three says hello"]
@@ -46,8 +46,6 @@ _PASSWORD_PROTECTED_PDF = base64.b64decode(
     "NTY1MzI2MTY1MzczNzMwMzUzMDM4NjUzOTMzMzYzMTM4NjIzMzMyPiBdCi9FbmNyeXB0IDcgMCBSCj4+CnN0YXJ0eHJlZgo4ODkK"
     "JSVFT0YK"
 )
-
-_LIVE_PAGES_SOURCE = Path(__file__).parents[1] / "system_interface" / "frontend" / "src" / "pages" / "livePages.ts"
 
 # How many pixels of a page's canvas are inked (drawn darker than the paper), so a blank page reads as 0.
 _INKED_PIXELS_JS = """(number) => {
@@ -134,13 +132,6 @@ def _assembled(objects: list[bytes]) -> bytes:
     return bytes(document)
 
 
-def _shell_page_sandbox() -> str:
-    """The sandbox list the workspace shell frames every app's page with (``PAGE_FRAME_SANDBOX``)."""
-    statement = re.search(r"export const PAGE_FRAME_SANDBOX =(.*?);", _LIVE_PAGES_SOURCE.read_text(), re.DOTALL)
-    assert statement is not None, f"PAGE_FRAME_SANDBOX is no longer in {_LIVE_PAGES_SOURCE}"
-    return "".join(re.findall(r'"([^"]*)"', statement.group(1)))
-
-
 def _wait_for_inked_page(frame: Frame, number: int) -> None:
     frame.wait_for_function(f"(number) => ({_INKED_PIXELS_JS})(number) > 1000", arg=number)
 
@@ -191,12 +182,12 @@ def test_a_pdf_page_jumps_to_a_page_and_zooms(open_files_page: OpenFilesPage, fi
     expect(zoom).to_have_text(fitted)
 
 
+@pytest.mark.frontend
 def test_a_pdf_page_draws_inside_a_frame_with_the_shells_sandbox(
     open_files_page: OpenFilesPage, files_root: Path
 ) -> None:
-    # Every Files page sits in a frame the shell sandboxes.
     (files_root / "report.pdf").write_bytes(_pdf_of(_THREE_PAGES))
-    page = open_files_page("/report.pdf?view", sandbox=_shell_page_sandbox())
+    page = open_files_page("/report.pdf?view", in_shell=True)
     files_page = page.frame_locator(_FRAMED_FILES_PAGE)
     expect(files_page.locator("iframe.files-pdf-frame")).to_be_visible()
     frame = _wait_for_drawn_page(files_page, 1)
@@ -204,11 +195,12 @@ def test_a_pdf_page_draws_inside_a_frame_with_the_shells_sandbox(
     expect(files_page.locator(".files-pdf-page-count")).to_have_text("of 3")
 
 
+@pytest.mark.frontend
 def test_a_link_in_a_pdf_moves_within_it_and_a_link_out_of_it_goes_to_the_shell(
     open_files_page: OpenFilesPage, files_root: Path
 ) -> None:
     (files_root / "linked.pdf").write_bytes(_pdf_of(_THREE_PAGES, link_out="https://example.com/docs"))
-    page = open_files_page("/linked.pdf?view", sandbox=_shell_page_sandbox())
+    page = open_files_page("/linked.pdf?view", in_shell=True)
     files_page = page.frame_locator(_FRAMED_FILES_PAGE)
     frame = _wait_for_drawn_page(files_page, 1)
     links = frame.locator('.page[data-page-number="1"] .annotationLayer a')
@@ -223,20 +215,6 @@ def test_a_link_in_a_pdf_moves_within_it_and_a_link_out_of_it_goes_to_the_shell(
     assert opened == [{"type": "shell:open-link", "url": "https://example.com/docs"}]
     # The viewer stays: the frame never left for the link.
     expect(frame.locator(".page")).to_have_count(3)
-
-
-@pytest.mark.frontend
-def test_the_shells_sandbox_list_is_read_whole() -> None:
-    assert _shell_page_sandbox().split() == [
-        "allow-scripts",
-        "allow-same-origin",
-        "allow-forms",
-        "allow-popups",
-        "allow-popups-to-escape-sandbox",
-        "allow-downloads",
-        "allow-modals",
-        "allow-pointer-lock",
-    ]
 
 
 def test_the_pdf_frame_has_no_origin_and_cannot_reach_the_files_server(
