@@ -5,7 +5,7 @@ any agent or person is in the workspace. What needs a person (permissions, secre
 ``install-app`` skill's job, so the installer hands the app over to the workspace's first chat itself
 (``--hand-over-to-first-chat``): one assistant turn saying what the install came to, and ``/install-app <url>`` as
 the message the chat sends as the user's own when its first agent launches. The skill finds the app already
-installed and carries on from there, and an install that fell short is how it is tried again, so the message is
+installed and carries on from there, and it is how an install that fell short is tried again, so the message is
 handed over whatever the install came to.
 """
 
