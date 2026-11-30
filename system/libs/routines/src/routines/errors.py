@@ -79,10 +79,6 @@ class ChatAppNoAnswerError(ChatAppError):
     yet."""
 
 
-class ChatCreateError(RoutinesError, RuntimeError):
-    """The routine's chat could not be created."""
-
-
 class RunNotFoundError(RoutinesError, KeyError):
     """No run by that id."""
 

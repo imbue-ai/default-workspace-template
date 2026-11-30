@@ -1,4 +1,4 @@
-"""The chat app over HTTP, and ``mngr create`` for a chat that does not exist yet."""
+"""The chat app over HTTP, and ``mngr list`` for the chat a routine had before it had a key."""
 
 import json
 import os
@@ -8,7 +8,6 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from typing import Final
-from uuid import uuid4
 
 import httpx
 from loguru import logger
@@ -21,26 +20,20 @@ from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
-from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
-from routines.primitives import SendVerdict
 from routines.registry import chat_app_url
 
 # The create template every routine's chat is made from: the one the automation runner used.
 AUTOMATION_TEMPLATE: Final[str] = "automation"
 CONNECT_TIMEOUT_SECONDS: Final[float] = 3.0
 READ_TIMEOUT_SECONDS: Final[float] = 30.0
-# A send answers only once the harness has accepted the text, which can take a while on a cold agent.
-SEND_READ_TIMEOUT_SECONDS: Final[float] = 300.0
 # A 503 is the chat app up but not ready; it is retried for this long before it counts as a refusal.
 NOT_READY_RETRY_WINDOW_SECONDS: Final[float] = 30.0
 NOT_READY_RETRY_PAUSE_SECONDS: Final[float] = 1.0
-CREATE_TIMEOUT_SECONDS: Final[float] = 300.0
-HELD_SEND_STATUS: Final[int] = 202
 LIST_TIMEOUT_SECONDS: Final[float] = 60.0
 # The label a routine's chat carries, and the one the retired automation runner gave its agent.
 ROUTINE_LABEL: Final[str] = "routine"
@@ -91,18 +84,6 @@ def _newest_assistant_text(events: list[dict[str, Any]]) -> str | None:
         if event.get("type") == _ASSISTANT_MESSAGE_TYPE and isinstance(event.get("text"), str):
             return event["text"]
     return None
-
-
-def _created_agent_id(stdout: str) -> str:
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            logger.trace("Skipping a line of the create's output that is not JSON: {}", line)
-            continue
-        if isinstance(event, dict) and event.get("event") == "created" and isinstance(event.get("agent_id"), str):
-            return event["agent_id"]
-    return ""
 
 
 class HttpChatApp(ChatAppInterface):
@@ -182,24 +163,8 @@ class HttpChatApp(ChatAppInterface):
     def stop_chat(self, chat_id: str) -> None:
         self._post_verb(chat_id, "stop")
 
-    def start_chat(self, chat_id: str) -> None:
-        self._post_verb(chat_id, "start")
-
     def interrupt_chat(self, chat_id: str) -> None:
         self._post_verb(chat_id, "interrupt")
-
-    def send_message(self, chat_id: str, text: str) -> SendVerdict:
-        body = {"message": text, "message_id": uuid4().hex}
-        response = self._request_until_ready(
-            "POST",
-            f"/api/chats/{urllib.parse.quote(chat_id)}/message",
-            body,
-            SEND_READ_TIMEOUT_SECONDS,
-        )
-        if response.status_code >= 300:
-            raise ChatAppError(f"The chat app refused the message: {self._detail(response)}")
-        # A 202 is the chat app holding the message while the chat moves to a new agent, which gets it next.
-        return SendVerdict.HELD if response.status_code == HELD_SEND_STATUS else SendVerdict.ACCEPTED
 
     def _events(self, chat_id: str, query: str) -> list[dict[str, Any]]:
         response = self._request_until_ready(
@@ -215,13 +180,6 @@ class HttpChatApp(ChatAppInterface):
         except (ValueError, AttributeError) as e:
             raise ChatAppError("The chat app's transcript is not JSON.") from e
         return [event for event in events if isinstance(event, dict)]
-
-    def latest_event_id(self, chat_id: str) -> str | None:
-        events = self._events(chat_id, "limit=1")
-        if not events:
-            return None
-        event_id = events[-1].get("event_id")
-        return event_id if isinstance(event_id, str) else None
 
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         # The transcript answers an empty page for a cursor it cannot place, never a refusal: a cleared chat
@@ -316,35 +274,3 @@ class HttpChatApp(ChatAppInterface):
             return None
         agent_id, _, chat_id_label = lines[0].partition("|")
         return chat_id_label.strip() or agent_id.strip()
-
-    def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
-        argv = [
-            "create",
-            str(routine_id),
-            "--template",
-            AUTOMATION_TEMPLATE,
-            "--no-connect",
-            "--format",
-            "jsonl",
-            "--label",
-            f"{ROUTINE_LABEL}={routine_id}",
-            "--label",
-            f"display_name={name}",
-        ]
-        workspace = workspace_label(self.environ)
-        if workspace:
-            argv += ["--label", f"workspace={workspace}"]
-        argv += ["--message", first_message]
-        try:
-            completed = self._run_mngr(argv, CREATE_TIMEOUT_SECONDS)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise ChatCreateError(f"The chat could not be created ({e}).") from e
-        if completed.returncode != 0:
-            detail = (completed.stderr or completed.stdout).strip().splitlines()
-            reason = detail[-1] if detail else f"mngr create exited {completed.returncode}"
-            raise ChatCreateError(f"The chat could not be created: {reason}")
-        chat_id = _created_agent_id(completed.stdout)
-        if not chat_id:
-            raise ChatCreateError("The chat was created but mngr named no agent in its output.")
-        logger.debug("Created the chat {} for the routine {}", chat_id, routine_id)
-        return chat_id

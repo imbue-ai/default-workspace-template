@@ -19,7 +19,6 @@ from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
-from routines.primitives import SendVerdict
 
 
 class ClockInterface(MutableModel, ABC):
@@ -136,21 +135,8 @@ class ChatAppInterface(MutableModel, ABC):
         """Stop the chat's agent."""
 
     @abstractmethod
-    def start_chat(self, chat_id: str) -> None:
-        """Start the chat's agent again."""
-
-    @abstractmethod
     def interrupt_chat(self, chat_id: str) -> None:
         """Interrupt the chat's current turn."""
-
-    @abstractmethod
-    def send_message(self, chat_id: str, text: str) -> SendVerdict:
-        """Send a message, returning once the harness has accepted it, or once the chat app has held it for the
-        agent the chat is moving to (a handoff delivers it later); raises ChatAppError on a refusal."""
-
-    @abstractmethod
-    def latest_event_id(self, chat_id: str) -> str | None:
-        """The id of the chat's newest transcript event; None for an empty transcript."""
 
     @abstractmethod
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
@@ -177,10 +163,6 @@ class ChatAppInterface(MutableModel, ABC):
     @abstractmethod
     def remove_recurrence_key(self, routine_id: RoutineId) -> None:
         """Remove the routine's key, leaving its chat an ordinary chat; a key with no chat counts as removed."""
-
-    @abstractmethod
-    def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
-        """Create the routine's chat with the message as its first; answers the chat id or raises ChatCreateError."""
 
 
 class NotifierInterface(MutableModel, ABC):

@@ -11,14 +11,12 @@ from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
-from routines.errors import ChatCreateError
 from routines.mock_clock_test import FakeClock
 from routines.mock_http_server_test import FakeHttpServer
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
-from routines.primitives import SendVerdict
 
 DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
 STARTED_BODY: dict[str, object] = {
@@ -62,36 +60,19 @@ def test_a_status_read_waits_out_a_not_ready_answer_too(
     assert [request.path for request in http_server.requests] == ["/api/chats", "/api/chats"]
 
 
-def test_a_send_waits_out_a_not_ready_answer_and_a_refusal_is_an_error_in_the_apps_words(
-    http_chat_app: HttpChatApp, http_server: FakeHttpServer
-) -> None:
-    http_server.answer("POST", "/api/chats/a/message", (503, {"detail": "starting"}), (200, {}))
-    http_server.answer("POST", "/api/chats/b/message", (409, {"detail": "the chat moved on"}))
-
-    http_chat_app.send_message("a", "/digest")
-    assert [request.path for request in http_server.requests] == ["/api/chats/a/message", "/api/chats/a/message"]
-    body = http_server.requests[0].body
-    assert body is not None and body["message"] == "/digest"
-    with pytest.raises(ChatAppError, match="the chat moved on"):
-        http_chat_app.send_message("b", "/digest")
-
-
 def test_the_chat_verbs_post_to_the_chat_waiting_out_a_not_ready_answer_and_a_refusal_is_an_error(
     http_chat_app: HttpChatApp, http_server: FakeHttpServer
 ) -> None:
-    http_server.answer("POST", "/api/chats/a/stop", (200, {}))
-    http_server.answer("POST", "/api/chats/a/start", (503, {"detail": "starting"}), (200, {}))
+    http_server.answer("POST", "/api/chats/a/stop", (503, {"detail": "starting"}), (200, {}))
     http_server.answer("POST", "/api/chats/a/interrupt", (409, {"detail": "nothing is going"}))
 
     http_chat_app.stop_chat("a")
-    http_chat_app.start_chat("a")
     with pytest.raises(ChatAppError, match="refused to interrupt the chat: nothing is going"):
         http_chat_app.interrupt_chat("a")
 
     assert [(request.method, request.path) for request in http_server.requests] == [
         ("POST", "/api/chats/a/stop"),
-        ("POST", "/api/chats/a/start"),
-        ("POST", "/api/chats/a/start"),
+        ("POST", "/api/chats/a/stop"),
         ("POST", "/api/chats/a/interrupt"),
     ]
 
@@ -111,7 +92,6 @@ def test_a_refusals_reason_is_its_error_field_or_its_body_when_it_is_not_an_obje
 def test_the_agents_newest_message_after_the_cursor_is_the_answer(
     http_chat_app: HttpChatApp, http_server: FakeHttpServer
 ) -> None:
-    http_server.answer("GET", "/api/chats/a/events?limit=1", (200, {"events": [{"event_id": "e9"}]}))
     http_server.answer(
         "GET",
         "/api/chats/a/events?after=e9&limit=200",
@@ -126,7 +106,6 @@ def test_the_agents_newest_message_after_the_cursor_is_the_answer(
             },
         ),
     )
-    assert http_chat_app.latest_event_id("a") == "e9"
     assert http_chat_app.assistant_text_after("a", "e9") == "Done."
 
 
@@ -158,7 +137,7 @@ def test_an_unreachable_chat_app_is_an_error_not_a_crash(tmp_path: Path, clock: 
 
 
 def _chat_app_with_fake_uv(tmp_path: Path, clock: FakeClock, script: str) -> tuple[HttpChatApp, Path]:
-    """A chat app whose `uv run mngr create` is the given shell script, which can record its argv in ARGV_FILE."""
+    """A chat app whose `uv run mngr` is the given shell script, which can record its argv in ARGV_FILE."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     (fake_bin / "uv").write_text("#!/bin/sh\n" + script)
@@ -172,25 +151,6 @@ def _chat_app_with_fake_uv(tmp_path: Path, clock: FakeClock, script: str) -> tup
     registry = tmp_path / "apps.toml"
     registry.write_text('[[apps]]\nname = "chat"\nurl = "http://127.0.0.1:9"\n')
     return HttpChatApp(repo_root=tmp_path, registry_path=registry, environ=environ, clock=clock), argv_file
-
-
-def test_the_chat_is_created_through_mngr_and_named_by_its_created_event(tmp_path: Path, clock: FakeClock) -> None:
-    chat_app, argv_file = _chat_app_with_fake_uv(
-        tmp_path,
-        clock,
-        'printf "%s\\n" "$@" > "$ARGV_FILE"\n'
-        'echo \'{"event": "progress", "step": "creating"}\'\n'
-        'echo \'{"event": "created", "agent_id": "agent-new"}\'\n',
-    )
-
-    chat_id = chat_app.create_chat("Morning digest", RoutineId("digest"), "/digest")
-
-    assert chat_id == "agent-new"
-    argv = argv_file.read_text().splitlines()
-    assert argv[:4] == ["run", "--no-sync", "mngr", "create"]
-    assert "--template" in argv and argv[argv.index("--template") + 1] == "automation"
-    assert "--label" in argv and "routine=digest" in argv and "display_name=Morning digest" in argv
-    assert argv[-2:] == ["--message", "/digest"]
 
 
 def test_the_chat_found_for_the_routine_is_the_first_agents_chat_label_or_else_its_own_id(
@@ -219,28 +179,6 @@ def test_no_agent_of_the_routine_is_none_as_is_a_listing_that_fails(tmp_path: Pa
     (tmp_path / "failing").mkdir()
     failing, _ = _chat_app_with_fake_uv(tmp_path / "failing", clock, "exit 2\n")
     assert failing.find_chat(RoutineId("digest")) is None
-
-
-def test_a_create_that_fails_is_refused_with_its_last_line(tmp_path: Path, clock: FakeClock) -> None:
-    chat_app, _ = _chat_app_with_fake_uv(
-        tmp_path, clock, 'echo "Signing in first." >&2\necho "No provider account is signed in." >&2\nexit 3\n'
-    )
-    with pytest.raises(ChatCreateError, match="No provider account is signed in"):
-        chat_app.create_chat("Morning digest", RoutineId("digest"), "/digest")
-
-
-def test_a_create_that_names_no_agent_is_refused(tmp_path: Path, clock: FakeClock) -> None:
-    chat_app, _ = _chat_app_with_fake_uv(tmp_path, clock, 'echo \'{"event": "progress"}\'\n')
-    with pytest.raises(ChatCreateError, match="named no agent"):
-        chat_app.create_chat("Morning digest", RoutineId("digest"), "/digest")
-
-
-def test_a_send_the_chat_app_holds_for_a_handoff_is_told_apart_from_one_it_took(
-    http_chat_app: HttpChatApp, http_server: FakeHttpServer
-) -> None:
-    http_server.answer("POST", "/api/chats/a/message", (202, {"status": "held", "phase": "starting"}), (200, {}))
-    assert http_chat_app.send_message("a", "/clear") is SendVerdict.HELD
-    assert http_chat_app.send_message("a", "/digest") is SendVerdict.ACCEPTED
 
 
 def test_the_call_posts_under_the_routines_key_with_the_whole_recipe_and_no_account(

@@ -6,12 +6,10 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from routines.data_types import RecurrenceAnswer
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
-from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
-from routines.primitives import SendVerdict
 
 
 class ScriptedChat(FrozenModel):
@@ -37,15 +35,9 @@ class ScriptedChatApp(ChatAppInterface):
 
     chats: dict[str, ScriptedChat] = Field(default_factory=dict, description="The chats it knows")
     polls_by_chat: dict[str, int] = Field(default_factory=dict, description="How many status polls each chat had")
-    sent: list[tuple[str, str]] = Field(default_factory=list, description="Every message sent, in order")
-    verbs: list[tuple[str, str]] = Field(default_factory=list, description="Every stop, start or interrupt")
-    created: list[tuple[str, RoutineId, str]] = Field(default_factory=list, description="Every chat created")
-    next_created_id: str = Field(default="agent-created", description="The id the next create answers")
-    is_create_refused: bool = Field(default=False, description="Whether creates fail")
+    verbs: list[tuple[str, str]] = Field(default_factory=list, description="Every stop or interrupt")
     is_list_refused: bool = Field(default=False, description="Whether the chat list cannot be read")
     is_interrupt_refused: bool = Field(default=False, description="Whether interrupts are refused, as of an idle chat")
-    held_sends_left: int = Field(default=0, description="How many of the next sends the app holds for a handoff")
-    event_ids: dict[str, str] = Field(default_factory=dict, description="The latest event id per chat")
     findable: dict[RoutineId, str] = Field(
         default_factory=dict, description="The agent a routine's label finds, as mngr would list it"
     )
@@ -99,25 +91,10 @@ class ScriptedChatApp(ChatAppInterface):
     def stop_chat(self, chat_id: str) -> None:
         self.verbs.append((chat_id, "stop"))
 
-    def start_chat(self, chat_id: str) -> None:
-        self.verbs.append((chat_id, "start"))
-
     def interrupt_chat(self, chat_id: str) -> None:
         self.verbs.append((chat_id, "interrupt"))
         if self.is_interrupt_refused:
             raise ChatAppError("The chat app refused to interrupt the chat: the chat is idle.")
-
-    def send_message(self, chat_id: str, text: str) -> SendVerdict:
-        if chat_id not in self.chats:
-            raise ChatAppError("The chat app refused the message: no such chat.")
-        self.sent.append((chat_id, text))
-        if self.held_sends_left > 0:
-            self.held_sends_left -= 1
-            return SendVerdict.HELD
-        return SendVerdict.ACCEPTED
-
-    def latest_event_id(self, chat_id: str) -> str | None:
-        return self.event_ids.get(chat_id)
 
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         self.cursors.append(cursor_event_id)
@@ -154,12 +131,6 @@ class ScriptedChatApp(ChatAppInterface):
         self.key_removals.append(routine_id)
         if self.is_key_removal_refused:
             raise ChatAppError("The chat app refused to remove the routine's key: A call is in flight.")
-
-    def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
-        if self.is_create_refused:
-            raise ChatCreateError("The chat could not be created: sign in to a provider first.")
-        self.created.append((name, routine_id, first_message))
-        return self.next_created_id
 
 
 class BrokenChatApp(ScriptedChatApp):
