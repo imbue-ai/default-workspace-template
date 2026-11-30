@@ -161,6 +161,7 @@ from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.main_chat import MainChatStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.mock_chat_record_store_test import RefusingChatRecordStore
 from imbue.chat.mock_recurring_chats_store_test import UnguardedFileRecurringChatsStore
 from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.models import AgentCreationError
@@ -14060,3 +14061,42 @@ def test_a_recurrence_the_chat_apps_stop_cuts_short_is_undone_keeps_no_answer_an
     assert lines.index(f"destroy {in_flight.next_agent_id} --force") < lines.index(
         f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
     )
+
+
+def test_a_recurrence_whose_undo_cannot_write_the_record_is_left_stuck_and_the_keys_next_call_finishes_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2's warning: an undo that cannot be finished leaves the call in flight, its callers are
+    answered ``failed`` and nothing is kept; the key's next call tries the undo again before anything else."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    mngr.refuse("create", "create ")
+    mngr.hold("stop", f"stop {_DIGEST_CHAT_NAME}")
+    call = _digest_call()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "stop ")
+        record_store.is_refusing = True
+        mngr.release("stop")
+        failed = _failed(answer.result(timeout=30))
+        entry_while_stuck = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record_while_stuck = record_store.read(chat.chat_id)
+        record_store.is_refusing = False
+        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
+        entry_after_the_retry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record_after_the_retry = record_store.read(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert failed.answer.detail.startswith("The chat's next agent could not be created: ")
+    assert entry_while_stuck.in_flight is not None and entry_while_stuck.last_request is not None
+    assert entry_while_stuck.last_request.request_id == _DIGEST_FIRST_REQUEST_ID
+    assert record_while_stuck is not None and record_while_stuck.handoff is not None
+    assert answer_to_the_repeat == failed
+    assert entry_after_the_retry.in_flight is None
+    assert entry_after_the_retry.last_request == FinishedRecurrenceRequest(
+        request_id=call.request_id, answer=failed.answer
+    )
+    assert record_after_the_retry is not None and record_after_the_retry.handoff is None

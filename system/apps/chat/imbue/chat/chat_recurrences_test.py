@@ -22,6 +22,7 @@ from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceReplacement
 from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -82,6 +83,9 @@ def _updates_call() -> RecurrenceCall:
     )
 
 
+_CLOSED: Final[UndoneReplacementClose] = UndoneReplacementClose(held_sends=(), is_closed=True)
+
+
 def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
     """The replacement steps' callables, bound to the workspace stand-in, as a handoff's runner is."""
     return dict(
@@ -113,7 +117,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
         close_replacement_started=lambda key, request_id, started: None,
         note_archival_owed=lambda key, owed: None,
-        close_undone_replacement=lambda key, undo, ending: (),
+        close_undone_replacement=lambda key, undo, ending: _CLOSED,
         end_call=lambda key, ending: None,
         leave_undo_stuck=lambda key, undo, ending: None,
         close_call_of_deleted_chat=lambda key, ending: None,
@@ -260,7 +264,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
         "now": lambda: _NOW,
         "read_model_pick": lambda agent_id: _PREVIOUS_MODEL,
         "close_replacement_started": lambda key, request_id, started: told.append(("started", started)),
-        "close_undone_replacement": lambda key, undo, ending: told.append(("undone", ending)) or (),
+        "close_undone_replacement": lambda key, undo, ending: told.append(("undone", ending)) or _CLOSED,
         "end_call": lambda key, ending: told.append(("ended", ending)),
         "shutdown_event": ShutdownEvent.build_root(),
         "create_chat": lambda call, chat_id: None,
