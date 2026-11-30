@@ -1632,3 +1632,20 @@ def test_a_recurrence_answer_with_no_outcome_the_script_knows_exits_one_with_not
     assert captured.out == ""
     assert expected_complaint in captured.err
     assert _mngr_calls(fake_mngr) == []
+
+
+@pytest.mark.parametrize(
+    "key", ["Update", "a/b", "", "u" * 129], ids=["upper-case", "slash", "empty", "129"]
+)
+def test_a_recurrence_key_the_script_cannot_accept_exits_one_and_sends_nothing(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str], key: str
+) -> None:
+    """1 and never argparse's 2, which a caller reads as a script that predates the argument."""
+    rc, _ = _run_recurrence("--recurrence-key", key, "-m", "/update-self")
+
+    assert rc == 1
+    assert fake_chat_app.posted == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert repr(key) in captured.err
+    assert _mngr_calls(fake_mngr) == []
