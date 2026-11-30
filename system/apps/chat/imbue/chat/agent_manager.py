@@ -4011,16 +4011,20 @@ class AgentManager:
         running = self._recurrence_calls_by_key.get(key)
         if running is not None and running.request_id == call.request_id:
             return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
-        if running is not None:
+        entry = recurring_chats.chats.get(key)
+        # A call in flight that no call of this process runs is an earlier process's: until it is settled, whether
+        # its chat was made is not known, so not even a repeat of it may go ahead.
+        if running is not None or (entry is not None and entry.in_flight is not None):
             return _answered_at_once(
                 RecurrenceRefused(
                     reason=RecurrenceRefusalReason.CONVERGING,
                     detail=f"Another call is in flight for the recurring chat {key}",
                 )
             )
-        entry = recurring_chats.chats.get(key)
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
+        if entry is not None:
+            raise NotImplementedError(f"The recurring chat {key} has a chat, and replacing its agent is not built")
         if account_refusal is not None:
             return _answered_at_once(account_refusal)
         chat_id = ChatId(str(AgentId()))

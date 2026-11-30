@@ -105,6 +105,7 @@ from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
+from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
@@ -11710,3 +11711,32 @@ def test_a_call_with_another_request_id_while_one_is_in_flight_is_refused_conver
     assert file_after_the_other_call == file_before_the_other_call
     (create_line,) = argv_log.read_text().splitlines()
     assert create_line.startswith("create ")
+
+
+def test_an_entry_in_flight_that_no_call_of_this_process_runs_refuses_every_call_as_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call an earlier process of the chat app left in flight: whether its chat was made is not known until it
+    is settled, so neither a repeat of it nor another call may create a chat for the key."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    left_in_flight = _digest_call()
+    file_left_behind = RecurringChatsFile(
+        chats={_DIGEST_KEY: entry_of_first_call_in_flight(left_in_flight, ChatId(f"agent-{uuid4().hex}"))}
+    )
+    manager, store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr_binary,
+        store=InMemoryRecurringChatsStore(recurring_chats=file_left_behind),
+    )
+    try:
+        refusal_of_the_repeat = _refused(manager.new_recurrence(_DIGEST_KEY, left_in_flight))
+        refusal_of_another_call = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
+    assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
+    assert store.read() == file_left_behind
+    assert not argv_log.exists()
