@@ -10,6 +10,7 @@ from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
+from routines.errors import ChatAppNoAnswerError
 from routines.errors import ChatCreateError
 from routines.mock_clock_test import FakeClock
 from routines.mock_http_server_test import FakeHttpServer
@@ -312,3 +313,22 @@ def test_each_answer_of_the_call_becomes_its_model_and_a_request_it_cannot_read_
     assert _call(http_chat_app) == RecurrenceFailed(detail="The next agent could not be created.")
     with pytest.raises(ChatAppError, match="Unknown template: worker"):
         _call(http_chat_app)
+
+
+def test_a_call_that_cannot_connect_finds_no_route_or_stays_not_ready_has_no_answer(
+    tmp_path: Path, http_chat_app: HttpChatApp, http_server: FakeHttpServer, clock: FakeClock
+) -> None:
+    registry = tmp_path / "closed.toml"
+    registry.write_text('[[apps]]\nname = "chat"\nurl = "http://127.0.0.1:9"\n')
+    closed = HttpChatApp(repo_root=tmp_path, registry_path=registry, environ={}, clock=clock)
+    with pytest.raises(ChatAppNoAnswerError):
+        _call(closed)
+
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (404, {"detail": "Not Found"}))
+    with pytest.raises(ChatAppNoAnswerError):
+        _call(http_chat_app)
+
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (503, {"detail": "agent list not known yet"}))
+    with pytest.raises(ChatAppNoAnswerError):
+        _call(http_chat_app)
+    assert sum(clock.pauses) >= 30

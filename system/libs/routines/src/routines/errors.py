@@ -74,6 +74,11 @@ class ChatAppError(RoutinesError, RuntimeError):
     """The chat app could not be reached, or refused."""
 
 
+class ChatAppNoAnswerError(ChatAppError):
+    """The chat app gave no answer: it could not be reached, the connection dropped, or it could not take the call
+    yet."""
+
+
 class ChatCreateError(RoutinesError, RuntimeError):
     """The routine's chat could not be created."""
 
