@@ -119,6 +119,9 @@ _CREATE_TIMEOUT_SECONDS: Final[float] = 300.0
 # How much of a failed create's output the failed phase carries.
 _CREATION_OUTPUT_TAIL_LINES: Final[int] = 20
 
+# How the replacement steps name a handoff in the log.
+_HANDOFF_OPERATION: Final[str] = "Handoff"
+
 _SUMMARIES_DIRNAME: Final[str] = "summaries"
 
 # A summary up to this size travels inside the handoff prompt; a larger one is left on disk
@@ -435,10 +438,57 @@ class SuccessorCreateSpec(FrozenModel):
     )
 
 
-class HandoffDeps(FrozenModel):
-    """Everything the runner needs from the manager and the app state, bound once."""
+class ReplacementDeps(FrozenModel):
+    """What the replacement steps need from the manager and the app state, bound once."""
 
     model_config = {"arbitrary_types_allowed": True}
+
+    get_agent_state: Callable[[str], AgentStateItem | None]
+    get_agent_info: Callable[[str], AgentInfo | None]
+    # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
+    stop_agent: Callable[[AgentInfo], None]
+
+
+class ReplacementSteps:
+    """The steps of replacing a chat's active agent that a handoff and a recurrence share.
+
+    The two run them in different orders, so each step runs by itself: it takes what it works on as arguments,
+    finds its work done or does it, and raises what it could not do, leaving the answer to that (a failed phase,
+    an undo) to its caller. The manager's callables take the manager's lock, so no step may be called with that
+    lock held.
+    """
+
+    _deps: ReplacementDeps
+    # How the log names the operation the steps are run for.
+    _operation: str
+
+    @classmethod
+    def build(cls, deps: ReplacementDeps, operation: str) -> "ReplacementSteps":
+        steps = cls.__new__(cls)
+        steps._deps = deps
+        steps._operation = operation
+        return steps
+
+    def stop_retiring_agent(self, chat_id: ChatId, agent_id: str) -> None:
+        """``mngr stop`` the retiring agent, under the name it has when the step runs, whatever its tracked lifecycle
+        says. An agent that mngr no longer lists has no process to stop.
+
+        The tracked state can read dead while a process runs: the drain restarts a claude agent, and the observe
+        stream can report that restart's stop after the new process is up. ``mngr stop`` of an agent that is
+        already stopped does nothing, so the step never asks.
+
+        Raises ``AgentStopError`` when mngr refuses or fails.
+        """
+        agent_info = self._deps.get_agent_info(agent_id)
+        if agent_info is None:
+            return
+        logger.info("{} of chat {}: stopping agent {}", self._operation, chat_id, agent_id)
+        self._deps.stop_agent(agent_info)
+
+
+class HandoffDeps(ReplacementDeps):
+    """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
+    take, and what only a handoff does."""
 
     mngr_binary: str
     host_dir: Path
@@ -455,8 +505,6 @@ class HandoffDeps(FrozenModel):
     # with the message route's hold, so a send can never be appended to a handoff that just
     # finished. Raises ``HandoffCancelledError`` for another handoff.
     take_next_held_send: Callable[[ChatId, str], HeldSend | None]
-    get_agent_state: Callable[[str], AgentStateItem | None]
-    get_agent_info: Callable[[str], AgentInfo | None]
     resolve_account: Callable[[str], Account]
     # The send path the message route takes, revival included; raises ``SendFailedError``.
     deliver: Callable[[AgentInfo, str, str], SendOutcome]
@@ -473,8 +521,6 @@ class HandoffDeps(FrozenModel):
     ensure_watcher: Callable[[AgentInfo], TranscriptReader]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
-    # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
-    stop_agent: Callable[[AgentInfo], None]
     # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
     destroy_agent: Callable[[str], None]
     note_agent_renamed: Callable[[str, str, Mapping[str, str]], None]
@@ -494,11 +540,13 @@ class HandoffRunner:
     """Runs one chat's handoff through its phases, each step idempotent against mngr's state."""
 
     _deps: HandoffDeps
+    _replacement: ReplacementSteps
 
     @classmethod
     def build(cls, deps: HandoffDeps) -> "HandoffRunner":
         runner = cls.__new__(cls)
         runner._deps = deps
+        runner._replacement = ReplacementSteps.build(deps, _HANDOFF_OPERATION)
         return runner
 
     def _held_send_delivery(self) -> HeldSendDelivery:
@@ -793,7 +841,7 @@ class HandoffRunner:
                 self._archive_retiring(chat_id, handoff, retiring)
             except HandoffStepError:
                 # The switch fails here, past the point of no return: the agent the chat still lists stops anyway.
-                self._stop_retiring(chat_id, retiring)
+                self._replacement.stop_retiring_agent(chat_id, retiring.agent_id)
                 raise
             successor_state = self._create_successor_while_stopping(chat_id, handoff_id, retiring, handoff)
             record_after_count = self._record_final_count(chat_id, handoff_id, retiring)
@@ -819,8 +867,8 @@ class HandoffRunner:
         over it, since that is the step the runner has to answer for.
         """
         stopper = ObservableThread(
-            target=self._stop_retiring,
-            args=(chat_id, retiring),
+            target=self._replacement.stop_retiring_agent,
+            args=(chat_id, retiring.agent_id),
             name=f"handoff-stop-{str(chat_id)[:14]}",
             silenced_exceptions=(AgentStopError, OSError),
         )
@@ -832,19 +880,6 @@ class HandoffRunner:
             threading.Thread.join(stopper)
         stopper.maybe_raise()
         return successor_state
-
-    def _stop_retiring(self, chat_id: ChatId, retiring: ChatAgentEntry) -> None:
-        """Stop the retiring agent whatever its tracked lifecycle says.
-
-        The tracked state can read dead while a process runs: the drain restarts a claude agent, and the observe
-        stream can report that restart's stop after the new process is up. ``mngr stop`` of an agent that is
-        already stopped does nothing, so the stop never asks.
-        """
-        agent_info = self._deps.get_agent_info(retiring.agent_id)
-        if agent_info is None:
-            return
-        logger.info("Handoff of chat {}: stopping agent {}", chat_id, retiring.agent_id)
-        self._deps.stop_agent(agent_info)
 
     def _archive_retiring(self, chat_id: ChatId, handoff: ChatHandoffRecord, retiring: ChatAgentEntry) -> None:
         """One ``mngr rename`` carrying every label: the archival display name, the membership, ``archived_at``."""
