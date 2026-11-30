@@ -198,3 +198,21 @@ def test_ending_a_chats_runners_leaves_its_harness_tasks_alone(
         assert markers.end_runners(marker_root, _CHAT_ID) == []
         assert (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
         assert harness_process.process.poll() is None
+
+
+def test_ending_a_chats_runners_leaves_another_chats_runner_running(
+    marker_root: Path,
+) -> None:
+    with stand_in_runner() as own, stand_in_runner() as other:
+        own_task = runner_task("own", "2026-10-08T10:00:00+00:00", pid=own.process.pid)
+        other_task = runner_task(
+            "other", "2026-10-08T10:00:00+00:00", pid=other.process.pid
+        )
+        markers.write_marker(marker_root, _CHAT_ID, own_task)
+        markers.write_marker(marker_root, _OTHER_CHAT_ID, other_task)
+
+        assert markers.end_runners(marker_root, _CHAT_ID) == [own_task]
+        assert own.process.wait(timeout=_EXIT_SECONDS) == -signal.SIGTERM
+        assert other.process.poll() is None
+        assert not other.has_command_exited(0)
+        assert markers.list_live_tasks(marker_root, _OTHER_CHAT_ID) == [other_task]
