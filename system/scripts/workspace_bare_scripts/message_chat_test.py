@@ -1411,3 +1411,20 @@ def test_a_failed_recurrence_exits_one_and_prints_the_failure(
     assert len(fake_chat_app.posted) == 1
     assert capsys.readouterr().out == json.dumps(failure) + "\n"
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_the_chat_app_cannot_read_exits_one_and_prints_why(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    invalid = {"outcome": "invalid", "detail": "Unknown template: worker"}
+    fake_chat_app.answers = [(400, invalid)]
+
+    rc, slept = _run_recurrence(
+        "--recurrence-key", "update", "--template", "worker", "-m", "/update-self"
+    )
+
+    assert rc == 1
+    assert slept == []
+    assert len(fake_chat_app.posted) == 1
+    assert capsys.readouterr().out == json.dumps(invalid) + "\n"
+    assert _mngr_calls(fake_mngr) == []
