@@ -14,6 +14,7 @@ from update_self_skill import update_resume_note
 from workspace_bare_scripts import message_chat
 from workspace_bare_scripts import run_in_background
 
+from imbue.chat.authors import author_prefix
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import BROWSER_FLEET_TAG
@@ -662,3 +663,24 @@ def test_a_secret_resolution_notice_answers_the_request_it_names(verdict: Secret
 )
 def test_a_message_that_is_not_a_tagged_answer_answers_no_request(text: str) -> None:
     assert answered_request_id(text) is None
+
+
+@pytest.mark.parametrize(
+    ("notice", "request_id"),
+    [
+        ("Your permission request for GitHub was granted. (resolution: granted, request_id: r1)", "r1"),
+        (
+            format_secret_resolution_notice(
+                SecretResolutionVerdict.STORED, "secret-1", "data/.secrets/svc.env", ("A",), None
+            ),
+            "secret-1",
+        ),
+    ],
+    ids=["permission", "secret"],
+)
+def test_a_notice_behind_a_participants_prefix_answers_no_request(notice: str, request_id: str) -> None:
+    """The send route prefixes only a participant's words, and the desktop app and the chat app send their notices
+    as the owner, so a prefixed notice is one a participant typed."""
+    assert answered_request_id(notice) == request_id
+    assert answered_request_id(author_prefix("Bob") + notice) is None
+    assert answered_request_id(author_prefix("Bob", "Standup") + notice) is None
