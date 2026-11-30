@@ -82,7 +82,7 @@ window keeps showing the old page until it is refreshed. The live change loop
 - **Never restart an app with `supervisorctl restart`.** It waits out the
   program's start window (30 s for a scaffolded app); step 4's call does not.
 - **Never edit a generated program file.** An app with a record under
-  `system/config/apps/` has them generated from its `app.toml`:
+  `system/config/apps/` has its program files generated from its `app.toml`:
   `references/applying-a-change.md` says how to change one.
 - **The harden pass comes after the user's feedback, in the background.** Never
   dispatch it in the turn you made the change, and never run the thorough
