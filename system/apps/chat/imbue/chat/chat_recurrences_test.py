@@ -317,3 +317,18 @@ def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_name
             raise AssertionError(f"the call did not fail: {in_flight.told}")
     assert undone[0] == "undone"
     assert in_flight.workspace.steps == []
+
+
+def test_a_next_agent_that_is_not_tracked_fails_the_call_with_a_sentence_that_names_no_model(tmp_path: Path) -> None:
+    """Spec section 6.2: the sentence names the step that failed, and a model only when the model was refused."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+    _replacement_runner(in_flight, note_agent_created=lambda agent_state: None).replace_chat_agent(
+        in_flight.replacement
+    )
+
+    match in_flight.told[-1]:
+        case ("ended", RecurrenceFailed() as failed):
+            assert failed.answer.detail.startswith("The chat's next agent was not tracked: ")
+            assert "claude-opus-4-1" not in failed.answer.detail
+        case _:
+            raise AssertionError(f"the call did not fail: {in_flight.told}")
