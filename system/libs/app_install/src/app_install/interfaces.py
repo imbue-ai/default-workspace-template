@@ -1,8 +1,10 @@
 from abc import ABC
 from abc import abstractmethod
 from collections.abc import Sequence
+from enum import auto
 from pathlib import Path
 
+from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from pydantic import Field
@@ -29,6 +31,31 @@ class SecretScan(FrozenModel):
     failure: str = Field(default="", description="Why the scan could not be run to the end, if it could not")
 
 
+class FirstChatHandoverResult(LowerCaseStrEnum):
+    """What became of a turn and a first message left for the workspace's first chat."""
+
+    # The first chat is open and nobody has sent to it: it has the turn and will send the message.
+    TAKEN = auto()
+    # The first chat is not open yet: the chat app keeps both and opens the chat on them.
+    KEPT = auto()
+    # Somebody has sent to the first chat, or the workspace has none and is owed none: nothing was left.
+    NOT_TAKEN = auto()
+    # The chat app could not be connected to, or was not ready, for as long as it was waited for.
+    UNREACHABLE = auto()
+    # The chat app was reached and gave no answer the installer knows: it refused, or the request was cut off.
+    FAILED = auto()
+
+
+class FirstChatHandover(FrozenModel):
+    """What the chat app made of a turn and a first message left for the workspace's first chat."""
+
+    result: FirstChatHandoverResult = Field(description="What became of them")
+    chat_id: str = Field(default="", description="The first chat's id when it took them, else empty")
+    detail: str = Field(
+        default="", description="Why the chat app was not reached or what it answered instead, else empty"
+    )
+
+
 class WorkspaceRuntimeInterface(MutableModel, ABC):
     """The running workspace around the repository, as far as the installer touches it: supervisord, the app
     registry, the repository's history, and the workspace's GitHub account."""
@@ -48,6 +75,12 @@ class WorkspaceRuntimeInterface(MutableModel, ABC):
     def install_environment(self, environment: EnvironmentNote) -> tuple[str, ...]:
         """Install the system packages and global tools an app declares; the ones that could not be installed,
         each with the reason."""
+
+    @abstractmethod
+    def hand_over_to_first_chat(self, turn_text: str, first_message: str) -> FirstChatHandover:
+        """Leave an assistant turn and a message to send as the user's own with the chat app, for the
+        workspace's first chat; what became of them. A chat app that cannot be reached or refuses is a result,
+        never raised."""
 
     @abstractmethod
     def restart_programs(self, programs: Sequence[str]) -> str | None:

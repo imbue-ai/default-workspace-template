@@ -18,6 +18,7 @@ from app_manifest.errors import ManifestLoadError
 from app_manifest.primitives import AppDescription
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppPartName
+from app_manifest.primitives import ChatMessagePath
 from app_manifest.primitives import DisplayName
 from app_manifest.primitives import EnvVarName
 from app_manifest.primitives import ExcludeGlob
@@ -816,6 +817,18 @@ class AppManifest(FrozenModel):
         default=None,
         description="The path under the app's origin the shell posts to when a window of the app closes; "
         "an app whose resources live as long as their windows sweeps on it",
+    )
+    suggestion_settings_path: LaunchPathValue | None = Field(
+        default=None,
+        description="The path under the app's origin that reads (GET) and changes (PUT) the workspace's "
+        "suggestion switches, for the app that holds them; the shell's workspace routes pass a client's read "
+        "and write there",
+    )
+    chat_message_path: ChatMessagePath | None = Field(
+        default=None,
+        description="The path under the app's origin that takes (POST) a message for one of the workspace's "
+        "chats, with the placeholder {chat_id} for the chat, for the app that holds the chats; the shell's "
+        "workspace route passes the owner's message there",
     )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),
