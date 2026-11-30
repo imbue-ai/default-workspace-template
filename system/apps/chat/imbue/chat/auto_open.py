@@ -10,12 +10,13 @@ repoint, so the shell raises a window already showing the chat, else points this
 window at it (pinned-taskbar-entries plan section 4.8; the pinned window is independent, so each
 client's own view moves and nobody else's does), else opens a chat root window on it.
 
-A chat is owed its window exactly once. Delivery is remembered on disk, so a restart of this app
-(the update run itself restarts it) neither re-pops a window the user has since closed nor loses
-one nobody was there to take: with no client connected the show is held and retried until a
-client connects, for as long as the chat exists. Only a chat the ledger already names is left
-to the saved layout -- along with the chats a workspace already had the first time this app
-kept a ledger at all, which are adopted as shown rather than each popping a window.
+A chat is owed its window exactly once. The ledger keeps on disk both the chats still owed a
+window and the ones already shown, so a restart of this app (the update run itself restarts it)
+neither re-pops a window the user has since closed nor loses one nobody was there to take: with
+no client connected the show is held and retried until a client connects, for as long as the
+chat exists. Only a chat the ledger names as shown is left to the saved layout -- along with the
+chats a workspace already had the first time this app kept a ledger at all, which are adopted as
+shown rather than each popping a window.
 """
 
 from __future__ import annotations
@@ -225,9 +226,9 @@ class AutoOpenReactor(MutableModel):
         """Decide what each labeled chat found at startup is owed: its open, or nothing.
 
         A restart normally restores the saved layout rather than reopening windows, so a chat the
-        ledger already names stays as the user left it. One it does not name is still owed its
-        open -- an update run started while no client was connected, whose apply then restarted
-        this app before anyone looked -- and holds it for as long as the chat exists.
+        ledger names as shown stays as the user left it, and one it names as owed is still owed.
+        A labeled chat it does not name at all appeared while this app was not watching (created
+        while it was down or restarting) and is owed its open for as long as the chat exists.
 
         Except on a boot with no ledger to read, where a chat the ledger does not name means
         nothing: every labeled chat the workspace has is adopted as shown, since the ledger is
