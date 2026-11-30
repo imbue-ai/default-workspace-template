@@ -476,10 +476,11 @@ registry and is not claude is a chat here and "Other" there.
   to the programs supervisord reports running. A candidate has a program, is not
   critical (the shell, the chat and the terminal are what the workspace is
   reached and talked to through), does not share a critical app's program (the
-  stop would take that app down with it), is not internal, and is running
-  (`app_registry.is_stoppable_app`, which `stop` and the System Monitor's Quit
-  apply too). The Screen is left out: its service holds almost nothing and the browser's Chromium
-  processes are the browser's. Each row carries how many windows show the app
+  stop would take that app down with it), is not internal, and is not the
+  Screen, whose service holds almost nothing (the browser's Chromium processes
+  are the browser's): `app_registry.is_stoppable_app`, the rule `stop` and the
+  System Monitor's Quit apply too. It is listed only while its program is
+  running. Each row carries how many windows show the app
   (`window_count` in JSON), which is what decides whether stopping it takes
   something off the user's screen: an app a window shows reads `on screen`
   rather than `yes` under CAN STOP, and `list --stoppable` prints those in a
