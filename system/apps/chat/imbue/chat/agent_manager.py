@@ -248,6 +248,9 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
@@ -497,6 +500,7 @@ def _build_chat_create_command(
     initial_message: str = "",
     extra_labels: Sequence[str] = (),
     create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
+    recurrence_id: RecurrenceId | None = None,
 ) -> list[str]:
     """Build the ``mngr create`` argv for a chat's agent on a given harness.
 
@@ -508,7 +512,8 @@ def _build_chat_create_command(
     shares this one builder: adding a harness means passing a different name here, not
     writing another near-identical builder, and not adding a per-harness create template.
     ``MINDS_CHAT_ID`` names the chat the agent belongs to in its env file, so the agent and
-    every skill it runs can address the chat rather than themselves.
+    every skill it runs can address the chat rather than themselves. An agent of a recurrence carries
+    ``recurrence_id`` beside it, as a label and a variable.
 
     Pure: argv assembly only, so the repo<->mngr CLI contract is testable against the
     live CLI without constructing an ``AgentManager`` or running a subprocess (see
@@ -549,6 +554,16 @@ def _build_chat_create_command(
         f"display_name={name}",
         "--env",
         f"MINDS_CHAT_ID={chat_id}",
+        *(
+            ()
+            if recurrence_id is None
+            else (
+                "--label",
+                f"{RECURRENCE_ID_LABEL_KEY}={recurrence_id}",
+                "--env",
+                f"{RECURRENCE_ID_ENV_VAR}={recurrence_id}",
+            )
+        ),
         "--no-connect",
     ]
     # The project the chat starts out filed in: the one it was created inside

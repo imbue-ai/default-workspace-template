@@ -184,6 +184,9 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
@@ -3836,6 +3839,46 @@ def test_chat_create_argv_names_the_chat_in_the_agents_environment() -> None:
     argv = _chat_create_argv()
     env_values = [argv[i + 1] for i, tok in enumerate(argv) if tok == "--env"]
     assert "MINDS_CHAT_ID=agent-123" in env_values
+
+
+def test_chat_create_argv_names_the_recurrence_in_a_label_and_the_environment_only_when_given_one() -> None:
+    """Choice 24, point 5: an agent of a recurrence carries its id as a label and as a variable beside
+    ``MINDS_CHAT_ID``, a room's agent included; a create given no recurrence id is exactly what it was before."""
+    today = [
+        "mngr",
+        "create",
+        "demo",
+        "--id",
+        "agent-123",
+        "--transfer",
+        "none",
+        "--type",
+        "claude",
+        "--template",
+        "chat",
+        "--label",
+        "user_created=true",
+        "--label",
+        "display_name=demo",
+        "--env",
+        "MINDS_CHAT_ID=agent-123",
+        "--no-connect",
+    ]
+    assert _chat_create_argv() == today
+
+    recurrence_id = recurrence_id_of_first_agent("agent-123")
+    carried = [
+        "--label",
+        f"{RECURRENCE_ID_LABEL_KEY}={recurrence_id}",
+        "--env",
+        f"{RECURRENCE_ID_ENV_VAR}={recurrence_id}",
+    ]
+    for harness in (HarnessType.CLAUDE, HarnessType.ROOM):
+        argv = _chat_create_argv(harness=harness, recurrence_id=recurrence_id)
+        assert_mngr_argv_valid(argv)
+        at = argv.index("MINDS_CHAT_ID=agent-123") + 1
+        assert argv[at : at + 4] == carried
+        assert argv[:at] + argv[at + 4 :] == _chat_create_argv(harness=harness)
 
 
 def test_codex_chat_create_argv_accepted_by_live_cli() -> None:
