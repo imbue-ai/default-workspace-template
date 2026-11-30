@@ -9506,3 +9506,24 @@ def test_removing_a_key_answers_200_whether_or_not_it_had_an_entry_and_its_chat_
     assert response.status_code == 200, response.get_data(as_text=True)
     assert response.get_json() == {}
     assert store.read().chats == {} and chat_ids == [chat_id]
+
+
+def test_removing_a_key_whose_call_is_in_flight_is_answered_409_converging_and_keeps_the_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 14: an earlier process's call in flight, which no call of this one runs, holds the key too."""
+    store = _store_with_a_first_call_in_flight()
+    entry_before = store.read().chats[RecurringChatKey(_RECURRING_KEY)]
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store)
+    try:
+        response = client.delete(f"/api/recurring-chats/{_RECURRING_KEY}")
+    finally:
+        manager.stop()
+
+    assert response.status_code == 409
+    assert response.get_json() == {
+        "outcome": "refused",
+        "reason": "converging",
+        "detail": f"A call is in flight for the recurring chat {_RECURRING_KEY}",
+    }
+    assert store.read().chats[RecurringChatKey(_RECURRING_KEY)] == entry_before
