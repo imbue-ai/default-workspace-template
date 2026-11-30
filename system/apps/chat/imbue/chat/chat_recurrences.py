@@ -57,6 +57,7 @@ from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
+from imbue.chat.recurring_chats import MAX_ABANDONED_REQUEST_COUNT
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
@@ -484,7 +485,7 @@ def entry_of_recurrence_started(
         started_at=started_at,
         last_request=FinishedRecurrenceRequest(request_id=request_id, answer=answer),
         in_flight=None,
-        abandoned_requests=(*entry.abandoned_requests, *abandoned_requests),
+        abandoned_requests=(*entry.abandoned_requests, *abandoned_requests)[-MAX_ABANDONED_REQUEST_COUNT:],
     )
 
 

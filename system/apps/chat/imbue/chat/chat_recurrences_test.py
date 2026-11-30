@@ -25,6 +25,7 @@ from imbue.chat.chat_recurrences import RecurrenceReplacement
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
+from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.errors import ChatAppError
@@ -37,9 +38,12 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import MAX_ABANDONED_REQUEST_COUNT
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.testing import FakeHandoffWorkspace
 from imbue.chat.testing import write_failing_mngr_binary
 from imbue.concurrency_group.event_utils import ShutdownEvent
@@ -395,3 +399,29 @@ def test_a_replacement_is_refused_for_what_the_chat_is_then_what_it_is_doing_the
     )
 
     assert (refusal.reason if refusal is not None else None) is expected
+
+
+def test_the_abandoned_requests_a_commit_notes_keep_the_newest_64() -> None:
+    """Spec section 11.1: the list keeps the newest 64, so the oldest leave it first."""
+    noted_before = tuple(f"perm-{uuid4().hex}" for _ in range(MAX_ABANDONED_REQUEST_COUNT - 1))
+    newly_abandoned = tuple(f"perm-{uuid4().hex}" for _ in range(3))
+    entry = RecurringChatEntry(
+        chat_id=ChatId("agent-5d0c"),
+        recurrence=7,
+        started_at=_NOW,
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=noted_before,
+    )
+    answer = StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id="agent-9e41",
+        recurrence=8,
+        is_chat_created=False,
+        is_busy_replaced=False,
+        opening_event_id="agent-5d0c:switch:7",
+    )
+
+    started = entry_of_recurrence_started(entry, "run-8", answer, _NOW, newly_abandoned)
+
+    assert started.abandoned_requests == (*noted_before[2:], *newly_abandoned)
