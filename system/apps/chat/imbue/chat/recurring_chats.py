@@ -31,6 +31,10 @@ class RecurringChatsError(RuntimeError):
     """The pointer file could not be read or written."""
 
 
+class UnknownRecurringChatsVersionError(RecurringChatsError):
+    """The pointer file is of a version this build does not know, so it is neither read nor overwritten."""
+
+
 class RecurringChatsWriteError(RecurringChatsError, OSError):
     """The pointer file could not be written; the file on disk is as it was."""
 
@@ -120,6 +124,17 @@ class RecurringChatsStore(MutableModel, ABC):
         """Replace the whole file with ``recurring_chats``."""
 
 
+def _parse_recurring_chats(payload: str, path: Path) -> RecurringChatsFile:
+    """Raises ``UnknownRecurringChatsVersionError`` for a file of a newer version."""
+    raw = json.loads(payload)
+    version = raw.get("version")
+    if version > RECURRING_CHATS_VERSION:
+        raise UnknownRecurringChatsVersionError(
+            f"the recurring chats file at {path} is version {version}, but this build knows {RECURRING_CHATS_VERSION}"
+        )
+    return RecurringChatsFile.model_validate(raw)
+
+
 class FileRecurringChatsStore(RecurringChatsStore):
     """The pointer file on disk."""
 
@@ -128,9 +143,11 @@ class FileRecurringChatsStore(RecurringChatsStore):
     def read(self) -> RecurringChatsFile:
         if not self.path.exists():
             return RecurringChatsFile()
-        return RecurringChatsFile.model_validate_json(self.path.read_text(encoding="utf-8"))
+        return _parse_recurring_chats(self.path.read_text(encoding="utf-8"), self.path)
 
     def write(self, recurring_chats: RecurringChatsFile) -> None:
+        # A file this build cannot read is never replaced: another build, or the user, may still need what it holds.
+        self.read()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(recurring_chats.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
         temp_path = self.path.with_name(f"{self.path.name}.tmp-{uuid4().hex}")

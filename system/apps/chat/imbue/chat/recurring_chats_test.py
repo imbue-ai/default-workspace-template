@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Final
 from uuid import uuid4
 
+import pytest
+
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FileRecurringChatsStore
@@ -17,6 +19,7 @@ from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import UnknownRecurringChatsVersionError
 
 # The example of spec section 11.1, with the started answer carrying every field it has.
 _EXAMPLE_FILE: Final[str] = """
@@ -148,3 +151,17 @@ def test_a_write_that_fails_part_way_leaves_the_earlier_file_and_no_temporary_fi
     assert result.returncode == 0, result.stderr
     assert path.read_bytes() == earlier_bytes
     assert [child.name for child in tmp_path.iterdir()] == [RECURRING_CHATS_FILENAME]
+
+
+def test_a_file_of_a_newer_version_is_neither_read_nor_overwritten(tmp_path: Path) -> None:
+    """A newer file that happens to fit this build's models is still refused: its fields may mean something else."""
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    newer = '{"version": 2, "chats": {}}'
+    path.write_text(newer)
+    store = FileRecurringChatsStore(path=path)
+
+    with pytest.raises(UnknownRecurringChatsVersionError, match="version 2"):
+        store.read()
+    with pytest.raises(UnknownRecurringChatsVersionError, match="version 2"):
+        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+    assert path.read_text() == newer
