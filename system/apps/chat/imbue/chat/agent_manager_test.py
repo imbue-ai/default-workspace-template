@@ -11919,3 +11919,31 @@ def test_a_closing_write_that_fails_still_answers_started_and_leaves_the_key_con
     assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
     (create_line,) = argv_log.read_text().splitlines()
     assert create_line.startswith("create ")
+
+
+def test_a_keys_first_call_whose_create_cannot_start_answers_failed_and_leaves_no_chat_being_created(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A create refused after its chat was listed as being created (its folder cannot be written) runs no
+    ``mngr create``, so nothing would ever settle that chat: the call takes it off the list itself."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    (tmp_path / "chats").write_text("a file where the chats' folders would go")
+    pushes = broadcaster.register()
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, _digest_call())
+    finally:
+        manager.stop()
+
+    match answer:
+        case RecurrenceFailed():
+            assert "chats" in answer.answer.detail
+        case _:
+            raise AssertionError(f"the call did not fail: {answer}")
+    assert store.read() == RecurringChatsFile()
+    assert manager.get_provisional_chats() == []
+    assert manager._abandoned_creates == set()
+    (destroy_line,) = argv_log.read_text().splitlines()
+    assert destroy_line.startswith("destroy ")
+    completions = [message for message in _drain(pushes) if message["type"] == "provisional_chat_completed"]
+    assert [(message["success"], message["error"]) for message in completions] == [(False, None)]
