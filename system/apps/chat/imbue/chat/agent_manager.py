@@ -4830,11 +4830,15 @@ class AgentManager:
             ),
         )
 
-    def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | None:
+    def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | RecurrenceRefused | None:
         """The key's chat and its current recurrence (spec section 4.3); None until the key's first recurrence has
-        started, and for a key whose chat is gone, whose entry is dropped then (spec section 8.4)."""
+        started, and for a key whose chat is gone, whose entry is dropped then (spec section 8.4); refused
+        ``unavailable`` in a secondary chat app."""
         self._drop_entry_of_gone_chat(key)
         with self._lock:
+            refusal = self._recurring_chats_unavailable_locked()
+            if refusal is not None:
+                return refusal
             entry = self._recurring_chats_locked().chats.get(key)
             if entry is None or entry.recurrence == 0:
                 return None
@@ -4846,8 +4850,11 @@ class AgentManager:
 
     def remove_recurring_chat_key(self, key: RecurringChatKey) -> RecurrenceRefused | None:
         """Remove the key, whose chat stays as an ordinary chat (spec section 8.4); None once the key points at
-        nothing, whether or not it pointed at a chat before."""
+        nothing, whether or not it pointed at a chat before; refused ``unavailable`` in a secondary chat app."""
         with self._lock:
+            refusal = self._recurring_chats_unavailable_locked()
+            if refusal is not None:
+                return refusal
             recurring_chats = self._recurring_chats_locked()
             entry = recurring_chats.chats.get(key)
             if self._is_call_on_key_locked(key, entry):
@@ -4858,6 +4865,16 @@ class AgentManager:
             if entry is None:
                 return None
             self._write_recurring_chats_locked(recurring_chats.without_key(key))
+        return None
+
+    def _recurring_chats_unavailable_locked(self) -> RecurrenceRefused | None:
+        """The refusal of every recurring chats' route in a chat app that may not act on them, else None. Lock
+        held."""
+        if self._is_secondary:
+            return RecurrenceRefused(
+                reason=RecurrenceRefusalReason.UNAVAILABLE,
+                detail="A preview of the chat app acts on no recurring chat; call the live chat app",
+            )
         return None
 
     def _is_call_on_key_locked(self, key: RecurringChatKey, entry: RecurringChatEntry | None) -> bool:

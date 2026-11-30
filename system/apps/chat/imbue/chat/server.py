@@ -3246,6 +3246,8 @@ def _current_recurrence_endpoint(key: str) -> Response:
     current = agent_manager.current_recurrence(recurring_chat_key)
     if current is None:
         return error_response(f"The key {key} points at no chat that has started a recurrence", 404)
+    if isinstance(current, RecurrenceRefused):
+        return _recurrence_refusal_response(current)
     return model_response(current)
 
 
