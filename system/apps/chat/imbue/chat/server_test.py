@@ -9110,3 +9110,74 @@ def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_not_answered_as_a_req
 
     assert response.status_code == 500
     assert "stopped while the recurrence was starting" in response.get_json()["detail"]
+
+
+_RECURRING_KEY: Final[str] = "routine:morning-digest"
+
+
+def _recurrence_body(**overrides: Any) -> dict[str, Any]:
+    """The body a routine posts for its chat's next recurrence, under a request id of its own."""
+    body: dict[str, Any] = {
+        "recipe": {"title": "Morning digest", "template": "automation", "labels": {"routine": "morning-digest"}},
+        "opening_message": "Write today's digest",
+        "request_id": uuid4().hex,
+        "interrupt": False,
+        "account": None,
+        "adopt_chat_id": None,
+    }
+    body.update(overrides)
+    return body
+
+
+def _recurrence_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr_binary: str = "mngr",
+    store: InMemoryRecurringChatsStore | None = None,
+    is_agent_list_known: bool = True,
+    **build_arguments: Any,
+) -> tuple[FlaskClient, AgentManager, InMemoryRecurringChatsStore]:
+    """The chat app over a manager that runs the stand-in ``mngr`` given and keeps the pointer file in memory, with
+    mngr's agents read unless ``is_agent_list_known`` is off; with it, the manager and the store."""
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    recurring_chats_store = store if store is not None else InMemoryRecurringChatsStore()
+    manager = AgentManager.build(
+        WebSocketBroadcaster(),
+        mngr_binary=mngr_binary,
+        chat_files_root=tmp_path / "chats",
+        recurring_chats_store=recurring_chats_store,
+        **build_arguments,
+    )
+    if is_agent_list_known:
+        manager.note_agent_list_known()
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+    return client, manager, recurring_chats_store
+
+
+def test_a_recurrence_call_from_a_program_in_the_workspace_answers_started_with_every_field_of_the_answer(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3: from loopback, under a loopback Host, with no identity header, the call is taken, and its
+    answer carries the names Q12 gave the wire and the recurrence's id."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
+    try:
+        response = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+    finally:
+        manager.stop()
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    answer = response.get_json()
+    chat_id = answer["chat_id"]
+    assert answer == {
+        "outcome": "started",
+        "chat_id": chat_id,
+        "agent_id": chat_id,
+        "recurrence": 1,
+        "recurrence_id": f"recurrence-{chat_id}",
+        "is_chat_created": True,
+        "is_busy_replaced": False,
+        "opening_event_id": None,
+        "name": "Morning-digest",
+        "display_name": "Morning digest",
+    }

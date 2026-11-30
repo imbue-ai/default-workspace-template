@@ -117,6 +117,9 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
+from imbue.chat.chat_recurrences import RecurrenceAnswer
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
@@ -220,6 +223,7 @@ from imbue.chat.models import InterruptBusyResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
+from imbue.chat.models import NewRecurrenceRequest
 from imbue.chat.models import NoProviderAccountError
 from imbue.chat.models import OkResponse
 from imbue.chat.models import ParticipantsResponse
@@ -238,6 +242,7 @@ from imbue.chat.models import SetModelChoiceRequest
 from imbue.chat.models import ShoulderTapAtomicResponse
 from imbue.chat.models import SignedOutAccountError
 from imbue.chat.models import StartAgentResponse
+from imbue.chat.models import StartedRecurrenceResponse
 from imbue.chat.models import StopAgentResponse
 from imbue.chat.models import SwitchChatRequest
 from imbue.chat.models import SwitchChatResponse
@@ -255,6 +260,7 @@ from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.request_helpers import answer_chat_app_error
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
@@ -3171,6 +3177,42 @@ def _presence_endpoint(chat_id: str) -> Response:
     return model_response(OkResponse())
 
 
+def _new_recurrence_endpoint(key: str) -> Response:
+    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence`` (spec section 4.3), answered once the next
+    agent has taken the opening message, or with why the recurrence did not start."""
+    agent_manager: AgentManager = get_state().agent_manager
+    request_body = parse_request_body(NewRecurrenceRequest)
+    call = RecurrenceCall(
+        recipe=request_body.recipe,
+        opening_message=request_body.opening_message,
+        request_id=request_body.request_id,
+        interrupt=request_body.interrupt,
+        account=request_body.account,
+        adopt_chat_id=request_body.adopt_chat_id,
+    )
+    return _recurrence_answer_response(agent_manager.new_recurrence(RecurringChatKey(key), call))
+
+
+def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
+    """A call's answer as the route gives it (spec section 4.3)."""
+    assert isinstance(answer, RecurrenceStarted)
+    started = answer.answer
+    return model_response(
+        StartedRecurrenceResponse(
+            outcome=started.outcome,
+            chat_id=answer.chat_id,
+            agent_id=started.agent_id,
+            recurrence=started.recurrence,
+            recurrence_id=answer.recurrence_id,
+            is_chat_created=started.is_chat_created,
+            is_busy_replaced=started.is_busy_replaced,
+            opening_event_id=started.opening_event_id,
+            name=answer.name,
+            display_name=answer.display_name,
+        )
+    )
+
+
 def _watchers_endpoint(chat_id: str) -> Response:
     """The page instances watching this chat now, for the notify script inside the workspace (loopback only)."""
     refusal = require_loopback()
@@ -3511,6 +3553,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ),
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
+    ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
+        request_model=NewRecurrenceRequest, response_model=StartedRecurrenceResponse
+    ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
         request_model=RenameChatRequest, response_model=RenameChatResponse
     ),
@@ -3734,6 +3779,9 @@ def create_application(state: ChatAppState) -> Flask:
     )
     for suffix, view_func, methods in _PER_CHAT_ROUTES:
         _add_chat_route(application, suffix, view_func, methods)
+    application.add_url_rule(
+        "/api/recurring-chats/<key>/recurrences", view_func=_new_recurrence_endpoint, methods=["POST"]
+    )
     application.add_url_rule(
         "/api/chats/<chat_id>/agents/<agent_id>/subagents/<subagent_session_id>/events",
         view_func=_get_subagent_events,

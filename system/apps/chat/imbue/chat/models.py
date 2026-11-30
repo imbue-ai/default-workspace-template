@@ -1,6 +1,7 @@
 from datetime import datetime
 from enum import auto
 from pathlib import Path
+from typing import Literal
 from typing import Self
 
 from chat_background_tasks.markers import TaskSource
@@ -31,6 +32,8 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import SUBAGENT_KEY_SEPARATOR
+from imbue.chat.recurring_chats import RecurrenceOutcome
+from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
@@ -1277,6 +1280,42 @@ class StopAgentResponse(FrozenModel):
     """Response from the agent stop endpoint."""
 
     status: str = Field(description="Result of the stop operation")
+
+
+class NewRecurrenceRequest(FrozenModel):
+    """The body of ``POST /api/recurring-chats/<key>/recurrences``: every argument of ``newRecurrence`` but the key,
+    under the names of spec section 4.1."""
+
+    recipe: RecurrenceRecipe = Field(description="What the recurrence's agent is created from")
+    opening_message: str = Field(min_length=1, description="The first message of the recurrence, delivered as written")
+    request_id: str = Field(
+        min_length=1, description="The caller's id for the call; a repeat of it gets the first answer"
+    )
+    interrupt: bool = Field(default=False, description="Whether the call may stop a busy recurrence")
+    account: str | None = Field(
+        default=None, description="The account the recurrence runs on; null for the chat's own account"
+    )
+    adopt_chat_id: ChatId | None = Field(
+        default=None, description="An ordinary chat to enter under the key when the key has no chat; else null"
+    )
+
+
+class StartedRecurrenceResponse(FrozenModel):
+    """The answer ``started`` of ``POST /api/recurring-chats/<key>/recurrences``: the chat is on a new recurrence,
+    whose agent has taken the opening message."""
+
+    outcome: Literal[RecurrenceOutcome.STARTED] = Field(description="Always started")
+    chat_id: ChatId = Field(description="The recurring chat")
+    agent_id: str = Field(description="The new recurrence's agent")
+    recurrence: int = Field(ge=1, description="The recurrence's number")
+    recurrence_id: RecurrenceId = Field(description="The recurrence's id")
+    is_chat_created: bool = Field(description="Whether the call created the chat")
+    is_busy_replaced: bool = Field(description="Whether the call stopped a busy recurrence")
+    opening_event_id: str | None = Field(
+        description="The transcript event that opens the recurrence; null when the call created the chat"
+    )
+    name: str = Field(description="The chat's true (canonical) name")
+    display_name: str = Field(description="The chat's human-readable name")
 
 
 class ClaudeAuthStatusResponse(FrozenModel):
