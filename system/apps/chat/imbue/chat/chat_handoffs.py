@@ -1260,7 +1260,7 @@ class HandoffRunner:
             harness=handoff.target_harness,
             account_id=handoff.target_account_id,
             project_label=handoff.project_label,
-            recurrence=self._recurrence_of(chat_id, retiring.agent_id),
+            recurrence=self._recurrence_of(retiring.agent_id),
         )
         try:
             return self._replacement.create_successor(
@@ -1273,7 +1273,7 @@ class HandoffRunner:
         self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
         return None
 
-    def _recurrence_of(self, chat_id: ChatId, agent_id: str) -> RecurrenceMembership | None:
+    def _recurrence_of(self, agent_id: str) -> RecurrenceMembership | None:
         """The recurrence the agent's ``recurrence_id`` and ``recurrence_seq`` labels name, read off its tracked
         labels, since the record has no field for them; None for an agent without ``recurrence_id``, or one mngr no
         longer lists.
