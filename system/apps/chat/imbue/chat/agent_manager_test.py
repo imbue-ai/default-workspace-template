@@ -14345,3 +14345,15 @@ def test_a_recurrence_whose_undo_cannot_destroy_the_next_agent_removes_nothing_m
     assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
     assert record is not None and record.handoff is not None
     assert refusal_while_stuck.reason is RecurrenceRefusalReason.CONVERGING
+
+
+def test_a_recurrence_whose_pointer_file_cannot_be_written_is_refused_unavailable_with_nothing_touched(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: a pointer file that cannot be written refuses the call before anything is touched."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=0)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
