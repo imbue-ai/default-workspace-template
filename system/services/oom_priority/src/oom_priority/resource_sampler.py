@@ -347,9 +347,8 @@ def read_roots(
     roots: dict[int, Root] = {}
     for program, pid in supervisor_rpc.supervised_pids(supervisor_socket).items():
         roots[pid] = {"kind": "program", "program": program}
-    for agent_id, pids in registry.live_pids_by_agent_id(proc).items():
-        for pid in pids:
-            roots[pid] = {"kind": "chat", "agent_id": agent_id}
+    for pid, agent_id in registry.agent_ids_by_pid(proc).items():
+        roots[pid] = {"kind": "chat", "agent_id": agent_id}
     return roots
 
 
