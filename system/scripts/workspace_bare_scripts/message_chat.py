@@ -169,6 +169,9 @@ AGENT_FILES_LEFT: Mapping[str, str] = {
 UPDATES_CONFIG_PATH = "system/config/updates.toml"
 UPGRADE_AGENTS_KEY = "upgrade_agents"
 
+RECURRING_CHATS_PATH = "/api/recurring-chats"
+DEFAULT_RECURRENCE_TEMPLATE = "chat"
+
 CONNECT_TIMEOUT_SECONDS = 3.0
 # How long a 503 (chat app up, not ready) is retried before it is a failure. The
 # route's own revive-and-retry budget for a starting daemon is 15 seconds.
@@ -551,6 +554,65 @@ class CreateRequest:
         self.labels = dict(labels)
 
 
+class RecurrenceRequest:
+    """What ``--recurrence-key`` asks of ``newRecurrence``: the key, the recipe, the opening message, and the call's terms."""
+
+    def __init__(
+        self,
+        key: str,
+        title: str,
+        template: str,
+        labels: Mapping[str, str],
+        opening_message: str,
+        request_id: str,
+        is_interrupting: bool,
+        account: str | None,
+        adopt_chat_id: str | None,
+    ) -> None:
+        self.key = key
+        self.title = title
+        self.template = template
+        self.labels = dict(labels)
+        self.opening_message = opening_message
+        self.request_id = request_id
+        self.is_interrupting = is_interrupting
+        self.account = account
+        self.adopt_chat_id = adopt_chat_id
+
+
+def recurrence_request_path(key: str) -> str:
+    """The route of ``newRecurrence`` for the key, which goes into the path as it is: no character a key may
+    hold needs escaping there (spec section 4.3)."""
+    return f"{RECURRING_CHATS_PATH}/{key}/recurrences"
+
+
+def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
+    """The JSON ``newRecurrence``'s route is posted, under the argument names of spec section 4.1; a test in the
+    chat app pins these keys against the route's model."""
+    return {
+        "recipe": {
+            "title": request.title,
+            "template": request.template,
+            "labels": dict(request.labels),
+        },
+        "opening_message": request.opening_message,
+        "request_id": request.request_id,
+        "interrupt": request.is_interrupting,
+        "account": request.account,
+        "adopt_chat_id": request.adopt_chat_id,
+    }
+
+
+def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
+    answer = post_json(
+        base_url,
+        recurrence_request_path(request.key),
+        recurrence_request_body(request),
+    )
+    print(json.dumps(answer.body))
+    return EXIT_DELIVERED
+
+
 def _run_mngr(
     argv_before_file: list[str],
     text: str | None,
@@ -876,10 +938,24 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="NAME=VALUE",
         help="A label for the new chat's agent (auto_open=true surfaces its window); repeatable.",
     )
+    recurrence = parser.add_argument_group("starting a recurring chat's next recurrence")
+    recurrence.add_argument(
+        "--recurrence-key",
+        metavar="KEY",
+        help="Start the next recurrence of the recurring chat under this key, through the chat app, "
+        "and print its answer as JSON.",
+    )
+    recurrence.add_argument(
+        "--request-id",
+        metavar="ID",
+        help="This call's own id, the same on every repeat of it.",
+    )
     return parser
 
 
 def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.recurrence_key is not None:
+        return
     if args.create:
         if args.chat_id is not None:
             parser.error("--create makes a new chat; it takes no chat id")
@@ -1029,6 +1105,21 @@ def main(
     text = _read_message(parser, args, sys.stdin if stdin is None else stdin)
     if args.browser_fleet:
         text = wrap_browser_fleet_nudge(text)
+    if args.recurrence_key is not None:
+        return _start_recurrence(
+            chat_app_url(resolved_environ, Path.cwd()),
+            RecurrenceRequest(
+                key=args.recurrence_key,
+                title=args.name,
+                template=DEFAULT_RECURRENCE_TEMPLATE,
+                labels=_parse_labels(parser, args.label),
+                opening_message=text,
+                request_id=args.request_id,
+                is_interrupting=False,
+                account=None,
+                adopt_chat_id=None,
+            ),
+        )
     if args.create:
         request = CreateRequest(
             name=args.name,

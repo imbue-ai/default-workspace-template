@@ -1244,3 +1244,71 @@ def test_an_unarchived_member_with_no_readable_chat_seq_sends_nothing(
     assert f"agent agent-3 has no readable chat_seq ({unreadable_seq!r})" in (
         capsys.readouterr().err
     )
+
+
+def _run_recurrence(
+    *args: str,
+    stdin: str = "",
+    clock_step: float = 0.0,
+) -> tuple[int, list[float]]:
+    slept: list[float] = []
+    rc = message_chat.main(
+        list(args),
+        stdin=io.StringIO(stdin),
+        clock=_FakeClock(clock_step),
+        sleep=slept.append,
+    )
+    return rc, slept
+
+
+_RECURRENCES_PATH = "/api/recurring-chats/update/recurrences"
+
+_STARTED_BODY = {
+    "outcome": "started",
+    "chat_id": "agent-1f0a",
+    "agent_id": "agent-9c2e",
+    "recurrence": 42,
+    "is_chat_created": False,
+    "is_busy_replaced": True,
+    "opening_event_id": "agent-1f0a:switch:41",
+    "name": "updates",
+    "display_name": "Updates",
+}
+
+
+def test_a_recurrence_posts_the_whole_call_once_and_prints_the_started_answer_as_one_line(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_chat_app.answers = [(200, _STARTED_BODY)]
+
+    rc, slept = _run_recurrence(
+        "--recurrence-key",
+        "update",
+        "--name",
+        "Updates",
+        "--label",
+        "update_dispatch_attempt=a1",
+        "--request-id",
+        "a1",
+        "-m",
+        "/update-self",
+    )
+
+    assert rc == 0
+    assert slept == []
+    [(path, body)] = fake_chat_app.posted
+    assert path == _RECURRENCES_PATH
+    assert body == {
+        "recipe": {
+            "title": "Updates",
+            "template": "chat",
+            "labels": {"update_dispatch_attempt": "a1"},
+        },
+        "opening_message": "/update-self",
+        "request_id": "a1",
+        "interrupt": False,
+        "account": None,
+        "adopt_chat_id": None,
+    }
+    assert capsys.readouterr().out == json.dumps(_STARTED_BODY) + "\n"
+    assert _mngr_calls(fake_mngr) == []
