@@ -725,7 +725,7 @@ class RecurrenceRunner:
         the agent started in between.
 
         Returns the chat's secret requests pending once the agent is stopped, which the commit notes as abandoned: a
-        request filed after that is the next agent's (reading 35).
+        request filed after that is the next agent's.
         """
         self._deps.wait_for_sends_to_land(agent_id)
         self._end_runners(chat_id)

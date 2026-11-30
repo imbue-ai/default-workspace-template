@@ -2828,7 +2828,7 @@ class AgentManager:
     def list_idle_recurring_chat_ids(self) -> list[ChatId]:
         """The chats a key points at whose status, as the chat list reports it, is ``idle``: the OOM prioritizer
         places them first in the kill order (spec section 8.1). The status is trusted as it is answered for every
-        chat (Choice 25, point 1)."""
+        chat."""
         with self._lock:
             recurring_chats = self._recurring_chats
             if isinstance(recurring_chats, RecurringChatsError):
@@ -4254,7 +4254,7 @@ class AgentManager:
 
     def _pending_permission_requests_before(self, chat_id: ChatId, next_agent_id: str) -> tuple[str, ...]:
         """The permission requests every agent of the recurrence before ``next_agent_id`` on the chat's record left
-        pending (reading 34).
+        pending (spec section 7.3).
 
         The pending requests are known only for an agent whose transcript was read since the chat app started, so
         each agent's is read first, through its watcher; a watcher built for that alone is let go again. Lock not
@@ -4291,11 +4291,7 @@ class AgentManager:
             pruned_ids = prunable_agent_ids(self._recurrences_of_chat_locked(chat_id), self._kept_recurrences)
         if not pruned_ids:
             return
-        try:
-            result = self._run_mngr_destroy(pruned_ids)
-        except ConcurrencyGroupError as e:
-            _loguru_logger.warning("Chat {}: its pruned recurrences' agents could not be destroyed: {}", chat_id, e)
-            return
+        result = self._run_mngr_destroy(pruned_ids)
         if result.returncode != 0:
             _loguru_logger.warning(
                 "Chat {}: its pruned recurrences' agents were not destroyed (exit {}): {}",

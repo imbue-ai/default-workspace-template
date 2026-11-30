@@ -15589,8 +15589,8 @@ def _hand_off_inside_the_recurrence(chat: _RecurringChat) -> str:
 def test_a_recurrence_notes_the_permission_requests_every_agent_of_the_previous_recurrence_left_pending(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3 and reading 34: a request filed by an agent the user then handed off inside the recurrence
-    is the recurrence's too, and is known only once that agent's transcript is read, which the commit does first."""
+    """Spec section 7.3: a request filed by an agent the user then handed off inside the recurrence is the
+    recurrence's too, and is known only once that agent's transcript is read, which the commit does first."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     transcripts = _watch_transcripts_with_pending_requests(chat)
@@ -15620,7 +15620,8 @@ def _read_secret_requests_from(chat: _RecurringChat) -> SecretRequestStore:
 def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_is_stopped_and_none_filed_after(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 35: a request the next agent files before the commit is its own, and is not dropped later."""
+    """Spec section 7.3: the secret requests noted are those pending once the previous agent is stopped; a request
+    the next agent files before the commit is its own, and is not dropped later."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     secret_requests = _read_secret_requests_from(chat)
@@ -15644,8 +15645,8 @@ def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_
 def test_the_requests_a_commit_that_could_not_write_the_record_noted_are_written_when_the_next_call_finishes_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 34: the ids are noted at the commit and kept with it, so the key's next call, which finishes the
-    commit, writes them into the key's entry."""
+    """Spec section 5.2, step 7: the ids are noted at the commit and kept with it, so the key's next call, which
+    finishes the commit, writes them into the key's entry."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -15743,9 +15744,8 @@ def _keyed_entry(chat_id: ChatId) -> RecurringChatEntry:
 def test_the_idle_recurring_chats_are_the_keyed_chats_whose_status_the_chat_list_reports_as_idle(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Spec section 8.1 and Choice 25, point 1: "idle" is the chat's status word as every chat's status is answered,
-    trusted as it is; a working, background, attention, stopped or converging chat is not idle, and neither set
-    holds an ordinary chat."""
+    """Spec section 8.1: "idle" is the chat's status word as every chat's status is answered, trusted as it is; a
+    working, background, attention, stopped or converging chat is not idle, and the set holds no ordinary chat."""
     idle, working, background, attention, stopped, converging, ordinary = (
         ChatId(f"agent-{uuid4().hex}") for _ in range(7)
     )
