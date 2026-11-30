@@ -5,6 +5,7 @@ The manager holds the state: its lock, the pointer file's copy, and the calls ru
 """
 
 from collections.abc import Callable
+from datetime import datetime
 from enum import auto
 
 from pydantic import Field
@@ -12,12 +13,16 @@ from pydantic import Field
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
+from imbue.chat.recurring_chats import FinishedRecurrenceRequest
+from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.pure import pure
 
 
 class RecurrenceRefusalReason(LowerCaseStrEnum):
@@ -51,6 +56,44 @@ class RecurrenceStarted(FrozenModel):
     name: str = Field(description="The chat's true (canonical) name")
     display_name: str = Field(description="The chat's human-readable name")
     answer: StartedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
+
+
+@pure
+def entry_of_first_call_in_flight(call: RecurrenceCall, chat_id: ChatId) -> RecurringChatEntry:
+    """A key's entry while its first call creates the chat: no recurrence has started, and the chat's first agent,
+    which carries the chat's id, is the one the call creates."""
+    return RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=0,
+        started_at=None,
+        last_request=None,
+        in_flight=RecurrenceCallInFlight(
+            request_id=call.request_id,
+            handoff_id=None,
+            next_agent_id=str(chat_id),
+            recipe=call.recipe,
+            opening_message=call.opening_message,
+            account=call.account,
+            interrupt=call.interrupt,
+            is_busy_replaced=False,
+        ),
+        abandoned_requests=(),
+    )
+
+
+@pure
+def entry_of_first_recurrence_started(
+    request_id: str, started: RecurrenceStarted, started_at: datetime
+) -> RecurringChatEntry:
+    """A key's entry once the call that created its chat has been answered: recurrence 1, nothing in flight."""
+    return RecurringChatEntry(
+        chat_id=started.chat_id,
+        recurrence=started.answer.recurrence,
+        started_at=started_at,
+        last_request=FinishedRecurrenceRequest(request_id=request_id, answer=started.answer),
+        in_flight=None,
+        abandoned_requests=(),
+    )
 
 
 class RecurrenceDeps(FrozenModel):

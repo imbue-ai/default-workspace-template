@@ -112,6 +112,8 @@ from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import RecurrenceStarted
+from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
+from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -238,9 +240,7 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import parse_chat_ref
-from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
-from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
@@ -3858,21 +3858,23 @@ class AgentManager:
         self._recurring_chats = recurring_chats
 
     def _close_started_recurrence(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
-        entry = RecurringChatEntry(
-            chat_id=started.chat_id,
-            recurrence=started.answer.recurrence,
-            started_at=datetime.now(timezone.utc),
-            last_request=FinishedRecurrenceRequest(request_id=request_id, answer=started.answer),
-            in_flight=None,
-            abandoned_requests=(),
-        )
+        entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
         with self._lock:
             self._write_recurring_chats_locked(self._recurring_chats.with_entry(key, entry))
 
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceStarted:
         """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
-        recurrence 1."""
-        return self._recurrence_runner().create_recurring_chat(key, call, ChatId(str(AgentId())))
+        recurrence 1.
+
+        The key's entry is written with the call in flight before anything is created, so that a restart in the
+        middle of the call finds what to finish or undo.
+        """
+        chat_id = ChatId(str(AgentId()))
+        with self._lock:
+            self._write_recurring_chats_locked(
+                self._recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
+            )
+        return self._recurrence_runner().create_recurring_chat(key, call, chat_id)
 
     def _resume_handoffs(self) -> None:
         """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""
