@@ -30,7 +30,7 @@ skill = "inbox-digest"
 | `day_of_month` | The day a monthly routine is due. |
 | `once` | A single local moment (`2026-11-03T15:00`) instead of `every`; done after one success. |
 | `command` | The argv to run, from the repo root, with the agent environment. |
-| `skill` | The skill to run in the routine's chat (`/<skill>` after a `/clear`). |
+| `skill` | The skill to run in the routine's chat (`/<skill>`, opening a new recurrence of it). |
 | `enabled` | The default switch (`true`); the user's choice lives in the state. |
 | `timeout` | How long a run may take (`1h`). |
 | `retry_after` | How long after a failed run the next attempt may start (`2m`). |
@@ -105,15 +105,20 @@ used, an `outcome` that says how a failed run ended better than its exit code
 chat, a timed-out wake is a timed-out run, and a restarted chat shows as the
 run's warning).
 
-A skill run asks the chat app for the routine's chat (creating it from the
-`automation` template on the first run), restarts it if the previous run is
-still going (and says so as a warning on the new run), sends `/clear` and
-`/<skill>`, and waits until the chat is idle with an agent reply, which
-becomes the run's summary. A chat waiting on the user marks the run blocked
-and tells the feed; past the timeout the chat is interrupted. The run is in the
-ledger before the skill's command is sent, so the agent finds what started it
-as the newest record of `routines runs <id> --limit 1 --format json`: its
-`outcome` is null and its `trigger` is `SCHEDULED` or `MANUAL`.
+A skill run makes one call of the chat app's `newRecurrence` under the key
+`routine:<id>`, with `/<skill>` as the opening message: the chat app creates
+the routine's chat from the `automation` template on the first run, replaces
+the previous run if it is still going (the new run says so as a warning), and
+starts the run in a new recurrence of the chat. A chat in the middle of a
+change is asked again, and a chat app that gives no answer is waited for,
+until the run's timeout. The run then waits until the chat is idle with an
+agent reply, which becomes the run's summary. A chat waiting on the user marks
+the run blocked and tells the feed; past the timeout the chat is interrupted.
+The run is in the ledger before the skill's command is sent, so the agent
+finds what started it as the newest record of
+`routines runs <id> --limit 1 --format json`: its `outcome` is null and its
+`trigger` is `SCHEDULED` or `MANUAL`. Removing a routine stops its chat and
+removes its key; the chat stays as an ordinary chat.
 
 The due moment is the last success plus the cadence, moved to `at` on that day
 (the day the successful run started, so a run that crosses midnight claims no

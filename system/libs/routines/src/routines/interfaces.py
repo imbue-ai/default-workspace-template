@@ -158,7 +158,8 @@ class ChatAppInterface(MutableModel, ABC):
         adopt_chat_id: str | None,
         wait: timedelta,
     ) -> RecurrenceAnswer:
-        """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence, waiting for the answer."""
+        """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence; raises ChatAppNoAnswerError
+        when no answer came, and ChatAppError for an answer that cannot be read."""
 
     @abstractmethod
     def remove_recurrence_key(self, routine_id: RoutineId) -> None:

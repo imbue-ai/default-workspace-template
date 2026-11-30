@@ -524,8 +524,8 @@ def remove_command(routine_id: str) -> None:
     help=f"How long to wait for the agent's turn; the routine's timeout, else {DEFAULT_WAKE_TIMEOUT}",
 )
 def wake_command(skill: str, routine_id: str | None, title: str | None, timeout: str | None) -> None:
-    """Wake the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a waiting agent are
-    recorded on the run and the agent's summary becomes the run's."""
+    """Start a new recurrence of the routine's chat with /<skill> and wait for the turn; inside a run, the chat and a
+    waiting agent are recorded on the run and the agent's summary becomes the run's."""
     service = _service()
     raw_run_id = os.environ.get(RUN_ID_ENV, "")
     try:

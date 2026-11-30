@@ -172,6 +172,8 @@ def _wait_for_started_turn(
     on_blocked: Callable[[], None],
     on_chat_known: Callable[[str], None],
 ) -> WakeOutcome:
+    """Tell the run the chat, and wait for the turn of the recurrence the call started, whose reply follows the
+    event that opens it."""
     on_chat_known(started.chat_id)
     warnings = (RunWarning.RESTARTED_PREVIOUS_RUN,) if started.is_busy_replaced else ()
     try:
@@ -195,7 +197,9 @@ def wake_skill(
     routine_id: RoutineId,
     title: str,
     skill: str,
+    # The chat the routine's state names: offered to be taken up, and what a wake that starts nothing reports.
     known_chat_id: str | None,
+    # Carried by every attempt, so that a repeat of a call that did start gets that call's answer.
     request_id: RecurrenceRequestId,
     timeout: timedelta,
     chat_app: ChatAppInterface,
@@ -205,7 +209,9 @@ def wake_skill(
     # Told the chat id as soon as one is known, so the state keeps it even if the run is cut short.
     on_chat_known: Callable[[str], None],
 ) -> WakeOutcome:
-    """Section 6.4 of the spec: start a new recurrence of the routine's chat, wait for the turn, summarize."""
+    """Section 6.4 of the spec: call newRecurrence under the routine's key with its slash command, asking again
+    while the chat is converging or the chat app gives no answer, until the deadline; then wait for the turn and
+    summarize."""
     deadline = clock.now() + timeout
     # What kept the recurrence from starting, which a wake that runs out of time reports.
     hold_up = NOT_STARTED_IN_TIME_SUMMARY
