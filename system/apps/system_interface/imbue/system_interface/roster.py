@@ -1,15 +1,14 @@
 """The roster (the multiplayer spec, section 4.2): everyone who may be in the workspace, in display order.
 
-The owner first (under ``user:<id>`` once they have heartbeated as an account, else the synthetic ``owner`` key),
-then every account the people's grants name, then every account a domain grant admitted (anyone with a presence
-record whose email's domain the grants still name), then every invited email that no listed person carries, then
-every visiting agent the
-gateway's grants name, and the workspace's own agent last. A person's name and picture are their profile, else what
-their arrival or the desktop's identities sidecar recorded of them; an invited email has neither; a visiting agent
-has the name it joined under; the workspace agent is named after the workspace and pictured by the selected avatar
-design. Presence comes from the heartbeat files for people and from the gateway's last-seen record for visiting
-agents, under one connected window. Handles are assigned in roster order, so a collision suffixes the later entry;
-the workspace agent's ``agent`` is reserved before anyone else's.
+The owner first (under ``user:<id>`` once they have heartbeated as an account, else the synthetic ``owner`` key), then
+every account the people's grants name, then every account a domain grant admitted (anyone with a presence record whose
+email's domain the grants still name), then every invited email that no listed person carries, then every visiting
+agent the gateway's grants name, and the workspace's own agent last. A person's name and picture are their profile,
+else what their arrival or the desktop's identities sidecar recorded of them; an invited email has neither; a visiting
+agent has the name it joined under; the workspace agent is named after the workspace and pictured by the selected
+avatar design. Presence comes from the heartbeat files for people and from the gateway's last-seen record for visiting
+agents, under one connected window. Handles are assigned in roster order, so a collision suffixes the later entry; the
+workspace agent's ``agent`` is reserved before anyone else's.
 
 ``GET /api/roster`` answers the document, and ``roster_updated`` carries the same body whenever presence changes
 (someone came or went, or a person's newest input time moved), a grants file or the desktop's identities sidecar
