@@ -147,6 +147,15 @@ class ReplacementStepError(RuntimeError):
     caller fails, retries or undoes."""
 
 
+class SuccessorAccountError(ReplacementStepError):
+    """The account a successor was to be created on is gone; the text is the account store's."""
+
+
+class SuccessorCreateError(ReplacementStepError):
+    """A successor's ``mngr create`` failed; the text is the notice a failed create shows: the reason, then the
+    last lines mngr printed."""
+
+
 class SuccessorUntrackedError(HandoffStepError):
     """The successor exists but the observe stream has not listed it yet: nothing is wrong, and the record
     keeps its phase for the next resume rather than failing."""
@@ -443,17 +452,52 @@ class SuccessorCreateSpec(FrozenModel):
     )
 
 
+class SuccessorCreation(FrozenModel):
+    """Which agent a replacement creates as the chat's next, and what its create names beyond what every agent of
+    the chat is created with."""
+
+    agent_id: str = Field(
+        description="The successor's id, minted before its create so a later attempt can tell whether it landed"
+    )
+    seq: int = Field(ge=2, description="The successor's sequence number in the chat")
+    chat_name: str = Field(description="The chat's canonical mngr name, which the successor takes over")
+    chat_title: str = Field(description="The name the user sees")
+    harness: HarnessType = Field(description="The harness the successor runs")
+    account_id: str = Field(
+        description="The account the successor is bound to; a room, which runs on none, ignores it"
+    )
+    project_label: str = Field(description="The project label to carry, '' for none")
+    create_template: CreateTemplate = Field(
+        default=CreateTemplate.CHAT, description="The role template the successor is built from"
+    )
+    labels: tuple[str, ...] = Field(
+        default=(),
+        description=(
+            "``KEY=VALUE`` labels beyond the chat membership and its idle compaction setting, which every "
+            "successor carries"
+        ),
+    )
+
+
 class ReplacementDeps(FrozenModel):
     """What the replacement steps need from the manager and the app state, bound once."""
 
     model_config = {"arbitrary_types_allowed": True}
 
     mngr_binary: str
+    # The primary agent's work dir: where the successor's create runs, like every chat create.
+    work_dir: Path
+    shutdown_event: ShutdownEvent
     get_agent_state: Callable[[str], AgentStateItem | None]
     get_agent_info: Callable[[str], AgentInfo | None]
+    resolve_account: Callable[[str], Account]
     # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
     stop_agent: Callable[[AgentInfo], None]
+    # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
+    destroy_agent: Callable[[str], None]
     note_agent_renamed: Callable[[str, str, Mapping[str, str]], None]
+    build_create_command: Callable[[SuccessorCreateSpec], list[str]]
+    get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
     now: Callable[[], datetime]
 
 
@@ -530,17 +574,114 @@ class ReplacementSteps:
             )
         self._deps.note_agent_renamed(retiring.agent_id, archival_name, labels)
 
+    def create_successor(
+        self,
+        chat_id: ChatId,
+        creation: SuccessorCreation,
+        # The caller's last check before a create goes out, run once no agent holds the id and the account has
+        # resolved; raising from it calls the create off.
+        before_create: Callable[[], None],
+    ) -> AgentStateItem:
+        """Create the successor under its pre-minted id, or adopt the agent an earlier attempt already made under it.
+
+        Returns the state to track it by. Raises ``SuccessorAccountError`` when its account is gone and
+        ``SuccessorCreateError`` when the create fails.
+        """
+        existing = self._deps.get_agent_state(creation.agent_id)
+        if existing is not None:
+            logger.info(
+                "{} of chat {}: adopting agent {} from an earlier attempt", self._operation, chat_id, creation.agent_id
+            )
+            return existing
+        account_id = self._resolved_account_id(creation)
+        before_create()
+        spec = SuccessorCreateSpec(
+            name=creation.chat_title,
+            chat_id=chat_id,
+            agent_id=creation.agent_id,
+            harness=creation.harness,
+            project_id=creation.project_label,
+            account_id=account_id,
+            extra_labels=(
+                f"chat_id={chat_id}",
+                f"chat_seq={creation.seq}",
+                self._deps.get_autocompact_state(chat_id).label,
+                *creation.labels,
+            ),
+            create_template=creation.create_template,
+        )
+        command = self._deps.build_create_command(spec)
+        first_error = self._run_create(chat_id, command, spec.harness)
+        error = (
+            self._recreate_after_destroying_half_made(chat_id, creation.agent_id, command, spec.harness)
+            if first_error is not None and is_duplicate_id_refusal(first_error, creation.agent_id)
+            else first_error
+        )
+        if error is not None:
+            raise SuccessorCreateError(error)
+        return _successor_state(creation.chat_name, spec, self._deps.work_dir)
+
+    def _resolved_account_id(self, creation: SuccessorCreation) -> str:
+        """The id of the account the successor is created on, once it is known to be there still; '' for a room,
+        which runs on no account (the multiplayer spec, section 7.6)."""
+        if creation.harness is HarnessType.ROOM:
+            return ""
+        try:
+            return self._deps.resolve_account(creation.account_id).id
+        except AccountError as e:
+            raise SuccessorAccountError(str(e)) from e
+
+    def _recreate_after_destroying_half_made(
+        self, chat_id: ChatId, successor_id: str, command: list[str], harness: HarnessType
+    ) -> str | None:
+        """Destroy the half-made agent holding the successor's id and run the create once more.
+
+        A create this process did not see finish left an agent mngr refuses to reuse the id of.
+        Returns the second create's failure notice, or None when it succeeded.
+        """
+        logger.warning("{} of chat {}: destroying the half-made agent {}", self._operation, chat_id, successor_id)
+        try:
+            self._deps.destroy_agent(successor_id)
+        except AgentDestroyError as e:
+            logger.warning(
+                "{} of chat {}: could not destroy the half-made agent {}: {}",
+                self._operation,
+                chat_id,
+                successor_id,
+                e,
+            )
+        return self._run_create(chat_id, command, harness)
+
+    def _run_create(self, chat_id: ChatId, command: list[str], harness: HarnessType) -> str | None:
+        """Run the successor's create on ``harness``; None on success, else the notice a failed create shows."""
+        output_tail = CreationOutputTail()
+        logger.info("{} of chat {}: mngr create: {}", self._operation, chat_id, shlex.join(command))
+        try:
+            result = run_local_command_modern_version(
+                command=command,
+                cwd=self._deps.work_dir,
+                env=create_command_env(harness, os.environ),
+                is_checked=False,
+                trace_output=True,
+                trace_on_line_callback=output_tail,
+                shutdown_event=self._deps.shutdown_event,
+                timeout=_CREATE_TIMEOUT_SECONDS,
+            )
+        except (OSError, ConcurrencyGroupError) as e:
+            logger.opt(exception=e).error("{} of chat {}: error creating the successor", self._operation, chat_id)
+            return failure_notice(str(e), output_tail.text())
+        if result.returncode == 0:
+            return None
+        return failure_notice(f"mngr create exited with code {result.returncode}", output_tail.text())
+
 
 class HandoffDeps(ReplacementDeps):
     """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
     take, and what only a handoff does."""
 
     host_dir: Path
-    # The primary agent's work dir: where the successor's create runs, like every chat create.
-    work_dir: Path
     chat_files_root: Path
     prompt_template_path: Path
-    shutdown_event: ShutdownEvent
     read_record: Callable[[ChatId], ChatRecord | None]
     # Replace the record's handoff entry under the manager's lock, given the current record;
     # raises ``HandoffCancelledError`` when the record no longer carries this handoff.
@@ -549,7 +690,6 @@ class HandoffDeps(ReplacementDeps):
     # with the message route's hold, so a send can never be appended to a handoff that just
     # finished. Raises ``HandoffCancelledError`` for another handoff.
     take_next_held_send: Callable[[ChatId, str], HeldSend | None]
-    resolve_account: Callable[[str], Account]
     # The send path the message route takes, revival included; raises ``SendFailedError``.
     deliver: Callable[[AgentInfo, str, str], SendOutcome]
     # Told of a held send that never landed (``HeldSendDelivery.report_undelivered``).
@@ -565,11 +705,7 @@ class HandoffDeps(ReplacementDeps):
     ensure_watcher: Callable[[AgentInfo], TranscriptReader]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
-    # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
-    destroy_agent: Callable[[str], None]
     note_agent_created: Callable[[AgentStateItem], None]
-    build_create_command: Callable[[SuccessorCreateSpec], list[str]]
-    get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
     broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
     monotonic: Callable[[], float]
     sleep: Callable[[float], None]
@@ -939,48 +1075,25 @@ class HandoffRunner:
 
         Returns its tracked state, or None once the failed phase has been written.
         """
-        existing = self._deps.get_agent_state(handoff.next_agent_id)
-        if existing is not None:
-            logger.info(
-                "Handoff of chat {}: adopting agent {} from an earlier attempt", chat_id, handoff.next_agent_id
-            )
-            return existing
-        # A room runs on no account (the multiplayer spec, section 7.6).
-        account_id = ""
-        if handoff.target_harness is not HarnessType.ROOM:
-            try:
-                account_id = self._deps.resolve_account(handoff.target_account_id).id
-            except AccountError as e:
-                self._fail(
-                    chat_id, handoff_id, f"The account the chat was moving to is gone: {e}", HandoffFailedStep.START
-                )
-                return None
-        if handoff.prompt is None and not handoff.is_fresh_start:
-            raise HandoffStepError(f"the handoff of chat {chat_id} reached switching with no prompt for the successor")
-        spec = SuccessorCreateSpec(
-            name=handoff.chat_title,
-            chat_id=chat_id,
+        creation = SuccessorCreation(
             agent_id=handoff.next_agent_id,
+            seq=handoff.next_seq,
+            chat_name=handoff.chat_name,
+            chat_title=handoff.chat_title,
             harness=handoff.target_harness,
-            project_id=handoff.project_label,
-            account_id=account_id,
-            extra_labels=(
-                f"chat_id={chat_id}",
-                f"chat_seq={handoff.next_seq}",
-                self._deps.get_autocompact_state(chat_id).label,
-            ),
+            account_id=handoff.target_account_id,
+            project_label=handoff.project_label,
         )
-        command = self._deps.build_create_command(spec)
-        first_error = self._run_create(chat_id, command, spec.harness)
-        error = (
-            self._recreate_after_destroying_half_made(chat_id, handoff.next_agent_id, command, spec.harness)
-            if first_error is not None and is_duplicate_id_refusal(first_error, handoff.next_agent_id)
-            else first_error
-        )
-        if error is not None:
-            self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
-            return None
-        return _successor_state(handoff, spec, self._deps.work_dir)
+        try:
+            return self._replacement.create_successor(
+                chat_id, creation, lambda: _refuse_a_create_with_no_prompt(chat_id, handoff)
+            )
+        except SuccessorAccountError as e:
+            error = f"The account the chat was moving to is gone: {e}"
+        except SuccessorCreateError as e:
+            error = str(e)
+        self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
+        return None
 
     def _apply_model_pick(self, chat_id: ChatId, handoff_id: str, handoff: ChatHandoffRecord) -> bool:
         """Put the successor on the model the user picked, or fail the switch at that step. True when it is set.
@@ -1015,23 +1128,6 @@ class HandoffRunner:
             )
         return successor_info
 
-    def _recreate_after_destroying_half_made(
-        self, chat_id: ChatId, successor_id: str, command: list[str], harness: HarnessType
-    ) -> str | None:
-        """Destroy the half-made agent holding the successor's id and run the create once more.
-
-        A create this process did not see finish left an agent mngr refuses to reuse the id of.
-        Returns the second create's failure notice, or None when it succeeded.
-        """
-        logger.warning("Handoff of chat {}: destroying the half-made agent {}", chat_id, successor_id)
-        try:
-            self._deps.destroy_agent(successor_id)
-        except AgentDestroyError as e:
-            logger.warning(
-                "Handoff of chat {}: could not destroy the half-made agent {}: {}", chat_id, successor_id, e
-            )
-        return self._run_create(chat_id, command, harness)
-
     def _fail(self, chat_id: ChatId, handoff_id: str, error: str, step: HandoffFailedStep) -> None:
         """The failed phase (spec 5.10): the chat lists its retiring agent, the page shows why, and a retry reruns ``step``."""
         logger.warning("Handoff of chat {} failed at its {} step: {}", chat_id, step.value, error)
@@ -1044,28 +1140,6 @@ class HandoffRunner:
                 to_update(current.field_ref().failed_step, step),
             ),
         )
-
-    def _run_create(self, chat_id: ChatId, command: list[str], harness: HarnessType) -> str | None:
-        """Run the successor's create on ``harness``; None on success, else the notice the failed phase shows."""
-        output_tail = CreationOutputTail()
-        logger.info("Handoff of chat {}: mngr create: {}", chat_id, shlex.join(command))
-        try:
-            result = run_local_command_modern_version(
-                command=command,
-                cwd=self._deps.work_dir,
-                env=create_command_env(harness, os.environ),
-                is_checked=False,
-                trace_output=True,
-                trace_on_line_callback=output_tail,
-                shutdown_event=self._deps.shutdown_event,
-                timeout=_CREATE_TIMEOUT_SECONDS,
-            )
-        except (OSError, ConcurrencyGroupError) as e:
-            logger.opt(exception=e).error("Handoff of chat {}: error creating the successor", chat_id)
-            return failure_notice(str(e), output_tail.text())
-        if result.returncode == 0:
-            return None
-        return failure_notice(f"mngr create exited with code {result.returncode}", output_tail.text())
 
     def _adopt_successor(
         self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
@@ -1286,16 +1360,23 @@ def created_chat_agent_labels(
 
 
 @pure
-def _successor_state(handoff: ChatHandoffRecord, spec: SuccessorCreateSpec, work_dir: Path) -> AgentStateItem:
+def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) -> AgentStateItem:
     """The tracked state a freshly created successor gets, with the labels its create gave it."""
     return AgentStateItem(
-        id=handoff.next_agent_id,
-        name=handoff.chat_name,
+        id=spec.agent_id,
+        name=chat_name,
         state="RUNNING",
         labels=created_chat_agent_labels(spec.name, spec.account_id, spec.project_id, spec.extra_labels),
         work_dir=str(work_dir),
-        harness=handoff.target_harness,
+        harness=spec.harness,
     )
+
+
+@pure
+def _refuse_a_create_with_no_prompt(chat_id: ChatId, handoff: ChatHandoffRecord) -> None:
+    """Raise for a handoff that is no fresh start and has no prompt: its successor would have nothing to start from."""
+    if handoff.prompt is None and not handoff.is_fresh_start:
+        raise HandoffStepError(f"the handoff of chat {chat_id} reached switching with no prompt for the successor")
 
 
 @pure
