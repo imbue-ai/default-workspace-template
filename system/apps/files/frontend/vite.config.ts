@@ -3,13 +3,26 @@ import tailwindcss from "@tailwindcss/vite";
 import { configDefaults } from "vitest/config";
 import path from "path";
 import { themeBoot } from "@imbue/workspace-ui/src/themes/themeBoot";
+import { pdfRuntimeAssets } from "./src/pdf/runtimeAssets";
+
+// A minified bundle drops PDF.js's own licence header, so the two bundles holding PDF.js carry this one.
+const PDFJS_BANNER =
+  "/*! PDF.js, Copyright Mozilla Foundation, licensed under the Apache License, Version 2.0 " +
+  "(http://www.apache.org/licenses/LICENSE-2.0); its licence ships with this build at pdfjs/LICENSE. */";
 
 export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, "dist/**"],
   },
-  // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3).
-  plugins: [tailwindcss(), themeBoot()],
+  // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3);
+  // pdfRuntimeAssets ships PDF.js's character maps, standard fonts, and image decoders under pdfjs/.
+  plugins: [tailwindcss(), themeBoot(), pdfRuntimeAssets()],
+  // The PDF frame's viewer and PDF.js's worker (src/pdf/PdfViewer.ts imports both with `?worker&url`): each one
+  // self-contained classic script, which the frame, having no origin, can run from a `blob:` URL.
+  worker: {
+    format: "iife",
+    rollupOptions: { output: { banner: PDFJS_BANNER } },
+  },
   root: ".",
   resolve: {
     alias: {
@@ -31,5 +44,8 @@ export default defineConfig({
     outDir: path.resolve(__dirname, "../static"),
     emptyOutDir: true,
     assetsDir: "",
+    // The pictures PDF.js's stylesheet draws with are inlined, since the PDF frame cannot fetch; any other file stays
+    // a file.
+    assetsInlineLimit: (file) => (file.includes("/pdfjs-dist/legacy/web/images/") ? true : undefined),
   },
 });

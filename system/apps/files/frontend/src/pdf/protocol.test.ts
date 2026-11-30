@@ -18,8 +18,9 @@ describe("what the PDF frame may ask of the page", () => {
       kind: "cMapUrl",
       filename: "UniJIS-UCS2-H.bcmap",
     });
-    expect(readFrameMessage({ type: "asset", id: 1, kind: "standardFontDataUrl", filename: "FoxitSerif.pfb" })).not
-      .toBeNull();
+    expect(
+      readFrameMessage({ type: "asset", id: 1, kind: "standardFontDataUrl", filename: "FoxitSerif.pfb" }),
+    ).not.toBeNull();
     expect(readFrameMessage({ type: "asset", id: 1, kind: "wasmUrl", filename: "openjpeg.wasm" })).not.toBeNull();
   });
 
@@ -35,14 +36,25 @@ describe("what the PDF frame may ask of the page", () => {
   });
 
   it("takes a link only to the web, mail, or a phone", () => {
-    for (const url of ["https://example.com/a?b#c", "http://example.com/", "mailto:kim@example.com", "tel:+15550100"]) {
+    for (const url of [
+      "https://example.com/a?b#c",
+      "http://example.com/",
+      "mailto:kim@example.com",
+      "tel:+15550100",
+    ]) {
       expect(readFrameMessage({ type: "link", url, isNewWindow: false })).toEqual({
         type: "link",
         url,
         isNewWindow: false,
       });
     }
-    for (const url of ["javascript:alert(1)", "data:text/html,hi", "blob:null/1", "file:///etc/passwd", "/notes.txt"]) {
+    for (const url of [
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "blob:null/1",
+      "file:///etc/passwd",
+      "/notes.txt",
+    ]) {
       expect(readFrameMessage({ type: "link", url, isNewWindow: false })).toBeNull();
     }
     expect(readFrameMessage({ type: "link", url: "https://example.com/", isNewWindow: "yes" })).toBeNull();

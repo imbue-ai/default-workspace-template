@@ -120,7 +120,9 @@ describe("a PDF's session with its frame", () => {
     fetch.mockResolvedValueOnce(new Response(new Uint8Array(10)));
     await session.receive({ type: "range", begin: 65536, end: 131072 });
     expect(session.state).toMatchObject({ status: "failed", reason: "read" });
-    expect(session.state.status === "failed" && session.state.message).toMatch(/changed/);
+    expect(session.state.status === "failed" && session.state.reason === "read" && session.state.message).toMatch(
+      /changed/,
+    );
   });
 
   it("follows the document's state and its zoom, and steers the frame only once it is open", async () => {

@@ -16,7 +16,8 @@
   "dependencies": {
     "@imbue/workspace-ui": "0.1.0",
     "@panzoom/panzoom": "^4.6.2",
-    "mithril": "^2.2.7"
+    "mithril": "^2.2.7",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",

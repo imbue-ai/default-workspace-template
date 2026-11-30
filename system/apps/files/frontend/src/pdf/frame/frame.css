@@ -1,0 +1,24 @@
+/* The PDF frame's own look over PDF.js's viewer stylesheet. The frame is transparent, so the pages sit on the Files
+   page's own background, whatever theme it wears. */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+}
+
+#viewerContainer {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.pdfViewer.removePageBorders {
+  padding: 16px 0;
+}
+
+.pdfViewer.removePageBorders .page {
+  margin: 0 auto 16px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+}

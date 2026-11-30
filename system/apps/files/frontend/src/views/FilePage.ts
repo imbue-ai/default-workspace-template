@@ -20,6 +20,7 @@ import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
 import { childPath, nameOf, parentOf } from "../models/paths";
+import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
@@ -153,7 +154,7 @@ function body(page: FilePageModel): m.Children {
         m("audio", { src: url, controls: true, class: "w-[min(480px,100%)]" }),
       ]);
     case "pdf":
-      return m("iframe.files-file-frame", { src: url, title: name, class: "h-full w-full border-0" });
+      return m(LazyPdfViewer, { path, onDownload: () => downloadFile(page, path) });
     case "text": {
       const text = page.text;
       if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));

@@ -4,11 +4,15 @@ import { ServerError } from "../models/server";
 import { RANGE_CHUNK_BYTES } from "./protocol";
 import { contentRangeLength, openRanged, readRange } from "./ranges";
 
-function bytes(...values: number[]): Uint8Array {
+function bytes(...values: number[]): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(values);
 }
 
-function answer(status: number, body: Uint8Array | string, headers: Record<string, string> = {}): Response {
+function answer(
+  status: number,
+  body: Uint8Array<ArrayBuffer> | string,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(status === 304 ? null : body, { status, headers });
 }
 
@@ -50,7 +54,9 @@ describe("opening a PDF", () => {
   });
 
   it("keeps the whole file when the server sends it all", async () => {
-    const { fetch } = fetchAnswering(answer(200, bytes(9, 8, 7, 6), { "Last-Modified": "Mon, 30 Nov 2026 10:00:00 GMT" }));
+    const { fetch } = fetchAnswering(
+      answer(200, bytes(9, 8, 7, 6), { "Last-Modified": "Mon, 30 Nov 2026 10:00:00 GMT" }),
+    );
     const opening = await openRanged("/a.pdf", fetch);
     expect(opening.length).toBe(4);
     expect(opening.initial).toEqual(bytes(9, 8, 7, 6));
@@ -66,7 +72,9 @@ describe("opening a PDF", () => {
 
   it("fails in the server's words", async () => {
     const { fetch } = fetchAnswering(answer(404, "There's nothing at /a.pdf."));
-    await expect(openRanged("/a.pdf", fetch)).rejects.toThrow(new ServerError("Couldn't read /a.pdf: There's nothing at /a.pdf.", 404));
+    await expect(openRanged("/a.pdf", fetch)).rejects.toThrow(
+      new ServerError("Couldn't read /a.pdf: There's nothing at /a.pdf.", 404),
+    );
   });
 
   it("fails on a range that does not start at the file's start", async () => {
@@ -77,7 +85,9 @@ describe("opening a PDF", () => {
 
 describe("reading a later range", () => {
   it("asks for exactly those bytes, of the version first opened", async () => {
-    const { fetch, headersOf } = fetchAnswering(answer(206, bytes(4, 5), { "Content-Range": "bytes 65536-65537/100000" }));
+    const { fetch, headersOf } = fetchAnswering(
+      answer(206, bytes(4, 5), { "Content-Range": "bytes 65536-65537/100000" }),
+    );
     const read = await readRange("/a.pdf", 65536, 65538, '"v1"', fetch);
     expect(read).toEqual(bytes(4, 5));
     expect(headersOf(0).get("Range")).toBe("bytes=65536-65537");

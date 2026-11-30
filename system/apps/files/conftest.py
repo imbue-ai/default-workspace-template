@@ -74,17 +74,42 @@ def files_origin(files_root: Path, connections: Connections) -> Iterator[str]:
 
 OpenFilesPage = Callable[..., Page]
 
+# The shell's side of the app contract, as much of it as a test reads: a handshake after every load of the frame, as
+# the shell sends one, and every message the page sends back.
+_STAND_IN_SHELL_JS = """
+window.shellMessages = [];
+const filesPage = document.getElementById("files-page");
+filesPage.addEventListener("load", () => {
+  filesPage.contentWindow.postMessage({ type: "shell:handshake", clientId: "test-client" }, "*");
+});
+addEventListener("message", (event) => {
+  if (event.source === filesPage.contentWindow) window.shellMessages.push(event.data);
+});
+"""
+
 
 @pytest.fixture
 def open_files_page(module_browser: Browser, files_origin: str) -> Iterator[OpenFilesPage]:
-    """Open a path of the server in a fresh page, desktop-sized unless a size is given. Times render in UTC."""
+    """Open a path of the server in a fresh page, desktop-sized unless a size is given. Times render in UTC.
+
+    With a ``sandbox``, the path opens inside a frame (``iframe#files-page``) carrying that sandbox list, filling a
+    page that stands in for the shell: it answers each load of the frame with a handshake, and keeps every message
+    the Files page sends it in ``window.shellMessages``."""
     contexts: list[BrowserContext] = []
 
-    def open_page(path: str, width: int = 1200, height: int = 760) -> Page:
+    def open_page(path: str, width: int = 1200, height: int = 760, sandbox: str | None = None) -> Page:
         context = module_browser.new_context(viewport={"width": width, "height": height}, timezone_id="UTC")
         contexts.append(context)
         page = context.new_page()
-        page.goto(files_origin + quote(path, safe="/?=&"))
+        url = files_origin + quote(path, safe="/?=&")
+        if sandbox is None:
+            page.goto(url)
+        else:
+            page.set_content(
+                f'<body style="margin:0"><iframe id="files-page" sandbox="{sandbox}" src="{url}"'
+                ' style="display:block;border:0;width:100vw;height:100vh"></iframe></body>'
+                f"<script>{_STAND_IN_SHELL_JS}</script>"
+            )
         return page
 
     yield open_page
