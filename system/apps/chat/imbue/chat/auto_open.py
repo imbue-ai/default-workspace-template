@@ -221,6 +221,11 @@ class AutoOpenReactor(MutableModel):
         if self.ledger.owe(chat_id):
             self._wake.set()
 
+    def request_open_again(self, chat_id: ChatId) -> None:
+        """A chat already shown is owed its window again: a recurring chat is owed one for each recurrence."""
+        self.ledger.forget(chat_id)
+        self.request_open(chat_id)
+
     def seed_at_startup(self, labels_by_chat_id: Mapping[ChatId, Mapping[str, str]]) -> None:
         """Decide what each labeled chat found at startup is owed: its open, or nothing.
 
