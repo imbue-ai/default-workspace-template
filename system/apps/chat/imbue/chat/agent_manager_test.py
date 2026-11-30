@@ -11998,3 +11998,28 @@ def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
     assert store.read() == file_after_the_call
     (create_line,) = argv_log.read_text().splitlines()
     assert create_line.startswith("create ")
+
+
+def test_a_call_with_another_request_id_while_one_is_in_flight_is_refused_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4: one call at a time for each key."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            _wait_until_the_create_has_started(argv_log)
+            file_before_the_other_call = store.read()
+            refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+            file_after_the_other_call = store.read()
+            go_path.touch()
+            _started(in_flight.result(timeout=10))
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert file_after_the_other_call == file_before_the_other_call
+    (create_line,) = argv_log.read_text().splitlines()
+    assert create_line.startswith("create ")

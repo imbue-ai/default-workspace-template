@@ -4079,6 +4079,13 @@ class AgentManager:
         running = self._recurrence_calls_by_key.get(key)
         if running is not None and running.request_id == call.request_id:
             return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
+        if running is not None:
+            return _answered_at_once(
+                RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"Another call is in flight for the recurring chat {key}",
+                )
+            )
         entry = recurring_chats.chats.get(key)
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
