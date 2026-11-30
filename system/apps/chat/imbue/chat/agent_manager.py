@@ -278,6 +278,8 @@ from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.primitives import recurrence_id_of_first_agent
+from imbue.chat.recurrence_cleanup import KEPT_RECURRENCES
+from imbue.chat.recurrence_cleanup import prunable_agent_ids
 from imbue.chat.recurrence_cleanup import recurrences_of_agents
 from imbue.chat.recurrence_cleanup import workers_to_stop
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
@@ -1700,6 +1702,8 @@ class AgentManager:
     _recurring_chats: RecurringChatsFile | RecurringChatsError
     # Lists mngr's agents afresh, outside the lock: what confirms that a key's chat is gone (reading 9).
     _agent_lister: Callable[[], Sequence[AgentInfo]]
+    # How many ended recurrences pruning keeps of each recurring chat; None keeps every one.
+    _kept_recurrences: int | None
     # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
     # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
@@ -1943,6 +1947,7 @@ class AgentManager:
         background_tasks: BackgroundTaskReader | None = None,
         recurring_chats_store: RecurringChatsStore | None = None,
         agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
+        kept_recurrences: int | None = KEPT_RECURRENCES,
     ) -> Self:
         """Build an AgentManager with the given broadcaster.
 
@@ -1977,6 +1982,8 @@ class AgentManager:
         refuses every call of ``new_recurrence`` and is never written; ordinary chats are unaffected.
         ``agent_lister`` lists mngr's agents afresh, to confirm that a recurring chat the manager no longer tracks is
         gone; a test passes one that lists what it says.
+        ``kept_recurrences`` is how many ended recurrences pruning keeps of each recurring chat; the default keeps
+        every one, and a test gives a finite one (spec section 9.1).
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -2001,6 +2008,7 @@ class AgentManager:
         except RecurringChatsError as e:
             _loguru_logger.error("Recurring chats are unavailable until the chat app restarts: {}", e)
             manager._recurring_chats = e
+        manager._kept_recurrences = kept_recurrences
         manager._recurrence_calls_by_key = {}
         manager._agent_lister = agent_lister
         manager._stuck_recurrence_undos_by_key = {}
@@ -2746,13 +2754,15 @@ class AgentManager:
 
         A chat with no record is one segment, its agent's. A record's member that mngr no
         longer knows contributes no segment (the transcript has a gap there, and says so in
-        the log); a record whose active agent is unknown is no chat at all. A seeded chat's
+        the log, unless a key points at the chat, whose oldest recurrences pruning destroys);
+        a record whose active agent is unknown is no chat at all. A seeded chat's
         seed (``chat_seed.py``) is its first segment, read from the chat's own folder, and its
         only one while the chat waits for the first message that launches an agent, and while
         that agent, on the record from before its create (``create_chat``), is not listed yet.
         """
         with self._lock:
             chat = self._resolve_chat_locked(chat_id)
+            is_recurring = self._recurring_chat_key_locked(chat_id) is not None
         if chat is None:
             return None
         if chat.active_agent_id is None:
@@ -2780,12 +2790,13 @@ class AgentManager:
             if agent_info is None:
                 if entry.agent_id == chat.active_agent_id:
                     return None
-                _loguru_logger.warning(
-                    "Chat {} names agent {} (seq {}) that mngr no longer lists; its segment is skipped",
-                    chat_id,
-                    entry.agent_id,
-                    entry.seq,
-                )
+                if not is_recurring:
+                    _loguru_logger.warning(
+                        "Chat {} names agent {} (seq {}) that mngr no longer lists; its segment is skipped",
+                        chat_id,
+                        entry.agent_id,
+                        entry.seq,
+                    )
                 continue
             is_active = entry.agent_id == chat.active_agent_id
             segments.append(
@@ -4128,6 +4139,7 @@ class AgentManager:
             note_archival_owed=self._note_archival_owed,
             request_window=self._request_recurrence_window,
             stop_workers=self._stop_workers_of_archived_agents,
+            prune=self._prune_recurrences,
             pending_permission_requests_before=self._pending_permission_requests_before,
             pending_secret_requests=self._pending_secret_request_ids,
             close_undone_replacement=self._close_undone_replacement,
@@ -4249,20 +4261,52 @@ class AgentManager:
         held.
         """
         with self._lock:
-            record = self._chat_record_by_id.get(chat_id)
-            member_ids = (
-                tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != next_agent_id)
-                if record is not None
-                else ()
-            )
-            labels_by_listed_agent_id = {
-                agent_id: dict(self._agents[agent_id].labels) for agent_id in member_ids if agent_id in self._agents
-            }
-        recurrences = recurrences_of_agents(member_ids, labels_by_listed_agent_id)
+            recurrences = self._recurrences_of_chat_locked(chat_id, excluded_agent_id=next_agent_id)
         last_recurrence = recurrences[-1] if recurrences else ()
         return tuple(
             request_id for agent_id in last_recurrence for request_id in self._read_pending_permissions(agent_id)
         )
+
+    def _recurrences_of_chat_locked(
+        self, chat_id: ChatId, excluded_agent_id: str | None = None
+    ) -> tuple[tuple[str, ...], ...]:
+        """The agents of the chat's record that mngr lists, but ``excluded_agent_id``, grouped into recurrences,
+        oldest first. Lock held."""
+        record = self._chat_record_by_id.get(chat_id)
+        member_ids = (
+            tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != excluded_agent_id)
+            if record is not None
+            else ()
+        )
+        labels_by_listed_agent_id = {
+            agent_id: dict(self._agents[agent_id].labels) for agent_id in member_ids if agent_id in self._agents
+        }
+        return recurrences_of_agents(member_ids, labels_by_listed_agent_id)
+
+    def _prune_recurrences(self, chat_id: ChatId) -> None:
+        """Destroy, in one ``mngr destroy --force``, the agents mngr still lists of every recurrence of the chat older
+        than the ended ones it keeps (spec section 9.2). The record keeps their entries. A failure is logged and
+        fails nothing. Lock not held."""
+        with self._lock:
+            pruned_ids = prunable_agent_ids(self._recurrences_of_chat_locked(chat_id), self._kept_recurrences)
+        if not pruned_ids:
+            return
+        try:
+            result = self._run_mngr_destroy(pruned_ids)
+        except ConcurrencyGroupError as e:
+            _loguru_logger.warning("Chat {}: its pruned recurrences' agents could not be destroyed: {}", chat_id, e)
+            return
+        if result.returncode != 0:
+            _loguru_logger.warning(
+                "Chat {}: its pruned recurrences' agents were not destroyed (exit {}): {}",
+                chat_id,
+                result.returncode,
+                result.stderr.strip(),
+            )
+            return
+        _loguru_logger.info("Chat {}: pruned {} agent(s) of its oldest recurrences", chat_id, len(pruned_ids))
+        for agent_id in pruned_ids:
+            self.remove_agent(agent_id)
 
     def _read_pending_permissions(self, agent_id: str) -> tuple[str, ...]:
         """The agent's pending permission requests, its transcript read first; a watcher built for this is let go."""

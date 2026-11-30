@@ -131,6 +131,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         note_archival_owed=lambda key, owed: None,
         request_window=lambda chat_id: None,
         stop_workers=lambda chat_id: None,
+        prune=lambda chat_id: None,
         close_undone_replacement=lambda key, undo: _CLOSED,
         end_call=lambda key, ending: None,
         leave_undo_stuck=lambda key, undo, ending: None,
