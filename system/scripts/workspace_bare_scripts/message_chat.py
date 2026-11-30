@@ -135,6 +135,10 @@ EXIT_DELIVERED_BUT_BLOCKED = 7
 EXIT_CHAT_GONE = 8
 # ``--recurrence-key``'s own status, for a call the chat app refused (spec section 4.3).
 EXIT_RECURRENCE_REFUSED = 9
+# ``--recurrence-key``'s status when nothing started and this chat app cannot take the call: it
+# cannot be reached, or has no such route. It is argparse's status for an argument an older copy
+# of this script does not know, so a caller takes its older path in either case.
+EXIT_RECURRENCE_NOT_TAKEN = 2
 
 # The events ``mngr message --format jsonl`` emits per agent the text reached, and per agent
 # it did not (or reached behind a dialog), with the reason.
@@ -616,11 +620,15 @@ def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
 
 
 def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
-    answer = post_json(
-        base_url,
-        recurrence_request_path(request.key),
-        recurrence_request_body(request),
-    )
+    try:
+        answer = post_json(
+            base_url,
+            recurrence_request_path(request.key),
+            recurrence_request_body(request),
+        )
+    except ChatAppUnreachableError as exc:
+        print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
+        return EXIT_RECURRENCE_NOT_TAKEN
     print(json.dumps(answer.body))
     return _exit_for_recurrence_outcome(RecurrenceOutcome(answer.body["outcome"]))
 
