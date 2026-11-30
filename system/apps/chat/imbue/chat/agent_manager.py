@@ -4658,11 +4658,11 @@ class AgentManager:
         """Take in a call that names a chat to take up for a key that has none (spec section 5.3): refuse a chat that
         may not be taken up, else enter it under the key, on the recurrence its agents carry, and take the call in as
         one that replaces its agent. Lock held."""
-        chat = self._resolve_chat_locked(chat_id)
-        agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        agent = next((agent for agent, chat in self._listed_chats_locked() if chat.chat_id == chat_id), None)
         refusal = take_up_refusal(
             chat_id,
             TakeUpCheck(
+                is_listed=agent is not None,
                 is_room=agent is not None and agent.harness is HarnessType.ROOM,
                 is_main_chat=self._main_chat.read() == chat_id,
                 other_key=recurring_chats.key_for_chat(chat_id),
