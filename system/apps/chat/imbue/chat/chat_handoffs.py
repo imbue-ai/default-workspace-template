@@ -142,6 +142,11 @@ class HandoffStepError(RuntimeError):
     reason, so the page offers a retry; before it the record keeps its phase for a cancel or a resume."""
 
 
+class ReplacementStepError(RuntimeError):
+    """A replacement step that could not be done; the text is the reason. Raising it is all the step decides: its
+    caller fails, retries or undoes."""
+
+
 class SuccessorUntrackedError(HandoffStepError):
     """The successor exists but the observe stream has not listed it yet: nothing is wrong, and the record
     keeps its phase for the next resume rather than failing."""
@@ -443,10 +448,13 @@ class ReplacementDeps(FrozenModel):
 
     model_config = {"arbitrary_types_allowed": True}
 
+    mngr_binary: str
     get_agent_state: Callable[[str], AgentStateItem | None]
     get_agent_info: Callable[[str], AgentInfo | None]
     # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
     stop_agent: Callable[[AgentInfo], None]
+    note_agent_renamed: Callable[[str, str, Mapping[str, str]], None]
+    now: Callable[[], datetime]
 
 
 class ReplacementSteps:
@@ -485,12 +493,48 @@ class ReplacementSteps:
         logger.info("{} of chat {}: stopping agent {}", self._operation, chat_id, agent_id)
         self._deps.stop_agent(agent_info)
 
+    def archive_retiring_agent(
+        self, chat_id: ChatId, retiring: ChatAgentEntry, chat_name: str, chat_title: str
+    ) -> None:
+        """Archive the retiring agent with one ``mngr rename`` carrying every label: the archival display name, the
+        membership, ``archived_at``. An agent that has its archival name already is left as it is, and so is one
+        mngr no longer lists.
+
+        Raises ``ReplacementStepError`` when mngr refuses the rename.
+        """
+        agent_state = self._deps.get_agent_state(retiring.agent_id)
+        if agent_state is None:
+            logger.warning(
+                "{} of chat {}: agent {} is gone and cannot be archived", self._operation, chat_id, retiring.agent_id
+            )
+            return
+        archival_name = archived_agent_name(retiring.seq, chat_name, retiring.agent_id)
+        if agent_state.name == archival_name:
+            return
+        labels = {
+            "display_name": _archived_display_name(chat_title, retiring.seq),
+            "chat_id": str(chat_id),
+            "chat_seq": str(retiring.seq),
+            "archived_at": self._deps.now().isoformat(),
+        }
+        result = run_local_command_modern_version(
+            command=archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),
+            cwd=None,
+            is_checked=False,
+            timeout=_RENAME_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            raise ReplacementStepError(
+                f"could not archive agent {retiring.agent_id} of chat {chat_id}: "
+                f"{mngr_failure_reason('rename', result, _RENAME_TIMEOUT_SECONDS)}"
+            )
+        self._deps.note_agent_renamed(retiring.agent_id, archival_name, labels)
+
 
 class HandoffDeps(ReplacementDeps):
     """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
     take, and what only a handoff does."""
 
-    mngr_binary: str
     host_dir: Path
     # The primary agent's work dir: where the successor's create runs, like every chat create.
     work_dir: Path
@@ -523,12 +567,10 @@ class HandoffDeps(ReplacementDeps):
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
     # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
     destroy_agent: Callable[[str], None]
-    note_agent_renamed: Callable[[str, str, Mapping[str, str]], None]
     note_agent_created: Callable[[AgentStateItem], None]
     build_create_command: Callable[[SuccessorCreateSpec], list[str]]
     get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
     broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
-    now: Callable[[], datetime]
     monotonic: Callable[[], float]
     sleep: Callable[[float], None]
     summary_timeout_seconds: float = _SUMMARY_TIMEOUT_SECONDS
@@ -586,7 +628,7 @@ class HandoffRunner:
             logger.info("Handoff of chat {} stopped: {}", chat_id, e)
         except SuccessorUntrackedError as e:
             logger.warning("Handoff of chat {} waits for the next resume: {}", chat_id, e)
-        except (HandoffStepError, AgentStopError, ChatRecordError, OSError) as e:
+        except (HandoffStepError, ReplacementStepError, AgentStopError, ChatRecordError, OSError) as e:
             logger.opt(exception=e).error("Handoff of chat {} could not finish its current step", chat_id)
             self._fail_if_past_the_point_of_no_return(chat_id, handoff_id, str(e))
 
@@ -838,8 +880,8 @@ class HandoffRunner:
         if record.agents[-1].agent_id != handoff.next_agent_id:
             retiring = _retiring_entry(record, handoff)
             try:
-                self._archive_retiring(chat_id, handoff, retiring)
-            except HandoffStepError:
+                self._replacement.archive_retiring_agent(chat_id, retiring, handoff.chat_name, handoff.chat_title)
+            except ReplacementStepError:
                 # The switch fails here, past the point of no return: the agent the chat still lists stops anyway.
                 self._replacement.stop_retiring_agent(chat_id, retiring.agent_id)
                 raise
@@ -880,34 +922,6 @@ class HandoffRunner:
             threading.Thread.join(stopper)
         stopper.maybe_raise()
         return successor_state
-
-    def _archive_retiring(self, chat_id: ChatId, handoff: ChatHandoffRecord, retiring: ChatAgentEntry) -> None:
-        """One ``mngr rename`` carrying every label: the archival display name, the membership, ``archived_at``."""
-        agent_state = self._deps.get_agent_state(retiring.agent_id)
-        if agent_state is None:
-            logger.warning("Handoff of chat {}: agent {} is gone and cannot be archived", chat_id, retiring.agent_id)
-            return
-        archival_name = archived_agent_name(retiring.seq, handoff.chat_name, retiring.agent_id)
-        if agent_state.name == archival_name:
-            return
-        labels = {
-            "display_name": _archived_display_name(handoff.chat_title, retiring.seq),
-            "chat_id": str(chat_id),
-            "chat_seq": str(retiring.seq),
-            "archived_at": self._deps.now().isoformat(),
-        }
-        result = run_local_command_modern_version(
-            command=archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),
-            cwd=None,
-            is_checked=False,
-            timeout=_RENAME_TIMEOUT_SECONDS,
-        )
-        if result.returncode != 0:
-            raise HandoffStepError(
-                f"could not archive agent {retiring.agent_id} of chat {chat_id}: "
-                f"{mngr_failure_reason('rename', result, _RENAME_TIMEOUT_SECONDS)}"
-            )
-        self._deps.note_agent_renamed(retiring.agent_id, archival_name, labels)
 
     def _record_final_count(self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry) -> ChatRecord:
         """Close the retiring agent's entry: when it ended, its archival name, and its segment's length."""

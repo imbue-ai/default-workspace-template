@@ -29,6 +29,7 @@ from imbue.chat.chat_handoffs import HandoffRunner
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import INLINE_SUMMARY_MAX_BYTES
 from imbue.chat.chat_handoffs import ReplacementDeps
+from imbue.chat.chat_handoffs import ReplacementStepError
 from imbue.chat.chat_handoffs import ReplacementSteps
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
@@ -2193,9 +2194,12 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
     """The replacement steps as a caller that is no handoff builds them: over the workspace, with nothing of what
     only a handoff needs."""
     bound: dict[str, Any] = dict(
+        mngr_binary=str(workspace.tmp_path / "fake-mngr"),
         get_agent_state=workspace.get_agent_state,
         get_agent_info=workspace.get_agent_info,
         stop_agent=workspace.stop_agent,
+        note_agent_renamed=workspace.note_agent_renamed,
+        now=lambda: _NOW,
     )
     return ReplacementSteps.build(ReplacementDeps(**{**bound, **overrides}), "Recurrence")
 
@@ -2243,3 +2247,60 @@ def test_the_stop_step_raises_a_refused_stop_and_writes_nothing(tmp_path: Path) 
 
     assert workspace.record() == before
     assert workspace.agents[first].state == "RUNNING"
+
+
+def _rename_the_first_agent(workspace: _FakeWorkspace, first: str, name: str) -> None:
+    state = workspace.agents[first]
+    workspace.agents[first] = state.model_copy_update(to_update(state.field_ref().name, name))
+
+
+def test_the_archive_step_renames_a_retiring_agent_from_whatever_name_it_has_with_every_archival_label(
+    tmp_path: Path,
+) -> None:
+    """Run by itself on an agent that no longer holds the chat's name, as a recurrence's commit runs it: one rename
+    to the archival name carrying the four labels, which the tracked agent takes at once, and no word to the
+    record."""
+    workspace, first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _rename_the_first_agent(workspace, first, "Chat-1-set-aside")
+    before = workspace.record()
+    retiring = before.agents[0]
+    steps = _replacement_steps(workspace)
+
+    steps.archive_retiring_agent(workspace.chat_id, retiring, "Chat-1", "Chat 1")
+
+    archival_name = archived_agent_name(1, "Chat-1", first)
+    assert workspace.argv_lines() == [
+        f"rename {first} {archival_name} --label display_name=Chat 1 (archived 1) "
+        f"--label chat_id={workspace.chat_id} --label chat_seq=1 --label archived_at={_NOW.isoformat()}"
+    ]
+    assert workspace.agents[first].name == archival_name
+    assert workspace.agents[first].labels == {
+        "display_name": "Chat 1 (archived 1)",
+        "account": "acct-anthropic",
+        "project": "inbox",
+        "chat_id": str(workspace.chat_id),
+        "chat_seq": "1",
+        "archived_at": _NOW.isoformat(),
+    }
+    assert workspace.record() == before and workspace.stopped == []
+
+    # An agent that carries its archival name already is archived, and one mngr no longer lists cannot be.
+    steps.archive_retiring_agent(workspace.chat_id, retiring, "Chat-1", "Chat 1")
+    gone = retiring.model_copy_update(to_update(retiring.field_ref().agent_id, f"agent-{uuid4().hex}"))
+    steps.archive_retiring_agent(workspace.chat_id, gone, "Chat-1", "Chat 1")
+
+    assert len(workspace.argv_lines()) == 1
+
+
+def test_the_archive_step_raises_mngrs_refusal_and_stops_nothing_and_writes_nothing(tmp_path: Path) -> None:
+    """A handoff answers a refused archive by stopping the agent and failing; that answer is the handoff's, so the
+    step only raises the reason."""
+    workspace, first, _successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    (workspace.fail_dir / "fail-rename").write_text("")
+    before = workspace.record()
+
+    with pytest.raises(ReplacementStepError, match=f"could not archive agent {first} of chat .*: host lock held"):
+        _replacement_steps(workspace).archive_retiring_agent(workspace.chat_id, before.agents[0], "Chat-1", "Chat 1")
+
+    assert workspace.agents[first].name == "Chat-1" and "archived_at" not in workspace.agents[first].labels
+    assert workspace.stopped == [] and workspace.record() == before
