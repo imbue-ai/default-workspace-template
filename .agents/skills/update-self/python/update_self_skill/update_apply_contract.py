@@ -22,6 +22,15 @@ from update_self_skill.update_layout import PROVISIONER_SCRIPT
 # to re-engage after an interruption.
 ENV_DRI_AGENT = "MNGR_AGENT_NAME"
 
+# A recurring chat's recurrence id, which tells one update from the next in the one Updates
+# chat: the variable every agent of the recurrence carries it in, and the field the run record
+# and the app's last dispatch carry it under. The chat app keeps both names in
+# system/apps/chat/imbue/chat/primitives.py, which this package cannot import, so a renaming
+# changes both places.
+ENV_RECURRENCE_ID = "MINDS_RECURRENCE_ID"
+
+RECURRENCE_ID_FIELD = "recurrence_id"
+
 # Machine state for an in-flight apply. The marker is what makes a hard kill
 # detectable (boot-time recovery, the recovery cron, a concurrent apply's
 # refusal); the snapshots directory holds the pre-apply copies the rollback
@@ -622,6 +631,8 @@ class RunStatus:
 
     ``started_by`` is how the run was started (``STARTED_BY_VALUES``), or
     ``None`` when nothing recorded it, and is then left out of the file.
+    ``recurrence_id`` is the recurrence of the Updates chat the run is, or
+    ``None`` for a run outside a recurring chat, and is then left out too.
     ``stopped_agents`` is what ``run-status stop-chats`` paused, for
     ``resume-chats``; ``stopped_programs`` is what ``run-status stop-apps``
     stopped to free memory, for ``resume-apps``.
@@ -642,6 +653,7 @@ class RunStatus:
     in_place_compatible_ref: str = ""
     verdict_at: float | None = None
     started_by: str | None = None
+    recurrence_id: str | None = None
     stopped_agents: list[StoppedAgent] = field(default_factory=list)
     stopped_programs: list[str] = field(default_factory=list)
 
@@ -666,6 +678,8 @@ class RunStatus:
         }
         if self.started_by is not None:
             payload["started_by"] = self.started_by
+        if self.recurrence_id is not None:
+            payload[RECURRENCE_ID_FIELD] = self.recurrence_id
         return json.dumps(payload, indent=2)
 
     @classmethod

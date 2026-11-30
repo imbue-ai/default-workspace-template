@@ -243,6 +243,7 @@ from update_self_skill.update_apply import (
 from update_self_skill.update_apply_contract import (
     DEFAULT_RECOVER_GRACE_SECONDS,
     ENV_DRI_AGENT,
+    ENV_RECURRENCE_ID,
     RUN_VERDICT_STUCK,
     RUN_VERDICTS,
     STARTED_BY_VALUES,
@@ -1260,6 +1261,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
             updated_at=0.0,
             started_by=args.started_by
             or dispatched_started_by(repo_root, chat_agent_name, lead.chat_id),
+            recurrence_id=os.environ.get(ENV_RECURRENCE_ID) or None,
             stopped_agents=still_paused,
             stopped_programs=still_stopped,
         ),
