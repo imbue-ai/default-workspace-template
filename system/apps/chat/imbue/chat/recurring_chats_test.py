@@ -351,3 +351,14 @@ def test_setting_an_entry_refuses_a_second_key_for_a_chat() -> None:
 
     with pytest.raises(ValidationError, match=update_entry.chat_id):
         recurring_chats.with_entry(_DIGEST_KEY, update_entry)
+
+
+def test_removing_a_key_drops_its_entry_alone_and_a_key_with_no_entry_changes_nothing() -> None:
+    update_entry, digest_entry = _replacement_in_flight_entry(), _first_call_entry()
+    recurring_chats = RecurringChatsFile(chats={_UPDATE_KEY: update_entry, _DIGEST_KEY: digest_entry})
+
+    without_digest = recurring_chats.without_key(_DIGEST_KEY)
+
+    assert without_digest.chats == {_UPDATE_KEY: update_entry}
+    assert without_digest.without_key(_DIGEST_KEY) == without_digest
+    assert recurring_chats.chats == {_UPDATE_KEY: update_entry, _DIGEST_KEY: digest_entry}

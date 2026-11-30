@@ -192,6 +192,12 @@ class RecurringChatsFile(FrozenModel):
         # Built anew rather than copied, because a copy skips the validators.
         return RecurringChatsFile(version=self.version, chats={**self.chats, key: entry})
 
+    def without_key(self, key: RecurringChatKey) -> "RecurringChatsFile":
+        """The file with no entry for the key; the same file when it had none."""
+        return RecurringChatsFile(
+            version=self.version, chats={other: entry for other, entry in self.chats.items() if other != key}
+        )
+
 
 class RecurringChatsStore(MutableModel, ABC):
     """Where the chat app keeps the pointer file; its caller holds the manager's lock."""
