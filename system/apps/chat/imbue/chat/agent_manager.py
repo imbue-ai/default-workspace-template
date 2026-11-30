@@ -129,6 +129,7 @@ from imbue.chat.chat_recurrences import TakeUpCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import UnfinishedCommit
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
+from imbue.chat.chat_recurrences import current_recurrence_id
 from imbue.chat.chat_recurrences import entry_of_chat_taken_up
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
@@ -234,6 +235,7 @@ from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import ChatSegmentInfo
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.models import CreatedChat
+from imbue.chat.models import CurrentRecurrence
 from imbue.chat.models import DisplayDecisionFields
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -4804,13 +4806,28 @@ class AgentManager:
             ),
         )
 
-    def _recurrence_of_chat_taken_up_locked(self, chat_id: ChatId) -> int:
-        """The recurrence a chat taken up is entered as, read off the labels of its agents mngr lists. Lock held."""
+    def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | None:
+        """The key's chat and its current recurrence (spec section 4.3); None until the key's first recurrence has
+        started."""
+        with self._lock:
+            entry = self._recurring_chats_locked().chats.get(key)
+            if entry is None or entry.recurrence == 0:
+                return None
+            return CurrentRecurrence(
+                chat_id=entry.chat_id,
+                recurrence=entry.recurrence,
+                recurrence_id=current_recurrence_id(entry.chat_id, self._listed_members_locked(entry.chat_id)),
+            )
+
+    def _listed_members_locked(self, chat_id: ChatId) -> list[AgentStateItem]:
+        """The chat's agents that mngr lists, in order. Lock held."""
         chat = self._resolve_chat_locked(chat_id)
         member_ids = chat.member_agent_ids if chat is not None else ()
-        return recurrence_of_chat_taken_up(
-            [agent for agent in (self._agents.get(member_id) for member_id in member_ids) if agent is not None]
-        )
+        return [agent for agent in (self._agents.get(member_id) for member_id in member_ids) if agent is not None]
+
+    def _recurrence_of_chat_taken_up_locked(self, chat_id: ChatId) -> int:
+        """The recurrence a chat taken up is entered as, read off the labels of its agents mngr lists. Lock held."""
+        return recurrence_of_chat_taken_up(self._listed_members_locked(chat_id))
 
     def _names_no_chat_locked(self, chat_id: ChatId) -> bool:
         """Whether an id names nothing this process knows: no chat being created, no agent mngr lists, and no
