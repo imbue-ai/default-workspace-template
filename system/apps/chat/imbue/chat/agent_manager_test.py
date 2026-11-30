@@ -179,6 +179,7 @@ from imbue.chat.models import ModelPickRejectedError
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import QueuedMessageState
+from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.models import TransitionKind
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
@@ -190,6 +191,7 @@ from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FileRecurringChatsStore
@@ -3863,7 +3865,8 @@ def test_chat_create_argv_names_the_chat_in_the_agents_environment() -> None:
 
 def test_chat_create_argv_names_the_recurrence_in_a_label_and_the_environment_only_when_given_one() -> None:
     """Spec section 3: an agent of a recurrence carries its id as a label and as a variable beside
-    ``MINDS_CHAT_ID``, a room's agent included; a create given no recurrence id is exactly what it was before."""
+    ``MINDS_CHAT_ID``, and the recurrence's number as a label, a room's agent included; a create given no
+    recurrence is exactly what it was before."""
     today = [
         "mngr",
         "create",
@@ -3887,18 +3890,21 @@ def test_chat_create_argv_names_the_recurrence_in_a_label_and_the_environment_on
     assert _chat_create_argv() == today
 
     recurrence_id = recurrence_id_of_first_agent("agent-123")
+    recurrence = RecurrenceMembership(recurrence_id=recurrence_id, recurrence_seq=3)
     carried = [
         "--label",
         f"{RECURRENCE_ID_LABEL_KEY}={recurrence_id}",
+        "--label",
+        f"{RECURRENCE_SEQ_LABEL_KEY}=3",
         "--env",
         f"{RECURRENCE_ID_ENV_VAR}={recurrence_id}",
     ]
     for harness in (HarnessType.CLAUDE, HarnessType.ROOM):
-        argv = _chat_create_argv(harness=harness, recurrence_id=recurrence_id)
+        argv = _chat_create_argv(harness=harness, recurrence=recurrence)
         assert_mngr_argv_valid(argv)
         at = argv.index("MINDS_CHAT_ID=agent-123") + 1
-        assert argv[at : at + 4] == carried
-        assert argv[:at] + argv[at + 4 :] == _chat_create_argv(harness=harness)
+        assert argv[at : at + len(carried)] == carried
+        assert argv[:at] + argv[at + len(carried) :] == _chat_create_argv(harness=harness)
 
 
 def test_codex_chat_create_argv_accepted_by_live_cli() -> None:
@@ -8667,8 +8673,8 @@ def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_sam
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """Spec section 3: a switch inside a recurrence passes the retiring agent's ``recurrence_id`` label on, as
-    the successor's label and variable. It is copied, not made from the retiring agent's id: here the recurrence
-    began on an earlier agent."""
+    the successor's label and variable, and its ``recurrence_seq`` label with it. Both are copied, not made from the
+    retiring agent's id: here the recurrence began on an earlier agent."""
     sent: list[tuple[str, str, str]] = []
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
     first = f"agent-{uuid4().hex}"
@@ -8677,7 +8683,12 @@ def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_sam
         manager,
         first,
         name="Chat-1",
-        labels={"display_name": "Chat 1", "account": "acct-anthropic", RECURRENCE_ID_LABEL_KEY: recurrence_id},
+        labels={
+            "display_name": "Chat 1",
+            "account": "acct-anthropic",
+            RECURRENCE_ID_LABEL_KEY: recurrence_id,
+            RECURRENCE_SEQ_LABEL_KEY: "3",
+        },
     )
     try:
         manager.begin_handoff(ChatId(first), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
@@ -8688,8 +8699,10 @@ def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_sam
 
     create_line = next(line for line in argv_log.read_text().splitlines() if line.startswith("create "))
     assert f"--label recurrence_id={recurrence_id}" in create_line
+    assert "--label recurrence_seq=3" in create_line
     assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in create_line
     assert successor is not None and successor.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+    assert successor.labels[RECURRENCE_SEQ_LABEL_KEY] == "3"
 
 
 def test_a_handoff_off_an_agent_of_no_recurrence_creates_its_successor_exactly_as_before(
@@ -11526,7 +11539,7 @@ def test_a_switch_into_a_room_off_an_agent_of_a_recurrence_creates_the_room_in_t
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """Spec section 3: a room's create takes no template and clears the create defaults' labels and
-    environment, and its reader is still an agent of the recurrence, by label and by variable."""
+    environment, and its reader is still an agent of the recurrence, by its labels and its variable."""
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, [])
     first = f"agent-{uuid4().hex}"
     recurrence_id = f"recurrence-agent-{uuid4().hex}"
@@ -11534,7 +11547,12 @@ def test_a_switch_into_a_room_off_an_agent_of_a_recurrence_creates_the_room_in_t
         manager,
         first,
         name="Chat-1",
-        labels={"display_name": "Chat 1", "account": "acct-anthropic", RECURRENCE_ID_LABEL_KEY: recurrence_id},
+        labels={
+            "display_name": "Chat 1",
+            "account": "acct-anthropic",
+            RECURRENCE_ID_LABEL_KEY: recurrence_id,
+            RECURRENCE_SEQ_LABEL_KEY: "2",
+        },
     )
     try:
         manager.begin_switch(ChatId(first), "", "", "m-1", HeldSendOrigin.CLIENT, kind=ChatKind.ROOM)
@@ -11546,8 +11564,10 @@ def test_a_switch_into_a_room_off_an_agent_of_a_recurrence_creates_the_room_in_t
     create_line = next(line for line in argv_log.read_text().splitlines() if line.startswith("create "))
     assert "--type room" in create_line
     assert f"--label recurrence_id={recurrence_id}" in create_line
+    assert "--label recurrence_seq=2" in create_line
     assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in create_line
     assert room is not None and room.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+    assert room.labels[RECURRENCE_SEQ_LABEL_KEY] == "2"
 
 
 def test_a_chat_that_is_a_room_already_is_not_switched_to_a_room_again(
@@ -11843,7 +11863,8 @@ def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 3: the id of a chat's first recurrence is the prefix followed by the chat's id, and the chat's
-    first agent carries it as a label and a variable from its create on, tracked before the observe stream lists it."""
+    first agent carries it as a label and a variable, with the number 1 as a label, from its create on, tracked
+    before the observe stream lists it."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
@@ -11858,8 +11879,10 @@ def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_
     argv = argv_line.split()
     assert argv[argv.index("--id") + 1] == chat.chat_id
     assert f"--label recurrence_id={recurrence_id}" in argv_line
+    assert "--label recurrence_seq=1" in argv_line
     assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in argv_line
     assert agent.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+    assert agent.labels[RECURRENCE_SEQ_LABEL_KEY] == "1"
 
 
 def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_created(

@@ -233,6 +233,7 @@ from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatAsShown
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import QueuedMessageState
+from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import ResentSendSnapshot
 from imbue.chat.models import SignedOutAccountError
 from imbue.chat.models import TransitionKind
@@ -252,7 +253,7 @@ from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
-from imbue.chat.primitives import RecurrenceId
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
@@ -513,7 +514,7 @@ def _build_chat_create_command(
     initial_message: str = "",
     extra_labels: Sequence[str] = (),
     create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
-    recurrence_id: RecurrenceId | None = None,
+    recurrence: RecurrenceMembership | None = None,
 ) -> list[str]:
     """Build the ``mngr create`` argv for a chat's agent on a given harness.
 
@@ -526,7 +527,8 @@ def _build_chat_create_command(
     writing another near-identical builder, and not adding a per-harness create template.
     ``MINDS_CHAT_ID`` names the chat the agent belongs to in its env file, so the agent and
     every skill it runs can address the chat rather than themselves. An agent of a recurrence carries
-    ``recurrence_id`` beside it, as a label and a variable.
+    ``recurrence_id`` beside it, as a label and a variable, and the recurrence's number as the label
+    ``recurrence_seq``.
 
     Pure: argv assembly only, so the repo<->mngr CLI contract is testable against the
     live CLI without constructing an ``AgentManager`` or running a subprocess (see
@@ -569,12 +571,14 @@ def _build_chat_create_command(
         f"MINDS_CHAT_ID={chat_id}",
         *(
             ()
-            if recurrence_id is None
+            if recurrence is None
             else (
                 "--label",
-                f"{RECURRENCE_ID_LABEL_KEY}={recurrence_id}",
+                f"{RECURRENCE_ID_LABEL_KEY}={recurrence.recurrence_id}",
+                "--label",
+                f"{RECURRENCE_SEQ_LABEL_KEY}={recurrence.recurrence_seq}",
                 "--env",
-                f"{RECURRENCE_ID_ENV_VAR}={recurrence_id}",
+                f"{RECURRENCE_ID_ENV_VAR}={recurrence.recurrence_id}",
             )
         ),
         "--no-connect",
@@ -4564,7 +4568,7 @@ class AgentManager:
             _account_binding_args(spec.harness, spec.account_id, self._get_agent_state_dir(spec.agent_id)),
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
-            recurrence_id=spec.recurrence_id,
+            recurrence=spec.recurrence,
         )
 
     def _broadcast_chat_events(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
@@ -5847,7 +5851,7 @@ class AgentManager:
 
         ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
         pointer file names already; the chat is created under it, and its agent carries the id of the chat's first
-        recurrence. A program's title is fixed, so one another chat holds takes the first free number ("Updates 2")
+        recurrence and its number, 1. A program's title is fixed, so one another chat holds takes the first free number ("Updates 2")
         rather than refuse the create. A create that fails keeps no provisional chat, and the account is not recorded
         as the most recently used one.
         """
@@ -5959,7 +5963,11 @@ class AgentManager:
             fast_mode = self._fast_mode_for_launch_locked(launched_chat_id)
             autocompact = self._autocompact_for_launch_locked(launched_chat_id)
         agent_id = str(launched_chat_id) if record_entry is None else record_entry.agent_id
-        recurrence_id = None if recurring_chat_id is None else recurrence_id_of_first_agent(recurring_chat_id)
+        recurrence = (
+            None
+            if recurring_chat_id is None
+            else RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent(recurring_chat_id), recurrence_seq=1)
+        )
         membership_labels = (
             () if record_entry is None else (f"chat_id={launched_chat_id}", f"chat_seq={record_entry.seq}")
         )
@@ -6040,7 +6048,7 @@ class AgentManager:
             initial_message="" if first_message is not None else launch_message,
             extra_labels=create_labels,
             create_template=create_template,
-            recurrence_id=recurrence_id,
+            recurrence=recurrence,
         )
 
         self._broadcast_provisional(provisional)
@@ -6057,7 +6065,7 @@ class AgentManager:
             account.id if account is not None else "",
             _chat_project_label(primary_labels, project_id),
             create_labels,
-            recurrence_id,
+            recurrence,
         )
         canonical_name = canonical_agent_name(display_name)
         with self._lock:
