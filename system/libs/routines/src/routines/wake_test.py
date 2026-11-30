@@ -66,6 +66,22 @@ def test_a_wake_with_no_chat_makes_one_call_and_started_ends_it_with_the_agents_
     assert known == ["agent-created"]
 
 
+def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [
+        started_answer("agent-1", is_chat_created=False),
+        started_answer("agent-created", is_chat_created=True),
+    ]
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+    chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    _wake(chat_app, clock, None)
+    _wake(chat_app, clock, None)
+
+    assert chat_app.cursors == ["agent-1:switch:1", None]
+
+
 def test_a_fresh_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
     """The chat app lists a just-created agent a moment after mngr made it; that moment is not a stopped agent."""
     chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
