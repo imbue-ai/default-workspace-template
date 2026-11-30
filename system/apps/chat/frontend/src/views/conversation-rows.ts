@@ -9,10 +9,11 @@
  * and face, threaded by one line (see machine-bubbles). A stretch's parts are a
  * whole ProgressBlock for a turn that has tk steps, an ungrouped assistant
  * message, a system chip or notice, a handoff node, the images a call generated, a trailing wrap-up reply, or
- * the chip row of a compaction that followed it. Sharing it here means a subagent's "View
- * conversation" gets the real progress view -- step timeline, statuses,
- * summaries -- and the same windowed virtualization as the main chat, with zero
- * rendering drift.
+ * the chip row of a compaction that followed it. Where a recurrence begins, its
+ * divider is a row of its own between the two agents' stretches. Sharing it here
+ * means a subagent's "View conversation" gets the real progress view -- step
+ * timeline, statuses, summaries -- and the same windowed virtualization as the
+ * main chat, with zero rendering drift.
  *
  * Structure and decoration both come from the transcript walk (tk prints its
  * step decoration on stdout, which buildSections parses); there is no
