@@ -4593,7 +4593,11 @@ class AgentManager:
         chat = self._resolve_chat_locked(chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
         refusal = take_up_refusal(
-            chat_id, TakeUpCheck(is_room=agent is not None and agent.harness is HarnessType.ROOM)
+            chat_id,
+            TakeUpCheck(
+                is_room=agent is not None and agent.harness is HarnessType.ROOM,
+                is_main_chat=self._main_chat.read() == chat_id,
+            ),
         )
         if refusal is not None:
             return _answered_at_once(refusal)

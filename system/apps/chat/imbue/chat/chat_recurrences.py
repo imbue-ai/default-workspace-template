@@ -288,6 +288,7 @@ class TakeUpCheck(FrozenModel):
     """What the check of a chat a call names to take up reads, in the hold of the lock that admits the call."""
 
     is_room: bool = Field(description="Whether the chat's active agent is a room")
+    is_main_chat: bool = Field(description="Whether the chat is the workspace's main chat")
 
 
 @pure
@@ -297,6 +298,10 @@ def take_up_refusal(chat_id: ChatId, check: TakeUpCheck) -> RecurrenceRefused | 
     if check.is_room:
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail=f"Chat {chat_id} is a room, which has no agent"
+        )
+    if check.is_main_chat:
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail=f"Chat {chat_id} is the workspace's main chat"
         )
     return None
 
