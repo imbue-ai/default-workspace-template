@@ -220,6 +220,18 @@ class RecurringChatsStore(MutableModel, ABC):
         """Replace the whole file with ``recurring_chats``."""
 
 
+class InMemoryRecurringChatsStore(RecurringChatsStore):
+    """The pointer file held in memory, for tests."""
+
+    recurring_chats: RecurringChatsFile = Field(default_factory=RecurringChatsFile, description="The file")
+
+    def read(self) -> RecurringChatsFile:
+        return self.recurring_chats
+
+    def write(self, recurring_chats: RecurringChatsFile) -> None:
+        self.recurring_chats = recurring_chats
+
+
 def _parse_recurring_chats(payload: str, path: Path) -> RecurringChatsFile:
     """Raises ``UnknownRecurringChatsVersionError`` for a file of a newer version, and
     ``UnreadableRecurringChatsError`` for one that is not JSON or does not fit the models."""

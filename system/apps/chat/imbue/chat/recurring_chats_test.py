@@ -17,6 +17,7 @@ from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
+from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
 from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
 from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
@@ -433,3 +434,12 @@ def test_a_recipe_takes_the_chat_and_the_automation_templates(template: CreateTe
     recipe = RecurrenceRecipe.model_validate({"title": "Morning digest", "template": template.value, "labels": {}})
 
     assert recipe.template is template
+
+
+def test_the_store_in_memory_starts_empty_and_reads_back_what_was_written() -> None:
+    store = InMemoryRecurringChatsStore()
+    written = RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry(), _DIGEST_KEY: _first_call_entry()})
+
+    assert store.read() == RecurringChatsFile(version=1, chats={})
+    store.write(written)
+    assert store.read() == written
