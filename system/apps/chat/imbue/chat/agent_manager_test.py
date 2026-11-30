@@ -12104,6 +12104,28 @@ def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
     assert create_line.startswith("create ")
 
 
+def test_the_started_answer_and_a_repeat_of_it_carry_the_recurrences_id_which_the_pointer_file_does_not_store(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Choice 24, point 5, and spec section 4.1: ``recurrence_id`` is the prefix followed by the answer's
+    ``agent_id``, so the answer a repeat gets back from the pointer file carries it too, and section 11.1's fields
+    stay as they are."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
+        answer_to_the_repeat = _started(manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        manager.stop()
+
+    recurrence_id = f"recurrence-{answer.answer.agent_id}"
+    assert answer.recurrence_id == recurrence_id
+    assert answer.model_dump(mode="json")["recurrence_id"] == recurrence_id
+    assert answer_to_the_repeat.recurrence_id == recurrence_id
+    assert RECURRENCE_ID_LABEL_KEY not in store.read().model_dump_json()
+
+
 def test_a_call_with_another_request_id_while_one_is_in_flight_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
