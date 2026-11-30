@@ -1670,7 +1670,7 @@ Commands:
   ready [-a X] [-T X] [--include-steps|--only-steps]
                            List open/in-progress tickets with deps resolved
   steps [--agent=X] [--status=X] [--all-agents]
-                           List this agent's open step records
+                           List the open step records of this agent's scope
   blocked [-a X] [-T X] [--include-steps|--only-steps]
                            List open/in-progress tickets with unresolved deps
   closed [--limit=N] [-a X] [-T X] [--include-steps|--only-steps]
