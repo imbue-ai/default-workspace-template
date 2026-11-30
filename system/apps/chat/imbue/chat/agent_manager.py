@@ -108,6 +108,7 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
@@ -3929,7 +3930,14 @@ class AgentManager:
 
         The key's entry is written with the call in flight before anything is created, so that a restart in the
         middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
+
+        Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself.
         """
+        owned_keys = sorted(APP_OWNED_LABEL_KEYS.intersection(call.recipe.labels))
+        if owned_keys:
+            raise InvalidRecurrenceRequestError(
+                f"The chat app sets {', '.join(owned_keys)} itself; a recipe cannot restate them"
+            )
         # Resolved before the lock is taken, as every create resolves its account.
         account_refusal = self._first_recurrence_account_refusal(call)
         chat_id = ChatId(str(AgentId()))
