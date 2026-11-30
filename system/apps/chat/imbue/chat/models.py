@@ -2,7 +2,6 @@ from datetime import datetime
 from enum import auto
 from pathlib import Path
 
-from app_schema.api_schema import ErrorResponse
 from chat_background_tasks.markers import TaskSource
 from pydantic import Field
 from pydantic import SecretStr
@@ -10,6 +9,7 @@ from pydantic import model_validator
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.roster import RosterParticipant
 
+from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.agent_discovery import AgentInfo
@@ -1036,8 +1036,14 @@ class SeedChatRequest(FrozenModel):
     # CLEANUP: drop ``title`` once no Imbue Studio app in use sends it (released ones send "Welcome").
     title: str = Field(default="", description="Ignored: the seeded chat is named ``MAIN_CHAT_NAME``")
     turns: tuple[SeedTurn, ...] = Field(default=(), description="The turns, in order")
+    first_message: str = Field(
+        default="",
+        description="A message the chat sends as the user's own when its first agent launches, after the turns: at "
+        "once when a provider account is signed in, else when the sign-in launches the chat; sent once; empty for none",
+    )
     is_first_run: bool = Field(
-        default=False, description="A first-run arrival: the chat opens on ``FIRST_RUN_WELCOME`` instead of turns"
+        default=False,
+        description="A first-run arrival: the chat opens on ``FIRST_RUN_WELCOME``, with the turns, if any, after it",
     )
     # CLEANUP: drop ``context`` once no supported Imbue Studio app sends it (the ones that ask what type of
     # studio the user wants to make); the app then sends ``{"turns": [], "is_first_run": true}`` alone.
