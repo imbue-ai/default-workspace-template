@@ -9118,3 +9118,23 @@ def test_a_request_with_no_identity_header_is_a_programs_in_the_workspace_only_f
         refusal = require_program_in_the_workspace()
 
     assert refusal is not None and refusal.status_code == 403
+
+
+def test_a_recurrence_call_before_mngrs_agents_are_read_is_answered_503_and_starts_nothing(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3: until mngr's agents are read every chat reads as gone, so a call naming a chat to take up
+    would create one; the caller asks again."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, store = _recurrence_client(tmp_path, monkeypatch, mngr_binary, is_agent_list_known=False)
+    try:
+        response = client.post(
+            f"/api/recurring-chats/{_RECURRING_KEY}/recurrences",
+            json=_recurrence_body(adopt_chat_id=f"agent-{uuid4().hex}"),
+        )
+    finally:
+        manager.stop()
+
+    assert response.status_code == 503
+    assert list(response.get_json()) == ["detail"]
+    assert store.read().chats == {} and not argv_log.exists()
