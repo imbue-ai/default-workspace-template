@@ -1,4 +1,5 @@
-"""Send a message to a chat, by chat id, through the chat app; or create a chat there.
+"""Send a message to a chat, by chat id, through the chat app; or create a chat there; or start
+a recurring chat's next recurrence there.
 
 Usage, from the repo root (every skill's cwd)::
 
@@ -8,6 +9,7 @@ Usage, from the repo root (every skill's cwd)::
     python3 system/scripts/message_chat.py <chat-id> --browser-fleet -m "a browser-fleet nudge"
     python3 system/scripts/message_chat.py <chat-id> --interrupt [-m "text to send once it is back"]
     python3 system/scripts/message_chat.py --create --name "assist-1a2b3c" --label auto_open=true -m "/assist ..."
+    python3 system/scripts/message_chat.py --recurrence-key update --name Updates --request-id a1 -m "/update-self"
 
 This is the in-workspace replacement for ``mngr message <agent>``, for a chat with an
 agent. A chat room (a chat among the people here, with no agent of its own) is answered
@@ -94,6 +96,35 @@ create's own failure on stderr. The backoff is a plain ``mngr create --template
 chat`` with the same name, labels, and message, taken on the same terms as the
 send's: only when the chat app cannot be reached, has no create route, or has a
 create route from before these fields (which refuses them by name).
+
+``--recurrence-key`` starts the next recurrence of the recurring chat under that key
+(``newRecurrence``) through the chat app's ``POST /api/recurring-chats/<key>/recurrences``,
+and only there: this mode has no backoff and never runs ``mngr``. ``--name`` is the recipe's
+title (empty when absent), ``--label`` its labels, ``--template`` its create template
+(``chat`` when absent), and the message is the opening message, sent as written.
+``--interrupt`` is the call's own: it stops
+a busy recurrence and replaces it rather than being refused, and the interrupt route is not
+called. ``--account`` and ``--adopt-chat`` are the call's account and the ordinary chat to
+take up. ``--request-id`` is the call's id, minted once for the run when absent, and every
+attempt carries the same body. Stdout is one line, the route's answer as it gave it, and
+nothing else; the status is its outcome's:
+
+    0  started
+    9  refused
+    1  failed, or ``invalid`` (a request the chat app cannot read); with nothing on
+       stdout, also a key this script cannot accept, any other argument error beside
+       the key, and a call left with no answer to print (a 503 past its window, or
+       an answer with no outcome this script knows)
+    2  nothing started and this chat app cannot take the call: it cannot be
+       connected to, or has no such route (404). It is argparse's status for an
+       argument an older copy of this script does not know, so a caller takes its
+       older path in either case.
+
+A 503 is asked again within the same window as a send's. A connection dropped after the
+request was sent is repeated after a pause: the dropped attempt may have started the
+recurrence, and the request id makes the repeat get its answer. From then on only an answer
+ends the call (a failed connect and a 503 are repeated too), so the caller's own limit bounds
+it.
 
 Standard library only: skills run this as ``python3 system/scripts/...`` and
 cron runs it before any venv exists. The chat app is found through its row in
@@ -650,7 +681,9 @@ def _start_recurrence(
             answer = post(base_url, path, body)
         except ChatAppUnreachableError as exc:
             if not is_any_attempt_dropped:
-                print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
+                print(
+                    f"The chat app cannot take the recurrence: {exc}", file=sys.stderr
+                )
                 return EXIT_RECURRENCE_NOT_TAKEN
             print(
                 f"The chat app is not back since it dropped the recurrence's request: {exc}",
@@ -1013,7 +1046,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Send a message to a chat through the chat app, falling back to `mngr message` only when the "
-            "chat app cannot take it; or, with --create, make a new chat there."
+            "chat app cannot take it; or, with --create, make a new chat there; or, with --recurrence-key, "
+            "start a recurring chat's next recurrence there."
         ),
     )
     parser.add_argument(
@@ -1022,7 +1056,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="The chat's id ($MINDS_CHAT_ID, or the id of an agent that is its own chat); never a name.",
     )
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("-m", "--message", help="The message text.")
+    source.add_argument(
+        "-m",
+        "--message",
+        help="The message text; with --recurrence-key, the recurrence's opening message, sent as written.",
+    )
     source.add_argument("--message-file", help="A file whose contents are the message.")
     parser.add_argument(
         "--browser-fleet",
@@ -1039,7 +1077,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--interrupt",
         action="store_true",
         help="Restart the chat's agent first (ending any turn in progress; its conversation carries over), "
-        "rewriting its mngr-written files with the workspace's mngr, then send the message, if one is given.",
+        "rewriting its mngr-written files with the workspace's mngr, then send the message, if one is given. "
+        "With --recurrence-key: stop a busy recurrence and replace it, rather than be refused.",
     )
     create = parser.add_argument_group("creating a chat")
     create.add_argument(
@@ -1050,16 +1089,20 @@ def _build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--name",
         default="",
-        help="The new chat's name; the chat app mints one when absent.",
+        help="The new chat's name; the chat app mints one when absent. With --recurrence-key: the recipe's "
+        "title.",
     )
     create.add_argument(
         "--label",
         action="append",
         default=[],
         metavar="NAME=VALUE",
-        help="A label for the new chat's agent (auto_open=true surfaces its window); repeatable.",
+        help="A label for the new chat's agent (auto_open=true surfaces its window); with --recurrence-key, "
+        "one of the recipe's labels; repeatable.",
     )
-    recurrence = parser.add_argument_group("starting a recurring chat's next recurrence")
+    recurrence = parser.add_argument_group(
+        "starting a recurring chat's next recurrence"
+    )
     recurrence.add_argument(
         "--recurrence-key",
         metavar="KEY",
@@ -1084,7 +1127,8 @@ def _build_parser() -> argparse.ArgumentParser:
     recurrence.add_argument(
         "--request-id",
         metavar="ID",
-        help="This call's own id, the same on every repeat of it.",
+        help="The call's own id, which makes a repeat of it get the first one's answer; minted once for "
+        "this run when absent.",
     )
     return parser
 
@@ -1127,9 +1171,11 @@ def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
             )
         return
     if args.chat_id is None:
-        parser.error("a chat id is required (or --create to make a new chat)")
+        parser.error(
+            "a chat id is required (or --create to make a new chat, or --recurrence-key)"
+        )
     if args.name or args.label:
-        parser.error("--name and --label apply only with --create")
+        parser.error("--name and --label apply only with --create or --recurrence-key")
 
 
 def send(
@@ -1307,7 +1353,9 @@ def _run_recurrence_mode(
     request = RecurrenceRequest(
         key=args.recurrence_key,
         title=args.name,
-        template=DEFAULT_RECURRENCE_TEMPLATE if args.template is None else args.template,
+        template=DEFAULT_RECURRENCE_TEMPLATE
+        if args.template is None
+        else args.template,
         labels=_parse_labels(parser, args),
         opening_message=_read_message(parser, args, stdin),
         request_id=uuid.uuid4().hex if args.request_id is None else args.request_id,
