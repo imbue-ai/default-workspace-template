@@ -138,6 +138,12 @@ class StartedRecurrenceAnswer(FrozenModel):
                 f"a started answer with is_chat_created {self.is_chat_created} has opening_event_id "
                 f"{self.opening_event_id!r}: only a recurrence of a chat that already existed opens on an event"
             )
+        if self.is_chat_created and self.recurrence != 1:
+            raise InvalidRecurringChatsError(
+                f"a started answer that created the chat has recurrence {self.recurrence}"
+            )
+        if self.is_chat_created and self.is_busy_replaced:
+            raise InvalidRecurringChatsError("a started answer that created the chat has is_busy_replaced true")
         return self
 
 

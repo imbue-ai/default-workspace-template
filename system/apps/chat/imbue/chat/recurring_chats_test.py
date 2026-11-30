@@ -506,3 +506,24 @@ def test_a_started_answer_has_an_opening_event_exactly_when_the_chat_existed(
             is_busy_replaced=False,
             opening_event_id=opening_event_id,
         )
+
+
+@pytest.mark.parametrize(
+    ("recurrence", "is_busy_replaced", "refused_field"),
+    [
+        pytest.param(2, False, "recurrence", id="created_at_recurrence_2"),
+        pytest.param(1, True, "is_busy_replaced", id="created_over_a_busy_recurrence"),
+    ],
+)
+def test_a_started_answer_that_created_the_chat_is_recurrence_1_and_replaced_nothing(
+    recurrence: int, is_busy_replaced: bool, refused_field: str
+) -> None:
+    with pytest.raises(ValidationError, match=refused_field):
+        StartedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.STARTED,
+            agent_id=_agent_id(),
+            recurrence=recurrence,
+            is_chat_created=True,
+            is_busy_replaced=is_busy_replaced,
+            opening_event_id=None,
+        )
