@@ -1712,8 +1712,8 @@ class AgentManager:
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
     # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
     _stuck_recurrence_undos_by_key: dict[RecurringChatKey, RecurrenceUndo]
-    # A previous agent whose archival failed at a key's commit, which the key's next call archives first.
-    _owed_archivals_by_key: dict[RecurringChatKey, OwedArchival]
+    # The previous agents whose archival failed at a key's commits, which the key's next call archives first.
+    _owed_archivals_by_key: dict[RecurringChatKey, tuple[OwedArchival, ...]]
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
     _chat_settings: ChatSettingsStore
     # Where a chat's handoff files live (its summaries and prompts), beside its record.
@@ -4224,7 +4224,7 @@ class AgentManager:
 
     def _note_archival_owed(self, key: RecurringChatKey, owed: OwedArchival) -> None:
         with self._lock:
-            self._owed_archivals_by_key[key] = owed
+            self._owed_archivals_by_key[key] = (*self._owed_archivals_by_key.get(key, ()), owed)
 
     def _close_undone_replacement(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
         """Clear an undone call off the chat's record, then off the key's entry, keeping the undo's failure for a
@@ -4488,12 +4488,13 @@ class AgentManager:
                 detail=f"The last recurrence of the recurring chat {key} started, and its commit is not finished",
             )
         with self._lock:
-            owed = self._owed_archivals_by_key.pop(key, None)
+            owed = self._owed_archivals_by_key.pop(key, ())
             stuck = self._stuck_recurrence_undos_by_key.pop(key, None)
-        runner = self._recurrence_runner() if owed is not None or stuck is not None else None
-        if owed is not None and runner is not None and not runner.archive_owed(owed):
+        runner = self._recurrence_runner() if owed or stuck is not None else None
+        still_owed = tuple(archival for archival in owed if runner is not None and not runner.archive_owed(archival))
+        if still_owed:
             with self._lock:
-                self._owed_archivals_by_key.setdefault(key, owed)
+                self._owed_archivals_by_key[key] = (*still_owed, *self._owed_archivals_by_key.get(key, ()))
         if stuck is None or runner is None:
             return None
         if runner.retry_undo(key, stuck):

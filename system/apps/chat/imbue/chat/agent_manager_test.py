@@ -14220,3 +14220,26 @@ def test_a_recurrence_whose_chat_is_deleted_and_whose_next_agent_cannot_be_destr
     assert entry_while_stuck is not None and entry_while_stuck.in_flight == in_flight
     assert mngr.lines().count(f"destroy {in_flight.next_agent_id} --force") == 2
     assert following.answer.is_chat_created and following.chat_id != chat.chat_id
+
+
+def test_every_previous_agent_whose_archival_failed_is_archived_by_the_keys_next_call_that_can(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: an archival a commit could not finish is finished later, however many there are."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("archive", " archived-")
+    try:
+        second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        mngr.stop_refusing("archive")
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        first_agent = chat.manager.get_agent_by_id(chat.chat_id)
+        second_agent = chat.manager.get_agent_by_id(second.answer.agent_id)
+    finally:
+        chat.manager.stop()
+
+    assert first_agent is not None and "archived_at" in first_agent.labels
+    assert second_agent is not None and "archived_at" in second_agent.labels
