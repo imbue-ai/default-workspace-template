@@ -14,8 +14,7 @@ export default defineConfig({
   test: {
     exclude: [...configDefaults.exclude, "dist/**"],
   },
-  // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3);
-  // pdfRuntimeAssets ships PDF.js's character maps, standard fonts, and image decoders under pdfjs/.
+  // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3).
   plugins: [tailwindcss(), themeBoot(), pdfRuntimeAssets()],
   // The PDF frame's viewer and PDF.js's worker are imported as workers (`?worker&url`): each a self-contained
   // classic script, which the frame, having no origin, can run from a `blob:` URL.

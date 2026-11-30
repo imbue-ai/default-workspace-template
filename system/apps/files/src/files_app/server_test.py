@@ -188,7 +188,6 @@ def test_a_file_asked_for_as_a_download_is_an_attachment_under_its_name_and_a_re
 
 
 def test_a_ranged_read_of_a_computers_file_is_answered_with_that_range_and_the_files_length(tmp_path: Path) -> None:
-    # The PDF viewer reads a file in ranges and takes its length from the first answer's Content-Range.
     computer = FakeComputer(permissions=["minds-file-server-read-/Users/kim/report.pdf"], folders={})
     content = b"%PDF-1.4\n" + bytes(range(256)) * 4
     computer.files["/Users/kim/report.pdf"] = content

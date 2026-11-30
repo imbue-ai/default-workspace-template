@@ -1,8 +1,7 @@
 /**
  * The vite plugin that ships the PDF frame's runtime files with the Files build, at the stable paths `assets.ts`
- * names: every character map and standard font `pdfjs-dist` carries, its two image decoders' WebAssembly (not its
- * scripting engine's, since nothing here runs a PDF's JavaScript, nor its colour engine's, which PDF.js does not use
- * when its worker cannot fetch), each folder's licences, and PDF.js's own licence, which a minified bundle drops.
+ * names. It leaves out PDF.js's scripting engine, since nothing here runs a PDF's JavaScript, and its colour engine,
+ * which PDF.js does not use when its worker cannot fetch; it adds PDF.js's own licence, which a minified bundle drops.
  */
 
 import fs from "node:fs";

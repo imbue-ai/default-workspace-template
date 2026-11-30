@@ -47,8 +47,8 @@ export type PageMessage =
   | { type: "zoom"; zoom: "in" | "out" | "page-width" }
   | { type: "page"; page: number };
 
-/** The plain names PDF.js asks its own files by, by kind: a character map or standard font from its package, or one
- *  of the two image decoders shipped with the build. */
+/** The plain names PDF.js asks its own files by, by kind: a character map or standard font from its package, or an
+ *  image decoder shipped with the build. */
 const ASSET_NAMES: Record<AssetKind, RegExp> = {
   cMapUrl: /^[A-Za-z0-9][A-Za-z0-9_-]*\.bcmap$/,
   standardFontDataUrl: /^[A-Za-z0-9][A-Za-z0-9_-]*\.(?:pfb|ttf)$/,

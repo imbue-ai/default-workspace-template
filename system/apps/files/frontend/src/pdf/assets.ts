@@ -6,7 +6,6 @@
 
 import type { AssetKind } from "./protocol";
 
-/** The subfolder of the build that holds them, beside PDF.js's licence. */
 export const PDFJS_ASSETS_PATH = "pdfjs/";
 
 /** The folder of `PDFJS_ASSETS_PATH` holding each kind, which is the folder of the `pdfjs-dist` package it comes from. */

@@ -1,19 +1,14 @@
 /**
- * The PDF viewer inside its frame (see `frameDocument.ts`): PDF.js's core and its viewer components, drawing the
- * document the page sends as pages scrolled through one after another, each drawn as it comes into view, with its
- * text selectable and its links live.
+ * The PDF viewer inside its frame (see `frameDocument.ts`): PDF.js's core and its viewer components.
  *
  * It runs with no origin and no network, so it asks the page for every range of the file and every one of PDF.js's
  * own files it needs (`protocol.ts`), and it never runs a PDF's own JavaScript: nothing here sets up PDF.js's
- * scripting. A link inside the document moves within it; a link out of it goes to the page, which follows it as any
- * link in a workspace page is followed. The page draws the controls, so this only reports where the reader is and
- * takes the page's commands; the zoom gestures (a pinch, Ctrl+scroll) land here, so this handles them, as PDF.js's
- * own viewer does.
+ * scripting. The page draws the controls, so this only reports where the reader is and takes the page's commands;
+ * the zoom gestures (a pinch, Ctrl+scroll) land here, so this handles them, as PDF.js's own viewer does.
  *
- * Built by vite as a self-contained classic script (`PdfViewer.ts` imports it with `?worker&url`), which the
- * frame's bootstrap runs from a `blob:` URL. It is PDF.js's legacy build, which brings the newest JavaScript
- * built-ins PDF.js uses (`Math.sumPrecise`, for one, which it needs to load a PDF's own fonts) to a browser that
- * lacks them: a shared workspace is opened in any browser, a phone's included.
+ * Built as a self-contained classic script, which the frame's bootstrap runs from a `blob:` URL. It is PDF.js's
+ * legacy build, which brings the newest JavaScript built-ins PDF.js uses (`Math.sumPrecise`, for one, which it needs
+ * to load a PDF's own fonts) to a browser that lacks them: a shared workspace is opened in any browser.
  */
 
 import {

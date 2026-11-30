@@ -6,9 +6,6 @@
  * two (Imbue Studio's and the shell's). Why one with no origin and no network (`frameDocument.ts`): PDF.js parses
  * bytes nobody vouches for, and the Files origin can read, change and delete the whole workspace. So this page alone
  * talks to the Files server (`session.ts`), and the frame gets everything by message.
- *
- * A PDF that cannot be shown (damaged, protected by a password, or unreadable from the server) says so, and offers
- * Download as "No preview available" does.
  */
 
 import m from "mithril";
