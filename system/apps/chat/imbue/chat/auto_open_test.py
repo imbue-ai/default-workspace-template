@@ -326,6 +326,24 @@ def test_a_chat_asked_to_be_shown_again_while_its_first_window_is_owed_is_shown_
     assert reactor.ledger.is_delivered(ChatId("chat-1"))
 
 
+def test_a_chat_asked_to_be_shown_again_is_off_the_ledger_on_disk_until_it_is_shown_again(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.json"
+    shell = FakeShell(clients=[connected_client("c1")])
+    reactor = _reactor(shell, AutoOpenLedger(path=path))
+    reactor.request_open(ChatId("chat-1"))
+    reactor.flush()
+
+    shell.clients = []
+    reactor.request_open_again(ChatId("chat-1"))
+    reactor.flush()
+    assert not AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
+
+    shell.clients = [connected_client("c1")]
+    reactor.flush()
+    assert shell.shows == [_shown("chat-1", "c1"), _shown("chat-1", "c1")]
+    assert AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
+
+
 @pytest.mark.parametrize(
     "contents",
     [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],
