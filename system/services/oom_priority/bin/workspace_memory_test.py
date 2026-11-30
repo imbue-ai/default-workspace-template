@@ -1608,9 +1608,7 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
         stopped.append((kind, target))
 
     outcomes = {
-        (kind, target): workspace_memory.run_stop(
-            report, kind, target, endpoints, stop
-        )
+        (kind, target): workspace_memory.run_stop(report, kind, target, endpoints, stop)
         for kind, target in (
             (StopKind.CHAT, "Trip plan"),
             (StopKind.APP, "notes-app"),
@@ -1658,6 +1656,18 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
         "Not stopped: no chat is called 'trip'.\n",
         False,
     )
+    # A row without a title is not named by an empty name.
+    untitled = workspace_memory.Row(
+        kind="chat",
+        name="chat-a",
+        title=None,
+        anonymous_kib=None,
+        can_stop=workspace_memory.CanStop.YES,
+        detail="idle 1h",
+        process_pids=(),
+        aliases=(),
+    )
+    assert workspace_memory.exact_rows([untitled], "") == []
 
 
 def test_stopping_a_program_two_apps_share_quits_both_rather_than_asking_which(

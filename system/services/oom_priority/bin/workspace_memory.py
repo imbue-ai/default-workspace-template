@@ -1745,18 +1745,24 @@ def _process_kib(process: Process) -> int | None:
     return None if anonymous is None else anonymous // KIB
 
 
-def find_rows(rows: Sequence[Row], target: str) -> list[Row]:
-    """The rows ``target`` names: by name, title or alias exactly (case aside), else by a title or
-    name that contains it."""
+def exact_rows(rows: Sequence[Row], target: str) -> list[Row]:
+    """The rows ``target`` names exactly: by name, title or alias, case aside."""
     wanted = target.casefold()
-    exact = [
+    return [
         row
         for row in rows
         if wanted
-        in {text.casefold() for text in (row.name, row.title or "", *row.aliases)}
+        in {text.casefold() for text in (row.name, row.title, *row.aliases) if text}
     ]
+
+
+def find_rows(rows: Sequence[Row], target: str) -> list[Row]:
+    """The rows ``target`` names: by name, title or alias exactly (case aside), else by a title or
+    name that contains it."""
+    exact = exact_rows(rows, target)
     if exact:
         return exact
+    wanted = target.casefold()
     return [
         row
         for row in rows
@@ -2039,14 +2045,9 @@ def plan_stop(
 
     An app is stopped by quitting every app its program serves, which closes their windows: a window left
     open would start the program again on its next request."""
-    wanted = target.casefold()
-    rows = [
-        row
-        for row in report_rows(report)
-        if row.kind == kind.value
-        and wanted
-        in {text.casefold() for text in (row.name, row.title or "", *row.aliases)}
-    ]
+    rows = exact_rows(
+        [row for row in report_rows(report) if row.kind == kind.value], target
+    )
     if not rows:
         return None, f"no {kind.value} is called {target!r}"
     names = sorted({row.name for row in rows})
