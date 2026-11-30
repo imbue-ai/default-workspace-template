@@ -5,8 +5,10 @@ from uuid import uuid4
 
 import pytest
 
+from imbue.chat.models import AgentStateItem
 from imbue.chat.recurrence_cleanup import NegativeKeptRecurrencesError
 from imbue.chat.recurrence_cleanup import prunable_agent_ids
+from imbue.chat.recurrence_cleanup import workers_to_stop
 
 
 def _agent_id() -> str:
@@ -15,6 +17,11 @@ def _agent_id() -> str:
 
 def _recurrences_of_one_agent_each(count: int) -> tuple[tuple[str, ...], ...]:
     return tuple((_agent_id(),) for _ in range(count))
+
+
+def _running_agent(agent_id: str, lead_id: str | None) -> AgentStateItem:
+    labels = {} if lead_id is None else {"lead_agent": lead_id}
+    return AgentStateItem(id=agent_id, name=f"worker-{agent_id}", state="RUNNING", labels=labels, work_dir=None)
 
 
 def test_keeping_every_recurrence_prunes_nothing() -> None:
@@ -63,3 +70,16 @@ def test_a_negative_kept_count_is_refused() -> None:
 
     with pytest.raises(NegativeKeptRecurrencesError, match="-1"):
         prunable_agent_ids(recurrences, kept=-1)
+
+
+def test_a_leads_worker_is_stopped_and_an_unlabelled_agent_or_another_leads_worker_is_not() -> None:
+    lead_id, worker_id, unlabelled_id, other_lead_id, other_worker_id = (_agent_id() for _ in range(5))
+    agents = (
+        _running_agent(lead_id, lead_id=None),
+        _running_agent(worker_id, lead_id=lead_id),
+        _running_agent(unlabelled_id, lead_id=None),
+        _running_agent(other_lead_id, lead_id=None),
+        _running_agent(other_worker_id, lead_id=other_lead_id),
+    )
+
+    assert workers_to_stop(agents, lead_ids=(lead_id,)) == (worker_id,)

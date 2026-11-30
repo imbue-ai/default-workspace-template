@@ -1,14 +1,20 @@
 """What the chat app clears away once a recurring chat's next recurrence has started: the agents of the
 recurrences it no longer keeps, and the workers the previous recurrence's agents launched."""
 
+from collections.abc import Iterable
 from collections.abc import Sequence
 from typing import Final
 
 from imbue.chat.errors import ChatAppError
+from imbue.chat.models import AgentStateItem
 from imbue.imbue_common.pure import pure
 
 # How many ended recurrences a chat keeps; None keeps every one. Lowering it is the one change a finite K needs.
 KEPT_RECURRENCES: Final[int | None] = None
+
+# The label the launch-task skill gives a worker: the id of the agent that launched it
+# (``.agents/skills/launch-task/python/launch_task_skill/create_worker.py``).
+LEAD_AGENT_LABEL: Final[str] = "lead_agent"
 
 
 class NegativeKeptRecurrencesError(ChatAppError, ValueError):
@@ -24,3 +30,9 @@ def prunable_agent_ids(recurrences: Sequence[Sequence[str]], kept: int | None) -
     ended = recurrences[:-1]
     pruned = ended[: max(len(ended) - kept, 0)]
     return tuple(agent_id for recurrence in pruned for agent_id in recurrence)
+
+
+@pure
+def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -> tuple[str, ...]:
+    lead_id_set = frozenset(lead_ids)
+    return tuple(agent.id for agent in agents if agent.labels.get(LEAD_AGENT_LABEL) in lead_id_set)
