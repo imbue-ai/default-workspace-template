@@ -133,6 +133,8 @@ EXIT_DELIVERED = 0
 EXIT_FAILED = 1
 EXIT_DELIVERED_BUT_BLOCKED = 7
 EXIT_CHAT_GONE = 8
+# ``--recurrence-key``'s own status, for a call the chat app refused (spec section 4.3).
+EXIT_RECURRENCE_REFUSED = 9
 
 # The events ``mngr message --format jsonl`` emits per agent the text reached, and per agent
 # it did not (or reached behind a dialog), with the reason.
@@ -195,6 +197,13 @@ class Outcome(Enum):
     # window (a chat the app does not know, or a chat app from before the route), or a
     # create route from before the fields a create sends, which refuses them by name.
     NOT_FOUND = "not_found"
+
+
+class RecurrenceOutcome(Enum):
+    """The ``outcome`` of an answer from ``newRecurrence``'s route."""
+
+    STARTED = "started"
+    REFUSED = "refused"
 
 
 class ChatAppAnswer:
@@ -610,7 +619,17 @@ def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
         recurrence_request_body(request),
     )
     print(json.dumps(answer.body))
-    return EXIT_DELIVERED
+    return _exit_for_recurrence_outcome(RecurrenceOutcome(answer.body["outcome"]))
+
+
+def _exit_for_recurrence_outcome(outcome: RecurrenceOutcome) -> int:
+    match outcome:
+        case RecurrenceOutcome.STARTED:
+            return EXIT_DELIVERED
+        case RecurrenceOutcome.REFUSED:
+            return EXIT_RECURRENCE_REFUSED
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _run_mngr(
