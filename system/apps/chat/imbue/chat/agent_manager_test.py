@@ -155,6 +155,7 @@ from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.main_chat import MainChatStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.mock_recurring_chats_store_test import UnguardedFileRecurringChatsStore
 from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
@@ -11902,12 +11903,15 @@ def test_a_pointer_file_this_build_cannot_read_refuses_every_call_as_unavailable
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Spec section 11.1: a chat app that cannot read the file must not create a second chat for a key it holds."""
+    """Spec section 11.1: a chat app that cannot read the file must not create a second chat for a key it holds.
+
+    The store here would write over the file, so it is the manager that refuses the call and writes nothing.
+    """
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     path = tmp_path / RECURRING_CHATS_FILENAME
     path.write_text(payload)
     manager, _store = _recurrence_manager(
-        broadcaster, tmp_path, monkeypatch, mngr_binary, store=FileRecurringChatsStore(path=path)
+        broadcaster, tmp_path, monkeypatch, mngr_binary, store=UnguardedFileRecurringChatsStore(path=path)
     )
     try:
         refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
