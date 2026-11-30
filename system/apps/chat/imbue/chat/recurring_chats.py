@@ -113,7 +113,12 @@ class RecurringChatEntry(FrozenModel):
 class RecurringChatsFile(FrozenModel):
     """The whole pointer file."""
 
-    version: int = Field(default=RECURRING_CHATS_VERSION, description="The on-disk shape the file was written with")
+    version: int = Field(
+        default=RECURRING_CHATS_VERSION,
+        ge=RECURRING_CHATS_VERSION,
+        le=RECURRING_CHATS_VERSION,
+        description="The on-disk shape the file was written with",
+    )
     chats: dict[str, RecurringChatEntry] = Field(default_factory=dict, description="Each key's entry")
 
 
@@ -159,7 +164,11 @@ class FileRecurringChatsStore(RecurringChatsStore):
     def read(self) -> RecurringChatsFile:
         if not self.path.exists():
             return RecurringChatsFile()
-        return _parse_recurring_chats(self.path.read_text(encoding="utf-8"), self.path)
+        try:
+            payload = self.path.read_text(encoding="utf-8")
+        except OSError as e:
+            raise UnreadableRecurringChatsError(f"the recurring chats file at {self.path} cannot be read: {e}") from e
+        return _parse_recurring_chats(payload, self.path)
 
     def write(self, recurring_chats: RecurringChatsFile) -> None:
         # A file this build cannot read is never replaced: another build, or the user, may still need what it holds.

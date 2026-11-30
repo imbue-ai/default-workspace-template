@@ -181,6 +181,7 @@ def test_a_file_of_a_newer_version_is_neither_read_nor_overwritten(tmp_path: Pat
         pytest.param('[{"version": 1}]', id="not_an_object"),
         pytest.param('{"chats": {}}', id="no_version"),
         pytest.param('{"version": "1", "chats": {}}', id="version_not_a_number"),
+        pytest.param('{"version": 0, "chats": {}}', id="version_never_written"),
     ],
 )
 def test_a_file_that_does_not_fit_is_not_read_as_empty_and_not_replaced(tmp_path: Path, unreadable: str) -> None:
@@ -194,3 +195,15 @@ def test_a_file_that_does_not_fit_is_not_read_as_empty_and_not_replaced(tmp_path
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
         store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
     assert path.read_text() == unreadable
+
+
+def test_a_file_that_cannot_be_opened_is_not_read_as_empty_and_not_replaced(tmp_path: Path) -> None:
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    path.mkdir()
+    store = FileRecurringChatsStore(path=path)
+
+    with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
+        store.read()
+    with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
+        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+    assert path.is_dir() and list(path.iterdir()) == []
