@@ -102,6 +102,7 @@ def _call_in_flight(handoff_id: str | None) -> RecurrenceCallInFlight:
         opening_message="Write today's digest.",
         account="account-2741",
         interrupt=True,
+        is_busy_replaced=True,
     )
 
 
@@ -456,3 +457,12 @@ def test_a_write_whose_directory_cannot_be_made_raises_the_write_error(tmp_path:
     with pytest.raises(RecurringChatsWriteError, match=str(not_a_directory)):
         store.write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
     assert not_a_directory.read_text() == ""
+
+
+def test_a_call_in_flight_always_says_whether_it_stopped_a_busy_recurrence() -> None:
+    """A call committed after a restart answers from what the file kept, so the file cannot leave this out."""
+    call = _call_in_flight(handoff_id=uuid4().hex).model_dump(mode="json")
+    without_busy_replaced = {name: value for name, value in call.items() if name != "is_busy_replaced"}
+
+    with pytest.raises(ValidationError, match="is_busy_replaced"):
+        RecurrenceCallInFlight.model_validate(without_busy_replaced)

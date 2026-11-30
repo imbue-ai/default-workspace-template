@@ -110,7 +110,13 @@ class RecurrenceCallInFlight(FrozenModel):
     recipe: RecurrenceRecipe = Field(description="What the call creates the agent from")
     opening_message: str = Field(description="The first message of the recurrence")
     account: str | None = Field(description="The account the call named, or None when it named none")
-    interrupt: bool = Field(description="Whether the call stops a busy recurrence")
+    interrupt: bool = Field(description="Whether the call may stop a busy recurrence")
+    is_busy_replaced: bool = Field(
+        description=(
+            "Whether the call stopped a busy recurrence, so that a call committed after a restart can still say so "
+            "in its answer"
+        )
+    )
 
 
 class StartedRecurrenceAnswer(FrozenModel):
