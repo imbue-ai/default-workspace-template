@@ -11975,6 +11975,8 @@ def test_an_undo_whose_write_fails_still_answers_failed_and_leaves_the_key_conve
     assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
 
 
+# The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_recurrence_call_whose_thread_dies_gives_its_callers_the_error_and_leaves_the_key_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

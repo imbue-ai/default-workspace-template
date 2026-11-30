@@ -49,8 +49,9 @@ def test_a_call_with_no_opening_message_or_no_request_id_is_not_a_call(empty_fie
     }
     assert RecurrenceCall(**arguments).request_id == "attempt-1"
 
+    arguments_with_one_empty: dict[str, Any] = {**arguments, empty_field: ""}
     with pytest.raises(ValidationError, match=empty_field):
-        RecurrenceCall(**{**arguments, empty_field: ""})
+        RecurrenceCall(**arguments_with_one_empty)
 
 
 def _updates_call() -> RecurrenceCall:
