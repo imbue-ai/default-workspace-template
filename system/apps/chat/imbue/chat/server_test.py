@@ -120,6 +120,8 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
+from imbue.chat.harnesses.message_display import SecretResolutionVerdict
+from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.path_watch import SharedWatchObserver
@@ -133,6 +135,7 @@ from imbue.chat.harnesses.session import SessionDeps
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
+from imbue.chat.message_stamps import MessageStampStore
 from imbue.chat.models import AgentFilesInterruptResponse
 from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentStateItem
@@ -9782,3 +9785,90 @@ def test_make_main_chat_on_a_recurring_chat_is_answered_409_with_the_sentence_an
 
     assert response.status_code == 409
     assert response.get_json() == {"detail": "Only a chat you started can be the main chat"}
+_ABANDONED_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:inbox-sweep")
+
+
+class _ChatWithAbandonedRequests(FrozenModel):
+    """A recurring chat on its second recurrence, whose first left requests pending, and the app around it."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    client: Any
+    manager: AgentManager
+    messenger: RecordingMngrMessenger
+    message_stamps: MessageStampStore
+    pointer_store: InMemoryRecurringChatsStore
+    chat_id: ChatId
+    permission_request_id: str
+    secret_request_id: str
+
+
+def _chat_with_abandoned_requests() -> _ChatWithAbandonedRequests:
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    permission_request_id, secret_request_id = f"perm-{uuid4().hex}", f"secret-{uuid4().hex}"
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(
+            chats={
+                _ABANDONED_KEY: RecurringChatEntry(
+                    chat_id=chat_id,
+                    recurrence=2,
+                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                    last_request=None,
+                    in_flight=None,
+                    abandoned_requests=(permission_request_id, secret_request_id),
+                )
+            }
+        )
+    )
+    messenger = RecordingMngrMessenger()
+    message_stamps = MessageStampStore(path=None)
+    manager = AgentManager.build(
+        WebSocketBroadcaster(),
+        messenger=messenger,
+        message_stamps=message_stamps,
+        recurring_chats_store=pointer_store,
+    )
+    seed_agent_state(manager, chat_id, name="Inbox-sweep")
+    manager.note_agent_list_known()
+    return _ChatWithAbandonedRequests(
+        client=create_application(build_test_state(agent_manager=manager)).test_client(),
+        manager=manager,
+        messenger=messenger,
+        message_stamps=message_stamps,
+        pointer_store=pointer_store,
+        chat_id=chat_id,
+        permission_request_id=permission_request_id,
+        secret_request_id=secret_request_id,
+    )
+
+
+def _permission_answer(request_id: str) -> str:
+    return f"Your permission request for GitHub was granted. (resolution: granted, request_id: {request_id})"
+
+
+def _secret_answer(request_id: str) -> str:
+    return format_secret_resolution_notice(
+        SecretResolutionVerdict.STORED, request_id, "data/.secrets/svc.env", ("SVC_TOKEN",), None
+    )
+
+
+@pytest.mark.parametrize("kind", ["permission", "secret"])
+def test_a_late_answer_to_a_request_a_previous_recurrence_left_pending_reaches_no_agent_and_is_answered_delivered(
+    kind: str,
+) -> None:
+    """Spec section 7.3: the message is dropped where it arrives, the sender is told it was delivered, so it stops
+    repeating it, and the chat is not stamped as messaged; the request leaves the key's list."""
+    chat = _chat_with_abandoned_requests()
+    answered, still_listed = (
+        (chat.permission_request_id, chat.secret_request_id)
+        if kind == "permission"
+        else (chat.secret_request_id, chat.permission_request_id)
+    )
+    text = _permission_answer(answered) if kind == "permission" else _secret_answer(answered)
+
+    response = chat.client.post(f"/api/chats/{chat.chat_id}/message", json={"message": text, "message_id": "m-1"})
+
+    assert (response.status_code, response.get_json()) == (200, {"status": "ok"})
+    assert chat.messenger.sent == []
+    assert chat.message_stamps.read() == {}
+    assert chat.pointer_store.read().chats[_ABANDONED_KEY].abandoned_requests == (still_listed,)

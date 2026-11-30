@@ -469,6 +469,20 @@ def entry_with_call_in_flight(entry: RecurringChatEntry, in_flight: RecurrenceCa
 
 
 @pure
+def entry_without_abandoned_request(entry: RecurringChatEntry, request_id: str) -> RecurringChatEntry:
+    """A key's entry once the late answer to one of its abandoned requests was dropped: the request leaves the
+    list."""
+    return RecurringChatEntry(
+        chat_id=entry.chat_id,
+        recurrence=entry.recurrence,
+        started_at=entry.started_at,
+        last_request=entry.last_request,
+        in_flight=entry.in_flight,
+        abandoned_requests=tuple(listed for listed in entry.abandoned_requests if listed != request_id),
+    )
+
+
+@pure
 def entry_of_recurrence_started(
     entry: RecurringChatEntry,
     request_id: str,
