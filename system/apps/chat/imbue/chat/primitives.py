@@ -9,10 +9,16 @@ type checker finds every crossing between the two, and a successor agent's chat 
 
 import re
 from enum import auto
+from typing import Any
 from typing import Final
+from typing import Self
 
 from app_manifest.primitives import AppName
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import CoreSchema
+from pydantic_core import core_schema
 
+from imbue.chat.errors import ChatAppError
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
@@ -24,6 +30,12 @@ CHAT_APP_NAME: Final[AppName] = AppName("chat")
 # An agent id: ``agent-<32 hex>`` as mngr mints it, loosened so a test fixture's id counts too. A chat's id has
 # the same shape (it is its first agent's id), whatever the chat's kind.
 AGENT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^agent-[A-Za-z0-9_-]{1,120}$")
+
+# A recurrence id is this prefix followed by the id of the recurrence's first agent (Choice 24, point 4), so it never
+# has an agent id's shape. The label every agent of the recurrence carries it as, and the variable it has it in.
+RECURRENCE_ID_PREFIX: Final[str] = "recurrence-"
+RECURRENCE_ID_LABEL_KEY: Final[str] = "recurrence_id"
+RECURRENCE_ID_ENV_VAR: Final[str] = "MINDS_RECURRENCE_ID"
 
 # A subagent view's key is the chat id, the agent id, and the session id joined by dots, which
 # no agent id carries; the chat serves the view at ``/<key>``.
@@ -75,6 +87,37 @@ class ChatId(NonEmptyStr):
     through the manager and answers 404 otherwise, so an id minted by mngr or by a test
     passes through unchecked.
     """
+
+
+class InvalidRecurrenceIdError(ChatAppError, ValueError):
+    """A string that is not a recurrence id."""
+
+
+class RecurrenceId(str):
+    """The id of one recurrence of a recurring chat: ``RECURRENCE_ID_PREFIX`` followed by the id of its first agent,
+    made by ``recurrence_id_of_first_agent``. A chat's first recurrence's id is the prefix followed by the chat's
+    id."""
+
+    def __new__(cls, value: str) -> Self:
+        agent_id = value.removeprefix(RECURRENCE_ID_PREFIX)
+        if agent_id == value or not AGENT_ID_PATTERN.fullmatch(agent_id):
+            raise InvalidRecurrenceIdError(
+                f"recurrence id {value!r} must be {RECURRENCE_ID_PREFIX!r} followed by an agent id"
+            )
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(
+            cls, core_schema.str_schema(), serialization=core_schema.to_string_ser_schema()
+        )
+
+
+@pure
+def recurrence_id_of_first_agent(agent_id: str) -> RecurrenceId:
+    """The id of the recurrence whose first agent is ``agent_id``; raises ``InvalidRecurrenceIdError`` for a string
+    that is not an agent id."""
+    return RecurrenceId(f"{RECURRENCE_ID_PREFIX}{agent_id}")
 
 
 @pure
