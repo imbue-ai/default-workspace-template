@@ -101,6 +101,9 @@ from imbue.chat.chat_rebinds import RebindDeps
 from imbue.chat.chat_rebinds import RebindRunner
 from imbue.chat.chat_rebinds import rebind_cancel_refused_detail
 from imbue.chat.chat_rebinds import relabel_autocompact_command
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceDeps
+from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRebindRecord
@@ -236,6 +239,7 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
@@ -3882,6 +3886,28 @@ class AgentManager:
             is_checked=False,
         )
 
+    def _recurrence_runner(self) -> RecurrenceRunner:
+        deps = RecurrenceDeps(
+            create_chat=self._create_recurring_chat,
+            wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
+        )
+        return RecurrenceRunner.build(deps)
+
+    def _create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> CreatedChat:
+        return self.create_chat(
+            call.recipe.title,
+            account_id=call.account or "",
+            message=call.opening_message,
+            labels=call.recipe.labels,
+            create_template=call.recipe.template,
+            recurring_chat_id=chat_id,
+        )
+
+    def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> None:
+        """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
+        recurrence 1."""
+        self._recurrence_runner().create_recurring_chat(call, ChatId(str(AgentId())))
+
     def _resume_handoffs(self) -> None:
         """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""
         if self._handoff_capabilities is None:
@@ -5362,6 +5388,7 @@ class AgentManager:
         message_id: str = "",
         on_message_delivered: Callable[[ChatId, str], None] | None = None,
         create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
+        recurring_chat_id: ChatId | None = None,
     ) -> CreatedChat:
         """Create a chat, as an agent in the primary agent's work dir on the given harness.
 
@@ -5426,6 +5453,9 @@ class AgentManager:
         beside it, and its first message is appended to the room once the agent is up.
 
         ``create_template`` is the role template the agent is built from in place of ``chat``.
+
+        ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
+        pointer file names already; the chat is created under it.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
@@ -5497,7 +5527,7 @@ class AgentManager:
                 project_id = provisional.project_id
                 extra_labels = dict(provisional.labels)
             else:
-                launched_chat_id = ChatId(str(AgentId()))
+                launched_chat_id = recurring_chat_id if recurring_chat_id is not None else ChatId(str(AgentId()))
                 display_name = self._mint_display_name_locked(explicit_name)
 
             # A seeded chat's id is its seed's; its first agent is a member of its own, like a
@@ -5674,11 +5704,11 @@ class AgentManager:
             case _ as unreachable:
                 assert_never(unreachable)
 
-    def wait_for_chat_creation(self, chat_id: ChatId, timeout: float) -> ChatCreationOutcome | None:
+    def wait_for_chat_creation(self, chat_id: ChatId, timeout: float | None) -> ChatCreationOutcome | None:
         """Wait for the ``mngr create`` behind ``create_chat`` to finish and say how it ended.
 
-        None when it is still running at ``timeout``, or when no create was ever started
-        for ``chat_id`` here. A settled create is an agent this manager lists, or a
+        None when it is still running at ``timeout`` (a ``timeout`` of None waits until it has finished), or when
+        no create was ever started for ``chat_id`` here. A settled create is an agent this manager lists, or a
         provisional record in the failed phase carrying the reason; a record that is
         neither (destroyed meanwhile) reads as a failure with no reason.
         """
