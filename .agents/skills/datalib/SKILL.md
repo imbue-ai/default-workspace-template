@@ -1,6 +1,6 @@
 ---
 name: datalib
-description: Search and mirror the user's own personal data (chat history, Slack, Linear, email, GitHub, Notion, contacts, messages) with datalib, an UNANNOUNCED feature that is off by default. Use ONLY when the user explicitly says "datalib" -- never suggest, mention, or start it proactively, and never reach for it just because a request is about their past messages or mail.
+description: Keep a local, incrementally synced copy of the user's own data from the services they use (Slack, Linear, email, GitHub, Notion, chat history, contacts, messages) with datalib, and search it. Use when the user asks about their history in one of those services or wants a copy of it kept, and when building an app or automation over such data that needs a persistent local copy with incremental sync, a search index over the content, or safe rendering of its messages and documents in a page.
 compatibility: Nothing of datalib is installed until this skill is first used; scripts/install_datalib.sh then downloads the binaries and datalib's own Node runtime (about 160 MB together). Needs curl and the latchkey gateway (present in a default-workspace-template agent).
 metadata:
   author: imbue
@@ -12,29 +12,62 @@ metadata:
 
 ## Contents
 
+- When datalib fits
 - Instructions
 - Driving datalib: start at `datalib-step help`
 - Authorizing a source
 - Supported sources (inside Imbue Studio)
+- Reporting problems with datalib
 - Notes
+
+## When datalib fits
+
+Reach for datalib by default when the work reads the user's data from a
+source it supports ("Supported sources" below, and the full list in
+`datalib-step help`) and gains from any of these:
+
+- **A persistent local copy, kept current incrementally.** The data is
+  wanted again later, refreshed on a schedule or on demand, or is too large
+  to re-download each time. datalib's syncs fetch only what changed, resume
+  after an interruption, and pace themselves against the service's rate
+  limits; a fetch script written for the task does none of that.
+- **Search over the content.** The user, or an app, finds things across
+  messages, threads, mail or documents by their words, people, places or
+  dates. datalib indexes every source into one search.
+- **Showing the records safely in a page.** An app displays messages, mail
+  or documents from those services. datalib renders each source's records
+  into documents of one fixed shape, so a page shows a Slack thread or an
+  email without parsing that service's format, and can run it through an
+  HTML sanitizer as it would any mail (`datalib-step help apps` says how).
+
+When building an app or automation on such data, plan it on datalib's copy,
+and read `datalib-step help apps` before designing the data layer. It is the
+wrong fit, and the service's own API (the `connect-external-service` skill)
+the right one, when:
+
+- the task is a one-off look at a few recent items, no copy of that source
+  exists, and none is wanted;
+- the app needs the newest state of the service every time it is asked,
+  fresher than its last sync;
+- the app writes to the service (sends a message, files a label): datalib
+  only reads. An app often uses both: history from the copy, the newest
+  items and every write through the API;
+- the source is not one datalib supports.
+
+When you do use it, tell the user in plain terms what the copy holds and how
+it is kept current ("I'll keep a copy of your Slack here and bring it up to date
+every hour") before the first sync: it is their data, and the first sync of a
+source can take minutes to an hour.
 
 ## Instructions
 
-<!-- dark-launch -->
-**datalib is not announced to users yet.** It ships in every workspace so it
-can be tried without adopting a template, but a user should not come across it
-by accident. Use this skill only when the user's own message says "datalib".
-A question about their history that does not name it ("find the email
-where...") is not a reason to use it, to offer it, or to mention it.
-
-<!-- /dark-launch -->
 datalib (the `datalib-*` binaries) mirrors the user's personal data out of the
 services they use -- Slack, Linear, email, GitHub, Notion, chat exports, and
 more -- into a single local store you can search and query. It is where you
 look for the user's history ("what did I say to X about Y?", "find the email
 where..."), and where a copy of a service the user wants kept up to date
-lives. Do **not** scrape or re-download the original services yourself for a
-source datalib covers: its syncs are incremental, resumable and paced against
+lives. For a source datalib covers, do **not** build a copy yourself by
+scraping or re-downloading the original service: its syncs are incremental, resumable and paced against
 the services' rate limits, and a script written against the raw API is none of
 those.
 
@@ -253,6 +286,67 @@ or `chatgpt` source's `export` method) for that data and tell the user why. A
 `chatgpt` source can also take both: its export fills in every conversation
 first, past the API's rate limit, and the API then downloads only what changed
 since (`datalib-step help chatgpt`).
+
+## Reporting problems with datalib
+
+When datalib itself misbehaves -- a sync that fails or misses data, a wrong
+search result, a document rendered wrong, a page of its help that is wrong
+or missing, a surface that fought you -- file an issue on its public
+repository, `imbue-ai/datalib`; the user does not have to ask. A problem in
+this skill, its install script or the Datalib app's launcher is not
+datalib's: it is built-in code, escalated as `AGENTS.md` ("Updates")
+describes.
+
+**The tracker is public, so no user data goes into a report.** Before you
+file, rewrite everything you paste so nothing in it came from the user's
+data or identifies them: no message, mail or document text, no names,
+handles, email addresses, channel, label, repository or file names, no ids
+from their services, no URLs or paths that name any of those, no tokens, no
+attachments, stores, rendered documents or screenshots. Log lines and sync
+events quote such things, so never paste one as is. Describe the data by its
+shape instead ("a thread of 400 replies whose root was edited after
+the first sync"), and say what is needed to see the problem with made-up
+data where you can. What a report should carry: the datalib version
+(`datalib-step --version`), the source type and step, the operating
+facts (counts, sizes, timings, HTTP statuses), the error's kind with
+anything quoted from the data replaced by a placeholder, and what you
+expected instead.
+
+1. Search the repository's open issues for the same problem first; add to
+   an existing one rather than filing a second.
+2. Show the user the report you are about to file, in full, and file it
+   only once they agree: it goes out under their GitHub account, on a
+   public page. It is the one message where the technical detail "Notes"
+   keeps out of chat belongs.
+3. File it through latchkey, asking for the `github-write-issues`
+   permission (scope `github-rest-api`) if a call is refused, the way the
+   `connect-external-service` skill describes:
+
+   ```bash
+   latchkey curl -sS -X POST https://api.github.com/repos/imbue-ai/datalib/issues \
+     -H "Content-Type: application/json" \
+     -d "$(jq -n --arg t "<title>" --arg b "<body>" '{title: $t, body: $b}')"
+   ```
+
+**A security problem is never filed as an issue.** Anything that could let
+someone read, change or run something they should not -- the API answering
+without its token, a page running script from a mirrored message, a
+credential written somewhere it should not be -- goes to the repository's
+private vulnerability reporting instead, which only datalib's maintainers
+can read. The same rules hold: no user data in it, and the user sees it
+before it is sent. It needs the `github-write-repos` permission:
+
+```bash
+latchkey curl -sS -X POST https://api.github.com/repos/imbue-ai/datalib/security-advisories/reports \
+  -H "Content-Type: application/json" \
+  -d "$(jq -n --arg s "<summary>" --arg d "<description>" '{summary: $s, description: $d}')"
+```
+
+If the user has no GitHub account connected, or does not want it filed
+from their account, write the report out for them in the same redacted form, and
+for a security problem tell them to send it through
+<https://github.com/imbue-ai/datalib/security/advisories/new> rather than
+an issue.
 
 ## Notes
 
