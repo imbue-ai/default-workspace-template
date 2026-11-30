@@ -634,3 +634,10 @@ def test_a_tagged_permission_notice_answers_the_request_it_names(resolution: str
     notice = f"Your permission request for GitHub was {resolution}. (resolution: {resolution}, request_id: r1)"
 
     assert answered_request_id(notice) == "r1"
+
+
+@pytest.mark.parametrize("verdict", list(SecretResolutionVerdict))
+def test_a_secret_resolution_notice_answers_the_request_it_names(verdict: SecretResolutionVerdict) -> None:
+    notice = format_secret_resolution_notice(verdict, "secret-1", "data/.secrets/svc.env", ("A",), None)
+
+    assert answered_request_id(notice) == "secret-1"

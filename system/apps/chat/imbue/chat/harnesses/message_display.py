@@ -28,6 +28,7 @@ Order of decision (:func:`classify_user_message`):
 import re
 from enum import auto
 from typing import Any
+from typing import Final
 from typing import assert_never
 
 from pydantic import Field
@@ -569,10 +570,15 @@ def classify_delivered_message(content: str, *, is_meta: bool = False) -> Messag
     return decision
 
 
+_REQUEST_ANSWER_KINDS: Final[frozenset[DisplayKind]] = frozenset(
+    {DisplayKind.PERMISSION_RESOLUTION, DisplayKind.SECRET_RESOLUTION}
+)
+
+
 @pure
 def answered_request_id(text: str) -> str | None:
     decision = classify_delivered_message(text)
-    if decision is None or decision.display is not DisplayKind.PERMISSION_RESOLUTION:
+    if decision is None or decision.display not in _REQUEST_ANSWER_KINDS:
         return None
     return decision.request_id
 
