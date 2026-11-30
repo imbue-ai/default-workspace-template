@@ -9286,6 +9286,33 @@ def test_run_status_start_stamps_the_recurrence_id_only_when_the_lead_has_one(
     assert "recurrence_id" not in _raw_run_record(tmp_path)
 
 
+def test_every_write_of_the_run_record_keeps_its_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """The staged copy writes everything after the start, and its process may carry no id."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+
+    for write in (
+        ["hold", "--detail", "Your widget has no place in the new layout."],
+        ["resume"],
+        ["delegate", "update-self"],
+    ):
+        assert update_self.main(["run-status", *write, *root]) == 0
+        assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+    assert (
+        _raw_run_record(tmp_path)["apply_phase"] == update_apply_contract.PHASE_MERGED
+    )
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    assert _raw_run_record(tmp_path)["verdict"] == "UPDATED"
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:

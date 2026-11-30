@@ -694,6 +694,7 @@ class RunStatus:
         verdict = raw.get("verdict")
         verdict_at = raw.get("verdict_at")
         started_by = raw.get("started_by")
+        recurrence_id = raw.get(RECURRENCE_ID_FIELD)
         programs = raw.get("stopped_programs")
         stopped = raw.get("stopped_agents")
         stopped_agents = [
@@ -724,6 +725,9 @@ class RunStatus:
             in_place_compatible_ref=str(raw.get("in_place_compatible_ref", "")),
             verdict_at=float(verdict_at) if verdict_at is not None else None,
             started_by=str(started_by) if started_by in STARTED_BY_VALUES else None,
+            recurrence_id=recurrence_id
+            if isinstance(recurrence_id, str) and recurrence_id
+            else None,
             stopped_agents=stopped_agents,
             stopped_programs=[
                 program
