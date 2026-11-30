@@ -127,9 +127,9 @@ App specifics:
   runs, so its pages load without the shell's features. An app whose
   `runner.py` reads them from the shell's `static/` directory instead, by a
   path relative to the repo root, finds them only when its suite runs from the
-  repo root, as a built-in app's does. That directory is gitignored and so
-  missing from a fresh worktree, so a built-in app needs them built once before
-  its browser tests: `(cd system && npm ci && npm run build)`. A user-built
+  repo root, as a built-in app's does. That directory is gitignored and a fresh
+  worktree lacks it, so a built-in app needs them built once before its
+  browser tests: `(cd system && npm ci && npm run build)`. A user-built
   app's suite runs from its own directory, where that path never resolves, so
   a build does nothing for it.
 
