@@ -79,6 +79,20 @@ def test_a_chat_the_state_names_that_the_chat_app_lists_is_the_chat_to_take_up(
     assert chat_app.calls == [_call("agent-1")]
 
 
+def test_a_chat_the_state_names_that_is_not_listed_gives_way_to_the_labelled_chat_and_then_to_none(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-labelled", is_chat_created=False)]
+    chat_app.script("agent-labelled", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+    chat_app.findable[DIGEST] = "agent-labelled"
+    _wake(chat_app, clock, "agent-gone")
+
+    chat_app.findable.clear()
+    _wake(chat_app, clock, "agent-gone")
+
+    assert [call.adopt_chat_id for call in chat_app.calls] == ["agent-labelled", None]
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
