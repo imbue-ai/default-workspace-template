@@ -11565,3 +11565,31 @@ def test_a_pointer_file_this_build_cannot_read_refuses_every_call_as_unavailable
     assert words_of_the_detail in refusal.detail
     assert path.read_text() == payload
     assert not argv_log.exists()
+
+
+def test_a_pointer_file_that_cannot_be_written_refuses_the_call_as_unavailable_and_nothing_runs(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entry has to be on disk before the chat is created; without it a restart could not undo the create."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    not_a_directory = tmp_path / "not-a-directory"
+    not_a_directory.write_text("")
+    manager, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr_binary,
+        store=FileRecurringChatsStore(path=not_a_directory / RECURRING_CHATS_FILENAME),
+    )
+    try:
+        refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        refusal_of_another_call = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    assert "could not be written" in refusal.detail
+    # The copy in memory is as it was too: the key has no call in flight.
+    assert refusal_of_another_call == refusal
+    assert manager.get_provisional_chats() == []
+    assert not argv_log.exists()
