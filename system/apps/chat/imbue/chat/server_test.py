@@ -150,6 +150,7 @@ from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
 from imbue.chat.server import _agent_switch_options
@@ -9105,3 +9106,15 @@ def test_a_recurrence_call_carrying_an_identity_header_is_refused_and_starts_not
     assert response.status_code == 403
     assert list(response.get_json()) == ["detail"]
     assert store.read().chats == {} and not argv_log.exists()
+
+
+@pytest.mark.parametrize(("remote_address", "host"), [("10.0.0.7", "localhost"), ("127.0.0.1", "chat.example.com")])
+def test_a_request_with_no_identity_header_is_a_programs_in_the_workspace_only_from_loopback_under_a_loopback_host(
+    app: Flask, remote_address: str, host: str
+) -> None:
+    """Spec section 4.2: the recurring chats' routes do not lean on the app-wide guard to check the peer and the
+    Host."""
+    with app.test_request_context("/", environ_base={"REMOTE_ADDR": remote_address}, headers={"Host": host}):
+        refusal = require_program_in_the_workspace()
+
+    assert refusal is not None and refusal.status_code == 403
