@@ -216,16 +216,17 @@ def _write_request_record(
 
 def test_a_chats_pending_requests_are_its_own_pending_ones_oldest_first(tmp_path: Path) -> None:
     store = _store(tmp_path)
-    # The newer request's file sorts first by name, so only the filing times give the order.
-    newer = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 5, id_digit="0")
-    older = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 1, id_digit="f")
-    _write_request_record(store, _CHAT, SecretRequestStatus.STORED, 2, id_digit="5")
-    _write_request_record(store, _CHAT, SecretRequestStatus.DECLINED, 3, id_digit="6")
-    _write_request_record(store, _CHAT, SecretRequestStatus.SUPERSEDED, 4, id_digit="7")
+    # By name the pending files sort 0, 8, f: neither the order they were filed in nor its reverse.
+    second = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 2, id_digit="0")
+    first = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 1, id_digit="8")
+    third = _write_request_record(store, _CHAT, SecretRequestStatus.PENDING, 6, id_digit="f")
+    _write_request_record(store, _CHAT, SecretRequestStatus.STORED, 3, id_digit="5")
+    _write_request_record(store, _CHAT, SecretRequestStatus.DECLINED, 4, id_digit="6")
+    _write_request_record(store, _CHAT, SecretRequestStatus.SUPERSEDED, 5, id_digit="7")
     _write_request_record(store, _OTHER_CHAT, SecretRequestStatus.PENDING, 0, id_digit="4")
     (store.requests_directory / f"secret-{'9' * 32}.json").write_text("{not a record", encoding="utf-8")
 
-    assert store.pending_requests(_CHAT) == (older, newer)
+    assert store.pending_requests(_CHAT) == (first, second, third)
 
 
 def test_a_store_that_has_filed_nothing_has_no_pending_requests(tmp_path: Path) -> None:
