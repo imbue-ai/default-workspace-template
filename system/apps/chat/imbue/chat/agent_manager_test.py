@@ -14831,3 +14831,23 @@ def test_a_chat_taken_up_whose_title_another_chat_holds_is_given_the_first_free_
     assert create.split()[1] == "Daily-news-2" and "--label display_name=Daily news 2" in create
     assert (started.name, started.display_name) == ("Daily-news-2", "Daily news 2")
     assert snapshot is not None and snapshot.title == "Daily news 2"
+
+
+def test_a_chat_taken_up_whose_agent_holds_its_titles_name_moves_that_agent_aside_and_adds_no_number(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 4: the next agent is created under the name the routine's agent holds, which is renamed
+    aside first; its own names do not count against the title."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, name="Daily-news")
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=chat.chat_id)))
+    finally:
+        chat.manager.stop()
+
+    stop, aside, create, _delivery, archive = mngr.lines()
+    assert stop == "stop Daily-news"
+    assert aside.startswith(f"rename {chat.chat_id} recurrence-swap-")
+    assert create.split()[:2] == ["create", "Daily-news"]
+    assert archive.startswith(f"rename {chat.chat_id} archived-1-Daily-news-{chat.chat_id} ")
+    assert (started.name, started.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
