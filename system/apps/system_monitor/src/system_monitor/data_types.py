@@ -4,6 +4,7 @@ figures, and the health probe."""
 from typing import Literal
 
 from imbue.imbue_common.frozen_model import FrozenModel
+from oom_priority.stopping import StopKind
 from pydantic import Field
 
 
@@ -43,10 +44,10 @@ class CpuFigures(FrozenModel):
 class StopTarget(FrozenModel):
     """What the Stop button beside an item stops (``POST /api/stop`` takes the same two fields)."""
 
-    kind: Literal["chat", "worker", "checkers", "app", "browser"] = Field(
+    kind: StopKind = Field(
         description="chat: stop the chat's agent; worker: stop a background agent and the ones under it; checkers: "
-        "stop the code checkers a chat started; app: quit one of the user's apps, closing its windows; browser: stop "
-        "a browser on the Screen, keeping its tabs"
+        "stop the code checkers a chat started; app: quit every app a program runs, closing their windows; browser: "
+        "stop a browser on the Screen, keeping its tabs"
     )
     id: str = Field(
         description="The chat's id, the worker's agent name, the agent id whose code checkers, the app's supervisord "

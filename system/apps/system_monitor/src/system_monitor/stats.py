@@ -3,7 +3,7 @@
 The readers live beside this module: ``memory`` (memory in use, disk), ``programs`` (the running
 programs and who they belong to), ``usage`` (the breakdown's rows), ``stops`` (what the memory
 guard stopped), and ``cpu`` (the resource sampler's readings, the graphs' history, and the busy
-stretches). What the rows' Stop buttons do is ``actions``.
+stretches). What the rows' Stop buttons do is ``oom_priority.stopping``.
 """
 
 import threading
@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from oom_priority.app_registry import stoppable_programs
 from oom_priority.meminfo import is_tmpfs, read_meminfo
 from oom_priority.paths import shed_ledger_path
 from oom_priority.processes import has_breakdown, read_processes
@@ -81,6 +82,7 @@ def snapshot(
             program_names=program_names,
             cpu_usage=reading.usage if reading else None,
             worker_names=worker_names,
+            stoppable_programs=stoppable_programs(programs.registry_rows()),
         ),
         # "exact": rows are anonymous memory plus Shared and System; "scaled": rows are resident
         # sizes shrunk by one factor, then System for the rest (no process's own memory is readable).

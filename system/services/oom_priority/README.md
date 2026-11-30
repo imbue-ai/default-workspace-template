@@ -474,8 +474,9 @@ registry and is not claude is a chat here and "Other" there.
   to the programs supervisord reports running. A candidate has a program, is not
   critical (the shell, the chat and the terminal are what the workspace is
   reached and talked to through), does not share a critical app's program (the
-  stop would take that app down with it), is not internal, and is running. The
-  Screen is left out: its service holds almost nothing and the browser's Chromium
+  stop would take that app down with it), is not internal, and is running
+  (`app_registry.is_stoppable_app`, which `stop` and the System Monitor's Quit
+  apply too). The Screen is left out: its service holds almost nothing and the browser's Chromium
   processes are the browser's. Each row carries how many windows show the app
   (`window_count` in JSON), which is what decides whether stopping it takes
   something off the user's screen: an app a window shows reads `on screen`
@@ -567,8 +568,8 @@ one way the rest of the workspace expects:
   skill), which stops it and the workers under it. It archives them, so
   dead-worker recovery does not take them for a crash and restart them, as it
   would after a plain `mngr stop`.
-- **An app**: the shell's `POST /api/apps/<app>/quit` for every app on the row's
-  program, which closes the app's windows and stops the program. Closing them is
+- **An app**, by its program: the shell's `POST /api/apps/<app>/quit` for every
+  app on it, which closes the app's windows and stops the program. Closing them is
   the point: while the program is down the shell parks its port, and any
   connection to it (a page reloading, polling, or reconnecting a socket) wakes
   the app (`system_interface/shell/app_lifecycle.py`), so an app stopped with a

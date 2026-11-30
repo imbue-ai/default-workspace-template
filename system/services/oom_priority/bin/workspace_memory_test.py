@@ -24,7 +24,7 @@ from imbue.chat.primitives import ChatId
 from imbue.mngr.cli.field_catalog import FieldContext, build_list_field_catalog
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.meminfo import HOST_MEMINFO_MAX_AGE_SECONDS
-from oom_priority.stopping import StopEndpoints, StopKind, StopRefusedError
+from oom_priority.stopping import StopKind, StopRefusedError
 from oom_priority.testing import FAKE_BOOT_ID, write_fake_process
 
 _SCRIPT = Path(__file__).parent / "workspace_memory.py"
@@ -1599,16 +1599,15 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
 ) -> None:
     _, sources = _whole_workspace(tmp_path, runtime_dir)
     report = workspace_memory.collect_report(sources)
-    endpoints = StopEndpoints(tmp_path, "http://chat.test", _SHELL_URL, _SCREEN_URL)
-    stopped: list[tuple[StopKind, str]] = []
+    stopped: list[tuple[StopKind, str, Path]] = []
 
-    def stop(kind: StopKind, target: str, _: StopEndpoints) -> None:
+    def stop(kind: StopKind, target: str, repo_root: Path) -> None:
         if target == "browser-1":
             raise StopRefusedError(409, "the browser is being driven")
-        stopped.append((kind, target))
+        stopped.append((kind, target, repo_root))
 
     outcomes = {
-        (kind, target): workspace_memory.run_stop(report, kind, target, endpoints, stop)
+        (kind, target): workspace_memory.run_stop(report, kind, target, tmp_path, stop)
         for kind, target in (
             (StopKind.CHAT, "Trip plan"),
             (StopKind.APP, "notes-app"),
@@ -1624,12 +1623,11 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
     (trip_plan,) = [
         agent for agent in report.agents.candidates or () if agent.name == "trip-plan"
     ]
-    # A chat by its chat id, and an app by its name, whether or not a window shows it: quitting it closes
-    # the window, which would otherwise start it again.
+    # A chat by its chat id, and an app by its program, whether or not a window shows it.
     assert stopped == [
-        (StopKind.CHAT, trip_plan.chat_id),
-        (StopKind.APP, "notes"),
-        (StopKind.APP, "digest"),
+        (StopKind.CHAT, trip_plan.chat_id, tmp_path),
+        (StopKind.APP, "notes-app", tmp_path),
+        (StopKind.APP, "digest-app", tmp_path),
     ]
     assert outcomes[(StopKind.CHAT, "Trip plan")] == (
         "Stopped chat trip-plan (Trip plan).\n",
@@ -1670,7 +1668,7 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
     assert workspace_memory.exact_rows([untitled], "") == []
 
 
-def test_stopping_a_program_two_apps_share_quits_both_rather_than_asking_which(
+def test_a_program_two_apps_share_is_one_stop_by_its_program_rather_than_asking_which(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     _, sources = _whole_workspace(tmp_path, runtime_dir)
@@ -1687,32 +1685,17 @@ def test_stopping_a_program_two_apps_share_quits_both_rather_than_asking_which(
             )
         )
     )
-    endpoints = StopEndpoints(tmp_path, "http://chat.test", _SHELL_URL, _SCREEN_URL)
     stopped: list[tuple[StopKind, str]] = []
 
-    def stop(kind: StopKind, target: str, _: StopEndpoints) -> None:
+    def stop(kind: StopKind, target: str, _: Path) -> None:
         stopped.append((kind, target))
 
     printed, is_stopped = workspace_memory.run_stop(
-        shared, StopKind.APP, "notes-app", endpoints, stop
+        shared, StopKind.APP, "Notes archive", tmp_path, stop
     )
 
     assert is_stopped, printed
-    assert stopped == [(StopKind.APP, "notes"), (StopKind.APP, "notes-archive")]
-
-    # When one of them will not quit, the output says which did.
-    def stop_refusing_the_archive(
-        kind: StopKind, target: str, _: StopEndpoints
-    ) -> None:
-        if target == "notes-archive":
-            raise StopRefusedError(502, "the workspace answered 500")
-
-    assert workspace_memory.run_stop(
-        shared, StopKind.APP, "notes-app", endpoints, stop_refusing_the_archive
-    ) == (
-        "Stopped only notes of app notes-app: the workspace answered 500\n",
-        False,
-    )
+    assert stopped == [(StopKind.APP, "notes-app")]
 
 
 def test_the_guard_order_is_the_memory_guards_own_score(

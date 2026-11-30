@@ -12,8 +12,9 @@ from imbue.app_sdk.app_testing import (
     assert_api_schema_describes_app,
     assert_request_guard_refuses_unknown_provenance,
 )
+from oom_priority.testing import fake_stop_routes
 
-from system_monitor import actions, disk, runner, stats
+from system_monitor import disk, runner, stats
 
 
 @pytest.fixture
@@ -184,35 +185,32 @@ def test_the_app_describes_its_api_the_way_its_manifest_says(
     )
 
 
-def test_the_stop_endpoint_runs_the_request_and_relays_a_refusal(
-    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
+    client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    asked: list[tuple[str, str]] = []
+    with fake_stop_routes() as owners:
+        registry = tmp_path / "apps.toml"
+        registry.write_text(
+            f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{owners.url}"\n'
+        )
+        monkeypatch.setenv("MINDS_APPS_FILE", str(registry))
+        monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", owners.url)
 
-    def stop(kind: str, target_id: str) -> None:
-        asked.append((kind, target_id))
-        if kind == "app":
-            raise actions.StopRefusedError(
-                403, "Only the apps you built can be quit from here"
-            )
-
-    monkeypatch.setattr(runner, "STOP", stop)
-
-    stopped = client.post("/api/stop", json={"kind": "chat", "id": "chat-123"})
-    refused = client.post("/api/stop", json={"kind": "app", "id": "chat"})
-    nonsense = client.post("/api/stop", json={"kind": "service", "id": "sshd"})
-    empty = client.post("/api/stop")
+        stopped = client.post("/api/stop", json={"kind": "chat", "id": "chat-123"})
+        refused = client.post("/api/stop", json={"kind": "app", "id": "chat"})
+        nonsense = client.post("/api/stop", json={"kind": "service", "id": "sshd"})
+        empty = client.post("/api/stop")
 
     assert (stopped.status_code, stopped.get_json()) == (200, {"status": "ok"})
     assert (refused.status_code, refused.get_json()) == (
         403,
-        {"detail": "Only the apps you built can be quit from here"},
+        {"detail": "chat cannot be quit to free memory"},
     )
     assert nonsense.status_code == 400
     assert "kind" in nonsense.get_json()["detail"]
     assert empty.status_code == 400
-    # Only well-formed requests reach the action.
-    assert asked == [("chat", "chat-123"), ("app", "chat")]
+    # Only the chat's stop reached an owner.
+    assert owners.asked == ["/api/chats/chat-123/stop"]
 
 
 def test_a_page_of_another_origin_and_a_header_less_request_off_loopback_are_refused(

@@ -203,3 +203,26 @@ def test_a_browser_is_named_by_the_whole_last_component_of_its_profile() -> None
     }
 
     assert processes.browser_pids(procs) == {1: "browser-1", 2: "browser-10"}
+
+
+def test_a_chats_code_checkers_are_found_by_pid_for_stopping() -> None:
+    chat_main = ["claude", "--settings", "/home/user/.mngr/agents/agent-abc/x"]
+    procs = {
+        10: Process(10, 1, 0, ["supervisord"]),
+        20: Process(20, 10, 0, chat_main),
+        21: Process(21, 20, 0, ["node", "pyright-langserver", "--stdio"]),
+        22: Process(22, 21, 0, ["node", "pyright-langserver", "--worker"]),
+        23: Process(23, 20, 0, ["pytest"]),
+        30: Process(30, 10, 0, ["codex"]),
+        31: Process(31, 30, 0, ["rust-analyzer"]),
+        40: Process(40, 10, 0, ["node", "pyright-langserver"]),
+    }
+
+    assert processes.checker_pids_of_chat(procs, {30: "agent-codex"}, "agent-abc") == [
+        21,
+        22,
+    ]
+    assert processes.checker_pids_of_chat(
+        procs, {30: "agent-codex"}, "agent-codex"
+    ) == [31]
+    assert processes.checker_pids_of_chat(procs, {}, "agent-nobody") == []

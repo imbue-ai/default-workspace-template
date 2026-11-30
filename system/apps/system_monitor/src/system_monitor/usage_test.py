@@ -135,15 +135,23 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
         50: Process(50, 10, 120 * _MIB, ["chat-app"]),
         51: Process(51, 50, 30 * _MIB, ["mngr", "observe"]),
         60: Process(60, 10, 40 * _MIB, ["earlyoom"]),
+        # A built-in app the workspace may quit.
+        70: Process(70, 10, 80 * _MIB, ["files"]),
     }
 
     groups = usage.group_usage(
         procs,
         {"agent-abc": "Budget"},
         {"budget": "Budget app"},
-        {"budget": 30, "chat": 50, "earlyoom": 60, "gone": 99},
+        {"budget": 30, "chat": 50, "earlyoom": 60, "files": 70, "gone": 99},
         chat_ids={"agent-abc": "chat-123"},
-        program_names={"chat": "Chat", "earlyoom": "Memory guard", "gone": "Gone"},
+        program_names={
+            "chat": "Chat",
+            "earlyoom": "Memory guard",
+            "files": "Files",
+            "gone": "Gone",
+        },
+        stoppable_programs={"budget", "files"},
     )
 
     by_id = {group["id"]: group for group in groups}
@@ -178,12 +186,18 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
             "stop": {"kind": "app", "id": "budget"},
         }
     ]
-    # The workspace's own programs, largest first, and what no program started by its command;
-    # none of them can be stopped from the page.
-    assert by_id["workspace"]["bytes"] == 290 * _MIB
+    # The workspace's own programs, largest first, and what no program started by its command; only
+    # a built-in app the workspace may quit carries a target.
+    assert by_id["workspace"]["bytes"] == 370 * _MIB
     assert by_id["workspace"]["items"] == [
         {"name": "Chat", "bytes": 150 * _MIB, "cpu": None, "stop": None},
         {"name": "Internal system", "bytes": 100 * _MIB, "cpu": None, "stop": None},
+        {
+            "name": "Files",
+            "bytes": 80 * _MIB,
+            "cpu": None,
+            "stop": {"kind": "app", "id": "files"},
+        },
         {"name": "Memory guard", "bytes": 40 * _MIB, "cpu": None, "stop": None},
     ]
     assert (
@@ -424,27 +438,6 @@ def test_the_system_row_takes_the_cpu_the_rows_fall_short_of_the_whole() -> None
         procs, {}, {}, {}, 1000 * _MIB, cpu_by_pid={10: 0.03, 20: 0.03}, cpu_usage=0.05
     )
     assert {group["id"]: group["cpu"] for group in over}["system"] == 0.0
-
-
-def test_a_chats_code_checkers_are_found_by_pid_for_stopping() -> None:
-    chat_main = ["claude", "--settings", "/home/user/.mngr/agents/agent-abc/x"]
-    procs = {
-        10: Process(10, 1, 0, ["supervisord"]),
-        20: Process(20, 10, 0, chat_main),
-        21: Process(21, 20, 0, ["node", "pyright-langserver", "--stdio"]),
-        22: Process(22, 21, 0, ["node", "pyright-langserver", "--worker"]),
-        23: Process(23, 20, 0, ["pytest"]),
-        30: Process(30, 10, 0, ["codex"]),
-        31: Process(31, 30, 0, ["rust-analyzer"]),
-        40: Process(40, 10, 0, ["node", "pyright-langserver"]),
-    }
-
-    assert usage.checker_pids_of_chat(procs, {30: "agent-codex"}, "agent-abc") == [
-        21,
-        22,
-    ]
-    assert usage.checker_pids_of_chat(procs, {30: "agent-codex"}, "agent-codex") == [31]
-    assert usage.checker_pids_of_chat(procs, {}, "agent-nobody") == []
 
 
 def test_processes_no_program_started_are_named_by_their_command() -> None:

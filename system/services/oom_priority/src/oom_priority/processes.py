@@ -306,6 +306,22 @@ def find_owner(
     return None
 
 
+def checker_pids_of_chat(
+    procs: Mapping[int, Process], agents: Mapping[int, str] | None, agent_id: str
+) -> list[int]:
+    """The code checkers a chat's agent started, by pid."""
+    roots = {
+        pid: Owner(OwnerKind.AGENT, owner_id)
+        for pid, owner_id in agent_pids(procs, agents).items()
+    }
+    return [
+        pid
+        for pid, p in procs.items()
+        if is_code_checker(" ".join(p.argv[:3]))
+        and find_owner(pid, procs, roots) == Owner(OwnerKind.AGENT, agent_id)
+    ]
+
+
 def unowned_item(p: Process) -> str:
     """Where a process nothing started is counted: by its command, else Other.
 

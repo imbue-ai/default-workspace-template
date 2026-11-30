@@ -87,6 +87,7 @@ from oom_priority.agent_identity import (
     WORKER_LABEL,
     is_label_true,
 )
+from oom_priority.app_registry import SCREEN_APP_NAME, app_title, is_stoppable_app
 from oom_priority.meminfo import (
     HOST_MEMINFO_PATH,
     KIB,
@@ -106,17 +107,21 @@ from oom_priority.processes import (
 )
 from oom_priority.registry import live_pids_by_agent_id
 from oom_priority.stopping import (
-    SCREEN_APP_NAME,
-    StopEndpoints,
     StopKind,
     StopRefusedError,
-    resolve_endpoints,
     resolve_screen_service_url,
     resolve_shell_url,
 )
 from oom_priority.stopping import stop as stop_one
 from oom_priority.supervisor_rpc import supervised_pids
 
+# The kinds of row ``list`` offers; a chat's code checkers are stopped from the System Monitor alone.
+LISTED_STOP_KINDS: Final[tuple[StopKind, ...]] = (
+    StopKind.CHAT,
+    StopKind.WORKER,
+    StopKind.APP,
+    StopKind.BROWSER,
+)
 # An agent counts as idle once its turn has ended (``WAITING``) and nothing -- a message to it,
 # its own work, a restart -- has happened for this long. Shorter than this, the user is likely
 # still reading its reply.
@@ -1122,28 +1127,18 @@ def stoppable_app_candidates(
     pids_by_program: Mapping[str, int],
     table: ProcessTable,
 ) -> list[AppCandidate]:
-    """The running apps the workspace is allowed to stop, largest memory first.
-
-    The filter is the shell's own ``stoppable_program_of``
-    (``system/apps/system_interface/imbue/system_interface/shell/data_types.py``), which decides
-    what the workspace may stop, park and wake: an app with a program, not critical (the shell, the chat and the terminal are what the
-    workspace is reached and talked to through), and not sharing a critical app's program, since
-    stopping that program would take the critical app down with it. An internal app the user cannot
-    open is left out as well, and so is the Screen: its service holds almost no memory and the
-    browser's Chromium processes are the browser's. Only a program supervisord reports running is
-    listed: a stopped one frees nothing, and a registry row naming a program supervisord does not
-    have at all (a stale row outlives the drop-in that ran it) could not be started again.
+    """The running apps the workspace is allowed to stop (``app_registry.is_stoppable_app``, the rule the
+    System Monitor's Quit and ``stop`` share), largest memory first. Only a program supervisord reports
+    running is listed: a stopped one frees nothing, and a registry row naming a program supervisord does
+    not have at all (a stale row outlives the drop-in that ran it) could not be started again.
     """
-    critical_programs = _critical_programs(apps)
     candidates: list[AppCandidate] = []
     for app in apps:
         name = app.get("name")
         program = app.get("program")
-        if not isinstance(name, str) or not isinstance(program, str) or not program:
+        if not isinstance(name, str) or not isinstance(program, str):
             continue
-        if app.get("critical") or app.get("internal") or name == SCREEN_APP_NAME:
-            continue
-        if program in critical_programs:
+        if not is_stoppable_app(app, apps):
             continue
         pid = pids_by_program.get(program)
         if pid is None:
@@ -1152,7 +1147,7 @@ def stoppable_app_candidates(
         candidates.append(
             AppCandidate(
                 name=name,
-                display_name=_app_title(app, name),
+                display_name=app_title(app),
                 program=program,
                 window_count=windows.count_by_app.get(name, 0),
                 stops_when_no_windows=bool(app.get("stop_when_no_windows")),
@@ -1162,12 +1157,6 @@ def stoppable_app_candidates(
             )
         )
     return sorted(candidates, key=lambda c: _memory_order(c.anonymous_kib))
-
-
-def _app_title(app: Mapping[str, Any], name: str) -> str:
-    """The app's display name, else its name."""
-    display_name = app.get("display_name")
-    return display_name if isinstance(display_name, str) and display_name else name
 
 
 def _critical_programs(apps: Sequence[Mapping[str, Any]]) -> set[str]:
@@ -1204,7 +1193,7 @@ def held_programs(
             continue
         if program in candidate_programs:
             continue
-        titles_by_program.setdefault(program, []).append(_app_title(app, name))
+        titles_by_program.setdefault(program, []).append(app_title(app))
     entries: list[HeldEntry] = []
     for program, pid in pids_by_program.items():
         if program in candidate_programs:
@@ -2028,13 +2017,12 @@ def _belongs_to(row: Row | None) -> str:
 
 
 class StopPlan(NamedTuple):
-    """What stopping one row takes: the row, and each target ``oom_priority.stopping`` stops for it (a chat by
-    its chat id, a worker by its name, an app's program by the name of every app on it, a browser by its
-    name)."""
+    """What stopping one row takes: the row, and the target ``oom_priority.stopping`` stops for it (a chat by its
+    chat id, a worker by its name, an app by its program, a browser by its name)."""
 
     row: Row
     kind: StopKind
-    targets: tuple[str, ...]
+    target: str
 
 
 class StopNotOfferedError(Exception):
@@ -2043,10 +2031,7 @@ class StopNotOfferedError(Exception):
 
 def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
     """What stopping the row of ``kind`` that ``target`` names exactly (its NAME, TITLE or an alias, case
-    aside) takes. Raises StopNotOfferedError, with why, unless ``list`` says the row could be stopped.
-
-    An app is stopped by quitting every app its program serves, which closes their windows: a window left
-    open would start the program again on its next request."""
+    aside) takes. Raises StopNotOfferedError, with why, unless ``list`` says the row could be stopped."""
     rows = exact_rows(
         [row for row in report_rows(report) if row.kind == kind.value], target
     )
@@ -2068,48 +2053,32 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
         raise StopNotOfferedError(
             f"whether {row.name} can be stopped is unknown: {row.detail}"
         )
-    match kind:
-        case StopKind.CHAT:
-            targets = tuple(
-                agent.chat_id
-                for agent in report.agents.candidates or ()
-                if agent.name == row.name
-            )
-        case StopKind.APP:
-            targets = tuple(
-                app.name
-                for app in report.apps.candidates or ()
-                if app.program == row.name
-            )
-        case StopKind.WORKER | StopKind.BROWSER:
-            targets = (row.name,)
-    return StopPlan(row, kind, targets)
+    if kind is StopKind.CHAT:
+        (chat_id,) = {
+            agent.chat_id
+            for agent in report.agents.candidates or ()
+            if agent.name == row.name
+        }
+        return StopPlan(row, kind, chat_id)
+    return StopPlan(row, kind, row.name)
 
 
 def run_stop(
     report: Report,
     kind: StopKind,
     target: str,
-    endpoints: StopEndpoints,
-    stop: Callable[[StopKind, str, StopEndpoints], None] = stop_one,
+    repo_root: Path,
+    stop: Callable[[StopKind, str, Path], None] = stop_one,
 ) -> tuple[str, bool]:
     """Stop the row ``target`` names, if ``list`` says it could be stopped; what to print, and whether it was
-    stopped."""
+    stopped. ``repo_root`` is the main checkout, whose app registry is the live one."""
     try:
         plan = plan_stop(report, kind, target)
     except StopNotOfferedError as refusal:
         return f"Not stopped: {refusal}.\n", False
-    done: list[str] = []
     try:
-        for each in plan.targets:
-            stop(plan.kind, each, endpoints)
-            done.append(each)
+        stop(plan.kind, plan.target, repo_root)
     except StopRefusedError as refused:
-        if done:
-            return (
-                f"Stopped only {', '.join(done)} of {kind.value} {plan.row.name}: {refused.detail}\n",
-                False,
-            )
         return f"Not stopped: {refused.detail}\n", False
     title = f" ({plan.row.title})" if plan.row.title else ""
     return f"Stopped {kind.value} {plan.row.name}{title}.\n", True
@@ -2177,7 +2146,9 @@ def build_parser() -> argparse.ArgumentParser:
         "its tabs). Only after the user has approved it.",
     )
     stop_parser.add_argument(
-        "kind", choices=[kind.value for kind in StopKind], help="The row's KIND."
+        "kind",
+        choices=[kind.value for kind in LISTED_STOP_KINDS],
+        help="The row's KIND.",
     )
     stop_parser.add_argument(
         "target", help="The row's NAME, or its TITLE (a chat's title, an app's name)."
@@ -2208,10 +2179,7 @@ def run(args: argparse.Namespace, now: datetime) -> tuple[str, bool]:
     if args.command == "stop":
         # A worker runs this from its own worktree, which has no app registry: the main checkout's is the live one.
         return run_stop(
-            report,
-            StopKind(args.kind),
-            args.target,
-            resolve_endpoints(markers.main_checkout(_REPO_ROOT)),
+            report, StopKind(args.kind), args.target, markers.main_checkout(_REPO_ROOT)
         )
     if args.command == "show":
         return render_show(report, args.target, _PROC_DIR)
