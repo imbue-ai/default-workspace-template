@@ -134,6 +134,7 @@ from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
+from imbue.chat.chat_recurrences import is_any_agent_of_chat_listed
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
@@ -1681,6 +1682,8 @@ class AgentManager:
     # of that read, which leaves the file unwritten for good and every call of ``new_recurrence`` refused.
     _recurring_chats_store: RecurringChatsStore
     _recurring_chats: RecurringChatsFile | RecurringChatsError
+    # Lists mngr's agents afresh, outside the lock: what confirms that a key's chat is gone (reading 9).
+    _agent_lister: Callable[[], Sequence[AgentInfo]]
     # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
     # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
@@ -1920,6 +1923,7 @@ class AgentManager:
         imbue_studio_gateway: GatewayAccess | None = None,
         background_tasks: BackgroundTaskReader | None = None,
         recurring_chats_store: RecurringChatsStore | None = None,
+        agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
     ) -> Self:
         """Build an AgentManager with the given broadcaster.
 
@@ -1952,6 +1956,8 @@ class AgentManager:
         ``recurring_chats_store`` holds the recurring chats' pointer file; the default holds it in memory only,
         so a real server passes one backed by the chat app's data directory. A file this build cannot read
         refuses every call of ``new_recurrence`` and is never written; ordinary chats are unaffected.
+        ``agent_lister`` lists mngr's agents afresh, to confirm that a recurring chat the manager no longer tracks is
+        gone; a test passes one that lists what it says.
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -1977,6 +1983,7 @@ class AgentManager:
             _loguru_logger.error("Recurring chats are unavailable until the chat app restarts: {}", e)
             manager._recurring_chats = e
         manager._recurrence_calls_by_key = {}
+        manager._agent_lister = agent_lister
         manager._stuck_recurrence_undos_by_key = {}
         manager._owed_archivals_by_key = {}
         manager._seed_carries_in_flight = set()
@@ -4740,7 +4747,8 @@ class AgentManager:
 
     def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | None:
         """The key's chat and its current recurrence (spec section 4.3); None until the key's first recurrence has
-        started."""
+        started, and for a key whose chat is gone, whose entry is dropped then (spec section 8.4)."""
+        self._drop_entry_of_gone_chat(key)
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(key)
             if entry is None or entry.recurrence == 0:
@@ -4750,6 +4758,65 @@ class AgentManager:
                 recurrence=entry.recurrence,
                 recurrence_id=current_recurrence_id(entry.chat_id, self._listed_members_locked(entry.chat_id)),
             )
+
+    def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | None:
+        """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays (reading 9).
+
+        A chat whose active agent the manager does not track may only be one the observe stream has not reported
+        yet, and a wrong "gone" cannot be taken back: the next call would create a second chat. So the chat is gone
+        only when a fresh listing of mngr's agents shows none of it, and never before mngr's agents have been read.
+        An entry with a call in flight, or one a call of this process still holds, is left to that call.
+        """
+        with self._lock:
+            entry = self._entry_of_untracked_chat_locked(key)
+            chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
+            member_ids = chat.member_agent_ids if chat is not None else ()
+        if entry is None:
+            return None
+        try:
+            listing = self._agent_lister()
+        except (OSError, ValueError, RuntimeError, MngrError) as e:
+            _loguru_logger.warning(
+                "Recurring chat {}: mngr's agents could not be listed to see if its chat is gone: {}", key, e
+            )
+            return None
+        if is_any_agent_of_chat_listed(entry.chat_id, member_ids, listing):
+            return None
+        with self._lock:
+            if self._entry_of_untracked_chat_locked(key) != entry:
+                return None
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the entry of its chat, which is gone, could not be dropped: {}", key, e
+                )
+                return None
+        _loguru_logger.info(
+            "Recurring chat {}: mngr lists no agent of its chat {}, so the key points at nothing now",
+            key,
+            entry.chat_id,
+        )
+        return entry
+
+    def _entry_of_untracked_chat_locked(self, key: RecurringChatKey) -> RecurringChatEntry | None:
+        """The key's entry when its chat's active agent is not one the manager tracks, with no call on the key, in a
+        live chat app that has read mngr's agents; else None. Lock held."""
+        recurring_chats = self._recurring_chats
+        if self._is_secondary or not self._is_agent_list_known or isinstance(recurring_chats, RecurringChatsError):
+            return None
+        entry = recurring_chats.chats.get(key)
+        if (
+            entry is None
+            or entry.in_flight is not None
+            or key in self._recurrence_calls_by_key
+            or key in self._stuck_recurrence_undos_by_key
+        ):
+            return None
+        chat = self._resolve_chat_locked(entry.chat_id)
+        if chat is not None and chat.active_agent_id in self._agents:
+            return None
+        return entry
 
     def _listed_members_locked(self, chat_id: ChatId) -> list[AgentStateItem]:
         """The chat's agents that mngr lists, in order. Lock held."""
