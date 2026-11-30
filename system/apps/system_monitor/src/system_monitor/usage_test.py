@@ -193,13 +193,19 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
 
 
 def test_a_worker_is_stopped_by_its_name_and_each_browser_by_its_own() -> None:
-    profile = "--user-data-dir=/home/user/.mngr/browser-profiles/browser-use-user-data-dir-"
+    profile = (
+        "--user-data-dir=/home/user/.mngr/browser-profiles/browser-use-user-data-dir-"
+    )
     procs = {
         10: Process(10, 1, 0, ["supervisord"]),
-        20: Process(20, 10, 100 * _MIB, ["claude", "/home/user/.mngr/agents/agent-w/x"]),
+        20: Process(
+            20, 10, 100 * _MIB, ["claude", "/home/user/.mngr/agents/agent-w/x"]
+        ),
         30: Process(30, 10, 10 * _MIB, ["screen"]),
         31: Process(31, 30, 400 * _MIB, ["tilion", f"{profile}browser-1"]),
-        32: Process(32, 31, 100 * _MIB, ["tilion", "--type=renderer", f"{profile}browser-1"]),
+        32: Process(
+            32, 31, 100 * _MIB, ["tilion", "--type=renderer", f"{profile}browser-1"]
+        ),
         33: Process(33, 30, 200 * _MIB, ["tilion", f"{profile}research"]),
     }
 

@@ -145,7 +145,10 @@ def test_the_endpoints_come_from_the_registry_under_the_repo_root_unless_overrid
     )
 
     assert found == StopEndpoints(
-        tmp_path, "http://127.0.0.1:8010", "http://127.0.0.1:8000", "http://127.0.0.1:8091"
+        tmp_path,
+        "http://127.0.0.1:8010",
+        "http://127.0.0.1:8000",
+        "http://127.0.0.1:8091",
     )
     assert (overridden.shell_url, overridden.screen_url) == (
         "http://shell.test",
