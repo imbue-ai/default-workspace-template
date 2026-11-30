@@ -4217,34 +4217,42 @@ class AgentManager:
         remove the chat's folder, and the settings kept there.
         """
         with self._lock:
-            record = self._chat_record_by_id.get(undo.chat_id)
-            held: tuple[HeldSend, ...] = ()
-            if record is not None and record.handoff is not None and record.handoff.handoff_id == undo.handoff_id:
-                try:
-                    self._write_record_locked(record.with_converging(None))
-                except (ChatRecordError, OSError) as e:
-                    _loguru_logger.error(
-                        "Recurring chat {}: the undone call could not be cleared off the record: {}", key, e
-                    )
-                    return UndoneReplacementClose(held_sends=(), is_closed=False)
-                held = record.handoff.held_sends
-            recurring_chats = self._recurring_chats_locked()
-            entry = recurring_chats.chats.get(key)
-            if entry is not None and entry.in_flight is not None and entry.in_flight.handoff_id == undo.handoff_id:
-                finished = (
-                    FinishedRecurrenceRequest(request_id=undo.request_id, answer=ending.answer)
-                    if isinstance(ending, RecurrenceFailed)
-                    else None
-                )
-                try:
-                    self._write_recurring_chats_locked(
-                        recurring_chats.with_entry(key, entry_of_replacement_undone(entry, finished))
-                    )
-                except RecurringChatsError as e:
-                    _loguru_logger.error(
-                        "Recurring chat {}: the call was undone, but the file could not be cleared: {}", key, e
-                    )
+            closed = self._close_undone_replacement_locked(key, undo, ending)
         self._broadcast_chats_updated()
+        return closed
+
+    def _close_undone_replacement_locked(
+        self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
+    ) -> UndoneReplacementClose:
+        record = self._chat_record_by_id.get(undo.chat_id)
+        held: tuple[HeldSend, ...] = ()
+        if record is not None and record.handoff is not None and record.handoff.handoff_id == undo.handoff_id:
+            try:
+                self._write_record_locked(record.with_converging(None))
+            except (ChatRecordError, OSError) as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the undone call could not be cleared off the record: {}", key, e
+                )
+                return UndoneReplacementClose(held_sends=(), is_closed=False)
+            held = record.handoff.held_sends
+        recurring_chats = self._recurring_chats_locked()
+        entry = recurring_chats.chats.get(key)
+        if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != undo.handoff_id:
+            return UndoneReplacementClose(held_sends=held, is_closed=True)
+        finished = (
+            FinishedRecurrenceRequest(request_id=undo.request_id, answer=ending.answer)
+            if isinstance(ending, RecurrenceFailed)
+            else None
+        )
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_of_replacement_undone(entry, finished))
+            )
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the call was undone, but the file could not be cleared: {}", key, e
+            )
+            return UndoneReplacementClose(held_sends=held, is_closed=False)
         return UndoneReplacementClose(held_sends=held, is_closed=True)
 
     def _end_recurrence_call(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
