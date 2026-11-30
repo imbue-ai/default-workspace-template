@@ -205,6 +205,8 @@ class RecurrenceOutcome(Enum):
     STARTED = "started"
     REFUSED = "refused"
     FAILED = "failed"
+    # A request the chat app cannot read at all (an unknown template, a label it owns).
+    INVALID = "invalid"
 
 
 class ChatAppAnswer:
@@ -629,7 +631,7 @@ def _exit_for_recurrence_outcome(outcome: RecurrenceOutcome) -> int:
             return EXIT_DELIVERED
         case RecurrenceOutcome.REFUSED:
             return EXIT_RECURRENCE_REFUSED
-        case RecurrenceOutcome.FAILED:
+        case RecurrenceOutcome.FAILED | RecurrenceOutcome.INVALID:
             return EXIT_FAILED
         case _ as unreachable:
             assert_never(unreachable)
