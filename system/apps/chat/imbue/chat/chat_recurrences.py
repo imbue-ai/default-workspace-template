@@ -388,6 +388,9 @@ class RecurrenceUndo(FrozenModel):
     )
     next_agent_id: str | None = Field(description="The next agent, once its create was reached; else None")
     is_renamed_aside: bool = Field(description="Whether the previous agent was renamed aside")
+    is_chat_deleted: bool = Field(
+        default=False, description="Whether the chat was deleted under the call, which then takes the key's entry"
+    )
 
 
 class UndoneReplacementClose(FrozenModel):
@@ -519,7 +522,7 @@ class RecurrenceRunner:
             self._deliver_opening_message(replacement)
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement.key, chat_id, undo.next_agent_id)
+            self._end_call_of_deleted_chat(replacement, undo.next_agent_id)
             return
         except SuccessorAccountError as e:
             self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None))
@@ -609,7 +612,7 @@ class RecurrenceRunner:
             self._move_record_onto_next(replacement)
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the commit: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement.key, chat_id, handoff.next_agent_id)
+            self._end_call_of_deleted_chat(replacement, handoff.next_agent_id)
             return
         except (ChatRecordError, OSError) as e:
             logger.error(
@@ -637,7 +640,7 @@ class RecurrenceRunner:
                 replacement.chat_id,
                 e,
             )
-            self._end_call_of_deleted_chat(replacement.key, replacement.chat_id, replacement.handoff.next_agent_id)
+            self._end_call_of_deleted_chat(replacement, replacement.handoff.next_agent_id)
             return True
         except (ChatRecordError, OSError) as e:
             logger.error("Recurring chat {}: the record still cannot be moved on: {}", replacement.key, e)
@@ -734,16 +737,25 @@ class RecurrenceRunner:
                 return False
         return True
 
-    def _end_call_of_deleted_chat(self, key: RecurringChatKey, chat_id: ChatId, next_agent_id: str | None) -> None:
-        """The chat was deleted under the call: its next agent goes too, and the key's entry with it."""
-        if next_agent_id is not None:
-            try:
-                self._deps.destroy_agent(next_agent_id)
-            except AgentDestroyError as e:
-                logger.error("Chat {}: the next agent {} could not be destroyed: {}", chat_id, next_agent_id, e)
-            else:
-                self._deps.remove_agent(next_agent_id)
-        self._deps.close_call_of_deleted_chat(key, _failed(_CHAT_DELETED_DETAIL))
+    def _end_call_of_deleted_chat(self, replacement: RecurrenceReplacement, next_agent_id: str | None) -> None:
+        """The chat was deleted under the call: its next agent goes too, and the key's entry with it. A next agent
+        that cannot be destroyed leaves the call stuck, with nothing more removed."""
+        ending = _failed(_CHAT_DELETED_DETAIL)
+        undo = RecurrenceUndo(
+            chat_id=replacement.chat_id,
+            handoff_id=replacement.handoff.handoff_id,
+            request_id=replacement.call.request_id,
+            previous_agent_id=replacement.retiring.agent_id,
+            chat_name=replacement.handoff.chat_name,
+            failure=None,
+            next_agent_id=next_agent_id,
+            is_renamed_aside=False,
+            is_chat_deleted=True,
+        )
+        if not self._undo_in_mngr(undo):
+            self._deps.leave_undo_stuck(replacement.key, undo, ending)
+            return
+        self._deps.close_call_of_deleted_chat(replacement.key, ending)
 
     def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> None:
         """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1), and answer the call.

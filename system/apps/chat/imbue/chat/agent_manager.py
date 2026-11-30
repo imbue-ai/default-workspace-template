@@ -4187,6 +4187,13 @@ class AgentManager:
         entry = recurring_chats.chats.get(key)
         if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != undo.handoff_id:
             return UndoneReplacementClose(held_sends=held, is_closed=True)
+        if undo.is_chat_deleted:
+            try:
+                self._write_recurring_chats_locked(recurring_chats.without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error("Recurring chat {}: the entry of a deleted chat could not be removed: {}", key, e)
+                return UndoneReplacementClose(held_sends=held, is_closed=False)
+            return UndoneReplacementClose(held_sends=held, is_closed=True)
         finished = (
             FinishedRecurrenceRequest(request_id=undo.request_id, answer=undo.failure)
             if undo.failure is not None
