@@ -4137,6 +4137,7 @@ class AgentManager:
             read_record=self._read_chat_record,
             read_model_pick=self._recorded_model_pick,
             wait_for_sends_to_land=self._wait_for_sends_to_land,
+            end_runners=self._end_runners_of_chat,
             remove_agent=self.remove_agent,
             deliver_to_agent=self._deliver_held_sends,
             close_replacement_started=self._close_replacement_started,
@@ -4373,6 +4374,18 @@ class AgentManager:
                     return
             self._pause(_RECURRENCE_SEND_LANDING_POLL_SECONDS)
         _loguru_logger.warning("A send to agent {} had not landed when its recurrence went on", agent_id)
+
+    def _end_runners_of_chat(self, chat_id: ChatId) -> None:
+        """End the chat's ``run_in_background.py`` runners and remove their markers; a manager that reads no
+        background tasks has none to end. Raises ``OSError`` when the runners may still run."""
+        reader = self._background_tasks
+        if reader is None:
+            return
+        ended = reader.end_runners(chat_id)
+        if ended:
+            _loguru_logger.info(
+                "Chat {}: ended {} background command(s) before its next recurrence", chat_id, len(ended)
+            )
 
     def _deliver_through_switch_capabilities(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
         return self._require_switch_capabilities().deliver(agent_info, text, message_id)
