@@ -661,6 +661,12 @@ def _start_recurrence(
             )
             sleep(DROPPED_RETRY_INTERVAL_SECONDS)
             continue
+        if answer.status == 404:
+            print(
+                f"The chat app has no route for recurrences: {answer.detail}",
+                file=sys.stderr,
+            )
+            return EXIT_RECURRENCE_NOT_TAKEN
         if answer.status == 503:
             if (
                 not is_any_attempt_dropped
@@ -669,15 +675,25 @@ def _start_recurrence(
                 return _end_a_recurrence_with_no_answer_to_print(answer.detail)
             sleep(NOT_READY_RETRY_INTERVAL_SECONDS)
             continue
-        break
-    if answer.status == 404:
-        print(
-            f"The chat app has no route for recurrences: {answer.detail}",
-            file=sys.stderr,
-        )
-        return EXIT_RECURRENCE_NOT_TAKEN
+        return _print_recurrence_answer(answer)
+
+
+def _recurrence_outcome_of(answer: ChatAppAnswer) -> RecurrenceOutcome | None:
+    """The answer's ``outcome``; None when it carries none this script knows."""
+    if not isinstance(answer.body, dict):
+        return None
+    outcome = answer.body.get("outcome")
+    outcome_by_value = {member.value: member for member in RecurrenceOutcome}
+    return outcome_by_value.get(outcome) if isinstance(outcome, str) else None
+
+
+def _print_recurrence_answer(answer: ChatAppAnswer) -> int:
+    """Print the answer as the route gave it, on one line, and exit with its outcome's status."""
+    outcome = _recurrence_outcome_of(answer)
+    if outcome is None:
+        return _end_a_recurrence_with_no_answer_to_print(answer.detail)
     print(json.dumps(answer.body))
-    return _exit_for_recurrence_outcome(RecurrenceOutcome(answer.body["outcome"]))
+    return _exit_for_recurrence_outcome(outcome)
 
 
 def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
