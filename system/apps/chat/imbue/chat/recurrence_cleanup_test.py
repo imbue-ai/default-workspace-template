@@ -24,3 +24,13 @@ def test_pruning_names_the_agents_of_every_recurrence_older_than_the_kept_ended_
     recurrences = _recurrences_of_one_agent_each(5)
 
     assert prunable_agent_ids(recurrences, kept=2) == (*recurrences[0], *recurrences[1])
+
+
+def test_a_recurrence_of_two_agents_is_pruned_whole_or_not_at_all() -> None:
+    # A harness switch inside a recurrence gives it a second agent.
+    pruned_pair = (_agent_id(), _agent_id())
+    kept_pair = (_agent_id(), _agent_id())
+    single = (_agent_id(),)
+    recurrences = (pruned_pair, single, kept_pair, (_agent_id(),))
+
+    assert prunable_agent_ids(recurrences, kept=1) == (*pruned_pair, *single)
