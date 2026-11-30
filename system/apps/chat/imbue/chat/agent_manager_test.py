@@ -14911,3 +14911,55 @@ def test_a_failed_take_up_that_moved_the_routines_agent_aside_renames_it_back_to
     assert renames[0].startswith(f"rename {chat.chat_id} recurrence-swap-")
     assert renames[-1] == f"rename {chat.chat_id} Daily-news"
     assert routines_agent is not None and routines_agent.name == "Daily-news"
+
+
+def test_a_take_up_the_chat_apps_stop_cuts_short_keeps_no_answer_and_its_repeat_after_a_restart_replaces_the_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2 (Choice 23, point 2): an undo the chat app's own stop caused stores no answer; the chat stays
+    under the key on recurrence 1, so the caller's repeat replaces it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager._shutdown_event.set()
+        mngr.release("create")
+        with pytest.raises(RecurrenceInterruptedError):
+            answer.result(timeout=30)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+    entry_after_the_stop = chat.pointer_store.read().chats[_DIGEST_KEY]
+    restarted, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=chat.pointer_store,
+        chat_record_store=chat.record_store,
+    )
+    restarted.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader(["e-1"]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=chat.sender.deliver,
+        )
+    )
+    seed_agent_state(
+        restarted,
+        chat.chat_id,
+        name=_ROUTINE_ID,
+        state="STOPPED",
+        labels={"routine": _ROUTINE_ID, "display_name": _ROUTINE_CHAT_TITLE, "workspace": "ws-1"},
+    )
+    try:
+        repeat = _started(restarted.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        restarted.stop()
+
+    assert (entry_after_the_stop.chat_id, entry_after_the_stop.recurrence) == (chat.chat_id, 1)
+    assert (entry_after_the_stop.in_flight, entry_after_the_stop.last_request) == (None, None)
+    assert (repeat.chat_id, repeat.answer.recurrence, repeat.answer.is_chat_created) == (chat.chat_id, 2, False)
