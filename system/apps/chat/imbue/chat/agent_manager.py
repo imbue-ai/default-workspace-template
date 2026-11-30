@@ -4178,7 +4178,12 @@ class AgentManager:
             started = self._started_recurrence_locked(chat_id, answer)
             entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
             running = self._close_started_call_locked(key, entry, started)
+        self._request_recurrence_window(chat_id)
         running.answer.set_result(started)
+
+    def _request_recurrence_window(self, chat_id: ChatId) -> None:
+        """Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2). Lock not held."""
+        self._auto_open.request_open_again(chat_id)
 
     def _close_replacement_started(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
         """Close a call that replaced its chat's agent as started, and answer its callers.
