@@ -12,4 +12,7 @@ KEPT_RECURRENCES: Final[int | None] = None
 
 @pure
 def prunable_agent_ids(recurrences: Sequence[Sequence[str]], kept: int | None) -> tuple[str, ...]:
-    return ()
+    if kept is None:
+        return ()
+    ended = recurrences[:-1]
+    return tuple(recurrence[0] for recurrence in ended[:-kept])
