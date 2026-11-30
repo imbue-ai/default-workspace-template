@@ -5750,9 +5750,9 @@ class AgentManager:
 
         ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
         pointer file names already; the chat is created under it, and its agent carries the id of the chat's first
-        recurrence. A program's title is fixed, so one another
-        chat holds takes the first free number ("Updates 2") rather than refuse the create. A create that fails
-        keeps no provisional chat, and the account is not recorded as the most recently used one.
+        recurrence. A program's title is fixed, so one another chat holds takes the first free number ("Updates 2")
+        rather than refuse the create. A create that fails keeps no provisional chat, and the account is not recorded
+        as the most recently used one.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
