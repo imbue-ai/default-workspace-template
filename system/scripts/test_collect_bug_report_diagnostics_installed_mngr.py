@@ -125,15 +125,10 @@ def _workspace_shaped_host_dir(tmp_path: Path) -> Path:
     return host_dir
 
 
-@pytest.mark.timeout(120)
-def test_transcripts_are_fetched_through_the_installed_mngr(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    host_dir = _workspace_shaped_host_dir(tmp_path)
-    events_dir = _agent_with_events_dir(host_dir, "chatty", "claude/common_transcript")
-    (events_dir / "events.jsonl").write_text(
-        "\n".join(json.dumps(record) for record in _atif_stream_records()) + "\n"
-    )
+def _use_installed_mngr(
+    host_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """This checkout's pinned mngr, pointed at ``host_dir``; its path, for the collector to run."""
     mngr_binary = shutil.which("mngr")
     # The checkout's .venv is a link to a target beside the uv cache, so compare the venvs.
     assert (
@@ -144,6 +139,19 @@ def test_transcripts_are_fetched_through_the_installed_mngr(
     monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
     # A temp cwd, so mngr does not read this checkout's own .mngr/settings.toml as project settings.
     monkeypatch.chdir(tmp_path)
+    return mngr_binary
+
+
+@pytest.mark.timeout(120)
+def test_transcripts_are_fetched_through_the_installed_mngr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host_dir = _workspace_shaped_host_dir(tmp_path)
+    events_dir = _agent_with_events_dir(host_dir, "chatty", "claude/common_transcript")
+    (events_dir / "events.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in _atif_stream_records()) + "\n"
+    )
+    mngr_binary = _use_installed_mngr(host_dir, tmp_path, monkeypatch)
     collector = Collector(mngr_binary=mngr_binary)
 
     members = collector.collect_transcript_members(60.0)
@@ -202,14 +210,7 @@ def test_only_the_chats_a_report_keeps_are_fetched_through_the_installed_mngr(
         )
         os.utime(stream, (written.timestamp(), written.timestamp()))
         ids_by_name[name] = events_dir.parents[2].name
-    mngr_binary = shutil.which("mngr")
-    assert (
-        mngr_binary is not None
-        and Path(mngr_binary).parent.resolve()
-        == (_REPO_ROOT / ".venv" / "bin").resolve()
-    ), f"the mngr on PATH is not this checkout's pinned install: {mngr_binary}"
-    monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
-    monkeypatch.chdir(tmp_path)
+    mngr_binary = _use_installed_mngr(host_dir, tmp_path, monkeypatch)
     collector = _FetchRecordingCollector(
         mngr_binary=mngr_binary, agents_dir=str(host_dir / "agents")
     )
