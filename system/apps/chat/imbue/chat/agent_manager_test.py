@@ -13986,8 +13986,9 @@ def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_c
 def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_started_and_holds_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 32: the record lists the next agent, so the recurrence has started; the entry stays in flight, a
-    repeat gets the same answer, and another call is refused while the file cannot be written."""
+    """Spec section 5.2, step 7: the record lists the next agent, so the recurrence has started. The entry stays in
+    flight, a repeat gets the same answer, and another call is refused while the file cannot be written; the key's
+    next call once it can be writes it first, and goes ahead."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=1)
     call = _digest_call()
@@ -13996,14 +13997,18 @@ def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_star
         answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
         refusal_of_another_call = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         record = _wait_until_settled(chat.record_store, chat.chat_id)
+        entry_while_unwritten = chat.pointer_store.read().chats[_DIGEST_KEY]
+        chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
     finally:
         chat.manager.stop()
 
     assert answer_to_the_repeat == answer
     assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
-    entry = chat.pointer_store.read().chats[_DIGEST_KEY]
-    assert entry.recurrence == 1 and entry.in_flight is not None and entry.in_flight.request_id == call.request_id
+    assert entry_while_unwritten.recurrence == 1 and entry_while_unwritten.in_flight is not None
+    assert entry_while_unwritten.in_flight.request_id == call.request_id
     assert record.member_agent_ids == (chat.chat_id, answer.answer.agent_id)
+    assert following.answer.recurrence == 3
 
 
 def test_a_recurrence_whose_chat_is_deleted_meanwhile_destroys_its_next_agent_answers_failed_and_drops_the_key(
