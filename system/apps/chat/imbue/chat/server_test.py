@@ -129,6 +129,7 @@ from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
+from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.models import AgentFilesInterruptResponse
 from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentStateItem
@@ -9633,3 +9634,32 @@ def test_reading_or_removing_a_key_in_a_pointer_file_the_chat_app_cannot_read_is
     answer = response.get_json()
     assert (answer["outcome"], answer["reason"]) == ("refused", "unavailable")
     assert path.read_text() == "{not json"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", f"/api/recurring-chats/{_RECURRING_KEY}/recurrences"),
+        ("GET", f"/api/recurring-chats/{_RECURRING_KEY}"),
+        ("DELETE", f"/api/recurring-chats/{_RECURRING_KEY}"),
+    ],
+)
+def test_a_key_whose_entry_cannot_be_written_away_is_refused_unavailable_and_kept(
+    method: str, path: str, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3: removing the key, or dropping the entry of a chat that is gone, is a write of the pointer
+    file, which a full disk refuses."""
+    gone_chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = WriteLimitedRecurringChatsStore(recurring_chats=_store_pointing_at(gone_chat_id).read(), writes_left=0)
+    entry_before = store.read().chats[RecurringChatKey(_RECURRING_KEY)]
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr_binary, store=store, agent_lister=list)
+    try:
+        response = client.open(path, method=method, json=_recurrence_body() if method == "POST" else None)
+    finally:
+        manager.stop()
+
+    assert response.status_code == 409, response.get_data(as_text=True)
+    answer = response.get_json()
+    assert (answer["outcome"], answer["reason"]) == ("refused", "unavailable")
+    assert store.read().chats == {RecurringChatKey(_RECURRING_KEY): entry_before} and not argv_log.exists()
