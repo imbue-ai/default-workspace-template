@@ -81,6 +81,32 @@ except RecurringChatsWriteError:
 raise SystemExit(3)
 """
 _FILE_SIZE_LIMIT_BYTES: Final[int] = 97
+# An audit hook sees every rename onto the file, wherever the store made the temporary file it renames. A hook cannot
+# be removed, so the two writes run in a child of their own, which prints each such rename's source.
+_RENAME_SOURCES_OF_TWO_WRITES: Final[str] = """
+import json
+import os
+import sys
+from pathlib import Path
+
+from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import RecurringChatsFile
+
+path = Path(sys.argv[1])
+recurring_chats = RecurringChatsFile.model_validate_json(sys.argv[2])
+sources = []
+
+
+def record_renames_onto_the_file(event, args):
+    if event == "os.rename" and os.fsdecode(args[1]) == str(path):
+        sources.append(os.fsdecode(args[0]))
+
+
+sys.addaudithook(record_renames_onto_the_file)
+FileRecurringChatsStore(path=path).write(recurring_chats)
+FileRecurringChatsStore(path=path).write(recurring_chats)
+print(json.dumps(sources))
+"""
 _UPDATE_KEY: Final[RecurringChatKey] = RecurringChatKey("update")
 _DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest")
 
@@ -527,3 +553,22 @@ def test_a_started_answer_that_created_the_chat_is_recurrence_1_and_replaced_not
             is_busy_replaced=is_busy_replaced,
             opening_event_id=None,
         )
+
+
+def test_each_write_renames_a_temporary_file_of_its_own_from_beside_the_file(tmp_path: Path) -> None:
+    """A rename is atomic, and certain to work, only within one filesystem."""
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    recurring_chats = RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()})
+
+    result = subprocess.run(
+        [sys.executable, "-c", _RENAME_SOURCES_OF_TWO_WRITES, str(path), recurring_chats.model_dump_json()],
+        capture_output=True,
+        text=True,
+        timeout=8,
+    )
+
+    assert result.returncode == 0, result.stderr
+    first_source, second_source = json.loads(result.stdout)
+    assert Path(first_source).parent == path.parent and Path(second_source).parent == path.parent
+    assert first_source != second_source
+    assert [child.name for child in tmp_path.iterdir()] == [RECURRING_CHATS_FILENAME]
