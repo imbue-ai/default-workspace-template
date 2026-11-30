@@ -4487,6 +4487,7 @@ class AgentManager:
             _account_binding_args(spec.harness, spec.account_id, self._get_agent_state_dir(spec.agent_id)),
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
+            recurrence_id=spec.recurrence_id,
         )
 
     def _broadcast_chat_events(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
