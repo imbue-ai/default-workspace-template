@@ -5,6 +5,14 @@ Credentials are managed on the outside by the Imbue Studio app: sending a permis
 request also triggers a login flow if necessary. No credential ever enters this
 workspace; the gateway attaches it to the request.
 
+## Contents
+
+- Services latchkey already knows (row 1)
+- Custom services (rows 2 to 4)
+- When the gateway is unreachable
+- Proxying requests through the user's desktop
+- Notes
+
 ## Services latchkey already knows (row 1)
 
 - **Use `latchkey curl`** instead of regular `curl` for supported services. Pass
@@ -121,6 +129,21 @@ gated by the `github-git` scope: `github-git-read` covers clone and fetch,
 `github-git-write` covers push. Request them like any other permission. Only
 `https://github.com/<owner>/<repo>[.git]` URLs are supported; prefer one-shot `-c`
 options over persisting the gateway URL or headers into git config.
+
+### Reading from GitHub's REST API
+
+A GitHub read permission covers a set of paths, and its name does not always
+say which. Ask for the one that covers the request you are about to make
+(scope `github-rest-api`):
+
+| To | Request | Permission |
+| --- | --- | --- |
+| list the user's own repositories | `GET /user/repos` | `github-read-user` |
+| read a repository you can name | `GET /repos/<owner>/<repo>/...` | `github-read-repos` |
+| list another account's repositories | `GET /users/<name>/repos` | `github-read-all` |
+
+`github-read-repos` does not cover either list. Cloning or fetching is not the
+REST API: it is `github-git-read` under the scope `github-git`, above.
 
 ### Using multiple accounts
 
@@ -293,11 +316,3 @@ desktop whenever possible.
 - Do not call `latchkey auth` commands yourself. The Imbue Studio app runs them on the
   user's computer as part of approving a permission request; for services with no
   browser auth, it provides the form the user pastes a credential into.
-
-## Currently supported services
-
-Latchkey offers varying levels of support for AWS, Calendly, Coolify, Discord,
-Dropbox, Figma, GitHub, GitLab, Gmail, Google Analytics, Google Calendar, Google
-Docs, Google Drive, Google Sheets, Google Slides, Linear, Mailchimp, Notion, Ramp,
-Sentry, Slack, Stripe, Telegram, Todoist, Umami, Yelp, Zoom, and more. The list
-that counts is `latchkey services list`.

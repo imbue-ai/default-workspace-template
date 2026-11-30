@@ -88,3 +88,10 @@ type = "open:file"
 show = "{path}?view"
 showing = ["{path}", "{path}/", "{path}/?view"]
 reload_when_raised = true
+
+# The port the Files server listens on. Its own entry point registers it, so no program file names it and
+# nothing is bound to it while Files is stopped: declared here, app-install gives it to no user app. The code
+# binds the number in src/files_app/main.py.
+[[ports]]
+name = "server"
+number = 8300
