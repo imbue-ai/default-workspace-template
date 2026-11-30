@@ -187,6 +187,11 @@ class RecurringChatsFile(FrozenModel):
         """The key that points at the chat, or None for a chat that is not recurring."""
         return next((key for key, entry in self.chats.items() if entry.chat_id == chat_id), None)
 
+    def with_entry(self, key: RecurringChatKey, entry: RecurringChatEntry) -> "RecurringChatsFile":
+        """The file with the key's entry set to ``entry``; raises ``ValidationError`` when another key points at its chat."""
+        # Built anew rather than copied, because a copy skips the validators.
+        return RecurringChatsFile(version=self.version, chats={**self.chats, key: entry})
+
 
 class RecurringChatsStore(MutableModel, ABC):
     """Where the chat app keeps the pointer file; its caller holds the manager's lock."""
