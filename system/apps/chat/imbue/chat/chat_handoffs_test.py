@@ -2217,6 +2217,7 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
         note_agent_created=workspace.note_agent_created,
         build_create_command=workspace.build_create_command,
         get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
+        broadcast_transcript_events=workspace.broadcast,
         now=lambda: _NOW,
     )
     return ReplacementSteps.build(ReplacementDeps(**{**bound, **overrides}), "Recurrence")
@@ -2633,3 +2634,94 @@ def test_the_model_step_raises_for_a_successor_the_tracked_list_does_not_hold(tm
 
     assert type(raised.value) is SuccessorUntrackedError
     assert workspace.applied == [] and workspace.launch_fast_applied == []
+
+
+def _close_the_first_entry(workspace: _FakeWorkspace, first: str) -> ChatAgentEntry:
+    """Write the workspace's record as the close step leaves it, and return the closed entry."""
+    record = workspace.record()
+    closed = _closed_first_entry(first, _NOW)
+    workspace.store.write(record.model_copy_update(to_update(record.field_ref().agents, (closed,))))
+    return closed
+
+
+def _successor_entry_starting(successor: str, **fields: Any) -> ChatAgentEntry:
+    return ChatAgentEntry(
+        seq=2,
+        agent_id=successor,
+        lane="openai",
+        account_id=_OPENAI_ACCOUNT.id,
+        harness=HarnessType.CODEX,
+        started_at=_NOW + timedelta(minutes=5),
+        **fields,
+    )
+
+
+def test_the_adopt_step_appends_the_entry_its_caller_built_and_broadcasts_the_boundary_between_the_segments(
+    tmp_path: Path,
+) -> None:
+    """Run by itself with the entry of an agent that started fresh, as a recurrence's commit runs it: the record
+    gains the entry exactly as given, the switch it carries is untouched, and the chat's stream gets the event
+    that ends one segment and opens the next."""
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    closed = _close_the_first_entry(workspace, first)
+    before = workspace.record()
+    chat_id = workspace.chat_id
+    entry = _successor_entry_starting(successor, is_fresh_start=True)
+
+    _replacement_steps(workspace).adopt_successor(chat_id, "h-1", closed, entry)
+
+    assert workspace.record() == before.model_copy_update(to_update(before.field_ref().agents, (closed, entry)))
+    assert workspace.broadcasts == [
+        (
+            str(chat_id),
+            [
+                {
+                    "type": AGENT_SWITCH_EVENT_TYPE,
+                    "event_id": f"{chat_id}:switch:1",
+                    "timestamp": _NOW.isoformat(),
+                    "source": "chat",
+                    "agent_id": successor,
+                    "from_agent_id": first,
+                    "to_agent_id": successor,
+                    "from_harness": "claude",
+                    "to_harness": "codex",
+                    "seq": 1,
+                    "message_id": None,
+                    "message": None,
+                    "is_fresh_start": True,
+                }
+            ],
+        )
+    ]
+    assert workspace.argv_lines() == [] and workspace.delivered == []
+
+
+def test_the_adopt_step_broadcasts_the_opening_message_an_entry_carries(tmp_path: Path) -> None:
+    """Whether a message was folded into the successor's first prompt is the caller's to know: it says so on the
+    entry it hands over, and the event repeats it."""
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    closed = _close_the_first_entry(workspace, first)
+    entry = _successor_entry_starting(successor, opening_message_id="m-trigger", opening_message="Now do it in Codex")
+
+    _replacement_steps(workspace).adopt_successor(workspace.chat_id, "h-1", closed, entry)
+
+    ((_chat, (switch,)),) = workspace.broadcasts
+    assert (switch["message_id"], switch["message"], switch["is_fresh_start"]) == (
+        "m-trigger",
+        "Now do it in Codex",
+        False,
+    )
+    assert workspace.record().agents[-1] == entry
+
+
+def test_the_adopt_step_broadcasts_nothing_for_a_switch_the_record_no_longer_carries(tmp_path: Path) -> None:
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    closed = _close_the_first_entry(workspace, first)
+    before = workspace.record()
+
+    with pytest.raises(HandoffCancelledError):
+        _replacement_steps(workspace).adopt_successor(
+            workspace.chat_id, "a-switch-called-off", closed, _successor_entry_starting(successor)
+        )
+
+    assert workspace.broadcasts == [] and workspace.record() == before

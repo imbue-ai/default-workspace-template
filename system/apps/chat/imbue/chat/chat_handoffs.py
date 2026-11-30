@@ -513,6 +513,7 @@ class ReplacementDeps(FrozenModel):
     note_agent_created: Callable[[AgentStateItem], None]
     build_create_command: Callable[[SuccessorCreateSpec], list[str]]
     get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
+    broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
     now: Callable[[], datetime]
 
 
@@ -743,6 +744,47 @@ class ReplacementSteps:
             model_pick.model_id,
         )
 
+    def adopt_successor(
+        self, chat_id: ChatId, transition_id: str, retiring: ChatAgentEntry, successor: ChatAgentEntry
+    ) -> None:
+        """Make the tracked successor the chat's agent: append its entry to the record, then broadcast the event
+        that marks the switch between the two segments.
+
+        The record has to carry the switch ``transition_id`` names, with ``retiring``, closed, as its last entry.
+        """
+        self._deps.update_record(
+            chat_id,
+            transition_id,
+            lambda current: current.model_copy_update(
+                to_update(current.field_ref().agents, (*current.agents, successor))
+            ),
+        )
+        self._deps.broadcast_transcript_events(
+            chat_id,
+            [
+                agent_switch_event(
+                    chat_id,
+                    TranscriptSegment(
+                        agent_id=retiring.agent_id,
+                        harness=retiring.harness,
+                        seq=retiring.seq,
+                        recorded_event_count=retiring.final_event_count,
+                        ended_at=retiring.ended_at,
+                    ),
+                    TranscriptSegment(
+                        agent_id=successor.agent_id,
+                        harness=successor.harness,
+                        seq=successor.seq,
+                        recorded_event_count=None,
+                        ended_at=None,
+                        opening_message_id=successor.opening_message_id,
+                        opening_message=successor.opening_message,
+                        is_fresh_start=successor.is_fresh_start,
+                    ),
+                )
+            ],
+        )
+
 
 class HandoffDeps(ReplacementDeps):
     """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
@@ -764,7 +806,6 @@ class HandoffDeps(ReplacementDeps):
     drain_to_composer: Callable[[AgentInfo], str]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
-    broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
     monotonic: Callable[[], float]
     sleep: Callable[[float], None]
     summary_timeout_seconds: float = _SUMMARY_TIMEOUT_SECONDS
@@ -1085,7 +1126,9 @@ class HandoffRunner:
                 return
             if not self._track_successor_on_its_model(chat_id, handoff_id, successor_state, handoff):
                 return
-            self._adopt_successor(chat_id, handoff_id, closed_retiring, handoff)
+            self._replacement.adopt_successor(
+                chat_id, handoff_id, closed_retiring, _successor_entry(handoff, self._deps.now())
+            )
         self._deliver_prompt(chat_id, handoff_id)
         self._deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
 
@@ -1173,60 +1216,6 @@ class HandoffRunner:
                 to_update(current.field_ref().error, error),
                 to_update(current.field_ref().failed_step, step),
             ),
-        )
-
-    def _adopt_successor(
-        self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
-    ) -> None:
-        """Make the tracked successor the chat's agent: append its entry to the record and emit the chip.
-
-        The entry keeps the message the user switched with when a prompt was built, which is
-        what folded it in (a fresh start builds none and delivers the message as a turn of its
-        own), so the chip can show it.
-        """
-        is_message_folded = handoff.prompt is not None and bool(handoff.trigger_text)
-        successor = ChatAgentEntry(
-            seq=handoff.next_seq,
-            agent_id=handoff.next_agent_id,
-            lane=handoff.target_lane,
-            account_id=handoff.target_account_id,
-            harness=handoff.target_harness,
-            started_at=self._deps.now(),
-            opening_message_id=handoff.trigger_message_id if is_message_folded else None,
-            opening_message=handoff.trigger_text if is_message_folded else None,
-            is_fresh_start=handoff.is_fresh_start,
-        )
-        self._deps.update_record(
-            chat_id,
-            handoff_id,
-            lambda current: current.model_copy_update(
-                to_update(current.field_ref().agents, (*current.agents, successor))
-            ),
-        )
-        self._deps.broadcast_transcript_events(
-            chat_id,
-            [
-                agent_switch_event(
-                    chat_id,
-                    TranscriptSegment(
-                        agent_id=retiring.agent_id,
-                        harness=retiring.harness,
-                        seq=retiring.seq,
-                        recorded_event_count=retiring.final_event_count,
-                        ended_at=retiring.ended_at,
-                    ),
-                    TranscriptSegment(
-                        agent_id=successor.agent_id,
-                        harness=successor.harness,
-                        seq=successor.seq,
-                        recorded_event_count=None,
-                        ended_at=None,
-                        opening_message_id=successor.opening_message_id,
-                        opening_message=successor.opening_message,
-                        is_fresh_start=successor.is_fresh_start,
-                    ),
-                )
-            ],
         )
 
     def _deliver_prompt(self, chat_id: ChatId, handoff_id: str) -> None:
@@ -1403,6 +1392,27 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
         labels=created_chat_agent_labels(spec.name, spec.account_id, spec.project_id, spec.extra_labels),
         work_dir=str(work_dir),
         harness=spec.harness,
+    )
+
+
+@pure
+def _successor_entry(handoff: ChatHandoffRecord, started_at: datetime) -> ChatAgentEntry:
+    """The entry a handoff's successor joins the record with.
+
+    It keeps the message the user switched with when a prompt was built, which is what folded it in (a fresh
+    start builds none and delivers the message as a turn of its own), so the chip can show it.
+    """
+    is_message_folded = handoff.prompt is not None and bool(handoff.trigger_text)
+    return ChatAgentEntry(
+        seq=handoff.next_seq,
+        agent_id=handoff.next_agent_id,
+        lane=handoff.target_lane,
+        account_id=handoff.target_account_id,
+        harness=handoff.target_harness,
+        started_at=started_at,
+        opening_message_id=handoff.trigger_message_id if is_message_folded else None,
+        opening_message=handoff.trigger_text if is_message_folded else None,
+        is_fresh_start=handoff.is_fresh_start,
     )
 
 
