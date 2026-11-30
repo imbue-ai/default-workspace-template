@@ -28,6 +28,7 @@ from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
+from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import SUBAGENT_KEY_SEPARATOR
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
@@ -1199,6 +1200,13 @@ class IntakeApplyResponse(FrozenModel):
     hint: str | None = Field(
         default=None, description="A placeholder for the chat's composer until its next send, focused; null for none"
     )
+
+
+class RecurrenceMembership(FrozenModel):
+    """The recurrence an agent of a recurring chat belongs to, as its create stamps it on the agent."""
+
+    recurrence_id: RecurrenceId = Field(description="The recurrence's id")
+    recurrence_seq: int = Field(ge=1, description="The recurrence's number in its chat")
 
 
 class CreatedChat(FrozenModel):
