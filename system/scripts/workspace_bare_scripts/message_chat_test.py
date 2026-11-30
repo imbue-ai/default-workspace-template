@@ -1486,3 +1486,20 @@ def test_a_recurrence_whose_request_was_dropped_is_repeated_with_the_same_reques
     if request_id_args:
         assert first_body["request_id"] == "a1"
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_answered_not_ready_asks_again_with_the_same_request_id(
+    fake_chat_app: Any, fake_mngr: Path
+) -> None:
+    fake_chat_app.answers = [
+        (503, {"detail": "Agent list not known yet"}),
+        (200, _STARTED_BODY),
+    ]
+
+    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 0
+    assert slept == [message_chat.NOT_READY_RETRY_INTERVAL_SECONDS]
+    [(_, first_body), (_, second_body)] = fake_chat_app.posted
+    assert first_body == second_body
+    assert _mngr_calls(fake_mngr) == []
