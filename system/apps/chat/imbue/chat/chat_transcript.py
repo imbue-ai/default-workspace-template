@@ -24,11 +24,14 @@ from typing import Final
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from pydantic import ValidationError
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.models import RecurrenceMembership
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import RecurrenceId
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
@@ -96,6 +99,26 @@ class _EventPosition(FrozenModel):
 @pure
 def agent_switch_event_id(chat_id: ChatId, retiring_seq: int) -> str:
     return f"{chat_id}:switch:{retiring_seq}"
+
+
+def recurrence_membership_of_labels(agent_id: str, labels: Mapping[str, str]) -> RecurrenceMembership | None:
+    """The recurrence an agent's ``recurrence_id`` and ``recurrence_seq`` labels name; None for an agent without
+    ``recurrence_id``.
+
+    Labels that name no recurrence, or no number for it, are logged and read as none: a label must never fail a read.
+    """
+    if RECURRENCE_ID_LABEL_KEY not in labels:
+        return None
+    try:
+        return RecurrenceMembership.model_validate(
+            {
+                "recurrence_id": labels[RECURRENCE_ID_LABEL_KEY],
+                "recurrence_seq": labels.get(RECURRENCE_SEQ_LABEL_KEY),
+            }
+        )
+    except ValidationError as e:
+        logger.warning("Agent {}'s recurrence labels do not read, so it is taken as in no recurrence: {}", agent_id, e)
+        return None
 
 
 @pure

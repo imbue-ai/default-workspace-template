@@ -12,6 +12,7 @@ from imbue.chat.chat_transcript import ChatTranscriptError
 from imbue.chat.chat_transcript import RECURRENCE_START_FIELD
 from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import agent_switch_event_id
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.session_watcher import TranscriptReader
@@ -403,4 +404,35 @@ def test_the_first_recurrence_after_agents_with_no_id_draws_its_divider() -> Non
     )
 
     assert RECURRENCE_START_FIELD not in between_unlabelled
+    assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        {"recurrence_id": "agent-not-a-recurrence", "recurrence_seq": "2"},
+        {"recurrence_id": "recurrence-", "recurrence_seq": "2"},
+        {"recurrence_id": "recurrence-agent-second", "recurrence_seq": "0"},
+        {"recurrence_id": "recurrence-agent-second", "recurrence_seq": "two"},
+        {"recurrence_id": "recurrence-agent-second"},
+    ],
+)
+def test_recurrence_labels_that_do_not_read_are_read_as_none_and_logged(
+    labels: dict[str, str], loguru_records: list[str]
+) -> None:
+    unreadable = recurrence_membership_of_labels("agent-unreadable", labels)
+    readable = recurrence_membership_of_labels(
+        "agent-second", {"recurrence_id": "recurrence-agent-second", "recurrence_seq": "2"}
+    )
+    into_unreadable, into_b = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+            _segment("agent-unreadable", 2, 1, HarnessType.CLAUDE, recurrence=unreadable, started_at=_started_at(2)),
+            _segment("agent-second", 3, None, HarnessType.CLAUDE, recurrence=readable, started_at=_started_at(3)),
+        )
+    )
+
+    assert (unreadable, readable) == (None, _RECURRENCE_B)
+    assert [record for record in loguru_records if record.startswith("WARNING") and "agent-unreadable" in record]
+    assert RECURRENCE_START_FIELD not in into_unreadable
     assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
