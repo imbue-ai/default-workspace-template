@@ -847,11 +847,15 @@ def write_run_status(
 ) -> None:
     """Persist ``status`` atomically (write-then-rename), stamping ``updated_at``.
 
-    A record with no recurrence id takes the writing process's, which puts it back after a writer
-    older than the field dropped it mid-run. A record that has one keeps it.
+    A record with no recurrence id takes the writing process's when that process is the run's
+    own agent, which puts it back after a writer older than the field dropped it mid-run. Any
+    other writer, the apply's mirror from another chat included, leaves it as it finds it, and a
+    record that has an id keeps it.
     """
     status.updated_at = now()
-    if status.recurrence_id is None:
+    if status.recurrence_id is None and status.chat_agent_name == os.environ.get(
+        ENV_DRI_AGENT, ""
+    ):
         status.recurrence_id = recurrence_id_from_environ()
     path = run_status_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
