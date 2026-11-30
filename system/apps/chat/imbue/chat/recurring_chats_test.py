@@ -82,7 +82,7 @@ raise SystemExit(3)
 """
 _FILE_SIZE_LIMIT_BYTES: Final[int] = 97
 # An audit hook sees every rename onto the file, wherever the store made the temporary file it renames. A hook cannot
-# be removed, so the two writes run in a child of their own, which prints each such rename's source.
+# be removed, so the two writes run in a child of their own, which writes each such rename's source to a result file.
 _RENAME_SOURCES_OF_TWO_WRITES: Final[str] = """
 import json
 import os
@@ -105,7 +105,7 @@ def record_renames_onto_the_file(event, args):
 sys.addaudithook(record_renames_onto_the_file)
 FileRecurringChatsStore(path=path).write(recurring_chats)
 FileRecurringChatsStore(path=path).write(recurring_chats)
-print(json.dumps(sources))
+Path(sys.argv[3]).write_text(json.dumps(sources))
 """
 _UPDATE_KEY: Final[RecurringChatKey] = RecurringChatKey("update")
 _DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest")
@@ -557,18 +557,26 @@ def test_a_started_answer_that_created_the_chat_is_recurrence_1_and_replaced_not
 
 def test_each_write_renames_a_temporary_file_of_its_own_from_beside_the_file(tmp_path: Path) -> None:
     """A rename is atomic, and certain to work, only within one filesystem."""
-    path = tmp_path / RECURRING_CHATS_FILENAME
+    path = tmp_path / "chat" / RECURRING_CHATS_FILENAME
+    result_path = tmp_path / "rename_sources.json"
     recurring_chats = RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()})
 
     result = subprocess.run(
-        [sys.executable, "-c", _RENAME_SOURCES_OF_TWO_WRITES, str(path), recurring_chats.model_dump_json()],
+        [
+            sys.executable,
+            "-c",
+            _RENAME_SOURCES_OF_TWO_WRITES,
+            str(path),
+            recurring_chats.model_dump_json(),
+            str(result_path),
+        ],
         capture_output=True,
         text=True,
         timeout=8,
     )
 
     assert result.returncode == 0, result.stderr
-    first_source, second_source = json.loads(result.stdout)
+    first_source, second_source = json.loads(result_path.read_text())
     assert Path(first_source).parent == path.parent and Path(second_source).parent == path.parent
     assert first_source != second_source
-    assert [child.name for child in tmp_path.iterdir()] == [RECURRING_CHATS_FILENAME]
+    assert [child.name for child in path.parent.iterdir()] == [RECURRING_CHATS_FILENAME]
