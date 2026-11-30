@@ -14947,3 +14947,16 @@ def test_a_room_named_to_take_up_is_refused_not_adoptable(
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
 
     assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
+
+
+def test_the_main_chat_named_to_take_up_is_refused_not_adoptable(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: the main chat is the user's, and is not taken up."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    assert chat.manager.make_main_chat(chat.chat_id)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
