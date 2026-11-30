@@ -16138,3 +16138,21 @@ def test_with_one_ended_recurrence_kept_the_third_recurrence_prunes_the_first_af
     assert segments is not None
     assert [segment.agent.id for segment in segments] == [second.answer.agent_id, third.answer.agent_id]
     assert not any(chat.chat_id in line for line in loguru_records)
+
+
+def test_with_every_recurrence_kept_no_recurrence_is_pruned(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 9.1: the chat app's K, as released, keeps every recurrence, as an archived agent."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        for _ in range(3):
+            _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+            _wait_until_settled(chat.record_store, chat.chat_id)
+        is_first_tracked = chat.manager.get_agent_by_id(chat.chat_id) is not None
+    finally:
+        chat.manager.stop()
+
+    assert not any(line.startswith("destroy ") for line in mngr.lines())
+    assert is_first_tracked
