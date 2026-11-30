@@ -14,7 +14,9 @@ from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.session_watcher import TranscriptReader
+from imbue.chat.models import RecurrenceMembership
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import recurrence_id_of_first_agent
 
 _CHAT_ID = ChatId("agent-first")
 _SWITCH_1 = agent_switch_event_id(_CHAT_ID, 1)
@@ -32,6 +34,8 @@ def _segment(
     harness: HarnessType,
     opening_message: tuple[str, str] | None = None,
     is_fresh_start: bool = False,
+    recurrence: RecurrenceMembership | None = None,
+    started_at: datetime | None = None,
 ) -> TranscriptSegment:
     is_archived = recorded_event_count is not None
     return TranscriptSegment(
@@ -43,6 +47,8 @@ def _segment(
         opening_message_id=None if opening_message is None else opening_message[0],
         opening_message=None if opening_message is None else opening_message[1],
         is_fresh_start=is_fresh_start,
+        recurrence=recurrence,
+        started_at=started_at,
     )
 
 
@@ -215,3 +221,45 @@ def test_a_loaded_segments_parsed_count_wins_over_a_stale_recorded_one() -> None
     # Loading the segment (a backfill past the live one) corrects the total to the parsed length.
     assert _ids(transcript.get_backfill_events("b1", 5)) == ["a1", "a2", _SWITCH_1]
     assert transcript.get_total_event_count() == 4
+
+
+_RECURRENCE_A = RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent("agent-first"), recurrence_seq=1)
+_RECURRENCE_B = RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent("agent-second"), recurrence_seq=2)
+
+
+def _started_at(seq: int) -> datetime:
+    return datetime(2026, 9, 1, 11, seq, tzinfo=timezone.utc)
+
+
+def _switches(segments: tuple[TranscriptSegment, ...]) -> list[dict[str, Any]]:
+    """Every switch chip of a chat of these segments, each segment one event long, read from its tail."""
+    readers: dict[str, TranscriptReader] = {
+        segment.agent_id: ListTranscriptReader([f"{segment.agent_id}-event"]) for segment in segments
+    }
+    transcript = ChatTranscript.build(_CHAT_ID, segments, readers, _LoadRecorder({}))
+    return [
+        event
+        for event in transcript.get_tail_events(2 * len(segments))
+        if event.get("type") == AGENT_SWITCH_EVENT_TYPE
+    ]
+
+
+def test_a_switch_into_another_recurrence_carries_its_number_and_start_time() -> None:
+    switch_1, switch_2 = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+            _segment("agent-a2", 2, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(2)),
+            _segment(
+                "agent-second",
+                3,
+                None,
+                HarnessType.CLAUDE,
+                is_fresh_start=True,
+                recurrence=_RECURRENCE_B,
+                started_at=_started_at(3),
+            ),
+        )
+    )
+
+    assert "recurrence_start" not in switch_1
+    assert switch_2["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
