@@ -4226,24 +4226,20 @@ class AgentManager:
         with self._lock:
             self._owed_archivals_by_key[key] = owed
 
-    def _close_undone_replacement(
-        self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
-    ) -> UndoneReplacementClose:
-        """Clear an undone call off the chat's record, then off the key's entry, keeping ``failed`` for a repeat
-        unless the chat app's stop caused the undo. Each is written only while it still names the call, so a close
-        tried again after a failed write finishes what is left.
+    def _close_undone_replacement(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
+        """Clear an undone call off the chat's record, then off the key's entry, keeping the undo's failure for a
+        repeat. Each is written only while it still names the call, so a close tried again after a failed write
+        finishes what is left.
 
         The record keeps its agents: a chat of one agent keeps a record of one, since dropping the record would
         remove the chat's folder, and the settings kept there.
         """
         with self._lock:
-            closed = self._close_undone_replacement_locked(key, undo, ending)
+            closed = self._close_undone_replacement_locked(key, undo)
         self._broadcast_chats_updated()
         return closed
 
-    def _close_undone_replacement_locked(
-        self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
-    ) -> UndoneReplacementClose:
+    def _close_undone_replacement_locked(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
         record = self._chat_record_by_id.get(undo.chat_id)
         held: tuple[HeldSend, ...] = ()
         if record is not None and record.handoff is not None and record.handoff.handoff_id == undo.handoff_id:
@@ -4260,8 +4256,8 @@ class AgentManager:
         if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != undo.handoff_id:
             return UndoneReplacementClose(held_sends=held, is_closed=True)
         finished = (
-            FinishedRecurrenceRequest(request_id=undo.request_id, answer=ending.answer)
-            if isinstance(ending, RecurrenceFailed)
+            FinishedRecurrenceRequest(request_id=undo.request_id, answer=undo.failure)
+            if undo.failure is not None
             else None
         )
         try:
@@ -4460,12 +4456,12 @@ class AgentManager:
                 request_id=replacement.call.request_id,
                 previous_agent_id=replacement.retiring.agent_id,
                 chat_name=replacement.handoff.chat_name,
-                detail="",
+                failure=None,
                 next_agent_id=None,
                 is_renamed_aside=False,
             )
             ending = RecurrenceInterruptedError("The chat app is stopping and could not start the recurrence")
-            self._close_undone_replacement(key, undo, ending)
+            self._close_undone_replacement(key, undo)
             self._end_recurrence_call(key, ending)
 
     def _settle_what_the_keys_last_call_left(
@@ -4699,9 +4695,19 @@ class AgentManager:
                 self._write_recurring_chats_locked(recurring_chats)
             except RecurringChatsError as restore_error:
                 _loguru_logger.error(
-                    "Recurring chat {}: the call is written down only in the file, which stays in flight: {}",
+                    "Recurring chat {}: the call is written down only in the file, for the next call to clear: {}",
                     key,
                     restore_error,
+                )
+                self._stuck_recurrence_undos_by_key[key] = RecurrenceUndo(
+                    chat_id=chat.chat_id,
+                    handoff_id=handoff.handoff_id,
+                    request_id=call.request_id,
+                    previous_agent_id=agent.id,
+                    chat_name=handoff.chat_name,
+                    failure=None,
+                    next_agent_id=None,
+                    is_renamed_aside=False,
                 )
             return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
         admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
