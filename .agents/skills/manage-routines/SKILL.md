@@ -147,10 +147,14 @@ means another writer held the index; try again in a moment.
 
 ## What a skill routine needs
 
-The skill at `.agents/skills/<name>/SKILL.md`, written for a chat that starts
-empty each run: the runner creates the routine's chat on its first run (from
-the `automation` create template, with the workspace's default provider
-account), and on later runs sends `/clear` and then `/<name>`. The run ends
+The skill at `.agents/skills/<name>/SKILL.md`, written for an agent that starts
+empty each run: every run starts a new agent in the routine's one chat, with
+`/<name>` as its first message (the chat app creates the chat from the
+`automation` create template on the first run, and raises its window at every
+run), so nothing of an earlier run's conversation reaches it; keep anything a
+later run needs in a file. Each run begins under a divider, with the earlier
+runs readable above it, and a conversation the user starts in the chat ends
+when the next run starts. The run ends
 when the agent's turn ends, and the first line of the agent's last message is
 the run's summary in the list, so end the skill with one plain sentence saying
 what was done. An agent that asks the user a question marks the run "Needs
