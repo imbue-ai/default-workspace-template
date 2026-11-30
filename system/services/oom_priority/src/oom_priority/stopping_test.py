@@ -13,7 +13,7 @@ from oom_priority.testing import FakeStopRoutes, fake_stop_routes
 
 # Each path the stand-in refuses, with the status and reason it answers.
 _REFUSALS = {
-    "/api/chats/main/stop": (409, {"detail": "The main chat cannot be stopped"}),
+    "/api/chats/switching/stop": (409, {"detail": "This chat is switching to codex"}),
     "/api/apps/chat/quit": (400, {"detail": "chat is critical"}),
     "/browsers/browser-2/stop": (500, {"detail": "Chromium did not exit"}),
 }
@@ -56,7 +56,7 @@ def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_
     endpoints = _endpoints(tmp_path, owners.url)
     refusals = []
     for kind, target in (
-        (StopKind.CHAT, "main"),
+        (StopKind.CHAT, "switching"),
         (StopKind.APP, "chat"),
         (StopKind.BROWSER, "browser-2"),
     ):
@@ -65,7 +65,7 @@ def test_an_owners_refusal_is_relayed_with_its_reason_and_a_server_error_as_bad_
         refusals.append((refused.value.status, refused.value.detail))
 
     assert refusals == [
-        (409, "The main chat cannot be stopped"),
+        (409, "This chat is switching to codex"),
         (400, "chat is critical"),
         (502, "Chromium did not exit"),
     ]

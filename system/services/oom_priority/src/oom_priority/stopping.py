@@ -2,7 +2,8 @@
 way the rest of the workspace expects:
 
 - a chat: the chat app's ``POST /api/chats/<chat id>/stop``, the reversible ``mngr stop`` the chat's own Stop
-  runs. The chat app refuses the main chat and a chat mid-change, and the chat's next message starts it again;
+  runs. The chat app refuses the workspace's services agent and a chat mid-change, and the chat's next message
+  starts it again;
 - a worker: ``create_worker.py stop``, which stops it and every worker under it with ``mngr stop --archive``.
   The archive label is what tells its lead the worker was stopped on purpose; a plain ``mngr stop`` reads as a
   crash, and the lead restarts it;
