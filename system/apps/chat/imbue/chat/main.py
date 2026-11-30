@@ -52,6 +52,8 @@ from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.mentions import MentionStore
 from imbue.chat.message_stamps import MessageStampStore
 from imbue.chat.message_stamps import STAMPS_FILENAME
+from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
@@ -168,6 +170,8 @@ def build_production_state(
         # Reading a chat marks it read in the Imbue Studio app; a secondary's windows are a preview's, not the user's.
         imbue_studio_gateway=None if is_secondary else GatewayAccess.from_environ(os.environ),
         background_tasks=BackgroundTaskReader(root=data_dir / BACKGROUND_TASKS_DIRNAME),
+        # Which chat each recurring chat's key names, beside the main chat's pointer.
+        recurring_chats_store=FileRecurringChatsStore(path=data_dir / RECURRING_CHATS_FILENAME),
     )
     # The codex ledger owns live user-turns; route each committed user-turn it emits onto
     # the same per-chat event fan-out the session watchers use. Wired here (not at manager build)
