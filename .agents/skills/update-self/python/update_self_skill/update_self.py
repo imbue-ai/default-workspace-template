@@ -243,6 +243,7 @@ from update_self_skill.update_apply import (
 from update_self_skill.update_apply_contract import (
     DEFAULT_RECOVER_GRACE_SECONDS,
     ENV_DRI_AGENT,
+    ENV_RECURRENCE_ID,
     RUN_VERDICT_STUCK,
     RUN_VERDICTS,
     STARTED_BY_VALUES,
@@ -1280,12 +1281,15 @@ def _record_run_verdict(
     detail: str = "",
     resulting_ref: str = "",
     in_place_compatible_ref: str = "",
+    recurrence_id: str | None = None,
 ) -> None:
     """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
-    status = _run_status_for_recorder(repo_root, recorder, now)
+    status = _run_status_for_recorder(
+        repo_root, recorder, now, recurrence_id=recurrence_id
+    )
     status.verdict = verdict
     status.detail = detail
     status.resulting_ref = resulting_ref
@@ -1307,22 +1311,30 @@ def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
         detail=args.detail,
         resulting_ref=args.resulting_ref,
         in_place_compatible_ref=args.in_place_compatible_ref,
+        recurrence_id=args.recurrence_id,
     )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
 
 def _run_status_for_recorder(
-    repo_root: Path, recorder: str, now: Callable[[], float]
+    repo_root: Path,
+    recorder: str,
+    now: Callable[[], float],
+    *,
+    recurrence_id: str | None = None,
 ) -> RunStatus:
     """The current run record if it is ``recorder``'s run, else a fresh one under that name.
+
+    ``recurrence_id`` is the run's recurrence, for a recorder outside it; by default, this
+    process's own.
 
     The app matches a record to a workspace's row by its recurrence id, or by chat name when
     it has none, so writing this pass's facts onto another pass's record would file them under
     a run the app is not watching.
     """
     status = read_run_status(repo_root)
-    recurrence_id = recurrence_id_from_environ()
+    recurrence_id = recurrence_id or recurrence_id_from_environ()
     if (
         status is not None
         and recorder
@@ -1934,6 +1946,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--resulting-ref",
         default="",
         help="The ref the workspace is on now (success verdicts).",
+    )
+    verdict_parser.add_argument(
+        "--recurrence-id",
+        default=None,
+        help=f"The recurrence of the run this verdict is for, when the recorder is outside it "
+        f"(default: ${ENV_RECURRENCE_ID}).",
     )
     verdict_parser.add_argument(
         "--in-place-compatible-ref",
