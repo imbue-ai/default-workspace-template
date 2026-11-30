@@ -9,7 +9,6 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
-from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -12921,17 +12920,31 @@ def _chat_to_take_up(
     activity_state: ActivityState | None = None,
     is_account_labelled: bool = False,
     harness: HarnessType = HarnessType.CLAUDE,
-    other_keys: Mapping[RecurringChatKey, RecurringChatEntry] | None = None,
+    other_key: RecurringChatKey | None = None,
 ) -> _RecurringChat:
     """An ordinary chat of one agent that no key points at, as the routines library made a routine's before the
     operation: named after the routine unless ``name`` is given, labelled ``routine``, ``display_name`` and
     ``workspace``, with no recurrence and, unless ``is_account_labelled``, no account; an Anthropic account is signed
-    in. The pointer file holds ``other_keys`` and no entry for the routine's key."""
+    in. The pointer file has no entry for the routine's key, and when ``other_key`` is given, that key points at the
+    chat."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = _signed_in_anthropic_account()
+    other_entries = (
+        {
+            other_key: RecurringChatEntry(
+                chat_id=chat_id,
+                recurrence=1,
+                started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                last_request=None,
+                in_flight=None,
+                abandoned_requests=(),
+            )
+        }
+        if other_key is not None
+        else {}
+    )
     pointer_store = WriteLimitedRecurringChatsStore(
-        recurring_chats=RecurringChatsFile(chats=dict(other_keys) if other_keys is not None else {}),
-        writes_left=_WRITES_ENOUGH_FOR_ANY_TEST,
+        recurring_chats=RecurringChatsFile(chats=other_entries), writes_left=_WRITES_ENOUGH_FOR_ANY_TEST
     )
     records = InMemoryChatRecordStore()
     manager, _store = _recurrence_manager(
@@ -14643,6 +14656,20 @@ def test_the_main_chat_named_to_take_up_is_refused_not_adoptable(
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     assert chat.manager.make_main_chat(chat.chat_id)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
+
+
+def test_a_chat_another_key_points_at_named_to_take_up_is_refused_not_adoptable(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: a chat is recurring under one key at most."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(
+        broadcaster, tmp_path, monkeypatch, mngr, other_key=RecurringChatKey("routine:evening-digest")
+    )
 
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
 

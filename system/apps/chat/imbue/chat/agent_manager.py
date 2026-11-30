@@ -4597,6 +4597,7 @@ class AgentManager:
             TakeUpCheck(
                 is_room=agent is not None and agent.harness is HarnessType.ROOM,
                 is_main_chat=self._main_chat.read() == chat_id,
+                other_key=recurring_chats.key_for_chat(chat_id),
             ),
         )
         if refusal is not None:
