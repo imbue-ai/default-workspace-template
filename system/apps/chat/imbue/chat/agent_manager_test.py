@@ -11408,46 +11408,68 @@ def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as
     )
 
 
-def test_while_a_keys_first_chat_is_created_its_entry_holds_the_call_in_flight_at_recurrence_0(
+def _write_mngr_binary_that_copies_a_file_as_its_create_begins(
+    tmp_path: Path, source: Path, copy: Path
+) -> tuple[str, Path]:
+    """A stand-in ``mngr`` whose create first copies ``source`` to ``copy``, when there is one to copy, so that a
+    test reads the file as it was when the create began. It then logs its argv, as every command does, and
+    succeeds."""
+    log_path = tmp_path / "mngr-argv.log"
+    script = tmp_path / "fake-mngr"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = "create" ] && [ -e "{source}" ]; then cp "{source}" "{copy}"; fi\n'
+        f'printf "%s\\n" "$*" >> "{log_path}"\n'
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return str(script), log_path
+
+
+def test_when_the_create_of_a_keys_first_chat_begins_the_file_already_holds_the_call_in_flight_at_recurrence_0(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 5.1, step 2: the entry is written before the create, under the id minted for the chat, so that
-    a restart can finish or drop the call."""
-    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
-    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    a restart can finish or drop the call. The stand-in copies the file as its create begins, which an entry
+    written any later is not in."""
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    copy_made_as_the_create_began = tmp_path / "recurring-chats-as-the-create-began.json"
+    mngr_binary, argv_log = _write_mngr_binary_that_copies_a_file_as_its_create_begins(
+        tmp_path, path, copy_made_as_the_create_began
+    )
+    manager, _store = _recurrence_manager(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, store=FileRecurringChatsStore(path=path)
+    )
     call = _digest_call()
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        try:
-            pending = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
-            _wait_until_the_create_has_started(argv_log)
-            entry_during_the_create = store.read().chats[_DIGEST_KEY]
-            go_path.touch()
-            answer = _started(pending.result(timeout=10))
-        finally:
-            go_path.touch()
-            manager.stop()
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        manager.stop()
 
     (create_line,) = argv_log.read_text().splitlines()
     create_argv = create_line.split()
     minted_id = create_argv[create_argv.index("--id") + 1]
     assert answer.chat_id == minted_id
-    assert entry_during_the_create == RecurringChatEntry(
-        chat_id=ChatId(minted_id),
-        recurrence=0,
-        started_at=None,
-        last_request=None,
-        in_flight=RecurrenceCallInFlight(
-            request_id=call.request_id,
-            handoff_id=None,
-            next_agent_id=minted_id,
-            recipe=call.recipe,
-            opening_message=_DIGEST_OPENING_MESSAGE,
-            account=None,
-            interrupt=False,
-            is_busy_replaced=False,
-        ),
-        abandoned_requests=(),
-    )
+    file_as_the_create_began = FileRecurringChatsStore(path=copy_made_as_the_create_began).read()
+    assert file_as_the_create_began.chats == {
+        _DIGEST_KEY: RecurringChatEntry(
+            chat_id=ChatId(minted_id),
+            recurrence=0,
+            started_at=None,
+            last_request=None,
+            in_flight=RecurrenceCallInFlight(
+                request_id=call.request_id,
+                handoff_id=None,
+                next_agent_id=minted_id,
+                recipe=call.recipe,
+                opening_message=_DIGEST_OPENING_MESSAGE,
+                account=None,
+                interrupt=False,
+                is_busy_replaced=False,
+            ),
+            abandoned_requests=(),
+        )
+    }
 
 
 def test_a_keys_first_call_whose_create_fails_answers_failed_and_leaves_nothing_so_a_repeat_creates_again(
