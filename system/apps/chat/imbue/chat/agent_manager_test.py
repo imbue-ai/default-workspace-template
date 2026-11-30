@@ -15052,3 +15052,35 @@ def test_a_chat_in_a_switch_named_to_take_up_is_refused_converging_even_when_the
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(interrupt=True, adopt_chat_id=chat.chat_id))
 
     assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+
+
+@pytest.mark.parametrize("case", ["room-that-is-the-main-chat", "working-chat-in-a-handoff"])
+def test_a_chat_named_to_take_up_is_refused_for_what_it_is_before_what_it_is_doing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Spec section 6.1: when several reasons hold, what the chat is comes first, then what it is doing; a room named
+    to take up is not_adoptable rather than room."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    if case == "room-that-is-the-main-chat":
+        chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, harness=HarnessType.ROOM)
+        with chat.manager._lock:
+            chat.manager._main_chat.write(chat.chat_id)
+        expected = RecurrenceRefusalReason.NOT_ADOPTABLE
+    else:
+        assert case == "working-chat-in-a-handoff"
+        chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
+        chat.record_store.write(
+            ChatRecord(
+                chat_id=chat.chat_id,
+                agents=(make_chat_agent_entry(1, chat.chat_id, is_archived=False, account_id=chat.account_id),),
+                handoff=make_chat_handoff_record(
+                    retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.DRAINING
+                ),
+            )
+        )
+        chat.manager.refresh_chat_records()
+        expected = RecurrenceRefusalReason.CONVERGING
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is expected
