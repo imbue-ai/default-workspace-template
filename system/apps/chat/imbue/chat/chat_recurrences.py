@@ -391,6 +391,18 @@ def recurrence_of_chat_taken_up(listed_agents: Sequence[AgentStateItem]) -> int:
     return max(numbers, default=1)
 
 
+def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateItem]) -> RecurrenceId:
+    """The id of a chat's current recurrence, carried forward through its agents that mngr still lists, in order: an
+    agent with no id belongs to the recurrence of the agent before it (ruling 2 of Choice 25). When none carries
+    one, the chat is on its first recurrence, whose id is ``recurrence-<chat id>`` (spec section 3)."""
+    carried: RecurrenceId | None = None
+    for agent in listed_members:
+        membership = recurrence_membership_of_labels(agent.id, agent.labels)
+        if membership is not None:
+            carried = membership.recurrence_id
+    return carried if carried is not None else recurrence_id_of_first_agent(chat_id)
+
+
 @pure
 def entry_of_chat_taken_up(chat_id: ChatId, recurrence: int, started_at: datetime) -> RecurringChatEntry:
     """A key's entry for a chat it takes up, before the call that takes it up is written down: on the recurrence the

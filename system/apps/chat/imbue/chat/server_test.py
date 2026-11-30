@@ -89,6 +89,7 @@ from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_naming import chat_naming_prompt
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import FileChatRecordStore
+from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
@@ -207,6 +208,7 @@ from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.chat.ws_broadcaster import provisional_chat_created_message
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
 from imbue.concurrency_group.thread_utils import ObservableThread
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.errors import AgentIdNotFoundError
@@ -9315,3 +9317,76 @@ def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_answered_503_for_its_
     assert response.status_code == 503
     assert list(response.get_json()) == ["detail"]
     assert store.read().chats == {} and not argv_log.exists()
+
+
+class _RecurringChatOfThreeAgents(FrozenModel):
+    """A key's chat on its second recurrence, as the app around it sees it: its first agent began recurrence 1, its
+    second began recurrence 2, and its third, which an older build made inside recurrence 2, carries no id."""
+
+    client: FlaskClient = Field(description="The chat app")
+    manager: AgentManager = Field(description="Its manager")
+    store: InMemoryRecurringChatsStore = Field(description="The pointer file")
+    chat_id: ChatId = Field(description="The chat, its first agent's id")
+    agent_ids: tuple[str, str, str] = Field(description="The chat's agents, in order")
+
+    model_config = {"arbitrary_types_allowed": True}
+
+
+def _recurring_chat_of_three_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **build_arguments: Any
+) -> _RecurringChatOfThreeAgents:
+    first, second, third = (f"agent-{uuid4().hex}" for _ in range(3))
+    chat_id = ChatId(first)
+    records = InMemoryChatRecordStore()
+    records.write(
+        ChatRecord(
+            chat_id=chat_id,
+            agents=(
+                make_chat_agent_entry(1, first, is_archived=True),
+                make_chat_agent_entry(2, second, is_archived=True),
+                make_chat_agent_entry(3, third, is_archived=False),
+            ),
+        )
+    )
+    entry = RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=2,
+        started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={RecurringChatKey(_RECURRING_KEY): entry})
+    )
+    client, manager, _store = _recurrence_client(
+        tmp_path, monkeypatch, store=store, chat_record_store=records, **build_arguments
+    )
+    for agent_id, labels in (
+        (first, {RECURRENCE_ID_LABEL_KEY: f"recurrence-{first}", RECURRENCE_SEQ_LABEL_KEY: "1"}),
+        (second, {RECURRENCE_ID_LABEL_KEY: f"recurrence-{second}", RECURRENCE_SEQ_LABEL_KEY: "2"}),
+        (third, {}),
+    ):
+        seed_agent_state(manager, agent_id, name=f"Morning-digest-{agent_id[-4:]}", labels=labels)
+    return _RecurringChatOfThreeAgents(
+        client=client, manager=manager, store=store, chat_id=chat_id, agent_ids=(first, second, third)
+    )
+
+
+def test_a_recurring_chat_is_answered_with_its_current_recurrence_and_the_id_its_agents_carry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3 and ruling 5 of Choice 25: the id is carried forward through the chat's agents, so an agent
+    with none belongs to the recurrence of the agent before it."""
+    chat = _recurring_chat_of_three_agents(tmp_path, monkeypatch)
+    try:
+        response = chat.client.get(f"/api/recurring-chats/{_RECURRING_KEY}")
+    finally:
+        chat.manager.stop()
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json() == {
+        "chat_id": chat.chat_id,
+        "recurrence": 2,
+        "recurrence_id": f"recurrence-{chat.agent_ids[1]}",
+    }

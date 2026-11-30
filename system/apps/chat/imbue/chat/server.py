@@ -200,6 +200,7 @@ from imbue.chat.models import ConvergingResponse
 from imbue.chat.models import CreateChatRequest
 from imbue.chat.models import CreateChatResponse
 from imbue.chat.models import CreatedChat
+from imbue.chat.models import CurrentRecurrence
 from imbue.chat.models import DestroyAgentResponse
 from imbue.chat.models import DrainToComposerResponse
 from imbue.chat.models import FastModeStateResponse
@@ -3188,6 +3189,19 @@ def _new_recurrence_endpoint(key: str) -> Response:
     return _recurrence_answer_response(answer)
 
 
+def _current_recurrence_endpoint(key: str) -> Response:
+    """``GET /api/recurring-chats/<key>``: the key's chat, and the number and the id of its current recurrence (spec
+    section 4.3); 404 until the key's first recurrence has started."""
+    refusal = require_program_in_the_workspace()
+    if refusal is not None:
+        return refusal
+    agent_manager: AgentManager = get_state().agent_manager
+    current = agent_manager.current_recurrence(RecurringChatKey(key))
+    if current is None:
+        return error_response(f"No recurrence has started under the key {key}", 404)
+    return model_response(current)
+
+
 def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
     """A call's answer as the route gives it (spec section 4.3)."""
     match answer:
@@ -3563,6 +3577,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ),
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
+    ("GET", "/api/recurring-chats/{key}"): RouteModels(response_model=CurrentRecurrence),
     ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
         request_model=NewRecurrenceRequest,
         response_model=StartedRecurrenceResponse,
@@ -3795,6 +3810,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule(
         "/api/recurring-chats/<key>/recurrences", view_func=_new_recurrence_endpoint, methods=["POST"]
     )
+    application.add_url_rule("/api/recurring-chats/<key>", view_func=_current_recurrence_endpoint, methods=["GET"])
     application.add_url_rule(
         "/api/chats/<chat_id>/agents/<agent_id>/subagents/<subagent_session_id>/events",
         view_func=_get_subagent_events,
