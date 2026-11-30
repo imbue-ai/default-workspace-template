@@ -13142,12 +13142,13 @@ def _recurring_chat(
     record_store: ChatRecordStore | None = None,
     auto_open: AutoOpenReactor | None = None,
     background_tasks: BackgroundTaskReader | None = None,
+    is_keyed: bool = True,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
     ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, the
     manager raises windows through ``auto_open`` and reads background tasks through ``background_tasks`` when each
-    is given."""
+    is given. Unless ``is_keyed``, the pointer file names no chat, and the chat is an ordinary one."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
     recurring_chats = RecurringChatsFile(
@@ -13173,7 +13174,7 @@ def _recurring_chat(
         }
     )
     pointer_store = WriteLimitedRecurringChatsStore(
-        recurring_chats=recurring_chats,
+        recurring_chats=recurring_chats if is_keyed else RecurringChatsFile(),
         writes_left=pointer_writes_left if pointer_writes_left is not None else _WRITES_ENOUGH_FOR_ANY_TEST,
     )
     records = record_store if record_store is not None else InMemoryChatRecordStore()
@@ -16007,3 +16008,28 @@ def test_a_late_answer_held_during_the_recurrence_that_abandons_its_request_is_d
     held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
     assert held_deliveries == [f"deliver {started.answer.agent_id} m-held"]
     assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == ()
+
+
+@pytest.mark.parametrize("is_keyed", [False, True], ids=["ordinary-chat", "inside-a-recurrence"])
+def test_the_answer_to_a_request_left_pending_across_a_users_handoff_reaches_the_agent_the_chat_moved_to(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_keyed: bool
+) -> None:
+    """Spec section 7.3: a switch the user makes, in any chat and inside a recurrence too, abandons no request; the
+    answer, held while the chat moves, follows it to the next agent as it does today."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, is_keyed=is_keyed)
+    mngr.hold("create", "create ")
+    try:
+        chat.manager.begin_handoff(chat.chat_id, _openai_account(), "Carry on", uuid4().hex, HeldSendOrigin.CLIENT)
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(
+            chat.chat_id, "m-answer", _permission_answer(f"perm-{uuid4().hex}"), HeldSendOrigin.SCRIPT
+        )
+        mngr.release("create")
+        wait_until_true(lambda: _has_settled_on_agents(chat.record_store, chat.chat_id, 2), 5, "the user's handoff")
+    finally:
+        chat.manager.stop()
+
+    record = chat.record_store.read(chat.chat_id)
+    assert record is not None
+    assert f"deliver {record.agents[-1].agent_id} m-answer" in mngr.lines()
