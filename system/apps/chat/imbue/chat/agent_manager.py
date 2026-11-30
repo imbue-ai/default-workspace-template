@@ -4027,13 +4027,16 @@ class AgentManager:
         The key's entry is written with the call in flight before anything is created, so that a restart in the
         middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
 
-        Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself.
+        Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself, and
+        ``RecurrenceInterruptedError`` when the chat app's stop cut the call short, or came before it.
         """
         owned_keys = sorted(APP_OWNED_LABEL_KEYS.intersection(call.recipe.labels))
         if owned_keys:
             raise InvalidRecurrenceRequestError(
                 f"The chat app sets {', '.join(owned_keys)} itself; a recipe cannot restate them"
             )
+        if self._shutdown_event.is_set():
+            raise RecurrenceInterruptedError("The chat app is stopping and takes no recurrence call")
         # Resolved before the lock is taken, as every create resolves its account.
         account_refusal = self._first_recurrence_account_refusal(call)
         with self._lock:

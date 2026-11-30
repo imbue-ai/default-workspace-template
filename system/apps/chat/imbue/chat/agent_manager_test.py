@@ -11996,3 +11996,19 @@ def test_a_recurrence_call_whose_thread_dies_gives_its_callers_the_error_and_lea
     assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
     (entry,) = store.read().chats.values()
     assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
+
+
+def test_a_recurrence_call_that_arrives_once_the_chat_app_is_stopping_is_not_taken(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call taken now could only be undone, and its entry would be left in flight for the next start; its caller
+    repeats the request once the chat app is back."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    manager.stop()
+
+    with pytest.raises(RecurrenceInterruptedError):
+        manager.new_recurrence(_DIGEST_KEY, _digest_call())
+
+    assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
