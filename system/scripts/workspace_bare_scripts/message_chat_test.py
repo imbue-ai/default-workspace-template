@@ -1599,3 +1599,33 @@ def test_after_a_dropped_recurrence_request_a_failed_connect_and_a_not_ready_ans
     ]
     assert capsys.readouterr().out == json.dumps(final_answer[1]) + "\n"
     assert _mngr_calls(fake_mngr) == []
+
+
+@pytest.mark.parametrize(
+    "status, body, expected_complaint",
+    [
+        (500, {"detail": "Internal Server Error"}, "Internal Server Error"),
+        (403, {"detail": "Only a program in the workspace may call this"}, "may call"),
+        (200, {"outcome": "deferred"}, "HTTP 200"),
+    ],
+    ids=["500", "403", "unknown-outcome"],
+)
+def test_a_recurrence_answer_with_no_outcome_the_script_knows_exits_one_with_nothing_on_stdout(
+    fake_chat_app: Any,
+    fake_mngr: Path,
+    capsys: pytest.CaptureFixture[str],
+    status: int,
+    body: dict[str, str],
+    expected_complaint: str,
+) -> None:
+    fake_chat_app.answers = [(status, body)]
+
+    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 1
+    assert slept == []
+    assert len(fake_chat_app.posted) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert expected_complaint in captured.err
+    assert _mngr_calls(fake_mngr) == []
