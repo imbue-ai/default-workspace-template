@@ -3930,6 +3930,8 @@ class AgentManager:
             self._creation_target(ChatKind.AGENT, call.account or "", None)
         except NoProviderAccountError as e:
             return RecurrenceRefused(reason=RecurrenceRefusalReason.NO_ACCOUNT, detail=str(e))
+        except AgentCreationError as e:
+            return RecurrenceRefused(reason=RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE, detail=str(e))
         return None
 
     def _resume_handoffs(self) -> None:
