@@ -420,3 +420,16 @@ def test_a_stored_answer_whose_outcome_is_neither_started_nor_failed_is_refused(
         FinishedRecurrenceRequest.model_validate(
             {"request_id": uuid4().hex, "answer": {"outcome": outcome, "detail": "the chat is busy"}}
         )
+
+
+@pytest.mark.parametrize("template", ["worker", "CHAT", ""])
+def test_a_recipe_whose_template_is_neither_chat_nor_automation_is_refused(template: str) -> None:
+    with pytest.raises(ValidationError, match="template"):
+        RecurrenceRecipe.model_validate({"title": "Morning digest", "template": template, "labels": {}})
+
+
+@pytest.mark.parametrize("template", [CreateTemplate.CHAT, CreateTemplate.AUTOMATION])
+def test_a_recipe_takes_the_chat_and_the_automation_templates(template: CreateTemplate) -> None:
+    recipe = RecurrenceRecipe.model_validate({"title": "Morning digest", "template": template.value, "labels": {}})
+
+    assert recipe.template is template
