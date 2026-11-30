@@ -9196,3 +9196,52 @@ def test_a_refused_recurrence_call_is_answered_409_with_its_reason_and_a_failed_
     }
     assert failed.status_code == 502
     assert sorted(failed.get_json()) == ["detail", "outcome"] and failed.get_json()["outcome"] == "failed"
+
+
+def _body_without(field: str) -> dict[str, Any]:
+    body = _recurrence_body()
+    del body[field]
+    return body
+
+
+_UNREADABLE_RECURRENCE_REQUESTS: Final[dict[str, tuple[str, str]]] = {
+    "no request id": (_RECURRING_KEY, json.dumps(_body_without("request_id"))),
+    "an empty title": (
+        _RECURRING_KEY,
+        json.dumps(_recurrence_body(recipe={"title": "", "template": "automation", "labels": {}})),
+    ),
+    "an unknown template": (
+        _RECURRING_KEY,
+        json.dumps(_recurrence_body(recipe={"title": "Morning digest", "template": "worker", "labels": {}})),
+    ),
+    "a label the chat app owns": (
+        _RECURRING_KEY,
+        json.dumps(
+            _recurrence_body(
+                recipe={"title": "Morning digest", "template": "automation", "labels": {"chat_id": "agent-1"}}
+            )
+        ),
+    ),
+    "a body that is not JSON": (_RECURRING_KEY, "Write today's digest"),
+    "a key that does not fit": ("Routine:Morning-Digest", json.dumps(_recurrence_body())),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_UNREADABLE_RECURRENCE_REQUESTS))
+def test_a_recurrence_call_the_chat_app_cannot_read_is_answered_400_invalid_and_starts_nothing(
+    case: str, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3 and reading 37: every answer names its outcome, a request the chat app cannot read
+    included."""
+    key, body = _UNREADABLE_RECURRENCE_REQUESTS[case]
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
+    try:
+        response = client.post(f"/api/recurring-chats/{key}/recurrences", data=body, content_type="application/json")
+    finally:
+        manager.stop()
+
+    assert response.status_code == 400
+    answer = response.get_json()
+    assert sorted(answer) == ["detail", "outcome"] and answer["outcome"] == "invalid"
+    assert store.read().chats == {} and not argv_log.exists()

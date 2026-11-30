@@ -116,6 +116,7 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
+from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
@@ -220,6 +221,7 @@ from imbue.chat.models import IntakeTarget
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
 from imbue.chat.models import InterruptBusyResponse
+from imbue.chat.models import InvalidRecurrenceResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
@@ -262,6 +264,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.request_helpers import answer_chat_app_error
@@ -3164,16 +3167,22 @@ def _new_recurrence_endpoint(key: str) -> Response:
     agent_manager: AgentManager = get_state().agent_manager
     if not agent_manager.is_agent_list_known():
         return _agent_list_not_known_response()
-    request_body = parse_request_body(NewRecurrenceRequest)
-    call = RecurrenceCall(
-        recipe=request_body.recipe,
-        opening_message=request_body.opening_message,
-        request_id=request_body.request_id,
-        interrupt=request_body.interrupt,
-        account=request_body.account,
-        adopt_chat_id=request_body.adopt_chat_id,
-    )
-    return _recurrence_answer_response(agent_manager.new_recurrence(RecurringChatKey(key), call))
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+        request_body = parse_request_body(NewRecurrenceRequest)
+        call = RecurrenceCall(
+            recipe=request_body.recipe,
+            opening_message=request_body.opening_message,
+            request_id=request_body.request_id,
+            interrupt=request_body.interrupt,
+            account=request_body.account,
+            adopt_chat_id=request_body.adopt_chat_id,
+        )
+        answer = agent_manager.new_recurrence(recurring_chat_key, call)
+    except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
+        _loguru_logger.warning("{} {} cannot be read: {}", request.method, request.path, e)
+        return model_response(InvalidRecurrenceResponse(outcome="invalid", detail=str(e)), 400)
+    return _recurrence_answer_response(answer)
 
 
 def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
@@ -3557,6 +3566,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
         alternate_responses=(
             _RECURRENCE_REFUSED,
             AlternateResponse(status=502, model=FailedRecurrenceAnswer),
+            AlternateResponse(status=400, model=InvalidRecurrenceResponse),
         ),
     ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
