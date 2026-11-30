@@ -14814,3 +14814,22 @@ def test_a_chat_named_to_take_up_whose_agents_account_was_signed_out_is_refused_
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
 
     assert refusal.reason is RecurrenceRefusalReason.SIGNED_OUT
+
+
+def test_a_call_naming_no_chat_at_all_to_take_up_creates_the_keys_chat_on_recurrence_1(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: a routine passes whatever its state remembers, and a stale id must not fail the run; the
+    argument is ignored and the call creates a chat, as in section 5.1."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    gone_id = ChatId(f"agent-{uuid4().hex}")
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=gone_id)))
+    finally:
+        chat.manager.stop()
+
+    assert started.chat_id not in (gone_id, chat.chat_id)
+    assert (started.answer.recurrence, started.answer.is_chat_created) == (1, True)
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].chat_id == started.chat_id
+    assert not any(line.startswith(("stop ", "rename ")) for line in mngr.lines())
