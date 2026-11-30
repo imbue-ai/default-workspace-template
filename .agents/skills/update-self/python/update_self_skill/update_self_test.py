@@ -8745,6 +8745,25 @@ def test_run_status_verdict_clears_a_hold(tmp_path, monkeypatch) -> None:
     assert not status.is_holding
 
 
+def _raw_run_record(repo_root: Path) -> dict[str, object]:
+    return json.loads(update_apply_contract.run_status_path(repo_root).read_text())
+
+
+def test_run_status_start_stamps_the_recurrence_id_only_when_the_lead_has_one(
+    tmp_path, monkeypatch
+) -> None:
+    """The app tells one update from the next in the shared Updates chat by this id alone."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.delenv("MINDS_RECURRENCE_ID")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
