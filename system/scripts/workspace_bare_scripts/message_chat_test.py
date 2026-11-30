@@ -1503,3 +1503,28 @@ def test_a_recurrence_answered_not_ready_asks_again_with_the_same_request_id(
     [(_, first_body), (_, second_body)] = fake_chat_app.posted
     assert first_body == second_body
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_answered_not_ready_past_its_window_exits_one_with_nothing_on_stdout(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The chat app is up but never got ready, so the call may not be read as an old template's
+    (2), and there is no answer to print."""
+    fake_chat_app.answers = [(503, {"detail": "Agent list not known yet"})]
+
+    rc, slept = _run_recurrence(
+        "--recurrence-key",
+        "update",
+        "-m",
+        "/update-self",
+        clock_step=message_chat.NOT_READY_RETRY_WINDOW_SECONDS / 4,
+    )
+
+    assert rc == 1
+    assert slept and all(
+        interval == message_chat.NOT_READY_RETRY_INTERVAL_SECONDS for interval in slept
+    )
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Agent list not known yet" in captured.err
+    assert _mngr_calls(fake_mngr) == []
