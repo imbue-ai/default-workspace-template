@@ -9872,3 +9872,30 @@ def test_a_late_answer_to_a_request_a_previous_recurrence_left_pending_reaches_n
     assert chat.messenger.sent == []
     assert chat.message_stamps.read() == {}
     assert chat.pointer_store.read().chats[_ABANDONED_KEY].abandoned_requests == (still_listed,)
+
+
+@pytest.mark.parametrize("case", ["request-not-listed", "participants-notice", "owners-words"])
+def test_a_message_that_is_not_the_late_answer_to_an_abandoned_request_is_delivered_as_today(case: str) -> None:
+    """Spec section 7.3 and the ``4cdf-helpers`` entry: only the desktop app's or the chat app's own notice for a
+    request on the key's list is dropped. A notice for another request, one a participant typed, which the send route
+    prefixes, and the owner's own words naming a listed request all reach the agent, and the list is unchanged."""
+    chat = _chat_with_abandoned_requests()
+    listed = (chat.permission_request_id, chat.secret_request_id)
+    match case:
+        case "request-not-listed":
+            text, headers, delivered = _permission_answer(f"perm-{uuid4().hex}"), {}, None
+        case "participants-notice":
+            text = _permission_answer(chat.permission_request_id)
+            headers, delivered = _identity_header(_VISITOR), f"[from: bob] {text}"
+        case _:
+            assert case == "owners-words"
+            text = f"Did the GitHub request (request_id: {chat.permission_request_id}) ever get an answer?"
+            headers, delivered = _identity_header(_OWNER_ACCOUNT), None
+
+    response = chat.client.post(
+        f"/api/chats/{chat.chat_id}/message", json={"message": text, "message_id": "m-1"}, headers=headers
+    )
+
+    assert (response.status_code, response.get_json()) == (200, {"status": "ok"})
+    assert chat.messenger.sent == [(chat.chat_id, delivered if delivered is not None else text)]
+    assert chat.pointer_store.read().chats[_ABANDONED_KEY].abandoned_requests == listed
