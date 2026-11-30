@@ -14760,3 +14760,31 @@ def test_a_chat_taken_up_is_the_keys_on_recurrence_2_and_its_record_closes_the_r
     assert previous.ended_at is not None and previous.archived_name == f"archived-1-Daily-news-{chat.chat_id}"
     assert (following.agent_id, following.seq, following.is_fresh_start) == (started.answer.agent_id, 2, True)
     assert following.ended_at is None and record.handoff is None
+
+
+def test_the_next_agent_of_a_chat_taken_up_is_created_from_the_recipe_as_the_first_agent_of_recurrence_2(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 11.3 and ruling 3 of Choice 25: the routine's agent carries no number, so the next agent is
+    stamped 2, under a recurrence id of its own, from the recipe's template and labels."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(labels={"routine": _ROUTINE_ID, "workspace": "ws-1"}, adopt_chat_id=chat.chat_id)
+    try:
+        next_id = _started(chat.manager.new_recurrence(_DIGEST_KEY, call)).answer.agent_id
+    finally:
+        chat.manager.stop()
+
+    create = next(line for line in mngr.lines() if line.startswith("create "))
+    argv = create.split()
+    assert [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"] == ["automation"]
+    for label in (
+        f"routine={_ROUTINE_ID}",
+        "workspace=ws-1",
+        f"chat_id={chat.chat_id}",
+        "chat_seq=2",
+        f"recurrence_id=recurrence-{next_id}",
+        "recurrence_seq=2",
+    ):
+        assert f"--label {label}" in create
+    assert f"--env MINDS_RECURRENCE_ID=recurrence-{next_id}" in create
