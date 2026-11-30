@@ -9876,9 +9876,9 @@ def test_a_late_answer_to_a_request_a_previous_recurrence_left_pending_reaches_n
 
 @pytest.mark.parametrize("case", ["request-not-listed", "participants-notice", "owners-words"])
 def test_a_message_that_is_not_the_late_answer_to_an_abandoned_request_is_delivered_as_today(case: str) -> None:
-    """Spec section 7.3 and the ``4cdf-helpers`` entry: only the desktop app's or the chat app's own notice for a
-    request on the key's list is dropped. A notice for another request, one a participant typed, which the send route
-    prefixes, and the owner's own words naming a listed request all reach the agent, and the list is unchanged."""
+    """Spec section 7.3: only the desktop app's or the chat app's own notice for a request on the key's list is
+    dropped. A notice for another request, one a participant typed, which the send route prefixes, and the owner's
+    own words naming a listed request all reach the agent, and the list is unchanged."""
     chat = _chat_with_abandoned_requests()
     listed = (chat.permission_request_id, chat.secret_request_id)
     match case:
