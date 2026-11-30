@@ -203,3 +203,17 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket steps" as agent "lone-agent"
     Then the command should succeed
     And the output should contain "Step of a lone agent"
+
+  Scenario: tk steps --agent names a recurrence, and --all-agents lists every scope
+    When I run "ticket create 'Step of the last run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket create 'Step of this run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket steps --agent=recurrence-agent-r1" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of the last run"
+    And the output should not contain "Step of this run"
+    When I run "ticket steps --all-agents" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of the last run"
+    And the output should contain "Step of this run"
