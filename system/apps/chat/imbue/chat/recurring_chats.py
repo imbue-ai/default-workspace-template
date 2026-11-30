@@ -4,8 +4,11 @@ A recurring chat is an ordinary chat that a key in this file points at; everythi
 does not have lives here, in ``data/.apps/chat/recurring_chats.json`` beside the main chat's pointer.
 """
 
+from abc import ABC
+from abc import abstractmethod
 from datetime import datetime
 from enum import auto
+from pathlib import Path
 from typing import Final
 from typing import Literal
 
@@ -15,7 +18,9 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.mutable_model import MutableModel
 
+RECURRING_CHATS_FILENAME: Final[str] = "recurring_chats.json"
 RECURRING_CHATS_VERSION: Final[int] = 1
 
 
@@ -90,3 +95,22 @@ class RecurringChatsFile(FrozenModel):
 
     version: int = Field(default=RECURRING_CHATS_VERSION, description="The on-disk shape the file was written with")
     chats: dict[str, RecurringChatEntry] = Field(default_factory=dict, description="Each key's entry")
+
+
+class RecurringChatsStore(MutableModel, ABC):
+    """Where the chat app keeps the pointer file; its caller holds the manager's lock."""
+
+    @abstractmethod
+    def read(self) -> RecurringChatsFile:
+        """The whole file; a missing one is version 1 with no chats."""
+
+
+class FileRecurringChatsStore(RecurringChatsStore):
+    """The pointer file on disk."""
+
+    path: Path = Field(frozen=True, description="The file")
+
+    def read(self) -> RecurringChatsFile:
+        if not self.path.exists():
+            return RecurringChatsFile()
+        return RecurringChatsFile.model_validate_json(self.path.read_text(encoding="utf-8"))
