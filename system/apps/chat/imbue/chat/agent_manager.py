@@ -240,7 +240,12 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.recurring_chats import FinishedRecurrenceRequest
+from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
@@ -1546,6 +1551,9 @@ class AgentManager:
     # build (and on ``refresh_chat_records``); a chat with no record is its one agent.
     _chat_record_store: ChatRecordStore
     _chat_record_by_id: dict[ChatId, ChatRecord]
+    # The recurring chats' pointer file (``recurring_chats.py``), read from the store once, at build.
+    _recurring_chats_store: RecurringChatsStore
+    _recurring_chats: RecurringChatsFile
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
     _chat_settings: ChatSettingsStore
     # Where a chat's handoff files live (its summaries and prompts), beside its record.
@@ -1789,6 +1797,7 @@ class AgentManager:
         is_secondary: bool = False,
         imbue_studio_gateway: GatewayAccess | None = None,
         background_tasks: BackgroundTaskReader | None = None,
+        recurring_chats_store: RecurringChatsStore | None = None,
     ) -> Self:
         """Build an AgentManager with the given broadcaster.
 
@@ -1818,6 +1827,8 @@ class AgentManager:
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
         starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
         background-task markers; the default reads none, so no chat is ever busy on a task.
+        ``recurring_chats_store`` holds the recurring chats' pointer file; the default holds it in memory only,
+        so a real server passes one backed by the chat app's data directory.
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -1835,6 +1846,10 @@ class AgentManager:
         manager._chat_record_store = chat_record_store if chat_record_store is not None else InMemoryChatRecordStore()
         manager._chat_record_by_id = manager._chat_record_store.read_all()
         manager._provisional_chats = seeded_provisional_chats(manager._chat_record_by_id)
+        manager._recurring_chats_store = (
+            recurring_chats_store if recurring_chats_store is not None else InMemoryRecurringChatsStore()
+        )
+        manager._recurring_chats = manager._recurring_chats_store.read()
         manager._seed_carries_in_flight = set()
         manager._title_override_by_chat = {}
         manager._recent_rename_by_agent_id = {}
@@ -3891,6 +3906,7 @@ class AgentManager:
         deps = RecurrenceDeps(
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
+            close_started=self._close_started_recurrence,
         )
         return RecurrenceRunner.build(deps)
 
@@ -3904,10 +3920,27 @@ class AgentManager:
             recurring_chat_id=chat_id,
         )
 
+    def _write_recurring_chats_locked(self, recurring_chats: RecurringChatsFile) -> None:
+        """Persist the pointer file and make it the one the manager reads. Lock held."""
+        self._recurring_chats_store.write(recurring_chats)
+        self._recurring_chats = recurring_chats
+
+    def _close_started_recurrence(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
+        entry = RecurringChatEntry(
+            chat_id=started.chat_id,
+            recurrence=started.answer.recurrence,
+            started_at=datetime.now(timezone.utc),
+            last_request=FinishedRecurrenceRequest(request_id=request_id, answer=started.answer),
+            in_flight=None,
+            abandoned_requests=(),
+        )
+        with self._lock:
+            self._write_recurring_chats_locked(self._recurring_chats.with_entry(key, entry))
+
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceStarted:
         """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
         recurrence 1."""
-        return self._recurrence_runner().create_recurring_chat(call, ChatId(str(AgentId())))
+        return self._recurrence_runner().create_recurring_chat(key, call, ChatId(str(AgentId())))
 
     def _resume_handoffs(self) -> None:
         """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""
