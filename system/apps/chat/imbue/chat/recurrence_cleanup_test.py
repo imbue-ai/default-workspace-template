@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from imbue.chat.recurrence_cleanup import NegativeKeptRecurrencesError
 from imbue.chat.recurrence_cleanup import prunable_agent_ids
 
 
@@ -55,3 +56,10 @@ def test_pruning_names_nothing_while_the_ended_recurrences_fit_within_the_kept_c
     recurrences = _recurrences_of_one_agent_each(recurrence_count)
 
     assert prunable_agent_ids(recurrences, kept=kept) == ()
+
+
+def test_a_negative_kept_count_is_refused() -> None:
+    recurrences = _recurrences_of_one_agent_each(3)
+
+    with pytest.raises(NegativeKeptRecurrencesError, match="-1"):
+        prunable_agent_ids(recurrences, kept=-1)
