@@ -1700,6 +1700,20 @@ def test_stopping_a_program_two_apps_share_quits_both_rather_than_asking_which(
     assert is_stopped, printed
     assert stopped == [(StopKind.APP, "notes"), (StopKind.APP, "notes-archive")]
 
+    # When one of them will not quit, the output says which did.
+    def stop_refusing_the_archive(
+        kind: StopKind, target: str, _: StopEndpoints
+    ) -> None:
+        if target == "notes-archive":
+            raise StopRefusedError(502, "the workspace answered 500")
+
+    assert workspace_memory.run_stop(
+        shared, StopKind.APP, "notes-app", endpoints, stop_refusing_the_archive
+    ) == (
+        "Stopped only notes of app notes-app: the workspace answered 500\n",
+        False,
+    )
+
 
 def test_the_guard_order_is_the_memory_guards_own_score(
     tmp_path: Path, runtime_dir: Path

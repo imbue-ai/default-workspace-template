@@ -2099,10 +2099,17 @@ def run_stop(
         plan = plan_stop(report, kind, target)
     except StopNotOfferedError as refusal:
         return f"Not stopped: {refusal}.\n", False
+    done: list[str] = []
     try:
         for each in plan.targets:
             stop(plan.kind, each, endpoints)
+            done.append(each)
     except StopRefusedError as refused:
+        if done:
+            return (
+                f"Stopped only {', '.join(done)} of {kind.value} {plan.row.name}: {refused.detail}\n",
+                False,
+            )
         return f"Not stopped: {refused.detail}\n", False
     title = f" ({plan.row.title})" if plan.row.title else ""
     return f"Stopped {kind.value} {plan.row.name}{title}.\n", True
