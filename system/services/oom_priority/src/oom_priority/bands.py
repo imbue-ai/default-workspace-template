@@ -403,7 +403,12 @@ def chat_agent_oom_score_adj(
 
     The result is clamped between ``CHAT_ENGAGEMENT.floor`` and the last stage's
     band.
+
+    An idle recurring chat (``is_idle_recurring``) scores ``IDLE_RECURRING_CHAT``
+    whatever the other signals say; any other chat is scored as above.
     """
+    if is_idle_recurring:
+        return IDLE_RECURRING_CHAT
     engagement_bonus = 0
     if is_open:
         engagement_bonus += CHAT_ENGAGEMENT.open_bonus
