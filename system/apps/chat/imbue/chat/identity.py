@@ -25,6 +25,7 @@ from imbue.app_sdk.routes import error_response
 from imbue.chat.errors import ChatAppError
 
 OWNER_ONLY_DETAIL: Final = "Only the owner of this workspace can connect an AI account."
+IN_WORKSPACE_ONLY_DETAIL: Final = "Only a program inside this workspace can call this."
 
 
 class UnreadableIdentityHeaderError(ChatAppError):
@@ -60,3 +61,15 @@ def forbid_unless_owner() -> Response | None:
         return None
     logger.warning("Refused a visitor's request to {}", request.path)
     return error_response(OWNER_ONLY_DETAIL, 403)
+
+
+def forbid_unless_inside_the_workspace() -> Response | None:
+    """A 403 for a request a proxy stamped, whoever it vouches for, or None for one made inside the workspace.
+
+    Every page's request reaches this app through a proxy, the owner's included, so this is what keeps a route
+    for the workspace's own programs from being called by a page.
+    """
+    if not request_identity().is_header_present:
+        return None
+    logger.warning("Refused a proxied request to {}", request.path)
+    return error_response(IN_WORKSPACE_ONLY_DETAIL, 403)
