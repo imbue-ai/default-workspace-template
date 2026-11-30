@@ -289,6 +289,7 @@ class TakeUpCheck(FrozenModel):
 
     is_room: bool = Field(description="Whether the chat's active agent is a room")
     is_main_chat: bool = Field(description="Whether the chat is the workspace's main chat")
+    other_key: RecurringChatKey | None = Field(description="The key that points at the chat already, or None")
 
 
 @pure
@@ -302,6 +303,11 @@ def take_up_refusal(chat_id: ChatId, check: TakeUpCheck) -> RecurrenceRefused | 
     if check.is_main_chat:
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail=f"Chat {chat_id} is the workspace's main chat"
+        )
+    if check.other_key is not None:
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.NOT_ADOPTABLE,
+            detail=f"Chat {chat_id} is the recurring chat {check.other_key} already",
         )
     return None
 
