@@ -14,14 +14,18 @@ from pydantic import ValidationError
 
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
 from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
+from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.recurring_chats import UnknownRecurringChatsVersionError
 from imbue.chat.recurring_chats import UnreadableRecurringChatsError
 
@@ -362,3 +366,57 @@ def test_removing_a_key_drops_its_entry_alone_and_a_key_with_no_entry_changes_no
     assert without_digest.chats == {_UPDATE_KEY: update_entry}
     assert without_digest.without_key(_DIGEST_KEY) == without_digest
     assert recurring_chats.chats == {_UPDATE_KEY: update_entry, _DIGEST_KEY: digest_entry}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param(
+            StartedRecurrenceAnswer(
+                outcome=RecurrenceOutcome.STARTED,
+                agent_id=_agent_id(),
+                recurrence=1,
+                is_chat_created=True,
+                is_busy_replaced=False,
+                opening_event_id=None,
+            ),
+            id="started_creating_the_chat",
+        ),
+        pytest.param(
+            StartedRecurrenceAnswer(
+                outcome=RecurrenceOutcome.STARTED,
+                agent_id=_agent_id(),
+                recurrence=7,
+                is_chat_created=False,
+                is_busy_replaced=True,
+                opening_event_id=f"evt-{uuid4().hex}",
+            ),
+            id="started_replacing_a_busy_recurrence",
+        ),
+        pytest.param(
+            FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail="mngr create exited 1"), id="failed"
+        ),
+    ],
+)
+def test_each_shape_of_a_stored_answer_round_trips(
+    tmp_path: Path, answer: StartedRecurrenceAnswer | FailedRecurrenceAnswer
+) -> None:
+    entry = _replacement_in_flight_entry()
+    finished = FinishedRecurrenceRequest(request_id=uuid4().hex, answer=answer)
+    written = RecurringChatsFile(
+        chats={_UPDATE_KEY: entry.model_validate({**entry.model_dump(), "last_request": finished})}
+    )
+    store = FileRecurringChatsStore(path=tmp_path / RECURRING_CHATS_FILENAME)
+
+    store.write(written)
+
+    assert store.read() == written
+    assert store.read().chats[_UPDATE_KEY].last_request == finished
+
+
+@pytest.mark.parametrize("outcome", ["refused", "invalid", ""])
+def test_a_stored_answer_whose_outcome_is_neither_started_nor_failed_is_refused(outcome: str) -> None:
+    with pytest.raises(ValidationError, match="outcome"):
+        FinishedRecurrenceRequest.model_validate(
+            {"request_id": uuid4().hex, "answer": {"outcome": outcome, "detail": "the chat is busy"}}
+        )
