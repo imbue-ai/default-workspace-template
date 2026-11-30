@@ -1704,6 +1704,9 @@ class AgentManager:
     # The handoff runner's tie to the app state, set at composition (``set_handoff_capabilities``);
     # None (tests that never hand off) refuses every handoff.
     _handoff_capabilities: HandoffCapabilities | None
+    # The ids of a chat's pending secret requests, which the app state's store holds; set at composition
+    # (``set_pending_secret_request_ids_reader``). None (tests) = no chat has any.
+    _pending_secret_request_ids_reader: Callable[[ChatId], tuple[str, ...]] | None
     _own_agent_id: str
     _own_work_dir: str
     _shutdown_event: ShutdownEvent
@@ -2001,6 +2004,7 @@ class AgentManager:
         manager._suggestions = ChatSuggestionStore(chat_files_root=chat_files_root)
         manager._prompt_template_path = prompt_template_path
         manager._handoff_capabilities = None
+        manager._pending_secret_request_ids_reader = None
         manager._own_agent_id = os.environ.get("MNGR_AGENT_ID", "")
         manager._own_work_dir = os.environ.get("MNGR_AGENT_WORK_DIR", "")
         manager._shutdown_event = ShutdownEvent.build_root()
@@ -3334,6 +3338,22 @@ class AgentManager:
         """
         self._handoff_capabilities = capabilities
 
+    def set_pending_secret_request_ids_reader(self, reader: Callable[[ChatId], tuple[str, ...]]) -> None:
+        """Install the reader of a chat's pending secret requests, which a recurrence's commit notes as abandoned
+        (``create_application`` calls this once, beside ``set_handoff_capabilities``)."""
+        self._pending_secret_request_ids_reader = reader
+
+    def _pending_secret_request_ids(self, chat_id: ChatId) -> tuple[str, ...]:
+        """The ids of the chat's pending secret requests; none when they cannot be read, which is logged."""
+        reader = self._pending_secret_request_ids_reader
+        if reader is None:
+            return ()
+        try:
+            return reader(chat_id)
+        except OSError as e:
+            _loguru_logger.warning("Chat {}: its pending secret requests could not be read: {}", chat_id, e)
+            return ()
+
     def get_handoff_state(self, chat_id: ChatId) -> HandoffState | None:
         """The chat's in-progress switch (a handoff or a rebind) as the wire carries it, or None while it is not converging."""
         with self._lock:
@@ -4080,6 +4100,7 @@ class AgentManager:
             request_window=self._request_recurrence_window,
             stop_workers=self._stop_workers_of_archived_agents,
             pending_permission_requests_before=self._pending_permission_requests_before,
+            pending_secret_requests=self._pending_secret_request_ids,
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,

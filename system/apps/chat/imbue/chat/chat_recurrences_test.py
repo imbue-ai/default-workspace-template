@@ -122,6 +122,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
         close_replacement_started=lambda key, request_id, started, abandoned_requests: None,
         pending_permission_requests_before=lambda chat_id, next_agent_id: (),
+        pending_secret_requests=lambda chat_id: (),
         keep_commit_unfinished=lambda key, unfinished: None,
         note_archival_owed=lambda key, owed: None,
         request_window=lambda chat_id: None,

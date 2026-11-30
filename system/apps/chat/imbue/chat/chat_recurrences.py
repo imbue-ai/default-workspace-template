@@ -588,6 +588,8 @@ class RecurrenceDeps(ReplacementDeps):
     # The permission requests every agent of the recurrence before the given next agent left pending, each agent's
     # transcript read first.
     pending_permission_requests_before: Callable[[ChatId, str], tuple[str, ...]]
+    # The ids of the chat's pending secret requests.
+    pending_secret_requests: Callable[[ChatId], tuple[str, ...]]
     # Answer a started call whose commit could not write the record, and keep the commit for the key's next call.
     keep_commit_unfinished: Callable[[RecurringChatKey, UnfinishedCommit], None]
     # Keep a previous agent whose archival failed at the commit, for the key's next call to archive first.
@@ -656,7 +658,7 @@ class RecurrenceRunner:
         )
         step = ReplacementStep.STOP
         try:
-            self._stop_previous_agent(chat_id, previous_id)
+            secret_requests = self._stop_previous_agent(chat_id, previous_id)
             self._raise_unless_current(replacement)
             if replacement.is_previous_agent_renamed_aside:
                 step = ReplacementStep.RENAME
@@ -688,19 +690,25 @@ class RecurrenceRunner:
         except (ReplacementStepError, AgentStopError) as e:
             detail = replacement_failure_detail(step, str(e), model_pick)
         else:
-            self._commit(replacement)
+            self._commit(replacement, secret_requests)
             return
         logger.warning("Recurring chat {}: {}", replacement.key, detail)
         self._undo(replacement, next_agent_id, is_renamed_aside, detail)
 
-    def _stop_previous_agent(self, chat_id: ChatId, agent_id: str) -> None:
+    def _stop_previous_agent(self, chat_id: ChatId, agent_id: str) -> tuple[str, ...]:
         """End the chat's background tasks, then stop the previous agent, once a send already on its way to it has
         landed: that message belongs to the previous recurrence. The tasks are ended again after the stop, for one
-        the agent started in between."""
+        the agent started in between.
+
+        Returns the chat's secret requests pending once the agent is stopped, which the commit notes as abandoned: a
+        request filed after that is the next agent's (reading 35).
+        """
         self._deps.wait_for_sends_to_land(agent_id)
         self._end_runners(chat_id)
         self._replacement.stop_retiring_agent(chat_id, agent_id)
+        secret_requests = self._deps.pending_secret_requests(chat_id)
         self._end_runners(chat_id)
+        return secret_requests
 
     def _end_runners(self, chat_id: ChatId) -> None:
         """End the chat's background tasks; raises ``RunnersNotEndedError`` when they may still run."""
@@ -740,9 +748,9 @@ class RecurrenceRunner:
         if not deliver_held_send(delivery, next_info, opening, replacement.chat_id):
             raise ReplacementStepError(f"agent {next_id} did not take it")
 
-    def _commit(self, replacement: RecurrenceReplacement) -> None:
-        """Archive the previous agent, move the record onto the next, close the key's entry, and answer; then the
-        work after the commit, which cannot fail the call."""
+    def _commit(self, replacement: RecurrenceReplacement, secret_requests: tuple[str, ...]) -> None:
+        """Archive the previous agent, move the record onto the next, close the key's entry noting the requests the
+        previous recurrence left pending, and answer; then the work after the commit, which cannot fail the call."""
         handoff = replacement.handoff
         chat_id = replacement.chat_id
         try:
@@ -793,18 +801,29 @@ class RecurrenceRunner:
             self._deps.keep_commit_unfinished(
                 replacement.key,
                 UnfinishedCommit(
-                    replacement=replacement, started=started, abandoned_requests=self._abandoned_requests(replacement)
+                    replacement=replacement,
+                    started=started,
+                    abandoned_requests=self._abandoned_requests(replacement, secret_requests),
                 ),
             )
             return
         self._deps.close_replacement_started(
-            replacement.key, replacement.call.request_id, started, self._abandoned_requests(replacement)
+            replacement.key,
+            replacement.call.request_id,
+            started,
+            self._abandoned_requests(replacement, secret_requests),
         )
         self._after_commit(replacement)
 
-    def _abandoned_requests(self, replacement: RecurrenceReplacement) -> tuple[str, ...]:
-        """The requests the previous recurrence left pending, which the commit notes (spec section 7.3)."""
-        return self._deps.pending_permission_requests_before(replacement.chat_id, replacement.handoff.next_agent_id)
+    def _abandoned_requests(
+        self, replacement: RecurrenceReplacement, secret_requests: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """The requests the previous recurrence left pending, which the commit notes (spec section 7.3): every
+        permission request its agents left pending, and the secret requests pending once it was stopped."""
+        permission_requests = self._deps.pending_permission_requests_before(
+            replacement.chat_id, replacement.handoff.next_agent_id
+        )
+        return (*permission_requests, *secret_requests)
 
     def finish_commit(self, unfinished: UnfinishedCommit) -> bool:
         """Finish a commit that could not write the record, then the key's entry and the work after the commit;
