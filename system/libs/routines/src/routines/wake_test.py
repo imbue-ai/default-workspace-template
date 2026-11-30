@@ -1,10 +1,12 @@
 from datetime import timedelta
 
+from routines.data_types import RecurrenceRefused
 from routines.data_types import WakeOutcome
 from routines.mock_chat_app_test import RecurrenceCall
 from routines.mock_chat_app_test import ScriptedChatApp
 from routines.mock_clock_test import FakeClock
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
@@ -110,6 +112,22 @@ def test_a_call_that_replaced_a_busy_recurrence_warns_and_one_that_did_not_says_
     assert replaced.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
     assert not_replaced.outcome is RunOutcome.SUCCEEDED
     assert not_replaced.warnings == ()
+
+
+def test_a_converging_chat_is_asked_again_with_the_same_request_id_until_it_starts(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [
+        RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING, detail="A handoff is in flight."),
+        started_answer("agent-1", is_chat_created=False),
+    ]
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert chat_app.calls == [_call(None), _call(None)]
+    assert clock.pauses, "the second call waits a moment after the first"
 
 
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
