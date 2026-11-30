@@ -1664,3 +1664,35 @@ def test_a_recurrence_key_of_128_characters_is_sent_as_it_is(
         f"/api/recurring-chats/{key}/recurrences"
     ]
     assert _mngr_calls(fake_mngr) == []
+
+
+@pytest.mark.parametrize(
+    "argv, complaint",
+    [
+        (["--recurrence-key", "update", _CHAT_ID, "-m", "x"], "takes no chat id"),
+        (["--recurrence-key", "update", "--create", "-m", "x"], "--create"),
+        (["--recurrence-key", "update", "--browser-fleet", "-m", "x"], "--browser-fleet"),
+        (["--recurrence-key", "update", "--label", "novalue", "-m", "x"], "takes NAME=VALUE"),
+        (["--recurrence-key", "update"], "no message given"),
+        # A recurrence's opening message is required, unlike a restart's message to follow it.
+        (["--recurrence-key", "update", "--interrupt"], "no message given"),
+    ],
+    ids=["chat-id", "create", "browser-fleet", "label", "no-message", "interrupt-no-message"],
+)
+def test_an_argument_error_beside_a_recurrence_key_exits_one_and_sends_nothing(
+    fake_chat_app: Any,
+    fake_mngr: Path,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    complaint: str,
+) -> None:
+    """Once the script knows the argument, 2 would be read as a script that predates it."""
+    with pytest.raises(SystemExit) as raised:
+        message_chat.main(argv, stdin=_Tty(), clock=_FakeClock(0.0), sleep=lambda _: None)
+
+    assert raised.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert complaint in captured.err
+    assert fake_chat_app.posted == []
+    assert _mngr_calls(fake_mngr) == []
