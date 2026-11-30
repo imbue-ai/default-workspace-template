@@ -8556,7 +8556,7 @@ def _handoff_manager(
     return manager, store, argv_log
 
 
-def _wait_until_settled(store: InMemoryChatRecordStore, chat_id: ChatId) -> ChatRecord:
+def _wait_until_settled(store: ChatRecordStore, chat_id: ChatId) -> ChatRecord:
     wait_for(lambda: (record := store.read(chat_id)) is not None and record.handoff is None, timeout=15.0)
     record = store.read(chat_id)
     assert record is not None
