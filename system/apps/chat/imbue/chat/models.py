@@ -42,6 +42,10 @@ class EmptySeedError(ValueError):
     """A seed that is not a first-run arrival came with no turns."""
 
 
+class EmptyFirstChatHandoverError(ValueError):
+    """A handover to the workspace's first chat named neither a turn nor a first message."""
+
+
 class AgentCreationError(ValueError):
     """Raised when agent creation fails due to invalid input."""
 
@@ -1054,6 +1058,44 @@ class SeedChatRequest(FrozenModel):
         if not self.is_first_run and len(self.turns) == 0:
             raise EmptySeedError("A seeded chat needs at least one turn unless it is a first-run arrival")
         return self
+
+
+class FirstChatHandover(FrozenModel):
+    """Request body for POST /api/chats/first-chat-handover: what a program inside the workspace leaves for the
+    workspace's first chat."""
+
+    turn_text: str = Field(
+        default="", description="One assistant turn, as markdown, shown after the chat's opening turns; empty for none"
+    )
+    first_message: str = Field(
+        default="",
+        description="A message the chat sends as the user's own when its first agent launches; sent once; empty "
+        "for none",
+    )
+
+    @model_validator(mode="after")
+    def _require_something_to_hand_over(self) -> "FirstChatHandover":
+        if not self.turn_text.strip() and not self.first_message.strip():
+            raise EmptyFirstChatHandoverError("A handover to the first chat needs a turn, a first message, or both")
+        return self
+
+
+class FirstChatHandoverOutcome(LowerCaseStrEnum):
+    """What became of a handover to the workspace's first chat."""
+
+    # The first chat is open and nobody has sent to it: it has the turn and holds the first message.
+    TAKEN = auto()
+    # The first chat is still owed: the handover is kept on disk, and the chat is opened on it.
+    KEPT = auto()
+    # Someone has sent to the first chat, or the workspace has no first-run chat and is owed none: nothing changed.
+    NOT_TAKEN = auto()
+
+
+class FirstChatHandoverResponse(FrozenModel):
+    """Response from POST /api/chats/first-chat-handover."""
+
+    outcome: FirstChatHandoverOutcome = Field(description="What became of the handover")
+    chat_id: str | None = Field(description="The first chat's id when it took the handover, else None")
 
 
 class IntakeTarget(LowerCaseStrEnum):

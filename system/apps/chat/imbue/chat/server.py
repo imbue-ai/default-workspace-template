@@ -137,6 +137,8 @@ from imbue.chat.documents import inject_terminal_label_meta_tag
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.file_serving import try_serve_file
+from imbue.chat.first_boot_welcome import OWES_WELCOME_CHAT_RELATIVE_PATH
+from imbue.chat.first_boot_welcome import hand_over_to_first_chat
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.claude import auth_endpoints
@@ -156,6 +158,7 @@ from imbue.chat.harnesses.session import AgentHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptReader
+from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
 from imbue.chat.main_chat import MAIN_CHAT_NAME
@@ -190,6 +193,8 @@ from imbue.chat.models import CreatedChat
 from imbue.chat.models import DestroyAgentResponse
 from imbue.chat.models import DrainToComposerResponse
 from imbue.chat.models import FastModeStateResponse
+from imbue.chat.models import FirstChatHandover
+from imbue.chat.models import FirstChatHandoverResponse
 from imbue.chat.models import HandoffCancelResponse
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -2453,6 +2458,27 @@ def _seed_chat() -> Response:
     return model_response(response, 201)
 
 
+def _hand_over_to_first_chat() -> Response:
+    """``POST /api/chats/first-chat-handover``: leave a turn and a first message for the workspace's first chat.
+
+    The body is a :class:`FirstChatHandover`; the installer posts one at the end of a workspace created with an
+    app. Answers what became of it (``first_boot_welcome.hand_over_to_first_chat``): ``taken`` with the chat's id
+    when the first-run chat is open and nobody has sent to it, ``kept`` while that chat is still owed, and
+    ``not_taken``, with nothing changed, otherwise. Like every create, 503 until the agent list has been read
+    from mngr once. Only a program inside the workspace may call it: a request a proxy stamped is answered 403.
+    """
+    refusal = forbid_unless_inside_the_workspace()
+    if refusal is not None:
+        return refusal
+    agent_manager: AgentManager = get_state().agent_manager
+    if not agent_manager.is_agent_list_known():
+        return _agent_list_not_known_response()
+    handover = parse_request_body(FirstChatHandover)
+    return model_response(
+        hand_over_to_first_chat(agent_manager, Path.cwd() / OWES_WELCOME_CHAT_RELATIVE_PATH, handover)
+    )
+
+
 # The intake (post-launch-paths plan sections 3.5 and 3.6): text entering a chat from outside a chat page.
 
 
@@ -3351,6 +3377,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/seed"): RouteModels(
         request_model=SeedChatRequest, response_model=CreateChatResponse, success_status=201
     ),
+    ("POST", "/api/chats/first-chat-handover"): RouteModels(
+        request_model=FirstChatHandover, response_model=FirstChatHandoverResponse
+    ),
     ("POST", "/api/chats/awaiting"): RouteModels(response_model=CreateChatResponse),
     ("POST", "/api/chats/intake"): RouteModels(
         request_model=IntakeRequest,
@@ -3541,6 +3570,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule(PARTICIPANT_PICTURE_ROUTE, view_func=_participant_picture_endpoint, methods=["GET"])
     application.add_url_rule("/api/chats/create", view_func=_create_chat, methods=["POST"])
     application.add_url_rule("/api/chats/seed", view_func=_seed_chat, methods=["POST"])
+    application.add_url_rule("/api/chats/first-chat-handover", view_func=_hand_over_to_first_chat, methods=["POST"])
     application.add_url_rule("/api/chats/awaiting", view_func=_awaiting_chat_for_empty_list, methods=["POST"])
     application.add_url_rule("/api/chats/intake", view_func=_intake_chat, methods=["POST"])
     application.add_url_rule("/api/chats/intakes/<token>", view_func=_get_pending_intake, methods=["GET"])

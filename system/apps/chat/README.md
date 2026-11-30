@@ -111,7 +111,9 @@ observe`, its own supervised service) writes, and serves:
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
   `/api/chats/<chat-id>/agents/<agent-id>/subagents/<session-id>/`),
-  `/api/chats/create`, `/api/chats/awaiting` (the chat an empty chat list opens on), `/api/chats`,
+  `/api/chats/create`, `/api/chats/awaiting` (the chat an empty chat list opens on),
+  `/api/chats/first-chat-handover` (what a program inside the workspace leaves for the workspace's
+  first chat; see "The first chat's handover"), `/api/chats`,
   `/api/harnesses`, `/api/suggestions/new-chat` (the things to try in Studio on a chat nobody
   has spoken in), `/api/uploads` (and a chat's own uploads under
   `/api/chats/<chat-id>/uploads`),
@@ -611,6 +613,34 @@ this app reads the taken name as the chat having been opened. A seed that carrie
 is not answered that chat. Where the workspace's own first chat already wears the main chat's
 name, the route answers it 409 and leaves that chat as it is, so an app that still seeds its
 onboarding conversation opens no second first chat and its turns are not shown.
+
+**The first chat's handover.** A program inside the workspace can leave something for that first
+chat after it was opened, or before: `POST /api/chats/first-chat-handover` takes
+`{"turn_text": "...", "first_message": "..."}`, one assistant turn (markdown) and a message the
+chat sends as the user's own when its first agent launches, either of which may be left out. The
+installer posts one at the end of a workspace created with an app (`app-install install
+--hand-over-to-first-chat`): a turn saying what the install came to, and `/install-app <url>`. The
+answer is `{"outcome", "chat_id"}`:
+
+- `taken`: the first-run chat is open and nobody has sent to it (it is the main chat, provisional,
+  awaiting its first send). The turn is written after the chat's seeded turns, the start
+  suggestions move under it, and the first message is kept beside the seed
+  (`seed_first_message.txt`, below), where the launch of the chat's first agent sends it.
+  `chat_id` names the chat. With the provider page already left, the chat is launched for the
+  message at once, as a seed's first message launches one. A page that was already showing the
+  chat reads the new turn when it next loads the transcript, which it does when the chat's first
+  agent lands.
+- `kept`: the chat is still owed (`data/.state/chat/owes_welcome_chat` is there). The handover is
+  written beside it (`data/.state/chat/first_chat_handover.json`), so it outlives a restart of
+  this app, and the chat is opened on it: the welcome, then the turn, with the first message held.
+  A later handover replaces one that is kept.
+- `not_taken`: anything else (somebody has sent to the first chat or its first agent has been
+  launched, or the workspace has no first-run chat and is owed none). Nothing is changed, and the
+  caller does something else with what it had.
+
+The route answers only a program inside the workspace: a request a proxy stamped with an identity
+header, the owner's included, is answered 403, so no page can call it. Like every create it
+answers 503 until the agent list has been read from mngr once, and a body with neither field is a 400.
 
 The seed body takes one more, optional, field: `first_message`, a message the
 chat sends as the user's own when its first agent launches (a workspace created
