@@ -555,8 +555,9 @@ one way the rest of the workspace expects:
 
 - **A chat**: the chat app's `POST /api/chats/<chat id>/stop`, the reversible
   `mngr stop` the chat's own stop runs. The chat app refuses the workspace's
-  services agent and a chat mid-change. The chat restarts on its next message: mngr's send starts a
-  `STOPPED` or `DONE` agent before it delivers (`send_message_to_agents` with
+  services agent and a chat mid-change. The chat restarts on its next
+  message: mngr's send starts a `STOPPED` or `DONE` agent before it delivers
+  (`send_message_to_agents` with
   `is_start_desired=True`, which the chat app passes from
   `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`),
   and for codex, which reports "not ready" rather than stopped,
