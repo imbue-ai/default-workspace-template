@@ -9299,3 +9299,19 @@ def test_the_messaging_scripts_recurrence_request_is_the_routes_path_and_body_ke
         "_new_recurrence_endpoint",
         {"key": _RECURRING_KEY},
     )
+
+
+def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_answered_503_for_its_caller_to_repeat(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 37 and Q3: what the stop undid stores no answer, and the caller asks again once the chat app is
+    back."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
+    manager.stop()
+
+    response = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+
+    assert response.status_code == 503
+    assert list(response.get_json()) == ["detail"]
+    assert store.read().chats == {} and not argv_log.exists()

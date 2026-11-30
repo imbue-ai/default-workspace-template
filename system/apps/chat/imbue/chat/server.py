@@ -120,6 +120,7 @@ from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_settings import ChatSettings
@@ -3182,6 +3183,8 @@ def _new_recurrence_endpoint(key: str) -> Response:
     except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
         _loguru_logger.warning("{} {} cannot be read: {}", request.method, request.path, e)
         return model_response(InvalidRecurrenceResponse(outcome="invalid", detail=str(e)), 400)
+    except RecurrenceInterruptedError as e:
+        return error_response(str(e), 503)
     return _recurrence_answer_response(answer)
 
 
