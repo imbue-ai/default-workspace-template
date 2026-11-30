@@ -9406,3 +9406,30 @@ def test_a_key_whose_first_recurrence_has_not_started_is_answered_404(
 
     assert response.status_code == 404
     assert list(response.get_json()) == ["detail"]
+
+
+def test_a_chat_taken_up_on_its_first_recurrence_whose_agent_carries_no_id_is_answered_the_chats_first_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q1 of the build's questions on 3d to 3f: a routine's agent made before the operation carries no recurrence
+    id, and a chat with none carried is on its first recurrence, whose id is ``recurrence-<chat id>``."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    entry = RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=1,
+        started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={RecurringChatKey(_RECURRING_KEY): entry})
+    )
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store)
+    seed_agent_state(manager, chat_id, name="morning-digest", labels={"routine": "morning-digest"})
+    try:
+        response = client.get(f"/api/recurring-chats/{_RECURRING_KEY}")
+    finally:
+        manager.stop()
+
+    assert response.get_json() == {"chat_id": chat_id, "recurrence": 1, "recurrence_id": f"recurrence-{chat_id}"}
