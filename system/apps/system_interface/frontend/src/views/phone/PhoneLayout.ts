@@ -242,8 +242,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             "div",
             {
               "data-phone-page-host": shownWindow?.id ?? "",
-              // Clipped, not hidden, as the layout is: a hidden box is a scroll container, which the shown page's
-              // scrollIntoView would scroll.
+              // Clipped, not hidden: a hidden box is a scroll container, which the shown page's scrollIntoView would
+              // scroll.
               class: "phone-page-host relative min-h-0 flex-1 overflow-clip",
             },
             [
