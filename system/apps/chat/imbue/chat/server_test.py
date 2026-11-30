@@ -9079,3 +9079,29 @@ def test_a_recurrence_call_from_a_program_in_the_workspace_answers_started_with_
         "name": "Morning-digest",
         "display_name": "Morning digest",
     }
+
+
+_OWNERS_IDENTITY: Final[str] = json.dumps({"owner": True})
+_VISITORS_IDENTITY: Final[str] = json.dumps({"owner": False, "user_id": "user-bob-4471", "email": "bob@example.com"})
+
+
+@pytest.mark.parametrize("identity", [_OWNERS_IDENTITY, _VISITORS_IDENTITY])
+def test_a_recurrence_call_carrying_an_identity_header_is_refused_and_starts_nothing(
+    identity: str, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.2: a request a proxy stamped, the owner's own page's or a visitor's, is not a program's inside
+    the workspace."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
+    try:
+        response = client.post(
+            f"/api/recurring-chats/{_RECURRING_KEY}/recurrences",
+            json=_recurrence_body(),
+            headers={IDENTITY_HEADER: identity},
+        )
+    finally:
+        manager.stop()
+
+    assert response.status_code == 403
+    assert list(response.get_json()) == ["detail"]
+    assert store.read().chats == {} and not argv_log.exists()

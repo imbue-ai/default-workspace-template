@@ -263,6 +263,7 @@ from imbue.chat.request_helpers import answer_chat_app_error
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
 from imbue.chat.request_helpers import require_loopback
+from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.secret_requests import ChatLookup
 from imbue.chat.secret_requests import NoticeDeliveryError
 from imbue.chat.secret_requests import SecretRequestChatBridge
@@ -3152,6 +3153,9 @@ def _presence_endpoint(chat_id: str) -> Response:
 def _new_recurrence_endpoint(key: str) -> Response:
     """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence`` (spec section 4.3), answered once the next
     agent has taken the opening message, or with why the recurrence did not start."""
+    refusal = require_program_in_the_workspace()
+    if refusal is not None:
+        return refusal
     agent_manager: AgentManager = get_state().agent_manager
     request_body = parse_request_body(NewRecurrenceRequest)
     call = RecurrenceCall(
