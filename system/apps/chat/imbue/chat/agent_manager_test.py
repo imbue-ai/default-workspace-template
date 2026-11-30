@@ -210,6 +210,7 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
+from imbue.chat.server import create_application
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
 from imbue.chat.suggestions import ChatSuggestions
@@ -14285,3 +14286,34 @@ def test_a_commit_the_keys_next_call_finishes_asks_for_the_chats_window_as_it_fi
 
     assert owed_while_unfinished == set()
     assert owed_while_the_next_call_creates == {chat.chat_id}
+
+
+def _has_settled_on_agents(store: ChatRecordStore, chat_id: ChatId, count: int) -> bool:
+    record = store.read(chat_id)
+    return record is not None and record.handoff is None and len(record.agents) == count
+
+
+def test_a_recurrences_switch_is_broadcast_with_the_divider_a_read_draws_and_a_handoff_inside_it_without_one(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 10.1: the event is fed both ways, live as the next agent is adopted and on a read of the chat,
+    and the two agree; a user's handoff inside the recurrence begins none."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    state = build_test_state(agent_manager=chat.manager)
+    broadcast: list[dict[str, Any]] = []
+    chat.manager.set_transcript_broadcaster(lambda chat_id, events: broadcast.extend(events))
+    try:
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        read = create_application(state).test_client().get(f"/api/chats/{chat.chat_id}/events").get_json()
+        chat.manager.begin_handoff(chat.chat_id, _openai_account(), "Carry on", "m-1", HeldSendOrigin.CLIENT)
+        wait_until_true(lambda: _has_settled_on_agents(chat.record_store, chat.chat_id, 3), 5, "the handoff")
+    finally:
+        state.shutdown()
+        chat.manager.stop()
+
+    into_the_recurrence, inside_it = (event for event in broadcast if event["type"] == AGENT_SWITCH_EVENT_TYPE)
+    assert into_the_recurrence["recurrence_start"]["recurrence"] == 2
+    assert [event for event in read["events"] if event["type"] == AGENT_SWITCH_EVENT_TYPE] == [into_the_recurrence]
+    assert "recurrence_start" not in inside_it
