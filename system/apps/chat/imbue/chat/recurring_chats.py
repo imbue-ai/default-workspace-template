@@ -166,7 +166,7 @@ class FileRecurringChatsStore(RecurringChatsStore):
             return RecurringChatsFile()
         try:
             payload = self.path.read_text(encoding="utf-8")
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
             raise UnreadableRecurringChatsError(f"the recurring chats file at {self.path} cannot be read: {e}") from e
         return _parse_recurring_chats(payload, self.path)
 

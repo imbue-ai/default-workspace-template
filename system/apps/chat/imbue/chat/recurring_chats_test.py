@@ -207,3 +207,16 @@ def test_a_file_that_cannot_be_opened_is_not_read_as_empty_and_not_replaced(tmp_
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
         store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
     assert path.is_dir() and list(path.iterdir()) == []
+
+
+def test_a_file_that_is_not_utf_8_is_not_read_as_empty_and_not_replaced(tmp_path: Path) -> None:
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    not_utf_8 = b'{"version": 1, "chats": {"\xff": null}}'
+    path.write_bytes(not_utf_8)
+    store = FileRecurringChatsStore(path=path)
+
+    with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
+        store.read()
+    with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
+        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+    assert path.read_bytes() == not_utf_8
