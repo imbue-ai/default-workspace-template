@@ -16210,3 +16210,39 @@ def test_a_message_held_during_a_recurrence_that_carries_a_report_beside_a_perso
 
     held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
     assert held_deliveries == [f"deliver {started.answer.agent_id} m-mixed"]
+
+
+def test_when_mngr_cannot_be_started_after_a_commit_the_workers_step_is_logged_and_pruning_still_runs(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    """Spec section 5.2, step 8: none of the work after the commit can fail the call, and a step that fails is
+    logged and the next still runs; here mngr stops being runnable once the held sends are on their way, so the
+    workers' stop cannot even be started, and pruning is still tried, and logged too."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
+    worker_id, _worker = _seed_worker(chat.manager, chat.chat_id)
+    chat.sender.gated_message_ids.add("m-held")
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    binary = Path(mngr.binary)
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+        binary.chmod(0o644)
+        chat.sender.gate.set()
+        wait_until_true(
+            lambda: any(line.startswith("WARNING") and "pruned" in line for line in loguru_records),
+            5,
+            "the prune's warning",
+        )
+    finally:
+        binary.chmod(0o755)
+        pool.shutdown()
+        chat.manager.stop()
+
+    warnings = [line for line in loguru_records if line.startswith("WARNING")]
+    worker_warning = next(index for index, line in enumerate(warnings) if worker_id in line)
+    prune_warning = next(index for index, line in enumerate(warnings) if "pruned" in line)
+    assert worker_warning < prune_warning
