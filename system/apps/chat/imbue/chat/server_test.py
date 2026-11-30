@@ -83,6 +83,7 @@ from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import _build_chat_destroy_command
 from imbue.chat.agent_manager import _build_chat_stop_command
+from imbue.chat.authors import AuthorStore
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import text_sha256
 from imbue.chat.background_tasks import BackgroundTaskReader
@@ -1603,12 +1604,19 @@ def _client_with_chat_still_called_chat_n(
     monkeypatch: pytest.MonkeyPatch,
     agent_id: str,
     completion: ScriptedOneShotCompletion,
+    recurring_chats_store: InMemoryRecurringChatsStore | None = None,
+    authors: AuthorStore | None = None,
 ) -> tuple[FlaskClient, RecordingMngrMessenger, list[tuple[ChatId, str]]]:
     """A client whose chat ``agent_id`` still wears "Chat 4", the messenger its sends reach, and the renames its
-    namer makes from what ``completion`` answers."""
+    namer makes from what ``completion`` answers. The pointer file and the author annotations are kept in the
+    stores given, when they are."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     messenger = RecordingMngrMessenger()
-    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    manager = AgentManager.build(
+        WebSocketBroadcaster(),
+        messenger=messenger,
+        recurring_chats_store=recurring_chats_store,
+    )
     manager.note_agent_list_known()
     with manager._lock:
         manager._agents[agent_id] = AgentStateItem(
@@ -1626,7 +1634,9 @@ def _client_with_chat_still_called_chat_n(
         build_one_shot_completion=lambda _harness: completion,
         executor=InlineExecutor(),
     )
-    client = create_application(build_test_state(agent_manager=manager, chat_namer=namer)).test_client()
+    client = create_application(
+        build_test_state(agent_manager=manager, chat_namer=namer, authors=authors)
+    ).test_client()
     return client, messenger, renames
 
 
@@ -9899,3 +9909,42 @@ def test_a_message_that_is_not_the_late_answer_to_an_abandoned_request_is_delive
     assert (response.status_code, response.get_json()) == (200, {"status": "ok"})
     assert chat.messenger.sent == [(chat.chat_id, delivered if delivered is not None else text)]
     assert chat.pointer_store.read().chats[_ABANDONED_KEY].abandoned_requests == listed
+
+
+def test_a_late_answer_dropped_at_the_message_route_names_no_chat_and_records_no_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3: a dropped late answer reaches no chat, so it has no effect on one: a chat still called
+    "Chat N" is not named from it, and no author annotation is kept for a message no agent was handed."""
+    agent_id = f"agent-{uuid4().hex}"
+    request_id = f"perm-{uuid4().hex}"
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(
+            chats={
+                _ABANDONED_KEY: RecurringChatEntry(
+                    chat_id=ChatId(agent_id),
+                    recurrence=2,
+                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                    last_request=None,
+                    in_flight=None,
+                    abandoned_requests=(request_id,),
+                )
+            }
+        )
+    )
+    authors = AuthorStore(root=tmp_path / "authors")
+    completion = ScriptedOneShotCompletion(["GitHub access granted"])
+    client, messenger, renames = _client_with_chat_still_called_chat_n(
+        tmp_path, monkeypatch, agent_id, completion, recurring_chats_store=pointer_store, authors=authors
+    )
+
+    response = client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": _permission_answer(request_id), "message_id": "m-1"},
+        headers=_identity_header(_OWNER_ACCOUNT),
+    )
+
+    assert (response.status_code, response.get_json()) == (200, {"status": "ok"})
+    assert messenger.sent == []
+    assert (completion.prompts, renames) == ([], [])
+    assert authors.annotations(ChatId(agent_id)) == ()
