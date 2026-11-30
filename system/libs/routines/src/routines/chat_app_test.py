@@ -6,11 +6,15 @@ from pathlib import Path
 import pytest
 
 from routines.chat_app import HttpChatApp
+from routines.data_types import RecurrenceFailed
+from routines.data_types import RecurrenceRefused
+from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatCreateError
 from routines.mock_clock_test import FakeClock
 from routines.mock_http_server_test import FakeHttpServer
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import SendVerdict
@@ -246,7 +250,12 @@ def test_the_call_posts_under_the_routines_key_with_the_whole_recipe_and_no_acco
     http_server.answer("POST", DIGEST_RECURRENCES_PATH, (200, STARTED_BODY))
 
     chat_app.new_recurrence(
-        RoutineId("digest"), "Morning digest", "/digest", RecurrenceRequestId("run-1"), "agent-old", timedelta(seconds=330)
+        RoutineId("digest"),
+        "Morning digest",
+        "/digest",
+        RecurrenceRequestId("run-1"),
+        "agent-old",
+        timedelta(seconds=330),
     )
 
     assert [(request.method, request.path, request.body) for request in http_server.requests] == [
@@ -266,3 +275,40 @@ def test_the_call_posts_under_the_routines_key_with_the_whole_recipe_and_no_acco
             },
         )
     ]
+
+
+def _call(chat_app: HttpChatApp) -> object:
+    return chat_app.new_recurrence(
+        RoutineId("digest"), "Morning digest", "/digest", RecurrenceRequestId("run-1"), None, timedelta(seconds=330)
+    )
+
+
+def test_each_answer_of_the_call_becomes_its_model_and_a_request_it_cannot_read_raises_its_detail(
+    http_chat_app: HttpChatApp, http_server: FakeHttpServer
+) -> None:
+    http_server.answer(
+        "POST",
+        DIGEST_RECURRENCES_PATH,
+        (200, STARTED_BODY),
+        (409, {"outcome": "refused", "reason": "not_adoptable", "detail": "The chat is a room."}),
+        (502, {"outcome": "failed", "detail": "The next agent could not be created."}),
+        (400, {"outcome": "invalid", "detail": "Unknown template: worker"}),
+    )
+
+    assert _call(http_chat_app) == RecurrenceStarted(
+        chat_id="agent-1f0a",
+        agent_id="agent-9c2e",
+        recurrence=42,
+        recurrence_id="recurrence-agent-9c2e",
+        is_chat_created=False,
+        is_busy_replaced=True,
+        opening_event_id="agent-1f0a:switch:41",
+        name="morning-digest",
+        display_name="Morning digest",
+    )
+    assert _call(http_chat_app) == RecurrenceRefused(
+        reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail="The chat is a room."
+    )
+    assert _call(http_chat_app) == RecurrenceFailed(detail="The next agent could not be created.")
+    with pytest.raises(ChatAppError, match="Unknown template: worker"):
+        _call(http_chat_app)

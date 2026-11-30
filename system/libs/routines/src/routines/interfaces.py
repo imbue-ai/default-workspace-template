@@ -10,7 +10,7 @@ from pydantic import Field
 
 from imbue.imbue_common.mutable_model import MutableModel
 from routines.data_types import LoadedRoutine
-from routines.data_types import RecurrenceStarted
+from routines.data_types import RecurrenceAnswer
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineState
 from routines.data_types import RunEvent
@@ -169,7 +169,7 @@ class ChatAppInterface(MutableModel, ABC):
         request_id: RecurrenceRequestId,
         adopt_chat_id: str | None,
         wait: timedelta,
-    ) -> RecurrenceStarted:
+    ) -> RecurrenceAnswer:
         """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence, waiting for the answer."""
 
     @abstractmethod

@@ -17,6 +17,7 @@ from imbue.imbue_common.primitives import NonNegativeInt
 from routines.errors import DefinitionValidationError
 from routines.primitives import Duration
 from routines.primitives import DurationUnit
+from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RoutineHealth
 from routines.primitives import RoutineId
 from routines.primitives import RunId
@@ -405,6 +406,31 @@ class RecurrenceStarted(FrozenModel):
     )
     name: str = Field(description="The agent's mngr name")
     display_name: str = Field(description="The chat's title")
+
+
+def _word_in_upper_case(value: Any) -> Any:
+    """A word as the chat app spells it on the wire, ``not_adoptable``, read as the enum's upper case."""
+    return value.upper() if isinstance(value, str) else value
+
+
+class RecurrenceRefused(FrozenModel):
+    """``newRecurrence`` answered ``refused``: the chat is exactly as it was."""
+
+    outcome: Literal["refused"] = Field(default="refused", description="Names the answer")
+    reason: RecurrenceRefusalReason = Field(description="Why it refused")
+    detail: str = Field(description="A sentence for a log")
+
+    _read_reason_in_any_case = field_validator("reason", mode="before")(_word_in_upper_case)
+
+
+class RecurrenceFailed(FrozenModel):
+    """``newRecurrence`` answered ``failed``: the recurrence did not start."""
+
+    outcome: Literal["failed"] = Field(default="failed", description="Names the answer")
+    detail: str = Field(description="Why it did not start")
+
+
+RecurrenceAnswer = RecurrenceStarted | RecurrenceRefused | RecurrenceFailed
 
 
 class TickReport(FrozenModel):
