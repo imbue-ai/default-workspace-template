@@ -15265,3 +15265,62 @@ def test_deleting_a_recurring_chat_whose_undo_is_stuck_drops_the_undo_with_the_k
 
     assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
     assert [line for line in mngr.lines()[calls_before:] if chat.chat_id in line] == []
+
+
+def test_a_recurring_chat_cannot_be_made_the_main_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.3: the chat app keeps the main chat awake, and a recurring chat is the first the memory guard
+    is told to take."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.note_agent_list_known()
+    try:
+        is_made_main = chat.manager.make_main_chat(chat.chat_id)
+        main_chat_id = chat.manager.get_main_chat_id()
+    finally:
+        chat.manager.stop()
+
+    assert not is_made_main and main_chat_id is None
+
+
+def test_a_keys_first_chat_while_it_is_created_cannot_be_made_the_main_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.3 and reading 16: the chat is listed as any chat being created is, and is recurring from its
+    first moment."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr.binary)
+    mngr.hold("create", "create ")
+    pool = ThreadPoolExecutor(max_workers=1)
+    in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat_id = store.read().chats[_DIGEST_KEY].chat_id
+        is_made_main = manager.make_main_chat(chat_id)
+        mngr.release("create")
+        _started(in_flight.result(timeout=30))
+    finally:
+        pool.shutdown(wait=False)
+        manager.stop()
+
+    assert not is_made_main
+
+
+def test_when_the_main_chat_is_gone_the_chat_app_does_not_choose_a_recurring_chat_in_its_place(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.3: the chat app passes over recurring chats as it passes over a chat another agent started."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    ordinary_id = ChatId(f"agent-{uuid4().hex}")
+    seed_agent_state(chat.manager, ordinary_id, name="Trip-planning", labels={"user_created": "true"})
+    chat.manager.note_agent_list_known()
+    try:
+        assert chat.manager.make_main_chat(ordinary_id)
+        chat.manager.remove_agent(ordinary_id)
+        main_chat_id = chat.manager.get_main_chat_id()
+    finally:
+        chat.manager.stop()
+
+    assert main_chat_id is None

@@ -9663,3 +9663,20 @@ def test_a_key_whose_entry_cannot_be_written_away_is_refused_unavailable_and_kep
     answer = response.get_json()
     assert (answer["outcome"], answer["reason"]) == ("refused", "unavailable")
     assert store.read().chats == {RecurringChatKey(_RECURRING_KEY): entry_before} and not argv_log.exists()
+
+
+def test_make_main_chat_on_a_recurring_chat_is_answered_409_with_the_sentence_any_refused_chat_gets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.3, and Q3 of the build's questions on 3d to 3f: the page shows the route's detail, which a
+    routine's or the update's chat, which the user did not start, fits."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=_store_pointing_at(chat_id))
+    seed_agent_state(manager, chat_id, name="Morning-digest", labels={"display_name": "Morning digest"})
+    try:
+        response = client.post(f"/api/chats/{chat_id}/make-main")
+    finally:
+        manager.stop()
+
+    assert response.status_code == 409
+    assert response.get_json() == {"detail": "Only a chat you started can be the main chat"}

@@ -2388,11 +2388,25 @@ class AgentManager:
 
     def _main_chat_candidates_locked(self) -> list[MainChatCandidate]:
         """The chats that can be the main chat: every listed chat a user started that is not a room (make-main
-        never picks a room, though the main chat may be switched into one), and every chat still provisional.
-        Lock held."""
+        never picks a room, though the main chat may be switched into one), and every chat still provisional; none
+        that a key points at, a key's first chat while it is created included (spec section 8.3). Lock held."""
         last_messaged = self._message_stamps.read()
-        candidate_ids = [chat.chat_id for agent, chat in self._listed_chats_locked() if _is_person_agent_chat(agent)]
-        candidate_ids.extend(chat_id for chat_id in self._provisional_chats if chat_id not in candidate_ids)
+        recurring_chats = self._recurring_chats
+        recurring_chat_ids: frozenset[ChatId] = (
+            frozenset()
+            if isinstance(recurring_chats, RecurringChatsError)
+            else frozenset(entry.chat_id for entry in recurring_chats.chats.values())
+        )
+        candidate_ids = [
+            chat.chat_id
+            for agent, chat in self._listed_chats_locked()
+            if _is_person_agent_chat(agent) and chat.chat_id not in recurring_chat_ids
+        ]
+        candidate_ids.extend(
+            chat_id
+            for chat_id in self._provisional_chats
+            if chat_id not in candidate_ids and chat_id not in recurring_chat_ids
+        )
         return [
             MainChatCandidate(
                 chat_id=chat_id,
