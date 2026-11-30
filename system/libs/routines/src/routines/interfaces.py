@@ -156,9 +156,11 @@ class ChatAppInterface(MutableModel, ABC):
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         """The text of the newest agent message after the cursor (the whole transcript for None); None if none."""
 
+    # CLEANUP: drop this lookup with the chat a call names to take up, once the oldest release the desktop app
+    # updates in place carries newRecurrence.
     @abstractmethod
     def find_chat(self, routine_id: RoutineId) -> str | None:
-        """The id of an agent already carrying the routine (its label, or the retired runner's); None for none."""
+        """The chat of an agent already carrying the routine (its label, or the retired runner's); None for none."""
 
     @abstractmethod
     def new_recurrence(

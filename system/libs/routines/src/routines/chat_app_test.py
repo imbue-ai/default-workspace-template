@@ -193,18 +193,24 @@ def test_the_chat_is_created_through_mngr_and_named_by_its_created_event(tmp_pat
     assert argv[-2:] == ["--message", "/digest"]
 
 
-def test_an_agent_of_the_routine_is_found_through_mngr_list_by_either_label(tmp_path: Path, clock: FakeClock) -> None:
-    chat_app, argv_file = _chat_app_with_fake_uv(
-        tmp_path,
+def test_the_chat_found_for_the_routine_is_the_first_agents_chat_label_or_else_its_own_id(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    (tmp_path / "labelled").mkdir()
+    labelled, argv_file = _chat_app_with_fake_uv(
+        tmp_path / "labelled",
         clock,
-        'printf "%s\\n" "$@" > "$ARGV_FILE"\necho "agent-old"\necho "agent-older"\n',
+        'printf "%s\\n" "$@" > "$ARGV_FILE"\necho "agent-next|agent-chat"\necho "agent-other|agent-other-chat"\n',
     )
+    (tmp_path / "unlabelled").mkdir()
+    unlabelled, _ = _chat_app_with_fake_uv(tmp_path / "unlabelled", clock, 'echo "agent-old|"\necho "agent-older|"\n')
 
-    assert chat_app.find_chat(RoutineId("digest")) == "agent-old"
+    assert labelled.find_chat(RoutineId("digest")) == "agent-chat"
+    assert unlabelled.find_chat(RoutineId("digest")) == "agent-old"
     argv = argv_file.read_text().splitlines()
     assert argv[:5] == ["run", "--no-sync", "mngr", "list", "--include"]
     assert argv[5] == 'labels.routine == "digest" || labels.automation == "digest"'
-    assert argv[6:] == ["--ids", "--on-error", "continue"]
+    assert argv[6:] == ["--format", "{id}|{labels.chat_id}", "--on-error", "continue"]
 
 
 def test_no_agent_of_the_routine_is_none_as_is_a_listing_that_fails(tmp_path: Path, clock: FakeClock) -> None:
