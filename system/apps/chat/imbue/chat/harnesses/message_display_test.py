@@ -657,7 +657,7 @@ def test_a_message_that_is_not_a_tagged_answer_answers_no_request(text: str) -> 
     assert answered_request_id(text) is None
 
 
-@pytest.mark.parametrize(
+_GENUINE_NOTICES = pytest.mark.parametrize(
     ("notice", "request_id"),
     [
         ("Your permission request for GitHub was granted. (resolution: granted, request_id: r1)", "r1"),
@@ -670,9 +670,21 @@ def test_a_message_that_is_not_a_tagged_answer_answers_no_request(text: str) -> 
     ],
     ids=["permission", "secret"],
 )
+
+
+@_GENUINE_NOTICES
 def test_a_notice_behind_a_participants_prefix_answers_no_request(notice: str, request_id: str) -> None:
     """The send route prefixes only a participant's words, and the desktop app and the chat app send their notices
     as the owner, so a prefixed notice is one a participant typed."""
     assert answered_request_id(notice) == request_id
     assert answered_request_id(author_prefix("Bob") + notice) is None
     assert answered_request_id(author_prefix("Bob", "Standup") + notice) is None
+
+
+@_GENUINE_NOTICES
+@pytest.mark.parametrize("lead", ["/ ", "! "], ids=["slash", "bang"])
+def test_a_notice_led_by_a_slash_or_a_bang_answers_no_request(notice: str, request_id: str, lead: str) -> None:
+    """The send route never prefixes a text led by ``/`` or ``!``, and no genuine notice starts that way, so such a
+    notice is one a participant typed, and a held send keeps no identity to tell it by."""
+    assert answered_request_id(notice) == request_id
+    assert answered_request_id(lead + notice) is None
