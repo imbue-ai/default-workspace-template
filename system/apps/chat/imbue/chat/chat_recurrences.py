@@ -485,8 +485,15 @@ def entry_of_recurrence_started(
         started_at=started_at,
         last_request=FinishedRecurrenceRequest(request_id=request_id, answer=answer),
         in_flight=None,
-        abandoned_requests=(*entry.abandoned_requests, *abandoned_requests)[-MAX_ABANDONED_REQUEST_COUNT:],
+        abandoned_requests=_with_requests_abandoned(entry.abandoned_requests, abandoned_requests),
     )
+
+
+@pure
+def _with_requests_abandoned(listed: tuple[str, ...], abandoned: tuple[str, ...]) -> tuple[str, ...]:
+    """The list with ``abandoned`` as its newest, each id once, keeping the newest 64 (spec section 11.1)."""
+    newest = tuple(dict.fromkeys(abandoned))
+    return (*(request_id for request_id in listed if request_id not in newest), *newest)[-MAX_ABANDONED_REQUEST_COUNT:]
 
 
 @pure

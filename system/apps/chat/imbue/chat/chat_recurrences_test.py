@@ -425,3 +425,30 @@ def test_the_abandoned_requests_a_commit_notes_keep_the_newest_64() -> None:
     started = entry_of_recurrence_started(entry, "run-8", answer, _NOW, newly_abandoned)
 
     assert started.abandoned_requests == (*noted_before[2:], *newly_abandoned)
+
+
+def test_a_request_a_later_commit_notes_again_is_listed_once_among_the_newest() -> None:
+    """A secret request nobody answers is still pending at the next commit, which notes it again: it is listed once,
+    where the newest are, so that repeats cannot push other requests out of the 64."""
+    still_pending, answered_since = f"secret-{uuid4().hex}", f"perm-{uuid4().hex}"
+    newly_abandoned = f"perm-{uuid4().hex}"
+    entry = RecurringChatEntry(
+        chat_id=ChatId("agent-5d0c"),
+        recurrence=7,
+        started_at=_NOW,
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=(still_pending, answered_since),
+    )
+    answer = StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id="agent-9e41",
+        recurrence=8,
+        is_chat_created=False,
+        is_busy_replaced=False,
+        opening_event_id="agent-5d0c:switch:7",
+    )
+
+    started = entry_of_recurrence_started(entry, "run-8", answer, _NOW, (newly_abandoned, still_pending))
+
+    assert started.abandoned_requests == (answered_since, newly_abandoned, still_pending)
