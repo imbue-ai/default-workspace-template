@@ -6045,8 +6045,9 @@ class AgentManager:
         cost the chat's page its answer: it waits for the ``provisional_chat_completed`` broadcast.
         The create itself runs inside a single catch-all so that no matter what the subprocess or
         its callbacks throw, the provisional chat ends up either an agent or failed with a reason;
-        the broadcast that says so is made in a ``finally``, so the settling that follows a created
-        agent cannot cost the page its answer either. Once the agent exists the create HAS
+        the broadcast that says so is made in a ``finally``, so neither the settling that follows a created
+        agent nor the removal of what a deleted chat's create left can cost the page its answer, or whoever
+        waits on the create theirs. Once the agent exists the create HAS
         succeeded, so a settling step that fails is not reported as a failed create -- it is logged,
         with its traceback, by the thread that runs this.
 
@@ -6141,15 +6142,15 @@ class AgentManager:
             except (OSError, RuntimeError) as cleanup_exc:
                 _loguru_logger.opt(exception=cleanup_exc).error("Failed to settle the provisional chat {}", agent_id)
 
-        if half_made_agent_id is not None:
-            self._discard_successor(chat_id, half_made_agent_id)
-        if is_abandoned:
-            self._finish_abandoned_create(chat_id, agent_id if success else None)
-            success, error = False, None
-            if settlement is not None:
-                settlement.unlisted_error = _CHAT_DELETED_WHILE_CREATED_DETAIL
-
         try:
+            if half_made_agent_id is not None:
+                self._discard_successor(chat_id, half_made_agent_id)
+            if is_abandoned:
+                abandoned_agent_id = agent_id if success else None
+                success, error = False, None
+                if settlement is not None:
+                    settlement.unlisted_error = _CHAT_DELETED_WHILE_CREATED_DETAIL
+                self._finish_abandoned_create(chat_id, abandoned_agent_id)
             if success:
                 self._ensure_activity_tracking(agent_id)
                 self._ensure_model_tracking(agent_id)

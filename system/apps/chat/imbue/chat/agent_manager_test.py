@@ -12217,3 +12217,45 @@ def test_an_undo_that_cannot_destroy_the_agent_answers_failed_and_leaves_the_cal
     assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
     assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
     assert [line.split()[0] for line in argv_log.read_text().splitlines()] == ["create", "destroy"]
+
+
+def _write_gated_mngr_binary_that_is_gone_once_its_create_lands(tmp_path: Path) -> tuple[str, Path, Path]:
+    """A stand-in ``mngr`` whose create blocks until the returned go-file exists, then removes the stand-in itself
+    and succeeds: every later ``mngr`` command cannot be started at all. Every argv is appended to the returned
+    log."""
+    go_path = tmp_path / "mngr-go"
+    log_path = tmp_path / "mngr-argv.log"
+    script = tmp_path / "fake-mngr"
+    script.write_text(
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log_path}"\n'
+        f'if [ "$1" = "create" ]; then while [ ! -e "{go_path}" ]; do sleep 0.05; done; rm -- "$0"; fi\n'
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return str(script), go_path, log_path
+
+
+# Two threads end on the error by design: the create's, and then the call's.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_discarded_chat_whose_landed_agent_cannot_be_destroyed_still_ends_the_call_waiting_on_its_create(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The create's thread ends on the error of the destroy it could not run. The call waits on that create with
+    no bound, so it has to be told the create is over all the same."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary_that_is_gone_once_its_create_lands(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
+            _wait_until_the_create_has_started(argv_log)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+            assert manager.discard_provisional_chat(chat_id) is True
+            go_path.touch()
+            with pytest.raises(ProcessSetupError):
+                in_flight.result(timeout=20)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert store.read().chats == {_DIGEST_KEY: entry_of_first_call_in_flight(call, chat_id)}
