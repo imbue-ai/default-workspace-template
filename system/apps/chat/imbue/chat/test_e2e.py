@@ -744,9 +744,9 @@ def _show_start_pills(page: Page, server: RunningWorkspace, labels: Sequence[str
 def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_the_footer_as_it_is(
     tmp_path: Path, page: Page
 ) -> None:
-    """At the end of a chat, the last reply's done mark ends some 20px above what follows it: the footer's quiet line,
-    or the first pill once pills are shown. The pills are drawn over the transcript's area, above the footer, whose
-    box and composer stay where they are as the pills come and go."""
+    """At the end of a chat, the line under the last reply saying when it was ends some 20px above what follows it:
+    the footer's quiet line, or the first pill once pills are shown. The pills are drawn over the transcript's area,
+    above the footer, whose box and composer stay where they are as the pills come and go."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
         chat = _chat(page)
@@ -756,15 +756,15 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         line = chat.locator(".chat-suggestions .suggestion-line")
         toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
         composer = chat.locator(".message-input-box")
-        done_mark = chat.locator(".turn-done-mark")
+        end_mark = chat.locator(".last-message-mark")
 
         footer_box, composer_box, line_box = _box(footer), _box(composer), _box(line)
-        assert 12 <= line_box["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= line_box["top"] - _box(end_mark)["bottom"] <= 32
 
         pills = _show_start_pills(page, server)
 
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
         area_box = _box(area)
         for index in range(pills.count()):
             pill_box = _box(pills.nth(index))
@@ -782,7 +782,7 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         assert _box(footer) == footer_box, "the footer keeps its box with the pills hidden"
         assert _box(composer) == composer_box
-        assert 12 <= _box(line)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
@@ -799,7 +799,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         transcript = chat.locator(".transcript-scroll")
         message_list = chat.locator(".message-list")
         toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
-        done_mark = chat.locator(".turn-done-mark")
+        end_mark = chat.locator(".last-message-mark")
         pills = _show_start_pills(page, server)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         top_at_the_end = frame.evaluate(_TRANSCRIPT_SCROLL_TOP_ONCE_STILL_JS)
@@ -833,7 +833,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
 
         # A press on the transcript stops it following its end, and the reader there is still kept at the end.
         toggle.click()
@@ -843,7 +843,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(done_mark)["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -901,7 +901,7 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
         assert layer_box["bottom"] - layer_box["top"] <= 0.6 * area_height + 1
         assert layer_box["bottom"] - layer_box["top"] >= 0.4 * area_height
         assert abs(layer_box["bottom"] - area_box["bottom"]) <= 1
-        assert 8 <= layer_box["top"] - _box(chat.locator(".turn-done-mark"))["bottom"] <= 32
+        assert 8 <= layer_box["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         assert _box(pills.last)["top"] >= layer_box["bottom"], "the last pill waits below the layer's edge"
         page.screenshot(path=str(tmp_path / "1-ten-pills.png"))
 
@@ -946,7 +946,7 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         assert _box(pills.last)["bottom"] <= footer_box["top"]
         assert _box(pills.first)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
         assert _box(footer) == footer_box
-        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".turn-done-mark"))["bottom"] <= 32
+        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
