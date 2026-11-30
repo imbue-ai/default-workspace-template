@@ -30,6 +30,7 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.models import RecurrenceMembership
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import RecurrenceId
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
@@ -100,12 +101,18 @@ def agent_switch_event_id(chat_id: ChatId, retiring_seq: int) -> str:
 
 @pure
 def recurrence_start_of_switch(segments: Sequence[TranscriptSegment], retiring_index: int) -> RecurrenceStart | None:
-    """The divider of the switch after ``segments[retiring_index]``, or None where no recurrence begins."""
-    retiring = segments[retiring_index]
+    """The divider of the switch after ``segments[retiring_index]``, or None where no recurrence begins.
+
+    The recurrence id is carried forward through the segments up to the retiring one: an agent with no id belongs
+    to the recurrence of the agent before it (spec 10.1). The successor begins a recurrence when it carries an id
+    that differs from the one carried, a carried "none" included.
+    """
+    carried: RecurrenceId | None = None
+    for segment in segments[: retiring_index + 1]:
+        if segment.recurrence is not None:
+            carried = segment.recurrence.recurrence_id
     successor = segments[retiring_index + 1]
-    if successor.recurrence is None:
-        return None
-    if retiring.recurrence is not None and retiring.recurrence.recurrence_id == successor.recurrence.recurrence_id:
+    if successor.recurrence is None or successor.recurrence.recurrence_id == carried:
         return None
     if successor.started_at is None:
         raise ChatTranscriptError(f"agent {successor.agent_id} begins a recurrence but has no start time")
