@@ -649,3 +649,16 @@ def test_a_secret_resolution_notice_answers_the_request_it_names(verdict: Secret
     notice = format_secret_resolution_notice(verdict, "secret-1", "data/.secrets/svc.env", ("A",), None)
 
     assert answered_request_id(notice) == "secret-1"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your permission request for GitHub was granted (this decision has been saved).",
+        "Did the GitHub request (request_id: r1) ever get an answer?",
+        _compose_report("Run the tests", output="E   assert '(resolution: granted, request_id: r1)' == ...\n"),
+    ],
+    ids=["legacy-notice-with-no-id", "ordinary-message", "background-task-report"],
+)
+def test_a_message_that_is_not_a_tagged_answer_answers_no_request(text: str) -> None:
+    assert answered_request_id(text) is None
