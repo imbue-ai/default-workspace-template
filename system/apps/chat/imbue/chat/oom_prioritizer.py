@@ -89,6 +89,10 @@ MIN_PASS_INTERVAL_SECONDS: Final[float] = 2.0
 _SLOW_PASS_WARN_SECONDS: Final[float] = 5.0
 
 
+def _no_idle_recurring_chats() -> tuple[ChatId, ...]:
+    return ()
+
+
 class ChatOomPrioritizer:
     """Holds chat activity state and re-tags each chat's ``oom_score_adj``.
 
@@ -106,6 +110,11 @@ class ChatOomPrioritizer:
     time is compared against filesystem mtimes and seeded log timestamps.
     ``presence`` holds the per-instance presence reports the open and visible
     signals are read from; one on the same clock is built when none is given.
+    ``list_idle_recurring_chat_ids`` returns the chats a key points at whose status
+    word is ``idle`` and whose active agent's pending permission requests the chat app
+    has read in this process: without that read, a recurring chat blocked on a
+    permission request after a restart of the chat app would read as idle. The
+    default names no chat.
     """
 
     def __init__(
@@ -119,8 +128,10 @@ class ChatOomPrioritizer:
         sweep_interval_seconds: float = SWEEP_INTERVAL_SECONDS,
         min_pass_interval_seconds: float = MIN_PASS_INTERVAL_SECONDS,
         presence: PresenceTracker | None = None,
+        list_idle_recurring_chat_ids: Callable[[], Iterable[ChatId]] = _no_idle_recurring_chats,
     ) -> None:
         self._list_chat_ids = list_chat_ids
+        self._list_idle_recurring_chat_ids = list_idle_recurring_chat_ids
         self._resolve_pids_by_chat_id = resolve_pids_by_chat_id
         self._set_adj = set_adj
         self._resolve_process_started_at = resolve_process_started_at
