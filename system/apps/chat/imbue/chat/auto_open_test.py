@@ -344,6 +344,20 @@ def test_a_chat_asked_to_be_shown_again_is_off_the_ledger_on_disk_until_it_is_sh
     assert AutoOpenLedger(path=path).is_delivered(ChatId("chat-1"))
 
 
+def test_a_chat_already_shown_asked_to_be_opened_is_not_shown_again() -> None:
+    """Only a request to show it again re-owes a shown chat its window."""
+    shell = FakeShell(clients=[connected_client("c1")])
+    reactor = _reactor(shell)
+    reactor.request_open(ChatId("chat-1"))
+    reactor.flush()
+
+    reactor.request_open(ChatId("chat-1"))
+    reactor.flush()
+
+    assert shell.shows == [_shown("chat-1", "c1")]
+    assert reactor.pending_chat_ids() == set()
+
+
 @pytest.mark.parametrize(
     "contents",
     [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],
