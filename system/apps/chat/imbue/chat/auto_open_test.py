@@ -188,8 +188,7 @@ def test_the_startup_seed_holds_every_undelivered_chat_the_ledger_does_not_name(
 
 
 def test_a_chat_owed_its_window_stays_owed_across_restarts_until_it_is_shown(tmp_path: Path) -> None:
-    """No label says at startup that this chat was owed a window, so only the owed list itself can carry it across a
-    restart of this app, which the update run makes while nobody may be connected."""
+    """The chat carries no auto-open label, so nothing but the ledger tells a restarted app that it is owed a window."""
     path = tmp_path / "ledger.json"
     first = _reactor(FakeShell(), AutoOpenLedger(path=path))
     first.seed_at_startup({})

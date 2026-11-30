@@ -102,7 +102,6 @@ class AutoOpenLedger(MutableModel):
             logger.opt(exception=e).warning("Ignoring an unreadable auto-open ledger at {}", self.path)
             return set(), set(), False
         delivered = data.get(_DELIVERED_KEY) if isinstance(data, dict) else None
-        # A ledger written before the owed list was kept has no such key, which is not the wrong shape.
         owed = data.get(_OWED_KEY, []) if isinstance(data, dict) else None
         if not isinstance(delivered, list) or not isinstance(owed, list):
             logger.warning(
