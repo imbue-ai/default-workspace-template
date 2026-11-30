@@ -436,3 +436,8 @@ def test_recurrence_labels_that_do_not_read_are_read_as_none_and_logged(
     assert [record for record in loguru_records if record.startswith("WARNING") and "agent-unreadable" in record]
     assert RECURRENCE_START_FIELD not in into_unreadable
     assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
+
+
+def test_an_agent_with_no_recurrence_label_is_in_no_recurrence_and_logs_nothing(loguru_records: list[str]) -> None:
+    assert recurrence_membership_of_labels("agent-plain", {"chat_id": "agent-first"}) is None
+    assert not [record for record in loguru_records if "agent-plain" in record]
