@@ -278,3 +278,10 @@ def test_an_entry_whose_first_call_is_in_flight_has_no_start() -> None:
         entry.model_validate(
             {**entry.model_dump(), "started_at": datetime(2026, 11, 26, 9, 0, 4, tzinfo=timezone.utc)}
         )
+
+
+def test_an_entry_at_recurrence_0_has_its_first_call_in_flight() -> None:
+    entry = _first_call_entry()
+
+    with pytest.raises(ValidationError, match="recurrence 0"):
+        entry.model_validate({**entry.model_dump(), "in_flight": None})

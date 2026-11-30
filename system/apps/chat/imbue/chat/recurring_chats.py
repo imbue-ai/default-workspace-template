@@ -151,6 +151,8 @@ class RecurringChatEntry(FrozenModel):
             raise InvalidRecurringChatsError(
                 f"chat {self.chat_id}: recurrence 0 has not started, but started_at is {self.started_at}"
             )
+        if self.recurrence == 0 and self.in_flight is None:
+            raise InvalidRecurringChatsError(f"chat {self.chat_id}: recurrence 0 has no call in flight to create it")
         return self
 
 
