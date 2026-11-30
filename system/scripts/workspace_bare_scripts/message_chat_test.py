@@ -7,9 +7,11 @@ elapse without waiting; the chat app is the ``fake_chat_app`` fixture over loopb
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -1251,6 +1253,9 @@ def _run_recurrence(
     *args: str,
     stdin: str = "",
     clock_step: float = 0.0,
+    post: Callable[
+        [str, str, Mapping[str, object]], message_chat.ChatAppAnswer
+    ] = message_chat.post_json,
 ) -> tuple[int, list[float]]:
     slept: list[float] = []
     rc = message_chat.main(
@@ -1258,8 +1263,26 @@ def _run_recurrence(
         stdin=io.StringIO(stdin),
         clock=_FakeClock(clock_step),
         sleep=slept.append,
+        post=post,
     )
     return rc, slept
+
+
+class _ScriptedPost:
+    """Stands in for ``post_json``, one step per attempt: an exception the attempt raises, or its answer."""
+
+    def __init__(self, steps: list[message_chat.ChatAppAnswer | Exception]) -> None:
+        self.steps = list(steps)
+        self.bodies: list[Mapping[str, object]] = []
+
+    def __call__(
+        self, base_url: str, path: str, body: Mapping[str, object]
+    ) -> message_chat.ChatAppAnswer:
+        self.bodies.append(body)
+        step = self.steps.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
 
 
 _RECURRENCES_PATH = "/api/recurring-chats/update/recurrences"
@@ -1527,4 +1550,52 @@ def test_a_recurrence_answered_not_ready_past_its_window_exits_one_with_nothing_
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "Agent list not known yet" in captured.err
+    assert _mngr_calls(fake_mngr) == []
+
+
+@pytest.mark.parametrize(
+    "final_answer, expected_rc",
+    [
+        ((200, _STARTED_BODY), 0),
+        ((502, {"outcome": "failed", "detail": "The next agent could not be created."}), 1),
+    ],
+    ids=["started", "failed"],
+)
+def test_after_a_dropped_recurrence_request_a_failed_connect_and_a_not_ready_answer_are_repeated(
+    fake_mngr: Path,
+    capsys: pytest.CaptureFixture[str],
+    final_answer: tuple[int, dict[str, object]],
+    expected_rc: int,
+) -> None:
+    """The dropped attempt may have started the recurrence, and 2 would have the caller take its
+    older path and make a second chat; so from then on only an answer ends the call, however long
+    the chat app takes to come back."""
+    post = _ScriptedPost(
+        [
+            http.client.RemoteDisconnected("Remote end closed connection without response"),
+            message_chat.ChatAppUnreachableError("could not connect to the chat app"),
+            message_chat.ChatAppAnswer(503, {"detail": "Agent list not known yet"}),
+            message_chat.ChatAppAnswer(*final_answer),
+        ]
+    )
+
+    rc, slept = _run_recurrence(
+        "--recurrence-key",
+        "update",
+        "-m",
+        "/update-self",
+        clock_step=message_chat.NOT_READY_RETRY_WINDOW_SECONDS,
+        post=post,
+    )
+
+    assert rc == expected_rc
+    assert post.steps == []
+    assert len(post.bodies) == 4
+    assert all(body == post.bodies[0] for body in post.bodies)
+    assert slept == [
+        message_chat.DROPPED_RETRY_INTERVAL_SECONDS,
+        message_chat.DROPPED_RETRY_INTERVAL_SECONDS,
+        message_chat.NOT_READY_RETRY_INTERVAL_SECONDS,
+    ]
+    assert capsys.readouterr().out == json.dumps(final_answer[1]) + "\n"
     assert _mngr_calls(fake_mngr) == []
