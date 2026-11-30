@@ -67,6 +67,10 @@ class ScriptedChatApp(ChatAppInterface):
     unanswered_call_attempts: set[int] = Field(
         default_factory=set, description="Which calls, counted from 0, the app gives no answer to"
     )
+    key_removals: list[RoutineId] = Field(
+        default_factory=list, description="Every routine whose key it was asked to remove, refused ones included"
+    )
+    is_key_removal_refused: bool = Field(default=False, description="Whether key removals are refused")
     cursors: list[str | None] = Field(
         default_factory=list, description="The cursor of every read of the agent's message, in order"
     )
@@ -145,6 +149,11 @@ class ScriptedChatApp(ChatAppInterface):
         if len(self.calls) - 1 in self.unanswered_call_attempts:
             raise ChatAppNoAnswerError("The chat app could not be reached (the connection dropped).")
         return self.recurrence_answers.pop(0) if len(self.recurrence_answers) > 1 else self.recurrence_answers[0]
+
+    def remove_recurrence_key(self, routine_id: RoutineId) -> None:
+        self.key_removals.append(routine_id)
+        if self.is_key_removal_refused:
+            raise ChatAppError("The chat app refused to remove the routine's key: A call is in flight.")
 
     def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
         if self.is_create_refused:

@@ -79,9 +79,9 @@ def workspace_label(environ: dict[str, str]) -> str:
     return ""
 
 
-def _routine_recurrences_path(routine_id: RoutineId) -> str:
+def _routine_key_path(routine_id: RoutineId) -> str:
     key = f"{ROUTINE_KEY_PREFIX}{routine_id}"
-    return f"/api/recurring-chats/{urllib.parse.quote(key, safe=':')}/recurrences"
+    return f"/api/recurring-chats/{urllib.parse.quote(key, safe=':')}"
 
 
 def _newest_assistant_text(events: list[dict[str, Any]]) -> str | None:
@@ -263,7 +263,7 @@ class HttpChatApp(ChatAppInterface):
             "adopt_chat_id": adopt_chat_id,
         }
         response = self._recurring_chats_request(
-            "POST", _routine_recurrences_path(routine_id), body, wait.total_seconds()
+            "POST", f"{_routine_key_path(routine_id)}/recurrences", body, wait.total_seconds()
         )
         answer_model = _RECURRENCE_ANSWER_MODEL_BY_STATUS.get(response.status_code)
         if answer_model is None:
@@ -272,6 +272,11 @@ class HttpChatApp(ChatAppInterface):
             return answer_model.model_validate_json(response.content)
         except ValidationError as e:
             raise ChatAppError(f"The chat app's answer to the call cannot be read: {self._detail(response)}") from e
+
+    def remove_recurrence_key(self, routine_id: RoutineId) -> None:
+        response = self._recurring_chats_request("DELETE", _routine_key_path(routine_id), None, READ_TIMEOUT_SECONDS)
+        if response.status_code != 200:
+            raise ChatAppError(f"The chat app refused to remove the routine's key: {self._detail(response)}")
 
     def _run_mngr(self, argv: list[str], timeout_seconds: float) -> subprocess.CompletedProcess[str]:
         """Run ``uv run --no-sync mngr <argv>`` from the repo root; raises OSError or TimeoutExpired as they come."""

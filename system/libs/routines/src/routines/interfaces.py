@@ -173,6 +173,10 @@ class ChatAppInterface(MutableModel, ABC):
         """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence, waiting for the answer."""
 
     @abstractmethod
+    def remove_recurrence_key(self, routine_id: RoutineId) -> None:
+        """Remove the routine's key, leaving its chat an ordinary chat; a key with no chat counts as removed."""
+
+    @abstractmethod
     def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
         """Create the routine's chat with the message as its first; answers the chat id or raises ChatCreateError."""
 

@@ -332,3 +332,23 @@ def test_a_call_that_cannot_connect_finds_no_route_or_stays_not_ready_has_no_ans
     with pytest.raises(ChatAppNoAnswerError):
         _call(http_chat_app)
     assert sum(clock.pauses) >= 30
+
+
+def test_removing_the_routines_key_deletes_it_and_a_refusal_raises_in_the_chat_apps_words(
+    http_chat_app: HttpChatApp, http_server: FakeHttpServer
+) -> None:
+    http_server.answer(
+        "DELETE",
+        "/api/recurring-chats/routine:digest",
+        (200, {}),
+        (409, {"outcome": "refused", "reason": "converging", "detail": "A call is in flight."}),
+    )
+
+    http_chat_app.remove_recurrence_key(RoutineId("digest"))
+    with pytest.raises(ChatAppError, match="A call is in flight."):
+        http_chat_app.remove_recurrence_key(RoutineId("digest"))
+
+    assert [(request.method, request.path) for request in http_server.requests] == [
+        ("DELETE", "/api/recurring-chats/routine:digest"),
+        ("DELETE", "/api/recurring-chats/routine:digest"),
+    ]
