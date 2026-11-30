@@ -173,8 +173,11 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import FinishedRecurrenceRequest
+from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
@@ -11264,14 +11267,26 @@ def _digest_call(request_id: str | None = None) -> RecurrenceCall:
     )
 
 
+def _recurrence_manager(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[AgentManager, InMemoryRecurringChatsStore, Path]:
+    """A manager over a recording stand-in ``mngr`` and a pointer file held in memory; with them, the store and the
+    stand-in's argv log."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    store = InMemoryRecurringChatsStore()
+    manager = AgentManager.build(
+        broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats", recurring_chats_store=store
+    )
+    return manager, store, argv_log
+
+
 def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_with_the_opening_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec sections 5.1 and 11.3: the recipe's template and labels, and the opening message as the first message."""
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    manager, _store, argv_log = _recurrence_manager(broadcaster, tmp_path, monkeypatch)
     try:
         manager.new_recurrence(_DIGEST_KEY, _digest_call())
         (chat,) = manager.get_chat_snapshots()
@@ -11293,10 +11308,7 @@ def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_create
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 4.1: the first agent's id is the chat's, and recurrence 1 opens on no event."""
-    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
-    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
-    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    manager, _store, _argv_log = _recurrence_manager(broadcaster, tmp_path, monkeypatch)
     try:
         answer = manager.new_recurrence(_DIGEST_KEY, _digest_call())
         (chat,) = manager.get_chat_snapshots()
@@ -11315,4 +11327,28 @@ def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_create
             is_busy_replaced=False,
             opening_event_id=None,
         ),
+    )
+
+
+def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as_its_last_request(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.1, step 4: started, with nothing in flight, and the answer kept for a repeat of the request."""
+    manager, store, _argv_log = _recurrence_manager(broadcaster, tmp_path, monkeypatch)
+    call = _digest_call()
+    called_at = datetime.now(timezone.utc)
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        manager.stop()
+
+    entry = store.read().chats[_DIGEST_KEY]
+    assert entry.started_at is not None and called_at <= entry.started_at <= datetime.now(timezone.utc)
+    assert entry == RecurringChatEntry(
+        chat_id=answer.chat_id,
+        recurrence=1,
+        started_at=entry.started_at,
+        last_request=FinishedRecurrenceRequest(request_id=call.request_id, answer=answer.answer),
+        in_flight=None,
+        abandoned_requests=(),
     )

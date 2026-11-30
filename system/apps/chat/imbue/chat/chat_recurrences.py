@@ -14,6 +14,7 @@ from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -61,6 +62,8 @@ class RecurrenceDeps(FrozenModel):
     create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
     # Wait, with no bound, until the chat's create has settled.
     wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
+    # Close the call of the given request id as started: the key's entry on its new recurrence, the answer kept.
+    close_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
 
 
 class RecurrenceRunner:
@@ -75,11 +78,11 @@ class RecurrenceRunner:
         runner._deps = deps
         return runner
 
-    def create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> RecurrenceStarted:
+    def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> RecurrenceStarted:
         """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1)."""
         created = self._deps.create_chat(call, chat_id)
         self._deps.wait_for_chat_creation(chat_id)
-        return RecurrenceStarted(
+        started = RecurrenceStarted(
             chat_id=created.chat_id,
             name=created.name,
             display_name=created.display_name,
@@ -92,3 +95,5 @@ class RecurrenceRunner:
                 opening_event_id=None,
             ),
         )
+        self._deps.close_started(key, call.request_id, started)
+        return started
