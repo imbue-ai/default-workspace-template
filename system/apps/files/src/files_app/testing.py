@@ -1,6 +1,7 @@
 """A gateway that answers in memory, for the Files server's tests."""
 
 import json
+import re
 from typing import Any
 from typing import Final
 
@@ -10,6 +11,8 @@ from werkzeug.test import TestResponse
 from files_app.gateway import Gateway
 
 DEVICE: Final[str] = "host-mac"
+
+_RANGE: Final[re.Pattern[str]] = re.compile(r"bytes=(\d+)-(\d+)")
 
 
 def propfind_body(folder: str, children: list[tuple[str, bool, int]]) -> bytes:
@@ -101,13 +104,21 @@ class FakeComputer:
             return httpx.Response(404)
         if request.method == "GET" and on_computer in self.files:
             name = on_computer.rsplit("/", 1)[-1]
+            content = self.files[on_computer]
+            headers = [
+                (b"Content-Type", b"image/png"),
+                (b"Content-Disposition", f'inline; filename="{name}"'.encode()),
+            ]
+            ranged = _RANGE.fullmatch(request.headers.get("Range", ""))
+            if ranged is None:
+                return httpx.Response(200, content=content, headers=headers)
+            # One range, answered as WsgiDAV, the computer's file server, answers it.
+            first = int(ranged.group(1))
+            last = min(int(ranged.group(2)), len(content) - 1)
             return httpx.Response(
-                200,
-                content=self.files[on_computer],
-                headers=[
-                    (b"Content-Type", b"image/png"),
-                    (b"Content-Disposition", f'inline; filename="{name}"'.encode()),
-                ],
+                206,
+                content=content[first : last + 1],
+                headers=[*headers, (b"Content-Range", f"bytes {first}-{last}/{len(content)}".encode())],
             )
         if request.method == "PUT" and not self.is_writable:
             return httpx.Response(403, text="forbidden")
