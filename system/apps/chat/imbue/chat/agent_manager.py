@@ -116,6 +116,7 @@ from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceRunner
@@ -3974,12 +3975,14 @@ class AgentManager:
 
     def _recurrence_runner(self) -> RecurrenceRunner:
         deps = RecurrenceDeps(
+            shutdown_event=self._shutdown_event,
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
             record_message_sent=self.record_message_sent,
             close_started=self._close_started_recurrence,
             discard_created_chat=self._discard_recurring_chat_create,
             close_undone_first_call=self._close_undone_first_recurrence_call,
+            close_interrupted_first_call=self._close_interrupted_first_recurrence_call,
         )
         return RecurrenceRunner.build(deps)
 
@@ -4042,10 +4045,19 @@ class AgentManager:
                 )
 
     def _close_undone_first_recurrence_call(self, key: RecurringChatKey, failed: RecurrenceFailed) -> None:
+        self._drop_first_recurrence_call(key).answer.set_result(failed)
+
+    def _close_interrupted_first_recurrence_call(
+        self, key: RecurringChatKey, interruption: RecurrenceInterruptedError
+    ) -> None:
+        self._drop_first_recurrence_call(key).answer.set_exception(interruption)
+
+    def _drop_first_recurrence_call(self, key: RecurringChatKey) -> _RunningRecurrenceCall:
+        """Remove the entry of a key whose first call made no chat, and let go of the call, which is returned for
+        its callers to be told."""
         with self._lock:
             self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
-            running = self._recurrence_calls_by_key.pop(key)
-        running.answer.set_result(failed)
+            return self._recurrence_calls_by_key.pop(key)
 
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
         """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
