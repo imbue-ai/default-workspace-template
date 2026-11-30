@@ -1319,6 +1319,40 @@ def test_an_image_in_a_harness_log_is_stubbed_and_cannot_cost_the_log(
     )
 
 
+def test_a_log_tail_that_begins_inside_an_image_cannot_cost_the_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A log's tail is read from a byte offset, which in an image-heavy log lands
+    inside an image: the part kept has lost the ``data:`` prefix a stub is
+    recognized by, so it would reach the scan as a bare random run."""
+    data_url = _png_data_url(os.urandom(diagnostics.MAX_READ_BYTES))
+    gate = tmp_path / "gate"
+    _write_content_matching_stub_scan_gate(gate, secret=data_url[-100:-60])
+    agents_dir = tmp_path / "agents"
+    _write_agent_log(
+        agents_dir,
+        "viewer",
+        "app_server.log",
+        mtime=time.time(),
+        content=f"turn started\ntool result {data_url}\nturn done\n",
+    )
+    conf = tmp_path / "supervisord.conf"
+    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
+    collector = _collector(
+        supervisor_log_dir=tmp_path / "supervisor",
+        mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
+        supervisord_conf=conf,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+        agents_dir=agents_dir,
+    )
+
+    collector.run(["--logs"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        assert archive.read("agent-logs/viewer/app_server.log").decode() == "turn done"
+
+
 def test_a_workspace_whose_mngr_cannot_be_asked_reports_no_chats(
     tmp_path: Path,
 ) -> None:

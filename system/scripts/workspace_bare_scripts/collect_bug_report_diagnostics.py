@@ -373,15 +373,25 @@ UNPARSEABLE_REPORT_MARKER = "SECRET SCAN FAILED"
 
 
 def read_bounded(path: str, from_end: bool) -> str:
-    """At most MAX_READ_BYTES of a file, taken from either its start or its end."""
+    """At most MAX_READ_BYTES of a file, taken from either its start or its end.
+
+    Read from partway into a file, the line the read begins inside is dropped: it
+    is a fragment, and a fragment of an inlined image has lost the ``data:``
+    prefix stub_inline_images recognizes, so its bare base64 would reach the scan.
+    """
+    is_mid_file = False
     try:
         size = os.path.getsize(path)
         with open(path, "rb") as fh:
             if from_end and size > MAX_READ_BYTES:
                 fh.seek(size - MAX_READ_BYTES)
+                is_mid_file = True
             data = fh.read(MAX_READ_BYTES)
     except OSError as e:
         return "(unreadable: {!r})".format(e)
+    if is_mid_file:
+        newline = data.find(b"\n")
+        data = data[newline + 1 :] if newline >= 0 else b""
     return data.decode("utf-8", errors="replace")
 
 
