@@ -252,6 +252,7 @@ from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
@@ -5738,7 +5739,8 @@ class AgentManager:
         ``create_template`` is the role template the agent is built from in place of ``chat``.
 
         ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
-        pointer file names already; the chat is created under it. A program's title is fixed, so one another
+        pointer file names already; the chat is created under it, and its agent carries the id of the chat's first
+        recurrence. A program's title is fixed, so one another
         chat holds takes the first free number ("Updates 2") rather than refuse the create. A create that fails
         keeps no provisional chat, and the account is not recorded as the most recently used one.
         """
@@ -5850,6 +5852,7 @@ class AgentManager:
             fast_mode = self._fast_mode_for_launch_locked(launched_chat_id)
             autocompact = self._autocompact_for_launch_locked(launched_chat_id)
         agent_id = str(launched_chat_id) if record_entry is None else record_entry.agent_id
+        recurrence_id = None if recurring_chat_id is None else recurrence_id_of_first_agent(recurring_chat_id)
         membership_labels = (
             () if record_entry is None else (f"chat_id={launched_chat_id}", f"chat_seq={record_entry.seq}")
         )
@@ -5930,6 +5933,7 @@ class AgentManager:
             initial_message="" if first_message is not None else launch_message,
             extra_labels=create_labels,
             create_template=create_template,
+            recurrence_id=recurrence_id,
         )
 
         self._broadcast_provisional(provisional)
@@ -5946,6 +5950,7 @@ class AgentManager:
             account.id if account is not None else "",
             _chat_project_label(primary_labels, project_id),
             create_labels,
+            recurrence_id,
         )
         canonical_name = canonical_agent_name(display_name)
         with self._lock:

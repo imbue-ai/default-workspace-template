@@ -83,6 +83,8 @@ from imbue.chat.models import ModelPick
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RecurrenceId
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -1364,7 +1366,11 @@ def create_command_env(harness: HarnessType, environ: Mapping[str, str]) -> dict
 
 @pure
 def created_chat_agent_labels(
-    display_name: str, account_id: str, project_label: str, extra_labels: Iterable[str]
+    display_name: str,
+    account_id: str,
+    project_label: str,
+    extra_labels: Iterable[str],
+    recurrence_id: RecurrenceId | None,
 ) -> dict[str, str]:
     """The labels a chat agent's ``mngr create`` gives it, for its tracked state before the observe stream lists it;
     a room, which runs on no account, carries no account label."""
@@ -1373,6 +1379,8 @@ def created_chat_agent_labels(
         labels[ACCOUNT_LABEL_KEY] = account_id
     if project_label:
         labels["project"] = project_label
+    if recurrence_id is not None:
+        labels[RECURRENCE_ID_LABEL_KEY] = recurrence_id
     for label in extra_labels:
         key, _separator, value = label.partition("=")
         labels[key] = value
@@ -1386,7 +1394,7 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
         id=spec.agent_id,
         name=chat_name,
         state="RUNNING",
-        labels=created_chat_agent_labels(spec.name, spec.account_id, spec.project_id, spec.extra_labels),
+        labels=created_chat_agent_labels(spec.name, spec.account_id, spec.project_id, spec.extra_labels, None),
         work_dir=str(work_dir),
         harness=spec.harness,
     )

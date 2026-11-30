@@ -11402,6 +11402,29 @@ def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_wi
     assert argv_line.endswith(f"--message {_DIGEST_OPENING_MESSAGE}")
 
 
+def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_first_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Choice 24: the id of a chat's first recurrence is the prefix followed by the chat's id, and the chat's first
+    agent carries it as a label and a variable from its create on, tracked before the observe stream lists it."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    try:
+        manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        (chat,) = manager.get_chat_snapshots()
+        (agent,) = (agent for agent in manager.get_agents() if agent.id == chat.chat_id)
+    finally:
+        manager.stop()
+
+    recurrence_id = f"recurrence-{chat.chat_id}"
+    (argv_line,) = argv_log.read_text().splitlines()
+    argv = argv_line.split()
+    assert argv[argv.index("--id") + 1] == chat.chat_id
+    assert f"--label recurrence_id={recurrence_id}" in argv_line
+    assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in argv_line
+    assert agent.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+
+
 def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_created(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
