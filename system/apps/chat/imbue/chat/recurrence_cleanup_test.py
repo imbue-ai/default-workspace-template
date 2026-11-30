@@ -34,3 +34,9 @@ def test_a_recurrence_of_two_agents_is_pruned_whole_or_not_at_all() -> None:
     recurrences = (pruned_pair, single, kept_pair, (_agent_id(),))
 
     assert prunable_agent_ids(recurrences, kept=1) == (*pruned_pair, *single)
+
+
+def test_keeping_no_ended_recurrence_prunes_every_one_but_never_the_active_one() -> None:
+    recurrences = _recurrences_of_one_agent_each(3)
+
+    assert prunable_agent_ids(recurrences, kept=0) == (*recurrences[0], *recurrences[1])
