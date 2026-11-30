@@ -803,8 +803,12 @@ def read_run_status(repo_root: Path) -> RunStatus | None:
 def write_run_status(
     status: RunStatus, repo_root: Path, now: Callable[[], float]
 ) -> None:
-    """Persist ``status`` atomically (write-then-rename), stamping ``updated_at``."""
+    """Persist ``status`` atomically (write-then-rename), stamping ``updated_at`` and the writing
+    process's recurrence id."""
     status.updated_at = now()
+    recurrence_id = os.environ.get(ENV_RECURRENCE_ID)
+    if recurrence_id:
+        status.recurrence_id = recurrence_id
     path = run_status_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     scratch = path.with_suffix(".json.tmp")
