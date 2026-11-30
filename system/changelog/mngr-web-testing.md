@@ -2,4 +2,4 @@ An integration branch for testing the web-only arc by hand, paired with the mngr
 
 One change is this branch's own: the desktop-interface contracts (`docs/system/blueprint/desktop-interface/contracts.md`) say that the roster of `GET /api/roster` lists no invited entry for an address a person already on it carries.
 
-The list of machine state (`data/.state/README.md`) names `chat/first_chat_handover.json`, what the installer leaves for a welcome chat that is still owed.
+The list of machine state (`data/.state/README.md`) names `chat/first_chat_handover.json`, what the installer leaves for a welcome chat that is still owed. `system/scripts/seed_welcome_chat.py` is removed: nothing outside a workspace seeds its welcome chat.
