@@ -42,6 +42,7 @@ import type { CompactionPart } from "./compaction-chips";
 import { buildSections, isGenuineUserTurn, type LiveCompaction, type SectionView } from "./turn-grouping";
 import { ProgressBlock } from "./ProgressBlock";
 import { renderFramedHandoffNode } from "./handoff-node";
+import { renderRecurrenceDivider } from "./recurrence-divider";
 import { renderAgentTurn } from "./machine-bubbles";
 import { renderGeneratedImagesItem } from "./tool-result-images";
 import type { ResentTurns } from "../models/ResentSends";
@@ -253,6 +254,21 @@ function buildRows(
   };
   for (const section of sections) {
     if (section.is_after_switch) endTurn();
+    const divider = section.recurrence_divider;
+    if (divider !== null) {
+      // A recurrence's divider stands between the two agents' output, on neither's line.
+      const key = `recurrence-${divider.switch_event_id}`;
+      rows.push({
+        key,
+        estimate: ESTIMATED_CHIP_ROW_HEIGHT_PX,
+        anchorEventId: divider.switch_event_id,
+        render: () => renderRecurrenceDivider(key, divider.start),
+        takesLiveTail: false,
+        chipCallIds: new Set(),
+        speakerTurn: null,
+      });
+      previousPersonTurn = null;
+    }
     const userEvent = section.user_event;
     if (userEvent !== null && !isHiddenUserMessage(userEvent)) {
       if (isGenuineUserTurn(userEvent) || isPersonsChipMessage(userEvent)) {
