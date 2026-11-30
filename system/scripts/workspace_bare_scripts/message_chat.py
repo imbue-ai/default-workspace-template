@@ -1109,6 +1109,15 @@ def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
                 "--recurrence-key",
             )
         return
+    if (
+        args.template is not None
+        or args.account is not None
+        or args.adopt_chat is not None
+        or args.request_id is not None
+    ):
+        parser.error(
+            "--template, --account, --adopt-chat and --request-id apply only with --recurrence-key"
+        )
     if args.create:
         if args.chat_id is not None:
             parser.error("--create makes a new chat; it takes no chat id")
