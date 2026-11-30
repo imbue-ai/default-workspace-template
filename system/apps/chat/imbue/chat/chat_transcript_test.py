@@ -306,3 +306,24 @@ def test_a_switch_inside_a_recurrence_carries_no_divider_whatever_its_kind() -> 
         False,
         False,
     ]
+
+
+def test_an_agent_with_no_recurrence_draws_nothing_and_the_next_recurrence_still_draws() -> None:
+    into_no_id, into_b = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+            _segment("agent-unlabelled", 2, 1, HarnessType.CLAUDE, is_fresh_start=True, started_at=_started_at(2)),
+            _segment(
+                "agent-second",
+                3,
+                None,
+                HarnessType.CLAUDE,
+                is_fresh_start=True,
+                recurrence=_RECURRENCE_B,
+                started_at=_started_at(3),
+            ),
+        )
+    )
+
+    assert RECURRENCE_START_FIELD not in into_no_id
+    assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
