@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -1341,4 +1342,17 @@ def test_a_recurrences_template_interrupt_account_and_chat_to_take_up_reach_thei
     assert body["adopt_chat_id"] == "agent-3b9f"
     # The interrupt is the call's own, never the interrupt route's.
     assert [path for path, _body in fake_chat_app.posted] == [_RECURRENCES_PATH]
+    assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_with_no_request_id_carries_one_minted_for_it(
+    fake_chat_app: Any, fake_mngr: Path
+) -> None:
+    fake_chat_app.answers = [(200, _STARTED_BODY)]
+
+    rc, _ = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 0
+    [(_path, body)] = fake_chat_app.posted
+    assert re.fullmatch("[0-9a-f]{32}", body["request_id"])
     assert _mngr_calls(fake_mngr) == []

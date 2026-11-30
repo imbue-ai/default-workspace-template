@@ -1131,7 +1131,9 @@ def main(
                 else args.template,
                 labels=_parse_labels(parser, args.label),
                 opening_message=text,
-                request_id=args.request_id,
+                request_id=uuid.uuid4().hex
+                if args.request_id is None
+                else args.request_id,
                 is_interrupting=args.interrupt,
                 account=args.account,
                 adopt_chat_id=args.adopt_chat,
