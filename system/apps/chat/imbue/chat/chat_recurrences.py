@@ -43,6 +43,8 @@ from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import ModelPick
 from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
+from imbue.chat.naming import canonical_agent_name
+from imbue.chat.naming import is_name_conflict
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import RecurrenceId
@@ -108,6 +110,12 @@ class RecurrenceCall(FrozenModel):
     )
     interrupt: bool = Field(description="Whether the call may stop a busy recurrence")
     account: str | None = Field(description="The account the recurrence runs on, or None when the call names none")
+    # CLEANUP: drop adopt_chat_id, and the take-up it asks for, once the oldest release the desktop app updates in
+    # place carries newRecurrence (spec section 13.4): a routine that has not run once by then gets a new chat.
+    adopt_chat_id: ChatId | None = Field(
+        default=None,
+        description="An ordinary chat to enter under the key when the key has no chat (spec section 5.3); else None",
+    )
 
 
 class RecurrenceStarted(FrozenModel):
@@ -319,6 +327,41 @@ def replacement_handoff_record(
     )
 
 
+class NextAgentNames(FrozenModel):
+    """The names a replacement's next agent is created under, and whether its previous agent makes way first."""
+
+    chat_name: str = Field(description="The mngr name the next agent is created under")
+    chat_title: str = Field(description="The chat's title, which the next agent carries as its display name")
+    is_previous_agent_renamed_aside: bool = Field(
+        description="Whether the previous agent holds the next agent's name, and is renamed aside to free it"
+    )
+
+
+@pure
+def next_agent_names(previous_name: str, title: str) -> NextAgentNames:
+    """The next agent takes the chat's name, which the previous agent holds when the chat app named it (spec section
+    5.2, step 4). A chat taken up runs on an agent named otherwise, and its next agent is named after the chat's
+    title (spec section 5.3)."""
+    if is_name_conflict(canonical_agent_name(title), (previous_name,)):
+        return NextAgentNames(chat_name=previous_name, chat_title=title, is_previous_agent_renamed_aside=True)
+    chat_name = canonical_agent_name(title)
+    return NextAgentNames(chat_name=chat_name, chat_title=title, is_previous_agent_renamed_aside=False)
+
+
+@pure
+def entry_of_chat_taken_up(chat_id: ChatId, recurrence: int, started_at: datetime) -> RecurringChatEntry:
+    """A key's entry for a chat it takes up, before the call that takes it up is written down: on the recurrence the
+    chat is entered as, with no call yet."""
+    return RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=recurrence,
+        started_at=started_at,
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=(),
+    )
+
+
 @pure
 def entry_with_call_in_flight(entry: RecurringChatEntry, in_flight: RecurrenceCallInFlight) -> RecurringChatEntry:
     return RecurringChatEntry(
@@ -373,6 +416,9 @@ class RecurrenceReplacement(FrozenModel):
     retiring: ChatAgentEntry = Field(description="The previous agent's entry on the record")
     recurrence: int = Field(ge=2, description="The number of the recurrence the call starts")
     is_busy_replaced: bool = Field(description="Whether the call stops a busy recurrence")
+    is_previous_agent_renamed_aside: bool = Field(
+        description="Whether the previous agent holds the name the next agent is created under, and is renamed aside"
+    )
 
 
 class RecurrenceUndo(FrozenModel):
@@ -503,11 +549,12 @@ class RecurrenceRunner:
         try:
             self._stop_previous_agent(chat_id, previous_id)
             self._raise_unless_current(replacement)
-            step = ReplacementStep.RENAME
-            # Marked first: a rename mngr reports as failed, one that ran out of time, may have happened.
-            is_renamed_aside = True
-            self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
-            self._raise_unless_current(replacement)
+            if replacement.is_previous_agent_renamed_aside:
+                step = ReplacementStep.RENAME
+                # Marked first: a rename mngr reports as failed, one that ran out of time, may have happened.
+                is_renamed_aside = True
+                self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
+                self._raise_unless_current(replacement)
             step = ReplacementStep.CREATE
             next_agent_id = handoff.next_agent_id
             successor_state = self._replacement.create_successor(

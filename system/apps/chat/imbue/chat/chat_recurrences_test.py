@@ -253,6 +253,7 @@ def _replacement_in_flight(tmp_path: Path, account: Account, harness: HarnessTyp
         retiring=retiring,
         recurrence=2,
         is_busy_replaced=False,
+        is_previous_agent_renamed_aside=True,
     )
     return _ReplacementInFlight(workspace=workspace, replacement=replacement, told=[])
 
