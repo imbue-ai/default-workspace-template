@@ -13866,7 +13866,7 @@ def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previ
         assert not any(line.startswith(f"destroy {next_id}") for line in lines_after_the_call)
     else:
         assert lines_after_the_call.index(f"destroy {next_id} --force") < lines_after_the_call.index(rename_back)
-    assert (rename_back in lines_after_the_call) is (failure not in _STEPS_BEFORE_THE_CREATE)
+    assert (rename_back in lines_after_the_call) is (failure != "stop")
     assert f"deliver {previous_id} m-held" in lines_after_the_call
     assert not is_next_tracked
     assert previous is not None and previous.name == _DIGEST_CHAT_NAME and "archived_at" not in previous.labels
@@ -14243,3 +14243,21 @@ def test_every_previous_agent_whose_archival_failed_is_archived_by_the_keys_next
 
     assert first_agent is not None and "archived_at" in first_agent.labels
     assert second_agent is not None and "archived_at" in second_agent.labels
+
+
+def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2: a rename mngr reports as failed may have happened all the same (one that ran out of time),
+    so the undo renames the previous agent back to the chat's name whatever the chat app thinks it is called."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("aside", "recurrence-swap-")
+    try:
+        _failed(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    renames = [line for line in mngr.lines() if line.startswith("rename ")]
+    assert renames[-1] == f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
+    assert renames[0].startswith(f"rename {chat.chat_id} recurrence-swap-")
