@@ -6544,6 +6544,20 @@ def test_a_recurring_chats_read_draws_the_divider_where_its_second_recurrence_be
     assert into_the_second["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T12:03:00+00:00"}
 
 
+def test_a_recurring_chats_divider_is_decided_from_the_agents_mngr_still_lists(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Spec sections 9.2 and 10.1: an agent mngr no longer lists has no segment, and the divider is drawn between
+    the agents that are left."""
+    first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({2}))
+
+    events = client.get(f"/api/chats/{first}/events").get_json()["events"]
+
+    (switch,) = _switches(events)
+    assert (switch["from_agent_id"], switch["to_agent_id"]) == (first, third)
+    assert switch["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T12:03:00+00:00"}
+
+
 def _recording_app(tmp_path: Path) -> tuple[Flask, Path]:
     """An app whose manager records sends instead of reaching mngr and logs the mngr argv it would run."""
     mngr_binary, log_path = write_recording_mngr_binary(tmp_path)
