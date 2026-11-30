@@ -4285,13 +4285,17 @@ class AgentManager:
 
     def _prune_recurrences(self, chat_id: ChatId) -> None:
         """Destroy, in one ``mngr destroy --force``, the agents mngr still lists of every recurrence of the chat older
-        than the ended ones it keeps (spec section 9.2). The record keeps their entries. A failure is logged and
-        fails nothing. Lock not held."""
+        than the ended ones it keeps (spec section 9.2). The record keeps their entries. A failure, a destroy mngr
+        could not even be started included, is logged and fails nothing. Lock not held."""
         with self._lock:
             pruned_ids = prunable_agent_ids(self._recurrences_of_chat_locked(chat_id), self._kept_recurrences)
         if not pruned_ids:
             return
-        result = self._run_mngr_destroy(pruned_ids)
+        try:
+            result = self._run_mngr_destroy(pruned_ids)
+        except ConcurrencyGroupError as e:
+            _loguru_logger.warning("Chat {}: its pruned recurrences' agents were not destroyed: {}", chat_id, e)
+            return
         if result.returncode != 0:
             _loguru_logger.warning(
                 "Chat {}: its pruned recurrences' agents were not destroyed (exit {}): {}",
@@ -4323,7 +4327,7 @@ class AgentManager:
     def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
         """Stop the workers whose lead is any archived agent of the chat, each after the workers it launched, so that
         none a restart left running reports into the chat's next recurrence (spec section 7.3). A stop that fails is
-        logged. Lock not held."""
+        logged, a stop mngr could not even be started included, and the next is still tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
@@ -4335,7 +4339,7 @@ class AgentManager:
         for worker_id in workers_to_stop(agents, lead_ids):
             try:
                 self._run_mngr_stop(names_by_id[worker_id])
-            except AgentStopError as e:
+            except (AgentStopError, ConcurrencyGroupError) as e:
                 _loguru_logger.warning(
                     "Chat {}: worker {} of its previous recurrence was not stopped: {}", chat_id, worker_id, e
                 )
