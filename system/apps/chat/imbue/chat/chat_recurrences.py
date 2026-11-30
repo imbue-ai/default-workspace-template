@@ -439,6 +439,8 @@ class RecurrenceDeps(ReplacementDeps):
     keep_commit_unfinished: Callable[[RecurringChatKey, UnfinishedCommit], None]
     # Keep a previous agent whose archival failed at the commit, for the key's next call to archive first.
     note_archival_owed: Callable[[RecurringChatKey, OwedArchival], None]
+    # Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2).
+    request_window: Callable[[ChatId], None]
     # Clear an undone call off the record and the key's entry, keeping the undo's failure for a repeat; each is
     # written only while it still names the call.
     close_undone_replacement: Callable[[RecurringChatKey, RecurrenceUndo], UndoneReplacementClose]
@@ -672,6 +674,7 @@ class RecurrenceRunner:
         """The work after the commit (spec section 5.2, step 8): it runs once the call is answered, and nothing in it
         can fail the call."""
         handoff = replacement.handoff
+        self._deps.request_window(replacement.chat_id)
         try:
             self._replacement.deliver_held_sends(replacement.chat_id, handoff.handoff_id, handoff.next_agent_id)
         except (HandoffCancelledError, ReplacementStepError) as e:
