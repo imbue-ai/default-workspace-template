@@ -76,12 +76,12 @@ export class PdfSession {
         this.send({ type: "asset-data", id: message.id, bytes }, bytes === null ? [] : [bytes]);
         return;
       }
-      case "opened":
-        this.update({ status: "open", pageCount: message.pageCount, page: 1, scale: 1 });
+      case "view": {
+        if (this.state.status === "failed") return;
+        const { pageCount, page, scale } = message;
+        this.update({ status: "open", pageCount, page, scale });
         return;
-      case "view":
-        if (this.state.status === "open") this.update({ ...this.state, page: message.page, scale: message.scale });
-        return;
+      }
       case "failed":
         this.update({ status: "failed", reason: message.reason });
         return;

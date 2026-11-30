@@ -91,12 +91,11 @@ linkService.setViewer(viewer);
 let transport: PageRangeTransport | null = null;
 
 function reportView(): void {
-  post({ type: "view", page: viewer.currentPageNumber, scale: viewer.currentScale });
+  post({ type: "view", pageCount: viewer.pagesCount, page: viewer.currentPageNumber, scale: viewer.currentScale });
 }
 
 eventBus.on("pagesinit", () => {
   viewer.currentScaleValue = "page-width";
-  post({ type: "opened", pageCount: viewer.pagesCount });
   reportView();
 });
 eventBus.on("pagechanging", reportView);

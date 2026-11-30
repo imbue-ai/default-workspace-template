@@ -130,9 +130,9 @@ describe("a PDF's session with its frame", () => {
     session.goToPage(2);
     session.zoom("in");
     expect(sent).toEqual([]);
-    await session.receive({ type: "opened", pageCount: 3 });
-    expect(session.state).toEqual({ status: "open", pageCount: 3, page: 1, scale: 1 });
-    await session.receive({ type: "view", page: 2, scale: 1.5 });
+    await session.receive({ type: "view", pageCount: 3, page: 1, scale: 1.08 });
+    expect(session.state).toEqual({ status: "open", pageCount: 3, page: 1, scale: 1.08 });
+    await session.receive({ type: "view", pageCount: 3, page: 2, scale: 1.5 });
     expect(session.state).toEqual({ status: "open", pageCount: 3, page: 2, scale: 1.5 });
     session.goToPage(9);
     session.zoom("page-width");
@@ -142,9 +142,11 @@ describe("a PDF's session with its frame", () => {
     ]);
   });
 
-  it("takes the frame's word that the document cannot be opened", async () => {
+  it("takes the frame's word that the document cannot be opened, whatever it says after", async () => {
     const { session } = sessionOver(serverFetch());
     await session.receive({ type: "failed", reason: "password" });
+    expect(session.state).toEqual({ status: "failed", reason: "password" });
+    await session.receive({ type: "view", pageCount: 3, page: 1, scale: 1 });
     expect(session.state).toEqual({ status: "failed", reason: "password" });
   });
 

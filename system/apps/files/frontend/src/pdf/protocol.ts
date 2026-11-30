@@ -27,9 +27,9 @@ export type FrameMessage =
   | { type: "range"; begin: number; end: number }
   /** PDF.js wants one of its own files; answered with the same `id`. */
   | { type: "asset"; id: number; kind: AssetKind; filename: string }
-  | { type: "opened"; pageCount: number }
-  /** The page most in view, and the zoom as a multiple of the PDF's own size. */
-  | { type: "view"; page: number; scale: number }
+  /** Where the reader is: the page count, the page most in view, and the zoom as a multiple of the PDF's own size.
+   *  The first one says the document is open. */
+  | { type: "view"; pageCount: number; page: number; scale: number }
   | { type: "failed"; reason: FailureReason }
   /** A link in the document to somewhere outside it was followed. */
   | { type: "link"; url: string; isNewWindow: boolean };
@@ -95,15 +95,16 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
       if (!isWholeNumber(id) || !isAssetKind(kind) || typeof filename !== "string") return null;
       return ASSET_NAMES[kind].test(filename) ? { type: "asset", id, kind, filename } : null;
     }
-    case "opened": {
-      const { pageCount } = message;
-      return isWholeNumber(pageCount) && pageCount > 0 ? { type: "opened", pageCount } : null;
-    }
     case "view": {
-      const { page, scale } = message;
-      return isWholeNumber(page) && typeof scale === "number" && Number.isFinite(scale) && scale > 0
-        ? { type: "view", page, scale }
-        : null;
+      const { pageCount, page, scale } = message;
+      const isView =
+        isWholeNumber(pageCount) &&
+        pageCount > 0 &&
+        isWholeNumber(page) &&
+        typeof scale === "number" &&
+        Number.isFinite(scale) &&
+        scale > 0;
+      return isView ? { type: "view", pageCount, page, scale } : null;
     }
     case "failed": {
       const { reason } = message;

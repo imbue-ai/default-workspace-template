@@ -63,10 +63,15 @@ describe("what the PDF frame may ask of the page", () => {
   it("reads the document's state and the frame's progress", () => {
     expect(readFrameMessage({ type: "booted" })).toEqual({ type: "booted" });
     expect(readFrameMessage({ type: "ready" })).toEqual({ type: "ready" });
-    expect(readFrameMessage({ type: "opened", pageCount: 3 })).toEqual({ type: "opened", pageCount: 3 });
-    expect(readFrameMessage({ type: "opened", pageCount: 0 })).toBeNull();
-    expect(readFrameMessage({ type: "view", page: 2, scale: 1.25 })).toEqual({ type: "view", page: 2, scale: 1.25 });
-    expect(readFrameMessage({ type: "view", page: 2, scale: Number.NaN })).toBeNull();
+    expect(readFrameMessage({ type: "view", pageCount: 3, page: 2, scale: 1.25 })).toEqual({
+      type: "view",
+      pageCount: 3,
+      page: 2,
+      scale: 1.25,
+    });
+    expect(readFrameMessage({ type: "view", pageCount: 0, page: 1, scale: 1 })).toBeNull();
+    expect(readFrameMessage({ type: "view", pageCount: 3, page: 2, scale: Number.NaN })).toBeNull();
+    expect(readFrameMessage({ type: "view", page: 2, scale: 1.25 })).toBeNull();
     expect(readFrameMessage({ type: "failed", reason: "password" })).toEqual({ type: "failed", reason: "password" });
     expect(readFrameMessage({ type: "failed", reason: "something else" })).toBeNull();
   });
