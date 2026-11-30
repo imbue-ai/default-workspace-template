@@ -107,6 +107,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -177,6 +178,10 @@ UPGRADE_AGENTS_KEY = "upgrade_agents"
 
 RECURRING_CHATS_PATH = "/api/recurring-chats"
 DEFAULT_RECURRENCE_TEMPLATE = "chat"
+# The rule of a recurring chat's key (spec section 4.3), the chat app's own: this script is
+# standard library only and cannot import it.
+MAX_RECURRENCE_KEY_LENGTH = 128
+RECURRENCE_KEY_PATTERN = re.compile(rf"[a-z0-9:_.-]{{1,{MAX_RECURRENCE_KEY_LENGTH}}}")
 
 CONNECT_TIMEOUT_SECONDS = 3.0
 # How long a 503 (chat app up, not ready) is retried before it is a failure. The
@@ -1220,31 +1225,14 @@ def main(
     args = parser.parse_args(argv)
     _validate_mode(parser, args)
     resolved_environ = os.environ if environ is None else environ
-    text = _read_message(parser, args, sys.stdin if stdin is None else stdin)
+    resolved_stdin = sys.stdin if stdin is None else stdin
+    if args.recurrence_key is not None:
+        return _run_recurrence_mode(
+            parser, args, resolved_environ, resolved_stdin, post, clock, sleep
+        )
+    text = _read_message(parser, args, resolved_stdin)
     if args.browser_fleet:
         text = wrap_browser_fleet_nudge(text)
-    if args.recurrence_key is not None:
-        return _start_recurrence(
-            chat_app_url(resolved_environ, Path.cwd()),
-            RecurrenceRequest(
-                key=args.recurrence_key,
-                title=args.name,
-                template=DEFAULT_RECURRENCE_TEMPLATE
-                if args.template is None
-                else args.template,
-                labels=_parse_labels(parser, args.label),
-                opening_message=text,
-                request_id=uuid.uuid4().hex
-                if args.request_id is None
-                else args.request_id,
-                is_interrupting=args.interrupt,
-                account=args.account,
-                adopt_chat_id=args.adopt_chat,
-            ),
-            post,
-            clock,
-            sleep,
-        )
     if args.create:
         request = CreateRequest(
             name=args.name,
@@ -1257,6 +1245,39 @@ def main(
     if args.interrupt:
         return _interrupt(args.chat_id, text, resolved_environ, clock, sleep)
     return send(args.chat_id, text, resolved_environ, clock, sleep)
+
+
+def _run_recurrence_mode(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    environ: Mapping[str, str],
+    stdin: IO[str],
+    post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> int:
+    if not RECURRENCE_KEY_PATTERN.fullmatch(args.recurrence_key):
+        print(
+            f"--recurrence-key {args.recurrence_key!r} is not a key: a key is 1 to "
+            f"{MAX_RECURRENCE_KEY_LENGTH} lower-case letters, digits, and the characters "
+            "':', '-', '_' and '.'",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
+    request = RecurrenceRequest(
+        key=args.recurrence_key,
+        title=args.name,
+        template=DEFAULT_RECURRENCE_TEMPLATE if args.template is None else args.template,
+        labels=_parse_labels(parser, args.label),
+        opening_message=_read_message(parser, args, stdin),
+        request_id=uuid.uuid4().hex if args.request_id is None else args.request_id,
+        is_interrupting=args.interrupt,
+        account=args.account,
+        adopt_chat_id=args.adopt_chat,
+    )
+    return _start_recurrence(
+        chat_app_url(environ, Path.cwd()), request, post, clock, sleep
+    )
 
 
 def _create(
