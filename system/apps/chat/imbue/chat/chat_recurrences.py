@@ -405,6 +405,18 @@ def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateIt
 
 
 @pure
+def repeat_of_a_gone_chats_last_request(
+    key: RecurringChatKey, gone: RecurringChatEntry, request_id: str
+) -> RecurrenceFailed | None:
+    """The answer to a call for a key whose chat is gone and whose entry was dropped for it, when the call repeats
+    the key's last finished request: it starts nothing (spec section 4.4), and is told the chat is gone; the answer
+    is not stored, so the next request creates a chat. None for any other call, which goes on as a key's first."""
+    if gone.last_request is None or gone.last_request.request_id != request_id:
+        return None
+    return _failed(f"The chat {gone.chat_id} of the recurring chat {key} is gone")
+
+
+@pure
 def is_any_agent_of_chat_listed(
     chat_id: ChatId, member_agent_ids: Sequence[str], listing: Sequence[AgentInfo]
 ) -> bool:

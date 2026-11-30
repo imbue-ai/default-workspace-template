@@ -15108,3 +15108,19 @@ def test_a_call_for_a_key_whose_chat_a_fresh_listing_still_shows_keeps_its_entry
 
     assert "not one this chat app lists" in answer.answer.detail
     assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
+
+
+def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_nothing_and_drops_the_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q2 of the build's questions on 3d to 3f, and spec section 4.4: a repeat starts nothing, and its caller hears
+    that the chat its run started in is gone; the next request creates a chat."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store, gone_chat_id = _key_whose_chat_is_gone(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    try:
+        answer = _failed(manager.new_recurrence(_DIGEST_KEY, _digest_call(request_id=_DIGEST_FIRST_REQUEST_ID)))
+    finally:
+        manager.stop()
+
+    assert answer.answer.detail == f"The chat {gone_chat_id} of the recurring chat {_DIGEST_KEY} is gone"
+    assert store.read().chats == {} and not argv_log.exists()
