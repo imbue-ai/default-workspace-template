@@ -1448,3 +1448,21 @@ def test_a_recurrence_with_no_chat_app_to_reach_exits_two_with_nothing_on_stdout
     assert captured.out == ""
     assert "could not connect" in captured.err
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_answered_404_exits_two_at_once(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A chat app from before the operation has no such route; unlike a send's 404, which can
+    be a chat not listed yet, this one does not clear by asking again."""
+    fake_chat_app.answers = [(404, {"detail": "Not Found"})]
+
+    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 2
+    assert slept == []
+    assert len(fake_chat_app.posted) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Not Found" in captured.err
+    assert _mngr_calls(fake_mngr) == []
