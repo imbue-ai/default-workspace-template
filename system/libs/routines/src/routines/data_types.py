@@ -2,6 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import Literal
 from typing import Self
 
 from pydantic import ConfigDict
@@ -386,6 +387,24 @@ class WakeOutcome(FrozenModel):
     summary: str = Field(description="One line about it")
     chat_id: str | None = Field(description="The chat it ran in; None when none could be made")
     warnings: tuple[RunWarning, ...] = Field(description="What was worth saying beside the outcome")
+
+
+class RecurrenceStarted(FrozenModel):
+    """``newRecurrence`` answered ``started``: the chat is on a new recurrence, whose agent has taken the opening
+    message."""
+
+    outcome: Literal["started"] = Field(default="started", description="Names the answer")
+    chat_id: str = Field(description="The chat's id")
+    agent_id: str = Field(description="The new recurrence's agent")
+    recurrence: int = Field(ge=1, description="The recurrence's number, from 1")
+    recurrence_id: str = Field(description="The recurrence's own id")
+    is_chat_created: bool = Field(description="Whether the call created the chat")
+    is_busy_replaced: bool = Field(description="Whether the call replaced a recurrence that was still going")
+    opening_event_id: str | None = Field(
+        description="The transcript event that opens the recurrence; None for a chat the call created"
+    )
+    name: str = Field(description="The agent's mngr name")
+    display_name: str = Field(description="The chat's title")
 
 
 class TickReport(FrozenModel):

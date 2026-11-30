@@ -1,10 +1,14 @@
+from datetime import timedelta
+
 from pydantic import Field
 
 from imbue.imbue_common.frozen_model import FrozenModel
+from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import SendVerdict
 
@@ -14,6 +18,17 @@ class ScriptedChat(FrozenModel):
 
     statuses: tuple[ChatStatusWord, ...] = Field(description="The status answered on each poll; the last repeats")
     reply: str | None = Field(description="The agent's message once the chat is idle; None for no reply")
+
+
+class RecurrenceCall(FrozenModel):
+    """One call of ``newRecurrence``, as the scripted app took it."""
+
+    routine_id: RoutineId = Field(description="Whose key")
+    title: str = Field(description="The recipe's title")
+    opening_message: str = Field(description="The opening message")
+    request_id: RecurrenceRequestId = Field(description="The caller's id for the call")
+    adopt_chat_id: str | None = Field(description="The chat named to take up")
+    wait: timedelta = Field(description="How long the caller waits for the answer")
 
 
 class ScriptedChatApp(ChatAppInterface):
@@ -40,6 +55,10 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=set, description="Which status polls, counted from 0 over every chat, the app cannot answer"
     )
     poll_attempts: int = Field(default=0, description="How many status polls were asked for, refused ones included")
+    recurrence_answers: list[RecurrenceStarted] = Field(
+        default_factory=list, description="What each call of newRecurrence answers, in order; the last repeats"
+    )
+    calls: list[RecurrenceCall] = Field(default_factory=list, description="Every call of newRecurrence, in order")
 
     def script(self, chat_id: str, statuses: tuple[ChatStatusWord, ...], reply: str | None) -> None:
         self.chats[chat_id] = ScriptedChat(statuses=statuses, reply=reply)
@@ -89,6 +108,27 @@ class ScriptedChatApp(ChatAppInterface):
 
     def find_chat(self, routine_id: RoutineId) -> str | None:
         return self.findable.get(routine_id)
+
+    def new_recurrence(
+        self,
+        routine_id: RoutineId,
+        title: str,
+        opening_message: str,
+        request_id: RecurrenceRequestId,
+        adopt_chat_id: str | None,
+        wait: timedelta,
+    ) -> RecurrenceStarted:
+        self.calls.append(
+            RecurrenceCall(
+                routine_id=routine_id,
+                title=title,
+                opening_message=opening_message,
+                request_id=request_id,
+                adopt_chat_id=adopt_chat_id,
+                wait=wait,
+            )
+        )
+        return self.recurrence_answers.pop(0) if len(self.recurrence_answers) > 1 else self.recurrence_answers[0]
 
     def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
         if self.is_create_refused:

@@ -2,6 +2,7 @@ from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
 from datetime import datetime
+from datetime import timedelta
 from datetime import tzinfo
 from pathlib import Path
 
@@ -9,11 +10,13 @@ from pydantic import Field
 
 from imbue.imbue_common.mutable_model import MutableModel
 from routines.data_types import LoadedRoutine
+from routines.data_types import RecurrenceStarted
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineState
 from routines.data_types import RunEvent
 from routines.paths import RoutinesPaths
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import SendVerdict
@@ -156,6 +159,18 @@ class ChatAppInterface(MutableModel, ABC):
     @abstractmethod
     def find_chat(self, routine_id: RoutineId) -> str | None:
         """The id of an agent already carrying the routine (its label, or the retired runner's); None for none."""
+
+    @abstractmethod
+    def new_recurrence(
+        self,
+        routine_id: RoutineId,
+        title: str,
+        opening_message: str,
+        request_id: RecurrenceRequestId,
+        adopt_chat_id: str | None,
+        wait: timedelta,
+    ) -> RecurrenceStarted:
+        """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence, waiting for the answer."""
 
     @abstractmethod
     def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:

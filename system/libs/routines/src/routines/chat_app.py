@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import urllib.parse
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -13,11 +14,13 @@ import httpx
 from loguru import logger
 from pydantic import Field
 
+from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatCreateError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import SendVerdict
 from routines.registry import chat_app_url
@@ -37,6 +40,8 @@ LIST_TIMEOUT_SECONDS: Final[float] = 60.0
 # The label a routine's chat carries, and the one the retired automation runner gave its agent.
 ROUTINE_LABEL: Final[str] = "routine"
 LEGACY_AUTOMATION_LABEL: Final[str] = "automation"
+# A routine's chat is the recurring chat under this key.
+ROUTINE_KEY_PREFIX: Final[str] = "routine:"
 _EVENTS_PAGE_LIMIT: Final[int] = 200
 _ASSISTANT_MESSAGE_TYPE: Final[str] = "assistant_message"
 
@@ -64,6 +69,11 @@ def workspace_label(environ: dict[str, str]) -> str:
         if isinstance(host_name, str):
             return host_name
     return ""
+
+
+def _routine_recurrences_path(routine_id: RoutineId) -> str:
+    key = f"{ROUTINE_KEY_PREFIX}{routine_id}"
+    return f"/api/recurring-chats/{urllib.parse.quote(key, safe=':')}/recurrences"
 
 
 def _newest_assistant_text(events: list[dict[str, Any]]) -> str | None:
@@ -211,6 +221,29 @@ class HttpChatApp(ChatAppInterface):
             )
             cursor = None if is_last_page else last_event_id
         return newest
+
+    def new_recurrence(
+        self,
+        routine_id: RoutineId,
+        title: str,
+        opening_message: str,
+        request_id: RecurrenceRequestId,
+        adopt_chat_id: str | None,
+        wait: timedelta,
+    ) -> RecurrenceStarted:
+        labels = {ROUTINE_LABEL: str(routine_id)}
+        workspace = workspace_label(self.environ)
+        if workspace:
+            labels["workspace"] = workspace
+        body = {
+            "recipe": {"title": title, "template": AUTOMATION_TEMPLATE, "labels": labels},
+            "opening_message": opening_message,
+            "request_id": str(request_id),
+            "interrupt": True,
+            "adopt_chat_id": adopt_chat_id,
+        }
+        response = self._request_until_ready("POST", _routine_recurrences_path(routine_id), body, wait.total_seconds())
+        return RecurrenceStarted.model_validate(response.json())
 
     def _run_mngr(self, argv: list[str], timeout_seconds: float) -> subprocess.CompletedProcess[str]:
         """Run ``uv run --no-sync mngr <argv>`` from the repo root; raises OSError or TimeoutExpired as they come."""
