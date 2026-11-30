@@ -11576,7 +11576,7 @@ _DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest"
 _DIGEST_OPENING_MESSAGE: Final[str] = "Write today's digest"
 
 
-def _digest_call(request_id: str | None = None) -> RecurrenceCall:
+def _digest_call(request_id: str | None = None, account: str | None = None) -> RecurrenceCall:
     """A routine's call for its recurring chat, under a request id of its own unless one is given."""
     return RecurrenceCall(
         recipe=RecurrenceRecipe(
@@ -11585,7 +11585,7 @@ def _digest_call(request_id: str | None = None) -> RecurrenceCall:
         opening_message=_DIGEST_OPENING_MESSAGE,
         request_id=request_id if request_id is not None else uuid4().hex,
         interrupt=False,
-        account=None,
+        account=account,
     )
 
 
@@ -11825,5 +11825,22 @@ def test_a_keys_first_call_with_nothing_signed_in_is_refused_no_account_and_touc
 
     assert refusal.reason is RecurrenceRefusalReason.NO_ACCOUNT
     assert refusal.detail == "Connect an AI provider to start chatting."
+    assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
+
+
+def test_a_keys_first_call_naming_an_account_that_is_not_signed_in_is_refused_and_touches_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: another account is signed in, and the call does not fall back to it."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    try:
+        refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call(account=f"acct-{uuid4().hex}")))
+    finally:
+        manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+    assert "signed out" in refusal.detail
     assert store.read() == RecurringChatsFile()
     assert not argv_log.exists()
