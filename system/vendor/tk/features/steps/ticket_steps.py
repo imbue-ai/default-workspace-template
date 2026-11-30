@@ -309,6 +309,12 @@ def step_run_command_no_stdin(context, command):
     context.returncode = result.returncode
 
 
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" on the created ticket')
+def step_run_command_on_created_ticket(context, command):
+    """Run a command with the most recently created ticket's id as its last argument."""
+    step_run_command(context, f"{command} {context.last_created_id}")
+
+
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" in recurrence "(?P<recurrence_id>[^"]+)"')
 def step_run_command_as_agent_in_recurrence(context, command, agent_name, recurrence_id):
     """Run a command as an agent of a recurring chat, which carries its
