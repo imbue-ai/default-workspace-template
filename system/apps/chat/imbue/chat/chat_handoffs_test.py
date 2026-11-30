@@ -1613,7 +1613,7 @@ class _SwitchJournal(MutableModel):
     def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
         command = self.workspace.build_create_command(spec)
         self.built_create_line = " ".join(command[1:])
-        self.note(f"built the create of {spec.model_dump(mode='json')}")
+        self.note(f"built the create of {spec.model_dump(mode='json', exclude_none=True)}")
         return command
 
     def stop_agent(self, agent_info: AgentInfo) -> None:

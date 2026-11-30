@@ -8649,6 +8649,35 @@ def test_a_handoff_moves_a_chat_to_a_new_agent_on_another_harness(
         manager.stop()
 
 
+def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_same_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Choice 24, point 5: a switch inside a recurrence passes the retiring agent's ``recurrence_id`` label on, as
+    the successor's label and variable. It is copied, not made from the retiring agent's id: here the recurrence
+    began on an earlier agent."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    first = f"agent-{uuid4().hex}"
+    recurrence_id = f"recurrence-agent-{uuid4().hex}"
+    seed_agent_state(
+        manager,
+        first,
+        name="Chat-1",
+        labels={"display_name": "Chat 1", "account": "acct-anthropic", RECURRENCE_ID_LABEL_KEY: recurrence_id},
+    )
+    try:
+        manager.begin_handoff(ChatId(first), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(first))
+        successor = manager.get_agent_by_id(record.agents[1].agent_id)
+    finally:
+        manager.stop()
+
+    create_line = next(line for line in argv_log.read_text().splitlines() if line.startswith("create "))
+    assert f"--label recurrence_id={recurrence_id}" in create_line
+    assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in create_line
+    assert successor is not None and successor.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+
+
 def test_a_fresh_start_switch_is_pushed_as_one_so_the_page_shows_no_handoff(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:

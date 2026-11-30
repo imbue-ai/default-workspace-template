@@ -462,6 +462,9 @@ class SuccessorCreateSpec(FrozenModel):
     create_template: CreateTemplate = Field(
         default=CreateTemplate.CHAT, description="The role template the successor is built from"
     )
+    recurrence_id: RecurrenceId | None = Field(
+        default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
+    )
 
 
 class SuccessorCreation(FrozenModel):
@@ -488,6 +491,9 @@ class SuccessorCreation(FrozenModel):
             "``KEY=VALUE`` labels beyond the chat membership and its idle compaction setting, which every "
             "successor carries"
         ),
+    )
+    recurrence_id: RecurrenceId | None = Field(
+        default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
     )
 
 
@@ -642,6 +648,7 @@ class ReplacementSteps:
                 *creation.labels,
             ),
             create_template=creation.create_template,
+            recurrence_id=creation.recurrence_id,
         )
         command = self._deps.build_create_command(spec)
         first_error = self._run_create(chat_id, command, spec.harness)
@@ -1172,7 +1179,7 @@ class HandoffRunner:
         )
         stopper.start()
         try:
-            successor_state = self._create_successor(chat_id, handoff_id, handoff)
+            successor_state = self._create_successor(chat_id, handoff_id, retiring, handoff)
         finally:
             # The plain join: ``ObservableThread.join`` would raise the stop's failure over the create's.
             threading.Thread.join(stopper)
@@ -1191,9 +1198,12 @@ class HandoffRunner:
             return _retiring_entry(self._current(chat_id, handoff_id)[0], handoff)
         return self._replacement.close_retiring_entry(chat_id, handoff_id, retiring, handoff.chat_name)
 
-    def _create_successor(self, chat_id: ChatId, handoff_id: str, handoff: ChatHandoffRecord) -> AgentStateItem | None:
+    def _create_successor(
+        self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
+    ) -> AgentStateItem | None:
         """Create the successor under its pre-minted id, or adopt one an earlier attempt already made.
 
+        A switch inside a recurrence stays in it: the successor is an agent of the retiring agent's recurrence.
         Returns its tracked state, or None once the failed phase has been written.
         """
         creation = SuccessorCreation(
@@ -1204,6 +1214,7 @@ class HandoffRunner:
             harness=handoff.target_harness,
             account_id=handoff.target_account_id,
             project_label=handoff.project_label,
+            recurrence_id=self._recurrence_of(retiring.agent_id),
         )
         try:
             return self._replacement.create_successor(
@@ -1215,6 +1226,13 @@ class HandoffRunner:
             error = str(e)
         self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
         return None
+
+    def _recurrence_of(self, agent_id: str) -> RecurrenceId | None:
+        """The recurrence the agent's ``recurrence_id`` label names, read off its tracked labels, since the record
+        has no field for it; None for an agent without the label, or one mngr no longer lists."""
+        agent_state = self._deps.get_agent_state(agent_id)
+        label = None if agent_state is None else agent_state.labels.get(RECURRENCE_ID_LABEL_KEY)
+        return None if label is None else RecurrenceId(label)
 
     def _track_successor_on_its_model(
         self, chat_id: ChatId, handoff_id: str, successor_state: AgentStateItem, handoff: ChatHandoffRecord
@@ -1394,7 +1412,9 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
         id=spec.agent_id,
         name=chat_name,
         state="RUNNING",
-        labels=created_chat_agent_labels(spec.name, spec.account_id, spec.project_id, spec.extra_labels, None),
+        labels=created_chat_agent_labels(
+            spec.name, spec.account_id, spec.project_id, spec.extra_labels, spec.recurrence_id
+        ),
         work_dir=str(work_dir),
         harness=spec.harness,
     )
