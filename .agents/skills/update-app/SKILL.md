@@ -236,15 +236,15 @@ The thorough pass is the harden worker's, on its own instance.
 For an app, step 4's call has already refreshed or opened the window. By hand,
 that is `uv run --no-sync workspace-layout refresh --app <name>` (every page of
 the app, on every client), or
-`uv run --no-sync workspace-layout open <name>` when no window is open.
-Anything else about windows is the `manage-desktop` skill. A service has no
-window.
+`uv run --no-sync workspace-layout open <name>` when no window is open. A
+service has no window.
 
-With the change on screen, commit it and start its test gate in the
-background: what `uv run --no-sync app-manifest select-tests --diff-base <the
-commit before the change>` prints, through `run_in_background.py`. Without
-waiting for it (what it finds is a follow-up fix), tell the user what changed,
-release the lease, and end the turn.
+With the change on screen, commit it and start its test gate: run what
+`uv run --no-sync app-manifest select-tests --diff-base <the commit before the
+change>` prints through
+`system/scripts/workspace_bare_scripts/run_in_background.py`. Without waiting
+for it (what it finds is a follow-up fix), tell the user what changed, release
+the lease, and end the turn.
 
 ## Step 6: Harden the change
 
