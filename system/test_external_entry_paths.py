@@ -23,7 +23,6 @@ from entry_points_testing import (
 
 # (path, arguments) for each bare path an outside caller runs; every one is harmless.
 _BARE_CALLS: tuple[tuple[Path, tuple[str, ...]], ...] = (
-    (SYSTEM_SCRIPTS / "seed_welcome_chat.py", ("--help",)),
     (SYSTEM_SCRIPTS / "message_chat.py", ("--help",)),
     (SYSTEM_SCRIPTS / "forward_port.py", ("--help",)),
     (SYSTEM_SCRIPTS / "backup_lease.py", ("--help",)),

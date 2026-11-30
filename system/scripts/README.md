@@ -74,9 +74,7 @@ needs a directory put on `sys.path`, and each stub says which. See
   command with one `data/.secrets/<name>.env` file's variables in its
   environment; the one sanctioned reader of that directory, which
   `agent_secrets_guard.sh` enforces -- see the `connect-external-service`
-  skill), `seed_welcome_chat.py` (open the workspace's first chat on the
-  conversation the Imbue Studio app had before the workspace existed; run through
-  `mngr exec` by the Imbue Studio app), `backup_lease.py` (take, renew, give
+  skill), `backup_lease.py` (take, renew, give
   back, read, or hold around a command the backup lease, the file under `/run`
   that keeps two backup operations apart; the workspace's own backup setup
   takes it, and the Imbue Studio app's restore, backup-service update and
