@@ -4008,9 +4008,12 @@ class AgentManager:
                 return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
             if account_refusal is not None:
                 return account_refusal
-            self._write_recurring_chats_locked(
-                recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
-            )
+            try:
+                self._write_recurring_chats_locked(
+                    recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
+                )
+            except RecurringChatsError as e:
+                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
         return self._recurrence_runner().create_recurring_chat(key, call, chat_id)
 
     def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:
