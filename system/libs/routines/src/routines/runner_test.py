@@ -51,6 +51,7 @@ from routines.runner import Runner
 from routines.runner import read_result
 from routines.runner import reap_in_background
 from routines.state import FileStateStore
+from routines.testing import started_answer
 from routines.testing import wait_for_last_run
 from routines.testing import write_app_definition
 
@@ -290,6 +291,7 @@ def test_a_skill_run_wakes_the_chat_and_records_it(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp
 ) -> None:
     _skill_routine(definitions)
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script(
         "agent-created", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done: 3 messages summarized.\nMore."
     )
@@ -299,7 +301,9 @@ def test_a_skill_run_wakes_the_chat_and_records_it(
     assert event.outcome is RunOutcome.SUCCEEDED
     assert event.summary == "Done: 3 messages summarized."
     assert event.chat_id == "agent-created"
-    assert chat_app.created == [("Morning digest", SYNC, "/digest")]
+    assert [(call.routine_id, call.title, call.opening_message) for call in chat_app.calls] == [
+        (SYNC, "Morning digest", "/digest")
+    ]
     assert states.read(SYNC).chat_id == "agent-created"
     assert states.read(SYNC).last_run is not None
 
@@ -312,6 +316,7 @@ def test_a_skill_run_whose_agent_waits_on_the_user_is_recorded_blocked_and_notif
     ledger: FileLedger,
 ) -> None:
     _skill_routine(definitions)
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script(
         "agent-created", (ChatStatusWord.WORKING, ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered."
     )
@@ -325,25 +330,6 @@ def test_a_skill_run_whose_agent_waits_on_the_user_is_recorded_blocked_and_notif
         "RunBlockedEvent",
         "RunFinishedEvent",
     ]
-
-
-def test_a_busy_chat_is_restarted_and_the_run_carries_the_warning(
-    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp
-) -> None:
-    _skill_routine(definitions)
-    states.update(SYNC, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "agent-old")))
-    chat_app.script(
-        "agent-old", (ChatStatusWord.WORKING, ChatStatusWord.WORKING, ChatStatusWord.IDLE, ChatStatusWord.IDLE), "ok"
-    )
-
-    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
-
-    assert event.outcome is RunOutcome.SUCCEEDED
-    assert event.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
-    last_run = states.read(SYNC).last_run
-    assert last_run is not None and last_run.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
-    assert chat_app.verbs == [("agent-old", "stop"), ("agent-old", "start")]
-    assert chat_app.sent == [("agent-old", "/clear"), ("agent-old", "/digest")]
 
 
 def test_the_tick_closes_off_a_run_whose_process_is_gone(
@@ -483,6 +469,7 @@ def test_a_wake_inside_a_command_run_records_the_waiting_agent_on_that_run(
 ) -> None:
     """What ``routines wake`` does from inside a command routine's run: the same books as a skill run's."""
     _command_routine(definitions, "true")
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
     run_id = RunId.generate()
     ledger.append(
@@ -522,6 +509,7 @@ def test_a_wake_of_another_routines_chat_inside_a_run_records_the_block_on_the_r
     run's, the chat is weekly-check's."""
     _command_routine(definitions, "true")
     weekly_check = RoutineId("weekly-check")
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
     run_id = RunId.generate()
     _record_current_run(states, run_id, os.getpid(), runner.clock.now(), trigger=RunTrigger.MANUAL)
@@ -541,6 +529,7 @@ def test_a_wake_of_another_routines_chat_inside_a_run_records_the_block_on_the_r
 def test_a_wake_outside_any_run_only_keeps_the_chat(
     runner: Runner, chat_app: ScriptedChatApp, notifier: RecordingNotifier, ledger: FileLedger, states: FileStateStore
 ) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.ATTENTION, ChatStatusWord.IDLE), "Answered.")
 
     outcome = runner.wake(SYNC, None, None, "Weekly check-up", "caretaker", timedelta(hours=1))

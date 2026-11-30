@@ -13,6 +13,7 @@ from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
+from uuid import uuid4
 
 from loguru import logger
 from pydantic import Field
@@ -52,6 +53,7 @@ from routines.paths import RUNS_DIRNAME
 from routines.paths import RoutinesPaths
 from routines.primitives import LEDGER_DIRNAME
 from routines.primitives import RUN_EVENTS_SOURCE
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunKind
@@ -386,6 +388,7 @@ class Runner(MutableModel):
             title=title,
             skill=skill,
             known_chat_id=self.states.read(routine_id).chat_id,
+            request_id=RecurrenceRequestId(uuid4().hex),
             timeout=timeout,
             chat_app=self.chat_app,
             clock=self.clock,

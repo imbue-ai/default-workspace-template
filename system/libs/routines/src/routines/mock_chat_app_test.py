@@ -138,7 +138,15 @@ class ScriptedChatApp(ChatAppInterface):
 
 
 class BrokenChatApp(ScriptedChatApp):
-    """A chat app whose status read fails in a way the wake does not expect."""
+    """A chat app whose call fails in a way the wake does not expect."""
 
-    def chat_status(self, chat_id: str) -> ChatStatusWord | None:
+    def new_recurrence(
+        self,
+        routine_id: RoutineId,
+        title: str,
+        opening_message: str,
+        request_id: RecurrenceRequestId,
+        adopt_chat_id: str | None,
+        wait: timedelta,
+    ) -> RecurrenceAnswer:
         raise OSError("the socket vanished")
