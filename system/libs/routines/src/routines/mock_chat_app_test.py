@@ -55,6 +55,10 @@ class ScriptedChatApp(ChatAppInterface):
     refused_poll_attempts: set[int] = Field(
         default_factory=set, description="Which status polls, counted from 0 over every chat, the app cannot answer"
     )
+    unanswered_poll_attempts: set[int] = Field(
+        default_factory=set,
+        description="Which status polls, counted from 0 over every chat, the app gives no answer to",
+    )
     poll_attempts: int = Field(default=0, description="How many status polls were asked for, refused ones included")
     recurrence_answers: list[RecurrenceAnswer] = Field(
         default_factory=list, description="What each call of newRecurrence answers, in order; the last repeats"
@@ -76,6 +80,8 @@ class ScriptedChatApp(ChatAppInterface):
         self.poll_attempts = attempt + 1
         if self.is_list_refused or attempt in self.refused_poll_attempts:
             raise ChatAppError("The chat app answered 500 for the chat list.")
+        if attempt in self.unanswered_poll_attempts:
+            raise ChatAppNoAnswerError("The chat app could not be reached (connection refused).")
         if self.unlisted_polls_by_chat.get(chat_id, 0) > 0:
             self.unlisted_polls_by_chat[chat_id] -= 1
             return None
