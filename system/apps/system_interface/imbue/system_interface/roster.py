@@ -2,7 +2,8 @@
 
 The owner first (under ``user:<id>`` once they have heartbeated as an account, else the synthetic ``owner`` key),
 then every account the people's grants name, then every account a domain grant admitted (anyone with a presence
-record whose email's domain the grants still name), then every invited email, then every visiting agent the
+record whose email's domain the grants still name), then every invited email that no listed person carries, then
+every visiting agent the
 gateway's grants name, and the workspace's own agent last. A person's name and picture are their profile, else what
 their arrival or the desktop's identities sidecar recorded of them; an invited email has neither; a visiting agent
 has the name it joined under; the workspace agent is named after the workspace and pictured by the selected avatar
@@ -268,9 +269,17 @@ class RosterSource(MutableModel):
     def document(self, now: datetime) -> RosterDocument:
         presence_by_key = self.presence.presence_by_participant(now)
         grants = self.share_grants.read_grants()
+        people = self._people(grants, presence_by_key, now)
+        # Imbue Cloud grants a new workspace to its owner's address, and an address may be granted beside the
+        # account it belongs to. Either way the person is listed already, and is no invitation still out.
+        people_emails = {entry.email.casefold() for entry in people if entry.email}
         entries = [
-            *self._people(grants, presence_by_key, now),
-            *self._invited(grants),
+            *people,
+            *(
+                entry
+                for entry in self._invited(grants)
+                if entry.email is None or entry.email.casefold() not in people_emails
+            ),
             *self._visiting_agents(now),
             self._workspace_agent(),
         ]

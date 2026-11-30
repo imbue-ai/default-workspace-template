@@ -170,6 +170,33 @@ def test_a_shared_workspace_lists_the_owner_first_then_grants_invited_and_visiti
     assert {entry.color for entry in document.participants} <= set(PARTICIPANT_COLORS)
 
 
+def test_an_address_granted_beside_the_person_it_belongs_to_is_not_listed_as_invited(tmp_path: Path) -> None:
+    """Imbue Cloud grants a new workspace to its owner's own address, which is no invitation still out."""
+    source = _source(tmp_path)
+    source.share_grants.share_grants_path.write_text(
+        '[workspace]\nusers = ["user-bob-4471"]\nemails = ["Owner@Example.com", "bob@example.com", "friend@example.com"]\n'
+    )
+    source.presence.heartbeat(_OWNER, _T0)
+    source.presence.heartbeat(_BOB, _T0)
+
+    document = source.document(_T0)
+
+    assert _keys(document) == [
+        "user:user-owner-9c21",
+        "user:user-bob-4471",
+        "email:friend@example.com",
+        "workspace-agent",
+    ]
+
+
+def test_an_owners_address_is_still_listed_as_invited_until_the_owner_is_known_by_it(tmp_path: Path) -> None:
+    source = _source(tmp_path)
+    source.share_grants.share_grants_path.write_text('[workspace]\nemails = ["owner@example.com"]\n')
+    source.presence.heartbeat(_ANONYMOUS_OWNER, _T0)
+
+    assert _keys(source.document(_T0)) == ["owner", "email:owner@example.com", "workspace-agent"]
+
+
 def test_a_person_a_domain_grant_admitted_is_listed_from_their_presence_while_the_domain_is_granted(
     tmp_path: Path,
 ) -> None:

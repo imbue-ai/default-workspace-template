@@ -508,7 +508,9 @@ pushed never pushed again): the owner first, then every account the workspace-le
 domain grant admitted (a domain grant names nobody, so these are the presence
 records whose email's domain the grants still name; their entries are marked
 `is_admitted_by_domain`, and a revoked domain takes them off the roster), then
-every invited email still in the grants, then every visiting agent of
+every invited email still in the grants (but for an address a person already
+listed carries, such as the owner's own, which Imbue Cloud grants a new
+workspace to), then every visiting agent of
 `data/.secrets/agent_access/grants.toml` (both documents parsed by the
 `share_grants` library the gateway parses them with), and the workspace's own
 agent last, named after the workspace and pictured by the selected avatar.
