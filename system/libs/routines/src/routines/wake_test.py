@@ -218,6 +218,26 @@ def test_a_call_that_got_no_answer_is_repeated_with_the_same_request_id(
     assert [call.request_id for call in chat_app.calls] == [REQUEST_ID, REQUEST_ID, REQUEST_ID]
 
 
+def test_a_chat_app_that_gives_no_answer_until_the_deadline_times_the_run_out_and_interrupts_nothing(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.unanswered_call_attempts = set(range(10_000))
+    chat_app.script("agent-1", (ChatStatusWord.WORKING,), None)
+
+    outcome, _, known = _wake(chat_app, clock, "agent-1", timeout=timedelta(minutes=2))
+
+    assert outcome == WakeOutcome(
+        outcome=RunOutcome.TIMED_OUT,
+        summary="The chat app could not be reached (the connection dropped).",
+        chat_id="agent-1",
+        warnings=(),
+    )
+    assert clock.now() - TEST_NOW >= timedelta(minutes=2)
+    assert chat_app.verbs == []
+    assert known == []
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
