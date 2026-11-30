@@ -110,6 +110,18 @@ def _replacement_in_flight_entry() -> RecurringChatEntry:
     )
 
 
+def _first_call_entry() -> RecurringChatEntry:
+    """A key's entry while its first call creates the chat (spec section 5.1, between steps 2 and 4)."""
+    return RecurringChatEntry(
+        chat_id=ChatId(_agent_id()),
+        recurrence=0,
+        started_at=None,
+        last_request=None,
+        in_flight=_call_in_flight(handoff_id=None),
+        abandoned_requests=(),
+    )
+
+
 def test_the_example_file_of_the_spec_parses_and_serializes_back_to_the_same_json() -> None:
     parsed = RecurringChatsFile.model_validate_json(_EXAMPLE_FILE)
 
@@ -257,3 +269,12 @@ def test_a_key_outside_the_syntax_is_refused(key: str) -> None:
         RecurringChatKey(key)
     with pytest.raises(ValidationError, match="key"):
         RecurringChatsFile.model_validate({"chats": {key: _replacement_in_flight_entry()}})
+
+
+def test_an_entry_whose_first_call_is_in_flight_has_no_start() -> None:
+    entry = _first_call_entry()
+
+    with pytest.raises(ValidationError, match="recurrence 0"):
+        entry.model_validate(
+            {**entry.model_dump(), "started_at": datetime(2026, 11, 26, 9, 0, 4, tzinfo=timezone.utc)}
+        )

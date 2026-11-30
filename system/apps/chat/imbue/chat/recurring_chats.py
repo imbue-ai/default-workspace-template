@@ -21,6 +21,7 @@ from uuid import uuid4
 from pydantic import Field
 from pydantic import GetCoreSchemaHandler
 from pydantic import ValidationError
+from pydantic import model_validator
 from pydantic_core import CoreSchema
 from pydantic_core import core_schema
 
@@ -59,6 +60,11 @@ class RecurringChatKey(str):
 
 class RecurringChatsError(RuntimeError):
     """The pointer file could not be read or written."""
+
+
+class InvalidRecurringChatsError(RecurringChatsError, ValueError):
+    """A pointer file whose entries contradict what they say; raised inside validation, so pydantic reports it as a
+    ``ValidationError`` and the store's read turns it into an ``UnreadableRecurringChatsError``."""
 
 
 class UnknownRecurringChatsVersionError(RecurringChatsError):
@@ -137,6 +143,15 @@ class RecurringChatEntry(FrozenModel):
     abandoned_requests: tuple[str, ...] = Field(
         description="The permission requests still pending when the recurrence that made them was replaced"
     )
+
+    @model_validator(mode="after")
+    def _check_the_recurrence_agrees_with_its_start_and_its_call(self) -> Self:
+        """Recurrence 0 is the key's first call, still creating the chat: it has no start yet."""
+        if self.recurrence == 0 and self.started_at is not None:
+            raise InvalidRecurringChatsError(
+                f"chat {self.chat_id}: recurrence 0 has not started, but started_at is {self.started_at}"
+            )
+        return self
 
 
 class RecurringChatsFile(FrozenModel):
