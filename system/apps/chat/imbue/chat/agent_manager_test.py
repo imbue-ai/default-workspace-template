@@ -11485,6 +11485,34 @@ def test_a_switch_to_a_room_is_a_fresh_start_handoff_to_the_room_harness_on_no_a
         manager.stop()
 
 
+def test_a_switch_into_a_room_off_an_agent_of_a_recurrence_creates_the_room_in_the_same_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Choice 24, point 5: a room's create takes no template and clears the create defaults' labels and
+    environment, and its reader is still an agent of the recurrence, by label and by variable."""
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, [])
+    first = f"agent-{uuid4().hex}"
+    recurrence_id = f"recurrence-agent-{uuid4().hex}"
+    seed_agent_state(
+        manager,
+        first,
+        name="Chat-1",
+        labels={"display_name": "Chat 1", "account": "acct-anthropic", RECURRENCE_ID_LABEL_KEY: recurrence_id},
+    )
+    try:
+        manager.begin_switch(ChatId(first), "", "", "m-1", HeldSendOrigin.CLIENT, kind=ChatKind.ROOM)
+        record = _wait_until_settled(store, ChatId(first))
+        room = manager.get_agent_by_id(record.agents[1].agent_id)
+    finally:
+        manager.stop()
+
+    create_line = next(line for line in argv_log.read_text().splitlines() if line.startswith("create "))
+    assert "--type room" in create_line
+    assert f"--label recurrence_id={recurrence_id}" in create_line
+    assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in create_line
+    assert room is not None and room.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
+
+
 def test_a_chat_that_is_a_room_already_is_not_switched_to_a_room_again(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
