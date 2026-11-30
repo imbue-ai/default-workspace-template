@@ -116,3 +116,14 @@ Feature: Ticket Creation
     Then the command should succeed
     And the created ticket should have field "agent" with value "Updates"
     And the created ticket should not contain "recurrence_id:"
+
+  Scenario: A ticket keeps its recurrence id through its start and its close
+    When I run "ticket create 'Lease'" as agent "Updates" in recurrence "recurrence-agent-1"
+    And I run "ticket start" on the created ticket
+    Then the command should succeed
+    And the created ticket should have field "status" with value "in_progress"
+    And the created ticket should have field "recurrence_id" with value "recurrence-agent-1"
+    When I run "ticket close" on the created ticket
+    Then the command should succeed
+    And the created ticket should have field "status" with value "closed"
+    And the created ticket should have field "recurrence_id" with value "recurrence-agent-1"
