@@ -9583,3 +9583,32 @@ def test_reading_or_removing_a_key_that_does_not_fit_is_answered_400_invalid(
     assert response.status_code == 400
     answer = response.get_json()
     assert sorted(answer) == ["detail", "outcome"] and answer["outcome"] == "invalid"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", f"/api/recurring-chats/{_RECURRING_KEY}/recurrences"),
+        ("GET", f"/api/recurring-chats/{_RECURRING_KEY}"),
+        ("DELETE", f"/api/recurring-chats/{_RECURRING_KEY}"),
+    ],
+)
+def test_a_secondary_chat_app_refuses_every_recurring_chats_route_unavailable_and_touches_nothing(
+    method: str, path: str, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.2: a preview of the chat app acts on no chat of the live workspace."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = _store_pointing_at(chat_id)
+    entry_before = store.read().chats[RecurringChatKey(_RECURRING_KEY)]
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr_binary, store=store, is_secondary=True)
+    seed_agent_state(manager, chat_id, name="Morning-digest")
+    try:
+        response = client.open(path, method=method, json=_recurrence_body() if method == "POST" else None)
+    finally:
+        manager.stop()
+
+    assert response.status_code == 409, response.get_data(as_text=True)
+    answer = response.get_json()
+    assert (answer["outcome"], answer["reason"]) == ("refused", "unavailable")
+    assert store.read().chats == {RecurringChatKey(_RECURRING_KEY): entry_before} and not argv_log.exists()
