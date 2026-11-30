@@ -1686,10 +1686,10 @@ def test_a_recurrence_key_of_128_characters_is_sent_as_it_is(
     "argv, complaint",
     [
         (["--recurrence-key", "update", _CHAT_ID, "-m", "x"], "takes no chat id"),
-        (["--recurrence-key", "update", "--create", "-m", "x"], "--create"),
+        (["--recurrence-key", "update", "--create", "-m", "x"], "are two modes"),
         (
             ["--recurrence-key", "update", "--browser-fleet", "-m", "x"],
-            "--browser-fleet",
+            "does not apply to --recurrence-key",
         ),
         (
             ["--recurrence-key", "update", "--label", "novalue", "-m", "x"],
