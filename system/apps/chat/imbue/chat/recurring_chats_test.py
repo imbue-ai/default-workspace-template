@@ -331,10 +331,11 @@ def test_an_entry_from_recurrence_1_on_has_started(recurrence: int) -> None:
 
 
 def test_an_entry_with_a_negative_recurrence_is_refused() -> None:
+    """With no start and nothing in flight, only the lower bound can refuse the entry."""
     entry = _first_call_entry()
 
-    with pytest.raises(ValidationError, match="recurrence"):
-        entry.model_validate({**entry.model_dump(), "recurrence": -1})
+    with pytest.raises(ValidationError, match="recurrence\n  Input should be greater than or equal to 0"):
+        entry.model_validate({**entry.model_dump(), "recurrence": -1, "started_at": None, "in_flight": None})
 
 
 def test_an_entry_keeps_at_most_64_abandoned_requests() -> None:
