@@ -123,8 +123,8 @@ belong in tested code rather than agent prose:
     this reads the target ref's copy of that file, not the checkout's. It asks
     nothing when the release names no version, when the environment names no
     gateway, when the gateway does not serve the machine's update (it answers
-    403 or 404), when the gateway is the Imbue Studio app's and the app is
-    closed, and when the machine runs that version already. Otherwise it asks the machine to update
+    403 or 404), when the gateway is the Imbue Studio app's and does not
+    answer, and when the machine runs that version already. Otherwise it asks the machine to update
     to exactly that version on the workspace's release channel and waits for
     the run to end. A machine that updated, or that runs a later version, lets
     the update go on. Any other answer ends the run: the command records the

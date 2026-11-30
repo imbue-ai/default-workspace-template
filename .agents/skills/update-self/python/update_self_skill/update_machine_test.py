@@ -501,11 +501,11 @@ def test_a_machines_gateway_that_never_answers_stops_the_update_after_a_minute()
     assert sum(clock.sleeps) == 60.0
 
 
-def test_the_apps_gateway_that_does_not_answer_is_a_closed_app_and_is_asked_nothing() -> (
+def test_the_apps_gateway_that_does_not_answer_is_asked_nothing_and_not_waited_for() -> (
     None
 ):
-    """A workspace on the user's own computer updates with the app closed, as it did before a
-    release named a doorway version."""
+    """A workspace the app serves can be up while the app is not: one in a Modal sandbox once
+    the app quit, or one on the user's own computer once the app crashed."""
     gateway = update_machine.MachineGateway(
         f"http://127.0.0.1:{update_runtime.find_free_port()}",
         _PASSWORD,
@@ -518,7 +518,7 @@ def test_the_apps_gateway_that_does_not_answer_is_a_closed_app_and_is_asked_noth
     )
 
     assert not result.is_stopped
-    assert "the app is closed" in result.summary
+    assert "has no machine that updates itself" in result.summary
     assert clock.sleeps == []
 
 

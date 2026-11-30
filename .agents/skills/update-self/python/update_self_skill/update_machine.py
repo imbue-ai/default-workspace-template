@@ -144,8 +144,9 @@ class MachineGateway:
         if permissions_override:
             self._headers[_HEADER_GATEWAY_PERMISSIONS_OVERRIDE] = permissions_override
         # The environment holds an override exactly when the workspace's gateway is the app's
-        # and not one its machine runs. Such a gateway is there only while the app is open, and
-        # the computer it runs on is no machine that updates itself.
+        # and not one its machine runs: a workspace on the user's own computer, or in a Modal
+        # sandbox. Such a workspace has no machine that updates itself, and its gateway answers
+        # only while the app runs.
         self.is_hosted_by_app = bool(permissions_override)
 
     @classmethod
@@ -458,7 +459,7 @@ def update_machine_to(
 
     ``version`` is None for a release that names none, and ``gateway`` for a workspace whose
     environment names none: the step then asks nothing. So does it of a gateway that does not
-    serve the route, of the app's own gateway while the app is closed, and of a machine that
+    serve the route, of the app's own gateway when it does not answer, and of a machine that
     runs the version already. Otherwise it asks the machine to update, waits for that run to
     end, and stops the workspace's update unless the machine updated or runs a later version
     than the one named.
@@ -479,7 +480,8 @@ def update_machine_to(
             f"This workspace's environment names no gateway ({ENV_GATEWAY}), so no machine "
             f"was asked for version {version} of its software."
         )
-    # The app's gateway is asked once: one that is not there is a closed app, not a restart.
+    # The app's gateway is asked once: one that is not there is an app that is not running,
+    # not a restart to wait out.
     reach_limit = 0.0 if gateway.is_hosted_by_app else REACH_LIMIT_SECONDS
     first_read = _ask_until(
         gateway.read_update, _is_reached, now() + reach_limit, now, sleeper
@@ -493,8 +495,8 @@ def update_machine_to(
     if first_read.status is None and gateway.is_hosted_by_app:
         return _went_on(
             "This workspace's gateway is the Imbue Studio app's, which did not answer "
-            f"({_describe(first_read)}): the app is closed. The computer it runs on does not "
-            f"update its software from a workspace, so nothing was asked for version {version}."
+            f"({_describe(first_read)}). A workspace that app serves has no machine that "
+            f"updates itself, so nothing was asked for version {version}."
         )
     if first_read.status is None:
         return _stopped(

@@ -167,8 +167,11 @@ working on the template and the machine software it had.
 A gateway that refuses the read as not permitted (HTTP 403) or has no such
 route (HTTP 404) is not in this table: it is the gateway of a machine that
 does not update itself, and the command goes on. So it does for a workspace
-whose gateway is the Imbue Studio app's while that app is closed: the user's
-own computer does not update its software from a workspace.
+whose gateway is the Imbue Studio app's when that gateway does not answer.
+The app serves the workspaces on the user's own computer and those in a Modal
+sandbox, none of which has a machine that updates itself, and one of them can
+be up while the app is not: a Modal sandbox once the app quit, or a local
+workspace once the app crashed.
 
 **End the pass**, each command on its own:
 
