@@ -13,3 +13,7 @@ Detail that `AGENTS.md` no longer carries now lives where it is used:
 - `update-app` step 5 starts the change's test gate in the background, as `build-app` does, and step 3 says a changed app icon is built to `docs/system/app-icons.md`.
 
 - `web-frontend-testing.md` states the `real_claude` mark, that the chat app skips those tests by default, and that naming a browser test file without `-m ''` or `-m browser` deselects it.
+
+- `glossary.md` defines a template as a snapshot of a whole workspace, which another can be created from or adopt, with one app shared on its own instead.
+
+- `publish-app` points at `github-sync`, not `AGENTS.md`, for which requests are a push or a backup rather than a publish.
