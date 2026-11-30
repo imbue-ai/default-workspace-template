@@ -96,7 +96,9 @@ ever acting on a laptop with swap.
   `publish_cgroup_meminfo` program writes it under runc.
 - **`app_registry`** -- the narrow, stdlib-only reader of the app registry the
   backstop listener uses: each registered app's `priority` band name, by the
-  supervisord program that runs it.
+  supervisord program that runs it. It also holds `is_stoppable_app`, the one
+  rule for which apps the workspace may stop to free memory, which the memory
+  command, `stopping` and the System Monitor's Quit share.
 - **`agent_identity`** -- classifies an agent from its label (primary, chat, or
   worker), used by the launch wrapper to pick the band. An agent whose record
   can't be read matches none of these and is tagged least-protected (worker band).
