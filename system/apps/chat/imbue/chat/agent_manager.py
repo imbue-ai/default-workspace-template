@@ -353,6 +353,9 @@ _RESENT_SENDS_KEPT_PER_CHAT: Final[int] = 20
 # background-task poller passes instead.
 _FINISHED_TASK_TURN_GRACE_PASSES: Final[int] = 3
 
+# What a waited create says of a chat that was deleted while its create ran, which keeps no provisional chat to say it.
+_CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
+
 # Cap on the ``uv sync --all-packages --frozen`` a failed chat create runs before it retries; a sync
 # with nothing to do takes well under a second.
 _VENV_SYNC_TIMEOUT_SECONDS: Final[float] = 300.0
@@ -5973,6 +5976,10 @@ class AgentManager:
         renamed_while_created: str | None = None
         # Another account chosen for the chat while its create ran, which the chat moves to once it exists.
         account_chosen_while_created: str | None = None
+        # Taken now: forgetting a chat deleted while it is created drops the settlement, and whoever already waits
+        # on it has still to be told.
+        with self._lock:
+            settlement = self._creation_settled_by_chat.get(chat_id)
 
         try:
             success, error = self._run_create_command(agent_id, cmd, work_dir, output_tail, harness)
@@ -6040,6 +6047,8 @@ class AgentManager:
         if is_abandoned:
             self._finish_abandoned_create(chat_id, agent_id if success else None)
             success, error = False, None
+            if settlement is not None:
+                settlement.unlisted_error = _CHAT_DELETED_WHILE_CREATED_DETAIL
 
         try:
             if success:
@@ -6064,8 +6073,6 @@ class AgentManager:
                 if failed is not None and failed.error is not None:
                     error = failed.error
         finally:
-            with self._lock:
-                settlement = self._creation_settled_by_chat.get(chat_id)
             if settlement is not None:
                 settlement.settled.set()
             self._broadcaster.broadcast_provisional_chat_completed(chat_id=chat_id, success=success, error=error)

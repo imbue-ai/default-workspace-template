@@ -11769,3 +11769,33 @@ def test_a_choice_of_another_account_or_model_is_refused_while_a_keys_first_chat
     assert provisional_before_the_choice is not None
     assert provisional_after_the_choice == provisional_before_the_choice
     assert answer.chat_id == chat_id
+
+
+def test_discarding_a_keys_first_chat_while_it_is_created_fails_the_call_and_destroys_the_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat deleted during a call: the agent its create lands is destroyed, the key has no entry, and nothing is
+    kept as its answer."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            _wait_until_the_create_has_started(argv_log)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+            assert manager.discard_provisional_chat(chat_id) is True
+            go_path.touch()
+            answer = in_flight.result(timeout=10)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert answer == RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.FAILED, detail="The chat was deleted while it was being created."
+        )
+    )
+    assert store.read() == RecurringChatsFile()
+    assert f"destroy {chat_id} --force" in argv_log.read_text().splitlines()
+    assert manager.get_agent_by_id(chat_id) is None
+    assert manager.get_provisional_chats() == []
