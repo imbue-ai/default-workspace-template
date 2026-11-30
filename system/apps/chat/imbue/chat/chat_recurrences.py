@@ -5,6 +5,7 @@ The manager holds the state: its lock, the pointer file's copy, and the calls ru
 """
 
 from collections.abc import Callable
+from collections.abc import Sequence
 from datetime import datetime
 from enum import auto
 from functools import cached_property
@@ -44,6 +45,7 @@ from imbue.chat.models import ModelPick
 from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.naming import canonical_agent_name
+from imbue.chat.naming import first_free_title
 from imbue.chat.naming import is_name_conflict
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatStatus
@@ -338,14 +340,19 @@ class NextAgentNames(FrozenModel):
 
 
 @pure
-def next_agent_names(previous_name: str, title: str) -> NextAgentNames:
+def next_agent_names(previous_name: str, title: str, taken_names: Sequence[str]) -> NextAgentNames:
     """The next agent takes the chat's name, which the previous agent holds when the chat app named it (spec section
     5.2, step 4). A chat taken up runs on an agent named otherwise, and its next agent is named after the chat's
-    title (spec section 5.3)."""
+    title, with the first free number when one of ``taken_names`` holds it (spec section 5.3)."""
     if is_name_conflict(canonical_agent_name(title), (previous_name,)):
         return NextAgentNames(chat_name=previous_name, chat_title=title, is_previous_agent_renamed_aside=True)
-    chat_name = canonical_agent_name(title)
-    return NextAgentNames(chat_name=chat_name, chat_title=title, is_previous_agent_renamed_aside=False)
+    free_title = first_free_title(title, taken_names)
+    chat_name = canonical_agent_name(free_title)
+    return NextAgentNames(
+        chat_name=chat_name,
+        chat_title=free_title,
+        is_previous_agent_renamed_aside=is_name_conflict(chat_name, (previous_name,)),
+    )
 
 
 @pure

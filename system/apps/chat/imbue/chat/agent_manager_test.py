@@ -14809,3 +14809,25 @@ def test_the_next_agent_of_a_chat_taken_up_is_named_after_the_chats_title_and_no
     assert create.split()[1] == "Daily-news" and f"--label display_name={_ROUTINE_CHAT_TITLE}" in create
     assert (started.name, started.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
     assert snapshot is not None and (snapshot.name, snapshot.title) == ("Daily-news", _ROUTINE_CHAT_TITLE)
+
+
+def test_a_chat_taken_up_whose_title_another_chat_holds_is_given_the_first_free_number_which_renames_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3 (Choice 23, point 3): the next agent is named after the chat's title, and when another agent
+    holds that name the chat app adds the first free number, as it does when a call creates a chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    seed_agent_state(
+        chat.manager, f"agent-{uuid4().hex}", name="Daily-news", labels={"display_name": _ROUTINE_CHAT_TITLE}
+    )
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=chat.chat_id)))
+        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    create = next(line for line in mngr.lines() if line.startswith("create "))
+    assert create.split()[1] == "Daily-news-2" and "--label display_name=Daily news 2" in create
+    assert (started.name, started.display_name) == ("Daily-news-2", "Daily news 2")
+    assert snapshot is not None and snapshot.title == "Daily news 2"
