@@ -1490,6 +1490,29 @@ describe("pending roster", () => {
     expect(stepItems(sections[0].items).map((s) => s.ticket_id)).toEqual(["cod-step-main"]);
     expect(stepItems(sections[1].items).map((s) => s.ticket_id)).toEqual(["cod-step-later"]);
   });
+
+  // Each recurrence has its own steps (spec 7.3): those an earlier recurrence created and never started are no
+  // longer pending at the chat's tail.
+  it("lists at the tail only the steps created since the last recurrence began, and every one without one", () => {
+    const freshStart = agentSwitch("t3", "sw1", "claude", "claude", null, true);
+    const transcript = (switchEvent: AgentSwitchEvent): TranscriptEvent[] => [
+      userMsg("t0", "run the routine", "u1"),
+      tkMsg("t1", "tk create --step 'Old one'\ntk create --step 'Old two'", "c1"),
+      result("t1", "c1", "Created cod-step-old1: Old one\nCreated cod-step-old2: Old two"),
+      switchEvent,
+      userMsg("t4", "run the routine again", "u2"),
+      tkMsg("t5", "tk create --step 'New one'", "c2"),
+      result("t5", "c2", "Created cod-step-new1: New one"),
+    ];
+    const pendingAtTail = (sections: ReturnType<typeof run>): string[] =>
+      stepItems(sections[sections.length - 1].items)
+        .filter((step) => step.status === "pending")
+        .map((step) => step.ticket_id);
+
+    const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
+    expect(pendingAtTail(run(transcript({ ...freshStart, recurrence_start: start })))).toEqual(["cod-step-new1"]);
+    expect(pendingAtTail(run(transcript(freshStart)))).toEqual(["cod-step-old1", "cod-step-old2", "cod-step-new1"]);
+  });
 });
 
 describe("audit regressions", () => {
