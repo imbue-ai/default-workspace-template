@@ -39,8 +39,9 @@ agent-pid registry; code checkers; the workspace's own programs (chat app,
 desktop, built-in apps, background services, each listed under the Workspace
 row by the name its registry row or `programs.PROGRAM_NAMES` gives it, with
 each browser on the Screen its own item ("Browser", or "Browser (<name>)"
-when there are several) apart from the Screen's service that starts them; what none of them started is "SSH access",
-"Internal system" or "Other" by its command); and the apps the user built.
+when there are several) apart from the Screen's service that starts them;
+what none of them started is "SSH access", "Internal system" or "Other" by
+its command); and the apps the user built.
 Which processes belong to which is `oom_priority.processes`' answer, shared
 with the workspace memory command
 (`system/services/oom_priority/bin/workspace_memory.py`), so a row here and a
