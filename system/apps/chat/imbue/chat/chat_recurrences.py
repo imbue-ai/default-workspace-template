@@ -7,15 +7,19 @@ The manager holds the state: its lock, the pointer file's copy, and the calls ru
 from collections.abc import Callable
 from datetime import datetime
 from enum import auto
+from functools import cached_property
 from typing import Final
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from pydantic import computed_field
 
 from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import RecurrenceId
+from imbue.chat.primitives import recurrence_id_of_first_agent
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
@@ -78,6 +82,12 @@ class RecurrenceStarted(FrozenModel):
     name: str = Field(description="The chat's true (canonical) name")
     display_name: str = Field(description="The chat's human-readable name")
     answer: StartedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
+
+    @computed_field
+    @cached_property
+    def recurrence_id(self) -> RecurrenceId:
+        """The recurrence's id, from its agent's: the pointer file keeps no more than the agent's id."""
+        return recurrence_id_of_first_agent(self.answer.agent_id)
 
 
 class RecurrenceFailed(FrozenModel):
