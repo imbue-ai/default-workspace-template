@@ -550,3 +550,10 @@ def test_a_chat_not_among_the_idle_recurring_ones_keeps_its_band_beside_one_that
     h.report("recurring", PresenceState.VISIBLE)
     h.report("ordinary", PresenceState.VISIBLE)
     assert h.latest_adj_by_pid()[20] == _fresh(is_open=True, is_visible=True, recency_rank=None)
+
+
+def test_an_idle_recurring_chat_is_written_the_top_band_though_open_visible_and_just_messaged() -> None:
+    h = _Harness(chat_ids=["recurring"], pids={"recurring": 10}, idle_recurring_chat_ids=["recurring"])
+    h.report("recurring", PresenceState.VISIBLE)
+    h.prioritizer.record_message(ChatId("recurring"))
+    assert h.latest_adj_by_pid()[10] == bands.IDLE_RECURRING_CHAT == 1000
