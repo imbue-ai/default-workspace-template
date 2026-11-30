@@ -44,7 +44,7 @@ class InvalidRecurringChatKeyError(ChatAppError, ValueError):
 
 
 class RecurringChatKey(str):
-    """The name by which a program knows its recurring chat (spec section 4.3), which goes unescaped in a route's path."""
+    """The name by which a program knows its recurring chat (spec section 4.3); it goes unescaped in a route's path."""
 
     def __new__(cls, value: str) -> Self:
         if not RECURRING_CHAT_KEY_PATTERN.fullmatch(value):
@@ -197,7 +197,7 @@ class RecurringChatsFile(FrozenModel):
         return next((key for key, entry in self.chats.items() if entry.chat_id == chat_id), None)
 
     def with_entry(self, key: RecurringChatKey, entry: RecurringChatEntry) -> "RecurringChatsFile":
-        """The file with the key's entry set to ``entry``; raises ``ValidationError`` when another key points at its chat."""
+        """The file with the key's entry set; raises ``ValidationError`` when another key points at its chat."""
         # Built anew rather than copied, because a copy skips the validators.
         return RecurringChatsFile(version=self.version, chats={**self.chats, key: entry})
 
@@ -213,11 +213,13 @@ class RecurringChatsStore(MutableModel, ABC):
 
     @abstractmethod
     def read(self) -> RecurringChatsFile:
-        """The whole file; a missing one is version 1 with no chats."""
+        """The whole file, a missing one being version 1 with no chats; raises ``RecurringChatsError`` for one this
+        build cannot read."""
 
     @abstractmethod
     def write(self, recurring_chats: RecurringChatsFile) -> None:
-        """Replace the whole file with ``recurring_chats``."""
+        """Replace the whole file; raises ``RecurringChatsError``, and changes nothing, when the file there cannot be
+        read or the new one cannot be written."""
 
 
 class InMemoryRecurringChatsStore(RecurringChatsStore):
@@ -271,7 +273,10 @@ class FileRecurringChatsStore(RecurringChatsStore):
     def write(self, recurring_chats: RecurringChatsFile) -> None:
         # A file this build cannot read is never replaced: another build, or the user, may still need what it holds.
         self.read()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise RecurringChatsWriteError(f"the recurring chats file at {self.path} could not be written: {e}") from e
         payload = json.dumps(recurring_chats.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
         temp_path = self.path.with_name(f"{self.path.name}.tmp-{uuid4().hex}")
         try:

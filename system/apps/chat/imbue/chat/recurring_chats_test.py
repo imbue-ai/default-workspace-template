@@ -26,6 +26,7 @@ from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
+from imbue.chat.recurring_chats import RecurringChatsWriteError
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.recurring_chats import UnknownRecurringChatsVersionError
 from imbue.chat.recurring_chats import UnreadableRecurringChatsError
@@ -57,8 +58,9 @@ _EXAMPLE_FILE: Final[str] = """
 }
 """
 
-# A file-size limit lets the store make its temporary file but not write all of it: a stand-in for a full disk. It
-# binds the whole process, so the write runs in a child of its own, which exits 0 when the store raised its write error.
+# A file-size limit lets the store make its temporary file but not write all of it: a stand-in for a full disk.
+# It binds the whole process, so the write runs in a child of its own, which exits 0 when the store raised its
+# write error.
 _WRITE_UNDER_A_FILE_SIZE_LIMIT: Final[str] = """
 import resource
 import signal
@@ -196,8 +198,9 @@ def test_a_file_of_a_newer_version_is_neither_read_nor_overwritten(tmp_path: Pat
         pytest.param('{"version": 1, "chats": {', id="not_json"),
         pytest.param('{"version": 1, "chats": {}, "owner": "routines"}', id="unknown_field"),
         pytest.param(
-            '{"version": 1, "chats": {"update": {"chat_id": "agent-6105", "recurrence": 2, "started_at": '
-            '"2026-11-26T09:00:04Z", "last_request": null, "in_flight": null, "abandoned_requests": [], "pinned": true}}}',
+            '{"version": 1, "chats": {"update": {"chat_id": "agent-6105", "recurrence": 2, '
+            '"started_at": "2026-11-26T09:00:04Z", "last_request": null, "in_flight": null, '
+            '"abandoned_requests": [], "pinned": true}}}',
             id="unknown_field_in_an_entry",
         ),
         pytest.param('[{"version": 1}]', id="not_an_object"),
@@ -443,3 +446,13 @@ def test_the_store_in_memory_starts_empty_and_reads_back_what_was_written() -> N
     assert store.read() == RecurringChatsFile(version=1, chats={})
     store.write(written)
     assert store.read() == written
+
+
+def test_a_write_whose_directory_cannot_be_made_raises_the_write_error(tmp_path: Path) -> None:
+    not_a_directory = tmp_path / "chat"
+    not_a_directory.write_text("")
+    store = FileRecurringChatsStore(path=not_a_directory / RECURRING_CHATS_FILENAME)
+
+    with pytest.raises(RecurringChatsWriteError, match=str(not_a_directory)):
+        store.write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
+    assert not_a_directory.read_text() == ""
