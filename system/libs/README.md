@@ -62,6 +62,28 @@ README for details.
   job that runs the suites inside the workspace image sets it).
 - `tk_command_parsing/` - Parsing helpers for the vendored `tk` ticket
   tracker's command output.
+- `workspace_backups/` - What a workspace says of its own backups and does
+  with them: how the backup runs stand (read from the backup service's event
+  log), how often they run, the list of the backups at its destination, and
+  one backup streamed as a zip while the workspace builds it in bounded
+  batches.
+- `workspace_backup_setup/` - A workspace's own setup of its backups: a
+  client names a destination through the shell's backup routes (or the
+  workspace's initial data does), and the supervised `backup-setup` program
+  makes the repository's password, initialises the repository, writes
+  `restic.env` once that is ready, and tries again when it fails. Also what a
+  client reads of the backups.
+- `workspace_initial_data/` - The document a workspace is handed when it is
+  created (its profile snapshot, timezone, update settings and backup
+  destination), the `apply-initial-data` step the boot sequence runs to apply
+  it, and how that stands for the shell's status route.
+- `workspace_update_control/` - A workspace's updates as a client asks for
+  them through the shell's update routes (start one, schedule one, skip a
+  version, write the update settings, read it all), and the dispatcher cron
+  runs every minute through `system/scripts/update_dispatcher_tick.py` to arm
+  an update to the version the workspace's release channel is on, start a
+  scheduled update, and watch over a running one. Stdlib-only, so the tick
+  runs with no venv.
 
 Apps live in `system/apps/`; standalone background services live in
 `system/services/`.

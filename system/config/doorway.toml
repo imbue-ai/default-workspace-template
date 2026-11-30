@@ -1,0 +1,11 @@
+# The version of the doorway this release of the template was released with. The doorway
+# is the software of the machine a workspace runs on that serves the workspace's gateway.
+#
+#     version = "0.3.0"
+#
+# A workspace's update reads this file from the release it is updating to and asks its
+# machine for exactly that version before it changes anything in the workspace (the
+# update-self skill's `update-machine` step). A release that names no version asks
+# nothing of its machine.
+#
+# This release names none: no release of the doorway is on a release channel yet.

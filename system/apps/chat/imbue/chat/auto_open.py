@@ -1,6 +1,6 @@
 """Surfacing a chat created from outside the workspace, once, where the user is.
 
-A chat the Imbue Studio app starts -- the welcome chat it seeds, the update run behind "Update now", the
+A chat the Imbue Studio app starts -- the update run behind "Update now", the
 help chat behind "Ask an agent" -- carries a label asking to be shown when it appears. The app
 cannot show it itself: it is outside the workspace, and the user may not be looking yet. So the
 chat app reacts to the label on a newly observed agent and asks the shell's ``show`` op
@@ -194,9 +194,9 @@ class AutoOpenReactor(MutableModel):
     def request_open(self, chat_id: ChatId) -> None:
         """A chat this app opened on its own (a seeded chat) is owed its window like a labeled one.
 
-        Held and retried the same way, so a chat seeded while nobody was connected (the Imbue
-        Studio app seeds the workspace's first chat before its window shows the workspace) gets its
-        window when the first client connects.
+        Held and retried the same way, so a chat seeded while nobody was connected (a new
+        workspace opens its first chat at its first boot, before any window shows the workspace)
+        gets its window when the first client connects.
         """
         if self.ledger.is_delivered(chat_id):
             return
