@@ -328,3 +328,26 @@ def test_the_key_that_points_at_a_chat_is_found_and_a_chat_no_key_points_at_has_
     assert recurring_chats.key_for_chat(update_entry.chat_id) == _UPDATE_KEY
     assert recurring_chats.key_for_chat(digest_entry.chat_id) == _DIGEST_KEY
     assert recurring_chats.key_for_chat(ChatId(_agent_id())) is None
+
+
+def test_setting_an_entry_adds_a_new_key_or_replaces_an_existing_one_and_leaves_the_others() -> None:
+    update_entry, digest_entry = _replacement_in_flight_entry(), _first_call_entry()
+    recurring_chats = RecurringChatsFile(chats={_UPDATE_KEY: update_entry})
+    started_digest_entry = digest_entry.model_validate(
+        {**digest_entry.model_dump(), "recurrence": 1, "started_at": datetime.now(timezone.utc), "in_flight": None}
+    )
+
+    with_digest = recurring_chats.with_entry(_DIGEST_KEY, digest_entry)
+    with_digest_started = with_digest.with_entry(_DIGEST_KEY, started_digest_entry)
+
+    assert with_digest.chats == {_UPDATE_KEY: update_entry, _DIGEST_KEY: digest_entry}
+    assert with_digest_started.chats == {_UPDATE_KEY: update_entry, _DIGEST_KEY: started_digest_entry}
+    assert recurring_chats.chats == {_UPDATE_KEY: update_entry}
+
+
+def test_setting_an_entry_refuses_a_second_key_for_a_chat() -> None:
+    update_entry = _replacement_in_flight_entry()
+    recurring_chats = RecurringChatsFile(chats={_UPDATE_KEY: update_entry})
+
+    with pytest.raises(ValidationError, match=update_entry.chat_id):
+        recurring_chats.with_entry(_DIGEST_KEY, update_entry)
