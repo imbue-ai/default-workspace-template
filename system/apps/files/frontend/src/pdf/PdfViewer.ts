@@ -21,7 +21,7 @@ import { nameOf } from "../models/paths";
 import { FileIcon } from "../views/FileIcon";
 import { iconButton } from "../views/iconButton";
 import { frameDocumentOf } from "./frameDocument";
-import { readFrameMessage } from "./protocol";
+import { readFrameMessage, type FailureReason } from "./protocol";
 import { PdfSession, type PdfViewState } from "./session";
 import viewerCodeUrl from "./frame/main.ts?worker&url";
 import workerCodeUrl from "./frame/worker.ts?worker&url";
@@ -32,19 +32,11 @@ export interface PdfViewerAttrs {
   onDownload(): void;
 }
 
-/** The viewer's code and PDF.js's worker, each read once a page, as the text the frame runs. */
-const codeTexts = new Map<string, Promise<string>>();
-
-function codeOf(url: string): Promise<string> {
-  let text = codeTexts.get(url);
-  if (text === undefined) {
-    text = fetch(url).then(async (response) => {
-      if (!response.ok) throw await failureOf(response, "Couldn't load the PDF viewer");
-      return response.text();
-    });
-    codeTexts.set(url, text);
-  }
-  return text;
+/** The viewer's code or PDF.js's worker, as the text the frame runs. */
+async function codeOf(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw await failureOf(response, "Couldn't load the PDF viewer");
+  return response.text();
 }
 
 /** Follow a link out of the document as a click on a link of this page is followed: framed by the shell, the app
@@ -64,7 +56,7 @@ function randomNonce(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const FAILURE_WORDS: Record<"unreadable" | "password", string> = {
+const FAILURE_WORDS: Record<FailureReason, string> = {
   unreadable: "It may be damaged, or not a PDF.",
   password: "It's protected by a password.",
 };
@@ -191,7 +183,6 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
     },
     onremove() {
       window.removeEventListener("message", onMessage);
-      frame = null;
     },
     view({ attrs }) {
       if (session === null) return null;
