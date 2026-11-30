@@ -2037,11 +2037,13 @@ class StopPlan(NamedTuple):
     targets: tuple[str, ...]
 
 
-def plan_stop(
-    report: Report, kind: StopKind, target: str
-) -> tuple[StopPlan | None, str]:
+class StopNotOfferedError(Exception):
+    """Why a stop names no row ``list`` says could be stopped."""
+
+
+def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
     """What stopping the row of ``kind`` that ``target`` names exactly (its NAME, TITLE or an alias, case
-    aside) takes, else None and why it will not be stopped: only a row ``list`` says could be stopped is.
+    aside) takes. Raises StopNotOfferedError, with why, unless ``list`` says the row could be stopped.
 
     An app is stopped by quitting every app its program serves, which closes their windows: a window left
     open would start the program again on its next request."""
@@ -2049,12 +2051,11 @@ def plan_stop(
         [row for row in report_rows(report) if row.kind == kind.value], target
     )
     if not rows:
-        return None, f"no {kind.value} is called {target!r}"
+        raise StopNotOfferedError(f"no {kind.value} is called {target!r}")
     names = sorted({row.name for row in rows})
     if len(names) > 1:
-        return (
-            None,
-            f"{target!r} names {len(names)} of them ({', '.join(names)}); give its NAME",
+        raise StopNotOfferedError(
+            f"{target!r} names {len(names)} of them ({', '.join(names)}); give its NAME"
         )
     # Rows sharing a NAME are one stop: each app on a program is its own row, NAMEd by the program.
     row = next(
@@ -2062,9 +2063,11 @@ def plan_stop(
         rows[0],
     )
     if row.can_stop is CanStop.NO:
-        return None, f"{row.name} cannot be stopped: {row.detail}"
+        raise StopNotOfferedError(f"{row.name} cannot be stopped: {row.detail}")
     if row.can_stop is CanStop.UNKNOWN:
-        return None, f"whether {row.name} can be stopped is unknown: {row.detail}"
+        raise StopNotOfferedError(
+            f"whether {row.name} can be stopped is unknown: {row.detail}"
+        )
     if kind is StopKind.CHAT:
         targets = tuple(
             agent.chat_id
@@ -2077,7 +2080,7 @@ def plan_stop(
         )
     else:
         targets = (row.name,)
-    return StopPlan(row, kind, targets), ""
+    return StopPlan(row, kind, targets)
 
 
 def run_stop(
@@ -2089,8 +2092,9 @@ def run_stop(
 ) -> tuple[str, bool]:
     """Stop the row ``target`` names, if ``list`` says it could be stopped; what to print, and whether it was
     stopped."""
-    plan, refusal = plan_stop(report, kind, target)
-    if plan is None:
+    try:
+        plan = plan_stop(report, kind, target)
+    except StopNotOfferedError as refusal:
         return f"Not stopped: {refusal}.\n", False
     try:
         for each in plan.targets:
