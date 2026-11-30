@@ -134,8 +134,8 @@ def group_usage(
     harness) and, failing that, claude found by its command line.
     A process's CPU share includes the children it has reaped, so it lands with the group of
     whatever started it. The workspace's own programs (``program_names``: supervised program ->
-    the name shown) are the items of the Workspace row, beside the browsers on the Screen as one
-    Browser item; what none of them started is "SSH access", "Internal system" or "Other" by its
+    the name shown) are the items of the Workspace row, beside each browser on the Screen as its own
+    item (``_browser_item``); what none of them started is "SSH access", "Internal system" or "Other" by its
     command (``unowned_item``).
     Chats, checkers, apps and browsers carry the target their Stop button acts on: the chat's id
     (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name), the
