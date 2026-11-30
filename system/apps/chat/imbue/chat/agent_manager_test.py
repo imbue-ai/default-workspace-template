@@ -13891,11 +13891,15 @@ def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previ
 
 
 def _recurring_chat_with_a_stuck_undo(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr: ScriptedMngr
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    auto_open: AutoOpenReactor | None = None,
 ) -> tuple[_RecurringChat, RecurrenceCall, RecurrenceFailed]:
     """A key's chat whose call failed at its create and could not rename its previous agent back; with the call and
     its answer. mngr still refuses both."""
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=auto_open)
     mngr.refuse("create", "create ")
     mngr.refuse("back", f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}")
     call = _digest_call()
@@ -14461,3 +14465,41 @@ def test_each_later_call_of_a_key_raises_its_chats_window_again(
         chat.manager.stop()
 
     assert _windows_shown(shell) == [(chat_root_path(chat.chat_id), "c1")] * 3
+
+
+@pytest.mark.parametrize("ending", ["refused", "failed", "stuck-undo-retried", "handoff"])
+def test_a_call_that_starts_no_recurrence_and_a_users_handoff_raise_no_window(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """Spec section 10.2: the window is raised after a commit, and only then; a switch inside a recurrence is no
+    commit of one."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, shell = _reactor_over_one_client()
+    match ending:
+        case "refused":
+            chat = _recurring_chat(
+                broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING, auto_open=reactor
+            )
+            _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        case "failed":
+            chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
+            mngr.refuse("create", "create ")
+            _failed(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        case "stuck-undo-retried":
+            chat, call, _failed_answer = _recurring_chat_with_a_stuck_undo(
+                broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor
+            )
+            mngr.stop_refusing("back")
+            _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        case _:
+            assert ending == "handoff"
+            chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
+            chat.manager.begin_handoff(chat.chat_id, _openai_account(), "Carry on", "m-1", HeldSendOrigin.CLIENT)
+            assert len(_wait_until_settled(chat.record_store, chat.chat_id).agents) == 2
+    try:
+        reactor.flush()
+    finally:
+        chat.manager.stop()
+
+    assert reactor.pending_chat_ids() == set()
+    assert shell.shows == []
