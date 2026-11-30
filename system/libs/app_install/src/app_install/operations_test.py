@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from imbue.imbue_common.model_update import to_update
 
 from app_install.cli import main
 from app_install.errors import AppAlreadyRegisteredError
@@ -32,6 +33,7 @@ from app_manifest.records import AppRecord
 from app_manifest.records import load_record
 from app_manifest.records import record_path
 from app_manifest.records import write_record
+from app_manifest.testing import write_app_manifest
 
 
 def _git(repo_root: Path, *arguments: str, committer_date: str | None = None) -> None:
@@ -210,11 +212,220 @@ def test_two_apps_on_one_port_are_reported_and_the_one_recorded_later_is_moved(t
     before = check(tmp_path)
     outcome = regenerate(tmp_path, None, never_bound)
 
-    assert "port 8080 is recorded for more than one app: alpha, zebra" in before
+    assert "port 8080 is held more than once: alpha, zebra" in before
     assert outcome.port_by_reassigned_name == {"alpha": 8081}
     assert load_record(tmp_path, "zebra").port == 8080
     assert load_record(tmp_path, "alpha").port == 8081
     assert check(tmp_path) == ()
+
+
+_STREAM_AND_METRICS_PORTS = """
+[[ports]]
+name = "stream"
+browser = true
+
+[[ports]]
+name = "metrics"
+"""
+
+
+def test_adding_an_app_gives_each_port_its_manifest_declares_a_number_after_its_main_one(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "digest"), None, never_bound)
+
+    outcome = add_app(tmp_path, write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS), None, never_bound)
+
+    assert (outcome.record.port, outcome.record.ports) == (8081, {"stream": 8082, "metrics": 8083})
+    assert load_record(tmp_path, "notes") == outcome.record
+    conf = (tmp_path / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert "forward_port.py --name notes-stream --url http://localhost:8082 --internal" in conf
+    assert check(tmp_path) == ()
+    # The next app steps over every one of them.
+    assert add_app(tmp_path, write_user_app(tmp_path, "shelf"), None, never_bound).record.port == 8084
+
+
+def test_a_user_app_that_fixes_the_number_of_a_port_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", '\n[[ports]]\nname = "stream"\nnumber = 9000\n')
+
+    with pytest.raises(ManifestLoadError, match="gives no port a number"):
+        add_app(tmp_path, package, None, never_bound)
+
+    assert not record_path(tmp_path, "notes").exists()
+    assert not (tmp_path / "system" / "supervisord.conf.d").exists()
+
+
+def test_regenerate_follows_the_ports_a_manifest_gained_and_lost_and_keeps_the_others(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS)
+    add_app(tmp_path, package, None, never_bound)
+    add_app(tmp_path, write_user_app(tmp_path, "digest"), None, never_bound)
+    manifest = tmp_path / "system" / "apps" / package / "app.toml"
+    manifest.write_text(
+        manifest.read_text().replace('[[ports]]\nname = "metrics"\n', '[[ports]]\nname = "admin"\nbrowser = true\n')
+    )
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, "notes", never_bound)
+
+    assert before == (
+        "notes: its record holds the ports ['metrics', 'stream'] but its manifest declares ['admin', 'stream']; "
+        "run `uv run --no-sync app-install regenerate notes`",
+    )
+    # stream keeps its number; admin gets the lowest one nothing holds, which is not the one metrics just gave up
+    # while the record still held it.
+    assert load_record(tmp_path, "notes").ports == {"stream": 8081, "admin": 8084}
+    assert outcome.ports_by_changed_name == {"notes": {"stream": 8081, "admin": 8084}}
+    assert outcome.port_by_reassigned_name == {}
+    assert sorted(outcome.changed_paths) == ["system/config/apps/notes.toml", "system/supervisord.conf.d/notes.conf"]
+    assert check(tmp_path) == ()
+
+
+def test_a_port_recorded_twice_is_reported_and_the_later_holder_is_moved(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q")
+    # Two branches each gave out 8081: one as an app's stream port, the other as an app's main port.
+    for record, committer_date in (
+        (
+            AppRecord(name="zebra", package="zebra", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL),
+            "2026-01-01T00:00:00+00:00",
+        ),
+        (
+            AppRecord(name="alpha", package="alpha", port=8081, ports={"stream": 8080}, origin=AppOrigin.LOCAL),
+            "2026-01-02T00:00:00+00:00",
+        ),
+    ):
+        write_user_app(tmp_path, str(record.name), '\n[[ports]]\nname = "stream"\n')
+        write_record(tmp_path, record)
+        _git(tmp_path, "add", "-A")
+        _git(tmp_path, "commit", "-q", "-m", f"add {record.name}", committer_date=committer_date)
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert "port 8080 is held more than once: alpha (its stream port), zebra" in before
+    assert "port 8081 is held more than once: alpha, zebra (its stream port)" in before
+    assert load_record(tmp_path, "zebra") == AppRecord(
+        name="zebra", package="zebra", port=8080, ports={"stream": 8081}, origin=AppOrigin.LOCAL
+    )
+    assert (load_record(tmp_path, "alpha").port, load_record(tmp_path, "alpha").ports) == (8082, {"stream": 8083})
+    assert outcome.port_by_reassigned_name == {"alpha": 8082}
+    assert outcome.ports_by_changed_name == {"alpha": {"stream": 8083}}
+    assert check(tmp_path) == ()
+
+
+def test_a_recorded_port_an_app_without_a_record_fixes_is_reported_and_the_recorded_one_is_moved(
+    tmp_path: Path,
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes", '\n[[ports]]\nname = "stream"\n'), None, never_bound)
+    # An app the workspace ships starts fixing the two ports notes was given, as an update of the workspace can.
+    screen = 'name = "screen"\ndisplay_name = "Screen"\ninternal = true\n'
+    fixed_ports = '\n[[ports]]\nname = "proxy"\nnumber = 8080\n\n[[ports]]\nname = "video"\nnumber = 8081\n'
+    write_app_manifest(tmp_path, "screen", screen + fixed_ports, is_icon_written=False)
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert before == (
+        "port 8080 is held more than once: notes, screen (its proxy port, fixed in its manifest)",
+        "port 8081 is held more than once: notes (its stream port), "
+        "screen (its video port, fixed in its manifest)",
+    )
+    assert (load_record(tmp_path, "notes").port, load_record(tmp_path, "notes").ports) == (8082, {"stream": 8083})
+    assert outcome.port_by_reassigned_name == {"notes": 8082}
+    assert outcome.ports_by_changed_name == {"notes": {"stream": 8083}}
+    assert check(tmp_path) == ()
+
+
+def test_a_recorded_port_a_built_in_program_file_registers_is_reported_and_the_recorded_one_is_moved(
+    tmp_path: Path,
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    assert check(tmp_path) == ()
+    # An app the workspace ships arrives on the port notes was given, as an update of the workspace can bring.
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/gallery.conf",
+        "[program:gallery]\ncommand=python3 system/scripts/forward_port.py --name gallery "
+        "--url http://localhost:8080\n",
+    )
+
+    before = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert before == (
+        "port 8080 is held more than once: notes, "
+        "system/supervisord.conf.d/gallery.conf (registered by its program)",
+    )
+    assert load_record(tmp_path, "notes").port == 8081
+    assert outcome.port_by_reassigned_name == {"notes": 8081}
+    assert check(tmp_path) == ()
+
+
+def test_a_program_file_that_only_names_an_apps_url_does_not_hold_its_port(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/poller.conf",
+        "; Reads what notes serves at http://localhost:8080.\n"
+        "[program:poller]\ncommand=poller --source http://localhost:8080\n"
+        'environment=NOTES_URL="http://127.0.0.1:8080"\n',
+    )
+
+    problems = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert problems == ()
+    assert outcome.port_by_reassigned_name == {}
+    assert load_record(tmp_path, "notes").port == 8080
+
+
+@pytest.mark.parametrize(
+    ("extra_manifest", "program_file_name"),
+    [("", "notes.conf"), ('program = "notes_server"\n', "notes_server.conf")],
+)
+def test_an_apps_own_program_file_does_not_hold_its_port_against_it_even_when_edited_by_hand(
+    tmp_path: Path, extra_manifest: str, program_file_name: str
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes", extra_manifest), None, never_bound)
+    program_file = tmp_path / "system" / "supervisord.conf.d" / program_file_name
+    program_file.write_text(program_file.read_text().split("\n", 1)[1])
+
+    problems = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert not any("held more than once" in problem for problem in problems)
+    assert outcome.port_by_reassigned_name == {}
+    assert load_record(tmp_path, "notes").port == 8080
+
+
+def test_a_hand_written_program_file_named_as_an_apps_background_programs_does_not_hold_its_port(
+    tmp_path: Path,
+) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    write_workspace_file(
+        tmp_path,
+        "system/supervisord.conf.d/notes-preview.conf",
+        "[program:notes-preview]\ncommand=python3 system/scripts/forward_port.py --name notes-preview "
+        "--url http://localhost:8080\n",
+    )
+
+    problems = check(tmp_path)
+    outcome = regenerate(tmp_path, None, never_bound)
+
+    assert problems == ()
+    assert outcome.port_by_reassigned_name == {}
+    assert load_record(tmp_path, "notes").port == 8080
+
+
+def test_uninstalling_removes_the_row_of_each_port_the_app_was_given(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes", _STREAM_AND_METRICS_PORTS), None, never_bound)
+    runtime = RecordingRuntime(repo_root=tmp_path)
+
+    outcome = uninstall_app(tmp_path, "notes", runtime)
+
+    assert outcome.problems == ()
+    assert [call for call in runtime.calls if call.startswith("remove_registry_row")] == [
+        "remove_registry_row notes",
+        "remove_registry_row notes-metrics",
+        "remove_registry_row notes-stream",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -355,6 +566,7 @@ def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_r
             "name": "notes",
             "package": "notes",
             "port": 8093,
+            "ports": {},
             "changed_paths": ["system/config/apps/notes.toml", "system/supervisord.conf.d/notes.conf"],
         },
     )
@@ -376,6 +588,7 @@ def test_the_command_says_what_it_did_in_one_json_line_and_exits_non_zero_when_r
         "result": "regenerated",
         "changed_paths": ["system/supervisord.conf.d/notes.conf"],
         "reassigned_ports": {},
+        "changed_ports": {},
     }
 
 
@@ -439,8 +652,15 @@ def test_uninstalling_removes_the_app_and_what_was_generated_for_it_and_keeps_it
         "reload_programs",
         "remove_registry_row notes",
         "delete_ref refs/app-upstream/notes",
+        "delete_ref refs/app-published/notes",
         f"commit_paths {sorted(outcome.removed_paths)} 'app-install: uninstall notes'",
     ]
+    # Nothing else of the app was on this machine or on GitHub, and nothing else in the workspace names it.
+    assert outcome.removed_state_paths == ()
+    assert outcome.kept_share_grants is None
+    assert outcome.kept_routine_state == ()
+    assert outcome.kept_repositories == ()
+    assert outcome.dependents == ()
     # The neighbour is untouched and the tree is still consistent.
     assert (tmp_path / "system" / "supervisord.conf.d" / "digest.conf").is_file()
     assert check(tmp_path) == ()
@@ -466,8 +686,107 @@ def test_an_uninstall_that_cannot_reach_the_running_workspace_still_removes_the_
         "supervisord did not drop the app's programs: unix:///var/run/supervisor.sock no such file",
         "the app's registry row was not removed: no row named notes",
         "the app's upstream ref was not deleted: fatal: not a git repository",
+        "the app's published ref was not deleted: fatal: not a git repository",
         "the removal was not committed: fatal: not a git repository",
     )
+
+
+def test_an_uninstall_names_the_grants_and_routine_state_a_later_app_of_the_name_inherits(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes")
+    write_app_file(tmp_path, package, "routines/notes-digest.toml", 'id = "notes-digest"\n')
+    write_app_file(tmp_path, package, "routines/notes-cleanup.toml", 'id = "notes-cleanup"\n')
+    add_app(tmp_path, package, None, never_bound)
+    write_workspace_file(
+        tmp_path,
+        "data/.secrets/share_grants.toml",
+        "[workspace]\nusers = []\nemails = []\nemail_domains = []\n"
+        '\n[services.notes]\nusers = ["3f1c"]\nemails = ["carol@example.com"]\nemail_domains = ["example.org"]\n'
+        '\n[services.digest]\nusers = ["9a2b"]\nemails = []\nemail_domains = []\n',
+    )
+    # Only the digest routine has run on this machine.
+    write_workspace_file(tmp_path, "data/.state/routines/notes-digest/state.json", '{"is_enabled": false}')
+    write_workspace_file(tmp_path, "data/.state/routines/other-routine/state.json", "{}")
+
+    outcome = uninstall_app(tmp_path, "notes", RecordingRuntime(repo_root=tmp_path))
+
+    assert outcome.kept_share_grants is not None
+    assert outcome.kept_share_grants.model_dump() == {
+        "path": "data/.secrets/share_grants.toml",
+        "table": "services.notes",
+        "grant_count": 3,
+    }
+    assert outcome.kept_routine_state == ("data/.state/routines/notes-digest",)
+    assert outcome.problems == ()
+    # Named, never deleted: the next app called notes takes both over.
+    assert "[services.notes]" in (tmp_path / "data" / ".secrets" / "share_grants.toml").read_text()
+    assert (tmp_path / "data" / ".state" / "routines" / "notes-digest" / "state.json").is_file()
+
+
+def test_an_uninstall_reports_a_grants_file_it_cannot_read_and_an_app_shared_with_nobody(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    add_app(tmp_path, write_user_app(tmp_path, "digest"), None, never_bound)
+    grants_file = write_workspace_file(tmp_path, "data/.secrets/share_grants.toml", "[services.notes\n")
+
+    unreadable = uninstall_app(tmp_path, "notes", RecordingRuntime(repo_root=tmp_path))
+
+    assert unreadable.kept_share_grants is None
+    assert len(unreadable.problems) == 1
+    assert unreadable.problems[0].startswith("whether notes was shared with anyone could not be read:")
+
+    grants_file.write_text("[workspace]\n\n[services.digest]\nusers = []\nemails = []\nemail_domains = []\n")
+    unshared = uninstall_app(tmp_path, "digest", RecordingRuntime(repo_root=tmp_path))
+
+    assert unshared.kept_share_grants is None
+    assert unshared.problems == ()
+
+
+def test_an_uninstall_names_the_apps_that_depend_on_the_app_and_the_repositories_it_leaves(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "datalib"), None, never_bound)
+    add_app(
+        tmp_path,
+        write_user_app(tmp_path, "notes", '\n[[dependencies]]\nname = "datalib"\n'),
+        None,
+        never_bound,
+    )
+    add_app(tmp_path, write_user_app(tmp_path, "digest", '\n[[dependencies]]\nname = "notes"\n'), None, never_bound)
+    # A built-in app, which has no record, can depend on the app too.
+    write_user_app(tmp_path, "reports", '\n[[dependencies]]\nname = "datalib"\n')
+    record = load_record(tmp_path, "datalib")
+    write_record(
+        tmp_path,
+        record.model_copy_update(
+            to_update(record.field_ref().dev_repo_url, "https://github.com/octo/datalib-dev"),
+            to_update(record.field_ref().published_repo_url, "https://github.com/octo/datalib"),
+        ),
+    )
+
+    outcome = uninstall_app(tmp_path, "datalib", RecordingRuntime(repo_root=tmp_path))
+
+    assert outcome.dependents == ("notes", "reports")
+    assert outcome.kept_repositories == ("https://github.com/octo/datalib-dev", "https://github.com/octo/datalib")
+    # Dependencies are advisory: the apps that named it are still there.
+    assert (tmp_path / "system" / "apps" / "notes" / "app.toml").is_file()
+
+
+def test_an_uninstall_removes_what_this_machine_kept_about_the_app(tmp_path: Path) -> None:
+    add_app(tmp_path, write_user_app(tmp_path, "notes"), None, never_bound)
+    add_app(tmp_path, write_user_app(tmp_path, "digest"), None, never_bound)
+    write_workspace_file(tmp_path, "data/.state/app_sync/notes.json", "{}")
+    write_workspace_file(tmp_path, "data/.state/app_sync/digest.json", "{}")
+    write_workspace_file(tmp_path, "data/.state/app_install/publish/notes.json", "{}")
+    write_workspace_file(tmp_path, "data/.state/app_install/snapshots/notes/abc123/notes.json", "[]")
+
+    outcome = uninstall_app(tmp_path, "notes", RecordingRuntime(repo_root=tmp_path))
+
+    assert sorted(outcome.removed_state_paths) == [
+        "data/.state/app_install/publish/notes.json",
+        "data/.state/app_sync/notes.json",
+    ]
+    assert all(not (tmp_path / path).exists() for path in outcome.removed_state_paths)
+    # The copy of the app's data an update made is the user's data, and another app's state is not this app's.
+    assert outcome.kept_paths == ("data/.state/app_install/snapshots/notes",)
+    assert (tmp_path / "data" / ".state" / "app_sync" / "digest.json").is_file()
+    assert outcome.problems == ()
 
 
 def test_an_app_that_is_not_registered_cannot_be_uninstalled(tmp_path: Path) -> None:
@@ -475,11 +794,18 @@ def test_an_app_that_is_not_registered_cannot_be_uninstalled(tmp_path: Path) -> 
         uninstall_app(tmp_path, "notes", RecordingRuntime(repo_root=tmp_path))
 
 
-def test_the_real_runtime_commits_exactly_the_removal_under_the_installers_own_author(tmp_path: Path) -> None:
+def test_the_real_runtime_commits_exactly_the_removal_under_the_installers_own_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     workspace = make_workspace_repository(tmp_path / "workspace")
     package = write_user_app(workspace, "notes")
     add_app(workspace, package, None, never_bound)
     commit_all(workspace, "a workspace with notes")
+    # An agent's shell exports its own identity, which git reads ahead of any configuration.
+    for variable in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        monkeypatch.setenv(variable, "an agent")
+    for variable in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.setenv(variable, "agent@workspace.invalid")
     # Someone else's uncommitted work, which the removal must not sweep into its commit.
     write_workspace_file(workspace, "README.md", "the workspace, edited\n")
 
@@ -498,6 +824,52 @@ def test_the_real_runtime_commits_exactly_the_removal_under_the_installers_own_a
     # No supervisord runs beside a bare repository, which is reported and does not stop the removal; an app
     # with no registry row has none to remove.
     assert [problem.split(":")[0] for problem in outcome.problems] == ["supervisord did not drop the app's programs"]
+
+
+def test_the_command_says_what_an_uninstall_removed_and_what_it_left(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    add_app(workspace, write_user_app(workspace, "notes"), None, never_bound)
+    record = load_record(workspace, "notes")
+    write_record(
+        workspace,
+        record.model_copy_update(to_update(record.field_ref().dev_repo_url, "https://github.com/octo/notes-dev")),
+    )
+    commit_all(workspace, "a workspace with notes")
+    write_workspace_file(workspace, "data/.apps/notes/notes.json", "[]")
+    root = ["--repo-root", str(workspace)]
+
+    uninstalled = CliRunner().invoke(main, [*root, "uninstall", "notes"])
+    again = CliRunner().invoke(main, [*root, "uninstall", "notes"])
+
+    report = json.loads(uninstalled.output)
+    (problem,) = report.pop("problems")
+    assert problem.startswith("supervisord did not drop the app's programs")
+    assert (uninstalled.exit_code, report) == (
+        0,
+        {
+            "result": "uninstalled",
+            "name": "notes",
+            "removed_paths": [
+                "system/supervisord.conf.d/notes.conf",
+                "system/apps/notes",
+                "system/config/apps/notes.toml",
+            ],
+            "removed_state_paths": [],
+            "kept_paths": ["data/.apps/notes"],
+            "kept_share_grants": None,
+            "kept_routine_state": [],
+            "kept_repositories": ["https://github.com/octo/notes-dev"],
+            "dependents": [],
+        },
+    )
+    assert (again.exit_code, json.loads(again.output)) == (
+        1,
+        {
+            "result": "refused",
+            "name": "notes",
+            "detail": "no app record for 'notes' (expected system/config/apps/notes.toml)",
+        },
+    )
 
 
 def test_the_real_runtime_commits_a_removal_that_holds_a_file_no_commit_had(tmp_path: Path) -> None:

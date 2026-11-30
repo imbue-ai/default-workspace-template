@@ -77,6 +77,14 @@ runs, change the manifest:
 - `[run]`: the command that starts the app, its `args` and its `env`.
 - `[[services]]`: a background program the app owns, run as `<name>-<role>`
   (`role`, `command`, `args`, `env`).
+- `[[ports]]`: a port the app listens on beside its main one (`name`, and
+  `browser = true` when a page in a browser connects to it). The workspace
+  allocates its number, and `{port:<name>}` in the `args` or `env` of `[run]`
+  or `[[services]]` passes it to the program, so never write a number. A
+  `browser` port is registered by the app's own program as `<name>-<port
+  name>`, with no window of its own: it is another origin than the app's
+  pages, and sharing the app does not share it. Prefer a path on the main
+  port when the server can serve it there.
 - `[[secrets]]`: a secret file the app's program runs under (`file`,
   `variables`, `note`).
 
@@ -123,19 +131,17 @@ refuses to assemble a program that runs under a file no block declares.
 ## What the app owns, and what only uses it
 
 For an app with a record, `system/apps/<package>/` is the whole app: one
-directory that can be shared, installed in another workspace, and removed in
-one piece. Put everything that belongs to the app inside it:
+directory that can be shared (the `publish-app` skill), installed in another
+workspace (`install-app`), and removed in one piece.
 
-- **A skill that belongs to the app** (one whose job is to drive this app) goes
-  at `system/apps/<package>/skills/<skill-name>/SKILL.md`. Then run
-  `uv run --no-sync app-install regenerate <name>`, which links it into
-  `.agents/skills/<skill-name>` so it is discovered like any other skill; the
-  link is generated, so never create or edit it by hand. Such a skill carries
-  no `python/` project of its own. Code it needs lives in the app's package
-  and is reached as one of the app's console scripts (`[project.scripts]` in
-  the app's `pyproject.toml`, run with
-  `uv run --no-sync --project system/apps/<package> <command>`) or over the
-  app's HTTP API.
+- **A skill built for the app is made like any other skill**, under
+  `.agents/skills/<skill-name>/`, by the flow that builds it, and is one of
+  the app's references (below). Never move it into the app yourself.
+  Publishing the app is what gathers the skills it needs into
+  `system/apps/<package>/skills/`, and an installed app arrives with the
+  skills it carries there. `app-install` generates the
+  `.agents/skills/<skill-name>` link each carried skill is found by; never
+  create or edit one by hand.
 - **A routine that belongs to the app** is added with
   `uv run --no-sync routines add <id> --app <name> ...` (the `manage-routines`
   skill) and lands in `system/apps/<package>/routines/<id>.toml`.
@@ -152,15 +158,20 @@ one piece. Put everything that belongs to the app inside it:
 A skill name, a routine id and an environment unit's file name are each unique
 across the workspace. `uv run --no-sync app-install check` reports a clash.
 
-Something elsewhere in the workspace that uses the app without belonging to it
-(another creation's skill, a script, a doc) is one of the app's references,
-each with a `note` naming the surface it uses. That is how it travels with the
-app through hardening and testing.
+Something elsewhere in the workspace that was built for the app or uses it (a
+skill, a script, a doc) is one of the app's references, each with a `note`
+naming the surface it uses. That is how it travels with the app through
+hardening and testing, and how a publish finds a skill the app should take
+with it.
 
 - **A built-in app** registers them in its manifest, under `[[references]]`.
 - **An app with a record** keeps them in the record, and the manifest check
   refuses `[[references]]` beside a record. Do not write the record by hand
-  either: the harden pass names such a file in its report.
+  either:
+  `uv run --no-sync app-install reference add <name> <path> --note "<the surface it uses>"`
+  records that a path uses the app, and
+  `uv run --no-sync app-install reference remove <name> <path>` takes the
+  entry out again. Each commits that one file.
 
 ## A pinned window (`[pin]`)
 

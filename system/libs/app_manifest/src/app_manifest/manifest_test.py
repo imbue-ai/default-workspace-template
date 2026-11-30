@@ -1785,6 +1785,35 @@ def test_a_manifest_that_declares_none_of_them_runs_the_scaffolds_way(tmp_path: 
             "service roles must be unique",
             id="two-services-of-one-role",
         ),
+        pytest.param(
+            '[run]\nargs = ["--stream", "{port:stream}"]\n',
+            "the port 'stream', which \\[\\[ports\\]\\] does not declare",
+            id="run-arg-naming-a-port-the-app-does-not-declare",
+        ),
+        pytest.param(
+            '[[services]]\nrole = "indexer"\ncommand = "x"\nenv = { STREAM_PORT = "{port:stream}" }\n',
+            "services refers to the port 'stream'",
+            id="service-env-naming-a-port-the-app-does-not-declare",
+        ),
+        pytest.param('[run]\nargs = ["{port}"]\n', "takes only", id="run-arg-with-a-port-of-no-name"),
+        pytest.param('[[ports]]\nname = "main"\n', "is the app's own", id="port-named-as-the-main-one-is"),
+        pytest.param('[[ports]]\nname = "Stream"\n', "invalid port name", id="port-name-in-capitals"),
+        pytest.param('[[ports]]\nname = "stream"\nnumber = 0\n', "number", id="port-number-that-is-no-port"),
+        pytest.param(
+            '[[ports]]\nname = "stream"\n\n[[ports]]\nname = "stream"\n',
+            "port names must be unique",
+            id="two-ports-of-one-name",
+        ),
+        pytest.param(
+            '[[ports]]\nname = "indexer"\n\n[[services]]\nrole = "indexer"\ncommand = "x"\n',
+            "the name of a service role",
+            id="port-named-as-a-service-is",
+        ),
+        pytest.param(
+            '[[ports]]\nname = "a-stream-with-a-very-long-name"\nbrowser = true\n',
+            "registered as 'notes-a-stream-with-a-very-long-name'.*at most 32 characters",
+            id="browser-port-whose-row-name-the-registry-refuses",
+        ),
         pytest.param('version = "1.2"\n', "semantic version", id="version-with-two-parts"),
         pytest.param('verified_template = "0.11.0"\n', "template release", id="template-version-without-its-prefix"),
         pytest.param('[publish]\nexclude = ["../other"]\n', "publish exclude", id="publish-exclude-leaving-the-app"),
@@ -1804,6 +1833,67 @@ def test_a_program_or_publish_declaration_off_its_rule_fails_to_load(
 
     with pytest.raises(ManifestLoadError, match=problem):
         load_manifest(manifest_path, mode=ManifestReadMode.STRICT)
+
+
+_NOTES_WITH_PORTS = (
+    _NOTES_MANIFEST_HEAD
+    + """
+[run]
+args = ["--listen", "{host}:{port:main}", "--stream", "{port:stream}"]
+
+[[services]]
+role = "indexer"
+command = "notes-indexer"
+env = { NOTES_METRICS_PORT = "{port:metrics}" }
+
+[[ports]]
+name = "stream"
+browser = true
+
+[[ports]]
+name = "metrics"
+"""
+)
+
+
+def test_a_manifest_declares_the_ports_it_listens_on_beside_its_main_one(tmp_path: Path) -> None:
+    manifest = load_manifest(
+        _write_manifest_beside_its_icon(tmp_path, _NOTES_WITH_PORTS), mode=ManifestReadMode.STRICT
+    )
+
+    assert [(port.name, port.browser, port.number) for port in manifest.ports] == [
+        ("stream", True, None),
+        ("metrics", False, None),
+    ]
+
+
+def test_a_port_no_browser_reaches_has_no_row_so_its_name_is_not_held_to_the_registrys_rule(tmp_path: Path) -> None:
+    body = _NOTES_MANIFEST_HEAD + '\n[[ports]]\nname = "a-stream-with-a-very-long-name"\n'
+
+    manifest = load_manifest(_write_manifest_beside_its_icon(tmp_path, body), mode=ManifestReadMode.STRICT)
+
+    assert [(port.name, port.browser) for port in manifest.ports] == [("a-stream-with-a-very-long-name", False)]
+
+
+def test_an_app_with_no_record_may_fix_the_number_of_a_port(tmp_path: Path) -> None:
+    body = _NOTES_MANIFEST_HEAD + '\n[[ports]]\nname = "stream"\nnumber = 8083\n'
+    manifest_path = write_app_manifest(tmp_path, "notes", body, is_icon_written=True)
+
+    manifest = load_manifest(manifest_path, repo_root=tmp_path, mode=ManifestReadMode.STRICT)
+
+    assert [(port.name, port.number) for port in manifest.ports] == [("stream", 8083)]
+
+
+def test_the_authoring_check_refuses_a_port_number_in_an_app_with_a_record(tmp_path: Path) -> None:
+    body = _NOTES_MANIFEST_HEAD + '\n[[ports]]\nname = "stream"\nnumber = 8083\n'
+    manifest_path = write_app_manifest(tmp_path, "notes", body, is_icon_written=True)
+    _write_notes_record(tmp_path)
+
+    tolerant = load_manifest(manifest_path, repo_root=tmp_path)
+    with pytest.raises(ManifestLoadError, match="gives no port a number, got one for \\['stream'\\]"):
+        load_manifest(manifest_path, repo_root=tmp_path, mode=ManifestReadMode.STRICT)
+
+    assert [port.name for port in tolerant.ports] == ["stream"]
 
 
 # An app with a record: its manifest's [[references]] and [wiring] are not read.

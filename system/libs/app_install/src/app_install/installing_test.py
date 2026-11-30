@@ -9,14 +9,20 @@ from app_install.conftest import RepositoryHostStandIn
 from app_install.errors import CollisionError
 from app_install.errors import NotAnAppError
 from app_install.errors import RepositoryUnreachableError
+from app_install.errors import WorkspaceSourceError
 from app_install.git import run_git
 from app_install.installing import install_app
 from app_install.mock_runtime_test import RecordingRuntime
+from app_install.operations import AppState
+from app_install.operations import add_app
 from app_install.operations import check
+from app_install.operations import list_apps
 from app_install.testing import commit_all
 from app_install.testing import make_published_app_repository
 from app_install.testing import make_workspace_repository
 from app_install.testing import never_bound
+from app_install.testing import write_app_file
+from app_install.testing import write_user_app
 from app_install.testing import write_workspace_file
 from app_manifest.records import AppOrigin
 from app_manifest.records import load_all_records
@@ -274,3 +280,152 @@ def test_the_command_reports_what_was_installed_and_what_the_app_still_needs(tmp
     assert report["problems"][0].startswith("supervisord did not start the app's programs")
     assert (again.exit_code, json.loads(again.output)["result"]) == (1, "collision")
     assert (not_an_app.exit_code, json.loads(not_an_app.output)["result"]) == (1, "not_an_app")
+
+
+_PROJECT_ON_WORKSPACE_CODE = """\
+[project]
+name = "notes"
+version = "0.1.0"
+dependencies = ["helper"]
+
+[tool.uv.sources]
+helper = { path = "../../libs/helper", editable = true }
+"""
+
+
+def _published_notes_on_workspace_code(tmp_path: Path) -> Path:
+    """A published notes app whose project depends on a library of the workspace it was built in."""
+    published = make_published_app_repository(tmp_path / "published-notes", "notes")
+    (published / "pyproject.toml").write_text(_PROJECT_ON_WORKSPACE_CODE)
+    (published / "uv.lock").write_text("the publisher's lock\n")
+    commit_all(published, "notes: uses the workspace's helper library")
+    return published
+
+
+def _workspace_with_helper_library(tmp_path: Path) -> Path:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    write_workspace_file(workspace, "system/libs/helper/pyproject.toml", '[project]\nname = "helper"\n')
+    commit_all(workspace, "The workspace's helper library")
+    return workspace
+
+
+def test_an_app_on_workspace_code_gets_a_lock_of_this_workspace_when_its_own_does_not_hold(tmp_path: Path) -> None:
+    workspace = _workspace_with_helper_library(tmp_path)
+    published = _published_notes_on_workspace_code(tmp_path)
+    runtime = RecordingRuntime(repo_root=workspace, lock_failure="error: The lockfile needs to be updated")
+
+    outcome = install_app(workspace, f"file://{published}", None, runtime, never_bound)
+
+    assert outcome.workspace_packages == ("system/libs/helper",)
+    assert "relock_app notes" in runtime.calls
+    assert run_git(workspace, ["show", "HEAD:system/apps/notes/uv.lock"]) == "relocked"
+    assert run_git(workspace, ["status", "--porcelain"]) == ""
+    # A lock is made from the app's other files, so the app is still as it was installed.
+    (listed,) = list_apps(workspace)
+    assert listed.state is AppState.INSTALLED
+
+
+def test_an_app_on_workspace_code_keeps_a_lock_that_holds_here(tmp_path: Path) -> None:
+    workspace = _workspace_with_helper_library(tmp_path)
+    published = _published_notes_on_workspace_code(tmp_path)
+    runtime = RecordingRuntime(repo_root=workspace)
+
+    outcome = install_app(workspace, f"file://{published}", None, runtime, never_bound)
+
+    assert outcome.workspace_packages == ("system/libs/helper",)
+    assert "check_lock" in runtime.calls
+    assert "relock_app notes" not in runtime.calls
+    assert run_git(workspace, ["show", "HEAD:system/apps/notes/uv.lock"]) == "the publisher's lock"
+
+
+def test_an_app_on_code_this_workspace_does_not_have_is_refused_and_the_workspace_is_unchanged(
+    tmp_path: Path,
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published = _published_notes_on_workspace_code(tmp_path)
+    before = _state(workspace)
+
+    with pytest.raises(WorkspaceSourceError, match="system/libs/helper, part of an Imbue Studio workspace"):
+        install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert _state(workspace) == before
+
+
+def test_an_app_that_depends_on_nothing_of_the_workspace_has_its_lock_left_alone(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published = make_published_app_repository(tmp_path / "published-notes", "notes")
+    (published / "pyproject.toml").write_text('[project]\nname = "notes"\nversion = "0.1.0"\n')
+    commit_all(published, "notes: a project of its own")
+    runtime = RecordingRuntime(repo_root=workspace, lock_failure="error: The lockfile needs to be updated")
+
+    outcome = install_app(workspace, f"file://{published}", None, runtime, never_bound)
+
+    assert outcome.workspace_packages == ()
+    assert "check_lock" not in runtime.calls
+
+
+def test_list_says_modified_only_for_a_committed_difference_outside_the_regenerable_set(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published = make_published_app_repository(tmp_path / "published-notes", "notes")
+    (published / "uv.lock").write_text("the publisher's lock\n")
+    (published / "notes.py").write_text("GREETING = 'hello'\n")
+    commit_all(published, "notes: a greeting")
+    install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+    add_app(workspace, write_user_app(workspace, "shelf"), None, never_bound)
+    commit_all(workspace, "Add the shelf app")
+    runner = CliRunner()
+
+    def listed() -> list[tuple[str, str, bool]]:
+        report = json.loads(runner.invoke(main, ["--repo-root", str(workspace), "list"]).output)
+        return [(app["name"], app["state"], app["is_linked"]) for app in report["apps"]]
+
+    # An installed app is linked by the commit its install left; an app built here is not until it is linked.
+    assert listed() == [("notes", "installed", True), ("shelf", "owned", False)]
+
+    # A lock made again in this workspace is a function of the app's other files.
+    write_app_file(workspace, "notes", "uv.lock", "relocked in this workspace\n")
+    commit_all(workspace, "Upgrade the SDK in the app's lock")
+    assert listed()[0] == ("notes", "installed", True)
+
+    # An edit that is not committed is not yet part of the app's history.
+    write_app_file(workspace, "notes", "notes.py", "GREETING = 'good morning'\n")
+    assert listed()[0] == ("notes", "installed", True)
+
+    commit_all(workspace, "Change the greeting")
+    assert listed() == [("notes", "modified", True), ("shelf", "owned", False)]
+    assert [app.state for app in list_apps(workspace)] == [AppState.MODIFIED, AppState.OWNED]
+
+
+def test_installing_gives_each_port_the_app_declares_a_number_of_this_workspace(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    add_app(workspace, write_user_app(workspace, "digest"), None, never_bound)
+    commit_all(workspace, "Add the digest app")
+    published = make_published_app_repository(
+        tmp_path / "published-notes", "notes", '\nversion = "0.1.0"\n\n[[ports]]\nname = "stream"\nbrowser = true\n'
+    )
+    run_git(published, ["tag", "v0.1.0"])
+
+    outcome = install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert (outcome.record.port, outcome.record.ports) == (8081, {"stream": 8082})
+    assert load_record(workspace, "notes") == outcome.record
+    conf = (workspace / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert "forward_port.py --name notes-stream --url http://localhost:8082 --internal" in conf
+    assert check(workspace) == ()
+
+
+def test_installing_steps_over_a_port_recorded_only_in_the_primary_checkout(tmp_path: Path) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    # Not committed, so the worktree the app is installed in does not hold digest's record, and no program
+    # line names a port no browser reaches.
+    digest_package = write_user_app(workspace, "digest", '\n[[ports]]\nname = "metrics"\n')
+    digest = add_app(workspace, digest_package, None, never_bound)
+    published = make_published_app_repository(
+        tmp_path / "published-notes", "notes", '\nversion = "0.1.0"\n\n[[ports]]\nname = "metrics"\n'
+    )
+
+    outcome = install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert (digest.record.port, digest.record.ports) == (8080, {"metrics": 8081})
+    assert (outcome.record.port, outcome.record.ports) == (8082, {"metrics": 8083})
+    assert check(workspace) == ()

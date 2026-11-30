@@ -15,6 +15,7 @@ from app_install.installing import install_app
 from app_install.mock_runtime_test import RecordingRuntime
 from app_install.operations import add_app
 from app_install.operations import check
+from app_install.operations import uninstall_app
 from app_install.testing import commit_all
 from app_install.testing import make_published_app_repository
 from app_install.testing import make_workspace_repository
@@ -190,6 +191,30 @@ def test_a_waiting_update_is_given_up_by_removing_its_worktree(tmp_path: Path) -
     assert run_git(workspace, ["rev-parse", "HEAD"]) == before
 
 
+def test_uninstalling_an_app_removes_the_update_of_it_that_was_waiting(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    _app_file(workspace, "notes.py").write_text(_notes_py("hi there", 10))
+    commit_all(workspace, "a friendlier greeting")
+    _publish(published, "0.2.0", _notes_py("good morning", 10), "lock of 0.1.0\n")
+    runtime = RecordingRuntime(repo_root=workspace, is_committing=True)
+    assert update_app(workspace, "notes", None, False, runtime).result is UpdateResult.CONFLICT
+    worktree = update_worktree_path(workspace, "notes")
+    assert worktree.is_dir()
+
+    outcome = uninstall_app(workspace, "notes", runtime)
+
+    assert sorted(outcome.removed_state_paths) == [
+        "data/.state/app_install/worktrees/notes",
+        "data/.state/app_install/worktrees/notes.json",
+    ]
+    assert not worktree.exists()
+    assert not worktree.with_name("notes.json").exists()
+    # git no longer knows the worktree either, so a later app of the name can be updated.
+    assert str(worktree) not in run_git(workspace, ["worktree", "list", "--porcelain"])
+    assert outcome.problems == ()
+    assert not (workspace / "system" / "apps" / "notes").exists()
+
+
 def test_a_conflict_in_the_lock_alone_takes_the_publishers_and_makes_it_again(tmp_path: Path) -> None:
     workspace, published = _installed_notes(tmp_path)
     # The workspace's update pass relocked the app; the publisher relocked it too.
@@ -222,6 +247,37 @@ def test_an_update_whose_checks_fail_waits_in_its_worktree_with_the_live_app_unt
 
     assert finished.result is UpdateResult.UPDATED
     assert load_record(workspace, "notes").upstream_version == "0.2.0"
+
+
+def test_an_update_to_a_version_on_workspace_code_makes_its_lock_again_for_this_workspace(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    write_workspace_file(workspace, "system/libs/helper/pyproject.toml", '[project]\nname = "helper"\n')
+    commit_all(workspace, "The workspace's helper library")
+    (published / "pyproject.toml").write_text(
+        '[project]\nname = "notes"\nversion = "0.2.0"\ndependencies = ["helper"]\n\n'
+        '[tool.uv.sources]\nhelper = { path = "../../libs/helper" }\n'
+    )
+    _publish(published, "0.2.0", _notes_py("good morning", 10), "the publisher's lock of 0.2.0\n")
+    runtime = RecordingRuntime(repo_root=workspace, lock_failure="error: The lockfile needs to be updated")
+
+    updated = update_app(workspace, "notes", None, False, runtime)
+
+    assert updated.result is UpdateResult.UPDATED
+    assert runtime.calls.index("relock_app notes") < runtime.calls.index("verify_app notes")
+    assert _app_file(workspace, "uv.lock").read_text() == "relocked\n"
+    assert run_git(workspace, ["status", "--porcelain"]) == ""
+
+    # A lock that cannot be made again here stops the next update where failing checks would.
+    _publish(published, "0.3.0", _notes_py("good evening", 10), "the publisher's lock of 0.3.0\n")
+    failing = RecordingRuntime(
+        repo_root=workspace, lock_failure="error: The lockfile needs to be updated", relock_failure="uv lock exited 2"
+    )
+
+    stopped = update_app(workspace, "notes", None, False, failing)
+
+    assert stopped.result is UpdateResult.TESTS_FAILED
+    assert "could not be made again: uv lock exited 2" in stopped.detail
+    assert "verify_app notes" not in failing.calls
 
 
 def test_an_update_that_no_longer_merges_into_the_live_app_leaves_it_as_it_was(tmp_path: Path) -> None:
@@ -355,3 +411,43 @@ def test_the_command_reports_an_update_and_an_update_that_stopped(tmp_path: Path
     assert report["worktree"] == "data/.state/app_install/worktrees/notes"
     assert (waiting.exit_code, json.loads(waiting.output)["result"]) == (1, "refused")
     assert "--continue" in json.loads(waiting.output)["detail"]
+
+
+def test_an_update_gives_a_port_the_new_version_declares_a_number(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    (published / "app.toml").write_text(
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nversion = "0.2.0"\n'
+        '\n[[ports]]\nname = "stream"\nbrowser = true\n'
+    )
+    commit_all(published, "notes 0.2.0")
+    run_git(published, ["tag", "v0.2.0"])
+
+    outcome = update_app(workspace, "notes", None, False, RecordingRuntime(repo_root=workspace))
+
+    record = load_record(workspace, "notes")
+    assert outcome.result is UpdateResult.UPDATED
+    # Whatever is bound on this machine is stepped over, so only the port's place is known: after the app's own.
+    assert (record.port, sorted(record.ports)) == (8080, ["stream"])
+    assert record.ports["stream"] > 8080
+    conf = (workspace / "system" / "supervisord.conf.d" / "notes.conf").read_text()
+    assert f"forward_port.py --name notes-stream --url http://localhost:{record.ports['stream']} --internal" in conf
+    assert check(workspace) == ()
+
+
+def test_an_update_steps_over_a_port_recorded_only_in_the_primary_checkout(tmp_path: Path) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    # Not committed, so the update's worktree does not hold digest's record.
+    digest_package = write_user_app(workspace, "digest", '\n[[ports]]\nname = "metrics"\n')
+    digest = add_app(workspace, digest_package, None, never_bound)
+    (published / "app.toml").write_text(
+        'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\nversion = "0.2.0"\n'
+        '\n[[ports]]\nname = "stream"\n'
+    )
+    commit_all(published, "notes 0.2.0")
+    run_git(published, ["tag", "v0.2.0"])
+
+    outcome = update_app(workspace, "notes", None, False, RecordingRuntime(repo_root=workspace))
+
+    assert outcome.result is UpdateResult.UPDATED
+    assert load_record(workspace, "notes").ports["stream"] not in {digest.record.port, *digest.record.ports.values()}
+    assert check(workspace) == ()

@@ -75,10 +75,20 @@ what this workspace records about an app its agent built or installed, which
   `[[services]]` entry: a background program run as `<name>-<role>`, whose
   `role` is lowercase words joined by hyphens and unique within the app; in
   both, a `command` is one word (its arguments go in `args`), a text may
-  carry only the `{port:main}` and `{host}` placeholders,
+  carry only the `{port:main}`, `{port:<name>}` and `{host}` placeholders,
   and an `env` value may hold one kind of quote, and not at either end,
   and no `;` or `#` after a space, which supervisord reads as the start of
-  a comment: that is all its environment line can carry; and the guidance
+  a comment: that is all its environment line can carry; `PortSpec`, one
+  `[[ports]]` entry: a port the app listens on beside its main one, with a
+  `name` (lowercase words joined by hyphens, unique within the app, never
+  `main` and never a service's role), `browser` (a browser reaches it, so
+  the app's main program registers it as `<name>-<port name>`, which must
+  be a name the registry accepts: 32 characters at most), and
+  `number` (the fixed port of an app with no record, which has no record to
+  keep an allocated one in; it may be that app's main port, under a name of
+  its own, when the app's own code registers it and no program file
+  does); a `{port:<name>}` placeholder must name a
+  declared port; and the guidance
   for an adopter: `PermissionNote` (`[[permissions]]`), `LlmNote` (`[llm]`),
   `EnvironmentNote` (`[environment]`: `apt`, `npm_global`, `uv_tools`,
   `cargo_crates`, `cargo_default_toolchain`), `AppDependency`
@@ -102,12 +112,16 @@ what this workspace records about an app its agent built or installed, which
   ("Built-in apps and user apps" below); every other rule holds in both),
   `check_declares_no_record_tables(path, manifest)` (that refusal on its own,
   for `app-install add`, which reads a manifest before its app has a record),
+  `check_fixes_no_port_number(path, manifest)` (the same for a port with a
+  `number`, which `STRICT` refuses beside a record and `TOLERANT` leaves
+  unused: the workspace allocates the ports of an app with a record),
   `repo_root_for_manifest`,
   `app_package_directory`, and `manifest_icon_path(manifest_path, manifest)`.
 - `app_manifest.records`: the app record, the file that makes an app a user
   app. `AppRecord` (`name`, which is the file's stem; `package`, the app's
   directory under `system/apps/`; `port`, the loopback port of its main
-  program; `origin`, an `AppOrigin` of `local` or `installed`; the
+  program; `ports`, the port given to each further one its manifest
+  declares, by name; `origin`, an `AppOrigin` of `local` or `installed`; the
   `upstream_*` fields of an installed app; `dev_repo_url`; the `published_*`
   fields; `verified_template`; and `references`, each a `RecordReference` of
   a path elsewhere in the workspace that uses the app, with a note),
@@ -115,7 +129,16 @@ what this workspace records about an app its agent built or installed, which
   `AppRecordNotFoundError` for an app with none), `load_all_records`,
   `parse_record` (a record that does not parse, or whose file is not named
   after its app, raises `RecordLoadError`), `render_record` (the file's
-  text, the same text for the same record), and `write_record`.
+  text, the same text for the same record), and `write_record`. Three rules
+  about an app's own repository that the installer and GitHub sync both
+  read are here too, as plain functions that run no command:
+  `REGENERABLE_FILENAMES` (the files in an app's directory that are made
+  from other files there, today `uv.lock`) and `modifying_paths(paths)`,
+  which keeps the paths that make an installed app modified;
+  `app_directory_prefix(record)`, the directory `git subtree` knows the
+  app by; and `join_marker_pattern(record)`, the `git log --grep` pattern
+  of the commits that join that directory to a history of its own, which
+  is how a linked app is told.
 - `app_manifest.registry`: `RegistryRow` (absent keys read as the contract's
   defaults; unknown keys are ignored so a newer registration script never hides
   an app from an older reader), `read_registry(path)` (a row that fails
@@ -166,6 +189,9 @@ what this workspace records about an app its agent built or installed, which
   pairs a manifest with that record, the references read from it, and the
   links to the skills the app carries, and `list_user_app_files` lists what a
   user app owns beside its directory ("Built-in apps and user apps" below).
+  `describe_record_reference_problem(repo_root, package, reference)` says why
+  a record may not list a reference, by the rules one is read by, which is
+  what `app-install reference add` asks before it writes one.
   `compute_skill_scope` refuses a path that does not exist, because git ignores a
   pathspec that matches nothing and a mistyped path would read as "unchanged",
   and refuses the link to a skill an app carries for the same reason.
@@ -189,9 +215,10 @@ what this workspace records about an app its agent built or installed, which
   the registry holds an app the workspace's user built: a row that is neither
   `system` nor `internal`, registered by a package under `system/apps/` that
   the root `pyproject.toml` does not list as a workspace member, under its
-  manifest's name. The template's own apps never count, and neither does a
-  new app's mock frame or a preview: a frame's row belongs to no package, and
-  the app behind one is `internal` while the frame is up.
+  manifest's name. The template's own apps never count, and neither does an
+  app installed from someone else's repository (its record's `origin` is
+  `installed`), a new app's mock frame or a preview: a frame's row belongs to
+  no package, and the app behind one is `internal` while the frame is up.
 - `app_manifest.primitives`: the validated string types (`AppName`,
   `DisplayName`, `KeybindingActionId` (the profile files' action id rule),
   `KeybindingActionLabel` (one line, at most 80 characters), `LaunchPathId`,

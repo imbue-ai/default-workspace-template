@@ -31,6 +31,7 @@ from app_install.errors import GitCommandError
 from app_install.errors import NotAnAppError
 from app_install.git import fetch_commit
 from app_install.git import land_commit
+from app_install.git import require_git_subtree
 from app_install.git import resolve_ref
 from app_install.git import run_git
 from app_install.interfaces import WorkspaceRuntimeInterface
@@ -40,7 +41,10 @@ from app_install.paths import UPSTREAM_REF_PREFIX
 from app_install.paths import app_directory
 from app_install.paths import manifest_path
 from app_install.paths import secret_file_path
+from app_install.ports import allocate_named_ports
 from app_install.ports import allocate_port
+from app_install.ports import records_holding_ports
+from app_install.workspace_sources import fit_lock_to_workspace
 from app_manifest.errors import AppManifestError
 from app_manifest.errors import InvalidManifestValueError
 from app_manifest.manifest import AppManifest
@@ -49,7 +53,6 @@ from app_manifest.manifest import load_manifest
 from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
-from app_manifest.records import load_all_records
 from app_manifest.records import record_path
 from app_manifest.records import write_record
 
@@ -73,6 +76,10 @@ class InstallOutcome(FrozenModel):
         description="The system packages and tools the app declares that could not be installed"
     )
     manifest: AppManifest = Field(description="The installed app's manifest, for what it asks an adopter to do")
+    workspace_packages: tuple[str, ...] = Field(
+        description="The directories of this workspace the app's project depends on by path; empty for an app "
+        "that would run anywhere"
+    )
     problems: tuple[str, ...] = Field(
         description="What could not be done outside the tree (programs not started); the app is installed all the same"
     )
@@ -126,10 +133,13 @@ def install_app(
 ) -> InstallOutcome:
     """Install the app published at ``url`` into the workspace, at ``requested_ref`` or its latest version.
 
-    Raises RepositoryUnreachableError when the repository cannot be read, NotAnAppError when it holds no app,
-    CollisionError when the app would take a name something in the workspace holds, and GitCommandError when the
-    app cannot be added or landed. The primary checkout is unchanged when it raises.
+    Raises MissingCommandError when git has no ``git subtree``, RepositoryUnreachableError when the repository
+    cannot be read, NotAnAppError when it holds no app,
+    CollisionError when the app would take a name something in the workspace holds, WorkspaceSourceError when
+    the app depends on code of a workspace that this one does not have, and GitCommandError when the app cannot
+    be added or landed. The primary checkout is unchanged when it raises.
     """
+    require_git_subtree(repo_root)
     ref = resolve_ref(repo_root, url, requested_ref)
     commit = fetch_commit(repo_root, url, ref)
     name = _read_published_name(repo_root, commit, url)
@@ -152,7 +162,7 @@ def install_app(
             ],
         )
         # The registry is machine state under the primary checkout's data directory, which a worktree lacks.
-        port = allocate_port(repo_root, load_all_records(worktree), None, is_bound)
+        port = allocate_port(repo_root, records_holding_ports(repo_root, worktree), None, is_bound)
         # Written before the manifest is read: an app with a record is read as someone else's, so tables its
         # manifest still carries about its publisher's workspace are not held to this one's tree.
         unversioned_record = AppRecord(
@@ -174,11 +184,22 @@ def install_app(
         collisions = find_collisions(worktree, package, manifest, frozenset())
         if collisions:
             raise CollisionError(collisions)
+        # The worktree's records hold this app's main port by now, so no further port is given it.
+        ports = allocate_named_ports(
+            repo_root,
+            records_holding_ports(repo_root, worktree),
+            [declared.name for declared in manifest.ports],
+            {},
+            set(),
+            is_bound,
+        )
         record = unversioned_record.model_copy_update(
-            to_update(unversioned_record.field_ref().upstream_version, manifest.version or "")
+            to_update(unversioned_record.field_ref().upstream_version, manifest.version or ""),
+            to_update(unversioned_record.field_ref().ports, ports),
         )
         write_record(worktree, record)
         write_derived_files(worktree, package, derive_files(worktree, record, manifest))
+        workspace_packages = fit_lock_to_workspace(worktree, package, runtime)
         run_git(worktree, ["add", "--all"])
         run_git(worktree, ["commit", "--quiet", "-m", f"app-install: register {name}"])
         land_commit(repo_root, run_git(worktree, ["rev-parse", "HEAD"]))
@@ -210,5 +231,6 @@ def install_app(
         missing_dependencies=missing_dependencies,
         unresolved_environment=unresolved_environment,
         manifest=manifest,
+        workspace_packages=workspace_packages,
         problems=tuple(problems),
     )

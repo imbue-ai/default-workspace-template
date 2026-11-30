@@ -4,12 +4,14 @@ import shlex
 import subprocess
 from pathlib import Path
 
+import pytest
 from inline_snapshot import snapshot
 
 from app_install.derived import derive_files
 from app_install.derived import describe_differences
 from app_install.derived import existing_derived_paths
 from app_install.derived import write_derived_files
+from app_install.errors import PortNotAllocatedError
 from app_install.testing import write_app_file
 from app_install.testing import write_user_app
 from app_manifest.manifest import ManifestReadMode
@@ -101,6 +103,60 @@ def test_run_services_and_secrets_shape_each_program(tmp_path: Path) -> None:
             'command=python3 system/services/oom_priority/bin/oom_tag_service.py user bash -c "python3 system/scripts/workspace_bare_scripts/venv_links.py ensure-project system/apps/notes && uv sync --locked --project system/apps/notes && exec python3 system/scripts/with_secrets.py data/.secrets/notes.env -- python3 system/scripts/with_secrets.py data/.secrets/notes-mail.env -- system/apps/notes/.venv/bin/notes-indexer --api http://127.0.0.1:8090"',
         ]
     )
+
+
+_RUN_AND_SERVICE_WITH_PORTS = """
+[run]
+command = "notes-server"
+args = ["--listen", "{host}:{port:main}", "--stream", "{port:stream}"]
+env = { NOTES_METRICS_PORT = "{port:metrics}" }
+
+[[services]]
+role = "indexer"
+command = "notes-indexer"
+args = ["--stream", "ws://{host}:{port:stream}"]
+
+[[ports]]
+name = "stream"
+browser = true
+
+[[ports]]
+name = "metrics"
+"""
+
+
+def test_each_declared_port_reaches_the_programs_and_one_a_browser_reaches_is_registered(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", _RUN_AND_SERVICE_WITH_PORTS)
+    manifest = load_manifest(tmp_path / "system" / "apps" / package / "app.toml", mode=ManifestReadMode.STRICT)
+    record = AppRecord(
+        name=manifest.name, package=package, port=8090, ports={"stream": 8092, "metrics": 8093}, origin=AppOrigin.LOCAL
+    )
+
+    derived = derive_files(tmp_path, record, manifest)
+
+    main = derived.text_by_path["system/supervisord.conf.d/notes.conf"]
+    indexer = derived.text_by_path["system/supervisord.conf.d/notes-indexer.conf"]
+    assert [line for line in main.splitlines() if line.startswith(("command=", "environment="))] == snapshot(
+        [
+            'command=python3 system/services/oom_priority/bin/oom_tag_service.py user bash -c "python3 system/scripts/workspace_bare_scripts/venv_links.py ensure-project system/apps/notes && uv sync --locked --project system/apps/notes && python3 system/scripts/forward_port.py --manifest system/apps/notes/app.toml --url http://localhost:8090 && python3 system/scripts/forward_port.py --name notes-stream --url http://localhost:8092 --internal && exec system/apps/notes/.venv/bin/notes-server --listen 127.0.0.1:8090 --stream 8092"',
+            'environment=NOTES_METRICS_PORT="8093"',
+        ]
+    )
+    # Only the main program registers; a port no browser reaches (metrics) has no row.
+    assert "forward_port.py" not in indexer
+    assert "exec system/apps/notes/.venv/bin/notes-indexer --stream ws://127.0.0.1:8092" in indexer
+    assert "notes-metrics" not in main
+
+
+def test_a_declared_port_the_record_holds_no_number_for_is_not_generated_around(tmp_path: Path) -> None:
+    package = write_user_app(tmp_path, "notes", _RUN_AND_SERVICE_WITH_PORTS)
+    manifest = load_manifest(tmp_path / "system" / "apps" / package / "app.toml", mode=ManifestReadMode.STRICT)
+    record = AppRecord(
+        name=manifest.name, package=package, port=8090, ports={"stream": 8092}, origin=AppOrigin.LOCAL
+    )
+
+    with pytest.raises(PortNotAllocatedError, match="^the record of notes holds no number for the ports .'metrics'"):
+        derive_files(tmp_path, record, manifest)
 
 
 def test_an_app_with_no_project_of_its_own_runs_its_command_as_given(tmp_path: Path) -> None:

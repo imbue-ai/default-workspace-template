@@ -35,7 +35,10 @@ from app_manifest.primitives import ProgramName
 from app_manifest.primitives import ReferenceNote
 from app_manifest.primitives import ReferencePath
 from app_manifest.primitives import SecretFileName
+from app_manifest.primitives import describe_app_name_problem
 from app_manifest.primitives import is_path_covered_by
+from app_manifest.records import HIGHEST_PORT
+from app_manifest.records import LOWEST_PORT
 from app_manifest.records import record_path
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.enums import UpperCaseStrEnum
@@ -74,18 +77,20 @@ PREVIEW_DATA_COPY_KEY: Final[PreviewName] = PreviewName("data")
 DEFAULT_PREVIEW_HEALTH_PATH: Final[str] = "/health"
 DEFAULT_PREVIEW_OPEN_PATH: Final[str] = "/"
 
-# What a ``[run]`` or ``[[services]]`` command, argument, or environment value may carry: the app's own port and
-# the loopback host. A program has no scratch space and no copies, so the preview table's other placeholders have
-# no meaning there.
+# What a ``[run]`` or ``[[services]]`` command, argument, or environment value may carry: the app's main port, a
+# port its ``[[ports]]`` declares, and the loopback host. A program has no scratch space and no copies, so the
+# preview table's other placeholders have no meaning there.
 RUN_PORT_PLACEHOLDER: Final[str] = "{port:main}"
 RUN_HOST_PLACEHOLDER: Final[str] = "{host}"
-_RUN_PLACEHOLDERS: Final[frozenset[str]] = frozenset({RUN_PORT_PLACEHOLDER, RUN_HOST_PLACEHOLDER})
+_RUN_HOST_PLACEHOLDER_KIND: Final[str] = "host"
 # A program's command, its arguments, and its environment are written onto one line of a supervisord file.
 _LINE_BREAKS: Final[tuple[str, ...]] = ("\n", "\r")
 # supervisord's config parser cuts a line at a ";" or "#" that follows whitespace, inside quotes too.
 _INLINE_COMMENT_START_PATTERN: Final[re.Pattern[str]] = re.compile(r"\s[;#]")
 # A service's role names the program ``<app>-<role>``.
 SERVICE_ROLE_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# A declared port's name, which follows the app's name in the registry row of a port a browser reaches.
+PORT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 # An app's version: three dot-separated numbers, with an optional pre-release after a hyphen.
 APP_VERSION_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 # A template version: a release tag of the default workspace template.
@@ -531,15 +536,28 @@ def scaffold_preview_spec(name: AppName) -> PreviewSpec:
     )
 
 
+def _program_port_names(text: str) -> list[str]:
+    """The port each ``{port:<name>}`` placeholder of a program's text names."""
+    return [
+        name
+        for kind, name in _preview_placeholders(text)
+        if kind == PREVIEW_PORT_PLACEHOLDER_KIND and name is not None
+    ]
+
+
 def _check_program_text(table: str, field_name: str, text: str) -> None:
-    """Raises InvalidManifestValueError for a placeholder a program has no value for, or a line break."""
+    """Raises InvalidManifestValueError for a placeholder a program has no value for, or a line break. Whether
+    a port a placeholder names is one the app declares is the manifest's to check, which holds the ports."""
     if any(line_break in text for line_break in _LINE_BREAKS):
         raise InvalidManifestValueError(f"{table}.{field_name} must be a single line, got {text!r}")
-    for match in PREVIEW_PLACEHOLDER_PATTERN.finditer(text):
-        if match.group(0) not in _RUN_PLACEHOLDERS:
+    for kind, name in _preview_placeholders(text):
+        is_port = kind == PREVIEW_PORT_PLACEHOLDER_KIND and name is not None
+        is_host = kind == _RUN_HOST_PLACEHOLDER_KIND and name is None
+        if not (is_port or is_host):
+            placeholder = f"{{{kind}}}" if name is None else f"{{{kind}:{name}}}"
             raise InvalidManifestValueError(
-                f"{table}.{field_name} carries {match.group(0)}; a program takes only "
-                f"{RUN_PORT_PLACEHOLDER} and {RUN_HOST_PLACEHOLDER}"
+                f"{table}.{field_name} carries {placeholder}; a program takes only {RUN_PORT_PLACEHOLDER}, "
+                f"{{port:<name>}} for a port the app declares, and {RUN_HOST_PLACEHOLDER}"
             )
 
 
@@ -623,6 +641,47 @@ class ServiceSpec(FrozenModel):
         for name, value in self.env.items():
             _check_program_environment_value("services", name, value)
         return self
+
+
+def port_row_name(name: str, port_name: str) -> str:
+    """The name a port a browser reaches is registered under: the app's, then the port's."""
+    return f"{name}-{port_name}"
+
+
+class PortSpec(FrozenModel):
+    """A port the app listens on beside its main one: one entry of the manifest's ``[[ports]]``.
+
+    The workspace gives the port of an app with a record its number, keeps it in the record, and passes it to
+    the app's programs as ``{port:<name>}``. An app with no record (a built-in app) states the ``number`` it
+    holds instead, so that no other app is given it; for such an app that may be its main port, when its own
+    code registers the port and no program file names it.
+    """
+
+    name: str = Field(description="What the port is for, in one lowercase word or a few joined by hyphens")
+    browser: bool = Field(
+        default=False,
+        description="Whether a browser reaches the port, in which case the app's main program registers it with "
+        "the workspace as <app name>-<port name>",
+    )
+    number: int | None = Field(
+        default=None,
+        ge=LOWEST_PORT,
+        le=HIGHEST_PORT,
+        description="The fixed port number, for an app with no record; absent, the workspace allocates one",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, value: str) -> str:
+        if not PORT_NAME_PATTERN.fullmatch(value):
+            raise InvalidManifestValueError(
+                f"invalid port name {value!r}: lowercase letters and digits, joined by single hyphens"
+            )
+        if value == MAIN_PORT_NAME:
+            raise InvalidManifestValueError(
+                f"the port {str(MAIN_PORT_NAME)!r} is the app's own and is not declared: [[ports]] names the others"
+            )
+        return value
 
 
 class PermissionNote(FrozenModel):
@@ -797,6 +856,9 @@ class AppManifest(FrozenModel):
     services: tuple[ServiceSpec, ...] = Field(
         default=(), description="The background programs the app owns, each run as <name>-<role>"
     )
+    ports: tuple[PortSpec, ...] = Field(
+        default=(), description="The ports the app listens on beside its main one, each reached as {port:<name>}"
+    )
     permissions: tuple[PermissionNote, ...] = Field(
         default=(), description="The latchkey permissions an adopter will probably need to grant"
     )
@@ -861,6 +923,7 @@ class AppManifest(FrozenModel):
         service_roles = [service.role for service in self.services]
         if len(set(service_roles)) != len(service_roles):
             raise InvalidManifestValueError(f"service roles must be unique, got {service_roles}")
+        self._check_ports(service_roles)
         if self.version is not None and not APP_VERSION_PATTERN.fullmatch(self.version):
             raise InvalidManifestValueError(f"invalid version {self.version!r}: expected a semantic version, 1.2.3")
         if self.verified_template is not None and not TEMPLATE_VERSION_PATTERN.fullmatch(self.verified_template):
@@ -896,6 +959,39 @@ class AppManifest(FrozenModel):
         if len(set(shortcut_launch_ids)) != len(shortcut_launch_ids):
             raise InvalidManifestValueError(f"default_shortcut launches must be unique, got {shortcut_launch_ids}")
         return self
+
+
+    def _check_ports(self, service_roles: Sequence[str]) -> None:
+        """Raises InvalidManifestValueError for two ports of one name, a port named as a service is (both follow
+        the app's name, one in a registry row and one in a program), a port a browser reaches whose registry row
+        would have a name the registry refuses, and a program that names a port the app does not declare."""
+        port_names = [port.name for port in self.ports]
+        if len(set(port_names)) != len(port_names):
+            raise InvalidManifestValueError(f"port names must be unique, got {port_names}")
+        shared_names = sorted(set(port_names) & set(service_roles))
+        if shared_names:
+            raise InvalidManifestValueError(f"a port may not have the name of a service role, got {shared_names}")
+        for row_name in (port_row_name(self.name, port.name) for port in self.ports if port.browser):
+            # The app's main program registers the row before it starts the app, so a name the registry refuses
+            # would keep the app from starting.
+            row_name_problem = describe_app_name_problem(row_name)
+            if row_name_problem is not None:
+                raise InvalidManifestValueError(
+                    f"a port a browser reaches is registered as {row_name!r}, the app's name and then the "
+                    f"port's, which the registry refuses: {row_name_problem}"
+                )
+        known_names = {str(MAIN_PORT_NAME), *port_names}
+        program_texts: list[tuple[str, str]] = []
+        if self.run is not None:
+            program_texts.extend(("run", text) for text in (*self.run.args, *self.run.env.values()))
+        for service in self.services:
+            program_texts.extend(("services", text) for text in (*service.args, *service.env.values()))
+        for table, text in program_texts:
+            undeclared = sorted(set(_program_port_names(text)) - known_names)
+            if undeclared:
+                raise InvalidManifestValueError(
+                    f"{table} refers to the port {undeclared[0]!r}, which [[ports]] does not declare"
+                )
 
 
 def _dotted_location(location: Sequence[int | str]) -> str:
@@ -1033,6 +1129,17 @@ def check_declares_no_record_tables(path: Path, manifest: AppManifest) -> None:
         )
 
 
+def check_fixes_no_port_number(path: Path, manifest: AppManifest) -> None:
+    """Raises ManifestLoadError for a manifest that gives a port a ``number``, which an app with a record does
+    not: the workspace allocates its ports, so that the app can be installed where that number is taken."""
+    fixed_names = [port.name for port in manifest.ports if port.number is not None]
+    if fixed_names:
+        raise ManifestLoadError(
+            f"manifest {path} is invalid: an app with a record gives no port a number, got one for {fixed_names}; "
+            "the workspace allocates each port and passes it to the app's programs as {port:<name>}"
+        )
+
+
 def load_manifest(
     path: Path, *, repo_root: Path | None = None, mode: ManifestReadMode = ManifestReadMode.TOLERANT
 ) -> AppManifest:
@@ -1049,8 +1156,9 @@ def load_manifest(
 
     An app with a record under that root keeps what uses it in the record, so its manifest's
     ``[[references]]`` and ``[wiring]`` are not read: the tolerant mode loads them without those
-    checks, and the strict mode refuses a manifest that still carries either. Every other rule
-    holds in both modes.
+    checks, and the strict mode refuses a manifest that still carries either. Its ports are
+    allocated by the workspace, so the strict mode also refuses a port with a ``number``, which
+    the tolerant mode leaves unused. Every other rule holds in both modes.
     """
     try:
         raw_text = path.read_text(encoding="utf-8")
@@ -1074,6 +1182,7 @@ def load_manifest(
     # authoring check refuses them, since a workspace that still writes them means something else by them.
     if mode is ManifestReadMode.STRICT:
         check_declares_no_record_tables(path, manifest)
+        check_fixes_no_port_number(path, manifest)
     return manifest
 
 
