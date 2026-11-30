@@ -99,9 +99,6 @@ from imbue.chat.chat_rebinds import RebindDeps
 from imbue.chat.chat_rebinds import RebindRunner
 from imbue.chat.chat_rebinds import rebind_cancel_refused_detail
 from imbue.chat.chat_rebinds import relabel_autocompact_command
-from imbue.chat.chat_recurrences import RecurrenceCall
-from imbue.chat.chat_recurrences import RecurrenceDeps
-from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRebindRecord
@@ -111,6 +108,9 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceDeps
+from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
