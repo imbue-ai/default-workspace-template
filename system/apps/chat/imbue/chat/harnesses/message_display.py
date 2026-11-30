@@ -34,6 +34,7 @@ from typing import assert_never
 from pydantic import Field
 
 from imbue.chat.authors import AUTHOR_NAME_FIELD
+from imbue.chat.authors import AUTHOR_PREFIX_PATTERN
 from imbue.chat.authors import split_author_prefix
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.imbue_common.enums import LowerCaseStrEnum
@@ -579,8 +580,12 @@ _REQUEST_ANSWER_KINDS: Final[frozenset[DisplayKind]] = frozenset(
 def answered_request_id(text: str) -> str | None:
     """The id of the permission or secret request a delivered message announces the answer to.
 
-    None for any other message, and for a permission notice in the legacy prose that names no id.
+    None for any other message, for a permission notice in the legacy prose that names no id, and for a notice
+    behind a participant's ``[from: <name>] `` prefix: the desktop app and the chat app send theirs as the owner,
+    whose words the send route never prefixes.
     """
+    if AUTHOR_PREFIX_PATTERN.match(text) is not None:
+        return None
     decision = classify_delivered_message(text)
     if decision is None or decision.display not in _REQUEST_ANSWER_KINDS:
         return None
