@@ -3,6 +3,8 @@ workers it stops."""
 
 from uuid import uuid4
 
+import pytest
+
 from imbue.chat.recurrence_cleanup import prunable_agent_ids
 
 
@@ -40,3 +42,16 @@ def test_keeping_no_ended_recurrence_prunes_every_one_but_never_the_active_one()
     recurrences = _recurrences_of_one_agent_each(3)
 
     assert prunable_agent_ids(recurrences, kept=0) == (*recurrences[0], *recurrences[1])
+
+
+@pytest.mark.parametrize(
+    ("recurrence_count", "kept"),
+    [(4, 5), (1, 0)],
+    ids=["fewer-ended-than-kept", "the-active-recurrence-alone"],
+)
+def test_pruning_names_nothing_while_the_ended_recurrences_fit_within_the_kept_count(
+    recurrence_count: int, kept: int
+) -> None:
+    recurrences = _recurrences_of_one_agent_each(recurrence_count)
+
+    assert prunable_agent_ids(recurrences, kept=kept) == ()
