@@ -8791,6 +8791,24 @@ def test_every_write_of_the_run_record_keeps_its_recurrence_id(
     assert _raw_run_record(tmp_path)["recurrence_id"] == "recurrence-agent-1"
 
 
+def test_a_writer_with_a_recurrence_id_stamps_a_record_an_older_writer_left_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """A target older than the field rewrites the record without it mid-run; the next newer
+    writer of the same run puts it back."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    assert "recurrence_id" not in _raw_run_record(tmp_path)
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "hold", *root]) == 0
+
+    record = _raw_run_record(tmp_path)
+    assert record["is_holding"] is True
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
