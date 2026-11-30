@@ -1351,6 +1351,9 @@ class _CreationSettlement(MutableModel):
     unlisted_error: str = Field(
         default="", description="Why the create failed, when no provisional chat is kept to say so; else ''"
     )
+    is_first_message_delivered: bool = Field(
+        default=False, description="Whether the first message of a chat that was created reached its agent"
+    )
 
 
 class _RunningRecurrenceCall(FrozenModel):
@@ -5875,7 +5878,9 @@ class AgentManager:
             self._creation_settled_by_chat.pop(chat_id, None)
             # A seeded chat's agent has an id of its own, so the chat's agent is found by membership.
             if any(self._chat_id_of_agent_locked(agent_id) == chat_id for agent_id in self._agents):
-                return ChatCreationOutcome(is_created=True)
+                return ChatCreationOutcome(
+                    is_created=True, is_first_message_delivered=settlement.is_first_message_delivered
+                )
             provisional = self._provisional_chats.get(chat_id)
         if provisional is not None and provisional.error is not None:
             return ChatCreationOutcome(is_created=False, error=provisional.error)
@@ -5980,6 +5985,7 @@ class AgentManager:
         # on it has still to be told.
         with self._lock:
             settlement = self._creation_settled_by_chat.get(chat_id)
+        is_first_message_delivered = False
 
         try:
             success, error = self._run_create_command(agent_id, cmd, work_dir, output_tail, harness)
@@ -6059,9 +6065,11 @@ class AgentManager:
                     self._rename_created_chat(chat_id, renamed_while_created)
                 sends_to_deliver = (*sends_after_first_message, *held_sends)
                 if account_chosen_while_created is None:
-                    self._settle_new_chat(chat_id, agent_id, model_pick, first_message, sends_to_deliver)
+                    is_first_message_delivered = self._settle_new_chat(
+                        chat_id, agent_id, model_pick, first_message, sends_to_deliver
+                    )
                 else:
-                    self._move_created_chat(
+                    is_first_message_delivered = self._move_created_chat(
                         chat_id, agent_id, account_chosen_while_created, model_pick, first_message, sends_to_deliver
                     )
             elif is_recurring:
@@ -6074,6 +6082,7 @@ class AgentManager:
                     error = failed.error
         finally:
             if settlement is not None:
+                settlement.is_first_message_delivered = is_first_message_delivered
                 settlement.settled.set()
             self._broadcaster.broadcast_provisional_chat_completed(chat_id=chat_id, success=success, error=error)
 
@@ -6085,10 +6094,11 @@ class AgentManager:
         model_pick: ModelPick | None,
         first_message: FirstMessage | None,
         held_sends: tuple[HeldSend, ...],
-    ) -> None:
+    ) -> bool:
         """Move a just-created chat to the account chosen for it while it was created, carrying its messages: the
         first is the switch's own, and the rest are held for the agent it lands on. A switch that cannot start
-        leaves the chat where it is, and its messages go to the agent it has, as if nothing had been chosen."""
+        leaves the chat where it is, and its messages go to the agent it has, as if nothing had been chosen.
+        Returns whether the first message was taken: by the switch, or by the agent the chat has."""
         sends = (
             *(
                 (
@@ -6116,14 +6126,14 @@ class AgentManager:
             )
         except (HandoffError, ChatConvergingError) as e:
             _loguru_logger.warning("Chat {}: could not move it to account {} as it landed: {}", chat_id, account_id, e)
-            self._settle_new_chat(chat_id, agent_id, None, first_message, held_sends)
-            return
+            return self._settle_new_chat(chat_id, agent_id, None, first_message, held_sends)
         # The switch carries the first message as its own confirming send, so it has landed as far as its sender
         # is concerned (a room's mentions act on it).
         if first_message is not None and first_message.text and first_message.on_delivered is not None:
             first_message.on_delivered(chat_id, first_message.message_id)
         for held in sends[1:]:
             self.hold_send(chat_id, held.message_id, held.text, held.origin)
+        return True
 
     def set_launch_choice(self, chat_id: ChatId, account_id: str, model_pick: ModelPick | None) -> None:
         """Choose the account and model a chat with no agent yet runs on.
@@ -6242,9 +6252,9 @@ class AgentManager:
         model_pick: ModelPick | None,
         first_message: FirstMessage | None,
         held_sends: tuple[HeldSend, ...] = (),
-    ) -> None:
+    ) -> bool:
         """Put a just-created chat on its pick and hand it the message its create left out, then the sends held
-        while it was created, in order.
+        while it was created, in order. Returns whether that message landed; true when the create left none out.
 
         A pick the agent refuses is logged and the chat stays on its harness's default: a new
         chat has nothing to lose to a wrong model, unlike a handoff's successor, whose pick is
@@ -6262,7 +6272,7 @@ class AgentManager:
                 _loguru_logger.warning(
                     "Chat {}: agent {} is untracked, so its model pick and messages are dropped", chat_id, agent_id
                 )
-            return
+            return first_message is None
         is_picked = False
         if model_pick is not None:
             try:
@@ -6272,8 +6282,10 @@ class AgentManager:
                 _loguru_logger.warning("Chat {}: could not set model {}: {}", chat_id, model_pick.model_id, e)
         if not is_picked:
             self.apply_launch_fast_mode(chat_id, agent_info)
-        if first_message is not None:
-            is_delivered = deliver_held_send(
+        if first_message is None:
+            is_first_message_delivered = True
+        else:
+            is_first_message_delivered = deliver_held_send(
                 self._held_send_delivery(capabilities),
                 agent_info,
                 HeldSend(
@@ -6284,11 +6296,12 @@ class AgentManager:
                 ),
                 chat_id,
             )
-            if is_delivered and first_message.on_delivered is not None:
+            if is_first_message_delivered and first_message.on_delivered is not None:
                 first_message.on_delivered(chat_id, first_message.message_id)
         kept_send_delivery = self._kept_send_delivery(capabilities, chat_id)
         for held in held_sends:
             deliver_held_send(kept_send_delivery, agent_info, held, chat_id)
+        return is_first_message_delivered
 
     def _settle_failed_creation_locked(self, chat_id: ChatId, error: str, is_recurring: bool) -> None:
         """Settle a chat whose create failed: kept as a failed provisional chat, or, for a recurring chat's first
