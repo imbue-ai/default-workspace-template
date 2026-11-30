@@ -3928,6 +3928,13 @@ class AgentManager:
             raise UnreadableRecurringChatsError(str(recurring_chats))
         return recurring_chats
 
+    def _recurring_chat_key_locked(self, chat_id: ChatId) -> RecurringChatKey | None:
+        """The key that points at the chat, or None for a chat that is not recurring. Lock held."""
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return None
+        return recurring_chats.key_for_chat(chat_id)
+
     def _write_recurring_chats_locked(self, recurring_chats: RecurringChatsFile) -> None:
         """Persist the pointer file and make it the one the manager reads. Lock held."""
         self._recurring_chats_store.write(recurring_chats)
@@ -6116,7 +6123,8 @@ class AgentManager:
 
         Shown on the provisional record at once. A chat awaiting its launch is launched on them; one being
         created takes the model as it lands, and moves to another account then, as a switch would. Raises
-        ``AgentCreationError`` for an account that cannot be bound, or a chat that has an agent already.
+        ``AgentCreationError`` for an account that cannot be bound, a chat that has an agent already, or a
+        recurring chat, which starts as the call that creates it said.
         """
         try:
             resolve_binding(account_id)
@@ -6126,6 +6134,11 @@ class AgentManager:
             provisional = self._provisional_chats.get(chat_id)
             if provisional is None:
                 raise AgentCreationError(f"Chat {chat_id} has an agent already, or none is being made for it")
+            if self._recurring_chat_key_locked(chat_id) is not None:
+                raise AgentCreationError(
+                    f"Chat {chat_id} is a recurring chat being created; it starts on the account and model of "
+                    "the call that creates it"
+                )
             provisional = provisional.model_copy_update(
                 to_update(provisional.field_ref().account_id, account_id),
                 to_update(provisional.field_ref().model_pick, model_pick),
