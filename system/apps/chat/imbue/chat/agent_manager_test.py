@@ -14630,3 +14630,21 @@ def test_a_recurrences_switch_is_broadcast_with_the_divider_a_read_draws_and_a_h
     assert into_the_recurrence["recurrence_start"]["recurrence"] == 2
     assert [event for event in read["events"] if event["type"] == AGENT_SWITCH_EVENT_TYPE] == [into_the_recurrence]
     assert "recurrence_start" not in inside_it
+
+
+def test_a_keys_second_call_broadcasts_the_switch_into_recurrence_2_and_answers_with_that_events_id(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.1 and 10.1: the answer opens on the event the page draws the recurrence's divider on."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    broadcast: list[dict[str, Any]] = []
+    chat.manager.set_transcript_broadcaster(lambda chat_id, events: broadcast.extend(events))
+    try:
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    (switch,) = (event for event in broadcast if event["type"] == AGENT_SWITCH_EVENT_TYPE)
+    assert switch["recurrence_start"]["recurrence"] == 2
+    assert answer.answer.opening_event_id == switch["event_id"]
