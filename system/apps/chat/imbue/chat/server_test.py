@@ -9486,3 +9486,23 @@ def test_a_key_whose_chat_is_gone_is_answered_404_and_dropped_once_a_fresh_listi
         assert response.status_code == 404
         assert list(response.get_json()) == ["detail"]
         assert store.read().chats == {}
+
+
+@pytest.mark.parametrize("has_entry", [True, False])
+def test_removing_a_key_answers_200_whether_or_not_it_had_an_entry_and_its_chat_stays_an_ordinary_chat(
+    has_entry: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.3 and 8.4: the chat's recurrences stay readable, and it is listed as any chat is."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = _store_pointing_at(chat_id) if has_entry else InMemoryRecurringChatsStore()
+    client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store)
+    seed_agent_state(manager, chat_id, name="Morning-digest", labels={"display_name": "Morning digest"})
+    try:
+        response = client.delete(f"/api/recurring-chats/{_RECURRING_KEY}")
+        chat_ids = [chat.chat_id for chat in manager.get_chat_snapshots()]
+    finally:
+        manager.stop()
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.get_json() == {}
+    assert store.read().chats == {} and chat_ids == [chat_id]

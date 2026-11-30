@@ -235,6 +235,7 @@ from imbue.chat.models import PendingIntakeView
 from imbue.chat.models import PoweredByResponse
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
+from imbue.chat.models import RecurringChatKeyRemoved
 from imbue.chat.models import RefusedRecurrenceResponse
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
@@ -3202,6 +3203,17 @@ def _current_recurrence_endpoint(key: str) -> Response:
     return model_response(current)
 
 
+def _remove_recurring_chat_key_endpoint(key: str) -> Response:
+    """``DELETE /api/recurring-chats/<key>``: remove the key; its chat stays, as an ordinary chat (spec section 8.4).
+    200 whether or not the key had an entry."""
+    refusal = require_program_in_the_workspace()
+    if refusal is not None:
+        return refusal
+    agent_manager: AgentManager = get_state().agent_manager
+    agent_manager.remove_recurring_chat_key(RecurringChatKey(key))
+    return model_response(RecurringChatKeyRemoved())
+
+
 def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
     """A call's answer as the route gives it (spec section 4.3)."""
     match answer:
@@ -3578,6 +3590,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
     ("GET", "/api/recurring-chats/{key}"): RouteModels(response_model=CurrentRecurrence),
+    ("DELETE", "/api/recurring-chats/{key}"): RouteModels(response_model=RecurringChatKeyRemoved),
     ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
         request_model=NewRecurrenceRequest,
         response_model=StartedRecurrenceResponse,
@@ -3811,6 +3824,12 @@ def create_application(state: ChatAppState) -> Flask:
         "/api/recurring-chats/<key>/recurrences", view_func=_new_recurrence_endpoint, methods=["POST"]
     )
     application.add_url_rule("/api/recurring-chats/<key>", view_func=_current_recurrence_endpoint, methods=["GET"])
+    application.add_url_rule(
+        "/api/recurring-chats/<key>",
+        view_func=_remove_recurring_chat_key_endpoint,
+        methods=["DELETE"],
+        endpoint="_remove_recurring_chat_key_endpoint",
+    )
     application.add_url_rule(
         "/api/chats/<chat_id>/agents/<agent_id>/subagents/<subagent_session_id>/events",
         view_func=_get_subagent_events,

@@ -4776,6 +4776,16 @@ class AgentManager:
                 recurrence_id=current_recurrence_id(entry.chat_id, self._listed_members_locked(entry.chat_id)),
             )
 
+    def remove_recurring_chat_key(self, key: RecurringChatKey) -> RecurrenceRefused | None:
+        """Remove the key, whose chat stays as an ordinary chat (spec section 8.4); None once the key points at
+        nothing, whether or not it pointed at a chat before."""
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            if key not in recurring_chats.chats:
+                return None
+            self._write_recurring_chats_locked(recurring_chats.without_key(key))
+        return None
+
     def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | None:
         """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays (reading 9).
 

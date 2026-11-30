@@ -1306,6 +1306,11 @@ class CurrentRecurrence(FrozenModel):
     recurrence_id: RecurrenceId = Field(description="The id of the chat's current recurrence")
 
 
+class RecurringChatKeyRemoved(FrozenModel):
+    """The answer of ``DELETE /api/recurring-chats/<key>``: the key points at nothing, whether or not it pointed at a
+    chat before."""
+
+
 class InvalidRecurrenceResponse(FrozenModel):
     """The answer of ``POST /api/recurring-chats/<key>/recurrences`` to a request the chat app cannot read at all: a
     key that does not fit, a body that does not fit the route's model, an unknown template, a label the chat app
