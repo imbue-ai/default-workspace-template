@@ -69,8 +69,9 @@ def stop_app(
         raise StopRefusedError(
             404, f"{user_apps[program]} is not registered, so it cannot be quit"
         )
+    resolved = endpoints or _endpoints()
     for name in names:
-        stopping.quit_app(name, endpoints or _endpoints())
+        stopping.quit_app(name, resolved)
 
 
 def stop(kind: str, target_id: str, endpoints: StopEndpoints | None = None) -> None:
