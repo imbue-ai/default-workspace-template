@@ -495,9 +495,17 @@ class ReplacementDeps(FrozenModel):
     # Replace the record under the manager's lock, given the current record; raises the caller's cancelled error
     # (``HandoffCancelledError`` for a handoff) when the record no longer carries the switch the id names.
     update_record: Callable[[ChatId, str, Callable[[ChatRecord], ChatRecord]], ChatRecord]
+    # Move the next held send onto the delivered list, or clear the switch's entry and return None when none
+    # remain; atomic with the message route's hold, so a send can never be appended to a switch that just
+    # finished. Raises as ``update_record`` does for another switch.
+    take_next_held_send: Callable[[ChatId, str], HeldSend | None]
     get_agent_state: Callable[[str], AgentStateItem | None]
     get_agent_info: Callable[[str], AgentInfo | None]
     resolve_account: Callable[[str], Account]
+    # The send path the message route takes, revival included; raises ``SendFailedError``.
+    deliver: Callable[[AgentInfo, str, str], SendOutcome]
+    # Told of a held send that never landed (``HeldSendDelivery.report_undelivered``).
+    report_undelivered: Callable[[ChatId, str, str, str], None]
     # Apply a model pick to a running agent, validated against its option set as the model
     # bar's own pick is; raises ``ModelApplyError`` with the reason the failed page shows.
     apply_model: Callable[[AgentInfo, ModelPick], None]
@@ -515,6 +523,7 @@ class ReplacementDeps(FrozenModel):
     get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
     broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
     now: Callable[[], datetime]
+    sleep: Callable[[float], None]
 
 
 class ReplacementSteps:
@@ -785,6 +794,29 @@ class ReplacementSteps:
             ],
         )
 
+    def deliver_held_sends(self, chat_id: ChatId, transition_id: str, successor_id: str) -> None:
+        """Deliver the held sends to the successor in order, then finish the switch by clearing its entry.
+
+        The entry is cleared only once the held list is empty, inside the same lock the message route appends
+        under, so a send that arrives during delivery is delivered by this loop rather than overtaking one still
+        held. A send that does not land leaves the delivered list again, so the page stops showing it.
+
+        Raises ``SuccessorUntrackedError`` while the successor is untracked: the sends stay on the record rather
+        than being taken with nothing to receive them.
+        """
+        successor_info = self._deps.get_agent_info(successor_id)
+        if successor_info is None:
+            raise SuccessorUntrackedError(
+                f"agent {successor_id} of chat {chat_id} is untracked; its held sends stay on the record"
+            )
+        self._deps.ensure_watcher(successor_info)
+        while (held := self._deps.take_next_held_send(chat_id, transition_id)) is not None:
+            if not deliver_held_send(_held_send_delivery(self._deps), successor_info, held, chat_id):
+                self._deps.update_record(
+                    chat_id, transition_id, lambda record: _without_delivered_send(record, held.message_id)
+                )
+        logger.info("{} of chat {}: now running on agent {}", self._operation, chat_id, successor_id)
+
 
 class HandoffDeps(ReplacementDeps):
     """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
@@ -794,20 +826,11 @@ class HandoffDeps(ReplacementDeps):
     chat_files_root: Path
     prompt_template_path: Path
     read_record: Callable[[ChatId], ChatRecord | None]
-    # Move the next held send onto the delivered list, or clear the handoff and return None when none remain; atomic
-    # with the message route's hold, so a send can never be appended to a handoff that just
-    # finished. Raises ``HandoffCancelledError`` for another handoff.
-    take_next_held_send: Callable[[ChatId, str], HeldSend | None]
-    # The send path the message route takes, revival included; raises ``SendFailedError``.
-    deliver: Callable[[AgentInfo, str, str], SendOutcome]
-    # Told of a held send that never landed (``HeldSendDelivery.report_undelivered``).
-    report_undelivered: Callable[[ChatId, str, str, str], None]
     # Interrupt the agent's turn and return its queue as one block (the stop button's path).
     drain_to_composer: Callable[[AgentInfo], str]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
     monotonic: Callable[[], float]
-    sleep: Callable[[float], None]
     summary_timeout_seconds: float = _SUMMARY_TIMEOUT_SECONDS
     summary_idle_grace_seconds: float = _SUMMARY_IDLE_GRACE_SECONDS
     summary_poll_interval_seconds: float = _SUMMARY_POLL_INTERVAL_SECONDS
@@ -825,14 +848,6 @@ class HandoffRunner:
         runner._deps = deps
         runner._replacement = ReplacementSteps.build(deps, _HANDOFF_OPERATION)
         return runner
-
-    def _held_send_delivery(self) -> HeldSendDelivery:
-        return HeldSendDelivery(
-            deliver=self._deps.deliver,
-            sleep=self._deps.sleep,
-            is_stopping=self._deps.shutdown_event.is_set,
-            report_undelivered=self._deps.report_undelivered,
-        )
 
     def _current(self, chat_id: ChatId, handoff_id: str) -> tuple[ChatRecord, ChatHandoffRecord]:
         if self._deps.shutdown_event.is_set():
@@ -1130,7 +1145,7 @@ class HandoffRunner:
                 chat_id, handoff_id, closed_retiring, _successor_entry(handoff, self._deps.now())
             )
         self._deliver_prompt(chat_id, handoff_id)
-        self._deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
+        self._replacement.deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
 
     def _create_successor_while_stopping(
         self, chat_id: ChatId, handoff_id: str, retiring: ChatAgentEntry, handoff: ChatHandoffRecord
@@ -1232,7 +1247,7 @@ class HandoffRunner:
         successor_info = _require_successor_info(self._deps, chat_id, handoff.next_agent_id)
         self._deps.ensure_watcher(successor_info)
         deliver_held_send(
-            self._held_send_delivery(),
+            _held_send_delivery(self._deps),
             successor_info,
             HeldSend(
                 message_id=prompt_message_id(handoff_id),
@@ -1247,30 +1262,6 @@ class HandoffRunner:
             handoff_id,
             lambda current: current.model_copy_update(to_update(current.field_ref().is_prompt_delivered, True)),
         )
-
-    def _deliver_held_sends(self, chat_id: ChatId, handoff_id: str, successor_id: str) -> None:
-        """Deliver the held sends to the successor in order, then finish the handoff.
-
-        The handoff entry is cleared only once the held list is empty, inside the same lock
-        the message route appends under, so a send that arrives during delivery is delivered
-        by this loop rather than overtaking one still held. Raises ``HandoffStepError`` while
-        the successor is untracked (a resume that ran before the observe stream listed it):
-        the sends stay on the record for the next resume rather than being taken with
-        nothing to receive them. A send that does not land leaves the delivered list again, so the
-        page stops showing it.
-        """
-        successor_info = self._deps.get_agent_info(successor_id)
-        if successor_info is None:
-            raise SuccessorUntrackedError(
-                f"agent {successor_id} of chat {chat_id} is untracked; its held sends stay on the record"
-            )
-        self._deps.ensure_watcher(successor_info)
-        while (held := self._deps.take_next_held_send(chat_id, handoff_id)) is not None:
-            if not deliver_held_send(self._held_send_delivery(), successor_info, held, chat_id):
-                self._update_handoff(
-                    chat_id, handoff_id, lambda current: current.without_delivered_send(held.message_id)
-                )
-        logger.info("Handoff of chat {}: now running on agent {}", chat_id, successor_id)
 
 
 def deliver_held_send(delivery: HeldSendDelivery, agent_info: AgentInfo, held: HeldSend, chat_id: ChatId) -> bool:
@@ -1416,6 +1407,15 @@ def _successor_entry(handoff: ChatHandoffRecord, started_at: datetime) -> ChatAg
     )
 
 
+def _held_send_delivery(deps: ReplacementDeps) -> HeldSendDelivery:
+    return HeldSendDelivery(
+        deliver=deps.deliver,
+        sleep=deps.sleep,
+        is_stopping=deps.shutdown_event.is_set,
+        report_undelivered=deps.report_undelivered,
+    )
+
+
 def _require_successor_info(deps: ReplacementDeps, chat_id: ChatId, successor_id: str) -> AgentInfo:
     """The tracked successor, or the error that says the tracked list does not hold it yet."""
     successor_info = deps.get_agent_info(successor_id)
@@ -1455,6 +1455,12 @@ def joined_blocks(first: str, second: str) -> str:
 def _with_handoff_changed(record: ChatRecord, change: Callable[[ChatHandoffRecord], ChatHandoffRecord]) -> ChatRecord:
     assert record.handoff is not None, "update_record only applies to the record carrying this handoff"
     return record.model_copy_update(to_update(record.field_ref().handoff, change(record.handoff)))
+
+
+@pure
+def _without_delivered_send(record: ChatRecord, message_id: str) -> ChatRecord:
+    """The record with the send ``message_id`` off its handoff entry's delivered list: it did not land."""
+    return _with_handoff_changed(record, lambda current: current.without_delivered_send(message_id))
 
 
 @pure
