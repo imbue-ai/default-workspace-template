@@ -620,15 +620,21 @@ def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
 
 
 def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
-    try:
-        answer = post_json(
-            base_url,
-            recurrence_request_path(request.key),
-            recurrence_request_body(request),
-        )
-    except ChatAppUnreachableError as exc:
-        print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
-        return EXIT_RECURRENCE_NOT_TAKEN
+    path = recurrence_request_path(request.key)
+    body = recurrence_request_body(request)
+    while True:
+        try:
+            answer = post_json(base_url, path, body)
+        except ChatAppUnreachableError as exc:
+            print(f"The chat app cannot take the recurrence: {exc}", file=sys.stderr)
+            return EXIT_RECURRENCE_NOT_TAKEN
+        except (OSError, http.client.HTTPException) as exc:
+            print(
+                f"The chat app dropped the recurrence's request, which is repeated: {exc}",
+                file=sys.stderr,
+            )
+            continue
+        break
     if answer.status == 404:
         print(
             f"The chat app has no route for recurrences: {answer.detail}",
