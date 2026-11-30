@@ -98,6 +98,7 @@ from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
@@ -172,8 +173,10 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
 from imbue.chat.suggestions import ChatSuggestions
@@ -11284,3 +11287,32 @@ def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_wi
     assert "--label routine=morning-digest" in argv_line
     assert "--label display_name=Morning digest" in argv_line
     assert argv_line.endswith(f"--message {_DIGEST_OPENING_MESSAGE}")
+
+
+def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_created(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.1: the first agent's id is the chat's, and recurrence 1 opens on no event."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        (chat,) = manager.get_chat_snapshots()
+    finally:
+        manager.stop()
+
+    assert answer == RecurrenceStarted(
+        chat_id=chat.chat_id,
+        name="Morning-digest",
+        display_name="Morning digest",
+        answer=StartedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.STARTED,
+            agent_id=chat.chat_id,
+            recurrence=1,
+            is_chat_created=True,
+            is_busy_replaced=False,
+            opening_event_id=None,
+        ),
+    )

@@ -111,6 +111,7 @@ from imbue.chat.chat_records import is_seed_entry
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -3835,10 +3836,10 @@ class AgentManager:
             recurring_chat_id=chat_id,
         )
 
-    def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> None:
+    def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceStarted:
         """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
         recurrence 1."""
-        self._recurrence_runner().create_recurring_chat(call, ChatId(str(AgentId())))
+        return self._recurrence_runner().create_recurring_chat(call, ChatId(str(AgentId())))
 
     def _resume_handoffs(self) -> None:
         """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""

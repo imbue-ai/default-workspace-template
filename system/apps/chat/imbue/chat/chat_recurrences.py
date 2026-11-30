@@ -12,7 +12,9 @@ from pydantic import Field
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
+from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -41,6 +43,15 @@ class RecurrenceCall(FrozenModel):
     account: str | None = Field(description="The account the recurrence runs on, or None when the call names none")
 
 
+class RecurrenceStarted(FrozenModel):
+    """The call started a recurrence, whose agent has accepted the opening message."""
+
+    chat_id: ChatId = Field(description="The recurring chat")
+    name: str = Field(description="The chat's true (canonical) name")
+    display_name: str = Field(description="The chat's human-readable name")
+    answer: StartedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
+
+
 class RecurrenceDeps(FrozenModel):
     """What the runner needs from the manager, bound once."""
 
@@ -64,7 +75,20 @@ class RecurrenceRunner:
         runner._deps = deps
         return runner
 
-    def create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> None:
+    def create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> RecurrenceStarted:
         """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1)."""
-        self._deps.create_chat(call, chat_id)
+        created = self._deps.create_chat(call, chat_id)
         self._deps.wait_for_chat_creation(chat_id)
+        return RecurrenceStarted(
+            chat_id=created.chat_id,
+            name=created.name,
+            display_name=created.display_name,
+            answer=StartedRecurrenceAnswer(
+                outcome=RecurrenceOutcome.STARTED,
+                agent_id=str(created.chat_id),
+                recurrence=1,
+                is_chat_created=True,
+                is_busy_replaced=False,
+                opening_event_id=None,
+            ),
+        )
