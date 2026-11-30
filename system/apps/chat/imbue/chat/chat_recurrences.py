@@ -288,8 +288,8 @@ class TakeUpCheck(FrozenModel):
     """What the check of a chat a call names to take up reads, in the hold of the lock that admits the call."""
 
     is_listed: bool = Field(
-        description="Whether the chat app lists the chat, as a chat with an agent: not one being created, an archived "
-        "member's id, or the workspace's services agent"
+        description="Whether the chat app lists the chat as an agent's chat, which a chat being created, an archived "
+        "member's id and the workspace's services agent are not"
     )
     is_room: bool = Field(description="Whether the chat's active agent is a room")
     is_main_chat: bool = Field(description="Whether the chat is the workspace's main chat")
