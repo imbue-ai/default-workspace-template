@@ -133,17 +133,13 @@ So I know how you'd like me to help from here on:
 You're always in control: everything here is adjustable any time -- the schedule, what I'm allowed to do, other regular jobs you'd like me to take on, or turning me off completely. Just tell me.
 ```
 
-That is the whole message. Right after sending it, silently surface your chat
-window so the user sees it: run
-`uv run --no-sync workspace-layout show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /`
-(with no `--desktop`, the op goes to the desktop the connected client is looking at.
-Best-effort -- continue if it fails). Then
-create your permissions file at `data/.state/caretaker/permissions.md` with the
-template below -- this is an internal file write, not shown to the user, and the file's
-existence is what marks you as introduced. Leave every value as `not set yet` --
-the user has not answered yet -- and then **stop**: do not fix anything and do not
-scan again. The next time you are invoked the file will exist, so you will fall
-through to **The run**.
+That is the whole message. Then create your permissions file at
+`data/.state/caretaker/permissions.md` with the template below -- this is an
+internal file write, not shown to the user, and the file's existence is what
+marks you as introduced. Leave every value as `not set yet` -- the user has not
+answered yet -- and then **stop**: do not fix anything and do not scan again.
+The next time you are invoked the file will exist, so you will fall through to
+**The run**.
 
     # Caretaker permissions
 
