@@ -36,8 +36,8 @@ AGENT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^agent-[A-Za-z0-9_-]{1,1
 RECURRENCE_ID_PREFIX: Final[str] = "recurrence-"
 RECURRENCE_ID_LABEL_KEY: Final[str] = "recurrence_id"
 RECURRENCE_ID_ENV_VAR: Final[str] = "MINDS_RECURRENCE_ID"
-# The label that carries the recurrence's number in its chat beside its id, as ``chat_seq`` carries an agent's beside
-# ``chat_id``: it outlives the pointer file's count for the agents of earlier recurrences.
+# The label that carries the recurrence's number in its chat beside its id, as ``chat_seq`` sits beside ``chat_id``.
+# The pointer file counts only the current recurrence; each agent keeps its own recurrence's number here.
 RECURRENCE_SEQ_LABEL_KEY: Final[str] = "recurrence_seq"
 
 # A subagent view's key is the chat id, the agent id, and the session id joined by dots, which
