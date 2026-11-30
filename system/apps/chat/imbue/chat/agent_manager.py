@@ -3737,7 +3737,7 @@ class AgentManager:
             _loguru_logger.warning("Could not deliver {} held send(s) to agent {}", len(held_sends), agent_id)
             return
         for held in held_sends:
-            deliver_held_send(self._held_send_delivery(capabilities), agent_info, held, chat_id)
+            deliver_held_send(self._held_send_delivery(), agent_info, held, chat_id)
 
     def retry_handoff(self, chat_id: ChatId, account_id: str, kind: ChatKind = ChatKind.AGENT) -> HandoffPhase:
         """Run a failed switch's last step again on ``account_id``, or as a room (spec 5.10, and spec 6 for a rebind).
@@ -3990,7 +3990,7 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
-            deliver=self._dropping_late_answers(capabilities.deliver),
+            deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             apply_launch_fast_mode=self.apply_launch_fast_mode,
@@ -4022,7 +4022,7 @@ class AgentManager:
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
             account_dir=account_dir,
-            deliver=self._dropping_late_answers(capabilities.deliver),
+            deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             drain_to_composer=capabilities.drain_to_composer,
@@ -4047,9 +4047,9 @@ class AgentManager:
             raise HandoffError("This chat app cannot move a chat between agents or accounts: switches are not wired")
         return capabilities
 
-    def _held_send_delivery(self, capabilities: HandoffCapabilities) -> HeldSendDelivery:
+    def _held_send_delivery(self) -> HeldSendDelivery:
         return HeldSendDelivery(
-            deliver=self._dropping_late_answers(capabilities.deliver),
+            deliver=self._deliver_unless_late_answer,
             sleep=self._pause,
             is_stopping=self._shutdown_event.is_set,
             report_undelivered=self._report_undelivered_held_send,
@@ -4059,7 +4059,7 @@ class AgentManager:
         """How a send kept for a chat being created reaches the agent it landed as: the first one a seeded chat's
         agent takes carries the conversation the chat opened on when its launch brought none, as that send does
         through the message route (``carry_pending_seed``)."""
-        delivery = self._held_send_delivery(capabilities)
+        delivery = self._held_send_delivery()
         return delivery.model_copy_update(
             to_update(
                 delivery.field_ref().deliver,
@@ -4114,7 +4114,7 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
-            deliver=self._dropping_late_answers(self._deliver_through_switch_capabilities),
+            deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
             apply_launch_fast_mode=self.apply_launch_fast_mode,
@@ -4515,20 +4515,12 @@ class AgentManager:
                 "Chat {}: ended {} background command(s) before its next recurrence", chat_id, len(ended)
             )
 
-    def _dropping_late_answers(
-        self, deliver: Callable[[AgentInfo, str, str], SendOutcome]
-    ) -> Callable[[AgentInfo, str, str], SendOutcome]:
-        """``deliver``, through which every held send is handed over, except that the late answer to a request a
-        previous recurrence of the agent's chat left pending is dropped, and counts as delivered (spec section 7.3)."""
-
-        def deliver_unless_late_answer(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
-            if self.drop_late_answer(self.chat_id_of_agent(agent_info.id), text):
-                return SendOutcome.OK
-            return deliver(agent_info, text, message_id)
-
-        return deliver_unless_late_answer
-
-    def _deliver_through_switch_capabilities(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+    def _deliver_unless_late_answer(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        """The switch capabilities' send, through which every held send is handed over, except that the late answer
+        to a request a previous recurrence of the agent's chat left pending is dropped, and counts as delivered (spec
+        section 7.3)."""
+        if self.drop_late_answer(self.chat_id_of_agent(agent_info.id), text):
+            return SendOutcome.OK
         return self._require_switch_capabilities().deliver(agent_info, text, message_id)
 
     def _watch_through_switch_capabilities(self, agent_info: AgentInfo) -> TranscriptReader:
@@ -7450,7 +7442,7 @@ class AgentManager:
             is_first_message_delivered = True
         else:
             is_first_message_delivered = deliver_held_send(
-                self._held_send_delivery(capabilities),
+                self._held_send_delivery(),
                 agent_info,
                 HeldSend(
                     message_id=first_message.message_id,
