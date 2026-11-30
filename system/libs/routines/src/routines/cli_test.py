@@ -17,6 +17,7 @@ from routines.cli import wake_defaults
 from routines.cli import wake_run_result
 from routines.data_types import CurrentRun
 from routines.data_types import RoutineDefinition
+from routines.data_types import RunResult
 from routines.data_types import WakeOutcome
 from routines.migrate import LEGACY_ENV_WRAPPER_PATH
 from routines.migrate import LIVE_CRON_DIR_ENV
@@ -29,6 +30,7 @@ from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
 from routines.runner import ROUTINE_ID_ENV
+from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
 from routines.state import FileStateStore
 from routines.testing import TEST_NOW
@@ -451,6 +453,35 @@ def _serve_the_digest_chat(git_paths: RoutinesPaths, http_server: FakeHttpServer
         "/api/chats/c1/events?after=c1%3Aswitch%3A41&limit=200",
         (200, {"events": [{"event_id": "e2", "type": "assistant_message", "text": "Done: 3 summarized.\nMore."}]}),
     )
+
+
+def test_a_wake_inside_a_run_starts_a_recurrence_of_the_routines_chat_and_leaves_its_result_for_the_run(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """What the Caretaker's check runs: one call of newRecurrence through the chat app the registry names, no
+    /clear, and the agent's answer and the chat in the run directory's result.json for the runner to record."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (200, STARTED_ON_C1))
+    routine_id = RoutineId("digest")
+    run_id = RunId.generate()
+    run_dir = git_paths.run_dir(routine_id, run_id)
+    run_dir.mkdir(parents=True)
+
+    result = _invoke(
+        git_paths,
+        "wake",
+        "digest",
+        environ={RUN_ID_ENV: str(run_id), ROUTINE_ID_ENV: str(routine_id), RUN_DIR_ENV: str(run_dir)},
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "succeeded: Done: 3 summarized.\n"
+    posts = [request for request in http_server.requests if request.method == "POST"]
+    assert [request.path for request in posts] == [DIGEST_RECURRENCES_PATH]
+    assert posts[0].body is not None and posts[0].body["opening_message"] == "/digest"
+    assert "/clear" not in json.dumps([request.body for request in http_server.requests])
+    written = RunResult.model_validate_json((run_dir / "result.json").read_text())
+    assert written == RunResult(summary="Done: 3 summarized.", chat_id="c1", outcome=RunOutcome.SUCCEEDED)
 
 
 def test_each_wake_calls_with_an_id_of_its_own_inside_one_run_or_outside_any_and_keeps_it_for_its_repeats(
