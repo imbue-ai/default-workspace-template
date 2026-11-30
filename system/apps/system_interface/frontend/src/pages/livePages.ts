@@ -901,8 +901,9 @@ export class LivePagesLayer implements PageDriver {
   private create(window: WindowRecord, app: AppRecord): LivePage {
     const wrapper = document.createElement("div");
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
-    // wallpaper; the bottom corners follow the chrome's rounding.
-    wrapper.className = `live-page absolute overflow-hidden ${PAGE_CORNERS_CLASS} bg-page`;
+    // wallpaper; the bottom corners follow the chrome's rounding. Clipped, not hidden: a hidden box is a scroll
+    // container, which the page's own scrollIntoView would scroll.
+    wrapper.className = `live-page absolute overflow-clip ${PAGE_CORNERS_CLASS} bg-page`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);

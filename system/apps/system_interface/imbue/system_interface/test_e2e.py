@@ -3638,6 +3638,111 @@ def test_agent_ops_raise_a_pop_out_in_its_own_window_refuse_to_move_it_and_bring
     )
 
 
+# The page turned into one an app lays out to its frame's height, as a chat or a message list does: the stand-in's
+# own content goes, so the document itself has nothing to scroll; a list of the page's own sits at the foot of the
+# frame, with a button that scrolls one of its rows to the centre the way an app's click handler does. Centring a
+# row at the frame's foot asks every scrollable box around the frame to scroll down. Absolute, not fixed: the
+# browser stops a scroll into view at a fixed box.
+_ADD_A_SCROLL_TO_ROW_BUTTON_JS = """() => {
+  for (const child of document.body.children) child.style.display = 'none';
+  const list = document.createElement('div');
+  list.id = 'scroll-list';
+  list.style.cssText = 'position:absolute;left:8px;bottom:8px;width:200px;height:120px;overflow-y:auto';
+  for (let i = 0; i < 60; i++) {
+    const row = document.createElement('div');
+    row.id = 'row-' + i;
+    row.textContent = 'row ' + i;
+    row.style.height = '30px';
+    list.appendChild(row);
+  }
+  const button = document.createElement('button');
+  button.id = 'scroll-to-row';
+  button.textContent = 'Jump';
+  button.onclick = () => document.getElementById('row-50').scrollIntoView({ block: 'center' });
+  document.body.prepend(button);
+  document.body.append(list);
+}"""
+
+# A box far taller than the viewport, parked out of sight the way the pages' layer parks a hidden page, laid in the
+# box the page's frame is: something that overflows every box around the frame, as a hidden page's box left from
+# when the desktop was taller does.
+_ADD_AN_OVERFLOWING_PARKED_BOX_JS = """(windowId) => {
+  const host = document.querySelector(`iframe[data-live-page="${windowId}"]`).closest('.live-page').parentElement;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;top:0;left:0;width:10px;height:300vh;' +
+    'transform:translateX(-100000px);visibility:hidden';
+  host.appendChild(box);
+}"""
+
+# Where the page's frame is on screen, and every box from the frame up to the document that is scrolled at all.
+_SCROLLED_AROUND_A_PAGE_JS = """(windowId) => {
+  const frame = document.querySelector(`iframe[data-live-page="${windowId}"]`);
+  const scrolled = [];
+  for (let box = frame.parentElement; box !== null; box = box.parentElement) {
+    if (box.scrollTop !== 0 || box.scrollLeft !== 0) {
+      scrolled.push(`${box.tagName.toLowerCase()}.${box.classList[0] ?? ''} at ${box.scrollLeft},${box.scrollTop}`);
+    }
+  }
+  const { x, y, width, height } = frame.getBoundingClientRect();
+  return { frame: { x, y, width, height }, scrolled };
+}"""
+
+
+@contextlib.contextmanager
+def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generator[tuple[Page, str], None, None]:
+    """A stub page on screen in ``layout``: a maximized or a fullscreen window on the desktop, a pulled-out window's
+    own page, or the pinned window on a phone. Answers the shell page showing it and the window's id."""
+    if layout == "phone":
+        with _phone_client(page, server) as phone:
+            pinned_id = _pinned_window(server.base_url)["id"]
+            _phone_shows(phone, pinned_id)
+            yield phone, pinned_id
+        return
+    _land(page, server)
+    if layout == "pop-out":
+        window_id = _broadcast_op(
+            server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": _client_id(page)}
+        )["window_id"]
+        yield _pop_out(page, server, window_id), window_id
+        return
+    window_id = _open_via_shortcut(page, server)
+    window = _window(page, window_id)
+    window.locator("[data-drag-handle]").dblclick()
+    expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+    if layout == "fullscreen":
+        window.locator('[data-window-control="fullscreen"]').click()
+        expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+    yield page, window_id
+
+
+@pytest.mark.timeout(120, func_only=False)
+@pytest.mark.parametrize("layout", ["desktop", "fullscreen", "pop-out", "phone"])
+def test_a_pages_scroll_into_view_scrolls_nothing_of_the_shell_around_it(
+    tmp_path: Path, page: Page, layout: str
+) -> None:
+    """A click in an app's page that scrolls one of the page's own rows into view scrolls the page's list and nothing
+    around the page, in every layout, even with something overflowing the box the page is laid in: the windows,
+    the floating entry, and the page itself stay where they were, rather than the whole desktop shifting up out of
+    reach of any scrollbar."""
+    with (
+        _running_e2e_server(tmp_path, pin=("avatar", "linked", "floating")) as server,
+        _a_stub_page_shown_in(page, server, layout) as (shell, window_id),
+    ):
+        frame = _page_frame(shell, window_id)
+        frame.evaluate(_ADD_A_SCROLL_TO_ROW_BUTTON_JS)
+        shell.evaluate(_ADD_AN_OVERFLOWING_PARKED_BOX_JS, window_id)
+        before = shell.evaluate(_SCROLLED_AROUND_A_PAGE_JS, window_id)
+        assert before["scrolled"] == [], f"scrolled before the click: {before['scrolled']}"
+
+        frame.locator("#scroll-to-row").click()
+        frame.wait_for_function("() => document.getElementById('scroll-list').scrollTop > 0", timeout=5000)
+        shell.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+
+        after = shell.evaluate(_SCROLLED_AROUND_A_PAGE_JS, window_id)
+        assert after["scrolled"] == [], f"the page's scroll into view scrolled the shell: {after['scrolled']}"
+        assert after["frame"] == before["frame"], "the page moved on screen"
+
+
 # The Imbue Studio chrome, played by a page on its own origin: it frames the shell, waits for the shell's
 # ``minds:workspace-ready``, and then posts the chat notification's ask down to it, as the Imbue Studio app does.
 _CHROME_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Chrome</title></head><body>
