@@ -4456,6 +4456,8 @@ class AgentManager:
         if refusal is not None:
             return refusal
         gone = self._drop_entry_of_gone_chat(key)
+        if isinstance(gone, RecurrenceRefused):
+            return gone
         answer_to_repeat = (
             repeat_of_a_gone_chats_last_request(key, gone, call.request_id) if gone is not None else None
         )
@@ -4833,8 +4835,10 @@ class AgentManager:
     def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | RecurrenceRefused | None:
         """The key's chat and its current recurrence (spec section 4.3); None until the key's first recurrence has
         started, and for a key whose chat is gone, whose entry is dropped then (spec section 8.4); refused
-        ``unavailable`` in a secondary chat app."""
-        self._drop_entry_of_gone_chat(key)
+        ``unavailable`` in a secondary chat app, and where the pointer file cannot be read or written."""
+        gone = self._drop_entry_of_gone_chat(key)
+        if isinstance(gone, RecurrenceRefused):
+            return gone
         with self._lock:
             refusal = self._recurring_chats_unavailable_locked()
             if refusal is not None:
@@ -4850,7 +4854,8 @@ class AgentManager:
 
     def remove_recurring_chat_key(self, key: RecurringChatKey) -> RecurrenceRefused | None:
         """Remove the key, whose chat stays as an ordinary chat (spec section 8.4); None once the key points at
-        nothing, whether or not it pointed at a chat before; refused ``unavailable`` in a secondary chat app."""
+        nothing, whether or not it pointed at a chat before; refused ``converging`` while a call holds the key, and
+        ``unavailable`` in a secondary chat app and where the pointer file cannot be read or written."""
         with self._lock:
             refusal = self._recurring_chats_unavailable_locked()
             if refusal is not None:
@@ -4864,7 +4869,10 @@ class AgentManager:
                 )
             if entry is None:
                 return None
-            self._write_recurring_chats_locked(recurring_chats.without_key(key))
+            try:
+                self._write_recurring_chats_locked(recurring_chats.without_key(key))
+            except RecurringChatsError as e:
+                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
         return None
 
     def _recurring_chats_unavailable_locked(self) -> RecurrenceRefused | None:
@@ -4888,8 +4896,9 @@ class AgentManager:
             or (entry is not None and entry.in_flight is not None)
         )
 
-    def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | None:
-        """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays (reading 9).
+    def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | RecurrenceRefused | None:
+        """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays (reading 9),
+        and the refusal ``unavailable`` when the pointer file cannot be written to drop it.
 
         A chat whose active agent the manager does not track may only be one the observe stream has not reported
         yet, and a wrong "gone" cannot be taken back: the next call would create a second chat. So the chat is gone
@@ -4920,7 +4929,7 @@ class AgentManager:
                 _loguru_logger.error(
                     "Recurring chat {}: the entry of its chat, which is gone, could not be dropped: {}", key, e
                 )
-                return None
+                return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
         _loguru_logger.info(
             "Recurring chat {}: mngr lists no agent of its chat {}, so the key points at nothing now",
             key,
