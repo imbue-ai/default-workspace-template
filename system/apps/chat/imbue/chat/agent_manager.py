@@ -107,10 +107,12 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
 from imbue.chat.chat_seed import is_slash_command
+from imbue.chat.chat_seed import read_seed_events
 from imbue.chat.chat_seed import read_seed_first_message
 from imbue.chat.chat_seed import seed_agent_info
 from imbue.chat.chat_seed import seed_context_message
@@ -4811,6 +4813,68 @@ class AgentManager:
             write_first_run_context(chat_dir, first_run_context)
         return CreatedChat(
             chat_id=provisional.chat_id, name=canonical_agent_name(provisional.name), display_name=provisional.name
+        )
+
+    def hand_over_to_first_run_chat(self, turn_text: str, first_message: str) -> CreatedChat | None:
+        """Give a first-run main chat nobody has sent to yet what a program inside the workspace left for it:
+        ``turn_text`` as one more assistant turn after the turns it was seeded on, and ``first_message`` as the
+        message it sends as the user's own when its first agent launches, as a seed's first message is
+        (``seed_chat``). Either may be blank. Answers the chat, or None, with nothing taken, when there is no
+        such chat (no first-run seed, or its first agent has been launched).
+
+        The chat is launched here for its first message as ``seed_chat`` launches one, so not while the
+        provider page is owed. A page already showing the chat reads the new turn when it next loads the
+        transcript, which it does once the chat's first agent lands.
+        """
+        main_chat_id = self._main_chat.read()
+        if main_chat_id is None:
+            return None
+        chat_dir = self._chat_files_root / main_chat_id
+        turn = turn_text.strip()
+        message = first_message.strip()
+        with self._lock:
+            provisional = self._provisional_chats.get(main_chat_id)
+            record = self._chat_record_by_id.get(main_chat_id)
+            if (
+                provisional is None
+                or provisional.phase is not ProvisionalChatPhase.AWAITING_FIRST_SEND
+                or record is None
+                or not record.is_seed_only
+                or not is_first_run_seed(chat_dir)
+            ):
+                return None
+            if turn:
+                self._append_seed_turn_locked(record, SeedTurn(role=SeedRole.ASSISTANT, text=turn))
+            if message:
+                write_seed_first_message(chat_dir, message)
+        if turn:
+            # A read of the chat before now left the seed as it was resident.
+            self._evict_watcher(str(main_chat_id))
+            self._broadcaster.broadcast_suggestions_updated(main_chat_id)
+        if message and not self.is_first_run_provider_step_pending():
+            self._launch_seeded_chat_for_its_first_message(main_chat_id)
+        return CreatedChat(
+            chat_id=provisional.chat_id, name=canonical_agent_name(provisional.name), display_name=provisional.name
+        )
+
+    def _append_seed_turn_locked(self, record: ChatRecord, turn: SeedTurn) -> None:
+        """Write ``turn`` after the turns of a chat that has its seed and no agent yet, and keep the suggestions
+        offered under the seed's last turn under the new one. Lock held."""
+        chat_dir = self._chat_files_root / record.chat_id
+        events = read_seed_events(chat_dir)
+        added = seed_events(record.chat_id, (turn,), datetime.now(timezone.utc), first_index=len(events))
+        write_seed_file(chat_dir, [*events, *added])
+        seed = record.agents[0]
+        lengthened = seed.model_copy_update(to_update(seed.field_ref().final_event_count, len(events) + len(added)))
+        self._write_record_locked(record.model_copy_update(to_update(record.field_ref().agents, (lengthened,))))
+        offered = self._suggestions.read(record.chat_id)
+        if offered is None or not events or offered.after_event_id != events[-1]["event_id"]:
+            return
+        # Forgotten first: a set remembered under the old last turn would be drawn there as one already answered.
+        self._suggestions.forget(record.chat_id)
+        self._suggestions.write(
+            record.chat_id,
+            offered.model_copy_update(to_update(offered.field_ref().after_event_id, added[-1]["event_id"])),
         )
 
     def seed_chat(

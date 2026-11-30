@@ -18,6 +18,10 @@ A seed can name a first message for the chat to send as the user's own once that
 seed and no part of the chat's record: it is a file of its own beside the seed file, read by the
 launch of a chat that has its seed and no agent yet (``AgentManager.create_chat``), so the record
 keeps the shape every earlier chat app reads.
+
+A first-run chat that still has no agent can be handed one more turn and such a first message after
+it was seeded (``AgentManager.hand_over_to_first_run_chat``): the turn joins the seed file after
+the turns already there.
 """
 
 import json
@@ -132,15 +136,19 @@ def seed_event_id(chat_id: ChatId, index: int) -> str:
 
 
 @pure
-def seed_events(chat_id: ChatId, turns: tuple[SeedTurn, ...], created_at: datetime) -> list[dict[str, Any]]:
+def seed_events(
+    chat_id: ChatId, turns: tuple[SeedTurn, ...], created_at: datetime, first_index: int = 0
+) -> list[dict[str, Any]]:
     """The turns as the events the chat pages render, in order, all stamped at ``created_at``.
 
     The shapes are the core ``user_message`` and ``assistant_message`` contract every harness
     fills (``harnesses/events``), with no tool calls, no thinking, and no payloads to defer.
+    ``first_index`` is the place of the first of the turns in the seed, for turns that follow
+    ones already written.
     """
     timestamp = created_at.astimezone(timezone.utc).isoformat()
     events: list[dict[str, Any]] = []
-    for index, turn in enumerate(turns):
+    for index, turn in enumerate(turns, start=first_index):
         event_id = seed_event_id(chat_id, index)
         match turn.role:
             case SeedRole.USER:

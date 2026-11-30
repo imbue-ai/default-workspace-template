@@ -1846,6 +1846,131 @@ def test_a_seeds_first_message_outlives_a_restart_after_its_launch_failed(
     assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
 
 
+_HANDED_OVER_TURN = "**Pantry** is installed in this workspace. Setting it up continues here once you sign in."
+
+
+def test_a_first_run_chat_nobody_has_sent_to_takes_a_turn_and_a_first_message_handed_to_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workspace opened its first chat before the installer finished: the chat gains the installer's turn
+    after its welcome, with the start suggestions under it, and holds the message for its first launch. A reader
+    that held the seed as it was is dropped, and nothing is launched while the provider page is owed."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    evicted: list[str] = []
+    manager.set_watcher_eviction_callback(evicted.append)
+    try:
+        opened = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(opened.chat_id)
+        offered_at_first = manager.get_chat_suggestions(chat_id)
+        assert offered_at_first is not None
+
+        taken_by = manager.hand_over_to_first_run_chat(f"  {_HANDED_OVER_TURN}\n", f" {_SEED_FIRST_MESSAGE}\n")
+
+        assert taken_by == opened
+        chat_dir = _seed_files_root(tmp_path) / chat_id
+        events = read_seed_events(chat_dir)
+        assert [event["text"] for event in events] == [*(turn.text for turn in FIRST_RUN_WELCOME), _HANDED_OVER_TURN]
+        assert [event["event_id"] for event in events] == [seed_event_id(chat_id, index) for index in range(5)]
+        assert events[-1]["type"] == "assistant_message"
+        record = store.read(chat_id)
+        assert record is not None and record.is_seed_only
+        assert record.agents[0].final_event_count == 5
+        assert read_seed_first_message(chat_dir) == _SEED_FIRST_MESSAGE
+        moved = offered_at_first.model_copy(update={"after_event_id": seed_event_id(chat_id, 4)})
+        assert manager.get_chat_suggestions(chat_id) == moved
+        assert manager.get_remembered_suggestions(chat_id) == (moved,)
+        assert evicted == [opened.chat_id]
+        awaiting = manager.get_provisional_chat(opened.chat_id)
+        assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        assert _create_lines(argv_log) == []
+    finally:
+        manager.stop()
+
+
+def test_the_first_launch_of_a_first_run_chat_sends_the_message_handed_to_it_and_its_agent_reads_the_turn(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner leaving the provider page launches the chat, and that launch sends the handed-over command as
+    the user's own. A command goes bare, so the conversation, the handed-over turn in it, rides the next send."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        opened = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(opened.chat_id)
+        assert manager.hand_over_to_first_run_chat(_HANDED_OVER_TURN, _SEED_FIRST_MESSAGE) is not None
+
+        manager.finish_first_run_provider_step()
+        _wait_until_launched(manager, opened.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        assert f"chat_id={opened.chat_id}" in create_line.split()
+        assert _is_seed_pending(store, chat_id) is True
+        delivered: list[str] = []
+        outcome = manager.carry_pending_seed(
+            chat_id, HarnessType.CLAUDE, "What does it do?", _delivering(delivered, SendOutcome.OK)
+        )
+        assert outcome is SendOutcome.OK
+        (carried,) = delivered
+        assert _HANDED_OVER_TURN in carried and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nWhat does it do?")
+        # The launch took the message: a later handover finds a chat somebody has sent to.
+        assert manager.hand_over_to_first_run_chat("Another turn", "/another") is None
+        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == 5
+        assert len(_create_lines(argv_log)) == 1
+    finally:
+        manager.stop()
+
+
+def test_a_handover_launches_a_first_run_chat_at_once_when_its_owner_has_left_the_provider_page(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner who skipped the provider page and signed in elsewhere left nothing for the message to wait on."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        opened = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        manager.finish_first_run_provider_step()
+        assert _create_lines(argv_log) == []
+        _sign_in()
+
+        assert manager.hand_over_to_first_run_chat("", _SEED_FIRST_MESSAGE) is not None
+        _wait_until_launched(manager, opened.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        # No turn was handed over, so the seed is the welcome alone.
+        assert len(read_seed_events(_seed_files_root(tmp_path) / opened.chat_id)) == len(FIRST_RUN_WELCOME)
+    finally:
+        manager.stop()
+
+
+def test_a_handover_is_not_taken_where_there_is_no_first_run_chat_awaiting_its_first_send(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A workspace with no chat, and one whose main chat was seeded on a conversation of a client's own, have no
+    first-run chat to take a handover: nothing is written."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        assert manager.hand_over_to_first_run_chat(_HANDED_OVER_TURN, _SEED_FIRST_MESSAGE) is None
+
+        seeded = manager.seed_chat("Main", _seed_turns())
+        assert manager.hand_over_to_first_run_chat(_HANDED_OVER_TURN, _SEED_FIRST_MESSAGE) is None
+
+        chat_dir = _seed_files_root(tmp_path) / seeded.chat_id
+        assert len(read_seed_events(chat_dir)) == len(_seed_turns())
+        assert read_seed_first_message(chat_dir) == ""
+    finally:
+        manager.stop()
+
+
 def test_the_users_own_first_words_follow_a_seeds_first_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
