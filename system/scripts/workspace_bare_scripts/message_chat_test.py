@@ -1646,3 +1646,18 @@ def test_a_recurrence_key_the_script_cannot_accept_exits_one_and_sends_nothing(
     assert captured.out == ""
     assert repr(key) in captured.err
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_key_of_128_characters_is_sent_as_it_is(
+    fake_chat_app: Any, fake_mngr: Path
+) -> None:
+    key = ("routine:a1-b2_c3.d4" * 7)[:128]
+    fake_chat_app.answers = [(200, _STARTED_BODY)]
+
+    rc, _ = _run_recurrence("--recurrence-key", key, "-m", "/run")
+
+    assert rc == 0
+    assert [path for path, _body in fake_chat_app.posted] == [
+        f"/api/recurring-chats/{key}/recurrences"
+    ]
+    assert _mngr_calls(fake_mngr) == []
