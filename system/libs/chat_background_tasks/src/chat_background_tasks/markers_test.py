@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -257,3 +258,18 @@ def test_ending_a_chats_runners_returns_them_oldest_first(marker_root: Path) -> 
         markers.write_marker(marker_root, _CHAT_ID, older_task)
 
         assert markers.end_runners(marker_root, _CHAT_ID) == [older_task, newer_task]
+
+
+def test_ending_the_runners_of_a_chat_whose_directory_cannot_be_listed_raises(
+    marker_root: Path, exited_pid: int, revoke_access: Callable[[Path], None]
+) -> None:
+    """Its runners may still be running, which the caller must hear of rather than read as none."""
+    markers.write_marker(
+        marker_root,
+        _CHAT_ID,
+        runner_task("unseen", "2026-10-08T10:00:00+00:00", pid=exited_pid),
+    )
+    revoke_access(markers.chat_dir(marker_root, _CHAT_ID))
+
+    with pytest.raises(PermissionError):
+        markers.end_runners(marker_root, _CHAT_ID)
