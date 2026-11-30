@@ -56,22 +56,32 @@ def stop_app(
     endpoints: StopEndpoints | None = None,
 ) -> None:
     """Quit the apps the user built that ``program`` runs, which closes their windows and stops it. Raises
-    StopRefusedError for any other program."""
+    StopRefusedError for any other program, and when one of its apps will not quit, naming those already quit."""
     user_apps = apps if apps is not None else programs.user_apps(registry)
     if program not in user_apps:
         raise StopRefusedError(403, "Only the apps you built can be quit from here")
-    names = [
-        str(row["name"])
+    rows = [
+        row
         for row in programs.registry_rows(registry)
         if row.get("program") == program and row.get("name")
     ]
-    if not names:
+    if not rows:
         raise StopRefusedError(
             404, f"{user_apps[program]} is not registered, so it cannot be quit"
         )
     resolved = endpoints or _endpoints()
-    for name in names:
-        stopping.quit_app(name, resolved)
+    quit_so_far: list[str] = []
+    for row in rows:
+        try:
+            stopping.quit_app(str(row["name"]), resolved)
+        except StopRefusedError as refused:
+            if not quit_so_far:
+                raise
+            raise StopRefusedError(
+                refused.status,
+                f"Quit only {', '.join(quit_so_far)}: {refused.detail}",
+            ) from refused
+        quit_so_far.append(str(row.get("display_name") or row["name"]))
 
 
 def stop(kind: str, target_id: str, endpoints: StopEndpoints | None = None) -> None:
