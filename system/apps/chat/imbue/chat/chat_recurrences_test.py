@@ -9,8 +9,10 @@ from pydantic import ValidationError
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.primitives import ChatId
@@ -113,3 +115,9 @@ def test_a_create_that_cannot_start_is_undone_and_answered_failed_with_its_reaso
             ),
         ),
     ]
+
+
+def test_a_call_cut_short_by_the_stop_raises_an_error_of_the_chat_apps_own() -> None:
+    """Every error the chat app raises has its base, so that a caller can tell the chat app's errors from any other."""
+    with pytest.raises(ChatAppError):
+        raise RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")

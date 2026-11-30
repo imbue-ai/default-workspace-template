@@ -40,7 +40,7 @@ class InvalidRecurrenceRequestError(ChatAppError, ValueError):
     """A request the chat app cannot read at all (spec section 4.3): nothing was looked at, and no answer is due."""
 
 
-class RecurrenceInterruptedError(RuntimeError):
+class RecurrenceInterruptedError(ChatAppError, RuntimeError):
     """The chat app's stop cut the call short: what it did was undone, and it has no answer. Its caller, whose
     connection drops with the chat app, repeats the request."""
 
