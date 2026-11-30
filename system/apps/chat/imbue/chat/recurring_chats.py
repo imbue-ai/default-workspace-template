@@ -4,6 +4,8 @@ A recurring chat is an ordinary chat that a key in this file points at; everythi
 does not have lives here, in ``data/.apps/chat/recurring_chats.json`` beside the main chat's pointer.
 """
 
+import json
+import os
 from abc import ABC
 from abc import abstractmethod
 from datetime import datetime
@@ -11,6 +13,7 @@ from enum import auto
 from pathlib import Path
 from typing import Final
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import Field
 
@@ -104,6 +107,10 @@ class RecurringChatsStore(MutableModel, ABC):
     def read(self) -> RecurringChatsFile:
         """The whole file; a missing one is version 1 with no chats."""
 
+    @abstractmethod
+    def write(self, recurring_chats: RecurringChatsFile) -> None:
+        """Replace the whole file with ``recurring_chats``."""
+
 
 class FileRecurringChatsStore(RecurringChatsStore):
     """The pointer file on disk."""
@@ -114,3 +121,10 @@ class FileRecurringChatsStore(RecurringChatsStore):
         if not self.path.exists():
             return RecurringChatsFile()
         return RecurringChatsFile.model_validate_json(self.path.read_text(encoding="utf-8"))
+
+    def write(self, recurring_chats: RecurringChatsFile) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(recurring_chats.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        temp_path = self.path.with_name(f"{self.path.name}.tmp-{uuid4().hex}")
+        temp_path.write_text(payload, encoding="utf-8")
+        os.replace(temp_path, self.path)
