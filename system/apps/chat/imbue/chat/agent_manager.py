@@ -4054,6 +4054,9 @@ class AgentManager:
             self._destroy_half_made_agent(chat_id, agent_id)
         self.discard_provisional_chat(chat_id)
         with self._lock:
+            # A chat discarded while it was still listed as being created waits here for its create to land, and
+            # no create runs for this one any more.
+            self._abandoned_creates.discard(chat_id)
             try:
                 self._delete_record_locked(chat_id)
             except ChatRecordError as e:
