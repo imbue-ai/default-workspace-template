@@ -111,6 +111,8 @@ from imbue.chat.chat_records import is_seed_entry
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
+from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
@@ -3908,14 +3910,27 @@ class AgentManager:
         recurrence 1.
 
         The key's entry is written with the call in flight before anything is created, so that a restart in the
-        middle of the call finds what to finish or undo.
+        middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
         """
+        # Resolved before the lock is taken, as every create resolves its account.
+        account_refusal = self._first_recurrence_account_refusal(call)
         chat_id = ChatId(str(AgentId()))
         with self._lock:
+            if account_refusal is not None:
+                return account_refusal
             self._write_recurring_chats_locked(
                 self._recurring_chats.with_entry(key, entry_of_first_call_in_flight(call, chat_id))
             )
         return self._recurrence_runner().create_recurring_chat(key, call, chat_id)
+
+    def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:
+        """The refusal of a call that would create its key's chat on an account that cannot run it (spec section
+        6.1), or None when the account can."""
+        try:
+            self._creation_target(ChatKind.AGENT, call.account or "", None)
+        except NoProviderAccountError as e:
+            return RecurrenceRefused(reason=RecurrenceRefusalReason.NO_ACCOUNT, detail=str(e))
+        return None
 
     def _resume_handoffs(self) -> None:
         """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""

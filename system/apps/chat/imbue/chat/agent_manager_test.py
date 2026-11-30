@@ -101,6 +101,8 @@ from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
@@ -184,6 +186,7 @@ from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
@@ -11296,6 +11299,14 @@ def _recurrence_manager(
     return manager, recurring_chats_store
 
 
+def _refused(answer: RecurrenceAnswer) -> RecurrenceRefused:
+    match answer:
+        case RecurrenceRefused():
+            return answer
+        case _:
+            raise AssertionError(f"the call was not refused: {answer}")
+
+
 def _started(answer: RecurrenceAnswer) -> RecurrenceStarted:
     match answer:
         case RecurrenceStarted():
@@ -11484,3 +11495,22 @@ def test_a_keys_first_chat_whose_title_another_chat_holds_takes_the_first_free_n
     (argv_line,) = argv_log.read_text().splitlines()
     assert argv_line.startswith("create Morning-digest-2 ")
     assert "--label display_name=Morning digest 2 " in argv_line
+
+
+def test_a_keys_first_call_with_nothing_signed_in_is_refused_no_account_and_touches_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: the call would create the chat, and no account is signed in."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    for account in read_index().accounts:
+        delete_account(account.id)
+    try:
+        refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.NO_ACCOUNT
+    assert refusal.detail == "Connect an AI provider to start chatting."
+    assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
