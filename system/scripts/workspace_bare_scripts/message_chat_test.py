@@ -1727,3 +1727,22 @@ def test_an_argument_error_beside_a_recurrence_key_exits_one_and_sends_nothing(
     assert complaint in captured.err
     assert fake_chat_app.posted == []
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrence_answered_404_after_a_dropped_request_exits_one_with_nothing_on_stdout(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The dropped attempt may have started the recurrence, so 2, after which the caller starts
+    it again its older way, is never the answer once an attempt was dropped."""
+    fake_chat_app.requests_left_to_drop = 1
+    fake_chat_app.answers = [(404, {"detail": "Not Found"})]
+
+    rc, _ = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 1
+    [(_, first_body), (_, second_body)] = fake_chat_app.posted
+    assert first_body == second_body
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Not Found" in captured.err
+    assert _mngr_calls(fake_mngr) == []

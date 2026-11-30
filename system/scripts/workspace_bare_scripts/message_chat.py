@@ -124,7 +124,7 @@ A 503 is asked again within the same window as a send's. A connection dropped af
 request was sent is repeated after a pause: the dropped attempt may have started the
 recurrence, and the request id makes the repeat get its answer. From then on only an answer
 ends the call (a failed connect and a 503 are repeated too), so the caller's own limit bounds
-it.
+it, and a 404 exits 1: the script never exits 2 once an attempt was dropped.
 
 Standard library only: skills run this as ``python3 system/scripts/...`` and
 cron runs it before any venv exists. The chat app is found through its row in
@@ -670,7 +670,7 @@ def _start_recurrence(
     Provisional (C1): once an attempt was dropped after its request was sent, the call may have
     started, and a 2 would have the caller start it again its older way; so from then on only an
     answer ends the call. A failed connect and a 503 are repeated too, with no bound but the
-    caller's own.
+    caller's own, and a 404 leaves the call with no answer to print.
     """
     path = recurrence_request_path(request.key)
     body = recurrence_request_body(request)
@@ -700,6 +700,8 @@ def _start_recurrence(
             sleep(DROPPED_RETRY_INTERVAL_SECONDS)
             continue
         if answer.status == 404:
+            if is_any_attempt_dropped:
+                return _end_a_recurrence_with_no_answer_to_print(answer.detail)
             print(
                 f"The chat app has no route for recurrences: {answer.detail}",
                 file=sys.stderr,
