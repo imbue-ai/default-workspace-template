@@ -23,6 +23,7 @@ from onboarding_activity.markers import MARKER_DIR_ENV
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
 from oom_priority import bands
+from pydantic import Field
 from pydantic import SecretStr
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.testing import FakeShell
@@ -105,6 +106,7 @@ from imbue.chat.chat_seed import seed_event_id
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import FastModeMode
+from imbue.chat.chat_transcript import AGENT_SWITCH_EVENT_TYPE
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import read_compaction_request
 from imbue.chat.compaction_status import write_compaction_request
@@ -9147,6 +9149,238 @@ def test_a_secondary_chat_refuses_every_switch(broadcaster: WebSocketBroadcaster
         assert not argv_log.exists() or argv_log.read_text() == ""
     finally:
         manager.stop()
+
+
+class _KeepingRecordStore(InMemoryChatRecordStore):
+    """An in-memory record store that also keeps every record written to it, oldest first."""
+
+    writes: list[ChatRecord] = Field(default_factory=list, description="Every record written, oldest first")
+
+    def write(self, record: ChatRecord) -> None:
+        self.writes.append(record)
+        super().write(record)
+
+
+def _written_states(store: _KeepingRecordStore) -> list[str]:
+    """Each record a switch wrote, in order: its agents, open or closed, then where its handoff stood."""
+    states: list[str] = []
+    for record in store.writes:
+        agents = "+".join("open" if entry.ended_at is None else "closed" for entry in record.agents)
+        handoff = record.handoff
+        if handoff is None:
+            states.append(f"{agents} settled")
+            continue
+        states.append(
+            f"{agents} {handoff.phase.value} held={len(handoff.held_sends)} "
+            f"delivered={len(handoff.delivered_sends)} prompted={handoff.is_prompt_delivered}"
+        )
+    return states
+
+
+def _switched_chat(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    mngr_binary: str,
+    sent: list[tuple[str, str, str]],
+    switch_events: list[tuple[str, list[dict[str, Any]]]],
+    has_user_turn: bool = True,
+) -> tuple[AgentManager, _KeepingRecordStore, str]:
+    """A manager over ``mngr_binary`` whose record writes and transcript broadcasts are kept, tracking one claude
+    chat filed in a project; returns it with its store and the chat's agent id."""
+    store = _KeepingRecordStore()
+    manager = AgentManager.build(
+        broadcaster,
+        chat_record_store=store,
+        mngr_binary=mngr_binary,
+        chat_files_root=tmp_path / "chats",
+        prompt_template_path=CONTINUE_CHAT_TEMPLATE_PATH,
+        messenger=RecordingMngrMessenger(),
+    )
+    manager.set_handoff_capabilities(_handoff_capabilities(sent, has_user_turn=has_user_turn))
+    manager.set_transcript_broadcaster(lambda chat_id, events: switch_events.append((chat_id, events)))
+    first = f"agent-{uuid4().hex}"
+    seed_agent_state(
+        manager,
+        first,
+        name="Chat-1",
+        labels={"display_name": "Chat 1", "account": "acct-anthropic", "project": "inbox"},
+    )
+    return manager, store, first
+
+
+def _successor_create_line(manager: AgentManager, first: str, successor: str, account: str) -> str:
+    """The ``mngr create`` a recording mngr logs for the codex successor of the chat ``_switched_chat`` tracks."""
+    command = manager._build_successor_create_command(
+        SuccessorCreateSpec(
+            name="Chat 1",
+            chat_id=ChatId(first),
+            agent_id=successor,
+            harness=HarnessType.CODEX,
+            project_id="inbox",
+            account_id=account,
+            extra_labels=(f"chat_id={first}", "chat_seq=2", manager.get_autocompact_state(ChatId(first)).label),
+        )
+    )
+    return " ".join(command[1:])
+
+
+def test_a_handoff_asks_mngr_for_a_rename_a_stop_and_a_create_and_writes_its_record_step_by_step(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A handoff with a summary, end to end through the manager: each mngr command with its arguments, each state
+    the record is written in, and the event the chat's stream gets between the two segments."""
+    sent: list[tuple[str, str, str]] = []
+    switch_events: list[tuple[str, list[dict[str, Any]]]] = []
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, switch_events)
+    account = _openai_account()
+    try:
+        manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(first))
+        retired, adopted = record.agents
+        successor = adopted.agent_id
+        create_line = _successor_create_line(manager, first, successor, account)
+        archived = manager.get_agent_by_id(first)
+    finally:
+        manager.stop()
+
+    # The retiring agent is archived first, so the stop that runs beside the create names it by its archival name.
+    archival_name = f"archived-1-Chat-1-{first}"
+    assert archived is not None and retired.ended_at is not None
+    rename_line, *stop_and_create = argv_log.read_text().splitlines()
+    assert rename_line == (
+        f"rename {first} {archival_name} --label display_name=Chat 1 (archived 1) --label chat_id={first} "
+        f"--label chat_seq=1 --label archived_at={archived.labels['archived_at']}"
+    )
+    assert sorted(stop_and_create) == sorted([f"stop {archival_name}", create_line])
+    assert "--template chat " in create_line and "--message" not in create_line
+    assert _written_states(store) == [
+        "open draining held=1 delivered=0 prompted=False",
+        "open summarizing held=1 delivered=0 prompted=False",
+        "open switching held=0 delivered=0 prompted=False",
+        "closed switching held=0 delivered=0 prompted=False",
+        "closed+open switching held=0 delivered=0 prompted=False",
+        "closed+open switching held=0 delivered=0 prompted=True",
+        "closed+open settled",
+    ]
+    assert (retired.archived_name, retired.final_event_count) == (archival_name, 3)
+    assert (adopted.opening_message_id, adopted.opening_message, adopted.is_fresh_start) == (
+        "m-1",
+        "Carry on in Codex",
+        False,
+    )
+    assert switch_events == [
+        (
+            first,
+            [
+                {
+                    "type": AGENT_SWITCH_EVENT_TYPE,
+                    "event_id": f"{first}:switch:1",
+                    "timestamp": retired.ended_at.isoformat(),
+                    "source": "chat",
+                    "agent_id": successor,
+                    "from_agent_id": first,
+                    "to_agent_id": successor,
+                    "from_harness": "claude",
+                    "to_harness": "codex",
+                    "seq": 1,
+                    "message_id": "m-1",
+                    "message": "Carry on in Codex",
+                    "is_fresh_start": False,
+                }
+            ],
+        )
+    ]
+
+
+def test_a_fresh_start_handoff_asks_mngr_for_the_same_commands_and_delivers_its_message_as_a_held_send(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A handoff off an agent with no user turn differs from one with a summary only in what follows the
+    successor's adoption: no prompt, the confirming message taken off the held list, and an event that says so."""
+    sent: list[tuple[str, str, str]] = []
+    switch_events: list[tuple[str, list[dict[str, Any]]]] = []
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store, first = _switched_chat(
+        broadcaster, tmp_path, mngr_binary, sent, switch_events, has_user_turn=False
+    )
+    account = _openai_account()
+    try:
+        manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(first))
+        successor = record.agents[1].agent_id
+        create_line = _successor_create_line(manager, first, successor, account)
+    finally:
+        manager.stop()
+
+    rename_line, *stop_and_create = argv_log.read_text().splitlines()
+    assert rename_line.startswith(f"rename {first} archived-1-Chat-1-{first} --label display_name=Chat 1 (archived 1)")
+    assert sorted(stop_and_create) == sorted([f"stop archived-1-Chat-1-{first}", create_line])
+    assert _written_states(store) == [
+        "open draining held=1 delivered=0 prompted=False",
+        "open summarizing held=1 delivered=0 prompted=False",
+        "open switching held=1 delivered=0 prompted=False",
+        "closed switching held=1 delivered=0 prompted=False",
+        "closed+open switching held=1 delivered=0 prompted=False",
+        "closed+open switching held=0 delivered=1 prompted=False",
+        "closed+open settled",
+    ]
+    assert sent == [(successor, "Carry on in Codex", "m-1")]
+    ((_chat, (switch,)),) = switch_events
+    assert (switch["to_agent_id"], switch["message_id"], switch["message"], switch["is_fresh_start"]) == (
+        successor,
+        None,
+        None,
+        True,
+    )
+
+
+def test_a_handoff_whose_create_fails_is_written_as_failed_and_then_closes_its_retiring_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The failed phase is written as the create returns, while the stop beside it may still run; the retiring
+    agent, archived and stopped all the same, has its entry closed once the stop is over."""
+    sent: list[tuple[str, str, str]] = []
+    switch_events: list[tuple[str, list[dict[str, Any]]]] = []
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
+    go_path.touch()
+    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, switch_events)
+    chat_id = ChatId(first)
+    account = _openai_account()
+
+    def is_retiring_entry_closed() -> bool:
+        record = store.read(chat_id)
+        return record is not None and record.agents[0].ended_at is not None
+
+    try:
+        manager.begin_handoff(chat_id, account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        wait_for(is_retiring_entry_closed, timeout=15.0)
+        record = store.read(chat_id)
+        assert record is not None and record.handoff is not None
+        create_line = _successor_create_line(manager, first, record.handoff.next_agent_id, account)
+        (snapshot,) = manager.get_chat_snapshots()
+    finally:
+        manager.stop()
+
+    assert (record.handoff.phase, record.handoff.failed_step, record.handoff.error) == (
+        HandoffPhase.FAILED,
+        HandoffFailedStep.START,
+        "mngr create exited with code 3",
+    )
+    assert [entry.agent_id for entry in record.agents] == [first]
+    assert record.agents[0].archived_name == f"archived-1-Chat-1-{first}"
+    assert snapshot.status is ChatStatus.ERROR
+    rename_line, *stop_and_create = argv_log.read_text().splitlines()
+    assert rename_line.startswith(f"rename {first} archived-1-Chat-1-{first} ")
+    assert sorted(stop_and_create) == sorted([f"stop archived-1-Chat-1-{first}", create_line])
+    assert _written_states(store) == [
+        "open draining held=1 delivered=0 prompted=False",
+        "open summarizing held=1 delivered=0 prompted=False",
+        "open switching held=0 delivered=0 prompted=False",
+        "open failed held=0 delivered=0 prompted=False",
+        "closed failed held=0 delivered=0 prompted=False",
+    ]
+    assert switch_events == []
 
 
 # The rebind: changing a chat's account in place (``chat_rebinds.py`` runs it; these cover the manager's side).
