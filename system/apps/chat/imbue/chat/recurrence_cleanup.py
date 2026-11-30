@@ -2,6 +2,7 @@
 recurrences it no longer keeps, and the workers the previous recurrence's agents launched."""
 
 from collections.abc import Iterable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from typing import Final
 
@@ -34,5 +35,19 @@ def prunable_agent_ids(recurrences: Sequence[Sequence[str]], kept: int | None) -
 
 @pure
 def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -> tuple[str, ...]:
-    lead_id_set = frozenset(lead_ids)
-    return tuple(agent.id for agent in agents if agent.labels.get(LEAD_AGENT_LABEL) in lead_id_set)
+    worker_ids_by_lead_id: dict[str, list[str]] = {}
+    for agent in agents:
+        lead_id = agent.labels.get(LEAD_AGENT_LABEL)
+        if lead_id is not None:
+            worker_ids_by_lead_id.setdefault(lead_id, []).append(agent.id)
+    return tuple(
+        worker_id for lead_id in lead_ids for worker_id in _workers_deepest_first(lead_id, worker_ids_by_lead_id)
+    )
+
+
+@pure
+def _workers_deepest_first(lead_id: str, worker_ids_by_lead_id: Mapping[str, Sequence[str]]) -> tuple[str, ...]:
+    ordered_ids: tuple[str, ...] = ()
+    for worker_id in worker_ids_by_lead_id.get(lead_id, ()):
+        ordered_ids = (*ordered_ids, *_workers_deepest_first(worker_id, worker_ids_by_lead_id), worker_id)
+    return ordered_ids
