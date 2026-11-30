@@ -204,6 +204,7 @@ class RecurrenceOutcome(Enum):
 
     STARTED = "started"
     REFUSED = "refused"
+    FAILED = "failed"
 
 
 class ChatAppAnswer:
@@ -628,6 +629,8 @@ def _exit_for_recurrence_outcome(outcome: RecurrenceOutcome) -> int:
             return EXIT_DELIVERED
         case RecurrenceOutcome.REFUSED:
             return EXIT_RECURRENCE_REFUSED
+        case RecurrenceOutcome.FAILED:
+            return EXIT_FAILED
         case _ as unreachable:
             assert_never(unreachable)
 

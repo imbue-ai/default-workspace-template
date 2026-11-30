@@ -1396,3 +1396,18 @@ def test_a_refused_recurrence_exits_nine_and_prints_the_refusal(
     assert len(fake_chat_app.posted) == 1
     assert capsys.readouterr().out == json.dumps(refusal) + "\n"
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_failed_recurrence_exits_one_and_prints_the_failure(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    failure = {"outcome": "failed", "detail": "The next agent could not be created."}
+    fake_chat_app.answers = [(502, failure)]
+
+    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 1
+    assert slept == []
+    assert len(fake_chat_app.posted) == 1
+    assert capsys.readouterr().out == json.dumps(failure) + "\n"
+    assert _mngr_calls(fake_mngr) == []
