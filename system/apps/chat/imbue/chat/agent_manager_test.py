@@ -11906,3 +11906,20 @@ def test_a_pointer_file_that_cannot_be_written_refuses_the_call_as_unavailable_a
     assert refusal_of_another_call == refusal
     assert manager.get_provisional_chats() == []
     assert not argv_log.exists()
+
+
+def test_a_secondary_instance_refuses_every_recurrence_call_as_unavailable_and_touches_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.2: a preview beside the live chat app acts on no chat of the live workspace."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, is_secondary=True)
+    try:
+        refusal = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    assert "preview" in refusal.detail
+    assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
