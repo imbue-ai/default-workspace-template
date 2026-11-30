@@ -9,6 +9,7 @@ import pytest
 from imbue.chat.chat_transcript import AGENT_SWITCH_EVENT_TYPE
 from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import ChatTranscriptError
+from imbue.chat.chat_transcript import RECURRENCE_START_FIELD
 from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -261,5 +262,47 @@ def test_a_switch_into_another_recurrence_carries_its_number_and_start_time() ->
         )
     )
 
-    assert "recurrence_start" not in switch_1
-    assert switch_2["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
+    assert RECURRENCE_START_FIELD not in switch_1
+    assert switch_2[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
+
+
+def test_a_switch_inside_a_recurrence_carries_no_divider_whatever_its_kind() -> None:
+    handoff, fresh_start, into_a_room = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+            _segment(
+                "agent-handoff",
+                2,
+                1,
+                HarnessType.CODEX,
+                opening_message=("m-2", "Carry on"),
+                recurrence=_RECURRENCE_A,
+                started_at=_started_at(2),
+            ),
+            _segment(
+                "agent-fresh",
+                3,
+                1,
+                HarnessType.CLAUDE,
+                is_fresh_start=True,
+                recurrence=_RECURRENCE_A,
+                started_at=_started_at(3),
+            ),
+            _segment(
+                "agent-room",
+                4,
+                None,
+                HarnessType.ROOM,
+                is_fresh_start=True,
+                recurrence=_RECURRENCE_A,
+                started_at=_started_at(4),
+            ),
+        )
+    )
+
+    assert (handoff["message"], fresh_start["is_fresh_start"], into_a_room["to_harness"]) == ("Carry on", True, "room")
+    assert [RECURRENCE_START_FIELD in switch for switch in (handoff, fresh_start, into_a_room)] == [
+        False,
+        False,
+        False,
+    ]
