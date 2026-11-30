@@ -209,7 +209,7 @@ Moving between views is a real navigation (`location.href`), so the shell's hand
   The System row's share is what the other rows together fall short of the whole (the sampler leaves shares under a tenth of a percent out of its file), so the column adds up to the tile; without a reading it is null like the rest.
   It is the sum over the group's processes of the sampler's `by_pid` shares, joined by pid with the snapshot's own process walk and rolled up by the same owner walk memory uses.
   A reaped child's time sits in its parent's counters, so it lands with the parent's group without any extra work.
-- The Workspace row lists the workspace's own programs as items: each supervised program that is not one of the user's apps, named by its registry row (an app) or by a short table in `programs.PROGRAM_NAMES` (a service: "Memory guard", "Backups", "Agent manager", "Web access"); what no program started is "SSH access" (sshd and its sessions), "Internal system" (tini, the bootstrap and its uv wrapper, supervisord, the services agent's tmux and shell) or "Other", by its command (`usage.UNOWNED_ITEMS`).
+- The Workspace row lists the workspace's own programs as items: each supervised program that is not one of the user's apps, named by its registry row (an app) or by a short table in `programs.PROGRAM_NAMES` (a service: "Memory guard", "Backups", "Agent manager", "Sharing"); what no program started is "SSH access" (sshd and its sessions), "Internal system" (tini, the bootstrap and its uv wrapper, supervisord, the services agent's tmux and shell) or "Other", by its command (`usage.UNOWNED_ITEMS`).
 - Where the kernel reports `smaps_rollup`, a group's memory is its programs' anonymous memory (what they made for themselves, which stopping them frees; the file pages they map are cache the kernel drops under pressure and the guard's own figure of what is in use leaves out), the Shared row is the shared memory segments programs map (the sum of `Pss_Shmem`), and the System row is the rest, so the rows add up to the memory in use.
   Under gVisor (resident sizes shrunk by one factor) a System row holds whatever the programs do not account for, so both modes have the same rows.
 - Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the agent id whose code checkers, or the app's program; null for the workspace's own programs, which cannot be stopped from here.
@@ -254,12 +254,12 @@ A walk that cannot read the disk at all ends in a `failed` state with no rows, s
 
 ### 4.5 Backups
 
-`backups.py` reads the backup service's events (`$MNGR_AGENT_STATE_DIR/events/backup/events.jsonl`, through the service's own `scan_recent_ticks_across_rotation`) and its settings (`data/system/backup.toml`, through the service's loader, for the interval), and answers one of:
+`backups.py` reads the backup service's events (the log in the directory the service publishes, through `scan_recent_backup_ticks` of `system/libs/workspace_backups`, the reader the shell's backup routes use too) and its settings (`data/system/backup.toml`, through the same library, for the interval), and answers one of:
 
 - not configured: no `data/.secrets/restic.env`, or the newest tick was skipped for missing secrets;
 - running: a tick is in flight (with the last success's time, if any);
-- up to date: the newest terminal event is a success and it is younger than twice the interval;
-- stale: the newest success is older than that (with its time), or there is none yet;
+- up to date: a backup has succeeded, and that success, or the service's last start, is at most twice the interval old (a workspace that was stopped has missed no backup of the time it was stopped for);
+- stale: the newest success and the service's last start are both older than that (with the success's time), or there is no success yet;
 - out of storage: the newest tick skipped its backup because the account is over its backup storage quota, or the store refused the upload (with the last success's time, if any);
 - failing: the newest terminal event is a failure (with its time and the last success's).
 
@@ -289,7 +289,7 @@ The workspace's own programs carry no target: nothing on the page can stop the c
 - `bands.SERVICE_BANDS` gains `resource_sampler` one past the `system-monitor` band's value, last in the built-in order.
 - The manifest: `display_name = "System Monitor"`, the description reworded; everything else as today.
   The contract tables (`docs/system/blueprint/desktop-interface/contracts.md`, `docs/system/blueprint/workspace-app-model/contracts.md`) and `system/test_app_manifests.py`'s comments follow the name.
-- The app's `pyproject.toml` gains `host-backup` (for the events reader and the settings loader); `oom-priority` is already there.
+- The app's `pyproject.toml` gains `host-backup` (for where `restic.env` is) and `workspace-backups` (for the events reader and the interval); `oom-priority` is already there.
 - READMEs: the app's, the package's, `system/apps/README.md`, `docs/system/workspace-internals.md`, the root README, and the build-app skill's port note.
 
 ## 6. Tests

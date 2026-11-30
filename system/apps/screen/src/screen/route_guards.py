@@ -1,14 +1,17 @@
 """The request-side checks the routes share (docs/system/specs/screen/spec.md sections 6.3 and 10.1): who the
-request is (the identity header, a header-less request being the owner once the app's request guard admitted it),
-which session it speaks for, and whether the lease lets that session act."""
+request is (the identity header, a header-less request being the owner once the app's request guard admitted it; in
+gate mode always the owner), which session it speaks for, and whether the lease lets that session act."""
 
 from typing import Final
 
+from flask import current_app
 from flask import request
 
+from imbue.app_sdk.identity import ANONYMOUS_OWNER
 from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.app_sdk.identity import parse_identity_header
+from screen.owner_gate import is_owner_gate_installed
 from screen.primitives import NekoSessionId
 from screen.service import ScreenService
 
@@ -22,7 +25,10 @@ _FORM_MIMETYPES: Final[frozenset[str]] = frozenset({"multipart/form-data", "appl
 def request_identity() -> RequestIdentity:
     """Who the request is: the identity its header vouches for, the anonymous owner without one (the request guard
     has admitted a header-less request from loopback alone); a present header that does not parse raises
-    ``InvalidIdentityHeaderError``, which the guard answers with a 400."""
+    ``InvalidIdentityHeaderError``, which the guard answers with a 400. In gate mode the gate has admitted the owner
+    alone and no proxy stamps the header, so it is the client's own to set and is not read."""
+    if is_owner_gate_installed(current_app):
+        return ANONYMOUS_OWNER
     return parse_identity_header(request.headers.get(IDENTITY_HEADER))
 
 
