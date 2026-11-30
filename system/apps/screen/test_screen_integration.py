@@ -510,7 +510,7 @@ def test_a_scripts_browser_session_ends_with_its_block_and_a_killed_scripts_sess
     assert answer.status_code == 200, answer.get_json()
     browser = service.fleet.get(BrowserName("browser-1"))
     assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
-    server = make_server("127.0.0.1", 0, build_app(service, tmp_path / "static", NekoProxy()))
+    server = make_server("127.0.0.1", 0, build_app(service, tmp_path / "static", NekoProxy(), None))
     serving = threading.Thread(target=server.serve_forever, daemon=True)
     serving.start()
     sessions = ProcCliSessions()
