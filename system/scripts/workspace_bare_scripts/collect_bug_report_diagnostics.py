@@ -373,11 +373,13 @@ UNPARSEABLE_REPORT_MARKER = "SECRET SCAN FAILED"
 
 
 def read_bounded(path: str, from_end: bool) -> str:
-    """At most MAX_READ_BYTES of a file, taken from either its start or its end.
+    """At most MAX_READ_BYTES of a file, taken from either its start or its end, its images stubbed.
 
-    Read from partway into a file, the line the read begins inside is dropped: it
-    is a fragment, and a fragment of an inlined image has lost the ``data:``
-    prefix stub_inline_images recognizes, so its bare base64 would reach the scan.
+    Stubbed here, as it is read, so a class's byte budget costs each file at the
+    size it will ship. Read from partway into a file, the line the read begins
+    inside is dropped: it is a fragment, and a fragment of an inlined image has
+    lost the ``data:`` prefix stub_inline_images recognizes, so its bare base64
+    would reach the scan.
     """
     is_mid_file = False
     try:
@@ -392,7 +394,7 @@ def read_bounded(path: str, from_end: bool) -> str:
     if is_mid_file:
         newline = data.find(b"\n")
         data = data[newline + 1 :] if newline >= 0 else b""
-    return data.decode("utf-8", errors="replace")
+    return stub_inline_images(data.decode("utf-8", errors="replace"))
 
 
 def read_tail(path: str, max_lines: int) -> str:
@@ -1770,9 +1772,9 @@ class Collector:
         # a link pasted into a chat or logged by a service costs the report that
         # value rather than the whole file the scan would otherwise withhold. The
         # scan still reads the result, so a credential the blanking misses is still
-        # withheld. Inline images are stubbed here too, for every class: a harness
-        # log or log db can carry the same data URLs a chat does (chats were already
-        # stubbed as they were fetched).
+        # withheld. Inline images are stubbed here too, for every class: files, log
+        # dbs and chats were stubbed as they were read, and this catches anything
+        # read another way, such as a pane.
         collected = [
             (
                 key,

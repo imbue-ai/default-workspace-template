@@ -1319,6 +1319,42 @@ def test_an_image_in_a_harness_log_is_stubbed_and_cannot_cost_the_log(
     )
 
 
+def test_a_harness_log_carrying_an_image_is_budgeted_at_the_size_of_its_stub(
+    tmp_path: Path,
+) -> None:
+    """The image ships as a few dozen bytes, so costing the log at its raw size
+    would spend the class's byte budget on bytes that never ship and push the
+    older logs out of the report."""
+    agents_dir = tmp_path / "agents"
+    now = time.time()
+    _write_agent_log(
+        agents_dir,
+        "viewer",
+        "app_server.log",
+        mtime=now,
+        content="tool result {}\n".format(_png_data_url(os.urandom(50_000))),
+    )
+    _write_agent_log(
+        agents_dir, "viewer", "stderr.log", mtime=now - 60, content="turn failed\n"
+    )
+    collector = _collector(
+        mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
+        agents_dir=agents_dir,
+        max_log_class_bytes=10_000,
+    )
+
+    members, dropped = collector.collect_agent_log_members(5.0, is_pane_included=False)
+
+    assert dropped == 0
+    assert [(name, content) for name, content, _ in members] == [
+        (
+            "agent-logs/viewer/app_server.log",
+            "tool result [image/png image, 50000 bytes, left out of the bug report]",
+        ),
+        ("agent-logs/viewer/stderr.log", "turn failed"),
+    ]
+
+
 def test_a_log_tail_that_begins_inside_an_image_cannot_cost_the_log(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
