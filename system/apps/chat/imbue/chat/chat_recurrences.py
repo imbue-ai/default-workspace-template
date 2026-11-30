@@ -4,9 +4,17 @@ the answers it gets (spec section 4.1).
 The manager holds the state: its lock, the pointer file's copy, and the calls running in this process.
 """
 
+from collections.abc import Callable
 from enum import auto
 
+from pydantic import Field
+
+from imbue.chat.models import ChatCreationOutcome
+from imbue.chat.models import CreatedChat
+from imbue.chat.primitives import ChatId
+from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.imbue_common.enums import LowerCaseStrEnum
+from imbue.imbue_common.frozen_model import FrozenModel
 
 
 class RecurrenceRefusalReason(LowerCaseStrEnum):
@@ -21,3 +29,42 @@ class RecurrenceRefusalReason(LowerCaseStrEnum):
     NOT_ADOPTABLE = auto()
     ROOM = auto()
     UNAVAILABLE = auto()
+
+
+class RecurrenceCall(FrozenModel):
+    """One call of ``newRecurrence`` on a key: every argument but the key."""
+
+    recipe: RecurrenceRecipe = Field(description="What the recurrence's agent is created from")
+    opening_message: str = Field(description="The first message of the recurrence, delivered as written")
+    request_id: str = Field(description="The caller's id for the call; a repeat of it gets the first answer")
+    interrupt: bool = Field(description="Whether the call may stop a busy recurrence")
+    account: str | None = Field(description="The account the recurrence runs on, or None when the call names none")
+
+
+class RecurrenceDeps(FrozenModel):
+    """What the runner needs from the manager, bound once."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    # The manager's chat create, from the call's recipe and under the id minted for the chat.
+    create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
+    # Wait, with no bound, until the chat's create has settled.
+    wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
+
+
+class RecurrenceRunner:
+    """Orders the steps of one call. The manager's callables take the manager's lock, so no step may be called with
+    that lock held."""
+
+    _deps: RecurrenceDeps
+
+    @classmethod
+    def build(cls, deps: RecurrenceDeps) -> "RecurrenceRunner":
+        runner = cls.__new__(cls)
+        runner._deps = deps
+        return runner
+
+    def create_recurring_chat(self, call: RecurrenceCall, chat_id: ChatId) -> None:
+        """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1)."""
+        self._deps.create_chat(call, chat_id)
+        self._deps.wait_for_chat_creation(chat_id)

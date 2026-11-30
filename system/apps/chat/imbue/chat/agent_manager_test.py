@@ -14,6 +14,7 @@ from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 from typing import Any
+from typing import Final
 from uuid import uuid4
 
 import pytest
@@ -92,6 +93,7 @@ from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import create_command_env
 from imbue.chat.chat_rebinds import RebindCancelledError
+from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import FileChatRecordStore
@@ -170,6 +172,8 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
 from imbue.chat.suggestions import ChatSuggestions
@@ -11238,3 +11242,45 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
         "destination": {"type": "minds:focus-chat", "chatId": "agent-5e1f00"},
         "watched_by": ["page-7"],
     }
+
+
+_DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest")
+_DIGEST_OPENING_MESSAGE: Final[str] = "Write today's digest"
+
+
+def _digest_call(request_id: str | None = None) -> RecurrenceCall:
+    """A routine's call for its recurring chat, under a request id of its own unless one is given."""
+    return RecurrenceCall(
+        recipe=RecurrenceRecipe(
+            title="Morning digest", template=CreateTemplate.AUTOMATION, labels={"routine": "morning-digest"}
+        ),
+        opening_message=_DIGEST_OPENING_MESSAGE,
+        request_id=request_id if request_id is not None else uuid4().hex,
+        interrupt=False,
+        account=None,
+    )
+
+
+def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_with_the_opening_message(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.1 and 11.3: the recipe's template and labels, and the opening message as the first message."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    try:
+        manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        (chat,) = manager.get_chat_snapshots()
+    finally:
+        manager.stop()
+
+    (argv_line,) = argv_log.read_text().splitlines()
+    argv = argv_line.split()
+    assert argv[:2] == ["create", "Morning-digest"]
+    assert argv[argv.index("--id") + 1] == chat.chat_id
+    assert f"MINDS_CHAT_ID={chat.chat_id}" in argv
+    assert [argv[i + 1] for i, tok in enumerate(argv) if tok == "--template"] == ["automation"]
+    assert "--label routine=morning-digest" in argv_line
+    assert "--label display_name=Morning digest" in argv_line
+    assert argv_line.endswith(f"--message {_DIGEST_OPENING_MESSAGE}")
