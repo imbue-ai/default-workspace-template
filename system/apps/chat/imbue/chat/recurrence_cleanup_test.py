@@ -94,3 +94,26 @@ def test_a_workers_own_worker_is_stopped_before_it() -> None:
     )
 
     assert workers_to_stop(agents, lead_ids=(lead_id,)) == (nested_worker_id, worker_id)
+
+
+def test_two_leads_and_a_labelling_cycle_name_each_worker_once_and_the_walk_ends() -> None:
+    first_lead_id, second_lead_id, worker_id, nested_worker_id, second_leads_worker_id = (
+        _agent_id() for _ in range(5)
+    )
+    looped_id, other_looped_id = _agent_id(), _agent_id()
+    agents = (
+        # Labelled as its own worker's worker, the first lead closes a cycle through its subtree.
+        _running_agent(first_lead_id, lead_id=nested_worker_id),
+        # The second lead is the first one's worker too, so its own worker is reached from both leads.
+        _running_agent(second_lead_id, lead_id=first_lead_id),
+        _running_agent(worker_id, lead_id=first_lead_id),
+        _running_agent(nested_worker_id, lead_id=worker_id),
+        _running_agent(second_leads_worker_id, lead_id=second_lead_id),
+        # A cycle whose chain never reaches a lead.
+        _running_agent(looped_id, lead_id=other_looped_id),
+        _running_agent(other_looped_id, lead_id=looped_id),
+    )
+
+    stopped = workers_to_stop(agents, lead_ids=(first_lead_id, second_lead_id))
+
+    assert sorted(stopped) == sorted((worker_id, nested_worker_id, second_leads_worker_id))

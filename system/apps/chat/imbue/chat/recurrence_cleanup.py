@@ -40,14 +40,24 @@ def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -
         lead_id = agent.labels.get(LEAD_AGENT_LABEL)
         if lead_id is not None:
             worker_ids_by_lead_id.setdefault(lead_id, []).append(agent.id)
-    return tuple(
-        worker_id for lead_id in lead_ids for worker_id in _workers_deepest_first(lead_id, worker_ids_by_lead_id)
-    )
+    lead_id_tuple = tuple(lead_ids)
+    seen_ids = set(lead_id_tuple)
+    ordered_ids: list[str] = []
+    for lead_id in lead_id_tuple:
+        _append_workers_deepest_first(lead_id, worker_ids_by_lead_id, seen_ids, ordered_ids)
+    return tuple(ordered_ids)
 
 
-@pure
-def _workers_deepest_first(lead_id: str, worker_ids_by_lead_id: Mapping[str, Sequence[str]]) -> tuple[str, ...]:
-    ordered_ids: tuple[str, ...] = ()
+def _append_workers_deepest_first(
+    lead_id: str,
+    worker_ids_by_lead_id: Mapping[str, Sequence[str]],
+    seen_ids: set[str],
+    ordered_ids: list[str],
+) -> None:
+    """Append to ``ordered_ids`` each worker below ``lead_id`` not in ``seen_ids``, after its own workers."""
     for worker_id in worker_ids_by_lead_id.get(lead_id, ()):
-        ordered_ids = (*ordered_ids, *_workers_deepest_first(worker_id, worker_ids_by_lead_id), worker_id)
-    return ordered_ids
+        if worker_id in seen_ids:
+            continue
+        seen_ids.add(worker_id)
+        _append_workers_deepest_first(worker_id, worker_ids_by_lead_id, seen_ids, ordered_ids)
+        ordered_ids.append(worker_id)
