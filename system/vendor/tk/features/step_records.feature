@@ -195,3 +195,11 @@ Feature: Step records (turn-bound progress markers)
     Then the command should succeed
     And the output should contain "Step with no recurrence"
     And the output should contain "Step with an empty recurrence"
+
+  Scenario: A step made by an agent with no chat and no recurrence is scoped to the agent's name
+    When I run "ticket create 'Step of a lone agent' --step" as agent "lone-agent"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "lone-agent"
+    When I run "ticket steps" as agent "lone-agent"
+    Then the command should succeed
+    And the output should contain "Step of a lone agent"
