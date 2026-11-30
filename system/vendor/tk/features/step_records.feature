@@ -149,3 +149,11 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket unassign tt-unassignable"
     Then the command should succeed
     And ticket "tt-unassignable" should not contain "temp-agent"
+
+  Scenario: A step made in a recurrence is scoped to the recurrence, and a regular ticket to the chat
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "recurrence-agent-r2"
+    When I run "ticket create 'Follow up on the outage'" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"

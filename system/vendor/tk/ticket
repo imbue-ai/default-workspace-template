@@ -71,7 +71,8 @@ else
     _grep() { grep "$@"; }
 fi
 
-# The creator a step record is scoped to. The chat's id when the chat app
+# The creator a regular ticket is stamped with, and the scope of a step made
+# outside a recurrence (see tk_step_scope). The chat's id when the chat app
 # set one (MINDS_CHAT_ID), so the steps follow the chat: a chat that moves
 # to a new agent keeps its open steps, and a rename of the agent (which
 # changes MNGR_AGENT_NAME under a running process) no longer orphans them.
@@ -79,6 +80,15 @@ fi
 # create. Empty outside an mngr context.
 tk_creator() {
     printf '%s' "${MINDS_CHAT_ID:-${MNGR_AGENT_NAME:-}}"
+}
+
+# The scope a step record is stamped with and listed by: the recurrence's id
+# when the agent is in one, so each recurrence of a recurring chat starts with
+# a list of its own while its steps still follow the chat within it, and
+# tk_creator otherwise.
+tk_step_scope() {
+    local recurrence_id="${!RECURRENCE_ID_ENV_VAR:-}"
+    printf '%s' "${recurrence_id:-$(tk_creator)}"
 }
 
 # Portable, fixed-width microsecond UTC ISO-8601 timestamp, e.g.
@@ -271,7 +281,7 @@ cmd_create() {
 
     # Default assignee to git user.name if available, BUT only when
     # running outside an mngr-managed agent. Inside an mngr context the
-    # creator (see tk_creator) is stamped separately as `agent:` and
+    # owner (see tk_creator, tk_step_scope) is stamped as `agent:` and
     # `assignee:` is the load-bearing "who is currently working it"
     # signal -- tickets are unassigned until `tk start` (auto) or
     # `tk assign` (explicit).
@@ -316,6 +326,12 @@ cmd_create() {
     fi
 
     title="${title:-Untitled}"
+    local owner
+    if [[ "$is_step" -eq 1 ]]; then
+        owner=$(tk_step_scope)
+    else
+        owner=$(tk_creator)
+    fi
     local id
     id=$(generate_id "$is_step")
     local file="$TICKETS_DIR/${id}.md"
@@ -332,11 +348,11 @@ cmd_create() {
         echo "type: $issue_type"
         echo "priority: $priority"
         [[ -n "$assignee" ]] && echo "assignee: $assignee"
-        # Stamp the creator when running inside an mngr-managed agent, so
-        # consumers (e.g. the minds workspace server's progress view) can
-        # attribute each ticket to its source. Absent when not in an mngr
-        # context -- no-op upstream.
-        [[ -n "$(tk_creator)" ]] && echo "agent: $(tk_creator)"
+        # Stamp the owner when running inside an mngr-managed agent (a step's
+        # scope, a regular ticket's creator), so consumers (e.g. the minds
+        # workspace server's progress view) can attribute each ticket to its
+        # source. Absent when not in an mngr context -- no-op upstream.
+        [[ -n "$owner" ]] && echo "agent: $owner"
         [[ -n "${!RECURRENCE_ID_ENV_VAR:-}" ]] && echo "$RECURRENCE_ID_FIELD: ${!RECURRENCE_ID_ENV_VAR}"
         # `step: true` marks turn-bound progress records to distinguish
         # them from regular tickets. Cross-agent surfaces (`tk ready`,
