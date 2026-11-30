@@ -205,13 +205,6 @@ class RoutineHealth(UpperCaseStrEnum):
     WORKING = auto()
 
 
-class SendVerdict(UpperCaseStrEnum):
-    """How the chat app took a message: handed to the agent, or held for the agent the chat is moving to."""
-
-    ACCEPTED = "ACCEPTED"
-    HELD = "HELD"
-
-
 class RecurrenceRefusalReason(UpperCaseStrEnum):
     """Why ``newRecurrence`` refused a call, the chat untouched."""
 
