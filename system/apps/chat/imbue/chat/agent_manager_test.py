@@ -21,6 +21,7 @@ from typing import Final
 from uuid import uuid4
 
 import pytest
+from chat_background_tasks.markers import TaskSource
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from onboarding_activity.markers import MARKER_DIR_ENV
@@ -16033,3 +16034,62 @@ def test_the_answer_to_a_request_left_pending_across_a_users_handoff_reaches_the
     record = chat.record_store.read(chat.chat_id)
     assert record is not None
     assert f"deliver {record.agents[-1].agent_id} m-answer" in mngr.lines()
+
+
+def _keyed_entry(chat_id: ChatId) -> RecurringChatEntry:
+    return RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=1,
+        started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+        last_request=None,
+        in_flight=None,
+        abandoned_requests=(),
+    )
+
+
+def test_the_idle_recurring_chats_are_the_keyed_chats_whose_status_the_chat_list_reports_as_idle(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Spec section 8.1 and Choice 25, point 1: "idle" is the chat's status word as every chat's status is answered,
+    trusted as it is; a working, background, attention, stopped or converging chat is not idle, and neither set
+    holds an ordinary chat."""
+    idle, working, background, attention, stopped, converging, ordinary = (
+        ChatId(f"agent-{uuid4().hex}") for _ in range(7)
+    )
+    record_store = InMemoryChatRecordStore()
+    record_store.write(
+        ChatRecord(
+            chat_id=converging,
+            agents=(make_chat_agent_entry(1, converging, is_archived=False),),
+            handoff=make_chat_handoff_record(retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}"),
+        )
+    )
+    keyed = (idle, working, background, attention, stopped, converging)
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(
+            chats={RecurringChatKey(f"routine:r{index}"): _keyed_entry(chat_id) for index, chat_id in enumerate(keyed)}
+        )
+    )
+    manager = AgentManager.build(
+        broadcaster,
+        chat_files_root=tmp_path / "chats",
+        chat_record_store=record_store,
+        recurring_chats_store=pointer_store,
+    )
+    for chat_id in (idle, background, attention, converging, ordinary):
+        seed_agent_state(manager, chat_id, name=f"Chat-{chat_id[-6:]}")
+    seed_agent_state(manager, working, name="Chat-working", activity_state=ActivityState.THINKING)
+    seed_agent_state(manager, stopped, name="Chat-stopped", state="STOPPED")
+    with manager._lock:
+        manager._pending_permission_ids_by_agent[attention] = {f"perm-{uuid4().hex}"}
+        manager._background_tasks_by_chat[background] = (
+            BackgroundTask(
+                source=TaskSource.RUN_IN_BACKGROUND,
+                id="t-1",
+                description="nightly export",
+                started_at="2026-11-30T09:00:00+00:00",
+                pid=os.getpid(),
+            ),
+        )
+
+    assert manager.list_idle_recurring_chat_ids() == [idle]
