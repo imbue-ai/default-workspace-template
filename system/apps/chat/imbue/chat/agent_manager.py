@@ -278,6 +278,7 @@ from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.primitives import recurrence_id_of_first_agent
+from imbue.chat.recurrence_cleanup import recurrences_of_agents
 from imbue.chat.recurrence_cleanup import workers_to_stop
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
@@ -4146,6 +4147,7 @@ class AgentManager:
             note_archival_owed=self._note_archival_owed,
             request_window=self._request_recurrence_window,
             stop_workers=self._stop_workers_of_archived_agents,
+            pending_permission_requests_before=self._pending_permission_requests_before,
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,
@@ -4225,6 +4227,46 @@ class AgentManager:
         """Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2). Lock not held."""
         self._auto_open.request_open_again(chat_id)
 
+    def _pending_permission_requests_before(self, chat_id: ChatId, next_agent_id: str) -> tuple[str, ...]:
+        """The permission requests every agent of the recurrence before ``next_agent_id`` on the chat's record left
+        pending (reading 34).
+
+        The pending requests are known only for an agent whose transcript was read since the chat app started, so
+        each agent's is read first, through its watcher; a watcher built for that alone is let go again. Lock not
+        held.
+        """
+        with self._lock:
+            record = self._chat_record_by_id.get(chat_id)
+            member_ids = (
+                tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != next_agent_id)
+                if record is not None
+                else ()
+            )
+            labels_by_listed_agent_id = {
+                agent_id: dict(self._agents[agent_id].labels) for agent_id in member_ids if agent_id in self._agents
+            }
+        recurrences = recurrences_of_agents(member_ids, labels_by_listed_agent_id)
+        last_recurrence = recurrences[-1] if recurrences else ()
+        return tuple(
+            request_id for agent_id in last_recurrence for request_id in self._read_pending_permissions(agent_id)
+        )
+
+    def _read_pending_permissions(self, agent_id: str) -> tuple[str, ...]:
+        """The agent's pending permission requests, its transcript read first; a watcher built for this is let go."""
+        agent_info = self.get_agent_info_by_id(agent_id)
+        if agent_info is None:
+            return ()
+        had_watcher = self._has_session_watcher(agent_id)
+        try:
+            self._watch_through_switch_capabilities(agent_info)
+        except (HandoffError, OSError) as e:
+            _loguru_logger.warning("Agent {}'s transcript could not be read for its pending requests: {}", agent_id, e)
+        with self._lock:
+            pending = tuple(sorted(self._pending_permission_ids_by_agent.get(agent_id, ())))
+        if not had_watcher:
+            self._evict_watcher(agent_id)
+        return pending
+
     def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
         """Stop the workers whose lead is any archived agent of the chat, each after the workers it launched, so that
         none a restart left running reports into the chat's next recurrence (spec section 7.3). A stop that fails is
@@ -4245,8 +4287,11 @@ class AgentManager:
                     "Chat {}: worker {} of its previous recurrence was not stopped: {}", chat_id, worker_id, e
                 )
 
-    def _close_replacement_started(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
-        """Close a call that replaced its chat's agent as started, and answer its callers.
+    def _close_replacement_started(
+        self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted, abandoned_requests: tuple[str, ...]
+    ) -> None:
+        """Close a call that replaced its chat's agent as started, noting the requests the previous recurrence left
+        pending, and answer its callers.
 
         The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
         and the record lists it. The entry then stays in flight, for the key's next call or the next start to
@@ -4254,7 +4299,11 @@ class AgentManager:
         """
         with self._lock:
             entry = entry_of_recurrence_started(
-                self._recurring_chats_locked().chats[key], request_id, started.answer, datetime.now(timezone.utc)
+                self._recurring_chats_locked().chats[key],
+                request_id,
+                started.answer,
+                datetime.now(timezone.utc),
+                abandoned_requests,
             )
             running = self._close_started_call_locked(key, entry, started)
         if not running.answer.done():

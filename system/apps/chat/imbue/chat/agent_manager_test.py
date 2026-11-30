@@ -15847,3 +15847,65 @@ def test_a_worker_whose_stop_fails_after_a_recurrence_is_logged_and_the_rest_of_
     assert any(line.startswith("WARNING") and deeper_worker_id in line for line in loguru_records)
     assert record.member_agent_ids == (chat.chat_id, started.answer.agent_id)
     assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None
+
+
+class _TranscriptsWithPendingRequests(MutableModel):
+    """The handoff capabilities' watcher, standing in for the app state's: building an agent's watcher folds the
+    permission requests its transcript leaves pending, as the app state's fold of a new watcher's backlog does.
+    Each agent it was asked to watch is written down."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    manager: AgentManager
+    pending_ids_by_agent_id: dict[str, set[str]] = Field(default_factory=dict)
+    watched_agent_ids: list[str] = Field(default_factory=list)
+
+    def ensure_watcher(self, agent_info: AgentInfo) -> ListTranscriptReader:
+        self.watched_agent_ids.append(agent_info.id)
+        pending_ids = self.pending_ids_by_agent_id.get(agent_info.id, set())
+        with self.manager._lock:
+            self.manager._pending_permission_ids_by_agent.setdefault(agent_info.id, set()).update(pending_ids)
+        return ListTranscriptReader(["e-1", "e-2", "e-3"])
+
+
+def _watch_transcripts_with_pending_requests(chat: _RecurringChat) -> _TranscriptsWithPendingRequests:
+    transcripts = _TranscriptsWithPendingRequests(manager=chat.manager)
+    chat.manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=transcripts.ensure_watcher,
+            drain_to_composer=lambda agent_info: "",
+            deliver=chat.sender.deliver,
+        )
+    )
+    return transcripts
+
+
+def _hand_off_inside_the_recurrence(chat: _RecurringChat) -> str:
+    """A user's handoff of the chat's agent to another, inside its recurrence; the agent it moved to."""
+    chat.manager.begin_handoff(chat.chat_id, _openai_account(), "Carry on", uuid4().hex, HeldSendOrigin.CLIENT)
+    wait_until_true(lambda: _has_settled_on_agents(chat.record_store, chat.chat_id, 2), 5, "the user's handoff")
+    record = chat.record_store.read(chat.chat_id)
+    assert record is not None
+    return record.agents[-1].agent_id
+
+
+def test_a_recurrence_notes_the_permission_requests_every_agent_of_the_previous_recurrence_left_pending(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3 and reading 34: a request filed by an agent the user then handed off inside the recurrence
+    is the recurrence's too, and is known only once that agent's transcript is read, which the commit does first."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    transcripts = _watch_transcripts_with_pending_requests(chat)
+    handed_off_request_id, active_request_id = f"perm-{uuid4().hex}", f"perm-{uuid4().hex}"
+    try:
+        handed_off_to = _hand_off_inside_the_recurrence(chat)
+        transcripts.pending_ids_by_agent_id[chat.chat_id] = {handed_off_request_id}
+        with chat.manager._lock:
+            chat.manager._pending_permission_ids_by_agent[handed_off_to] = {active_request_id}
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True)))
+    finally:
+        chat.manager.stop()
+
+    abandoned = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
+    assert sorted(abandoned) == sorted((handed_off_request_id, active_request_id))
