@@ -8397,6 +8397,14 @@ def test_a_process_that_dies_mid_turn_reads_interrupted_until_a_message_reaches_
     assert _shown_status(agent_manager) is ChatStatus.IDLE
 
 
+def test_a_killed_process_whose_helper_outlives_it_in_the_pane_reads_interrupted(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "REPLACED")
+    assert _shown_status(agent_manager) is ChatStatus.INTERRUPTED
+
+
 def test_a_transcript_ending_mid_turn_marks_a_dead_process_interrupted_without_a_marker(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
