@@ -179,3 +179,22 @@ def test_ending_a_chats_runners_removes_a_dead_runners_marker_and_returns_nothin
 
     assert markers.end_runners(marker_root, _CHAT_ID) == []
     assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
+
+
+def test_ending_a_chats_runners_leaves_its_harness_tasks_alone(
+    marker_root: Path,
+) -> None:
+    with stand_in_runner() as harness_process:
+        task = BackgroundTask(
+            source=TaskSource.HARNESS,
+            id="shell/2",
+            description="tail logs",
+            started_at="2026-10-08T10:00:00+00:00",
+            pid=harness_process.process.pid,
+            harness="claude",
+        )
+        markers.write_marker(marker_root, _CHAT_ID, task)
+
+        assert markers.end_runners(marker_root, _CHAT_ID) == []
+        assert (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
+        assert harness_process.process.poll() is None

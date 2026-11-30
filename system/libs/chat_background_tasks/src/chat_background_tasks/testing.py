@@ -73,7 +73,8 @@ def stand_in_runner() -> Iterator[StandInRunner]:
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
+        # macOS answers EPERM, not ESRCH, for a group whose members have all exited but not been reaped.
+        except (ProcessLookupError, PermissionError):
             pass
         process.wait()
         os.close(read_end)
