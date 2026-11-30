@@ -22,10 +22,6 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 const CONTENT_RANGE = /^bytes (?:(\d+)-\d+|\*)\/(\d+)$/;
 
-function browserFetch(url: string, init?: RequestInit): Promise<Response> {
-  return fetch(url, init);
-}
-
 /** The file's whole length that a `Content-Range` header gives, or null when it gives none. */
 export function contentRangeLength(header: string | null): number | null {
   const match = header === null ? null : CONTENT_RANGE.exec(header.trim());
@@ -46,7 +42,7 @@ function validatorOf(response: Response): string | null {
 }
 
 /** Read the start of the file at `path`, and learn its length. */
-export async function openRanged(path: string, fetchFn: Fetch = browserFetch): Promise<PdfOpening> {
+export async function openRanged(path: string, fetchFn: Fetch): Promise<PdfOpening> {
   const what = `Couldn't read ${path}`;
   const response = await fetchFn(urlOf(path), { headers: { Range: `bytes=0-${RANGE_CHUNK_BYTES - 1}` } });
   const validator = validatorOf(response);
@@ -72,7 +68,7 @@ export async function readRange(
   begin: number,
   end: number,
   validator: string | null,
-  fetchFn: Fetch = browserFetch,
+  fetchFn: Fetch,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const what = `Couldn't read ${path}`;
   const headers: Record<string, string> = { Range: `bytes=${begin}-${end - 1}` };
