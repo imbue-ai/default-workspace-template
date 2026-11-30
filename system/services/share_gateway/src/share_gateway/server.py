@@ -42,6 +42,7 @@ from werkzeug.datastructures import Headers
 
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_grantable_service_names
+from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
 from share_gateway.handoff import HandoffVerificationError
 from share_gateway.handoff import JwksCache
@@ -75,6 +76,8 @@ from share_gateway.session_cookie import mint_session_cookie_value
 from share_gateway.session_cookie import set_session_cookie
 from share_gateway.session_cookie import strip_session_cookie
 from share_gateway.session_cookie import verify_session_from_cookies
+from share_gateway.web_client import MACHINE_ORIGIN_APP_NAME
+from share_gateway.web_client import is_web_client_route_request
 
 _PENDING_LOGIN_TTL_SECONDS = 600.0
 
@@ -288,9 +291,13 @@ def build_gateway_app(
         }
         if identity.is_owner:
             # The owner's chrome needs the service origins (unguessable labels)
-            # to reach individual services -- most importantly owner-exec. Only
-            # the owner gets the map; a visitor sees just liveness + backend.
+            # to reach individual services -- most importantly the shell, which
+            # serves the workspace routes. Only the owner gets the map; a
+            # visitor sees just liveness + backend.
             detail["services"] = {name: label for label, name in label_to_name.items()}
+            # The gateway's own agent routes answer only at its auth address, which the owner's
+            # page of another origin has no other way to learn.
+            detail["auth_label"] = auth_label
         return _apply_health_cors(Response(_json_body(detail), mimetype="application/json"))
 
     @app.get("/connect-info")
@@ -312,6 +319,10 @@ def build_gateway_app(
         registered_apps = get_registered_apps()
         label_to_name = build_label_to_name(registered_apps)
         is_ours, service_name = service_for_host(host, workspace_domain, label_to_name, auth_label)
+        # The machine origin carries the owner's signed requests to the doorway that serves this workspace, and
+        # nothing else passes: not a visitor's session, a visiting agent's token or a permission check, whatever
+        # a grant says. Both ways in below (the bearer token and the session) ask this before they admit.
+        is_owner_only = service_name == MACHINE_ORIGIN_APP_NAME
 
         # Upgrade is hop-by-hop, so caddy passes it explicitly (see the
         # forward_auth block in the rendered Caddyfile).
@@ -346,7 +357,7 @@ def build_gateway_app(
         # credentials, so the session check below would bounce them. Allowing
         # the preflight through exposes nothing: the actual request that
         # follows it is session-checked as usual.
-        if method.upper() == "OPTIONS" and chrome_origin and origin_header == chrome_origin:
+        if method.upper() == "OPTIONS" and chrome_origin and origin_header == chrome_origin and not is_owner_only:
             return _counted(Response(status=200), REQUESTER_KIND_NONE, "", OUTCOME_ALLOWED)
 
         cookie_header = request.headers.get("Cookie", "")
@@ -357,6 +368,16 @@ def build_gateway_app(
         # alone is checked, against the agent grants rather than the human
         # ones, and the agent's scope decides which origins it may reach.
         if bearer_token is not None:
+            if is_owner_only:
+                _log_denied(
+                    "bearer token presented to the machine origin, which admits the owner's session alone", host
+                )
+                return _counted(
+                    Response("forbidden", status=403, mimetype="text/plain"),
+                    REQUESTER_KIND_NONE,
+                    "",
+                    DENIED_AGENT_TOKEN,
+                )
             if admit_agent is None:
                 _log_denied("bearer token presented but agent access is not configured", host)
                 return _counted(
@@ -412,6 +433,9 @@ def build_gateway_app(
         # non-owner is re-checked against the grants file on every request so
         # revocation is instant; a malformed or missing grants file fails closed.
         if not identity.is_owner:
+            if is_owner_only:
+                _log_denied("session is not the owner's, and the machine origin admits the owner alone", host)
+                return _counted(_forbidden(), requester_kind, requester_id, DENIED_NO_GRANT)
             try:
                 grants = load_grants(grants_path)
             except GrantsError as exc:
@@ -428,9 +452,15 @@ def build_gateway_app(
         # authoritative because the gateway sets it after verifying the signed
         # session, and caddy strips any inbound copy before the forward_auth
         # subrequest.
+        is_from_web_client = is_web_client_route_request(
+            chrome_origin,
+            origin_header,
+            forwarded_uri,
+            is_app_internal=service_name in build_internal_app_names(registered_apps),
+        )
         response_headers = {
             "X-Share-Filtered-Cookie": strip_session_cookie(cookie_header),
-            IDENTITY_HEADER: render_identity_header(identity),
+            IDENTITY_HEADER: render_identity_header(identity, is_from_web_client),
         }
         return _counted(Response(status=200, headers=response_headers), requester_kind, requester_id, OUTCOME_ALLOWED)
 

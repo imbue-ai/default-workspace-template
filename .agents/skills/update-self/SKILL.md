@@ -1,8 +1,10 @@
 ---
 name: update-self
-description: Safely pull updates from the upstream template repo (default target is the release the running Imbue Studio app was built against). Use when you want to incorporate upstream skills, script fixes, or config improvements. For pushing local improvements back upstream, use the `submit-upstream-changes` skill instead.
+description: Safely pull updates from the upstream template repo (default target is the release the workspace's release channel is on). Use when you want to incorporate upstream skills, script fixes, or config improvements. For pushing local improvements back upstream, use the `submit-upstream-changes` skill instead.
 metadata:
   author: imbue
+  exempt-checks: size paths contents
+  exempt-reason: awaiting-restructure
 ---
 
 # Pulling updates from the upstream template, safely
@@ -27,9 +29,9 @@ launch, while they are present). An update that cannot keep something they
 built does not wait: the pass ends with a decision for them (Step 4), and
 their answer, whenever it comes, re-lands it.
 
-The default target is **the release the Imbue Studio app driving this workspace was
-built against**, and only that one: the template ships the code that app talks
-to, and no other pairing was verified. See `references/version-ceiling.md`. Once the target is resolved,
+The default target is **the release this workspace's release channel is on**,
+and only that one. The workspace reads that version itself, so a pass needs no
+Imbue Studio app to be running. See `references/version-ceiling.md`. Once the target is resolved,
 the pass **re-points itself at the target version's own copy of this skill**
 (Step 2a) and runs the rest -- lead and worker -- from the fixed staging path
 `data/.tasks/update-self/skill-at-target/.agents/skills/update-self`, so fixes
@@ -154,8 +156,8 @@ message.
 **A pinned update.** When the message that started this pass pins the update,
 set `PINNED_CEILING` below to its `Ceiling:`, and `PINNED_OVERRIDE` to its
 `Target:` when the message says the user chose that version. `resolve-target`
-then never asks the app, and an app this pass cannot reach is not a fault.
-Otherwise leave both empty.
+then takes the ceiling from the message. Otherwise leave both empty, and it
+takes the release the workspace last read for its release channel.
 
 Ensure the remote exists, heal a shallow clone, fetch with tags, and resolve:
 
@@ -189,8 +191,8 @@ exit 1` leaves a refusal's `error:` line as the last thing printed. The output
 carries `ref`, `kind`, `ceiling` and `exceeds_ceiling`; an upstream branch name
 such as `main` resolves to `upstream/main`.
 Tell the user which version you are updating to, and never mention a release
-above `ceiling` that they did not ask for by name: the Imbue Studio app announces its
-own updates.
+above `ceiling` that they did not ask for by name: the workspace's release
+channel has not reached it.
 
 **If the command exits non-zero, stop.** Its single `error:` line says why no
 target could be chosen. Relay it in plain terms, offer the next step, and
@@ -199,9 +201,10 @@ record the verdict it calls for -- never resolve a ref by hand:
 - **Already on the release it may take.** Nothing is wrong with the workspace:
   `run-status verdict ALREADY_CURRENT`.
 - **A fault**: the ceiling names a release the upstream does not carry, or no
-  release at all, or, on a pass with no pin, the app could not be reached or is
-  too old to report its version. A pinned pass never asks the app for its
-  version, so an app it cannot reach is never a fault for it. Say so plainly and
+  release at all, or, on a pass with no pin, the workspace has read no version
+  for its release channel (it holds no update settings yet, or the channel's
+  file could not be read). A pinned pass takes its ceiling from its message, so
+  that is never a fault for it. Say so plainly and
   record `run-status verdict STUCK --detail "<the error line, in plain
   terms>"`. Do **not** pick another release; only a version the user names
   becomes an `--override`, as an operator testing a dev build would.
@@ -209,7 +212,7 @@ record the verdict it calls for -- never resolve a ref by hand:
   plain terms>"`.
 
 **`"exceeds_ceiling": true`** means the user's `--override` names a version
-this app cannot vouch for. Do not dispatch on it silently: tell them what it
+past the ceiling, or one that cannot be compared with it. Do not dispatch on it silently: tell them what it
 risks and get an explicit go-ahead, unless the message that started this pass
 already carries that confirmation (the Imbue Studio app's "Update to a specific
 version" prompt says so). While you wait for their answer, record the wait, so
@@ -278,7 +281,8 @@ cat /tmp/update-self-recheck.json
 ```
 
 Set `PINNED_CEILING` as Step 2 does: the `Ceiling:` of a message that pinned
-the update, else empty, so a pinned pass never asks the app here either.
+the update, else empty, so the re-check holds the target to the ceiling Step 2
+used.
 
 **If it exits non-zero, stop** and follow what it printed: an `error:` line is
 handled as a Step 2 error, and exit code 75 (a system Python too old for the
@@ -301,6 +305,45 @@ run from the staged copy's `update_self.py`. If they take the capped ref, set
 `$REF` to it and re-run §2a the same way. If they decline every option, record
 `run-status verdict REFUSED --detail "..."`.
 
+**Then ask this workspace's machine for the software the release names**, once
+`$REF` is settled and before anything else in this pass: nothing of the release
+has reached the workspace yet. A release names the version of the doorway (the
+machine's software that serves this workspace's gateway) it was released with,
+and a machine that updates itself has to run that version before the workspace
+takes the release:
+
+```bash
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    update-machine --ref "$REF"
+```
+
+It reads the version from `$REF`'s own `system/config/doorway.toml`, asks the
+machine through the gateway, and waits for the machine's update to end. Where
+there is nothing to ask it returns at once. An update of the machine stops this
+workspace's requests to connected services for a few seconds while the doorway
+restarts, and the command waits at most a minute for the machine to answer
+and ten more for its update to end. Run it in the foreground with the longest
+time limit your harness gives a command. If the harness cuts it off before it
+prints a result, run it again: the machine's update goes on without it, and the
+command reads the machine first, so it waits for the update under way and
+starts no second one.
+
+Exit 0 means the pass goes on, and the one line it prints says why: the release
+names no version, the workspace's machine does not update itself (the user's
+own computer, an older machine), the machine already runs the version or a
+later one, or the machine updated to it. Keep the line for the results message
+only when it says the machine updated.
+
+**If it exits non-zero, the update stops here.** The machine did not take the
+version, or could not be asked, and the workspace must not take the release
+without it. The command has already recorded the run's `STUCK` verdict with the
+reason, so record no other, and do not run it again in this pass: each run asks
+the machine to install again. Its `error:` text is that reason, with the end of
+the machine's log below it. Follow `references/apply-outcomes.md`, "The machine
+did not take its update". (An `error:` line saying `$REF` names no commit is
+the one exception: nothing was asked or recorded, and it is handled as a Step 2
+error.)
+
 **Then bridge an old workspace to the target's history.** The template's
 history was rewritten once, so a workspace created before that shares no commit
 with `$REF` and the worker's merge would have no base. This grafts the
@@ -320,6 +363,22 @@ Either `"bridged"` value needs nothing from the user. If it exits non-zero, it
 built no bridge: record `run-status verdict STUCK --detail "<the error line, in
 plain terms>"`, surface it, and stop. From here on, a pass that ends for any
 reason drops the bridge first (Step 6's opening command); a retry rebuilds it.
+
+**Then stage the target's shared prose**, once `$REF` is settled (re-run it
+whenever you re-run §2a, which clears the staging dir):
+
+```bash
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    stage-shared-prose --ref "$REF" || exit 1
+```
+
+It puts the target release's `.agents/shared/` beside the staged skill. From here to the end of the
+pass, this document and its references name those files by their staged path,
+because the workspace's own copies may be older than this flow. When a staged
+file names a further `.agents/...` path, read the copy under
+`data/.tasks/update-self/skill-at-target/` if one is there, else the
+workspace's. If the command exits non-zero, record `run-status verdict STUCK
+--detail "<the error line, in plain terms>"`, surface it, and stop.
 
 ### 3b. Launch
 
@@ -368,7 +427,7 @@ this file's frontmatter (already fetched into `upstream`).
 
 ## Reporting back
 Per §6 of the worker guide: the report shapes come from
-`.agents/shared/references/worker-reporting.md`, but you write and push the
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/worker-reporting.md`, but you write and push the
 report by hand as §6 spells out -- not with the launcher's `report` subcommand,
 which this workspace's own launcher may predate. Valid `name:` values:
 `question` (mid-flight gate: a genuine, unresolvable conflict, the
@@ -452,11 +511,11 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
 Once the poll is armed, **end your turn**; its message wakes you with the
 report. Re-arm with the same command. Never wait on the worker any other way
 -- no `sleep`, no polling its reports directory or its pane -- see "Never sleep
-on a worker" in `.agents/shared/references/lead-proxy.md`.
+on a worker" in `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md`.
 
 ## 4. Proxy the `question` gate
 
-Per `.agents/shared/references/lead-proxy.md` (worker `update-self`, branch
+Per `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md` (worker `update-self`, branch
 `mngr/update-self`, reports dir `data/.tasks/update-self/reports/`). A
 `question` is one of four things. You answer the first two yourself; the third
 you answer too, and reach the user only where it says so; the last always ends
@@ -546,14 +605,14 @@ Their answer, whenever it comes, arrives in this chat: follow
 ## 5. Terminal status
 
 - A worker that died without reporting is not yet a failure: recover it per
-  `.agents/skills/launch-task/references/dead-worker-recovery.md`, then re-arm
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy/dead-worker-recovery.md`, then re-arm
   the poll. It is stuck only once that recovery has not brought it back.
 - A **`stuck`** report that shows the merge cannot land without breaking the
   running workspace is a migration-required update: follow
   `references/apply-outcomes.md`, "Migration-required updates", which ends the
   pass `NEEDS_RECREATION`.
 - Any other **`stuck`**, or a dead worker its recovery did not bring back -> surface per
-  `.agents/skills/launch-task/references/worker-failure.md` (if the user
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy/worker-failure.md` (if the user
   then overrides, see `references/resuming-after-stuck.md`). Nothing is merged
   or applied. Compose it as a plain-language lead ("I couldn't complete this
   update cleanly; your workspace is untouched") followed by a clearly-marked
@@ -694,7 +753,7 @@ A non-zero exit other than 7, or a `No agents found` line, means the message
 did not reach the worker: do not re-arm the poll on it. Exit 8 means the
 worker is gone, and takes the fresh pass below. Otherwise check whether the
 worker is alive ("Diagnose worker liveness" in
-`.agents/shared/references/lead-proxy.md`) and send again; a worker that is
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md`) and send again; a worker that is
 gone takes the fresh pass below. Exit 7 means it arrived but the worker sits
 on a dialog it could not dismiss: do not send it again; re-arm the poll, and
 diagnose liveness the same way if no report comes.
@@ -769,8 +828,10 @@ are installed instead of a live build; the apply installs them only as a set (on
 
 That one command is the whole landing: it fast-forwards to the worker's
 branch, refreshes, rebuilds and restarts what the update changed, probes the
-workspace's health, and reverts the entire merge on any failure. Exit codes,
-each spelled out in `references/apply-outcomes.md`:
+workspace's health, and reverts the entire merge on any failure. What each
+exit code means is in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`,
+and what this pass does on each in `references/apply-outcomes.md`:
 
 - **`0` -- applied.** Read its closing stderr lines before signing off.
 - **`2` -- automatically rolled back.** The update did not land and the
@@ -789,7 +850,11 @@ each spelled out in `references/apply-outcomes.md`:
   to undo a rollback) can take far longer than an apply, so bring the chats
   back first (`run-status resume-chats`, without `--landed`, and with
   `--wip-commit <sha>` when 5b's save made a commit) and let the next 5b pause
-  them again.
+  them again. One refusal ends the pass instead: the apply asks the machine as
+  Step 3a's `update-machine` does before it lands anything, and an `error:`
+  saying the workspace's machine did not take the release's software has
+  recorded the `STUCK` verdict. Follow `references/apply-outcomes.md`, "The
+  machine did not take its update".
 
 **Right after an apply that exits 0, 2 or 3, bring back what you paused**,
 naming the release when it landed (exit 0) and the commit that saved the
@@ -809,10 +874,11 @@ stopped and told nothing: starting it would take the memory back, and the next
 message to it starts it. It is safe to re-run: a non-zero exit names what it
 could not start or tell, and the same command finishes the rest.
 
-What each outcome means for the user, the `provision-incomplete` and
-`emergency.json` records, an interrupted apply (re-run the same command; it
-resumes), and how to honor a rollback request are in
-`references/apply-outcomes.md`.
+The `provision-incomplete` and `emergency.json` records and an interrupted
+apply (re-run the same command; it resumes) are in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`.
+What each outcome means for the user and how to honor a rollback request are
+in `references/apply-outcomes.md`.
 
 ### 5c. Carry out the report-driven remainder
 
@@ -820,7 +886,8 @@ resumes), and how to honor a rollback request are in
 not reported.** This holds for every update. When something of theirs does not
 work on the landed tree -- a user program not RUNNING after the restart
 (`supervisorctl status`), a user app that fails its health route, a user skill
-that no longer imports, a consumer the report names that the update broke:
+that no longer imports, a consumer the report names that the update broke, an
+app the report's follow-ups name (below):
 
 1. Say what you are fixing in one short chat line ("One of your apps didn't
    come back after the update -- fixing it now."). Nothing else changes in the
@@ -828,7 +895,7 @@ that no longer imports, a consumer the report names that the update broke:
 2. Dispatch a repair worker with the evidence (the program's status and the
    tail of its stderr log, the failing check's output, what the update changed
    that it touches), through `launch-task` as in Step 4, with
-   `references/python-packaging-migration.md` named when the failure is one of
+   `data/.tasks/update-self/skill-at-target/.agents/shared/references/python-packaging-migration.md` named when the failure is one of
    its symptoms.
 3. Finish the run (the rest of this step, then Step 6) once it is fixed, or once
    the worker gives up. A give-up is still recorded as `UPDATED`, with a
@@ -848,6 +915,44 @@ that no longer imports, a consumer the report names that the update broke:
 - **Rebuild-only flags** -- surface each as needing a workspace recreate,
   saying what the running workspace lacks until then; never imply they are
   live.
+- **The apps the workspace built or installed** -- the worker brought each
+  one's generated files up to the new template in its branch (its guide, 4b),
+  and reported, without holding the update for it, any app it could not: one
+  `app-install migrate` left `unconverted`, one `app-install regenerate`
+  refused, one `app-install check` found a problem in. Such an app still runs
+  as it did before the update. Dispatch a repair worker for each, as above,
+  with the JSON line the worker quoted; it brings the app's `app.toml` in
+  line with how the app really runs and converts or regenerates it again.
+
+  Then, **only when GitHub sync is enabled** (`test -f
+  data/system/github_sync.toml`), bring the apps' own repositories along.
+  This is yours and never the worker's: linking moves the workspace's own
+  branch, which a worker's worktree is not on, and it is refused there. From
+  the repo root of the live workspace, after the apply:
+
+  ```bash
+  uv run --no-sync app-install list
+  uv run --no-sync app-install link <name>             # each app with "state": "owned" and "is_linked": false
+  uv run --no-sync app-install link <name> --refresh   # each app with "state": "owned" and "is_linked": true
+  ```
+
+  The first gives an app that was never linked its starting point and its
+  private dev repository (the `github-sync` skill, "App dev repositories");
+  the second moves the starting point up to now, which keeps the sync
+  service quick: each time an app changes it reads everything that has
+  changed in the workspace since that app's starting point. A first link
+  can take minutes when it has to read the workspace's whole history
+  (`is_full_clone_used` on a `linked` result says it did). `linked`,
+  `refreshed` and `already_linked` are all fine. An app that answers
+  `already_linked` has not changed since it was last linked and needs
+  nothing: the service pushes its next change from the starting point it
+  has. Nothing here undoes or holds the update. A `refused`,
+  or an entry under `problems`, is handled like anything else of the user's
+  that is broken: one chat line and a repair worker with the command's JSON
+  line, unless it is something only the user can settle (a repository named
+  `<name>-dev` already on their account, a GitHub permission that is no
+  longer granted), which goes in the results message instead. With sync off
+  there is nothing to do: an app is then just its directory.
 - **User apps without `stop_when_no_windows`** -- the shell stops an app
   whose manifest declares `stop_when_no_windows = true` a minute after its
   last window closes and starts it again on the next request (the build-app
@@ -901,7 +1006,7 @@ you hit this pass (a failing built-in test, a built-in test the worker's
 Validation names as flaky, a step of this flow that broke and had to be worked
 around). Escalate them together as AGENTS.md's "Updates"
 section describes -- one report via
-`.agents/shared/references/report-built-in-issues.md`, or
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/report-built-in-issues.md`, or
 `submit-upstream-changes` for a template fix -- or name each in the results
 message with the submission offered. A flaky test of a creation the workspace
 built is not built-in: file a regular ticket for it (`tk create`).
@@ -921,6 +1026,9 @@ Each of these has its own reference, read only in its situation:
   `references/stopping-when-asked.md`.
 - The update cannot be applied in place: `references/apply-outcomes.md`,
   "Migration-required updates".
+- The workspace's machine did not take the software the release names (Step
+  3a's `update-machine` or the apply says so): `references/apply-outcomes.md`,
+  "The machine did not take its update".
 
 ## 6. Teardown
 

@@ -161,10 +161,25 @@ A state machine driven by each sample's usage:
 
 A stretch still open when the sampler stops is lost; the next start begins calm.
 
-### 3.5 Cost
+### 3.5 Who holds the memory
 
-Calm: one `stat` read per process every 5 s, one `meminfo` read, one file rename.
+Memory is credited to the same roots as CPU (a registered agent's main pid or a supervised program's pid, every other process rolled up through its ppids), by each process's anonymous memory: the `Anonymous` lines of `/proc/<pid>/smaps_rollup`, or of `smaps` under gVisor (`meminfo.read_process_anonymous_kib`).
+That is roughly what stopping the process frees, and the figure earlyoom weighs under gVisor; resident sizes are not used, since gVisor counts the whole span of every mapping a process touched.
+Measured on gen-2 slices on 2026-11-23, reading it for every process (35 to 53 of them) takes 0.06 to 0.13 s.
+
+- **Holders.** Every `MEMORY_HOLDERS_INTERVAL_SECONDS` (600), and on the first reading after a start, the sampler appends a `memory_holders` event to `events/memory_holders/events.jsonl`: the guard's `total_bytes` and `used_bytes`, the anonymous memory of every process (`held_bytes`), what no root claims (`other_bytes`), and `top`, the five largest holders as in a stretch's `top` with `bytes` in place of `share`, where the roots of one chat or program (an agent can register more than one main pid) count as one holder.
+  A slow leak shows as one holder climbing from one snapshot to the next.
+- **Memory stretches.** A second state machine over each sample's memory share (the guard's figure, section 3.2): a stretch opens once the share has stayed at or above `MEMORY_STRETCH_OPEN_USAGE` (0.85) for `MEMORY_STRETCH_OPEN_SECONDS` (60), at the time of the first such sample, and closes once it has stayed below `MEMORY_STRETCH_CLOSE_USAGE` (0.80) for 60 s, at the time of the first such sample.
+  It opens below the guard's shedding point (about 90%) so its start is on record before the guard acts, and because the guard sheds the sampler first among the built-in services, the opening is written at once: a `memory_stretch_opened` event with a fresh `stretch_id`, the share and bytes in use, and the top three holders.
+  While it is open, a reading above the one the holders were last taken at re-takes them, at most every `MEMORY_PEAK_SNAPSHOT_INTERVAL_SECONDS` (30).
+  On closing it appends a `memory_stretch` event with the same `stretch_id`: `started_at`, `ended_at`, `duration_seconds`, `peak` and `average` share over its own samples, `peak_used_bytes`, `total_bytes`, and the top three holders at the highest reading they were taken at, with `other_bytes`.
+  Both events go to `events/memory_stretches/events.jsonl`; a stretch still open when the sampler stops has only its opening event.
+
+### 3.6 Cost
+
+Calm: one `stat` read per process every 5 s, one `meminfo` read, one file rename, and every ten minutes one `smaps` read per process, a registry listing and one supervisord call.
 Busy: the same, plus a registry listing and one supervisord call every 30 s.
+High memory: the same, plus one `smaps` read per process and a registry listing at most every 30 s while memory keeps climbing.
 Memory: the 10-minute ring (120 samples) and the per-pid dictionaries, under 100 KB.
 
 ## 4. Part B: the app
@@ -194,7 +209,7 @@ Moving between views is a real navigation (`location.href`), so the shell's hand
   The System row's share is what the other rows together fall short of the whole (the sampler leaves shares under a tenth of a percent out of its file), so the column adds up to the tile; without a reading it is null like the rest.
   It is the sum over the group's processes of the sampler's `by_pid` shares, joined by pid with the snapshot's own process walk and rolled up by the same owner walk memory uses.
   A reaped child's time sits in its parent's counters, so it lands with the parent's group without any extra work.
-- The Workspace row lists the workspace's own programs as items: each supervised program that is not one of the user's apps, named by its registry row (an app) or by a short table in `programs.PROGRAM_NAMES` (a service: "Memory guard", "Backups", "Agent manager", "Web access"); what no program started is "SSH access" (sshd and its sessions), "Internal system" (tini, the bootstrap and its uv wrapper, supervisord, the services agent's tmux and shell) or "Other", by its command (`usage.UNOWNED_ITEMS`).
+- The Workspace row lists the workspace's own programs as items: each supervised program that is not one of the user's apps, named by its registry row (an app) or by a short table in `programs.PROGRAM_NAMES` (a service: "Memory guard", "Backups", "Agent manager", "Sharing"); what no program started is "SSH access" (sshd and its sessions), "Internal system" (tini, the bootstrap and its uv wrapper, supervisord, the services agent's tmux and shell) or "Other", by its command (`usage.UNOWNED_ITEMS`).
 - Where the kernel reports `smaps_rollup`, a group's memory is its programs' anonymous memory (what they made for themselves, which stopping them frees; the file pages they map are cache the kernel drops under pressure and the guard's own figure of what is in use leaves out), the Shared row is the shared memory segments programs map (the sum of `Pss_Shmem`), and the System row is the rest, so the rows add up to the memory in use.
   Under gVisor (resident sizes shrunk by one factor) a System row holds whatever the programs do not account for, so both modes have the same rows.
 - Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the agent id whose code checkers, or the app's program; null for the workspace's own programs, which cannot be stopped from here.
@@ -239,12 +254,12 @@ A walk that cannot read the disk at all ends in a `failed` state with no rows, s
 
 ### 4.5 Backups
 
-`backups.py` reads the backup service's events (`$MNGR_AGENT_STATE_DIR/events/backup/events.jsonl`, through the service's own `scan_recent_ticks_across_rotation`) and its settings (`data/system/backup.toml`, through the service's loader, for the interval), and answers one of:
+`backups.py` reads the backup service's events (the log in the directory the service publishes, through `scan_recent_backup_ticks` of `system/libs/workspace_backups`, the reader the shell's backup routes use too) and its settings (`data/system/backup.toml`, through the same library, for the interval), and answers one of:
 
 - not configured: no `data/.secrets/restic.env`, or the newest tick was skipped for missing secrets;
 - running: a tick is in flight (with the last success's time, if any);
-- up to date: the newest terminal event is a success and it is younger than twice the interval;
-- stale: the newest success is older than that (with its time), or there is none yet;
+- up to date: a backup has succeeded, and that success, or the service's last start, is at most twice the interval old (a workspace that was stopped has missed no backup of the time it was stopped for);
+- stale: the newest success and the service's last start are both older than that (with the success's time), or there is no success yet;
 - out of storage: the newest tick skipped its backup because the account is over its backup storage quota, or the store refused the upload (with the last success's time, if any);
 - failing: the newest terminal event is a failure (with its time and the last success's).
 
@@ -274,12 +289,12 @@ The workspace's own programs carry no target: nothing on the page can stop the c
 - `bands.SERVICE_BANDS` gains `resource_sampler` one past the `system-monitor` band's value, last in the built-in order.
 - The manifest: `display_name = "System Monitor"`, the description reworded; everything else as today.
   The contract tables (`docs/system/blueprint/desktop-interface/contracts.md`, `docs/system/blueprint/workspace-app-model/contracts.md`) and `system/test_app_manifests.py`'s comments follow the name.
-- The app's `pyproject.toml` gains `host-backup` (for the events reader and the settings loader); `oom-priority` is already there.
+- The app's `pyproject.toml` gains `host-backup` (for where `restic.env` is) and `workspace-backups` (for the events reader and the interval); `oom-priority` is already there.
 - READMEs: the app's, the package's, `system/apps/README.md`, `docs/system/workspace-internals.md`, the root README, and the build-app skill's port note.
 
 ## 6. Tests
 
-- `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch).
+- `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch); memory rolled up to its roots, largest first; the memory stretch (open after a minute at 85%, the opening event written at once, held through 82%, a dip under 80% it climbed back from counted in its figures, closed with the holders from its peak); the sampler's holders every ten minutes and a memory stretch's opening event over a fake `/proc`.
 - `oom_priority/bin/resource_sampler_test.py`: one `--once` round under a bare `python3` against a fake `/proc`, writing the recent file.
 - `oom_priority/meminfo_test.py`: the reader's cases, moved from the app's `memory_test.py`.
 - The app: `cpu_test.py` (recent file, history spans and downsampling, stretch events into plain words), `disk_test.py` (the buckets over a temporary tree, a missing bucket, the scan state), `backups_test.py` (each state from a written events file), `usage_test.py` (CPU shares rolled up by group, the System row's remainder, the stop targets, a chat's checkers by pid), `actions_test.py` (a stand-in chat app, a real process to signal, a fake supervisord socket), and `runner_test.py` for the routes and the API document.

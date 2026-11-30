@@ -18,15 +18,17 @@ throwaway copy can run beside the live one, and a change to it is verified live.
 
 ## The service
 
-Identity comes from `X-Imbue-Identity`, read as every app reads it (`workspace_layout.identity`;
+Identity comes from `X-Imbue-Identity`, read as every app reads it (`imbue.app_sdk.identity`;
 a present header that does not parse is refused with 400). A header-less request is the owner's,
-but only once the request guard every app installs ahead of its routes (`app_schema.request_guard`)
+but only once the request guard every app installs ahead of its routes (`imbue.app_sdk.request_guard`)
 has admitted it: the browser on the Screen is on loopback too, so a header-less request counts
 only from loopback under a loopback `Host` (a page reaching the service through a rebound name
 names that host instead), and a request a browser marks as a page of another origin's
 (`Sec-Fetch-Site`, other than a GET or HEAD navigation such as the shell's frame) is refused with
 403 whatever it carries. Agents' clients send no fetch metadata and use a loopback host, so they
-are unaffected. A visitor, an identity whose `owner` is false, may use only the viewer's routes (the
+are unaffected. In gate mode (below) the owner gate stands in that guard's place, the header is
+not read, and every admitted request is the owner. A visitor, an identity whose `owner` is false,
+may use only the viewer's routes (the
 page and its assets, `/health`, `/api/schema`, `/api/state`, `/api/start`, `/api/connect-info`,
 `/api/ws`, `/api/session`, `/api/control/take` and `/return`, `/api/input-seen`, `/api/screen-size`,
 `/api/clipboard/image`, `/api/drop` and `/browsers/<name>/pending-url/cancel` with a visitor's
@@ -59,7 +61,9 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
   `session_id` is not the controlling human's answers `{"applied": false, "reason":
   "not the controller"}`; a report with no session is the `screen size` command's and
   is applied. Added modes are recorded in `data/.state/screen/modes.json` for the
-  stack's life and forgotten when it ends.
+  stack's life and forgotten when it ends. While the size is fixed (`SCREEN_FIXED_SIZE`,
+  below) every report answers `{"applied": false, "reason": "fixed size"}` and nothing is
+  resized, and `screen size WxH` exits 1 naming the size that stands.
 - `POST /api/input-seen`, body `{"session_id"}`: the viewer's input relay reporting
   activity (throttled to one per two seconds client-side), the profile chooser's clock.
 - `POST /api/clipboard/image`, multipart `session_id` and `image` (an `image/...` part; the whole
@@ -110,8 +114,114 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
 - `GET /health`: `{"status", "lifecycle"}`.
 - `GET /api/schema`: the OpenAPI document of this API, built from the routes and the route table
   (`api_models.py` names what every route takes and answers; the manifest's `api_schema_path`;
-  `system/libs/app_schema`), for an agent that reaches the Screen from inside the workspace or
+  the app SDK (`imbue.app_sdk`)), for an agent that reaches the Screen from inside the workspace or
   over a share. A refusal on any route is `{"detail": ...}`.
+
+The service listens on `127.0.0.1`; `--host`, or `SCREEN_LISTEN_HOST` in its environment, binds
+another address (an auth sandbox binds `0.0.0.0`), which it refuses to do outside gate mode.
+
+### An auth sandbox's settings
+
+An auth sandbox (`system/libs/auth_sandbox/README.md`) is a short-lived Modal sandbox that runs
+the Screen so that a person can sign in to a service in a streamed browser, framed by the web
+client. Its boot script turns on gate mode (below) and the six variables here, which are read
+once at service start and change the picture, the desktop and the stream. A workspace sets none
+of them, and with all of them unset the Screen is a workspace's. A value the service cannot use
+stops it at start.
+
+- `SCREEN_VIDEO_CODEC`: `h264` (the default) or `vp8`, the codec neko encodes the three
+  profiles in (see "Profiles, visibility and audio").
+- `SCREEN_VIDEO_QUALITY`: `standard` (the default) or `high`, in any case; `high` needs
+  `SCREEN_VIDEO_CODEC=vp8`. High runs each VP8 profile at twice its bitrate (`control` at 8000
+  kbps), with a 2000 ms rate-control buffer (1000 initial, 1500 optimal) and the quantizer held to
+  2..48, so text stays sharp while a page scrolls and right after it changes (see "Profiles,
+  visibility and audio").
+- `SCREEN_FIXED_SIZE`: `WxH`, the display's one mode: any size within 640x480 and 1920x1080 whose
+  width is a multiple of 8 (CVT's cell) and whose height is even (the encoders' I420), not only
+  one a report could produce. `xorg.conf` lists it first, so the X server starts at it,
+  `neko.yaml` names it as neko's screen, and `POST /api/screen-size` no longer resizes; the
+  viewer scales the picture to its frame. A sandbox sets `1288x806`, latchkey's login window.
+- `SCREEN_VIDEO_PROFILE`: unset (the default) or a profile's id, `idle`, `watch` or `control`, in
+  any case. Set, every viewer is held on that profile whatever the lease and the input clock, from
+  before the first stack start on; unset, the service chooses it (see "Profiles, visibility and
+  audio"). A sandbox pins `control`, since it exists for one person actively signing in.
+- `SCREEN_DESKTOP_PANEL`: `on` (the default) or `off`. Off, the desktop session runs without
+  `xfce4-panel` (and without Thunar's daemon): before each stack start the service writes the
+  user's `~/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml` (`xfce_session_config.py`,
+  keeping the channel's other properties) to name a failsafe session of its own, `ScreenNoPanel`,
+  which runs `xfwm4`, `xfsettingsd` and `xfdesktop`, with `/general/SaveOnExit` false so no saved
+  session replaces it. xfconfd reads that file over the system one when the session starts.
+  On, nothing is written.
+- `SCREEN_ICE_LITE`: `off` (the default) or `on`. On, `neko.yaml` sets `webrtc.icelite`, so neko
+  answers the viewer's connectivity checks without gathering or checking candidates of its own:
+  a sandbox is reached on one candidate, its TCP tunnel, which the viewer names.
+
+A sandbox also names its connect-info file with `SCREEN_CONNECT_INFO_PATH` (see "Connectivity")
+and loads the viewer with `strip=off` (below).
+
+### Gate mode
+
+An auth sandbox serves the Screen on every interface, reached over Modal's TLS with no proxy in
+front of it, so nothing vouches for the requester. The request guard cannot decide there: it would
+refuse every request a tunnel brings, since none carries an identity a proxy stamped, and would
+admit any request that set the header itself. So the sandbox's boot script sets
+`SCREEN_OWNER_TOKEN_SHA256_FILE` (the path of a file that will hold the lower-case hex SHA-256 of
+the Screen token the web client made for this sign-in) and `SCREEN_FRAME_ANCESTORS` (the web
+client's origin), and with the first set the service installs the owner gate (`owner_gate.py`) in
+the guard's place, built on the same checks (`workspace_layout.identity`). With the first unset
+the guard stands and the service behaves as above; with the first set the second is required.
+
+The file is read on every request that is not loopback. A pooled sandbox starts its Screen
+before anyone claims it, and the sandbox writes the digest only at the claim, so until then (no
+file, or an empty one) the gate admits loopback alone: no token opens a session and no session
+cookie is accepted. A file that does not hold 64 lower-case hex digits, or cannot be read, is
+logged and treated the same way.
+
+- A request from loopback (`127.0.0.1`, `::1`) whose `Host` names loopback (`127.0.0.1`,
+  `localhost` or `[::1]`, any port) is the owner, as in a workspace: the boot script's `/health`
+  and `/api/start`, the watcher, the commands. A page that reaches loopback through a name of its
+  own (a rebound or wildcard DNS name, over plain http, where the browser sends no fetch metadata)
+  names that host, so it needs the owner session like any other request.
+- A GET carrying `?owner_token=<token>` whose SHA-256 matches (compared in constant time) sets
+  the owner session and answers 302 to the same path and query without `owner_token`; a token
+  that does not match answers 401 `{"detail": "the owner token is not this Screen's"}`. The token
+  stays good for the sandbox's life, so a frame's reload may present it again. The access log
+  shows every `owner_token` value as `REDACTED`.
+- Every other request, HTTP and WebSocket alike (`/api/ws`, `/neko/...`, any path), needs the
+  owner session, else 401 `{"detail": "an owner session is required"}`, with no redirect.
+- A request that its browser marks as made by a page of another origin (`Sec-Fetch-Site` neither
+  `same-origin` nor `none`) answers 403 `{"detail": "only a page of this origin may call it"}`,
+  the guard's own refusal, unless it is a GET or HEAD navigation (the web client's frame of the
+  Screen, and the tab it opens). Every `*.modal.host` page is same-site with the Screen, so the
+  browser sends the session cookies with such a page's requests and WebSockets too, and a page
+  the sandbox's sign-in browser shows can reach the Screen over loopback, so this holds for
+  loopback as well.
+- The session is two cookies with the same value, `screen_owner_session` (`Secure; HttpOnly;
+  SameSite=Lax; Path=/`) and `screen_owner_session_partitioned` (`Secure; HttpOnly;
+  SameSite=None; Partitioned; Path=/`), with no `Domain`, for the browser reasons the share
+  gateway's `session_cookie.py` gives: the first is the one a tab of its own sends, the second
+  the one a cross-site frame sends. The value is an HMAC-SHA256 under a secret generated at start
+  and held in memory only, so a restart ends every session. Every value the request carries
+  under either name is tried: `modal.host` is not on the Public Suffix List, so any Modal
+  customer's page can set same-named cookies for the parent domain.
+- `X-Imbue-Identity` is not read: no proxy stamps it, so it is the client's own to set.
+- `POST /api/run` answers loopback alone: a request that carries the owner session is answered
+  403 `{"detail": "a gated Screen answers this route from loopback alone"}`. The session belongs
+  to someone outside the sandbox, and nothing in a sandbox runs a command a caller names.
+- Every response carries `Content-Security-Policy: frame-ancestors <SCREEN_FRAME_ANCESTORS>`,
+  replacing any `frame-ancestors` directive a response already had.
+
+The web client frames the viewer at `/?owner_token=<token>&strip=off`; the redirect keeps
+`strip=off`. With it (`frontend/src/viewer_options.ts`; any other value, or none, changes
+nothing) the control row above the stage becomes a small banner over the top of it, since the
+web client draws its own controls. The banner always carries the mute control, so that a
+challenge a service speaks can be heard (sound is off until it is pressed); the screencast alert
+with its "Retry now" and a refused verb's or a drop's notice join it while they apply, and with
+neither the banner is the one button, drawn fainter. A press on the banner is its own and never
+reaches the Screen; a key pressed with one of its buttons focused goes to the Screen as a key on
+the stage does, since the stage hears keys first. With no Take control button, a press or a key
+on the stage while another human session holds control takes control (every session is the
+owner's here); the press itself is not sent, input flows once the lease is this session's.
 
 ## The browser
 
@@ -163,7 +273,8 @@ the Screen's lease verbs under the fleet's paths, so the fleet CLI's exit codes 
 
 Agents drive Chromium through the CDP proxy on `127.0.0.1:8083` (its own port: the
 service's is published to the desktop and an unauthenticated CDP endpoint must not travel
-with it), at `ws://127.0.0.1:8083/<name>/<token>` with the token `attach` minted for one
+with it; `app.toml` declares it and neko's 8091 under `[[ports]]`, which keeps `app-install`
+from giving either to a user app), at `ws://127.0.0.1:8083/<name>/<token>` with the token `attach` minted for one
 agent. Every frame is gated on the Screen's lease: the token's agent may drive while it
 holds the lease (a frame touches the lease's idle clock and the profile's input clock),
 a free Screen is taken on the first frame, and a human holding control refuses the frame
@@ -233,14 +344,32 @@ the seconds after. The sweep only ever raises, so repeating it writes nothing mo
 
 ## Profiles, visibility and audio
 
-Three H.264 pipelines in `neko.yaml` (spec section 8.1): `idle` 5 fps 800 kbps
-ultrafast one thread, `watch` 20 fps 2500 kbps veryfast four threads, `control` 30 fps
-4000 kbps veryfast four threads, all constrained baseline with `tune=zerolatency`, a
-one-second keyframe interval and `show_pointer` off. The service chooses one for
+Three pipelines in `neko.yaml` (spec section 8.1): `idle` 5 fps 800 kbps one thread,
+`watch` 20 fps 2500 kbps four threads, `control` 30 fps 4000 kbps four threads, each with a
+one-second keyframe interval and `show_pointer` off. In H.264, the default, they are x264
+constrained baseline with `tune=zerolatency`, `idle` at the ultrafast preset and the others at
+veryfast. Firefox decodes H.264 over WebRTC only with Cisco's OpenH264 plugin, which Mozilla's
+own builds download on their own but other builds may lack; without it neko cannot start the
+video track ("codec is not supported by remote") and no WebRTC picture arrives. With `SCREEN_VIDEO_CODEC=vp8`
+they are libvpx realtime (`deadline=1`, `cpu-used=8`, no lag) in CBR at the same bitrates, with
+WebRTC's rate-control buffer (1000 ms, 500 initial, 600 optimal), 95% undershoot and the
+quantizer held to 4..48 so small text stays legible while the picture moves; with
+`SCREEN_VIDEO_QUALITY=high` each at twice its bitrate, with a 2000 ms buffer (1000 initial, 1500
+optimal) and the quantizer held to 2..48. Measured on a scrolling text page, high lifts the
+picture from about 46 to 54 dB (luma PSNR against the display) while it moves and removes the
+dip each keyframe left for two seconds after it stops, at about 6 Mbit/s while scrolling and no
+more than standard once still; neko has no bandwidth estimator, so the viewer's link must carry
+that. The keyframe interval stays one second at either quality: neko does not answer a viewer's
+picture loss indication with a keyframe, so the interval bounds how long a connecting viewer
+waits for its first picture. neko evaluates
+each `gst_params` value as an expression and prints the result with Go's `%v`, so a number of a
+million or more would reach the encoder in exponent form (`3e+06`); vp8enc's bitrate, in bits
+per second, is written `round(2500 * 1000)`, which evaluates to an integer. The service chooses one for
 everyone from the lease and the input clock: `control` while a human holds control and
 input arrived in the last ten seconds, `idle` while nothing has arrived for a minute
 and no agent holds the lease, `watch` otherwise (a stack start counts as input, so a
-fresh Screen streams at `watch` for its first minute). Input arrives through
+fresh Screen streams at `watch` for its first minute); with `SCREEN_VIDEO_PROFILE` set it
+is that profile throughout. Input arrives through
 `POST /api/input-seen` from the controller's viewer and through every agent command.
 The choice is re-evaluated every second, on every input and on every lease change,
 announced as `profile` on `/api/ws`, and every viewer selects it with `signal/video`,
@@ -254,9 +383,9 @@ lease stay); visible again it sends `signal/request`. Neko stops the video encod
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 
-Every session requests video with `audio.disabled: true`; the strip's mute control
-sends `signal/audio` with `disabled: false` for this session alone and unmutes the
-video element. Measured in a local Docker workspace (neko v3.2.0): with one viewer
+Every session requests video with `audio.disabled: true`; the strip's mute control (the
+banner's, for a viewer opened with `strip=off`) sends `signal/audio` with `disabled: false`
+for this session alone and unmutes the video element. Measured in a local Docker workspace (neko v3.2.0): with one viewer
 streaming and audio disabled, `pulseaudio` sits at 0% CPU and neko at the video
 encoder's cost alone (3.6% at `idle`); enabling audio from the strip puts `pulseaudio`
 at 1% and neko at 7%, and closing the viewer takes both back to 0%. So neko does stop
@@ -293,7 +422,8 @@ included, as `clipboard/updated` to the host session alone and with text only. S
   the viewer taps V with Ctrl held on the remote. A paste that did not cross, and a paste while
   this viewer does not control, say so in the strip. The viewer never reads the local clipboard
   on its own (a programmatic read makes Safari and Firefox show a "Paste" button and Chrome a
-  permission prompt on every click into the Screen).
+  permission prompt on every click into the Screen); the one read it makes is the phone bar's
+  Paste button's, at the tap (below).
 - The viewer's calls to neko's routes (`/neko/api/room/clipboard`, the image, the screencast,
   the logout) carry the session token in the `token` query parameter, as its WebSocket does,
   never as an `Authorization: Bearer` header: the share gateway reads such a header as a
@@ -334,7 +464,17 @@ transform, never a resize), a tap is a left click and a long press a right click
 point, a two-finger drag scrolls in wheel steps, a bar offers Ctrl, Alt and Shift (each latching
 for the next key), Esc, Tab, Scroll Up and Scroll Down (three wheel steps each, for programs that
 ignore touch), and a Keyboard button focuses a hidden input whose `input` and `keydown` events
-become neko key events. Taps and drags reach the Screen as touches: neko's xf86 input driver
+become neko key events, each as it arrives. Above those keys the bar holds a text field the
+person can see, with Send and Paste. The field is the phone's own: its paste, its password
+picker and its edit menu work in it as in any field (the hidden input offers none of them), and
+nothing leaves it until it is submitted, so what autocorrect did to a word is seen and put right
+before any key is sent. Send, or the keyboard's Enter, types the field's text on the Screen as
+one key press per character and clears it; submitted empty, it sends Enter. A latched modifier
+is held for the first of those keys, as for any next key. Paste reads the phone's clipboard with
+`navigator.clipboard.readText()` at the tap, the one time the viewer reads it, and sends the
+text the way a paste event's goes: to neko's clipboard, then V with Ctrl held. A browser that
+refuses the read (a frame without the permission, or no Clipboard API) says so in the strip,
+and the field stays as the way to paste. Taps and drags reach the Screen as touches: neko's xf86 input driver
 (`neko_drv.so`, the `screen_touchscreen` device `xorg.conf` declares, its socket
 `/tmp/screen-runtime/xf86-input-neko.sock`) is a direct-touch device whose pointer
 emulation also moves the core pointer, and the viewer sends `control/touchbegin`,
@@ -380,7 +520,7 @@ workspace's visitors reach it through the relay's `screen-media` tcp proxy or th
 Neko itself is told nothing about any of this: its candidates carry the container's own
 address, and the viewer rewrites them.
 
-`GET /api/connect-info` asks two brokers in parallel, each bounded (two seconds for candidates,
+`GET /api/connect-info` asks its brokers in parallel, each bounded (two seconds for candidates,
 eight for relay servers: they are asked for only once the direct path has failed, and the
 desktop's first answer mints a credential through the connector and Cloudflare, which has taken
 longer than two seconds), and answers the union:
@@ -394,17 +534,30 @@ longer than two seconds), and answers the union:
   (`system/services/share_gateway/README.md`), which answers only while the workspace is
   shared: the box's own published endpoints, one tcp candidate per relay at the share's
   media port, and the relay credential the gateway holds.
+- When `SCREEN_CONNECT_INFO_PATH` names a file (an auth sandbox's
+  `/run/auth-sandbox-connect-info.json`, which the connector writes with the sandbox's raw TCP
+  tunnel to port 59000), that file, read on every request: a connect-info document
+  `{"candidates", "ice_servers", "expires_at"}`. A file that is absent or unreadable is the
+  broker being absent.
 
-Candidates are filtered to guest port 59000, de-duplicated, and spelled with a lower-case
-`protocol` (`udp` or `tcp`; the desktop spells it upper-case, the connector lower-case, and
-the service compares case-insensitively). `ice_servers` is the brokers' union, passed to the
+A candidate whose `host` is a name rather than an IP (a Modal tunnel's `r482.modal.host`, a
+relay's hostname) is answered as one candidate per IPv4 address the name resolves to, resolved
+within its broker's bound: Firefox ignores a remote ICE candidate whose address is a name, where
+Chromium resolves it. A name that does not resolve in the container is kept as the name (it may
+name a host only the viewer's machine resolves, such as a remote docker daemon's), and a
+malformed one drops that candidate, with a log line, never the answer. Candidates are filtered to guest port 59000, de-duplicated, and spelled with a
+lower-case `protocol` (`udp` or `tcp`; the desktop spells it upper-case, the connector
+lower-case, and the service compares case-insensitively). `ice_servers` is the brokers' union, passed to the
 viewer unchanged, and `expires_at` the earliest expiry. A broker that is slow, unreachable
-or refusing is simply absent; with both absent the answer is empty lists, which the viewer
+or refusing is simply absent; with all of them absent the answer is empty lists, which the viewer
 reads as "use the server's own candidate". The answer is never written to disk and the
 route forbids caching: a relay credential is a bearer token.
 
 The viewer (`frontend/src/webrtc.ts`, `candidates.ts`, `ice_policy.ts`) fetches
-`connect-info` before signaling, builds its peer connection with the ICE servers and
+`connect-info` before signaling (as the page loads it asks for `/api/state`, `/api/session` and
+`connect-info` at once, `startup.ts`, and its first signaling uses that answer unless it is
+older than 30 seconds or was asked without the relay servers the request wants; a session asked
+for before the stack runs is refused and asked for again once it runs), builds its peer connection with the ICE servers and
 `iceTransportPolicy: "all"`, and for every server candidate neko sends emits one copy per
 `candidates` entry of the same protocol with the address and port replaced and a distinct
 foundation, dropping the original (unless `candidates` is empty). A connection that is not

@@ -4,6 +4,8 @@ description: "Bring everything from another (older, broken, or replaced) workspa
 compatibility: Requires latchkey (the Imbue Studio API gateway) plus ssh/ssh-keygen for the live session, and mngr for recreating the old chats.
 metadata:
   author: imbue
+  exempt-checks: size paths contents
+  exempt-reason: awaiting-restructure
 ---
 
 # Migrating another workspace into this one
@@ -33,6 +35,20 @@ summary. Every mechanical step lives in
 the raw material for your judgement, not a substitute for it. **Where the script
 reports something ambiguous or incomplete, that is a real question -- never treat
 an empty or partial result as "nothing there".**
+
+## Contents
+
+- 0. If the user asked you from the OLD workspace
+- 1. Identify the source
+- 2. Get access, in one batched request
+- 3. Preconditions
+- 4. Detect the layout, then resolve the baseline
+- 5. Inventory and audit -- ask everything now
+- 6. Dispatch the worker
+- 7. The worker's half
+- 8. Handle the report, then verify
+- 9. Close out
+- Running it again against the same source
 
 ## 0. If the user asked you from the OLD workspace
 
@@ -281,8 +297,8 @@ findings name which third-party services the user's own creations reach. Grants
 are keyed to the host, so none of the old workspace's carried over. File **one
 batched permission request per scope** here -- before the user starts using
 anything -- rather than letting each migrated app hit a denial the first time they
-open it. Use the `type: "predefined"` request from
-`.agents/skills/connect-external-service/references/latchkey.md`, one call per
+open it. Use the `type: "predefined"` permission request of the
+`connect-external-service` skill, one call per
 scope, all of them back-to-back, with a rationale naming the creation that needs
 it.
 
@@ -373,7 +389,13 @@ registering apps and restarting services, and release it when done.
 **including `data/.secrets/anthropic.env`**, so migrated integrations keep working
 by default. What is excluded is per-workspace identity rather than user content:
 `restic.env` (a backup repository keyed by *that* workspace's own random
-password), `cloudflare_tunnel.env` (a tunnel minted per `agent_id`), and the old
+password), with the copies of it the old workspace kept aside
+(`restic.env.<timestamp>`), the credentials of a backup setup it had not finished
+(`restic.env.pending`) and the record of that setup (`data/.state/backup_setup/`),
+the record of the initial data the old workspace was created with
+(`data/.state/initial_data/`, by which this workspace's boot knows which parts of
+its own it has applied),
+`cloudflare_tunnel.env` (a tunnel minted per `agent_id`), and the old
 workspace's published share -- `share.env`, `share_auth_label`,
 `share_gateway_signing_key`, `share_grants.toml` and its lock,
 `share_identities.json`, `share_tls/`, and the visiting-agent registry
@@ -381,7 +403,15 @@ workspace's published share -- `share.env`, `share_auth_label`,
 the old one's resources; copying the share files would have this workspace
 present the old one's hostname and certificate, with two machines claiming one
 share. This workspace's own share, and who may enter it, is set up from the
-desktop's Share panel. The script owns the list, so take the excludes from it:
+desktop's Share panel. Also left behind is what the old workspace recorded of its
+own update runs under `data/.state/update-apply/` (`run.json`, `schedule.json`,
+`schedule-origin.json`, `last-dispatch.json`, `last-start.json`,
+`installed-version.json`, `release-tags-fetch.json`, `client-ceiling.json`,
+`watchdog.json`, `dispatch-attempt.json`): this workspace arms its own updates
+from those files, so a copied one would hold an update back, or start one here
+that the old workspace had scheduled. The update settings (`settings.json`) and
+the version the owner skipped (`skipped-target.json`) do come over. The script
+owns the list, so take the excludes from it:
 
 ```bash
 rsync -a -e "ssh -i /tmp/mind_key -p <port> -o StrictHostKeyChecking=no" \
@@ -400,14 +430,20 @@ them over before the agents, per "Accounts" in
 [references/agent-recreation.md](references/agent-recreation.md), and tell the
 user which account was the old workspace's default.
 
-**Creations.** Each app lands under `system/apps/<package>/` and gets a
-`[program:<name>]` block in `system/supervisord.conf.d/<name>.conf` that runs
-`system/scripts/forward_port.py` before its own start command, and re-registers its
-port that way -- never by copying the old registry file, which is runtime state.
-Land the app in the shape `build-app` writes today, a standalone uv project with its
-own lock and venv. Once every app, service and library is in place, convert them with
-update-self's user-package migration, dry run first, seeding each lock from the source
-workspace's `uv.lock` (the versions they ran on):
+**Creations.** Each app lands under `system/apps/<package>/` in the shape
+`build-app` writes today: a standalone uv project with its own lock and venv,
+registered with `app-install`, which keeps the app's record
+(`system/config/apps/<name>.toml`), gives it its port, and generates the
+program file that registers it through `system/scripts/forward_port.py` and
+starts it. Never write or edit an app's `[program:<name>]` block by hand, and
+never re-register an app by copying the old registry file, which is runtime
+state. Bring each app's directory over together with what it owned elsewhere
+in the old workspace, at the same paths: its program file under
+`system/supervisord.conf.d/`, the skills its `app.toml` names under
+`[[references]]`, and its routines. Once every app, service and library is in
+place, convert them with update-self's user-package migration, dry run first,
+seeding each lock from the source workspace's `uv.lock` (the versions they
+ran on):
 
 ```bash
 uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill/migrate_workspace.py \
@@ -419,14 +455,25 @@ uv run --no-sync .agents/skills/migrate-workspace/python/migrate_workspace_skill
 It skips a package that is already standalone. For each other one it writes its program line (link and sync its own project, then exec from its own
 `.venv/bin`) in place of a source command that runs it under `uv run` or from the
 root venv, and never adds it to the root `pyproject.toml`
-(`.agents/skills/update-self/references/python-packaging-migration.md`, "A user
+(`.agents/shared/references/python-packaging-migration.md`, "A user
 app, service or lib", covers an undeclared import it surfaces). The same goes for a
 user service or library the source workspace had under `system/`, which the same
-command converts. Then
+command converts.
+
+Then register each app with `app-install`, one at a time, by the case it is
+in ([references/registering-apps.md](references/registering-apps.md)): an app
+that came with a record is regenerated, an app with an `app.toml` and a
+hand-written program file is converted with `app-install migrate`, and any
+other app is registered with `app-install add`. Each command prints one JSON
+line whose `result` says what happened; quote it in your report.
+
+Finish with `uv run --no-sync app-install check`, which must answer
+`consistent`, and
 `supervisorctl reread && supervisorctl update`. An app that will not come up gets
 a **bounded** repair attempt (read its stderr log, fix the obvious break, retry
 once or twice); whatever is still broken becomes an explicit summary item naming
-what you tried.
+what you tried. A background service with no app (one under
+`system/services/`) keeps its own hand-written program file, as before.
 
 **Skills.** Rewrite the mechanical references, then **read each rewritten skill
 end to end** to confirm it still means what it meant:
@@ -443,7 +490,7 @@ A skill the old workspace installed or copied in from elsewhere comes over as it
 is, listed in this workspace's `.agents/third-party-skills.toml` with where it
 came from: carry over the old workspace's entries, if it has the file, and decide about any other
 skill a check fails on by "A skill that came from elsewhere" in
-`.agents/skills/update-self/references/python-packaging-migration.md` (the
+`.agents/shared/references/python-packaging-migration.md` (the
 history and chats to read are the old workspace's). One of the old workspace's
 own skills whose Python sits in its `scripts/` (PEP 723 or plain scripts, the
 layout of older workspaces) moves into its own `python/` project here, by "A
@@ -453,7 +500,8 @@ user skill with scripts" in the same reference; until it does,
 **Template-file edits.** Port them *semantically* into their new counterparts and
 report each port: additions to the old `AGENTS.md` or `CLAUDE.md` appended to
 this `AGENTS.md` (only Claude-specific notes go in this `CLAUDE.md`), settings
-keys set in the new settings file, supervisord program blocks re-added. Never
+keys set in the new settings file, supervisord program blocks re-added (a
+service's own; an app's program is generated, above). Never
 overwrite a template file with the old one wholesale.
 
 **`.mngr/settings.toml` edits.** Follow `update-self`'s taxonomy. Live-applicable
@@ -516,7 +564,7 @@ Proxy a `question` gate per `.agents/shared/references/lead-proxy.md` (worker
 user's intent to the user, relay the answer with `create_worker.py reply
 --task-file data/.tasks/migrate-workspace/task.md -m "..."`, consume the
 report, re-arm. On `stuck` or a dead-worker timeout, follow
-`.agents/skills/launch-task/references/worker-failure.md` -- nothing has been
+`.agents/shared/references/lead-proxy/worker-failure.md` -- nothing has been
 applied here, and the source is untouched either way.
 
 On `done`, merge the branch, then work the checklist. Each item is a check, not
@@ -524,8 +572,12 @@ an assumption:
 
 - **Every migrated app opens and shows the user's own data** -- not an empty
   state. Open it and look.
-- **Every migrated skill loads**:
-  `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py .agents/skills/<name>`.
+- **Every migrated skill is recorded against the skill checks, then loads**:
+  `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp` adds an
+  exemption to each skill that fails one and changes nothing else (commit the result;
+  never restructure a migrated skill to pass), then
+  `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py .agents/skills/<name>`
+  prints `ok` for each.
 - **The data is present** at its new locations, including the secrets file that
   was supposed to come over.
 - **Every recreated tab renders its history**, on the account the chat ran on

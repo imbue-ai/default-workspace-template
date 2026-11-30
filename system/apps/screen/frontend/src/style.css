@@ -144,19 +144,53 @@
   display: none;
 }
 
-/* The phone layout's modifier bar (spec section 14), below the stage; hidden on a desktop. */
+/* The phone layout's bar (spec section 14), below the stage: a text field with Send and Paste over a row of keys;
+   hidden on a desktop. */
 .screen-mobile-bar {
   display: none;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: column;
+  gap: 0.375rem;
   padding: 0.375rem 0.5rem;
   background: #161a1f;
   border-top: 1px solid #262c33;
-  overflow-x: auto;
 }
 
 .screen-root--phone .screen-mobile-bar {
   display: flex;
+}
+
+.screen-mobile-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.screen-mobile-bar__row--keys {
+  overflow-x: auto;
+}
+
+/* 16px: a smaller field makes iOS zoom the page when it takes focus. */
+.screen-mobile-bar__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.375rem;
+  border: 1px solid #3b4450;
+  background: #0b0d10;
+  color: inherit;
+  font-size: 16px;
+}
+
+.screen-mobile-bar__text:focus {
+  outline: 2px solid #cecd0c;
+  outline-offset: -1px;
+}
+
+.screen-mobile-bar__action {
+  min-height: 2.25rem;
+  flex: 0 0 auto;
 }
 
 .screen-mobile-bar__key {
@@ -193,6 +227,47 @@
 .screen-stage--dropping {
   outline: 3px dashed #cecd0c;
   outline-offset: -3px;
+}
+
+/* The strip as a banner over the top of the stage (the viewer's strip=off): the mute control, and the alert and the
+   notices while one applies. */
+.screen-strip--banner {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  width: fit-content;
+  margin: 0 auto;
+  min-height: 0;
+  padding: 0.25rem 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  border: 1px solid #262c33;
+  border-radius: 0.5rem;
+  background: rgba(22, 26, 31, 0.92);
+}
+
+/* With nothing to say the banner is the mute control alone, over a page the person is reading. */
+.screen-strip--banner-quiet {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  opacity: 0.75;
+}
+
+.screen-strip--banner-quiet:hover,
+.screen-strip--banner-quiet:focus-within {
+  opacity: 1;
+}
+
+.screen-strip--banner .screen-strip__alert {
+  white-space: normal;
+}
+
+.screen-strip--banner .screen-button--mute {
+  min-width: 0;
+  min-height: 0;
+  padding: 0.125rem 0.625rem;
 }
 
 .screen-strip__status[data-screen-clipboard-status] {

@@ -43,6 +43,10 @@ dependencies = [
     # Agents run `uv run --no-sync disk-headroom` from the repo root where they would run df,
     # so its console script must survive a sync of the root closure too.
     "disk-headroom",
+    # The build-app scaffold, the update pass, the skills and the Imbue Studio app run
+    # `uv run --no-sync app-install` from the repo root, so its console script must survive a
+    # sync of the root closure too.
+    "app-install",
     "imbue-common",
     "tomlkit>=0.12",
     "playwright==1.58.0",
@@ -136,6 +140,7 @@ override-dependencies = ["paramiko==5.0.1"]
 # scripts/ is the standard Agent Skills dir name, so the glob names a dir only this
 # layout uses. The shared skill scripts and system/scripts are a project each too.
 members = [
+    "system/libs/app_install",
     "system/libs/app_manifest",
     "system/libs/app_registration",
     "system/libs/app_schema",
@@ -155,6 +160,10 @@ members = [
     "system/libs/workspace_layout",
     "system/libs/workspace_profile",
     "system/libs/workspace_themes",
+    "system/libs/workspace_backup_setup",
+    "system/libs/workspace_backups",
+    "system/libs/workspace_initial_data",
+    "system/libs/workspace_update_control",
     "system/services/caretaker",
     "system/services/env_converge",
     "system/services/host_backup",
@@ -174,6 +183,11 @@ members = [
     ".agents/shared/scripts",
     ".agents/skills/*/python",
 ]
+# Built-in packages that are their own uv project, each with its own lock and venv, which no
+# workspace syncs: the auth sandbox library, which only the auth sandbox image installs (its
+# imbue-mngr-latchkey would give a workspace's mngr plugins system/config/mngr_plugins.toml
+# does not assign it). Neither members nor user packages (user_packages.py).
+exclude = ["system/libs/auth_sandbox"]
 
 [tool.uv.sources]
 bootstrap = { workspace = true }
@@ -190,6 +204,7 @@ onboarding-activity = { workspace = true }
 share-grants = { workspace = true }
 event-streams = { workspace = true }
 oom-priority = { workspace = true }
+app-install = { workspace = true }
 app-manifest = { workspace = true }
 app-registration = { workspace = true }
 workspace-themes = { workspace = true }
@@ -199,6 +214,10 @@ workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
 routines = { workspace = true }
 disk-headroom = { workspace = true }
+workspace-backup-setup = { workspace = true }
+workspace-backups = { workspace = true }
+workspace-initial-data = { workspace = true }
+workspace-update-control = { workspace = true }
 # The built-in apps, which the root dependencies name so a root-closure sync keeps them.
 chat = { workspace = true }
 files-app = { workspace = true }
@@ -214,16 +233,17 @@ terminal-app = { workspace = true }
 workspace-scripts = { workspace = true }
 agents-shared = { workspace = true }
 update-self-skill = { workspace = true }
-imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/imbue_common" }
-imbue-mngr = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr" }
-imbue-mngr-claude = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_claude" }
-imbue-mngr-codex = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_codex" }
-imbue-mngr-pi-coding = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_pi_coding" }
-imbue-mngr-opencode = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_opencode" }
-imbue-mngr-antigravity = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_antigravity" }
-imbue-mngr-autocompact = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_autocompact" }
-concurrency-group = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/concurrency_group" }
-imbue-mngr-ttyd = { git = "https://github.com/imbue-ai/mngr", rev = "65093d119f2572bd8983593546061cca320093ee", subdirectory = "libs/mngr_ttyd" }
+imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/imbue_common" }
+imbue-app-sdk = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/app_sdk" }
+imbue-mngr = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr" }
+imbue-mngr-claude = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_claude" }
+imbue-mngr-codex = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_codex" }
+imbue-mngr-pi-coding = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_pi_coding" }
+imbue-mngr-opencode = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_opencode" }
+imbue-mngr-antigravity = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_antigravity" }
+imbue-mngr-autocompact = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_autocompact" }
+concurrency-group = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/concurrency_group" }
+imbue-mngr-ttyd = { git = "https://github.com/imbue-ai/mngr", rev = "e5fd427c1a1aa1daa7470a230da1fa8395d7c457", subdirectory = "libs/mngr_ttyd" }
 
 [tool.pytest.ini_options]
 testpaths = ["."]
