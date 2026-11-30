@@ -327,3 +327,16 @@ def test_an_agent_with_no_recurrence_draws_nothing_and_the_next_recurrence_still
 
     assert RECURRENCE_START_FIELD not in into_no_id
     assert into_b[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
+
+
+def test_an_agent_with_no_recurrence_belongs_to_the_one_before_it() -> None:
+    into_no_id, back_into_a = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+            _segment("agent-unlabelled", 2, 1, HarnessType.CODEX, started_at=_started_at(2)),
+            _segment("agent-a3", 3, None, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(3)),
+        )
+    )
+
+    assert RECURRENCE_START_FIELD not in into_no_id
+    assert RECURRENCE_START_FIELD not in back_into_a
