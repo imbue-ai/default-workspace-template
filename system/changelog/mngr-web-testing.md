@@ -1,3 +1,5 @@
 An integration branch for testing the web-only arc by hand, paired with the mngr branch of the same name. It combines `mngr/web-only-phase-11`, which holds phase 10's template changes, with `mngr/web-only-phase-9` and `mngr/web-backups`, and is not meant to merge as it is: each of those branches lands by its own pull request. What changes in this project is what the entries of `mngr-web-backups`, `mngr-web-only-latchkey`, `mngr-web-only-phase-11`, `mngr-web-only-phase-4-routes`, `mngr-web-only-phase-5-build`, `mngr-web-only-phase-5-review`, `mngr-web-only-phase-5-swap`, `mngr-web-only-phase-8a`, `mngr-web-only-phase-9`, `mngr-web-phase-5-combined`, `mngr-web-phase-5-followups` in this directory describe.
 
 One change is this branch's own: the desktop-interface contracts (`docs/system/blueprint/desktop-interface/contracts.md`) say that the roster of `GET /api/roster` lists no invited entry for an address a person already on it carries.
+
+The list of machine state (`data/.state/README.md`) names `chat/first_chat_handover.json`, what the installer leaves for a welcome chat that is still owed.
