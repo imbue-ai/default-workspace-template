@@ -14132,3 +14132,35 @@ def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_is_left_stuck_and
     assert entry_after_the_retry.last_request == FinishedRecurrenceRequest(
         request_id=call.request_id, answer=failed.answer
     )
+
+
+def test_a_recurrence_whose_commit_cannot_write_the_record_answers_started_and_the_keys_next_call_finishes_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: once the next agent has taken the opening message the recurrence has started.
+    What the commit could not write is finished by the key's next call, which is refused while it cannot be."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
+    call = _digest_call()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
+        record_store.is_refusing = True
+        mngr.release("archive")
+        started = _started(answer.result(timeout=30))
+        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
+        refusal_while_unwritten = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record_store.is_refusing = False
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record = _wait_until_settled(record_store, chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert started.answer.recurrence == 2 and answer_to_the_repeat == started
+    assert refusal_while_unwritten.reason is RecurrenceRefusalReason.CONVERGING
+    assert following.answer.recurrence == 3
+    assert record.member_agent_ids == (chat.chat_id, started.answer.agent_id, following.answer.agent_id)
+    assert [entry.is_fresh_start for entry in record.agents] == [False, True, True]

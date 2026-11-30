@@ -28,6 +28,7 @@ from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
+from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -391,6 +392,13 @@ class UndoneReplacementClose(FrozenModel):
     is_closed: bool = Field(description="Whether the record and the key's entry are both clear of the call")
 
 
+class UnfinishedCommit(FrozenModel):
+    """A started recurrence whose commit could not write the record, for the key's next call to finish."""
+
+    replacement: RecurrenceReplacement = Field(description="The call that started the recurrence")
+    started: RecurrenceStarted = Field(description="The answer the call got")
+
+
 class OwedArchival(FrozenModel):
     """A previous agent whose archival failed at a commit, for the key's next call to archive first."""
 
@@ -416,6 +424,8 @@ class RecurrenceDeps(ReplacementDeps):
     # Close a call that replaced its chat's agent as started: the key's entry on the new recurrence, with the answer
     # kept for a repeat; then answer its callers.
     close_replacement_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
+    # Answer a started call whose commit could not write the record, and keep the commit for the key's next call.
+    keep_commit_unfinished: Callable[[RecurringChatKey, UnfinishedCommit], None]
     # Keep a previous agent whose archival failed at the commit, for the key's next call to archive first.
     note_archival_owed: Callable[[RecurringChatKey, OwedArchival], None]
     # Clear an undone call off the record and the key's entry, keeping ``failed`` for a repeat unless the ending is
@@ -578,17 +588,6 @@ class RecurrenceRunner:
                     chat_title=handoff.chat_title,
                 ),
             )
-        try:
-            closed = self._replacement.close_retiring_entry(
-                chat_id, handoff.handoff_id, replacement.retiring, handoff.chat_name
-            )
-            self._replacement.adopt_successor(
-                chat_id, handoff.handoff_id, closed, _next_entry(handoff, self._deps.now())
-            )
-        except HandoffCancelledError as e:
-            logger.info("Recurring chat {}: chat {} was deleted during the commit: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement.key, chat_id, handoff.next_agent_id)
-            return
         self._deps.record_message_sent(chat_id)
         started = RecurrenceStarted(
             chat_id=chat_id,
@@ -603,8 +602,65 @@ class RecurrenceRunner:
                 opening_event_id=agent_switch_event_id(chat_id, replacement.retiring.seq),
             ),
         )
+        try:
+            self._move_record_onto_next(replacement)
+        except HandoffCancelledError as e:
+            logger.info("Recurring chat {}: chat {} was deleted during the commit: {}", replacement.key, chat_id, e)
+            self._end_call_of_deleted_chat(replacement.key, chat_id, handoff.next_agent_id)
+            return
+        except (ChatRecordError, OSError) as e:
+            logger.error(
+                "Recurring chat {}: the recurrence started, but the record could not be moved on: {}",
+                replacement.key,
+                e,
+            )
+            self._deps.keep_commit_unfinished(
+                replacement.key, UnfinishedCommit(replacement=replacement, started=started)
+            )
+            return
         self._deps.close_replacement_started(replacement.key, replacement.call.request_id, started)
         self._after_commit(replacement)
+
+    def finish_commit(self, unfinished: UnfinishedCommit) -> bool:
+        """Finish a commit that could not write the record, then the key's entry and the work after the commit;
+        False when the record still cannot be written."""
+        replacement = unfinished.replacement
+        try:
+            self._move_record_onto_next(replacement)
+        except HandoffCancelledError as e:
+            logger.info(
+                "Recurring chat {}: chat {} was deleted before its commit was finished: {}",
+                replacement.key,
+                replacement.chat_id,
+                e,
+            )
+            self._end_call_of_deleted_chat(replacement.key, replacement.chat_id, replacement.handoff.next_agent_id)
+            return True
+        except (ChatRecordError, OSError) as e:
+            logger.error("Recurring chat {}: the record still cannot be moved on: {}", replacement.key, e)
+            return False
+        self._deps.close_replacement_started(replacement.key, replacement.call.request_id, unfinished.started)
+        self._after_commit(replacement)
+        return True
+
+    def _move_record_onto_next(self, replacement: RecurrenceReplacement) -> None:
+        """Close the previous agent's entry on the record and append the next agent's, finishing what an earlier try
+        left. Raises ``HandoffCancelledError`` when the record no longer carries the call."""
+        handoff = replacement.handoff
+        record = self._deps.read_record(replacement.chat_id)
+        if record is not None and record.agents[-1].agent_id == handoff.next_agent_id:
+            return
+        retiring = (
+            next((entry for entry in record.agents if entry.seq == replacement.retiring.seq), replacement.retiring)
+            if record is not None
+            else replacement.retiring
+        )
+        closed = self._replacement.close_retiring_entry(
+            replacement.chat_id, handoff.handoff_id, retiring, handoff.chat_name
+        )
+        self._replacement.adopt_successor(
+            replacement.chat_id, handoff.handoff_id, closed, _next_entry(handoff, self._deps.now())
+        )
 
     def _after_commit(self, replacement: RecurrenceReplacement) -> None:
         """The work after the commit (spec section 5.2, step 8): it runs once the call is answered, and nothing in it

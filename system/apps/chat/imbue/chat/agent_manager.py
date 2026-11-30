@@ -126,6 +126,7 @@ from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_recurrences import RecurrenceUndo
 from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
+from imbue.chat.chat_recurrences import UnfinishedCommit
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
@@ -1460,6 +1461,13 @@ class _RunningRecurrenceCall(FrozenModel):
         description=(
             "The key's entry a started call could not write at its close, which the key's next call writes first; "
             "None while the call runs"
+        ),
+    )
+    unfinished_commit: UnfinishedCommit | None = Field(
+        default=None,
+        description=(
+            "The commit of a started call that could not write the record, which the key's next call finishes "
+            "first; None while the call runs"
         ),
     )
 
@@ -4094,6 +4102,7 @@ class AgentManager:
             remove_agent=self.remove_agent,
             deliver_to_agent=self._deliver_held_sends,
             close_replacement_started=self._close_replacement_started,
+            keep_commit_unfinished=self._keep_recurrence_commit_unfinished,
             note_archival_owed=self._note_archival_owed,
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
@@ -4176,7 +4185,18 @@ class AgentManager:
                 self._recurring_chats_locked().chats[key], request_id, started.answer, datetime.now(timezone.utc)
             )
             running = self._close_started_call_locked(key, entry, started)
-        running.answer.set_result(started)
+        if not running.answer.done():
+            running.answer.set_result(started)
+
+    def _keep_recurrence_commit_unfinished(self, key: RecurringChatKey, unfinished: UnfinishedCommit) -> None:
+        """Answer a started call whose commit could not write the record, and keep it as the key's running call with
+        its commit, so that a repeat gets the answer and the key's next call finishes the commit first."""
+        with self._lock:
+            running = self._recurrence_calls_by_key[key]
+            self._recurrence_calls_by_key[key] = _RunningRecurrenceCall(
+                request_id=running.request_id, answer=running.answer, unfinished_commit=unfinished
+            )
+        running.answer.set_result(unfinished.started)
 
     def _close_started_call_locked(
         self, key: RecurringChatKey, entry: RecurringChatEntry, started: RecurrenceStarted
@@ -4195,8 +4215,8 @@ class AgentManager:
                 started.chat_id,
                 e,
             )
-            self._recurrence_calls_by_key[key] = running.model_copy_update(
-                to_update(running.field_ref().unwritten_entry, entry)
+            self._recurrence_calls_by_key[key] = _RunningRecurrenceCall(
+                request_id=running.request_id, answer=running.answer, unwritten_entry=entry
             )
         else:
             del self._recurrence_calls_by_key[key]
@@ -4279,7 +4299,8 @@ class AgentManager:
             except RecurringChatsError as e:
                 _loguru_logger.error("Recurring chat {}: the entry of a deleted chat could not be removed: {}", key, e)
             running = self._recurrence_calls_by_key.pop(key)
-        _end_unstarted_recurrence_call(running, ending)
+        if not running.answer.done():
+            _end_unstarted_recurrence_call(running, ending)
 
     def _recorded_model_pick(self, agent_id: str) -> ModelPick | None:
         """The agent's model on all three axes, as its harness last recorded it, or None when it recorded none."""
@@ -4389,7 +4410,7 @@ class AgentManager:
             )
         if self._shutdown_event.is_set():
             raise RecurrenceInterruptedError("The chat app is stopping and takes no recurrence call")
-        refusal = self._settle_what_the_keys_last_call_left(key)
+        refusal = self._settle_what_the_keys_last_call_left(key, call)
         if refusal is not None:
             return refusal
         with self._lock:
@@ -4447,10 +4468,22 @@ class AgentManager:
             self._close_undone_replacement(key, undo, ending)
             self._end_recurrence_call(key, ending)
 
-    def _settle_what_the_keys_last_call_left(self, key: RecurringChatKey) -> RecurrenceRefused | None:
-        """Before a call is taken in, finish what the key's last call left in this process: archive a previous agent
-        whose archival failed at its commit, and try a stuck undo again (spec section 6.2's warning). The refusal of
-        the call when that undo fails again, else None."""
+    def _settle_what_the_keys_last_call_left(
+        self, key: RecurringChatKey, call: RecurrenceCall
+    ) -> RecurrenceRefused | None:
+        """Before a call is taken in, finish what the key's last call left in this process: a commit that could not
+        write the record, the archival of a previous agent that failed at its commit, and a stuck undo (spec section
+        6.2's warning). The refusal of the call when the commit or the undo fails again, else None."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.get(key)
+            unfinished = (
+                running.unfinished_commit if running is not None and running.request_id != call.request_id else None
+            )
+        if unfinished is not None and not self._recurrence_runner().finish_commit(unfinished):
+            return RecurrenceRefused(
+                reason=RecurrenceRefusalReason.CONVERGING,
+                detail=f"The last recurrence of the recurring chat {key} started, and its commit is not finished",
+            )
         with self._lock:
             owed = self._owed_archivals_by_key.pop(key, None)
             stuck = self._stuck_recurrence_undos_by_key.pop(key, None)
