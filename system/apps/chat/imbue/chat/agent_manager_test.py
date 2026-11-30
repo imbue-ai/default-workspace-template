@@ -12327,3 +12327,78 @@ def test_a_switch_of_a_keys_first_chat_is_refused_as_converging_until_its_call_h
 
     assert answer.chat_id == chat_id
     assert [line.split()[0] for line in argv_log.read_text().splitlines()] == ["create"]
+
+
+@pytest.mark.parametrize(
+    "is_dropped_by_the_stream_again",
+    [
+        pytest.param(False, id="the stream still lists the agent"),
+        pytest.param(True, id="the stream dropped the agent again"),
+    ],
+)
+def test_a_create_that_fails_after_its_agent_was_provisioned_answers_with_the_creates_own_reason(
+    is_dropped_by_the_stream_again: bool,
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """mngr lists an agent once it is provisioned, well before its create returns. That listing does not make the
+    chat created, and the stream dropping the agent again (the destroy ahead of the second try) does not lose the
+    reason the create failed for."""
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    manager.note_agent_list_known()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            _wait_until_the_create_has_started(argv_log)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+            half_made = _agent_details("Morning-digest", agent_id=MngrAgentId(chat_id))
+            manager._handle_observe_event(make_agent_state_event(half_made))
+            if is_dropped_by_the_stream_again:
+                manager._handle_observe_event(
+                    make_agent_removed_event(half_made.id, half_made.name, half_made.host.id)
+                )
+            go_path.touch()
+            answer = in_flight.result(timeout=20)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert answer == RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail="mngr create exited with code 3")
+    )
+    assert store.read() == RecurringChatsFile()
+
+
+def test_a_waited_create_that_fails_is_told_its_reason_though_the_stream_lists_the_agent_it_half_made(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An ordinary chat whose create fails after mngr provisioned its agent: the waiter is told the create failed,
+    and why, once both tries have ended. The listing of the half-made agent is not a created chat."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
+    manager = AgentManager.build(broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats")
+    manager.note_agent_list_known()
+    is_waiting = threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            created = manager.create_chat("Doomed chat")
+            waiter = pool.submit(_wait_for_the_create_and_read_the_log, manager, created.chat_id, argv_log, is_waiting)
+            _wait_until_the_create_has_started(argv_log)
+            assert is_waiting.wait(timeout=10)
+            half_made = _agent_details("Doomed-chat", agent_id=MngrAgentId(created.chat_id))
+            manager._handle_observe_event(make_agent_state_event(half_made))
+            go_path.touch()
+            outcome, argv_lines_when_told = waiter.result(timeout=20)
+            failed = manager.get_provisional_chat(created.chat_id)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    assert outcome == ChatCreationOutcome(is_created=False, error="mngr create exited with code 3")
+    assert failed is not None and failed.phase is ProvisionalChatPhase.FAILED and failed.error == outcome.error
+    assert [line.split()[0] for line in argv_lines_when_told] == ["create", "destroy", "create"]

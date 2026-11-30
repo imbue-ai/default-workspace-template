@@ -360,7 +360,7 @@ _RECURRENCE_STARTING_DETAIL: Final[str] = (
     "This chat is starting a new recurrence; wait for it to start, then try again."
 )
 
-# What a waited create says of a chat that was deleted while its create ran, which keeps no provisional chat to say it.
+# What a waited create says of a chat that was deleted while its create ran.
 _CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
 
 # Cap on the ``uv sync --all-packages --frozen`` a failed chat create runs before it retries; a sync
@@ -1355,9 +1355,7 @@ class _CreationSettlement(MutableModel):
     settled: threading.Event = Field(
         default_factory=threading.Event, description="Set once the creation thread has settled the chat"
     )
-    unlisted_error: str = Field(
-        default="", description="Why the create failed, when no provisional chat is kept to say so; else ''"
-    )
+    error: str | None = Field(default=None, description="Why the create made no chat; None when it made one")
     is_first_message_delivered: bool = Field(
         default=False, description="Whether the first message of a chat that was created reached its agent"
     )
@@ -5977,9 +5975,10 @@ class AgentManager:
         """Wait for the ``mngr create`` behind ``create_chat`` to finish and say how it ended.
 
         None when it is still running at ``timeout`` (a ``timeout`` of None waits until it has finished), or when
-        no create was ever started for ``chat_id`` here. A settled create is an agent this manager lists, or a
-        provisional record in the failed phase carrying the reason; a record that is
-        neither (destroyed meanwhile) reads as a failure with no reason.
+        no create was ever started for ``chat_id`` here. A create that made no chat ends with the reason its
+        thread left, whatever mngr lists: it lists an agent once it is provisioned, before the create has
+        succeeded. One that made a chat this manager no longer lists (destroyed meanwhile) reads as a failure
+        with no reason.
         """
         with self._lock:
             settlement = self._creation_settled_by_chat.get(chat_id)
@@ -5992,14 +5991,12 @@ class AgentManager:
         with self._lock:
             self._creation_settled_by_chat.pop(chat_id, None)
             # A seeded chat's agent has an id of its own, so the chat's agent is found by membership.
-            if any(self._chat_id_of_agent_locked(agent_id) == chat_id for agent_id in self._agents):
-                return ChatCreationOutcome(
-                    is_created=True, is_first_message_delivered=settlement.is_first_message_delivered
-                )
-            provisional = self._provisional_chats.get(chat_id)
-        if provisional is not None and provisional.error is not None:
-            return ChatCreationOutcome(is_created=False, error=provisional.error)
-        return ChatCreationOutcome(is_created=False, error=settlement.unlisted_error)
+            is_listed = any(self._chat_id_of_agent_locked(agent_id) == chat_id for agent_id in self._agents)
+        if settlement.error is not None:
+            return ChatCreationOutcome(is_created=False, error=settlement.error)
+        if not is_listed:
+            return ChatCreationOutcome(is_created=False)
+        return ChatCreationOutcome(is_created=True, is_first_message_delivered=settlement.is_first_message_delivered)
 
     def _launch_creation_thread(
         self,
@@ -6139,7 +6136,7 @@ class AgentManager:
                         )
                 else:
                     self._settle_failed_creation_locked(
-                        chat_id, failure_notice(error, output_tail.text()), is_recurring
+                        chat_id, failure_notice(error, output_tail.text()), is_recurring, settlement
                     )
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
@@ -6158,7 +6155,7 @@ class AgentManager:
             try:
                 with self._lock:
                     is_abandoned = chat_id in self._abandoned_creates
-                    self._settle_failed_creation_locked(chat_id, error, is_recurring)
+                    self._settle_failed_creation_locked(chat_id, error, is_recurring, settlement)
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
             except (OSError, RuntimeError) as cleanup_exc:
@@ -6171,7 +6168,7 @@ class AgentManager:
                 abandoned_agent_id = agent_id if success else None
                 success, error = False, None
                 if settlement is not None:
-                    settlement.unlisted_error = _CHAT_DELETED_WHILE_CREATED_DETAIL
+                    settlement.error = _CHAT_DELETED_WHILE_CREATED_DETAIL
                 self._finish_abandoned_create(chat_id, abandoned_agent_id)
             if success:
                 self._ensure_activity_tracking(agent_id)
@@ -6419,16 +6416,18 @@ class AgentManager:
             deliver_held_send(kept_send_delivery, agent_info, held, chat_id)
         return is_first_message_delivered
 
-    def _settle_failed_creation_locked(self, chat_id: ChatId, error: str, is_recurring: bool) -> None:
-        """Settle a chat whose create failed: kept as a failed provisional chat, or, for a recurring chat's first
-        create, dropped, with the reason left for the call that waits on the create. Lock held."""
-        if not is_recurring:
-            self._mark_creation_failed_locked(chat_id, error)
-            return
-        self._provisional_chats.pop(chat_id, None)
-        settlement = self._creation_settled_by_chat.get(chat_id)
+    def _settle_failed_creation_locked(
+        self, chat_id: ChatId, error: str, is_recurring: bool, settlement: _CreationSettlement | None
+    ) -> None:
+        """Settle a chat whose create failed: the reason is left on the creation thread's ``settlement`` for whoever
+        waits on the create, and the chat is kept as a failed provisional chat for its page, or, for a recurring
+        chat's first create, dropped. Lock held."""
         if settlement is not None:
-            settlement.unlisted_error = error
+            settlement.error = error
+        if is_recurring:
+            self._provisional_chats.pop(chat_id, None)
+        else:
+            self._mark_creation_failed_locked(chat_id, error)
 
     def _mark_creation_failed_locked(self, chat_id: ChatId, error: str) -> None:
         """Keep the provisional chat, in the failed phase: its page shows the reason and can
