@@ -83,6 +83,7 @@ from imbue.chat.authors import author_prefix
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.auto_open import AutoOpenLedger
 from imbue.chat.auto_open import AutoOpenReactor
+from imbue.chat.auto_open import chat_root_path
 from imbue.chat.autocompact import ChatAutoCompactor
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.background_tasks import BackgroundTaskReader
@@ -14084,3 +14085,31 @@ def test_a_recurrence_that_may_interrupt_replaces_a_chat_waiting_on_a_permission
     assert status is not None and status.status.value == "attention"
     assert answer.answer.is_busy_replaced is True
     assert mngr.lines()[0] == f"stop {_DIGEST_CHAT_NAME}"
+
+
+def _reactor_over_one_client() -> tuple[AutoOpenReactor, FakeShell]:
+    """A window reactor, not started, over a shell with one client connected: a test flushes it itself."""
+    shell = FakeShell(clients=[connected_client("c1")])
+    return AutoOpenReactor(ledger=AutoOpenLedger(path=None), shell=shell), shell
+
+
+def _windows_shown(shell: FakeShell) -> list[tuple[str, str | None]]:
+    """Each show the shell was asked for, as the path it shows and the client it shows it to."""
+    return [(show.path, show.client) for show in shell.shows]
+
+
+def test_a_keys_first_call_raises_its_chats_window_once(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 10.2: recurrence 1, which the call that creates the chat starts, raises the window too."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    reactor, shell = _reactor_over_one_client()
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, auto_open=reactor)
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        reactor.flush()
+        reactor.flush()
+    finally:
+        manager.stop()
+
+    assert _windows_shown(shell) == [(chat_root_path(answer.chat_id), "c1")]
