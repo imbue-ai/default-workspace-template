@@ -14005,3 +14005,30 @@ def test_a_call_whose_chat_was_rebound_while_its_account_was_resolved_is_refused
 
     assert refusal.reason is RecurrenceRefusalReason.CONVERGING
     assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None and mngr.lines() == []
+
+
+def test_a_recurrence_whose_undo_cannot_destroy_the_next_agent_removes_nothing_more_and_stays_in_flight(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2's warning: the previous agent keeps its temporary name while the next one holds the chat's,
+    and the record and the key's entry still name the call, for the key's next call to finish."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("destroy", "destroy ")
+    call = _digest_call()
+    chat.sender.refused_message_ids.add(f"recurrence-{call.request_id}")
+    try:
+        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record = chat.record_store.read(chat.chat_id)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+        refusal_while_stuck = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    assert failed.answer.detail.startswith("The chat's next agent did not take the opening message: ")
+    assert not any(line == f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}" for line in mngr.lines())
+    assert previous is not None and previous.name.startswith("recurrence-swap-")
+    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
+    assert record is not None and record.handoff is not None
+    assert refusal_while_stuck.reason is RecurrenceRefusalReason.CONVERGING
