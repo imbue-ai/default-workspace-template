@@ -20,10 +20,13 @@ from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceReplacement
 from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import replacement_handoff_record
+from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.models import AgentCreationError
@@ -31,6 +34,7 @@ from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import ModelPick
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import RecurrenceOutcome
@@ -332,3 +336,53 @@ def test_a_next_agent_that_is_not_tracked_fails_the_call_with_a_sentence_that_na
             assert "claude-opus-4-1" not in failed.answer.detail
         case _:
             raise AssertionError(f"the call did not fail: {in_flight.told}")
+
+
+_SIGNED_OUT: Final[RecurrenceRefused] = RecurrenceRefused(
+    reason=RecurrenceRefusalReason.SIGNED_OUT, detail="no such account: acct-gone"
+)
+
+
+@pytest.mark.parametrize(
+    ("is_room", "is_converging", "status", "interrupt", "account_refusal", "expected"),
+    [
+        (True, True, ChatStatus.WORKING, False, _SIGNED_OUT, RecurrenceRefusalReason.ROOM),
+        (False, True, ChatStatus.WORKING, False, _SIGNED_OUT, RecurrenceRefusalReason.CONVERGING),
+        (False, True, ChatStatus.IDLE, True, None, RecurrenceRefusalReason.CONVERGING),
+        (False, False, ChatStatus.ATTENTION, False, _SIGNED_OUT, RecurrenceRefusalReason.BUSY),
+        (False, False, ChatStatus.WORKING, True, _SIGNED_OUT, RecurrenceRefusalReason.SIGNED_OUT),
+        (False, False, ChatStatus.IDLE, False, _SIGNED_OUT, RecurrenceRefusalReason.SIGNED_OUT),
+        (False, False, ChatStatus.STOPPED, False, None, None),
+        (False, False, ChatStatus.BACKGROUND, True, None, None),
+    ],
+    ids=[
+        "room-first",
+        "converging-before-busy",
+        "converging-whatever-interrupt",
+        "busy-before-the-account",
+        "the-account-when-interrupting-a-busy-chat",
+        "the-account-of-an-idle-chat",
+        "a-stopped-chat-goes-ahead",
+        "a-busy-chat-the-call-may-interrupt-goes-ahead",
+    ],
+)
+def test_a_replacement_is_refused_for_what_the_chat_is_then_what_it_is_doing_then_where_it_would_run(
+    is_room: bool,
+    is_converging: bool,
+    status: ChatStatus,
+    interrupt: bool,
+    account_refusal: RecurrenceRefused | None,
+    expected: RecurrenceRefusalReason | None,
+) -> None:
+    """Spec section 6.1: when several refusals hold, the call is refused for the first in that order."""
+    refusal = replacement_refusal(
+        ReplacementCheck(
+            is_room=is_room,
+            converging_detail="This chat is switching to Codex and is summarizing" if is_converging else None,
+            status=status,
+            interrupt=interrupt,
+            account_refusal=account_refusal,
+        )
+    )
+
+    assert (refusal.reason if refusal is not None else None) is expected
