@@ -6,18 +6,25 @@ does not have lives here, in ``data/.apps/chat/recurring_chats.json`` beside the
 
 import json
 import os
+import re
 from abc import ABC
 from abc import abstractmethod
 from datetime import datetime
 from enum import auto
 from pathlib import Path
+from typing import Any
 from typing import Final
 from typing import Literal
+from typing import Self
 from uuid import uuid4
 
 from pydantic import Field
+from pydantic import GetCoreSchemaHandler
 from pydantic import ValidationError
+from pydantic_core import CoreSchema
+from pydantic_core import core_schema
 
+from imbue.chat.errors import ChatAppError
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.imbue_common.enums import LowerCaseStrEnum
@@ -26,6 +33,28 @@ from imbue.imbue_common.mutable_model import MutableModel
 
 RECURRING_CHATS_FILENAME: Final[str] = "recurring_chats.json"
 RECURRING_CHATS_VERSION: Final[int] = 1
+MAX_RECURRING_CHAT_KEY_LENGTH: Final[int] = 128
+RECURRING_CHAT_KEY_PATTERN: Final[re.Pattern[str]] = re.compile(rf"[a-z0-9:_.-]{{1,{MAX_RECURRING_CHAT_KEY_LENGTH}}}")
+
+
+class InvalidRecurringChatKeyError(ChatAppError, ValueError):
+    """A string that is not a key of a recurring chat."""
+
+
+class RecurringChatKey(str):
+    """The name by which a program knows its recurring chat (spec section 4.3), which goes unescaped in a route's path."""
+
+    def __new__(cls, value: str) -> Self:
+        if not RECURRING_CHAT_KEY_PATTERN.fullmatch(value):
+            raise InvalidRecurringChatKeyError(
+                f"key {value!r} must be 1 to {MAX_RECURRING_CHAT_KEY_LENGTH} lower-case letters, digits, "
+                "and the characters ':', '-', '_' and '.'"
+            )
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class RecurringChatsError(RuntimeError):
@@ -119,7 +148,7 @@ class RecurringChatsFile(FrozenModel):
         le=RECURRING_CHATS_VERSION,
         description="The on-disk shape the file was written with",
     )
-    chats: dict[str, RecurringChatEntry] = Field(default_factory=dict, description="Each key's entry")
+    chats: dict[RecurringChatKey, RecurringChatEntry] = Field(default_factory=dict, description="Each key's entry")
 
 
 class RecurringChatsStore(MutableModel, ABC):

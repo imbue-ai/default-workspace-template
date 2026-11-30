@@ -10,14 +10,17 @@ from typing import Final
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
 from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import UnknownRecurringChatsVersionError
 from imbue.chat.recurring_chats import UnreadableRecurringChatsError
@@ -71,6 +74,8 @@ except RecurringChatsWriteError:
 raise SystemExit(3)
 """
 _FILE_SIZE_LIMIT_BYTES: Final[int] = 97
+_UPDATE_KEY: Final[RecurringChatKey] = RecurringChatKey("update")
+_DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest")
 
 
 def _agent_id() -> str:
@@ -120,7 +125,7 @@ def test_a_missing_file_reads_as_an_empty_file_of_version_1(tmp_path: Path) -> N
 
 def test_a_write_followed_by_a_read_returns_the_call_in_flight_with_every_field(tmp_path: Path) -> None:
     store = FileRecurringChatsStore(path=tmp_path / RECURRING_CHATS_FILENAME)
-    written = RecurringChatsFile(chats={"routine:morning-digest": _replacement_in_flight_entry()})
+    written = RecurringChatsFile(chats={_DIGEST_KEY: _replacement_in_flight_entry()})
 
     store.write(written)
 
@@ -129,10 +134,10 @@ def test_a_write_followed_by_a_read_returns_the_call_in_flight_with_every_field(
 
 def test_a_write_that_fails_part_way_leaves_the_earlier_file_and_no_temporary_file(tmp_path: Path) -> None:
     path = tmp_path / RECURRING_CHATS_FILENAME
-    FileRecurringChatsStore(path=path).write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+    FileRecurringChatsStore(path=path).write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
     earlier_bytes = path.read_bytes()
     larger = RecurringChatsFile(
-        chats={"update": _replacement_in_flight_entry(), "routine:morning-digest": _replacement_in_flight_entry()}
+        chats={_UPDATE_KEY: _replacement_in_flight_entry(), _DIGEST_KEY: _replacement_in_flight_entry()}
     )
 
     result = subprocess.run(
@@ -164,7 +169,7 @@ def test_a_file_of_a_newer_version_is_neither_read_nor_overwritten(tmp_path: Pat
     with pytest.raises(UnknownRecurringChatsVersionError, match="version 2"):
         store.read()
     with pytest.raises(UnknownRecurringChatsVersionError, match="version 2"):
-        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+        store.write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
     assert path.read_text() == newer
 
 
@@ -193,7 +198,7 @@ def test_a_file_that_does_not_fit_is_not_read_as_empty_and_not_replaced(tmp_path
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
         store.read()
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
-        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+        store.write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
     assert path.read_text() == unreadable
 
 
@@ -205,7 +210,7 @@ def test_a_file_that_cannot_be_opened_is_not_read_as_empty_and_not_replaced(tmp_
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
         store.read()
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
-        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+        store.write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
     assert path.is_dir() and list(path.iterdir()) == []
 
 
@@ -218,5 +223,37 @@ def test_a_file_that_is_not_utf_8_is_not_read_as_empty_and_not_replaced(tmp_path
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
         store.read()
     with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
-        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+        store.write(RecurringChatsFile(chats={_UPDATE_KEY: _replacement_in_flight_entry()}))
     assert path.read_bytes() == not_utf_8
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("update", id="update"),
+        pytest.param("routine:morning-digest", id="routine"),
+        pytest.param("routine:" + "a1_.-" * 24, id="128_characters"),
+    ],
+)
+def test_a_key_of_lower_case_letters_digits_and_four_marks_is_accepted(key: str) -> None:
+    assert RecurringChatKey(key) == key
+    assert list(RecurringChatsFile.model_validate({"chats": {key: _replacement_in_flight_entry()}}).chats) == [key]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("routine:" + "a1_.-" * 24 + "x", id="129_characters"),
+        pytest.param("routine:Morning", id="upper_case"),
+        pytest.param("routine/morning", id="slash"),
+        pytest.param("routine morning", id="space"),
+        pytest.param("routine%3Amorning", id="percent"),
+        pytest.param("update\n", id="trailing_newline"),
+    ],
+)
+def test_a_key_outside_the_syntax_is_refused(key: str) -> None:
+    with pytest.raises(InvalidRecurringChatKeyError, match="key"):
+        RecurringChatKey(key)
+    with pytest.raises(ValidationError, match="key"):
+        RecurringChatsFile.model_validate({"chats": {key: _replacement_in_flight_entry()}})
