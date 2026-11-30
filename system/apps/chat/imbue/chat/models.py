@@ -1002,6 +1002,13 @@ class ChatCreationOutcome(FrozenModel):
     error: str = Field(
         default="", description="Why the create failed, as the provisional record holds it; '' on success"
     )
+    is_first_message_delivered: bool = Field(
+        default=False,
+        description=(
+            "Whether the chat's first message, when it has one, reached its agent: it rode a create that "
+            "succeeded, or the send that followed the create landed"
+        ),
+    )
 
 
 class ChatAccountBinding(FrozenModel):

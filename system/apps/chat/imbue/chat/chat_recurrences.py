@@ -29,6 +29,7 @@ from imbue.imbue_common.pure import pure
 
 # What a failed answer says when the create that failed left no reason of its own.
 _NO_REASON_GIVEN_DETAIL: Final[str] = "The chat could not be created."
+_OPENING_MESSAGE_NOT_TAKEN_DETAIL: Final[str] = "The chat's agent did not take the opening message."
 
 
 class InvalidRecurrenceRequestError(ChatAppError, ValueError):
@@ -122,6 +123,16 @@ def entry_of_first_recurrence_started(
     )
 
 
+@pure
+def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
+    """Why a call that would have created its key's chat failed, as its answer says it."""
+    if outcome is None:
+        return _NO_REASON_GIVEN_DETAIL
+    if outcome.is_created:
+        return _OPENING_MESSAGE_NOT_TAKEN_DETAIL
+    return outcome.error or _NO_REASON_GIVEN_DETAIL
+
+
 class RecurrenceDeps(FrozenModel):
     """What the runner needs from the manager, bound once."""
 
@@ -156,15 +167,19 @@ class RecurrenceRunner:
     def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> None:
         """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1), and answer the call.
 
-        A create that fails is undone: no chat exists, the key has no entry, and no answer is kept, so a repeat
-        of the request tries again.
+        The recurrence has started once the agent exists and has taken the opening message. Anything less is
+        undone: no chat exists, the key has no entry, and no answer is kept, so a repeat of the request tries
+        again.
         """
         created = self._deps.create_chat(call, chat_id)
         outcome = self._deps.wait_for_chat_creation(chat_id)
-        if outcome is None or not outcome.is_created:
+        if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
             self._deps.discard_created_chat(chat_id)
-            detail = outcome.error if outcome is not None and outcome.error else _NO_REASON_GIVEN_DETAIL
-            failed = RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
+            failed = RecurrenceFailed(
+                answer=FailedRecurrenceAnswer(
+                    outcome=RecurrenceOutcome.FAILED, detail=_failed_first_call_detail(outcome)
+                )
+            )
             self._deps.close_undone_first_call(key, failed)
             return
         started = RecurrenceStarted(

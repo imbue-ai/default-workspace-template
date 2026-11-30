@@ -12112,3 +12112,46 @@ def test_discarding_a_keys_first_chat_while_it_is_created_fails_the_call_and_des
     assert f"destroy {chat_id} --force" in argv_log.read_text().splitlines()
     assert manager.get_agent_by_id(chat_id) is None
     assert manager.get_provisional_chats() == []
+
+
+def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_call_and_destroys_the_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, last row: an agent that has not taken its opening message holds nothing, so it is
+    destroyed and the key's entry removed. A chat that launches fast on codex is switched fast once it is up,
+    so its first message is sent after the create rather than by it."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    settings = ChatSettingsStore(path=None)
+    settings.write(ChatSettings(fast_mode_default=FastModeMode.ON))
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, chat_settings=settings)
+    refused_sends: list[tuple[str, str]] = []
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        refused_sends.append((agent_info.id, text))
+        return SendOutcome.FAILED
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=deliver,
+        )
+    )
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, _digest_call(account=_openai_account()))
+    finally:
+        manager.stop()
+
+    create_line, destroy_line = argv_log.read_text().splitlines()
+    create_argv = create_line.split()
+    assert create_argv[0] == "create" and "--message" not in create_argv
+    chat_id = create_argv[create_argv.index("--id") + 1]
+    assert refused_sends == [(chat_id, _DIGEST_OPENING_MESSAGE)]
+    assert answer == RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.FAILED, detail="The chat's agent did not take the opening message."
+        )
+    )
+    assert destroy_line == f"destroy {chat_id} --force"
+    assert store.read() == RecurringChatsFile()
+    assert manager.get_agent_by_id(chat_id) is None
