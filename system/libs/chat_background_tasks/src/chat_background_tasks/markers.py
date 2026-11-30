@@ -321,11 +321,13 @@ def live_tasks_by_chat(root: Path) -> dict[str, list[BackgroundTask]]:
 def end_runners(root: Path, chat_id: str) -> list[BackgroundTask]:
     signalled: list[BackgroundTask] = []
     for task in read_markers(chat_dir(root, chat_id)):
+        if task.source is not TaskSource.RUN_IN_BACKGROUND:
+            continue
         if is_task_live(task):
             try:
                 os.killpg(task.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
             signalled.append(task)
-        remove_marker(root, chat_id, task.source, task.id, task.harness)
+        remove_marker(root, chat_id, task.source, task.id)
     return signalled
