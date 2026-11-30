@@ -4103,8 +4103,8 @@ class AgentManager:
         """Close a call that started a recurrence, and answer it under the names the chat has now.
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
-        message. The entry then stays in flight for the next start to settle, and the call stays the key's running
-        one, so that a repeat of the request gets this answer and no other call is taken for the key.
+        message. The entry then stays in flight, for the key's next call or the next start to finish, and the call
+        stays the key's running one, so that a repeat of the request gets this answer.
         """
         with self._lock:
             started = self._started_recurrence_locked(chat_id, answer)

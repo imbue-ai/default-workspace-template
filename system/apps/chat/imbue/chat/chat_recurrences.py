@@ -57,7 +57,6 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
-from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 
 logger = _loguru_logger
@@ -299,7 +298,7 @@ def replacement_handoff_record(
     project_label: str,
 ) -> ChatHandoffRecord:
     """The record's entry for a call in flight: a replacement that starts fresh, past the point a user can call it
-    off, holding nothing (the build log, fact 2: what an older build finishes cleanly after a rollback)."""
+    off, holding nothing: what an older build finishes cleanly after a rollback (spec section 6.4)."""
     return ChatHandoffRecord(
         handoff_id=handoff_id,
         phase=HandoffPhase.SWITCHING,
@@ -493,16 +492,8 @@ class RecurrenceRunner:
         handoff = replacement.handoff
         chat_id = replacement.chat_id
         previous_id = replacement.retiring.agent_id
-        undo = RecurrenceUndo(
-            chat_id=chat_id,
-            handoff_id=handoff.handoff_id,
-            request_id=replacement.call.request_id,
-            previous_agent_id=previous_id,
-            chat_name=handoff.chat_name,
-            failure=None,
-            next_agent_id=None,
-            is_renamed_aside=False,
-        )
+        is_renamed_aside = False
+        next_agent_id: str | None = None
         model_pick = (
             self._deps.read_model_pick(previous_id) if handoff.target_harness is replacement.retiring.harness else None
         )
@@ -512,11 +503,11 @@ class RecurrenceRunner:
             self._raise_unless_current(replacement)
             step = ReplacementStep.RENAME
             # Marked first: a rename mngr reports as failed, one that ran out of time, may have happened.
-            undo = undo.model_copy_update(to_update(undo.field_ref().is_renamed_aside, True))
+            is_renamed_aside = True
             self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
             self._raise_unless_current(replacement)
             step = ReplacementStep.CREATE
-            undo = undo.model_copy_update(to_update(undo.field_ref().next_agent_id, handoff.next_agent_id))
+            next_agent_id = handoff.next_agent_id
             successor_state = self._replacement.create_successor(
                 chat_id, _successor_creation(replacement), lambda: self._raise_unless_current(replacement)
             )
@@ -526,22 +517,21 @@ class RecurrenceRunner:
             self._deliver_opening_message(replacement)
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement, undo.next_agent_id)
+            self._end_call_of_deleted_chat(replacement, next_agent_id)
             return
         except SuccessorAccountError as e:
-            self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None))
-            return
+            detail = replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None)
         except SuccessorUntrackedError as e:
-            self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.TRACK, str(e), None))
-            return
+            detail = replacement_failure_detail(ReplacementStep.TRACK, str(e), None)
         except SuccessorModelError as e:
-            self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.MODEL, str(e), model_pick))
-            return
+            detail = replacement_failure_detail(ReplacementStep.MODEL, str(e), model_pick)
         except (ReplacementStepError, AgentStopError) as e:
-            logger.warning("Recurring chat {}: the {} step failed: {}", replacement.key, step.value, e)
-            self._undo(replacement.key, undo, replacement_failure_detail(step, str(e), model_pick))
+            detail = replacement_failure_detail(step, str(e), model_pick)
+        else:
+            self._commit(replacement)
             return
-        self._commit(replacement)
+        logger.warning("Recurring chat {}: {}", replacement.key, detail)
+        self._undo(replacement, next_agent_id, is_renamed_aside, detail)
 
     def _stop_previous_agent(self, chat_id: ChatId, agent_id: str) -> None:
         """Stop the previous agent, once a send already on its way to it has landed: that message belongs to the
@@ -689,7 +679,9 @@ class RecurrenceRunner:
                 "Recurring chat {}: the sends held during the call were not all delivered: {}", replacement.key, e
             )
 
-    def _undo(self, key: RecurringChatKey, undo: RecurrenceUndo, detail: str) -> None:
+    def _undo(
+        self, replacement: RecurrenceReplacement, next_agent_id: str | None, is_renamed_aside: bool, detail: str
+    ) -> None:
         """Undo a replacement that did not start, in reverse, and answer it ``failed``; or give its callers no answer,
         when it is the chat app's stop that cut the call short. An undo that fails leaves the call in flight."""
         ending: UnstartedRecurrenceEnding = (
@@ -697,13 +689,20 @@ class RecurrenceRunner:
             if self._deps.shutdown_event.is_set()
             else _failed(detail)
         )
-        undo = undo.model_copy_update(
-            to_update(undo.field_ref().failure, ending.answer if isinstance(ending, RecurrenceFailed) else None)
+        undo = RecurrenceUndo(
+            chat_id=replacement.chat_id,
+            handoff_id=replacement.handoff.handoff_id,
+            request_id=replacement.call.request_id,
+            previous_agent_id=replacement.retiring.agent_id,
+            chat_name=replacement.handoff.chat_name,
+            failure=ending.answer if isinstance(ending, RecurrenceFailed) else None,
+            next_agent_id=next_agent_id,
+            is_renamed_aside=is_renamed_aside,
         )
-        if not self._undo_in_mngr(undo) or not self._close_undone(key, undo):
-            self._deps.leave_undo_stuck(key, undo, ending)
+        if not self._undo_in_mngr(undo) or not self._close_undone(replacement.key, undo):
+            self._deps.leave_undo_stuck(replacement.key, undo, ending)
             return
-        self._deps.end_call(key, ending)
+        self._deps.end_call(replacement.key, ending)
 
     def _close_undone(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
         """Clear the undone call off the record and the key's entry, and hand the sends it held to the agent the chat
@@ -728,8 +727,8 @@ class RecurrenceRunner:
         return True
 
     def _undo_in_mngr(self, undo: RecurrenceUndo) -> bool:
-        """Destroy the next agent, then rename the previous one back, which the next one's name would block (the
-        build log, fact 1). False at the first that fails."""
+        """Destroy the next agent, then rename the previous one back, which the next one's name would block (spec
+        section 6.2). False at the first that fails."""
         if undo.next_agent_id is not None:
             try:
                 self._deps.destroy_agent(undo.next_agent_id)

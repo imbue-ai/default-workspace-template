@@ -308,7 +308,8 @@ def test_the_next_agent_on_another_harness_starts_on_that_harnesss_default_model
 
 
 def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_names_the_model(tmp_path: Path) -> None:
-    """Reading 23: the setting is not dropped for a default; the call fails, and says which setting was refused."""
+    """Spec section 6.2: a setting the next agent refuses fails the call, which falls back to nothing and says which
+    setting was refused."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     in_flight.workspace.is_model_apply_refused = True
     _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
