@@ -15631,3 +15631,32 @@ def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_
     abandoned = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
     assert filed_before.request.request_id in abandoned
     assert filed_after.request.request_id not in abandoned
+
+
+def test_the_requests_a_commit_that_could_not_write_the_record_noted_are_written_when_the_next_call_finishes_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 34: the ids are noted at the commit and kept with it, so the key's next call, which finishes the
+    commit, writes them into the key's entry."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    request_id = f"perm-{uuid4().hex}"
+    with chat.manager._lock:
+        chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {request_id}
+    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call(interrupt=True))
+    try:
+        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
+        record_store.is_refusing = True
+        mngr.release("archive")
+        _started(answer.result(timeout=30))
+        abandoned_while_unwritten = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
+        record_store.is_refusing = False
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert abandoned_while_unwritten == ()
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == (request_id,)
