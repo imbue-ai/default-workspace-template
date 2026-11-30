@@ -26,12 +26,16 @@ from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_handoffs import HandoffCancelledError
 from imbue.chat.chat_handoffs import HandoffDeps
 from imbue.chat.chat_handoffs import HandoffRunner
+from imbue.chat.chat_handoffs import HandoffStepError
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import INLINE_SUMMARY_MAX_BYTES
 from imbue.chat.chat_handoffs import ReplacementDeps
 from imbue.chat.chat_handoffs import ReplacementStepError
 from imbue.chat.chat_handoffs import ReplacementSteps
+from imbue.chat.chat_handoffs import SuccessorAccountError
+from imbue.chat.chat_handoffs import SuccessorCreateError
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
+from imbue.chat.chat_handoffs import SuccessorCreation
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import archive_rename_command
 from imbue.chat.chat_handoffs import archived_agent_name
@@ -65,6 +69,7 @@ from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
 from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
 from imbue.chat.testing import write_summary_for_request
 from imbue.concurrency_group.event_utils import ShutdownEvent
@@ -2195,10 +2200,16 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
     only a handoff needs."""
     bound: dict[str, Any] = dict(
         mngr_binary=str(workspace.tmp_path / "fake-mngr"),
+        work_dir=workspace.tmp_path / "work",
+        shutdown_event=ShutdownEvent.build_root(),
         get_agent_state=workspace.get_agent_state,
         get_agent_info=workspace.get_agent_info,
+        resolve_account=lambda account_id: _OPENAI_ACCOUNT,
         stop_agent=workspace.stop_agent,
+        destroy_agent=workspace.destroy_agent,
         note_agent_renamed=workspace.note_agent_renamed,
+        build_create_command=workspace.build_create_command,
+        get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
         now=lambda: _NOW,
     )
     return ReplacementSteps.build(ReplacementDeps(**{**bound, **overrides}), "Recurrence")
@@ -2304,3 +2315,192 @@ def test_the_archive_step_raises_mngrs_refusal_and_stops_nothing_and_writes_noth
 
     assert workspace.agents[first].name == "Chat-1" and "archived_at" not in workspace.agents[first].labels
     assert workspace.stopped == [] and workspace.record() == before
+
+
+def _successor_from_a_recipe(successor: str) -> SuccessorCreation:
+    """What a caller with a recipe of its own asks the create step for: another template than a chat's, and a
+    label beside the ones every agent of the chat carries."""
+    return SuccessorCreation(
+        agent_id=successor,
+        seq=2,
+        chat_name="Chat-1",
+        chat_title="Chat 1",
+        harness=HarnessType.CODEX,
+        account_id=_OPENAI_ACCOUNT.id,
+        project_label="inbox",
+        create_template=CreateTemplate.AUTOMATION,
+        labels=("routine=morning-digest",),
+    )
+
+
+def _nothing_to_check() -> None:
+    """The check before a create of a caller that has none."""
+
+
+def _no_account_to_resolve(account_id: str) -> Account:
+    raise UnknownAccountError(f"no such account: {account_id}")
+
+
+def test_the_create_step_creates_a_successor_from_the_template_and_with_the_labels_its_caller_names(
+    tmp_path: Path,
+) -> None:
+    """Run by itself: the create names the chat's membership and settings as every successor's does, and beside
+    them the template and the label of the caller. Creating is all it does; the state it returns is the
+    caller's to track."""
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+    chat_id = workspace.chat_id
+    specs: list[SuccessorCreateSpec] = []
+
+    def build(spec: SuccessorCreateSpec) -> list[str]:
+        specs.append(spec)
+        return workspace.build_create_command(spec)
+
+    created = _replacement_steps(workspace, build_create_command=build).create_successor(
+        chat_id, _successor_from_a_recipe(successor), _nothing_to_check
+    )
+
+    assert specs == [
+        SuccessorCreateSpec(
+            name="Chat 1",
+            chat_id=chat_id,
+            agent_id=successor,
+            harness=HarnessType.CODEX,
+            project_id="inbox",
+            account_id=_OPENAI_ACCOUNT.id,
+            extra_labels=(f"chat_id={chat_id}", "chat_seq=2", "autocompact=off", "routine=morning-digest"),
+            create_template=CreateTemplate.AUTOMATION,
+        )
+    ]
+    (create_line,) = workspace.argv_lines()
+    assert create_line == " ".join(workspace.build_create_command(specs[0])[1:])
+    assert create_line.endswith(
+        f"--label chat_id={chat_id} --label chat_seq=2 --label autocompact=off --label routine=morning-digest"
+    )
+    assert created == AgentStateItem(
+        id=successor,
+        name="Chat-1",
+        state="RUNNING",
+        labels={
+            "user_created": "true",
+            "display_name": "Chat 1",
+            "account": _OPENAI_ACCOUNT.id,
+            "project": "inbox",
+            "chat_id": str(chat_id),
+            "chat_seq": "2",
+            "autocompact": "off",
+            "routine": "morning-digest",
+        },
+        work_dir=str(tmp_path / "work"),
+        harness=HarnessType.CODEX,
+    )
+    assert successor not in workspace.agents and workspace.stopped == [] and workspace.record() == before
+
+
+def test_the_create_step_adopts_an_agent_already_under_the_successors_id_and_asks_nothing_of_mngr_or_the_account(
+    tmp_path: Path,
+) -> None:
+    workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    _track_archived_retiring_and_running_successor(workspace, first, successor)
+    checks: list[str] = []
+
+    adopted = _replacement_steps(workspace, resolve_account=_no_account_to_resolve).create_successor(
+        workspace.chat_id, _successor_from_a_recipe(successor), lambda: checks.append("checked")
+    )
+
+    assert adopted == workspace.get_agent_state(successor)
+    assert workspace.argv_lines() == [] and checks == []
+
+
+def test_the_create_step_creates_a_room_on_no_account(tmp_path: Path) -> None:
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    specs: list[SuccessorCreateSpec] = []
+
+    def build(spec: SuccessorCreateSpec) -> list[str]:
+        specs.append(spec)
+        return workspace.build_create_command(spec)
+
+    room = SuccessorCreation(
+        agent_id=successor,
+        seq=2,
+        chat_name="Chat-1",
+        chat_title="Chat 1",
+        harness=HarnessType.ROOM,
+        account_id="",
+        project_label="",
+    )
+    created = _replacement_steps(
+        workspace, resolve_account=_no_account_to_resolve, build_create_command=build
+    ).create_successor(workspace.chat_id, room, _nothing_to_check)
+
+    (spec,) = specs
+    assert (spec.account_id, spec.create_template, spec.harness) == ("", CreateTemplate.CHAT, HarnessType.ROOM)
+    assert "account" not in created.labels and created.harness is HarnessType.ROOM
+    assert [line.split(" ")[0] for line in workspace.argv_lines()] == ["create"]
+
+
+def test_the_create_step_raises_a_gone_account_before_any_create_and_writes_nothing(tmp_path: Path) -> None:
+    """A handoff answers a gone account with its failed phase. The step only raises, in the account store's words,
+    and the record keeps the phase it had."""
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+
+    with pytest.raises(SuccessorAccountError, match="^no such account: acct-openai$"):
+        _replacement_steps(workspace, resolve_account=_no_account_to_resolve).create_successor(
+            workspace.chat_id, _successor_from_a_recipe(successor), _nothing_to_check
+        )
+
+    assert workspace.argv_lines() == [] and workspace.record() == before
+
+
+def test_the_create_step_raises_a_failed_create_with_mngrs_last_words_and_writes_nothing(tmp_path: Path) -> None:
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    (workspace.fail_dir / "fail-create").write_text("")
+    before = workspace.record()
+
+    with pytest.raises(SuccessorCreateError) as raised:
+        _replacement_steps(workspace).create_successor(
+            workspace.chat_id, _successor_from_a_recipe(successor), _nothing_to_check
+        )
+
+    assert str(raised.value) == "mngr create exited with code 3\nNo provider account is signed in"
+    assert [line.split(" ")[0] for line in workspace.argv_lines()] == ["create"]
+    assert workspace.record() == before and successor not in workspace.agents
+
+
+def test_the_create_step_destroys_a_half_made_agent_that_holds_the_id_and_creates_once_more(tmp_path: Path) -> None:
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    (workspace.fail_dir / "dup-once").write_text("")
+
+    created = _replacement_steps(workspace).create_successor(
+        workspace.chat_id, _successor_from_a_recipe(successor), _nothing_to_check
+    )
+
+    assert created.id == successor
+    create_line, destroy_line, second_create_line = workspace.argv_lines()
+    assert destroy_line == f"destroy {successor} --force"
+    assert create_line == second_create_line and create_line.startswith(f"create Chat-1 --id {successor} ")
+
+
+def test_the_create_step_lets_its_caller_call_the_create_off_once_the_account_has_resolved(tmp_path: Path) -> None:
+    """The caller's check runs after the account is known to be there and before mngr is asked for anything, and
+    what it raises reaches the caller as it is: where a handoff refuses to create a successor it has no prompt
+    for."""
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    order: list[str] = []
+
+    def resolve(account_id: str) -> Account:
+        order.append("account resolved")
+        return _OPENAI_ACCOUNT
+
+    def refuse() -> None:
+        order.append("create called off")
+        raise HandoffStepError("nothing to tell the successor")
+
+    with pytest.raises(HandoffStepError, match="nothing to tell the successor"):
+        _replacement_steps(workspace, resolve_account=resolve).create_successor(
+            workspace.chat_id, _successor_from_a_recipe(successor), refuse
+        )
+
+    assert order == ["account resolved", "create called off"]
+    assert workspace.argv_lines() == []
