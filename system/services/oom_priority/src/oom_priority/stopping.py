@@ -50,6 +50,8 @@ WORKER_STOP_ARGV: Final[tuple[str, ...]] = (
 )
 # Stopping an agent runs mngr, which can take a while; the shell and the Screen answer at once.
 _AGENT_STOP_TIMEOUT_SECONDS: Final[float] = 120.0
+# The chat app runs its mngr stop under a 120 s bound of its own; waiting past it relays the chat app's answer.
+_CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 150.0
 _HTTP_TIMEOUT_SECONDS: Final[float] = 30.0
 _BAD_GATEWAY: Final[int] = 502
 _SERVICE_UNAVAILABLE: Final[int] = 503
@@ -124,12 +126,12 @@ def _detail_of(body: bytes) -> str:
     return str(document.get("detail", "")) if isinstance(document, dict) else text
 
 
-def _post(url: str, what: str) -> None:
+def _post(url: str, what: str, timeout_seconds: float = _HTTP_TIMEOUT_SECONDS) -> None:
     """POST to ``url`` with no body. Raises StopRefusedError with ``what``'s own refusal (a 5xx as 502), or 502
     when it cannot be reached."""
     request = urllib.request.Request(url, data=b"", method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=_HTTP_TIMEOUT_SECONDS):
+        with urllib.request.urlopen(request, timeout=timeout_seconds):
             return
     except urllib.error.HTTPError as error:
         detail = _detail_of(error.read())
@@ -153,6 +155,7 @@ def stop_chat(chat_id: str, endpoints: StopEndpoints) -> None:
     _post(
         f"{endpoints.chat_url}/api/chats/{quote(chat_id, safe='')}/stop",
         "the chat app",
+        _CHAT_STOP_TIMEOUT_SECONDS,
     )
 
 
