@@ -8,6 +8,7 @@ the registration library names for the boot to write and the gateway names to gu
 
 from app_manifest.primitives import RESERVED_APP_NAMES
 from app_registration import forward_port
+from imbue.app_sdk.identity import RequestIdentity, is_vouched_web_client_request
 from imbue.system_interface.workspace_routes import (
     CHAT_MESSAGE_ROUTE,
     WORKSPACE_ROUTE_PREFIX,
@@ -21,7 +22,6 @@ from share_gateway.web_client import (
     WEB_CLIENT_MARK_FIELD,
     WEB_CLIENT_ROUTE_PATH_PREFIX,
 )
-from workspace_layout.identity import RequestIdentity, is_vouched_web_client_request
 
 
 def test_the_gateway_vouches_for_paths_under_the_prefix_the_shell_serves_its_workspace_routes_at() -> (

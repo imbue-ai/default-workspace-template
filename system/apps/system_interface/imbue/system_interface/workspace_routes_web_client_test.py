@@ -3,14 +3,14 @@ import re
 import pytest
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
-from app_schema.testing import CROSS_SITE_FETCH_HEADERS
 from flask import Flask
 from flask.testing import FlaskClient
-from workspace_layout.identity import FETCH_MODE_HEADER
-from workspace_layout.identity import FETCH_SITE_HEADER
-from workspace_layout.identity import OTHER_ORIGIN_REFUSAL
-from workspace_layout.identity import RequestIdentity
 
+from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
+from imbue.app_sdk.identity import FETCH_MODE_HEADER
+from imbue.app_sdk.identity import FETCH_SITE_HEADER
+from imbue.app_sdk.identity import OTHER_ORIGIN_REFUSAL
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.workspace_routes import STATUS_ROUTE
 from imbue.system_interface.workspace_routes import WALLPAPER_ROUTE

@@ -18,7 +18,9 @@ from pydantic import SecretBytes
 from werkzeug.datastructures import MultiDict
 from werkzeug.test import TestResponse
 
-from app_schema.testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.identity import OTHER_ORIGIN_REFUSAL
+from imbue.app_sdk.identity import UNTRUSTED_LOOPBACK_REFUSAL
 from mock_messenger_test import RecordingLauncher
 from screen.errors import ScreenConfigurationError
 from screen.main import main
@@ -35,8 +37,6 @@ from screen.owner_gate import request_target_with_owner_token_redacted
 from screen.service import ScreenService
 from screen.serving import serve_in_background
 from testing import start_service_stack
-from workspace_layout.identity import OTHER_ORIGIN_REFUSAL
-from workspace_layout.identity import UNTRUSTED_LOOPBACK_REFUSAL
 
 # What a Modal tunnel's traffic arrives from inside the sandbox: not loopback, and with no forwarding headers.
 _TUNNEL: Final[dict[str, str]] = {"REMOTE_ADDR": "172.20.0.1"}

@@ -45,16 +45,16 @@ from pydantic import Field
 from pydantic import SecretBytes
 from werkzeug.datastructures import MultiDict
 
-from app_schema.routes import error_response
+from imbue.app_sdk.identity import FETCH_MODE_HEADER
+from imbue.app_sdk.identity import FETCH_SITE_HEADER
+from imbue.app_sdk.identity import OTHER_ORIGIN_REFUSAL
+from imbue.app_sdk.identity import is_from_another_origin
+from imbue.app_sdk.identity import is_loopback_address
+from imbue.app_sdk.identity import is_loopback_host
+from imbue.app_sdk.routes import error_response
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from screen.errors import ScreenConfigurationError
-from workspace_layout.identity import FETCH_MODE_HEADER
-from workspace_layout.identity import FETCH_SITE_HEADER
-from workspace_layout.identity import OTHER_ORIGIN_REFUSAL
-from workspace_layout.identity import is_from_another_origin
-from workspace_layout.identity import is_loopback_address
-from workspace_layout.identity import is_loopback_host
 
 OWNER_TOKEN_SHA256_FILE_ENV_VAR: Final[str] = "SCREEN_OWNER_TOKEN_SHA256_FILE"
 FRAME_ANCESTORS_ENV_VAR: Final[str] = "SCREEN_FRAME_ANCESTORS"

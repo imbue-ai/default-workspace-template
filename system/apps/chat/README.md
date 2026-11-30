@@ -156,7 +156,7 @@ observe`, its own supervised service) writes, and serves:
   whether lifecycle events are actually reaching this instance; `status` stays
   `ok` either way.
 - `GET /api/schema`: the OpenAPI document of these routes, built from the app's url map
-  (`system/libs/app_schema`), with the request and response models of the routes that
+  (the app SDK, `imbue.app_sdk`), with the request and response models of the routes that
   validate with pydantic published as schemas; the manifest's `api_schema_path`, which the
   visiting-agent primer links.
 - Agent-authored files by their absolute on-disk path (`file_serving.py`), so a
@@ -612,13 +612,48 @@ is not answered that chat. Where the workspace's own first chat already wears th
 name, the route answers it 409 and leaves that chat as it is, so an app that still seeds its
 onboarding conversation opens no second first chat and its turns are not shown.
 
+The seed body takes one more, optional, field: `first_message`, a message the
+chat sends as the user's own when its first agent launches (a workspace created
+from an app is seeded with `/install-app <url>`, so the agent's first turn sets
+the app up). It is kept in a file of its own beside the seed
+(`data/.apps/chat/chats/<chat-id>/seed_first_message.txt`), so it survives a
+restart of this app between the seed and the launch, and the chat's record
+stays the one a seed without it writes, which a chat app from before the field
+still reads. With an
+account signed in, the seed route launches the chat itself, at once (a first-run
+seed's waits for the provider page, below), and the
+create carries the message; with nothing signed in the chat waits like any
+seeded chat, and the launch the sign-in makes sends it. Whoever launches the
+chat first sends it: when the user signed in elsewhere and typed before
+anything had launched the chat, the seed's message rides the create and the
+user's words follow it through the send path once the agent is up. It is
+sent once. It is read only by the launch of a chat whose record names no agent
+yet, and that launch names one before its create starts, so no later launch,
+restart, or handoff sends it again; a create that fails takes its agent back
+off the record, which leaves the message for the page's "Try again" or for the
+launch after a restart. It reaches the agent as the user's
+first words would, the seeded conversation ahead of it, except that a slash
+command goes as it is and leaves the conversation pending for the first send
+after it: the words the launch itself brought, when it brought any, and
+otherwise the next message, one that waited while the agent was being created
+included. A chat launched as a room is not sent it: a room has no agent to act
+on one. A blank or absent `first_message` is a seed as it always was, and
+launches nothing.
+
 A new workspace's first chat is seeded by the chat app's own words rather than the Imbue Studio
-app's: a seed request with `is_first_run` and no turns opens the chat on `FIRST_RUN_WELCOME`
+app's: a seed request with `is_first_run` opens the chat on `FIRST_RUN_WELCOME`
 (the agent introducing itself, what Studio is for, and "**How do you want to start?**"), owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
 (below), "Describe what you want to make", "Get ideas for what to make" and "See what Studio can
-do", under the welcome's last turn, with the step its first conversation stands at (the tree,
-below). The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) lists what is connected
+do", under the last seeded turn, with the step its first conversation stands at (the tree,
+below). Such a request needs no turns. The ones it does bring follow the welcome, so the
+suggestions sit under the last of them: a workspace created with an app from the Imbue Studio app
+is seeded with `is_first_run`, one assistant turn saying what installing the app came to, and
+`/install-app <url>` as its `first_message`. A first-run chat with a first message is not launched
+by the seed route while the provider page is owed, whatever is signed in: the launch the owner's
+leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
+The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
+start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) lists what is connected
 under its lanes; the first account connected there is pinned as the workspace's default (see
 "Provider accounts"), and with two or more connected the page marks the default's row "Default"
 and gives every other row a button that pins that account instead. Every row ends in Remove, which
@@ -629,7 +664,8 @@ page's cream wash whatever theme the workspace wears (no dialog wears the cream 
 the chooser opened from anywhere else wears the workspace's look. Leaving
 the provider page with a provider connected starts the chat's agent at once, on the default account and with no
 message, as any sign-in's launch does: the agent says nothing until the user picks a suggestion or
-types, and that first send carries the welcome. For this chat the context block also says that
+types, and that first send carries the welcome (a seed's `first_message` is the one thing this
+launch sends, as above). For this chat the context block also says that
 this is the user's first conversation in a new workspace and that the agent reads
 `.agents/skills/first-run-onboarding/SKILL.md` before replying; the skill holds the reply to each
 start suggestion word for word, the questions and idea lists that follow "Get ideas for what to
@@ -638,7 +674,8 @@ Imbue Studio app that still asks what type of studio the user wants sends the an
 it is kept beside the seed in `first_run_context.txt` (the file that marks the chat as the first
 run's, empty when nothing was said), rides the same block without being shown, and is taken again
 from a first-run seed posted before the chat's first agent is launched, which answers the same
-chat rather than opening a second. Earlier versions started this chat's agent with a note of the
+chat rather than opening a second, with the turns and first message it was first seeded with.
+Earlier versions started this chat's agent with a note of the
 chat app's own (`<first-run-kickoff>`); the page still hides it in the transcripts that hold one.
 
 The workspace has one **main chat**, where a text with no chat of its own goes
@@ -1666,14 +1703,14 @@ agent, off the request thread).
 ## Who said what
 
 Every request reaches the chat app with the shell's `X-Imbue-Identity` header
-(`identity.py`; the keys are `workspace_layout.identity`): the owner, a signed-in
+(`identity.py`; the keys are `imbue.app_sdk.identity`): the owner, a signed-in
 person the workspace is shared with (`user:<id>`), or a visiting agent
 (`agent:<id>`). A present header that does not parse is refused with 400; only a
 missing or blank one reads as the owner (an in-workspace caller, such as a
 script), and only from loopback under a loopback `Host`, since the workspace's
 own browser is on loopback too; a request a browser marks as a page of another
 origin's is refused with 403 before any route runs (the request guard every app
-installs, `app_schema.request_guard`). Every route that delivers a person's words attributes them the same
+installs, `imbue.app_sdk.request_guard`). Every route that delivers a person's words attributes them the same
 way: the message route, a new chat's first message (the create's and the
 new-chat intake's), and the message that confirms a switch. A send from anyone but the owner is delivered
 to the harness as `[from: <name>] <text>` when the harness the words are for reads

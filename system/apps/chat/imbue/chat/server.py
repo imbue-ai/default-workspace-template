@@ -29,19 +29,6 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import ErrorResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import merge_route_tables
-from app_schema.api_schema import register_api_schema_route
-from app_schema.errors import InvalidRequestBodyError
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -54,10 +41,6 @@ from pydantic import Field
 from pydantic import ValidationError
 from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
-from workspace_layout.errors import InvalidLayoutValueError
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import is_owner_participant
-from workspace_layout.identity import participant_key_of
 from workspace_layout.primitives import BubbleKind
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY
@@ -65,6 +48,23 @@ from workspace_layout.shell_url import shell_base_url
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 from workspace_themes.flask_routes import register_workspace_theme_route
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import ErrorResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import merge_route_tables
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.errors import InvalidRequestBodyError
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts_endpoints
 from imbue.chat import focus_chat
 from imbue.chat import keybindings_endpoints
@@ -1213,7 +1213,7 @@ def _participant_picture_endpoint(key: str) -> Response:
     state = get_state()
     try:
         participant_key = ParticipantKey(key)
-    except InvalidLayoutValueError:
+    except InvalidIdentityValueError:
         return error_response(f"No participant {key!r}", 404)
     entry = state.roster.participant(participant_key)
     if entry is None or entry.profile_picture_url is None or not entry.profile_picture_url.startswith("/"):
@@ -2404,11 +2404,16 @@ def _seed_chat() -> Response:
     turns as its transcript (``chat_seed.py``), named ``MAIN_CHAT_NAME``: it is the workspace's first
     main chat (``main_chat.py``). Like every create, 503 until the agent list has been read from
     mngr once, so the Imbue Studio app's seeding retries rather than being refused; 409 when a chat
-    already wears that name.
+    already wears that name. A body with a ``first_message`` has the chat send it as the user's own
+    when its first agent launches (``AgentManager.seed_chat``): the answer is the same either way,
+    and the launch, when an account is signed in to make it on, goes on after it. A body with
+    ``is_first_run`` opens the chat on ``FIRST_RUN_WELCOME``, with the body's own turns after it, and
+    holds a first message until the owner leaves the provider page it owes them.
 
-    A seed with ``is_first_run`` is answered the first-run chat that exists instead, whoever opened it. A seed
-    that carries turns is not: where the workspace's own first chat (``first_boot_welcome.py``) wears the name,
-    it is answered 409 like any other taken name, and that chat is left as it is.
+    A seed with ``is_first_run`` is answered the first-run chat that exists instead, whoever opened it, and
+    that chat takes neither the seed's turns nor its first message. A seed with no ``is_first_run`` is not
+    answered it: where the workspace's own first chat (``first_boot_welcome.py``) wears the name, it is
+    answered 409 like any other taken name, and that chat is left as it is.
     """
     agent_manager: AgentManager = get_state().agent_manager
     if not agent_manager.is_agent_list_known():
@@ -2425,10 +2430,14 @@ def _seed_chat() -> Response:
     try:
         if seed_request.is_first_run:
             created = agent_manager.seed_chat(
-                MAIN_CHAT_NAME, FIRST_RUN_WELCOME, first_run_context=seed_request.context, is_first_run=True
+                MAIN_CHAT_NAME,
+                (*FIRST_RUN_WELCOME, *seed_request.turns),
+                seed_request.first_message,
+                first_run_context=seed_request.context,
+                is_first_run=True,
             )
         else:
-            created = agent_manager.seed_chat(MAIN_CHAT_NAME, seed_request.turns)
+            created = agent_manager.seed_chat(MAIN_CHAT_NAME, seed_request.turns, seed_request.first_message)
     except AgentNameConflictError as e:
         # The workspace opens the same chat itself (``first_boot_welcome.py``), on a thread that may get in
         # between the look for the chat above and this seed.

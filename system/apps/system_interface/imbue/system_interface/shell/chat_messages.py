@@ -15,8 +15,8 @@ from typing import Final
 import httpx
 from loguru import logger
 from pydantic import Field
-from workspace_layout.identity import IDENTITY_HEADER
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.data_types import AppInventoryEntry

@@ -9,7 +9,6 @@ an operation's name never change while a client that uses them is supported.
 
 from typing import Final
 
-from app_schema.api_schema import ErrorResponse
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import StrictBool
@@ -25,6 +24,7 @@ from workspace_update_control.state import UpdateStartFailureCode
 from workspace_update_control.state import UpdateStartedBy
 from workspace_update_control.state import UpdateVerdict
 
+from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.imbue_common.frozen_model import FrozenModel
 
 WORKSPACE_STATUS_SCHEMA: Final[int] = 1

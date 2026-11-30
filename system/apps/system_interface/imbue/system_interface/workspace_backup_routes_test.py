@@ -30,8 +30,8 @@ from workspace_backups.snapshots import BackupSnapshotLister
 from workspace_bare_scripts.backup_lease import HOLDER_SETUP
 from workspace_bare_scripts.backup_lease import release_lease
 from workspace_bare_scripts.backup_lease import take_lease
-from workspace_layout.identity import RequestIdentity
 
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import identity_headers

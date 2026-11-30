@@ -10,6 +10,12 @@ _MANIFEST_PATH = Path(__file__).parent / "app.toml"
 _TOKEN = "0123abcd-._~XYZ"
 
 
+def test_the_manifest_declares_the_port_datalib_http_listens_on() -> None:
+    declared = tomllib.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))["ports"]
+
+    assert declared == [{"name": "http", "number": launcher.DEFAULT_PORT}]
+
+
 def test_the_token_file_is_where_datalib_http_publishes_it() -> None:
     assert launcher.token_file_path(Path("store")) == Path("store/system/api-token")
 

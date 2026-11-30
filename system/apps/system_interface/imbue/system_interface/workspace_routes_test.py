@@ -5,9 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app_schema.testing import CROSS_SITE_FETCH_HEADERS
-from app_schema.testing import OWNER_IDENTITY_HEADERS
-from app_schema.testing import assert_request_guard_refuses_unknown_provenance
 from flask import Flask
 from flask.testing import FlaskClient
 from host_backup.config import RESTIC_ENV_PATH
@@ -39,12 +36,15 @@ from workspace_initial_data.status import InitialDataStatus
 from workspace_initial_data.status import applied_status
 from workspace_initial_data.status import failed_status
 from workspace_initial_data.status import write_initial_data_record
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import OTHER_ORIGIN_REFUSAL
-from workspace_layout.identity import RequestIdentity
 from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_profile.timezone import USER_TIMEZONE_RELATIVE_PATH
 
+from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
+from imbue.app_sdk.app_testing import OWNER_IDENTITY_HEADERS
+from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import OTHER_ORIGIN_REFUSAL
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import identity_headers

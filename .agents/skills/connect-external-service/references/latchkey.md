@@ -133,6 +133,21 @@ gated by the `github-git` scope: `github-git-read` covers clone and fetch,
 `https://github.com/<owner>/<repo>[.git]` URLs are supported; prefer one-shot `-c`
 options over persisting the gateway URL or headers into git config.
 
+### Reading from GitHub's REST API
+
+A GitHub read permission covers a set of paths, and its name does not always
+say which. Ask for the one that covers the request you are about to make
+(scope `github-rest-api`):
+
+| To | Request | Permission |
+| --- | --- | --- |
+| list the user's own repositories | `GET /user/repos` | `github-read-user` |
+| read a repository you can name | `GET /repos/<owner>/<repo>/...` | `github-read-repos` |
+| list another account's repositories | `GET /users/<name>/repos` | `github-read-all` |
+
+`github-read-repos` does not cover either list. Cloning or fetching is not the
+REST API: it is `github-git-read` under the scope `github-git`, above.
+
 ### Using multiple accounts
 
 Credentials can be associated with a specific account, and a service can hold

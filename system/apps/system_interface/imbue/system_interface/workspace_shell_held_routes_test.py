@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app_schema.testing import OWNER_IDENTITY_HEADERS
 from flask import Flask
 from flask.testing import FlaskClient
 from flask.typing import ResponseReturnValue
 
+from imbue.app_sdk.app_testing import OWNER_IDENTITY_HEADERS
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import registry_row_toml

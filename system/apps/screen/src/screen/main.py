@@ -10,6 +10,7 @@ from pydantic import Field
 
 from app_manifest.primitives import AppUrl
 from app_manifest.registry import register_app
+from imbue.app_sdk.identity import LOOPBACK_HOSTNAMES
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import log_span
 from screen.band_sweep import BandSweeper
@@ -51,7 +52,6 @@ from screen.stack import ScreenStack
 from screen.stack import describe_missing_browser_install
 from screen.supervisor import SupervisorctlClient
 from screen.windows import DisplayWindowTools
-from workspace_layout.identity import LOOPBACK_HOSTNAMES
 
 # The app's fixed wiring, relative to the repo root every supervised program runs from.
 MANIFEST_PATH: Final[Path] = Path("system/apps/screen/app.toml")

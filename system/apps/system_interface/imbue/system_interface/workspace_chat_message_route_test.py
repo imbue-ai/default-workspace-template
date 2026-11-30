@@ -4,13 +4,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app_schema.testing import CROSS_SITE_FETCH_HEADERS
 from flask import Flask
 from flask import request
 from flask.typing import ResponseReturnValue
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import RequestIdentity
 
+from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import identity_headers
 from imbue.system_interface.shell.testing import registry_row_toml

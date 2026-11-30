@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
-from app_schema.api_schema import build_openapi_document
 from flask import Flask
 
+from imbue.app_sdk.api_schema import build_openapi_document
 from imbue.system_interface.workspace_routes import WORKSPACE_OPERATION_BY_ROUTE
 from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_PREFIX
 from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_TABLE
