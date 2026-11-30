@@ -340,3 +340,46 @@ def test_an_agent_with_no_recurrence_belongs_to_the_one_before_it() -> None:
 
     assert RECURRENCE_START_FIELD not in into_no_id
     assert RECURRENCE_START_FIELD not in back_into_a
+
+
+def test_a_chat_with_no_recurrence_ids_has_exactly_todays_switches() -> None:
+    handoff, fresh_start = _switches(
+        (
+            _segment("agent-first", 1, 1, HarnessType.CLAUDE, started_at=_started_at(1)),
+            _segment(
+                "agent-second", 2, 1, HarnessType.CODEX, opening_message=("m-2", "Carry on"), started_at=_started_at(2)
+            ),
+            _segment("agent-third", 3, None, HarnessType.CLAUDE, is_fresh_start=True, started_at=_started_at(3)),
+        )
+    )
+
+    assert handoff == {
+        "type": "agent_switch",
+        "event_id": "agent-first:switch:1",
+        "timestamp": "2026-09-01T12:01:00+00:00",
+        "source": "chat",
+        "agent_id": "agent-second",
+        "from_agent_id": "agent-first",
+        "to_agent_id": "agent-second",
+        "from_harness": "claude",
+        "to_harness": "codex",
+        "seq": 1,
+        "message_id": "m-2",
+        "message": "Carry on",
+        "is_fresh_start": False,
+    }
+    assert fresh_start == {
+        "type": "agent_switch",
+        "event_id": "agent-first:switch:2",
+        "timestamp": "2026-09-01T12:02:00+00:00",
+        "source": "chat",
+        "agent_id": "agent-third",
+        "from_agent_id": "agent-second",
+        "to_agent_id": "agent-third",
+        "from_harness": "codex",
+        "to_harness": "claude",
+        "seq": 2,
+        "message_id": None,
+        "message": None,
+        "is_fresh_start": True,
+    }
