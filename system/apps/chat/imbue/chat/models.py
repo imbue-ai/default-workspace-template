@@ -1,6 +1,7 @@
 from datetime import datetime
 from enum import auto
 from pathlib import Path
+from typing import Self
 
 from chat_background_tasks.markers import TaskSource
 from pydantic import Field
@@ -974,20 +975,30 @@ class CreateChatRequest(FrozenModel):
     )
 
 
+class ContradictoryChatCreationOutcomeError(ValueError):
+    """An outcome that says both that the chat was created and that it was not."""
+
+
 class ChatCreationOutcome(FrozenModel):
     """How a chat's ``mngr create`` ended, for a caller that waited for it."""
 
     is_created: bool = Field(description="Whether the chat now runs on its agent")
-    error: str = Field(
-        default="", description="Why the create failed, as the provisional record holds it; '' on success"
-    )
+    error: str = Field(default="", description="Why no chat was created, when a reason is known; '' on success")
     is_first_message_delivered: bool = Field(
         default=False,
         description=(
-            "Whether the chat's first message, when it has one, reached its agent: it rode a create that "
-            "succeeded, or the send that followed the create landed"
+            "Whether the first message of a chat that was created, when it has one, reached its agent: it rode "
+            "the create, or the send that followed the create landed"
         ),
     )
+
+    @model_validator(mode="after")
+    def _check_only_a_created_chat_took_a_message_and_only_a_failed_create_has_a_reason(self) -> Self:
+        if self.is_first_message_delivered and not self.is_created:
+            raise ContradictoryChatCreationOutcomeError("a chat that was not created took its first message")
+        if self.is_created and self.error:
+            raise ContradictoryChatCreationOutcomeError(f"a chat that was created has a failure: {self.error}")
+        return self
 
 
 class ChatAccountBinding(FrozenModel):
