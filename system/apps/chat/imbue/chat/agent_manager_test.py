@@ -8631,6 +8631,30 @@ def test_a_handoff_off_an_agent_of_no_recurrence_creates_its_successor_exactly_a
     assert successor is not None and RECURRENCE_ID_LABEL_KEY not in successor.labels
 
 
+def test_a_handoff_off_an_agent_whose_recurrence_label_names_no_recurrence_goes_ahead_and_passes_nothing_on(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A label set by hand, or under a prefix a later build no longer reads, does not stop the user's switch."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    first = f"agent-{uuid4().hex}"
+    seed_agent_state(
+        manager,
+        first,
+        name="Chat-1",
+        labels={"display_name": "Chat 1", "account": "acct-anthropic", RECURRENCE_ID_LABEL_KEY: "morning"},
+    )
+    try:
+        manager.begin_handoff(ChatId(first), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(first))
+    finally:
+        manager.stop()
+
+    assert [entry.harness for entry in record.agents] == [HarnessType.CLAUDE, HarnessType.CODEX]
+    create_line = next(line for line in argv_log.read_text().splitlines() if line.startswith("create "))
+    assert RECURRENCE_ID_LABEL_KEY not in create_line and RECURRENCE_ID_ENV_VAR not in create_line
+
+
 def test_a_fresh_start_switch_is_pushed_as_one_so_the_page_shows_no_handoff(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:

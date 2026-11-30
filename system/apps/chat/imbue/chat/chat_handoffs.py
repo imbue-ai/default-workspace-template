@@ -83,6 +83,7 @@ from imbue.chat.models import ModelPick
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import InvalidRecurrenceIdError
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RecurrenceId
 from imbue.concurrency_group.errors import ConcurrencyGroupError
@@ -1214,7 +1215,7 @@ class HandoffRunner:
             harness=handoff.target_harness,
             account_id=handoff.target_account_id,
             project_label=handoff.project_label,
-            recurrence_id=self._recurrence_of(retiring.agent_id),
+            recurrence_id=self._recurrence_of(chat_id, retiring.agent_id),
         )
         try:
             return self._replacement.create_successor(
@@ -1227,12 +1228,21 @@ class HandoffRunner:
         self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
         return None
 
-    def _recurrence_of(self, agent_id: str) -> RecurrenceId | None:
+    def _recurrence_of(self, chat_id: ChatId, agent_id: str) -> RecurrenceId | None:
         """The recurrence the agent's ``recurrence_id`` label names, read off its tracked labels, since the record
-        has no field for it; None for an agent without the label, or one mngr no longer lists."""
+        has no field for it; None for an agent without the label, or one mngr no longer lists.
+
+        A label that names no recurrence is logged and passes nothing on: it must not stop the user's switch.
+        """
         agent_state = self._deps.get_agent_state(agent_id)
         label = None if agent_state is None else agent_state.labels.get(RECURRENCE_ID_LABEL_KEY)
-        return None if label is None else RecurrenceId(label)
+        if label is None:
+            return None
+        try:
+            return RecurrenceId(label)
+        except InvalidRecurrenceIdError as e:
+            logger.warning("Handoff of chat {}: agent {}'s successor joins no recurrence: {}", chat_id, agent_id, e)
+            return None
 
     def _track_successor_on_its_model(
         self, chat_id: ChatId, handoff_id: str, successor_state: AgentStateItem, handoff: ChatHandoffRecord
