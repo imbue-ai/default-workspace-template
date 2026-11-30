@@ -9331,6 +9331,23 @@ def test_a_writer_with_a_recurrence_id_stamps_a_record_an_older_writer_left_with
     assert record["recurrence_id"] == "recurrence-agent-1"
 
 
+def test_a_writer_never_replaces_the_run_records_recurrence_id(
+    tmp_path, monkeypatch
+) -> None:
+    """A critical-app pass in another recurring chat lands through the same apply, whose marker
+    mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert record["recurrence_id"] == "recurrence-agent-1"
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:

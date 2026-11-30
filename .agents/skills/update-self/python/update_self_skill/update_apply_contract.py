@@ -803,12 +803,14 @@ def read_run_status(repo_root: Path) -> RunStatus | None:
 def write_run_status(
     status: RunStatus, repo_root: Path, now: Callable[[], float]
 ) -> None:
-    """Persist ``status`` atomically (write-then-rename), stamping ``updated_at`` and the writing
-    process's recurrence id."""
+    """Persist ``status`` atomically (write-then-rename), stamping ``updated_at``.
+
+    A record with no recurrence id takes the writing process's, which puts it back after a writer
+    older than the field dropped it mid-run. A record that has one keeps it.
+    """
     status.updated_at = now()
-    recurrence_id = os.environ.get(ENV_RECURRENCE_ID)
-    if recurrence_id:
-        status.recurrence_id = recurrence_id
+    if status.recurrence_id is None:
+        status.recurrence_id = os.environ.get(ENV_RECURRENCE_ID) or None
     path = run_status_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     scratch = path.with_suffix(".json.tmp")
