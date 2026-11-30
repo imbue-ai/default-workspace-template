@@ -172,10 +172,18 @@ def wake_skill(
 ) -> WakeOutcome:
     """Section 6.4 of the spec: start a new recurrence of the routine's chat, wait for the turn, summarize."""
     deadline = clock.now() + timeout
-    adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id)
-    answer = chat_app.new_recurrence(
-        routine_id, title, slash_command_of(skill), request_id, adopt_chat_id, min(CALL_WAIT, deadline - clock.now())
-    )
+    try:
+        adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id)
+        answer = chat_app.new_recurrence(
+            routine_id,
+            title,
+            slash_command_of(skill),
+            request_id,
+            adopt_chat_id,
+            min(CALL_WAIT, deadline - clock.now()),
+        )
+    except ChatAppError as e:
+        return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
     assert isinstance(answer, RecurrenceStarted)
     on_chat_known(answer.chat_id)
     try:
