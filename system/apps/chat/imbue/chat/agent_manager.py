@@ -4411,8 +4411,8 @@ class AgentManager:
             return self._recurrence_calls_by_key.pop(key)
 
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
-        """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
-        recurrence 1.
+        """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat takes up the chat the
+        call names (spec section 5.3), or else gets a new one, on its recurrence 1.
 
         The key's entry is written with the call in flight before anything is created, so that a restart in the
         middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
