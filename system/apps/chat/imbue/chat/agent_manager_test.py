@@ -1879,7 +1879,9 @@ def test_a_first_run_chat_nobody_has_sent_to_takes_a_turn_and_a_first_message_ha
         assert record is not None and record.is_seed_only
         assert record.agents[0].final_event_count == 5
         assert read_seed_first_message(chat_dir) == _SEED_FIRST_MESSAGE
-        moved = offered_at_first.model_copy(update={"after_event_id": seed_event_id(chat_id, 4)})
+        moved = offered_at_first.model_copy_update(
+            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, 4))
+        )
         assert manager.get_chat_suggestions(chat_id) == moved
         assert manager.get_remembered_suggestions(chat_id) == (moved,)
         assert evicted == [opened.chat_id]
