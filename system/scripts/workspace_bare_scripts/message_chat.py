@@ -946,6 +946,21 @@ def _build_parser() -> argparse.ArgumentParser:
         "and print its answer as JSON.",
     )
     recurrence.add_argument(
+        "--template",
+        metavar="NAME",
+        help=f"The create template of the recurrence's agent; {DEFAULT_RECURRENCE_TEMPLATE} when absent.",
+    )
+    recurrence.add_argument(
+        "--account",
+        metavar="ID",
+        help="The account the recurrence runs on; the chat's own when absent.",
+    )
+    recurrence.add_argument(
+        "--adopt-chat",
+        metavar="CHAT_ID",
+        help="An existing ordinary chat to enter under the key, when the key has no chat yet.",
+    )
+    recurrence.add_argument(
         "--request-id",
         metavar="ID",
         help="This call's own id, the same on every repeat of it.",
@@ -1111,13 +1126,15 @@ def main(
             RecurrenceRequest(
                 key=args.recurrence_key,
                 title=args.name,
-                template=DEFAULT_RECURRENCE_TEMPLATE,
+                template=DEFAULT_RECURRENCE_TEMPLATE
+                if args.template is None
+                else args.template,
                 labels=_parse_labels(parser, args.label),
                 opening_message=text,
                 request_id=args.request_id,
-                is_interrupting=False,
-                account=None,
-                adopt_chat_id=None,
+                is_interrupting=args.interrupt,
+                account=args.account,
+                adopt_chat_id=args.adopt_chat,
             ),
         )
     if args.create:
