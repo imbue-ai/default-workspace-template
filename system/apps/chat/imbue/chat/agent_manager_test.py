@@ -14190,3 +14190,33 @@ def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_b
     assert entry_after_the_refusal.in_flight.request_id == refused_call.request_id
     assert following.answer.recurrence == 2
     assert answer_to_the_refused_call.answer.recurrence == 3
+
+
+def test_a_recurrence_whose_chat_is_deleted_and_whose_next_agent_cannot_be_destroyed_keeps_the_key_until_it_is(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2's warning: an undo that cannot destroy the next agent removes nothing more; the key's next
+    call destroys it, and then finds no chat under the key, so it creates one."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+        assert in_flight is not None
+        chat.manager.destroy_chat(chat.chat_id)
+        mngr.refuse("next", f"destroy {in_flight.next_agent_id}")
+        mngr.release("create")
+        failed = _failed(answer.result(timeout=30))
+        entry_while_stuck = chat.pointer_store.read().chats.get(_DIGEST_KEY)
+        mngr.stop_refusing("next")
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert failed.answer.detail == "The chat was deleted while its recurrence was starting."
+    assert entry_while_stuck is not None and entry_while_stuck.in_flight == in_flight
+    assert mngr.lines().count(f"destroy {in_flight.next_agent_id} --force") == 2
+    assert following.answer.is_chat_created and following.chat_id != chat.chat_id
