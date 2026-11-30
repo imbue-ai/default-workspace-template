@@ -14800,3 +14800,17 @@ def test_a_working_chat_named_to_take_up_by_a_call_that_may_interrupt_it_is_repl
 
     assert started.answer.is_busy_replaced is True and started.chat_id == chat.chat_id
     assert mngr.lines()[0] == f"stop {_ROUTINE_ID}"
+
+
+def test_a_chat_named_to_take_up_whose_agents_account_was_signed_out_is_refused_signed_out(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.4: the next agent runs on the account the chat is on, and the chat app does not fall back."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, is_account_labelled=True)
+    delete_account(chat.account_id)
+    _signed_in_anthropic_account()
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is RecurrenceRefusalReason.SIGNED_OUT
