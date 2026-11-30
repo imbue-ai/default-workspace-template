@@ -169,6 +169,18 @@ def test_a_fresh_chat_still_unlisted_after_the_start_grace_is_a_failed_run(
     assert sum(clock.pauses) > 60
 
 
+def test_a_chat_list_that_cannot_be_read_fails_the_run_but_keeps_the_known_chat(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.is_list_refused = True
+    outcome, _, known = _wake(chat_app, clock, "agent-1")
+    assert outcome.outcome is RunOutcome.FAILED
+    assert "chat list" in outcome.summary
+    assert outcome.chat_id == "agent-1"
+    assert known == []
+    assert chat_app.calls == []
+
+
 def test_a_chat_app_unreachable_for_a_while_mid_turn_does_not_end_the_run(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
