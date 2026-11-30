@@ -709,6 +709,14 @@ def test_a_chat_app_without_the_create_route_hands_the_create_to_mngr(
         ([_CHAT_ID, "--label", "a=b", "-m", "x"], "apply only with --create"),
         (["--create", "--label", "novalue", "-m", "x"], "takes NAME=VALUE"),
         (["-m", "x"], "a chat id is required"),
+        ([_CHAT_ID, "--template", "chat", "-m", "x"], "only with --recurrence-key"),
+        ([_CHAT_ID, "--account", "a", "-m", "x"], "only with --recurrence-key"),
+        ([_CHAT_ID, "--adopt-chat", "c", "-m", "x"], "only with --recurrence-key"),
+        ([_CHAT_ID, "--request-id", "r", "-m", "x"], "only with --recurrence-key"),
+        (["--create", "--template", "chat", "-m", "x"], "only with --recurrence-key"),
+        (["--create", "--account", "a", "-m", "x"], "only with --recurrence-key"),
+        (["--create", "--adopt-chat", "c", "-m", "x"], "only with --recurrence-key"),
+        (["--create", "--request-id", "r", "-m", "x"], "only with --recurrence-key"),
     ],
 )
 def test_the_two_modes_refuse_each_others_arguments(
