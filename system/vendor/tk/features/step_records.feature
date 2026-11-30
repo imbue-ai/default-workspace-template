@@ -170,3 +170,12 @@ Feature: Step records (turn-bound progress markers)
     And the output should contain "Step of this run"
     And the output should not contain "Step of the last run"
     And the output should not contain "Step of the chat"
+
+  Scenario: Another agent of the same recurrence lists the recurrence's steps
+    # As after a switch inside the recurrence, which gives the chat a new agent
+    # carrying the same recurrence id.
+    When I run "ticket create 'Step before the switch' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket steps" as agent "digest-switched" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step before the switch"
