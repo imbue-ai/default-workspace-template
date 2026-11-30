@@ -50,6 +50,8 @@ ROUTINE_KEY_PREFIX: Final[str] = "routine:"
 _RECURRENCE_ANSWER_MODEL_BY_STATUS: Final[
     dict[int, type[RecurrenceStarted] | type[RecurrenceRefused] | type[RecurrenceFailed]]
 ] = {200: RecurrenceStarted, 409: RecurrenceRefused, 502: RecurrenceFailed}
+# One line per agent: its id, and the chat_id label every agent a chat moved to carries (empty on a chat's first).
+_AGENT_CHAT_FORMAT: Final[str] = "{id}|{labels.chat_id}"
 _EVENTS_PAGE_LIMIT: Final[int] = 200
 _ASSISTANT_MESSAGE_TYPE: Final[str] = "assistant_message"
 
@@ -290,14 +292,16 @@ class HttpChatApp(ChatAppInterface):
             env={**os.environ, **self.environ},
         )
 
+    # CLEANUP: drop this lookup with the chat a call names to take up, once the oldest release the desktop app
+    # updates in place carries newRecurrence.
     def find_chat(self, routine_id: RoutineId) -> str | None:
-        """An agent labelled for the routine, or the retired runner's for the same skill, so a chat that outlived
-        its state (a migrated automation, a routine removed and added again) is taken up rather than created
-        under a name mngr would refuse as taken."""
+        """The chat of an agent labelled for the routine, or of the retired runner's for the same skill: the agent's
+        chat_id label, else its own id, since a chat that changed agents is named by its first."""
         condition = f'labels.{ROUTINE_LABEL} == "{routine_id}" || labels.{LEGACY_AUTOMATION_LABEL} == "{routine_id}"'
         try:
             completed = self._run_mngr(
-                ["list", "--include", condition, "--ids", "--on-error", "continue"], LIST_TIMEOUT_SECONDS
+                ["list", "--include", condition, "--format", _AGENT_CHAT_FORMAT, "--on-error", "continue"],
+                LIST_TIMEOUT_SECONDS,
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             logger.warning("Could not look for an agent of the routine {}: {}", routine_id, e)
@@ -307,8 +311,11 @@ class HttpChatApp(ChatAppInterface):
                 "Could not look for an agent of the routine {}: mngr list exited {}", routine_id, completed.returncode
             )
             return None
-        ids = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
-        return ids[0] if ids else None
+        lines = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+        if not lines:
+            return None
+        agent_id, _, chat_id_label = lines[0].partition("|")
+        return chat_id_label.strip() or agent_id.strip()
 
     def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
         argv = [
