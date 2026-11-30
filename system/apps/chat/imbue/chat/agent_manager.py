@@ -4581,27 +4581,29 @@ class AgentManager:
         transition = chat.transition
         status = self._chat_status_locked(chat.chat_id, agent)
         harness = harness_for(replacement_account) if isinstance(replacement_account, Account) else None
+        # The account was resolved outside the lock; a switch or a rebind that landed since has moved the chat.
+        is_resolution_stale = (
+            resolved_for is None
+            or resolved_for.id != agent.id
+            or account_id_of(resolved_for.harness, resolved_for.labels) != account_id_of(agent.harness, agent.labels)
+        )
         refusal = replacement_refusal(
             ReplacementCheck(
                 is_room=agent.harness is HarnessType.ROOM,
                 converging_detail=_converging_detail_of(transition) if transition is not None else None,
                 status=status,
                 interrupt=call.interrupt,
-                account_refusal=_account_refusal_of(replacement_account, harness),
+                account_refusal=None if is_resolution_stale else _account_refusal_of(replacement_account, harness),
             )
         )
         if refusal is not None:
             return _answered_at_once(refusal)
-        if (
-            resolved_for is None
-            or resolved_for.id != agent.id
-            or not isinstance(replacement_account, Account)
-            or harness is None
-        ):
+        if is_resolution_stale or not isinstance(replacement_account, Account) or harness is None:
             return _answered_at_once(
                 RecurrenceRefused(
                     reason=RecurrenceRefusalReason.CONVERGING,
-                    detail=f"The chat of the recurring chat {key} moved to another agent while the call was taken in",
+                    detail=f"The chat of the recurring chat {key} moved to another agent or account while the call "
+                    "was taken in",
                 )
             )
         account = replacement_account

@@ -13957,7 +13957,9 @@ def _admit_against(
     window between the two holds is where a lane can go or a rebind can land."""
     with chat.manager._lock:
         admission = chat.manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, resolved_for, account)
-    return admission.answer.result(timeout=30)
+    if not admission.answer.done():
+        raise AssertionError("the call was admitted")
+    return admission.answer.result()
 
 
 def test_a_call_whose_account_runs_on_a_lane_this_build_lacks_is_refused_account_unavailable(
@@ -13976,4 +13978,25 @@ def test_a_call_whose_account_runs_on_a_lane_this_build_lacks_is_refused_account
         chat.manager.stop()
 
     assert refusal.reason is RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None and mngr.lines() == []
+
+
+def test_a_call_whose_chat_was_rebound_while_its_account_was_resolved_is_refused_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.4: the next agent runs on the chat's account, and a rebind that lands meanwhile changed it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    resolved_for = chat.manager.get_agent_by_id(chat.chat_id)
+    assert resolved_for is not None
+    rebound_to = _signed_in_anthropic_account()
+    seed_agent_state(
+        chat.manager, chat.chat_id, name=_DIGEST_CHAT_NAME, labels={**resolved_for.labels, "account": rebound_to}
+    )
+    try:
+        refusal = _refused(_admit_against(chat, _digest_call(), resolved_for, resolve_account(chat.account_id)))
+    finally:
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
     assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None and mngr.lines() == []
