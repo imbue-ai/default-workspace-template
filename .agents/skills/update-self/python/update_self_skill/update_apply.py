@@ -60,6 +60,7 @@ from update_self_skill.update_apply_contract import (
     read_last_good,
     read_marker,
     read_run_status,
+    recurrence_id_from_environ,
     rollback_lock_path,
     snapshots_root,
     write_emergency,
@@ -979,14 +980,19 @@ def _stop_update_worker(repo_root: Path, runner: Runner, dri_agent: str) -> None
     """Stop the worker the run record names, keeping it, so its idle session's memory is free
     for the apply's boots and build.
 
-    Only when ``dri_agent`` is the run's lead: a critical-app pass lands through this same
-    apply from another chat, possibly while the update's worker is still mid-work. By the
-    lead's apply the worker's ``done`` is in hand, and a retry's catch-up message starts it
-    again with its branch and conversation intact. A stop that fails holds the apply back no
-    more than a worker left running would.
+    Only when ``dri_agent`` is the run's lead, in the run's recurrence when both have one: a
+    critical-app pass lands through this same apply from another chat, possibly while the
+    update's worker is still mid-work, and every update in the one Updates chat has the same
+    lead's name. By the lead's apply the worker's ``done`` is in hand, and a retry's catch-up
+    message starts it again with its branch and conversation intact. A stop that fails holds
+    the apply back no more than a worker left running would.
     """
     status = read_run_status(repo_root)
-    if status is None or not dri_agent or status.chat_agent_name != dri_agent:
+    if (
+        status is None
+        or not dri_agent
+        or not status.is_run_of(dri_agent, recurrence_id_from_environ())
+    ):
         return
     worker = status.worker_agent_name
     if not worker:

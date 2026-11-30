@@ -9116,6 +9116,40 @@ def test_another_chats_apply_leaves_a_running_updates_worker_alone(
 
 
 @pytest.mark.parametrize(
+    ("run_recurrence_id", "lead_recurrence_id", "is_worker_stopped"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-2", False),
+        ("recurrence-agent-1", "recurrence-agent-1", True),
+        ("recurrence-agent-1", None, True),
+        (None, "recurrence-agent-2", True),
+    ],
+)
+def test_an_apply_stops_the_worker_only_of_its_leads_own_recurrence(
+    apply_repo: Path,
+    monkeypatch,
+    run_recurrence_id: str | None,
+    lead_recurrence_id: str | None,
+    is_worker_stopped: bool,
+) -> None:
+    """Every update in the Updates chat has the same lead's name, so a later recurrence's apply
+    must not stop the worker an earlier run's record names; with no id on a side, the name decides."""
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _record_delegated_run(apply_repo, monkeypatch)
+    monkeypatch.delenv("MINDS_RECURRENCE_ID", raising=False)
+    if lead_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", lead_recurrence_id)
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    assert runner.argvs_starting("mngr", "stop") == (
+        [["mngr", "stop", "update-self"]] if is_worker_stopped else []
+    )
+
+
+@pytest.mark.parametrize(
     ("stop_outcome", "expected_warning"),
     [
         (
