@@ -59,9 +59,7 @@ mirror datalib keeps of the user's data, shared by the skill and the app;
 data that belongs to one app stays in that app's `data/.apps/<app>/`, whether
 or not datalib manages it.
 There is one store; a second would need a program, port, token and window of
-its own. The folder is not listed in `data/README.md` or in the layout rule
-(`docs/system/blueprint/workspace-app-model/contracts.md` section 17) while
-datalib is unannounced; it appears when the skill is first used.
+its own. The folder appears when the skill is first used.
 
 ## The token
 
