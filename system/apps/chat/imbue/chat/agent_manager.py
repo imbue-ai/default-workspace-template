@@ -2749,6 +2749,7 @@ class AgentManager:
                     opening_message_id=entry.opening_message_id,
                     opening_message=entry.opening_message,
                     is_fresh_start=entry.is_fresh_start,
+                    started_at=entry.started_at,
                 )
             )
         return segments

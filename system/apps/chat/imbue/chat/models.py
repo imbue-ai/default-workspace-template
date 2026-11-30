@@ -911,6 +911,9 @@ class ChatSegmentInfo(FrozenModel):
     is_fresh_start: bool = Field(
         default=False, description="Whether the handoff that started this agent asked for no summary (a fresh start)"
     )
+    started_at: datetime | None = Field(
+        default=None, description="When the agent's entry in the chat's record began; None for a chat with no record"
+    )
 
 
 class ChatListResponse(FrozenModel):

@@ -120,6 +120,7 @@ from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import TranscriptSegment
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.compaction_status import compact_command_instructions
@@ -414,6 +415,8 @@ def chat_transcript_of(state: ChatAppState, chat_id: ChatId) -> ChatTranscript |
                 opening_message_id=segment.opening_message_id,
                 opening_message=segment.opening_message,
                 is_fresh_start=segment.is_fresh_start,
+                recurrence=recurrence_membership_of_labels(segment.agent.id, segment.agent.labels),
+                started_at=segment.started_at,
             )
             for segment in segments
         ),

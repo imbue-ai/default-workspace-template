@@ -142,6 +142,8 @@ from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
 from imbue.chat.server import _agent_switch_options
@@ -6378,6 +6380,66 @@ def test_a_two_member_chats_subagent_reads_resolve_by_member(client: FlaskClient
     assert archived.get_json() == {"events": [], "metadata": None}
     assert stranger.status_code == 404
     assert stranger.get_json()["detail"] == f"Chat '{first}' has no agent 'agent-stranger'"
+
+
+def _recurring_chat_of_three_agents(app: Flask, tmp_path: Path, unlisted: frozenset[int] = frozenset()) -> list[str]:
+    """A chat whose record lists three claude agents, each with one user turn: two of a first recurrence, both
+    archived, then the first of a second recurrence, numbered 2, which runs. mngr lists every agent but those at the
+    1-based places in ``unlisted``. Returns the three ids in order."""
+    agent_ids = [f"agent-{uuid4().hex}" for _ in range(3)]
+    recurrence_labels = [
+        {RECURRENCE_ID_LABEL_KEY: f"recurrence-{agent_ids[0]}", RECURRENCE_SEQ_LABEL_KEY: "1"},
+        {RECURRENCE_ID_LABEL_KEY: f"recurrence-{agent_ids[0]}", RECURRENCE_SEQ_LABEL_KEY: "1"},
+        {RECURRENCE_ID_LABEL_KEY: f"recurrence-{agent_ids[2]}", RECURRENCE_SEQ_LABEL_KEY: "2"},
+    ]
+    manager: AgentManager = state_of(app).agent_manager
+    for seq, (agent_id, labels) in enumerate(zip(agent_ids, recurrence_labels, strict=True), start=1):
+        if seq in unlisted:
+            continue
+        is_archived = seq < 3
+        name = f"archived-{seq}-Chat-1-{agent_id}" if is_archived else "Chat-1"
+        state_dir = _track_claude_agent(app, agent_id, name, tmp_path / f"config-{seq}")
+        _write_claude_session(
+            tmp_path / f"config-{seq}", f"session-{seq}", [_user_event(f"u-{seq}", "2026-09-01T12:00:00Z", "Run")]
+        )
+        (state_dir / "claude_session_id_history").write_text(f"session-{seq}\n")
+        with manager._lock:
+            agent = manager._agents[agent_id]
+            manager._agents[agent_id] = agent.model_copy_update(
+                to_update(agent.field_ref().state, "STOPPED" if is_archived else "RUNNING"),
+                to_update(agent.field_ref().labels, labels),
+            )
+    manager._chat_record_store.write(
+        ChatRecord(
+            chat_id=ChatId(agent_ids[0]),
+            agents=(
+                make_chat_agent_entry(1, agent_ids[0], is_archived=True, final_event_count=1),
+                make_chat_agent_entry(2, agent_ids[1], is_archived=True, final_event_count=1),
+                make_chat_agent_entry(3, agent_ids[2], is_archived=False),
+            ),
+        )
+    )
+    manager.refresh_chat_records()
+    return agent_ids
+
+
+def _switches(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [event for event in events if event["type"] == "agent_switch"]
+
+
+def test_a_recurring_chats_read_draws_the_divider_where_its_second_recurrence_begins(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Spec section 10.1: the switch into the first agent of a recurrence carries that agent's number and the time
+    its record entry began; a switch inside a recurrence carries nothing."""
+    first, _second, third = _recurring_chat_of_three_agents(app, tmp_path)
+
+    events = client.get(f"/api/chats/{first}/events").get_json()["events"]
+
+    inside, into_the_second = _switches(events)
+    assert "recurrence_start" not in inside
+    assert into_the_second["to_agent_id"] == third
+    assert into_the_second["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T12:03:00+00:00"}
 
 
 def _recording_app(tmp_path: Path) -> tuple[Flask, Path]:
