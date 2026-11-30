@@ -8826,6 +8826,32 @@ def test_a_writer_never_replaces_the_run_records_recurrence_id(
     assert record["recurrence_id"] == "recurrence-agent-1"
 
 
+def test_run_status_verdict_tells_its_own_run_from_another_by_the_recurrence_id(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Every update in the shared chat runs under the name Updates, so the name cannot tell an
+    earlier run's record from this run's."""
+    root = ["--repo-root", str(tmp_path)]
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-1")
+    assert update_self.main(["run-status", "start", *root]) == 0
+    _plant_marker(tmp_path)
+    update_apply_contract.clear_marker(tmp_path, landed_at=1234.0)
+
+    assert update_self.main(["run-status", "verdict", "UPDATED", *root]) == 0
+    own = _raw_run_record(tmp_path)
+    assert (own["verdict"], own["applied_at"]) == ("UPDATED", 1234.0)
+    assert own["recurrence_id"] == "recurrence-agent-1"
+
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-2")
+    assert update_self.main(["run-status", "verdict", "STUCK", *root]) == 0
+    fresh = _raw_run_record(tmp_path)
+    assert (fresh["verdict"], fresh["applied_at"]) == ("STUCK", None)
+    assert fresh["recurrence_id"] == "recurrence-agent-2"
+    assert fresh["chat_agent_name"] == "Updates"
+    assert "recurrence-agent-1" in capsys.readouterr().err
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:

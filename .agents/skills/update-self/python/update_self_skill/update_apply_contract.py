@@ -657,6 +657,20 @@ class RunStatus:
     stopped_agents: list[StoppedAgent] = field(default_factory=list)
     stopped_programs: list[str] = field(default_factory=list)
 
+    def is_run_of(self, chat_agent_name: str, recurrence_id: str | None) -> bool:
+        """Whether this records the run of the chat ``chat_agent_name`` in the recurrence
+        ``recurrence_id``.
+
+        By the recurrence id when both sides have one, since every update in the one Updates
+        chat runs under the same name.
+        """
+        if self.recurrence_id is not None and recurrence_id:
+            return self.recurrence_id == recurrence_id
+        # CLEANUP: once the oldest release the app updates in place writes recurrence_id, an id
+        # on one side alone means another run, and the name decides only when neither side has
+        # one (a run outside a recurring chat).
+        return self.chat_agent_name == chat_agent_name
+
     def to_json(self) -> str:
         payload: dict[str, object] = {
             "chat_agent_name": self.chat_agent_name,
@@ -737,6 +751,17 @@ class RunStatus:
         )
 
 
+def describe_run(chat_agent_name: str, recurrence_id: str | None) -> str:
+    """A run's chat, and its recurrence when it has one, for a message."""
+    name = chat_agent_name or "<unnamed>"
+    return f"{name} of {recurrence_id}" if recurrence_id else name
+
+
+def recurrence_id_from_environ() -> str | None:
+    """The recurrence this process's agent belongs to, or ``None`` outside a recurring chat."""
+    return os.environ.get(ENV_RECURRENCE_ID) or None
+
+
 def run_status_path(repo_root: Path) -> Path:
     return repo_root / STATE_DIR_REL / RUN_STATUS_FILENAME
 
@@ -810,7 +835,7 @@ def write_run_status(
     """
     status.updated_at = now()
     if status.recurrence_id is None:
-        status.recurrence_id = os.environ.get(ENV_RECURRENCE_ID) or None
+        status.recurrence_id = recurrence_id_from_environ()
     path = run_status_path(repo_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     scratch = path.with_suffix(".json.tmp")
