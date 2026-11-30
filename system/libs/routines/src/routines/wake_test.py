@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
 from routines.data_types import WakeOutcome
 from routines.mock_chat_app_test import RecurrenceCall
@@ -187,6 +188,20 @@ def test_a_refusal_for_any_other_reason_is_a_failed_run_in_the_chat_apps_words(
         outcome=RunOutcome.FAILED, summary="The chat's account was signed out.", chat_id="agent-1", warnings=()
     )
     assert chat_app.calls == [_call("agent-1")]
+    assert known == []
+
+
+def test_a_recurrence_that_failed_to_start_is_a_failed_run_in_the_chat_apps_words(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [RecurrenceFailed(detail="The next agent could not be created.")]
+
+    outcome, _, known = _wake(chat_app, clock, None)
+
+    assert outcome == WakeOutcome(
+        outcome=RunOutcome.FAILED, summary="The next agent could not be created.", chat_id=None, warnings=()
+    )
+    assert chat_app.calls == [_call(None)]
     assert known == []
 
 

@@ -5,10 +5,12 @@ from collections.abc import Callable
 from datetime import datetime
 from datetime import timedelta
 from typing import Final
+from typing import assert_never
 
 from loguru import logger
 
 from imbue.imbue_common.pure import pure
+from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.data_types import WakeOutcome
@@ -221,22 +223,21 @@ def wake_skill(
             )
         except ChatAppError as e:
             return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
-        if isinstance(answer, RecurrenceRefused) and answer.reason is RecurrenceRefusalReason.CONVERGING:
-            hold_up = answer.detail
-            clock.pause(RETRY_PAUSE_SECONDS)
-            continue
-        if (
-            isinstance(answer, RecurrenceRefused)
-            and answer.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
-            and adopt_chat_id is not None
-        ):
-            logger.info(
-                "The chat {} of {} may not be taken up; the routine gets a new chat", adopt_chat_id, routine_id
-            )
-            is_taking_up = False
-            continue
-        if isinstance(answer, RecurrenceRefused):
-            return WakeOutcome(outcome=RunOutcome.FAILED, summary=answer.detail, chat_id=known_chat_id, warnings=())
-        assert isinstance(answer, RecurrenceStarted)
-        return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
+        match answer:
+            case RecurrenceStarted():
+                return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
+            case RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING):
+                hold_up = answer.detail
+                clock.pause(RETRY_PAUSE_SECONDS)
+            case RecurrenceRefused(reason=RecurrenceRefusalReason.NOT_ADOPTABLE) if adopt_chat_id is not None:
+                logger.info(
+                    "The chat {} of {} may not be taken up; the routine gets a new chat", adopt_chat_id, routine_id
+                )
+                is_taking_up = False
+            case RecurrenceRefused() | RecurrenceFailed():
+                return WakeOutcome(
+                    outcome=RunOutcome.FAILED, summary=answer.detail, chat_id=known_chat_id, warnings=()
+                )
+            case _ as unreachable:
+                assert_never(unreachable)
     return WakeOutcome(outcome=RunOutcome.TIMED_OUT, summary=hold_up, chat_id=known_chat_id, warnings=())
