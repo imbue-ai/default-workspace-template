@@ -137,6 +137,7 @@ from imbue.chat.models import HandoffPhase
 from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import ModelPick
+from imbue.chat.models import NewRecurrenceRequest
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import SendMessageRequest
@@ -9274,3 +9275,27 @@ def test_the_body_the_routines_library_posts_with_no_account_is_taken_on_the_acc
     assert response.get_json()["outcome"] == "started"
     (create_line,) = argv_log.read_text().splitlines()
     assert f"--label account={signed_in_account}" in create_line
+
+
+def test_the_messaging_scripts_recurrence_request_is_the_routes_path_and_body_key_for_key(app: Flask) -> None:
+    """``message_chat.py --recurrence-key`` is standard-library only and carries its own copy of the route's path
+    and body: every key it sends is one the route's model reads, as the value it sent."""
+    request = message_chat.RecurrenceRequest(
+        key=_RECURRING_KEY,
+        title="Updates",
+        template="automation",
+        labels={"routine": "morning-digest"},
+        opening_message="/update-self",
+        request_id="request-7f3a",
+        is_interrupting=True,
+        account="acct-1",
+        adopt_chat_id="agent-0123456789abcdef0123456789abcdef",
+    )
+    body = message_chat.recurrence_request_body(request)
+
+    assert NewRecurrenceRequest.model_validate(body).model_dump(mode="json") == body
+    adapter = app.url_map.bind("localhost")
+    assert adapter.match(message_chat.recurrence_request_path(request.key), method="POST") == (
+        "_new_recurrence_endpoint",
+        {"key": _RECURRING_KEY},
+    )
