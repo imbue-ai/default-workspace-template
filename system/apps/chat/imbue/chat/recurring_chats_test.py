@@ -319,3 +319,12 @@ def test_two_keys_that_point_at_one_chat_are_refused() -> None:
 
     with pytest.raises(ValidationError, match=entry.chat_id):
         RecurringChatsFile(chats={_UPDATE_KEY: entry, _DIGEST_KEY: entry})
+
+
+def test_the_key_that_points_at_a_chat_is_found_and_a_chat_no_key_points_at_has_none() -> None:
+    update_entry, digest_entry = _replacement_in_flight_entry(), _first_call_entry()
+    recurring_chats = RecurringChatsFile(chats={_UPDATE_KEY: update_entry, _DIGEST_KEY: digest_entry})
+
+    assert recurring_chats.key_for_chat(update_entry.chat_id) == _UPDATE_KEY
+    assert recurring_chats.key_for_chat(digest_entry.chat_id) == _DIGEST_KEY
+    assert recurring_chats.key_for_chat(ChatId(_agent_id())) is None
