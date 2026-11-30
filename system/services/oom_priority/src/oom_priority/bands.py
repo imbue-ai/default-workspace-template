@@ -125,6 +125,13 @@ CHAT_STAGES: Final[dict[str, ChatStage]] = {
     "aged": ChatStage(idle_seconds=8 * _HOUR, adj=1000, freshness=0.0),
 }
 
+# A recurring chat while it is idle. The workspace's own programs start a
+# recurring chat, never a user directly, so an open or visible window or a recent
+# message is no sign that anyone is waiting on it: while it is idle it is shed
+# first, earning no protection from any of them, and ties with an ordinary chat
+# that has aged.
+IDLE_RECURRING_CHAT: Final[int] = 1000
+
 # How much each engagement signal protects a *fresh* chat, subtracted from the
 # band idle time has carried it to. The recency bonus starts at its max for the
 # most recently messaged chat and decays by one step per rank.
