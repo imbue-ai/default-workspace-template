@@ -14851,3 +14851,35 @@ def test_a_chat_taken_up_whose_agent_holds_its_titles_name_moves_that_agent_asid
     assert create.split()[:2] == ["create", "Daily-news"]
     assert archive.startswith(f"rename {chat.chat_id} archived-1-Daily-news-{chat.chat_id} ")
     assert (started.name, started.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
+
+
+def test_while_a_chat_is_taken_up_the_key_holds_it_on_recurrence_1_with_the_call_in_flight_and_so_does_its_record(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: the chat is entered under the key as recurrence 1 and the call goes on as in section 5.2,
+    which writes it down in the pointer file and then in the record before anything is touched."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "create ")
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record = chat.record_store.read(chat.chat_id)
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert (entry.chat_id, entry.recurrence, entry.last_request) == (chat.chat_id, 1, None)
+    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
+    assert record is not None and record.handoff is not None
+    assert record.handoff.handoff_id == entry.in_flight.handoff_id
+    assert (record.handoff.chat_name, record.handoff.chat_title, record.handoff.is_fresh_start) == (
+        "Daily-news",
+        _ROUTINE_CHAT_TITLE,
+        True,
+    )
+    assert record.member_agent_ids == (chat.chat_id,)
