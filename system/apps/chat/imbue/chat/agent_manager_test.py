@@ -2933,7 +2933,7 @@ def test_create_chat_refuses_a_label_the_app_sets_itself(agent_manager: AgentMan
 def test_neither_a_create_nor_a_recipe_may_name_the_recurrence_an_agent_belongs_to(
     agent_manager: AgentManager,
 ) -> None:
-    """Choice 24, point 5: the chat app sets ``recurrence_id`` itself, and a handoff passes it on, so a caller's
+    """Spec sections 3 and 11.3: the chat app sets ``recurrence_id`` itself, and a handoff passes it on, so a caller's
     label would make an ordinary chat read as recurring, or an agent read as another recurrence's."""
     recurrence = {RECURRENCE_ID_LABEL_KEY: "recurrence-agent-123"}
     with pytest.raises(AgentCreationError, match=RECURRENCE_ID_LABEL_KEY):
@@ -3862,7 +3862,7 @@ def test_chat_create_argv_names_the_chat_in_the_agents_environment() -> None:
 
 
 def test_chat_create_argv_names_the_recurrence_in_a_label_and_the_environment_only_when_given_one() -> None:
-    """Choice 24, point 5: an agent of a recurrence carries its id as a label and as a variable beside
+    """Spec section 3: an agent of a recurrence carries its id as a label and as a variable beside
     ``MINDS_CHAT_ID``, a room's agent included; a create given no recurrence id is exactly what it was before."""
     today = [
         "mngr",
@@ -8666,7 +8666,7 @@ def test_a_handoff_moves_a_chat_to_a_new_agent_on_another_harness(
 def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_same_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Choice 24, point 5: a switch inside a recurrence passes the retiring agent's ``recurrence_id`` label on, as
+    """Spec section 3: a switch inside a recurrence passes the retiring agent's ``recurrence_id`` label on, as
     the successor's label and variable. It is copied, not made from the retiring agent's id: here the recurrence
     began on an earlier agent."""
     sent: list[tuple[str, str, str]] = []
@@ -8695,7 +8695,7 @@ def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_sam
 def test_a_handoff_off_an_agent_of_no_recurrence_creates_its_successor_exactly_as_before(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Choice 24, point 5: a retiring agent without the ``recurrence_id`` label passes nothing on, which is every
+    """Spec section 3: a retiring agent without the ``recurrence_id`` label passes nothing on, which is every
     ordinary chat's agent and every agent an older build made, so the successor's create is the one it always was."""
     sent: list[tuple[str, str, str]] = []
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
@@ -11525,7 +11525,7 @@ def test_a_switch_to_a_room_is_a_fresh_start_handoff_to_the_room_harness_on_no_a
 def test_a_switch_into_a_room_off_an_agent_of_a_recurrence_creates_the_room_in_the_same_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Choice 24, point 5: a room's create takes no template and clears the create defaults' labels and
+    """Spec section 3: a room's create takes no template and clears the create defaults' labels and
     environment, and its reader is still an agent of the recurrence, by label and by variable."""
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, [])
     first = f"agent-{uuid4().hex}"
@@ -11842,8 +11842,8 @@ def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_wi
 def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_first_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Choice 24: the id of a chat's first recurrence is the prefix followed by the chat's id, and the chat's first
-    agent carries it as a label and a variable from its create on, tracked before the observe stream lists it."""
+    """Spec section 3: the id of a chat's first recurrence is the prefix followed by the chat's id, and the chat's
+    first agent carries it as a label and a variable from its create on, tracked before the observe stream lists it."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
@@ -12231,7 +12231,7 @@ def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
 def test_the_started_answer_and_a_repeat_of_it_carry_the_recurrences_id_which_the_pointer_file_does_not_store(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Choice 24, point 5, and spec section 4.1: ``recurrence_id`` is the prefix followed by the answer's
+    """Spec sections 3 and 4.1: ``recurrence_id`` is the prefix followed by the answer's
     ``agent_id``, so the answer a repeat gets back from the pointer file carries it too, and section 11.1's fields
     stay as they are."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
