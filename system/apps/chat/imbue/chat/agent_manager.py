@@ -323,6 +323,7 @@ APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
         "chat_seq",
         "autocompact",
         RECURRENCE_ID_LABEL_KEY,
+        RECURRENCE_SEQ_LABEL_KEY,
     }
 )
 
