@@ -101,17 +101,18 @@ class AutoOpenLedger(MutableModel):
             logger.opt(exception=e).warning("Ignoring an unreadable auto-open ledger at {}", self.path)
             return set(), set(), False
         delivered = data.get(_DELIVERED_KEY) if isinstance(data, dict) else None
-        if not isinstance(delivered, list):
+        # A ledger written before this app kept its owed list has no such key: nothing was owed in it.
+        owed = data.get(_OWED_KEY, []) if isinstance(data, dict) else None
+        if not isinstance(delivered, list) or not isinstance(owed, list):
             logger.warning(
                 "Ignoring an auto-open ledger of the wrong shape at {} (expected a JSON object with a "
-                "'{}' list, got {})",
+                "'{}' list and an optional '{}' list, got {})",
                 self.path,
                 _DELIVERED_KEY,
+                _OWED_KEY,
                 type(data).__name__,
             )
             return set(), set(), False
-        # A ledger written before this app kept its owed list has no such key: nothing was owed in it.
-        owed = data.get(_OWED_KEY, [])
         return {ChatId(str(chat_id)) for chat_id in delivered}, {ChatId(str(chat_id)) for chat_id in owed}, True
 
     def _save_unlocked(self) -> None:

@@ -265,15 +265,21 @@ def test_a_removed_chat_is_forgotten_everywhere(tmp_path: Path) -> None:
     assert not reloaded.is_delivered(ChatId("done"))
 
 
+@pytest.mark.parametrize(
+    "contents",
+    [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],
+    ids=["not_an_object", "owed_not_a_list"],
+)
 def test_a_ledger_of_the_wrong_shape_starts_empty_and_says_its_history_is_gone(
-    tmp_path: Path, loguru_records: list[str]
+    contents: object, tmp_path: Path, loguru_records: list[str]
 ) -> None:
     """Reading it as an empty history rather than a lost one re-pops every window it named."""
     path = tmp_path / "ledger.json"
-    path.write_text(json.dumps(["chat-1"]))
+    path.write_text(json.dumps(contents))
 
     ledger = AutoOpenLedger(path=path)
 
     assert not ledger.is_delivered(ChatId("chat-1"))
+    assert ledger.owed_chat_ids() == set()
     assert not ledger.is_history_known
     assert any("wrong shape" in record for record in loguru_records)
