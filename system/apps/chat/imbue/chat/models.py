@@ -34,6 +34,7 @@ from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import SUBAGENT_KEY_SEPARATOR
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurrenceRefusalReason
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
@@ -1316,6 +1317,14 @@ class StartedRecurrenceResponse(FrozenModel):
     )
     name: str = Field(description="The chat's true (canonical) name")
     display_name: str = Field(description="The chat's human-readable name")
+
+
+class RefusedRecurrenceResponse(FrozenModel):
+    """The answer ``refused`` of the recurring chats' routes: nothing was touched."""
+
+    outcome: Literal[RecurrenceOutcome.REFUSED] = Field(description="Always refused")
+    reason: RecurrenceRefusalReason = Field(description="The code a caller branches on (spec section 6.1)")
+    detail: str = Field(description="A sentence for a log")
 
 
 class ClaudeAuthStatusResponse(FrozenModel):
