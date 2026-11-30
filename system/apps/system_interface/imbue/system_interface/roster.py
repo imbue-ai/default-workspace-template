@@ -1,14 +1,14 @@
 """The roster (the multiplayer spec, section 4.2): everyone who may be in the workspace, in display order.
 
-The owner first (under ``user:<id>`` once they have heartbeated as an account, else the synthetic ``owner`` key),
-then every account the people's grants name, then every account a domain grant admitted (anyone with a presence
-record whose email's domain the grants still name), then every invited email, then every visiting agent the
-gateway's grants name, and the workspace's own agent last. A person's name and picture are their profile, else what
-their arrival or the desktop's identities sidecar recorded of them; an invited email has neither; a visiting agent
-has the name it joined under; the workspace agent is named after the workspace and pictured by the selected avatar
-design. Presence comes from the heartbeat files for people and from the gateway's last-seen record for visiting
-agents, under one connected window. Handles are assigned in roster order, so a collision suffixes the later entry;
-the workspace agent's ``agent`` is reserved before anyone else's.
+The owner first (under ``user:<id>`` once they have heartbeated as an account, else the synthetic ``owner`` key), then
+every account the people's grants name, then every account a domain grant admitted (anyone with a presence record whose
+email's domain the grants still name), then every invited email that no listed person carries, then every visiting
+agent the gateway's grants name, and the workspace's own agent last. A person's name and picture are their profile,
+else what their arrival or the desktop's identities sidecar recorded of them; an invited email has neither; a visiting
+agent has the name it joined under; the workspace agent is named after the workspace and pictured by the selected
+avatar design. Presence comes from the heartbeat files for people and from the gateway's last-seen record for visiting
+agents, under one connected window. Handles are assigned in roster order, so a collision suffixes the later entry; the
+workspace agent's ``agent`` is reserved before anyone else's.
 
 ``GET /api/roster`` answers the document, and ``roster_updated`` carries the same body whenever presence changes
 (someone came or went, or a person's newest input time moved), a grants file or the desktop's identities sidecar
@@ -33,7 +33,6 @@ from share_grants.agent_grants import AgentGrant
 from share_grants.agent_grants import read_agent_last_seen_times
 from share_grants.grants import Grants
 from watchdog.observers.api import BaseObserver
-from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ParticipantKind
@@ -46,6 +45,7 @@ from workspace_layout.roster import assign_handles
 from workspace_layout.roster import participant_color
 from workspace_layout.shell_url import ROSTER_ROUTE
 
+from imbue.app_sdk.errors import InvalidIdentityValueError
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import format_nanosecond_iso_timestamp
 from imbue.imbue_common.mutable_model import MutableModel
@@ -268,9 +268,17 @@ class RosterSource(MutableModel):
     def document(self, now: datetime) -> RosterDocument:
         presence_by_key = self.presence.presence_by_participant(now)
         grants = self.share_grants.read_grants()
+        people = self._people(grants, presence_by_key, now)
+        # Imbue Cloud grants a new workspace to its owner's address, and an address may be granted beside the
+        # account it belongs to. Either way the person is listed already, and is no invitation still out.
+        people_emails = {entry.email.casefold() for entry in people if entry.email}
         entries = [
-            *self._people(grants, presence_by_key, now),
-            *self._invited(grants),
+            *people,
+            *(
+                entry
+                for entry in self._invited(grants)
+                if entry.email is None or entry.email.casefold() not in people_emails
+            ),
             *self._visiting_agents(now),
             self._workspace_agent(),
         ]
@@ -378,7 +386,7 @@ class RosterSource(MutableModel):
         version of the document it came from, so one bad entry costs one entry rather than the whole roster."""
         try:
             return ParticipantKey(value)
-        except InvalidLayoutValueError as e:
+        except InvalidIdentityValueError as e:
             path, version = document
             warned = self._warned_entries_by_path.get(path)
             if warned is None or warned.version != version:

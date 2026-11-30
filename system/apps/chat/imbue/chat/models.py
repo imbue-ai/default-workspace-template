@@ -2,7 +2,6 @@ from datetime import datetime
 from enum import auto
 from pathlib import Path
 
-from app_schema.api_schema import ErrorResponse
 from chat_background_tasks.markers import TaskSource
 from pydantic import Field
 from pydantic import SecretStr
@@ -10,13 +9,13 @@ from pydantic import model_validator
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.roster import RosterParticipant
 
+from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_fast_mode import ChatFastModeState
-from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import DEFAULT_HARNESS
@@ -38,8 +37,8 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
 
-class EmptySeedError(ValueError):
-    """A seed that is not a first-run arrival came with no turns."""
+class EmptyFirstChatHandoverError(ValueError):
+    """A handover to the workspace's first chat named neither a turn nor a first message."""
 
 
 class AgentCreationError(ValueError):
@@ -1030,24 +1029,42 @@ class SetLaunchChoiceRequest(FrozenModel):
     model: ModelPick | None = Field(default=None, description="The model it runs on; None for the harness's default")
 
 
-class SeedChatRequest(FrozenModel):
-    """Request body for POST /api/chats/seed: the conversation the Imbue Studio app had before the workspace existed."""
+class FirstChatHandover(FrozenModel):
+    """Request body for POST /api/chats/first-chat-handover: what a program inside the workspace leaves for the
+    workspace's first chat."""
 
-    # CLEANUP: drop ``title`` once no Imbue Studio app in use sends it (released ones send "Welcome").
-    title: str = Field(default="", description="Ignored: the seeded chat is named ``MAIN_CHAT_NAME``")
-    turns: tuple[SeedTurn, ...] = Field(default=(), description="The turns, in order")
-    is_first_run: bool = Field(
-        default=False, description="A first-run arrival: the chat opens on ``FIRST_RUN_WELCOME`` instead of turns"
+    turn_text: str = Field(
+        default="", description="One assistant turn, as markdown, shown after the chat's opening turns; empty for none"
     )
-    # CLEANUP: drop ``context`` once no supported Imbue Studio app sends it (the ones that ask what type of
-    # studio the user wants to make); the app then sends ``{"turns": [], "is_first_run": true}`` alone.
-    context: str = Field(default="", description="What the user told the first run, for the agent; never shown")
+    first_message: str = Field(
+        default="",
+        description="A message the chat sends as the user's own when its first agent launches; sent once; empty "
+        "for none",
+    )
 
     @model_validator(mode="after")
-    def _require_turns_unless_first_run(self) -> "SeedChatRequest":
-        if not self.is_first_run and len(self.turns) == 0:
-            raise EmptySeedError("A seeded chat needs at least one turn unless it is a first-run arrival")
+    def _require_something_to_hand_over(self) -> "FirstChatHandover":
+        if not self.turn_text.strip() and not self.first_message.strip():
+            raise EmptyFirstChatHandoverError("A handover to the first chat needs a turn, a first message, or both")
         return self
+
+
+class FirstChatHandoverOutcome(LowerCaseStrEnum):
+    """What became of a handover to the workspace's first chat."""
+
+    # The first chat is open and nobody has sent to it: it has the turn and holds the first message.
+    TAKEN = auto()
+    # The first chat is still owed: the handover is kept on disk, and the chat is opened on it.
+    KEPT = auto()
+    # Someone has sent to the first chat, or the workspace has no first-run chat and is owed none: nothing changed.
+    NOT_TAKEN = auto()
+
+
+class FirstChatHandoverResponse(FrozenModel):
+    """Response from POST /api/chats/first-chat-handover."""
+
+    outcome: FirstChatHandoverOutcome = Field(description="What became of the handover")
+    chat_id: str | None = Field(description="The first chat's id when it took the handover, else None")
 
 
 class IntakeTarget(LowerCaseStrEnum):

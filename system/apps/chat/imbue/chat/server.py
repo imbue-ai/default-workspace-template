@@ -29,19 +29,6 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import ErrorResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import merge_route_tables
-from app_schema.api_schema import register_api_schema_route
-from app_schema.errors import InvalidRequestBodyError
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -54,10 +41,6 @@ from pydantic import Field
 from pydantic import ValidationError
 from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
-from workspace_layout.errors import InvalidLayoutValueError
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import is_owner_participant
-from workspace_layout.identity import participant_key_of
 from workspace_layout.primitives import BubbleKind
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY
@@ -65,6 +48,23 @@ from workspace_layout.shell_url import shell_base_url
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 from workspace_themes.flask_routes import register_workspace_theme_route
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import ErrorResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import merge_route_tables
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.errors import InvalidRequestBodyError
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts_endpoints
 from imbue.chat import focus_chat
 from imbue.chat import keybindings_endpoints
@@ -114,7 +114,6 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
-from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
@@ -137,10 +136,11 @@ from imbue.chat.documents import inject_terminal_label_meta_tag
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.file_serving import try_serve_file
+from imbue.chat.first_boot_welcome import OWES_WELCOME_CHAT_RELATIVE_PATH
+from imbue.chat.first_boot_welcome import hand_over_to_first_chat
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.claude import auth_endpoints
-from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import restart_drain
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import split_background_task_reports
@@ -157,9 +157,9 @@ from imbue.chat.harnesses.session import AgentHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptReader
+from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
-from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
@@ -191,6 +191,8 @@ from imbue.chat.models import CreatedChat
 from imbue.chat.models import DestroyAgentResponse
 from imbue.chat.models import DrainToComposerResponse
 from imbue.chat.models import FastModeStateResponse
+from imbue.chat.models import FirstChatHandover
+from imbue.chat.models import FirstChatHandoverResponse
 from imbue.chat.models import HandoffCancelResponse
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -221,7 +223,6 @@ from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
 from imbue.chat.models import ScreenCaptureResponse
-from imbue.chat.models import SeedChatRequest
 from imbue.chat.models import SendFailureResponse
 from imbue.chat.models import SendMessageRequest
 from imbue.chat.models import SendMessageResponse
@@ -955,17 +956,14 @@ def _send_to_chat(
         try:
             # A seeded chat whose agent was launched as the user signed in has its conversation to deliver
             # ahead of the first words sent to it; the seed counts as delivered only with a send that went
-            # through. A room's send carries none: a room has no agent to need the context, and its page shows
-            # the seeded conversation as the chat's earlier segments already.
+            # through.
             is_resent_when_unsure = not send_message_request.is_single_send
-            if agent_info.harness is HarnessType.ROOM:
-                outcome = _deliver_message(state, agent_info, delivered_text, message_id, is_resent_when_unsure)
-            else:
-                outcome = agent_manager.carry_pending_seed(
-                    chat_id,
-                    delivered_text,
-                    lambda text: _deliver_message(state, agent_info, text, message_id, is_resent_when_unsure),
-                )
+            outcome = agent_manager.carry_pending_seed(
+                chat_id,
+                agent_info.harness,
+                delivered_text,
+                lambda text: _deliver_message(state, agent_info, text, message_id, is_resent_when_unsure),
+            )
         except AgentNotFoundError as e:
             # Destroyed while the send was in flight: the chat is gone, not refusing.
             logger.info("Agent {} was destroyed while a message to it was in flight: {}", agent_info.name, e)
@@ -1050,27 +1048,32 @@ def _deliver_unreported_runner_ends_notice(
         )
 
 
+def _is_chat_being_created(agent_manager: AgentManager, chat_id: ChatId) -> bool:
+    provisional = agent_manager.get_provisional_chat(str(chat_id))
+    return provisional is not None and provisional.phase is ProvisionalChatPhase.CREATING
+
+
 def _hold_send_for_chat_being_created(
     state: ChatAppState,
-    chat_id: str,
+    chat_id: ChatId,
     send_message_request: SendMessageRequest,
     delivered_text: str,
     message_id: str,
-) -> Response | None:
-    """Hold a send to a chat whose create is still running, answering the route's 202; None when the chat is
-    not being created. The chat app keeps it until the agent lands, so a page closed meanwhile loses nothing. The
+    identity: RequestIdentity,
+) -> bool:
+    """Hold a send to a chat whose create is still running, as a send the chat took; False when the chat is not
+    being created. The chat app keeps it until the agent lands, so a page closed meanwhile loses nothing. The
     held text is the attributed one, so the agent the chat gets still learns a non-owner's author."""
-    parsed = parse_chat_ref(chat_id)
-    if parsed is None:
-        return None
     is_held = state.agent_manager.hold_send_for_chat_being_created(
-        parsed, message_id, delivered_text, _held_send_origin(send_message_request)
+        chat_id, message_id, delivered_text, _held_send_origin(send_message_request)
     )
     if not is_held:
-        return None
-    _consider_naming_chat(state, parsed, send_message_request.message)
-    record_client_message_activity(state.shell, parsed, send_message_request, state.is_secondary)
-    return model_response(HeldSendResponse(status="held", phase=None), 202)
+        return False
+    _consider_naming_chat(state, chat_id, send_message_request.message)
+    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
+    _advance_first_run_tree(state, chat_id, send_message_request.message)
+    _act_on_accepted_send(state, chat_id, message_id, send_message_request.message, identity)
+    return True
 
 
 class _AttributedSend(FrozenModel):
@@ -1212,7 +1215,7 @@ def _participant_picture_endpoint(key: str) -> Response:
     state = get_state()
     try:
         participant_key = ParticipantKey(key)
-    except InvalidLayoutValueError:
+    except InvalidIdentityValueError:
         return error_response(f"No participant {key!r}", 404)
     entry = state.roster.participant(participant_key)
     if entry is None or entry.profile_picture_url is None or not entry.profile_picture_url.startswith("/"):
@@ -1296,18 +1299,14 @@ def _send_message(
     # Attributed only once the chat is known to be an agent's or one being created: the annotation is a file under
     # the chat's folder, which a send must not leave behind for a chat that is not there (nor write beside the
     # chats' folders for an id that is no chat's, such as ``..``).
-    is_being_created = (
-        provisional := agent_manager.get_provisional_chat(chat_id)
-    ) is not None and provisional.phase is ProvisionalChatPhase.CREATING
-    if _find_active_agent(chat_id) is None and not is_being_created:
+    if _find_active_agent(chat_id) is None and not _is_chat_being_created(agent_manager, parsed):
         return _chat_not_found_response(chat_id)
     delivered_text = _attributed_delivery(state, parsed, send_message_request.message, message_id, request_identity())
     if _find_active_agent(chat_id) is None:
-        held = _hold_send_for_chat_being_created(state, chat_id, send_message_request, delivered_text, message_id)
-        if held is not None:
-            _advance_first_run_tree(state, ChatId(chat_id), send_message_request.message)
-            _act_on_accepted_send(state, ChatId(chat_id), message_id, send_message_request.message, request_identity())
-            return held
+        if _hold_send_for_chat_being_created(
+            state, parsed, send_message_request, delivered_text, message_id, request_identity()
+        ):
+            return model_response(HeldSendResponse(status="held", phase=None), 202)
         # The create may have landed between the lookup and the hold, which then refuses.
         if _find_active_agent(chat_id) is None:
             return _chat_not_found_response(chat_id)
@@ -1597,6 +1596,16 @@ def _put_settings_endpoint() -> Response:
     state.chat_settings.write(settings)
     state.broadcaster.broadcast_settings_updated()
     return model_response(ChatSettingsResponse(settings=settings))
+
+
+def _get_suggestion_settings_endpoint() -> Response:
+    """``GET /api/settings/suggestions``: the settings, the suggestion switches among them, read at the path
+    that changes them.
+
+    The app's manifest names this path as where the workspace's suggestion switches are read and changed
+    (``suggestion_settings_path``), which is how the shell's workspace routes find them.
+    """
+    return model_response(ChatSettingsResponse(settings=get_state().chat_settings.read()))
 
 
 def _put_suggestion_settings_endpoint() -> Response:
@@ -2389,41 +2398,25 @@ def _awaiting_chat_for_empty_list() -> Response:
     return model_response(response)
 
 
-def _seed_chat() -> Response:
-    """``POST /api/chats/seed``: open a chat on the turns the Imbue Studio app had before the workspace existed.
+def _hand_over_to_first_chat() -> Response:
+    """``POST /api/chats/first-chat-handover``: leave a turn and a first message for the workspace's first chat.
 
-    The body is a :class:`SeedChatRequest`. Answers 201 with the chat's id and name pair; the
-    chat is listed at once as a provisional chat awaiting the user's first message, with the
-    turns as its transcript (``chat_seed.py``), named ``MAIN_CHAT_NAME``: it is the workspace's first
-    main chat (``main_chat.py``). Like every create, 503 until the agent list has been read from
-    mngr once, so the Imbue Studio app's seeding retries rather than being refused; 409 when a chat
-    already wears that name.
+    The body is a :class:`FirstChatHandover`; the installer posts one at the end of a workspace created with an
+    app. Answers what became of it (``first_boot_welcome.hand_over_to_first_chat``): ``taken`` with the chat's id
+    when the first-run chat is open and nobody has sent to it, ``kept`` while that chat is still owed, and
+    ``not_taken``, with nothing changed, otherwise. Like every create, 503 until the agent list has been read
+    from mngr once. Only a program inside the workspace may call it: a request a proxy stamped is answered 403.
     """
+    refusal = forbid_unless_inside_the_workspace()
+    if refusal is not None:
+        return refusal
     agent_manager: AgentManager = get_state().agent_manager
     if not agent_manager.is_agent_list_known():
         return _agent_list_not_known_response()
-    seed_request = parse_request_body(SeedChatRequest)
-    if seed_request.is_first_run:
-        # Handed over again as the user enters the workspace: the chat is there already, and only what they
-        # said about themselves may have changed.
-        updated = agent_manager.update_first_run_context(seed_request.context)
-        if updated is not None:
-            return model_response(
-                CreateChatResponse(chat_id=updated.chat_id, name=updated.name, display_name=updated.display_name), 201
-            )
-    try:
-        if seed_request.is_first_run:
-            created = agent_manager.seed_chat(
-                MAIN_CHAT_NAME, FIRST_RUN_WELCOME, first_run_context=seed_request.context, is_first_run=True
-            )
-        else:
-            created = agent_manager.seed_chat(MAIN_CHAT_NAME, seed_request.turns)
-    except AgentNameConflictError as e:
-        return error_response(str(e), 409)
-    except AgentCreationError as e:
-        return error_response(str(e), 400)
-    response = CreateChatResponse(chat_id=created.chat_id, name=created.name, display_name=created.display_name)
-    return model_response(response, 201)
+    handover = parse_request_body(FirstChatHandover)
+    return model_response(
+        hand_over_to_first_chat(agent_manager, Path.cwd() / OWES_WELCOME_CHAT_RELATIVE_PATH, handover)
+    )
 
 
 # The intake (post-launch-paths plan sections 3.5 and 3.6): text entering a chat from outside a chat page.
@@ -2578,6 +2571,24 @@ def _deliver_intake_send(
     return None
 
 
+def _hold_intake_send_for_chat_being_created(
+    state: ChatAppState, chat_id: ChatId, intake: IntakeRequest, identity: RequestIdentity
+) -> bool:
+    """Hold the text an intake sends for the agent a chat's running create lands as, as the message route holds a
+    send to such a chat; False for a draft, for no text, and when the chat is not being created."""
+    # Attributed only for a chat being created: the annotation is a file under the chat's folder.
+    if intake.is_draft or not intake.message or not _is_chat_being_created(state.agent_manager, chat_id):
+        return False
+    message_id = uuid4().hex
+    send_message_request = SendMessageRequest(
+        message=intake.message, message_id=message_id, client_id=intake.client_id, desktop_id=intake.desktop_id
+    )
+    delivered_text = _attributed_delivery(state, chat_id, intake.message, message_id, identity)
+    return _hold_send_for_chat_being_created(
+        state, chat_id, send_message_request, delivered_text, message_id, identity
+    )
+
+
 def _log_undelivered_intake_send(
     app_context: AppContext, state: ChatAppState, chat_id: ChatId, intake: IntakeRequest, identity: RequestIdentity
 ) -> None:
@@ -2684,9 +2695,12 @@ def _intake_into_new_chat(state: ChatAppState, intake: IntakeRequest) -> Respons
 
 def _intake_into_listed_chat(state: ChatAppState, chat_id: ChatId, intake: IntakeRequest) -> Response:
     """An intake that resolved to a chat the app lists: an empty text is nothing to send or draft, so the answer is
-    the chat's path alone (spec section 10); a draft, or a chat that is not yet an agent, is held for the root;
-    else the text goes through the ordinary send path."""
+    the chat's path alone (spec section 10); a send to a chat whose agent is being created is kept for that agent;
+    a draft, or a chat with no agent on its way, is held for the root; else the text goes through the ordinary
+    send path."""
     if not intake.message:
+        return model_response(IntakeResponse(path=intake_path(chat_id, None)))
+    if _hold_intake_send_for_chat_being_created(state, chat_id, intake, request_identity()):
         return model_response(IntakeResponse(path=intake_path(chat_id, None)))
     if intake.is_draft or _agent_chat_snapshot(state.agent_manager, chat_id) is None:
         token = state.pending_intakes.mint(intake, chat_id, needs_pick=False)
@@ -2745,12 +2759,17 @@ def _apply_pending_intake(token: str) -> Response:
     intake = pending.request
     provisional: ProvisionalChat | None = agent_manager.get_provisional_chat(str(chat_id))
     is_awaiting = provisional is not None and provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+    # Tried before the chat is looked up as an agent, so a create that lands in between is found as one.
+    is_held = _hold_intake_send_for_chat_being_created(state, chat_id, intake, request_identity())
     is_agent = _agent_chat_snapshot(agent_manager, chat_id) is not None
     composer_text: str | None = None
     first_message: str | None = None
-    # Section 3.6.1's three outcomes: a draft, or a text for a chat that can neither take a message nor be launched
-    # by one, goes to the composer; a chat awaiting its first send is launched with the text; an agent is sent it.
-    if intake.is_draft or (not is_agent and not is_awaiting):
+    # Section 3.6.1's outcomes: a chat being created keeps the text for its agent; a draft, or a text for a chat
+    # that can neither take a message nor be launched by one, goes to the composer; a chat awaiting its first send
+    # is launched with the text; an agent is sent it.
+    if is_held:
+        pass
+    elif intake.is_draft or (not is_agent and not is_awaiting):
         composer_text = intake.message or None
     elif is_awaiting:
         first_message = intake.message or None
@@ -3295,8 +3314,8 @@ _ROUTE_TABLE: Final[RouteTable] = {
         success_status=201,
         alternate_responses=(_CREATE_REFUSAL,),
     ),
-    ("POST", "/api/chats/seed"): RouteModels(
-        request_model=SeedChatRequest, response_model=CreateChatResponse, success_status=201
+    ("POST", "/api/chats/first-chat-handover"): RouteModels(
+        request_model=FirstChatHandover, response_model=FirstChatHandoverResponse
     ),
     ("POST", "/api/chats/awaiting"): RouteModels(response_model=CreateChatResponse),
     ("POST", "/api/chats/intake"): RouteModels(
@@ -3317,6 +3336,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("DELETE", "/api/chats/{chat_id}/uploads/{relative_path}"): RouteModels(response_model=OkResponse),
     ("GET", "/api/settings"): RouteModels(response_model=ChatSettingsResponse),
     ("PUT", "/api/settings"): RouteModels(request_model=ChatSettings, response_model=ChatSettingsResponse),
+    ("GET", "/api/settings/suggestions"): RouteModels(response_model=ChatSettingsResponse),
     ("PUT", "/api/settings/suggestions"): RouteModels(
         request_model=SuggestionSettingsUpdate, response_model=ChatSettingsResponse
     ),
@@ -3486,7 +3506,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/api/participants", view_func=_participants_endpoint, methods=["GET"])
     application.add_url_rule(PARTICIPANT_PICTURE_ROUTE, view_func=_participant_picture_endpoint, methods=["GET"])
     application.add_url_rule("/api/chats/create", view_func=_create_chat, methods=["POST"])
-    application.add_url_rule("/api/chats/seed", view_func=_seed_chat, methods=["POST"])
+    application.add_url_rule("/api/chats/first-chat-handover", view_func=_hand_over_to_first_chat, methods=["POST"])
     application.add_url_rule("/api/chats/awaiting", view_func=_awaiting_chat_for_empty_list, methods=["POST"])
     application.add_url_rule("/api/chats/intake", view_func=_intake_chat, methods=["POST"])
     application.add_url_rule("/api/chats/intakes/<token>", view_func=_get_pending_intake, methods=["GET"])
@@ -3515,6 +3535,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule(
         "/api/settings", view_func=_put_settings_endpoint, methods=["PUT"], endpoint="_put_settings_endpoint"
     )
+    application.add_url_rule("/api/settings/suggestions", view_func=_get_suggestion_settings_endpoint, methods=["GET"])
     application.add_url_rule("/api/settings/suggestions", view_func=_put_suggestion_settings_endpoint, methods=["PUT"])
     application.add_url_rule(
         "/api/suggestions/new-chat", view_func=_get_new_chat_suggestions_endpoint, methods=["GET"]

@@ -66,6 +66,7 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
+from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.chat.primitives import ChatId
@@ -79,6 +80,8 @@ from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import RunningWorkspace
 from imbue.chat.testing import SummaryWritingMngrMessenger
+from imbue.chat.testing import assistant_record
+from imbue.chat.testing import bash_call_record
 from imbue.chat.testing import get_json
 from imbue.chat.testing import is_chat_frontend_built
 from imbue.chat.testing import is_e2e_browser_installed
@@ -87,6 +90,8 @@ from imbue.chat.testing import remove_background_task_marker
 from imbue.chat.testing import running_workspace
 from imbue.chat.testing import scripted_send_mngr_messenger
 from imbue.chat.testing import seed_agent_state
+from imbue.chat.testing import tool_result_record
+from imbue.chat.testing import user_record
 from imbue.chat.testing import wait_until_true
 from imbue.chat.testing import write_background_task_marker
 from imbue.mngr.errors import SendFailureKind
@@ -99,7 +104,6 @@ from imbue.system_interface.shell.testing import message_handling_app
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import running_files
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
-from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import serve_app
 
 
@@ -179,8 +183,6 @@ def _running_e2e_server(
     """The two-server workspace, the shell and the chat each on a free port of their own."""
     return running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         session_events=session_events,
         additional_agents=additional_agents,
         is_account_signed_in=is_account_signed_in,
@@ -486,7 +488,7 @@ def _offer_fixed_suggestions(server: RunningWorkspace, labels: Sequence[str]) ->
 
 
 def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) -> None:
-    """One pill to a row, all as wide as the widest, their right edge 16px in from the column's."""
+    """One pill to a row, all as wide as the widest, their right edge on the column's."""
     boxes = [_box(pills.nth(index)) for index in range(pills.count())]
     assert len(boxes) > 1
     column_box = _box(column)
@@ -494,7 +496,7 @@ def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) 
         assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
     assert max(box["right"] - box["left"] for box in boxes) - min(box["right"] - box["left"] for box in boxes) < 1
     for box in boxes:
-        assert abs(column_box["right"] - 16 - box["right"]) < 1, "the pills are set in 16px from the column's edge"
+        assert abs(column_box["right"] - box["right"]) < 1, "the pills end at the column's edge"
         assert box["left"] > column_box["left"] + (column_box["right"] - column_box["left"]) / 3, (
             "the pills sit on the user's side of the column"
         )
@@ -546,16 +548,18 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     first_reply_event_id = _offer_fixed_suggestions(e2e_server, fixed_labels)
 
     expect(pills).to_have_text(fixed_labels, timeout=15000)
-    expect(toggle).to_have_text("Hide suggestions")
+    expect(toggle).to_have_text("Hide")
     disable = column.locator(".suggestion-strip-disable")
-    expect(disable).to_have_text("disable suggestions")
+    expect(disable).to_have_text("Disable")
     _assert_pills_are_a_list_on_the_users_side(pills, column)
     assert _box(pills.last)["bottom"] <= _box(line)["top"]
     assert _box(line) == empty_line_box, "the line stays where it was"
     assert _box(composer) == composer_box, "the composer does not move"
-    assert abs(_box(toggle)["right"] - _box(composer)["right"]) < 1
-    # The link sits immediately left of the button that hides the suggestions, 16px away, on the same line.
-    assert abs(_box(toggle)["left"] - _box(disable)["right"] - 16) < 1
+    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
+        "the line's words end 16px in from the box's edge"
+    )
+    # The link sits immediately left of the button that hides the suggestions, 12px away, on the same line.
+    assert abs(_box(toggle)["left"] - _box(disable)["right"] - 12) < 1
     assert abs(_box(toggle)["top"] - _box(disable)["top"]) < 1
     page.screenshot(path=str(tmp_path / "1-fixed-set-shown.png"))
 
@@ -575,7 +579,7 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     # The reply lands, and a model's set for it waits behind the line.
     reply = [{"type": "text", "text": "Here is a plan for your week."}]
     with open(e2e_server.session_file, "a") as handle:
-        handle.write(json.dumps(_assistant_line("sugg-a-1", "2026-01-01T00:02:00Z", reply, "end_turn")) + "\n")
+        handle.write(json.dumps(assistant_record("sugg-a-1", "2026-01-01T00:02:00Z", reply, "end_turn")) + "\n")
     set_agent("WAITING", ActivityState.IDLE)
     expect(chat.locator(".message-assistant").last).to_contain_text("Here is a plan for your week.", timeout=15000)
     composer_box_before_the_set = _box(composer)
@@ -585,14 +589,16 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     expect(pills).to_have_count(0)
     expect(column.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(composer) == composer_box_before_the_set, "the set's arrival moves nothing"
-    assert abs(_box(toggle)["right"] - _box(composer)["right"]) < 1
+    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
+        "the line's words end 16px in from the box's edge"
+    )
     page.screenshot(path=str(tmp_path / "2-generated-set-line.png"))
 
     toggle.click()
 
     expect(pills).to_have_text(generated_labels)
     expect(pills.first).to_have_class(re.compile(r"suggestion-pill--recommended"))
-    expect(toggle).to_have_text("Hide suggestions")
+    expect(toggle).to_have_text("Hide")
     _assert_pills_are_a_list_on_the_users_side(pills, column)
     assert _box(composer) == composer_box_before_the_set
     page.screenshot(path=str(tmp_path / "3-generated-set-shown.png"))
@@ -605,7 +611,7 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
 
     answered_pills = first_answered.locator(".suggestion-pill")
     expect(answered_pills).to_have_text(fixed_labels)
-    expect(answered_toggle).to_have_text("Hide suggestions")
+    expect(answered_toggle).to_have_text("Hide")
     expect(first_answered.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(answered_toggle)["bottom"] <= _box(answered_pills.first)["top"]
     _assert_pills_are_a_list_on_the_users_side(answered_pills, chat.locator(".message-list"))
@@ -614,7 +620,7 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     answered_pills.nth(1).click()
 
     wait_for(lambda: (FIXTURE_AGENT_ID, fixed_labels[1]) in messenger.sent, timeout=10.0)
-    expect(answered_toggle).to_have_text("Hide suggestions")
+    expect(answered_toggle).to_have_text("Hide")
     # That send answered the second reply, whose set joins the first's in the transcript.
     expect(answered_lines).to_have_count(2)
     expect(toggle).to_have_count(0)
@@ -643,14 +649,16 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         # No Imbue Studio app frames this workspace, so the two suggestions that need one are not offered.
         expect(pills).to_have_text(["Work in parallel by starting a new chat", "Build an app"], timeout=15000)
         expect(shown).to_have_attribute("aria-label", "Things to try")
-        expect(disable).to_have_text("disable new chat suggestions")
+        expect(disable).to_have_text("Disable new chat suggestions")
         # The strip's line is the column's one quiet line, and holds the link alone.
         expect(line).to_have_count(1)
-        expect(line).to_have_text("disable new chat suggestions")
+        expect(line).to_have_text("Disable new chat suggestions")
         expect(column.get_by_role("button")).to_have_count(1)
         _assert_pills_are_a_list_on_the_users_side(pills, column)
         assert _box(disable)["top"] >= _box(pills.last)["bottom"]
-        assert abs(_box(disable)["right"] - _box(composer)["right"]) < 1
+        assert abs(_box(composer)["right"] - 16 - _box(disable)["right"]) < 1, (
+            "the line's words end 16px in from the box's edge"
+        )
         assert _box(line)["bottom"] <= _box(composer)["top"]
         page.screenshot(path=str(tmp_path / "new-chat-strip.png"))
 
@@ -915,7 +923,7 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
 def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_with_its_messages(
     tmp_path: Path, page: Page
 ) -> None:
-    """At a phone's width the pills float over the transcript the same way: set in 16px from the edge of the
+    """At a phone's width the pills float over the transcript the same way: ending at the edge of the
     transcript's own column, above a footer that keeps its box, the last reply ending just above them."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _set_fixture_agent(server, "WAITING", ActivityState.IDLE)
@@ -968,7 +976,7 @@ def test_a_picker_in_the_agents_reply_toggles_its_labels_in_the_draft_and_points
 
     asked = [{"type": "text", "text": "**What do you want to use this Studio for?**\n\n<studio_category_picker/>"}]
     with open(e2e_server.session_file, "a") as handle:
-        handle.write(json.dumps(_assistant_line("picker-a-1", "2026-01-01T00:02:00Z", asked, "end_turn")) + "\n")
+        handle.write(json.dumps(assistant_record("picker-a-1", "2026-01-01T00:02:00Z", asked, "end_turn")) + "\n")
     categories = chat.locator('[data-studio-picker="category"]')
     expect(categories.locator(".studio-picker-pill")).to_have_count(24, timeout=15000)
     expect(categories.locator(".studio-picker-heading")).to_have_text(["Work", "Life", "Creative"])
@@ -1001,7 +1009,7 @@ def test_a_picker_in_the_agents_reply_toggles_its_labels_in_the_draft_and_points
     _append_user_turn(e2e_server.session_file, "picker-u-1", "Sales, Health, ")
     apps = [{"type": "text", "text": "**Which apps do you use most?**\n\n<studio_connector_picker/>"}]
     with open(e2e_server.session_file, "a") as handle:
-        handle.write(json.dumps(_assistant_line("picker-a-2", "2026-01-01T00:03:00Z", apps, "end_turn")) + "\n")
+        handle.write(json.dumps(assistant_record("picker-a-2", "2026-01-01T00:03:00Z", apps, "end_turn")) + "\n")
     connectors = chat.locator('[data-studio-picker="connector"]')
     expect(connectors.locator(".studio-picker-pill")).to_have_count(16, timeout=15000)
     expect(categories.get_by_role("button", name="Money", exact=True)).to_be_disabled()
@@ -1167,42 +1175,10 @@ def test_tool_calls_render_as_inline_chips(tmp_path: Path, page: Page) -> None:
         expect(_chat(page).locator(".tool-chip-detail")).to_have_count(0)
 
 
-def _assistant_line(uuid: str, timestamp: str, content: list[dict[str, Any]], stop_reason: str) -> dict[str, Any]:
-    return {
-        "type": "assistant",
-        "uuid": uuid,
-        "timestamp": timestamp,
-        "message": {
-            "role": "assistant",
-            "model": "claude-opus-4-6",
-            "content": content,
-            "stop_reason": stop_reason,
-            "usage": {"input_tokens": 10, "output_tokens": 5},
-        },
-    }
-
-
-def _tool_result_line(uuid: str, timestamp: str, tool_use_id: str, output: str) -> dict[str, Any]:
-    return {
-        "type": "user",
-        "uuid": uuid,
-        "timestamp": timestamp,
-        "message": {
-            "role": "user",
-            "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "content": output}],
-        },
-    }
-
-
 # A line of intent, a tool call, a background task's report, a finished step, and the closing reply below the timeline.
 _STEPPED_TURN_SESSION_EVENTS: list[dict[str, Any]] = [
-    {
-        "type": "user",
-        "uuid": "uuid-st-1",
-        "timestamp": "2026-01-01T00:00:00Z",
-        "message": {"role": "user", "content": "Install the update"},
-    },
-    _assistant_line(
+    user_record("uuid-st-1", "2026-01-01T00:00:00Z", "Install the update"),
+    assistant_record(
         "uuid-st-2",
         "2026-01-01T00:00:01Z",
         [
@@ -1211,18 +1187,14 @@ _STEPPED_TURN_SESSION_EVENTS: list[dict[str, Any]] = [
         ],
         "tool_use",
     ),
-    _tool_result_line("uuid-st-3", "2026-01-01T00:00:02Z", "toolu_st1", "notes"),
-    {
-        "type": "user",
-        "uuid": "uuid-st-3b",
-        "timestamp": "2026-01-01T00:00:02.5Z",
-        "message": {
-            "role": "user",
-            "content": "<background-task-report>\n<summary>Wait for the update's background agent (finished)</summary>\n"
-            "A command you started with run_in_background.py has exited.\nExit code: 0\n</background-task-report>",
-        },
-    },
-    _assistant_line(
+    tool_result_record("uuid-st-3", "2026-01-01T00:00:02Z", "toolu_st1", "notes"),
+    user_record(
+        "uuid-st-3b",
+        "2026-01-01T00:00:02.5Z",
+        "<background-task-report>\n<summary>Wait for the update's background agent (finished)</summary>\n"
+        "A command you started with run_in_background.py has exited.\nExit code: 0\n</background-task-report>",
+    ),
+    assistant_record(
         "uuid-st-4",
         "2026-01-01T00:00:03Z",
         [
@@ -1235,7 +1207,7 @@ _STEPPED_TURN_SESSION_EVENTS: list[dict[str, Any]] = [
         ],
         "tool_use",
     ),
-    _tool_result_line(
+    tool_result_record(
         "uuid-st-5",
         "2026-01-01T00:00:04Z",
         "toolu_st2",
@@ -1243,7 +1215,7 @@ _STEPPED_TURN_SESSION_EVENTS: list[dict[str, Any]] = [
         "tk-step ws-step-a1b2 title: Install the update\n"
         "tk-step ws-step-a1b2 summary: Installed the update.",
     ),
-    _assistant_line(
+    assistant_record(
         "uuid-st-6",
         "2026-01-01T00:00:05Z",
         [{"type": "text", "text": "Your workspace is on the new version."}],
@@ -1297,42 +1269,28 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
                 )
 
 
-def _bash_line(uuid: str, timestamp: str, tool_use_id: str, command: str) -> dict[str, Any]:
-    return _assistant_line(
-        uuid,
-        timestamp,
-        [{"type": "tool_use", "id": tool_use_id, "name": "Bash", "input": {"command": command}}],
-        "tool_use",
-    )
-
-
 def _text_line(uuid: str, timestamp: str, text: str) -> dict[str, Any]:
-    return _assistant_line(uuid, timestamp, [{"type": "text", "text": text}], "tool_use")
+    return assistant_record(uuid, timestamp, [{"type": "text", "text": text}], "tool_use")
 
 
 def _question_mid_task_session(question_line: dict[str, Any]) -> list[dict[str, Any]]:
     """The shape of a real Opus run: asked mid-task, the agent moves a step and looks it up before answering."""
     return [
-        {
-            "type": "user",
-            "uuid": "uuid-mt-1",
-            "timestamp": "2026-01-01T00:00:00Z",
-            "message": {"role": "user", "content": "Summarize each app, one at a time"},
-        },
-        _bash_line("uuid-mt-2", "2026-01-01T00:00:01Z", "toolu_mt1", "tk start ws-step-chat"),
-        _tool_result_line(
+        user_record("uuid-mt-1", "2026-01-01T00:00:00Z", "Summarize each app, one at a time"),
+        bash_call_record("uuid-mt-2", "2026-01-01T00:00:01Z", "toolu_mt1", "tk start ws-step-chat"),
+        tool_result_record(
             "uuid-mt-3",
             "2026-01-01T00:00:02Z",
             "toolu_mt1",
             "Updated ws-step-chat -> in_progress\ntk-step ws-step-chat title: Summarize the chat app",
         ),
-        _bash_line("uuid-mt-4", "2026-01-01T00:00:03Z", "toolu_mt2", "cat system/apps/chat/README.md"),
-        _tool_result_line("uuid-mt-5", "2026-01-01T00:00:04Z", "toolu_mt2", "readme"),
+        bash_call_record("uuid-mt-4", "2026-01-01T00:00:03Z", "toolu_mt2", "cat system/apps/chat/README.md"),
+        tool_result_record("uuid-mt-5", "2026-01-01T00:00:04Z", "toolu_mt2", "readme"),
         question_line,
-        _bash_line(
+        bash_call_record(
             "uuid-mt-7", "2026-01-01T00:00:06Z", "toolu_mt3", "tk close ws-step-chat done; tk start ws-step-data"
         ),
-        _tool_result_line(
+        tool_result_record(
             "uuid-mt-8",
             "2026-01-01T00:00:07Z",
             "toolu_mt3",
@@ -1340,11 +1298,11 @@ def _question_mid_task_session(question_line: dict[str, Any]) -> list[dict[str, 
             "tk-step ws-step-chat summary: Read it\n"
             "Updated ws-step-data -> in_progress\ntk-step ws-step-data title: Summarize the data library",
         ),
-        _bash_line("uuid-mt-9", "2026-01-01T00:00:08Z", "toolu_mt4", "du -sh system/apps/*"),
-        _tool_result_line("uuid-mt-10", "2026-01-01T00:00:09Z", "toolu_mt4", "92K chat"),
+        bash_call_record("uuid-mt-9", "2026-01-01T00:00:08Z", "toolu_mt4", "du -sh system/apps/*"),
+        tool_result_record("uuid-mt-10", "2026-01-01T00:00:09Z", "toolu_mt4", "92K chat"),
         _text_line("uuid-mt-11", "2026-01-01T00:00:10Z", "The chat folder is the biggest, at 92 KB."),
-        _bash_line("uuid-mt-12", "2026-01-01T00:00:11Z", "toolu_mt5", "cat system/apps/datalib/README.md"),
-        _tool_result_line("uuid-mt-13", "2026-01-01T00:00:12Z", "toolu_mt5", "readme"),
+        bash_call_record("uuid-mt-12", "2026-01-01T00:00:11Z", "toolu_mt5", "cat system/apps/datalib/README.md"),
+        tool_result_record("uuid-mt-13", "2026-01-01T00:00:12Z", "toolu_mt5", "readme"),
     ]
 
 
@@ -1355,12 +1313,7 @@ _QUEUED_QUESTION = {
     "attachment": {"type": "queued_command", "prompt": "Which app folder is the biggest?", "commandMode": "prompt"},
 }
 
-_NEW_TURN_QUESTION = {
-    "type": "user",
-    "uuid": "uuid-mt-6",
-    "timestamp": "2026-01-01T00:00:05Z",
-    "message": {"role": "user", "content": "Which app folder is the biggest?"},
-}
+_NEW_TURN_QUESTION = user_record("uuid-mt-6", "2026-01-01T00:00:05Z", "Which app folder is the biggest?")
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -1387,25 +1340,20 @@ def test_a_progress_line_after_a_message_that_started_a_turn_stays_in_its_step(t
 
 
 _REFUSED_CLOSE_SESSION: list[dict[str, Any]] = [
-    {
-        "type": "user",
-        "uuid": "uuid-rc-1",
-        "timestamp": "2026-01-01T00:00:00Z",
-        "message": {"role": "user", "content": "Summarize each app; tell me anything surprising"},
-    },
-    _bash_line("uuid-rc-2", "2026-01-01T00:00:01Z", "toolu_rc1", "tk start ws-step-short"),
-    _tool_result_line(
+    user_record("uuid-rc-1", "2026-01-01T00:00:00Z", "Summarize each app; tell me anything surprising"),
+    bash_call_record("uuid-rc-2", "2026-01-01T00:00:01Z", "toolu_rc1", "tk start ws-step-short"),
+    tool_result_record(
         "uuid-rc-3",
         "2026-01-01T00:00:02Z",
         "toolu_rc1",
         "Updated ws-step-short -> in_progress\ntk-step ws-step-short title: Read the shorter write-ups",
     ),
-    _bash_line("uuid-rc-4", "2026-01-01T00:00:03Z", "toolu_rc2", "cat system/apps/datalib/README.md"),
-    _tool_result_line("uuid-rc-5", "2026-01-01T00:00:04Z", "toolu_rc2", "readme"),
+    bash_call_record("uuid-rc-4", "2026-01-01T00:00:03Z", "toolu_rc2", "cat system/apps/datalib/README.md"),
+    tool_result_record("uuid-rc-5", "2026-01-01T00:00:04Z", "toolu_rc2", "readme"),
     _text_line(
         "uuid-rc-6", "2026-01-01T00:00:05Z", "Datalib stays off by default, and its server can run shell commands."
     ),
-    _bash_line("uuid-rc-7", "2026-01-01T00:00:06Z", "toolu_rc3", "cd /repo && tk close ws-step-short done"),
+    bash_call_record("uuid-rc-7", "2026-01-01T00:00:06Z", "toolu_rc3", "cd /repo && tk close ws-step-short done"),
     {
         "type": "user",
         "uuid": "uuid-rc-8",
@@ -1423,15 +1371,15 @@ _REFUSED_CLOSE_SESSION: list[dict[str, Any]] = [
             ],
         },
     },
-    _bash_line("uuid-rc-9", "2026-01-01T00:00:08Z", "toolu_rc4", "tk close ws-step-short done"),
-    _tool_result_line(
+    bash_call_record("uuid-rc-9", "2026-01-01T00:00:08Z", "toolu_rc4", "tk close ws-step-short done"),
+    tool_result_record(
         "uuid-rc-10",
         "2026-01-01T00:00:09Z",
         "toolu_rc4",
         "Updated ws-step-short -> closed\ntk-step ws-step-short title: Read the shorter write-ups\n"
         "tk-step ws-step-short summary: Read them",
     ),
-    _assistant_line(
+    assistant_record(
         "uuid-rc-11", "2026-01-01T00:00:10Z", [{"type": "text", "text": "I wrote a summary of each app."}], "end_turn"
     ),
 ]
@@ -2379,17 +2327,7 @@ def _allow_mngr_config_in_pytest(tmp_path: Path) -> None:
 def _append_user_turn(session_file: Path, uuid: str, text: str) -> None:
     """Write a user turn holding ``text`` to the fixture agent's transcript, as Claude records one it took."""
     with open(session_file, "a") as handle:
-        handle.write(
-            json.dumps(
-                {
-                    "type": "user",
-                    "uuid": uuid,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                    "message": {"role": "user", "content": text},
-                }
-            )
-            + "\n"
-        )
+        handle.write(json.dumps(user_record(uuid, datetime.now(UTC).isoformat(), text)) + "\n")
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -2401,7 +2339,7 @@ def test_a_send_mngr_could_not_confirm_is_sent_again_and_says_so_under_the_messa
     text = "did you get this?"
     sent: list[str] = []
     messenger = scripted_send_mngr_messenger([SendFailureKind.SUBMISSION_UNCONFIRMED], sent)
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2479,7 +2417,7 @@ def test_a_long_paste_is_sent_as_an_attachment_the_agent_reads_whole(tmp_path: P
     folder."""
     sent: list[str] = []
     messenger = scripted_send_mngr_messenger([], sent)
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2509,7 +2447,7 @@ def test_a_long_paste_is_sent_as_an_attachment_the_agent_reads_whole(tmp_path: P
 @pytest.mark.timeout(120, func_only=False)
 def test_a_long_paste_goes_back_into_the_box_as_text(tmp_path: Path, page: Page) -> None:
     """The chip's "Paste as text" puts the whole paste back where the caret is and deletes its uploaded copy."""
-    with running_workspace(tmp_path, find_free_port(), find_free_port()) as server:
+    with running_workspace(tmp_path) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
         textbox = chat.locator(".message-input-textbox")
@@ -2545,7 +2483,7 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
         failure_reason=f"Timeout waiting for message submission evidence: no evidence probe confirmed the submission "
         f"within 30s\npane content:\n❯ {text}",
     )
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2583,7 +2521,7 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
     messenger = scripted_send_mngr_messenger(
         [SendFailureKind.SUBMISSION_UNCONFIRMED, SendFailureKind.SUBMISSION_UNCONFIRMED], sent
     )
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         _allow_mngr_config_in_pytest(tmp_path)
         _open_fixture_chat(page, server)
         chat = _chat(page)
@@ -2627,7 +2565,7 @@ def test_a_chat_awaiting_its_first_send_with_nothing_signed_in_offers_a_provider
 def test_the_provider_chooser_stays_up_when_the_seeded_welcome_chat_arrives_over_an_awaiting_chat(
     tmp_path: Path, page: Page
 ) -> None:
-    """The welcome chat the Imbue Studio app seeds can arrive after the chat list has opened a chat awaiting its first
+    """The welcome chat can arrive after the chat list has opened a chat awaiting its first
     send, and its window moves the list onto it. The chooser the list opened is the same one throughout, so a
     sign-in the user has started is neither lost nor redrawn, and the welcome chat's page opens no second one."""
     with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
@@ -2670,18 +2608,18 @@ _RECORD_CHOOSER_REPORTS_SCRIPT = """
 })();
 """
 
-_WELCOME_TURNS = {"turns": [{"role": "assistant", "text": "Your workspace is ready! How would you like to start?"}]}
+_WELCOME_TURNS = (SeedTurn(role=SeedRole.ASSISTANT, text="Your workspace is ready! How would you like to start?"),)
 
 
 def _seed_welcome_chat(page: Page, server: RunningWorkspace) -> str:
-    """Seed the welcome chat and show it, as the Imbue Studio app does once the seed answers; its id."""
-    seeded = _post_chat_json(server, "/api/chats/seed", _WELCOME_TURNS, expected_status=201)
+    """Open a welcome chat on its turns and show it; its id."""
+    seeded = server.chat_state.agent_manager.seed_chat(MAIN_CHAT_NAME, _WELCOME_TURNS)
     _post_chat_json(
         server,
         "/api/focus-chat",
-        {"type": "minds:focus-chat", "client_id": _client_id(page), "chatId": seeded["chat_id"]},
+        {"type": "minds:focus-chat", "client_id": _client_id(page), "chatId": seeded.chat_id},
     )
-    return str(seeded["chat_id"])
+    return str(seeded.chat_id)
 
 
 def _enter_new_workspace(page: Page, server: RunningWorkspace) -> Locator:
@@ -2703,8 +2641,6 @@ def test_a_new_workspace_with_nothing_signed_in_shows_the_provider_chooser_befor
     lands under the same chooser, whose page opens no second one."""
     with running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         is_account_signed_in=False,
         is_first_listing_running=True,
         is_chat_pinned=True,
@@ -2751,8 +2687,6 @@ def test_the_provider_chooser_shown_at_entry_closes_reopens_from_the_empty_list_
     welcome chat's own notice offers it."""
     with running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         is_account_signed_in=False,
         is_first_listing_running=True,
         is_chat_pinned=True,
@@ -2869,7 +2803,7 @@ def test_a_message_sent_while_a_new_chat_starts_stays_where_it_is_and_is_the_cha
     release_create = tmp_path / "release-create"
     monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
     messenger = RecordingMngrMessenger()
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), messenger=messenger) as server:
+    with running_workspace(tmp_path, messenger=messenger) as server:
         try:
             chat = _start_new_chat(page, server)
             # The create is held until released below, so the long wait only covers the chat page's socket,
@@ -2892,6 +2826,48 @@ def test_a_message_sent_while_a_new_chat_starts_stays_where_it_is_and_is_the_cha
         box_once_landed = bubble.bounding_box()
         assert box_once_landed is not None
         assert box_once_landed["y"] == box_while_starting["y"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left_is_sent_to_the_main_chat(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new workspace's owner presses Next on the provider page, which starts the main chat's agent, and sends a
+    message with the launcher's Enter before that agent is up: the message shows in the main chat as a sent one,
+    the composer stays empty, and the agent takes it as it lands, with the welcome ahead of it."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    messenger = RecordingMngrMessenger()
+    with running_workspace(tmp_path, messenger=messenger, is_chat_pinned=True) as server:
+        main_chat_id = server.chat_state.agent_manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        try:
+            _land(page, server)
+            # Entering the workspace, the Imbue Studio app asks for the chat list, whose page tells the shell the
+            # provider page is owed.
+            _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": _client_id(page)})
+            page.frame_locator("#first-run-cover").locator("#first-run-next").click(timeout=30000)
+            expect(page.locator("#first-run-cover")).to_have_count(0, timeout=15000)
+
+            launcher_field = page.locator("[data-launcher-field] textarea")
+            launcher_field.fill("Write hello.py")
+            main_chat_row = page.locator(f'[data-launcher-overlay] [data-launch="{CHAT_APP_NAME}:main"]')
+            expect(main_chat_row).to_have_attribute("data-highlighted", "true", timeout=10000)
+            launcher_field.press("Enter")
+
+            chat = _chat(page, main_chat_id)
+            # The long wait covers the chat page's socket connecting and bringing the provisional record; the
+            # create itself is held until released below.
+            expect(chat.locator(".held-send", has_text="Write hello.py")).to_be_visible(timeout=45000)
+            expect(chat.locator(".message-input-textbox")).to_have_value("")
+            assert messenger.sent == [], "the create is still running, so nothing can have been delivered"
+        finally:
+            release_create.touch()
+
+        wait_for(lambda: len(messenger.sent) > 0, timeout=30.0, error_message="the message never reached the agent")
+        ((_agent_id, delivered),) = messenger.sent
+        assert FIRST_RUN_WELCOME[0].text in delivered
+        assert delivered.endswith("\nWrite hello.py")
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
@@ -3011,8 +2987,6 @@ def _switched_workspace(
 ) -> AbstractContextManager[RunningWorkspace]:
     return running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         session_events=session_events,
         additional_accounts=additional_accounts,
         messenger=messenger,
@@ -3489,24 +3463,8 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 def _question_and_reply_events(uuid_prefix: str, question: str, reply: str) -> list[dict[str, Any]]:
     """A session of one user question and the assistant's finished reply to it."""
     return [
-        {
-            "type": "user",
-            "uuid": f"{uuid_prefix}-1",
-            "timestamp": "2026-01-01T00:00:00Z",
-            "message": {"role": "user", "content": question},
-        },
-        {
-            "type": "assistant",
-            "uuid": f"{uuid_prefix}-2",
-            "timestamp": "2026-01-01T00:00:01Z",
-            "message": {
-                "role": "assistant",
-                "model": "claude-opus-4-6",
-                "content": [{"type": "text", "text": reply}],
-                "stop_reason": "end_turn",
-                "usage": {"input_tokens": 10, "output_tokens": 5},
-            },
-        },
+        user_record(f"{uuid_prefix}-1", "2026-01-01T00:00:00Z", question),
+        assistant_record(f"{uuid_prefix}-2", "2026-01-01T00:00:01Z", [{"type": "text", "text": reply}], "end_turn"),
     ]
 
 
@@ -4238,8 +4196,6 @@ def _running_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace,
         )
         with running_workspace(
             tmp_path,
-            find_free_port(),
-            find_free_port(),
             extra_rows=(checklist_row,),
             is_chat_pinned=True,
             chat_message_handlers=[
@@ -4546,7 +4502,7 @@ def test_the_tour_waits_for_the_first_conversation_to_leave_its_tree_and_starts_
     """In a new workspace whose first-run chat is still following its tree, an agent going to work starts no tour:
     the chat root told the shell the conversation is under way. The message that ends the tree reaches the shell
     through the chat list's push, and the tour's first card pops out while that same stretch of work goes on."""
-    with running_workspace(tmp_path, find_free_port(), find_free_port(), is_chat_pinned=True) as server:
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
         server.state_dir.mkdir(parents=True, exist_ok=True)
         # A new workspace: the bootstrap marked it on its first boot, so the tour may start by itself.
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
