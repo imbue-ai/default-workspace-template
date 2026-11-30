@@ -11978,3 +11978,23 @@ def test_a_repeat_of_the_call_in_flight_waits_for_it_and_gets_its_answer(
     assert answer_to_the_repeat == answer
     (create_line,) = argv_log.read_text().splitlines()
     assert create_line.startswith("create ")
+
+
+def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4: the key keeps its last request id and the answer it got."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
+        file_after_the_call = store.read()
+        answer_to_the_repeat = manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        manager.stop()
+
+    assert answer_to_the_repeat == answer
+    assert store.read() == file_after_the_call
+    (create_line,) = argv_log.read_text().splitlines()
+    assert create_line.startswith("create ")
