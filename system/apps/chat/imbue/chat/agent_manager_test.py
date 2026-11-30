@@ -15124,3 +15124,68 @@ def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_n
 
     assert answer.answer.detail == f"The chat {gone_chat_id} of the recurring chat {_DIGEST_KEY} is gone"
     assert store.read().chats == {} and not argv_log.exists()
+
+
+def test_a_repeat_of_the_last_request_whose_chat_a_fresh_listing_still_shows_fails_and_keeps_the_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 9: a chat that is not gone keeps its key; its stored answer cannot be given again under names no
+    agent the chat app tracks has, so the repeat is answered as a call whose chat this chat app does not list."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+
+    def listing_of(chat_id: ChatId) -> Sequence[AgentInfo]:
+        return (
+            AgentInfo(
+                id=str(chat_id),
+                name="Morning-digest",
+                state="STOPPED",
+                agent_state_dir=tmp_path / "agents" / chat_id,
+                claude_config_dir=tmp_path / "claude_config",
+            ),
+        )
+
+    manager, store, gone_chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=listing_of
+    )
+    entry_before = store.read().chats[_DIGEST_KEY]
+    try:
+        answer = _failed(manager.new_recurrence(_DIGEST_KEY, _digest_call(request_id=_DIGEST_FIRST_REQUEST_ID)))
+    finally:
+        manager.stop()
+
+    assert answer.answer.detail == f"Chat {gone_chat_id} is not one this chat app lists"
+    assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
+
+
+def test_a_keys_first_call_whose_chat_was_deleted_once_its_agent_took_the_opening_message_fails_and_keeps_no_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 14: a chat deleted during its call leaves the call ``failed``, with nothing stored, so the next call
+    creates a chat; at the close there is no agent left to name in a ``started`` answer."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    try:
+        with manager._lock:
+            admission = manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, None, None)
+        chat_id = admission.chat_id_to_create
+        assert chat_id is not None
+        manager._close_started_recurrence(
+            _DIGEST_KEY,
+            call.request_id,
+            chat_id,
+            StartedRecurrenceAnswer(
+                outcome=RecurrenceOutcome.STARTED,
+                agent_id=chat_id,
+                recurrence=1,
+                is_chat_created=True,
+                is_busy_replaced=False,
+                opening_event_id=None,
+            ),
+        )
+        answer = _failed(admission.answer.result(timeout=5))
+    finally:
+        manager.stop()
+
+    assert answer.answer.detail == "The chat was deleted while its recurrence was starting."
+    assert store.read().chats == {}

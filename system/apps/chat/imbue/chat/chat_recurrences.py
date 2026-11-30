@@ -405,6 +405,12 @@ def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateIt
 
 
 @pure
+def chat_deleted_while_starting() -> RecurrenceFailed:
+    """The answer of a call whose chat was deleted under it (reading 14), which is never stored."""
+    return _failed(_CHAT_DELETED_DETAIL)
+
+
+@pure
 def repeat_of_a_gone_chats_last_request(
     key: RecurringChatKey, gone: RecurringChatEntry, request_id: str
 ) -> RecurrenceFailed | None:
