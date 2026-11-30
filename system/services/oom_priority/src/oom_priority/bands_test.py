@@ -366,6 +366,10 @@ def test_unknown_idle_time_is_treated_as_fresh() -> None:
     )
 
 
+def test_an_idle_recurring_chat_ties_with_an_aged_ordinary_chat() -> None:
+    assert bands.IDLE_RECURRING_CHAT == list(bands.CHAT_STAGES.values())[-1].adj == 1000
+
+
 def test_a_registered_apps_priority_resolves_its_program_through_the_band_table() -> (
     None
 ):
