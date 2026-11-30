@@ -129,6 +129,7 @@ from imbue.chat.chat_recurrences import TakeUpCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import UnfinishedCommit
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
+from imbue.chat.chat_recurrences import chat_deleted_while_starting
 from imbue.chat.chat_recurrences import current_recurrence_id
 from imbue.chat.chat_recurrences import entry_of_chat_taken_up
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
@@ -4189,12 +4190,21 @@ class AgentManager:
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
         message. The entry then stays in flight, for the key's next call or the next start to finish, and the call
-        stays the key's running one, so that a repeat of the request gets this answer.
+        stays the key's running one, so that a repeat of the request gets this answer. A chat deleted after its agent
+        took the opening message has no agent left to name, and the call is closed as one whose chat was deleted.
         """
         with self._lock:
             started = self._started_recurrence_locked(chat_id, answer)
-            entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
-            running = self._close_started_call_locked(key, entry, started)
+            running = (
+                self._close_started_call_locked(
+                    key, entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc)), started
+                )
+                if started is not None
+                else None
+            )
+        if started is None or running is None:
+            self._close_recurrence_call_of_deleted_chat(key, chat_deleted_while_starting())
+            return
         self._request_recurrence_window(chat_id)
         running.answer.set_result(started)
 
@@ -4937,17 +4947,22 @@ class AgentManager:
             case FailedRecurrenceAnswer() as failed:
                 return RecurrenceFailed(answer=failed)
             case StartedRecurrenceAnswer() as started:
-                return self._started_recurrence_locked(chat_id, started)
+                return self._started_recurrence_locked(chat_id, started) or RecurrenceFailed(
+                    answer=FailedRecurrenceAnswer(
+                        outcome=RecurrenceOutcome.FAILED, detail=f"Chat {chat_id} is not one this chat app lists"
+                    )
+                )
             case _ as unreachable:
                 assert_never(unreachable)
 
-    def _started_recurrence_locked(self, chat_id: ChatId, answer: StartedRecurrenceAnswer) -> RecurrenceStarted:
+    def _started_recurrence_locked(self, chat_id: ChatId, answer: StartedRecurrenceAnswer) -> RecurrenceStarted | None:
         """A ``started`` answer under the names the chat has now, which a caller records and cannot compute: a
-        rename taken since the chat was minted shows in them. Lock held."""
+        rename taken since the chat was minted shows in them; None when the chat runs on no agent this chat app
+        tracks, whose names there are none to give. Lock held."""
         chat = self._resolve_chat_locked(chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
         if agent is None:
-            raise NotImplementedError(f"Chat {chat_id} is recurring, and mngr lists no agent it runs on")
+            return None
         return RecurrenceStarted(
             chat_id=chat_id,
             name=agent.name,
