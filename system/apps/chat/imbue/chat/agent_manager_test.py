@@ -15502,3 +15502,41 @@ def test_a_keys_first_call_whose_chat_was_deleted_once_its_agent_took_the_openin
 
     assert answer.answer.detail == "The chat was deleted while its recurrence was starting."
     assert store.read().chats == {}
+
+
+def test_removing_a_key_while_this_process_runs_a_call_for_it_is_refused_converging_and_keeps_the_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 14: the call in flight owns the key until it ends."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("create", "create ")
+    pool, in_flight = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        refusal = chat.manager.remove_recurring_chat_key(_DIGEST_KEY)
+        entry = chat.pointer_store.read().chats.get(_DIGEST_KEY)
+        mngr.release("create")
+        _started(in_flight.result(timeout=30))
+    finally:
+        pool.shutdown(wait=False)
+        chat.manager.stop()
+
+    assert refusal is not None and refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert entry is not None and entry.in_flight is not None
+
+
+def test_removing_a_key_whose_undo_is_stuck_is_refused_converging_and_keeps_the_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 14 and spec section 6.2's warning: what is left to undo is the key's next call's to finish."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat, _call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
+    entry_before = chat.pointer_store.read().chats[_DIGEST_KEY]
+    try:
+        refusal = chat.manager.remove_recurring_chat_key(_DIGEST_KEY)
+    finally:
+        chat.manager.stop()
+
+    assert refusal is not None and refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert chat.pointer_store.read().chats[_DIGEST_KEY] == entry_before

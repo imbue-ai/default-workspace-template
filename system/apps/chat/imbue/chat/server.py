@@ -3238,7 +3238,9 @@ def _remove_recurring_chat_key_endpoint(key: str) -> Response:
     if refusal is not None:
         return refusal
     agent_manager: AgentManager = get_state().agent_manager
-    agent_manager.remove_recurring_chat_key(RecurringChatKey(key))
+    refused = agent_manager.remove_recurring_chat_key(RecurringChatKey(key))
+    if refused is not None:
+        return _recurrence_refusal_response(refused)
     return model_response(RecurringChatKeyRemoved())
 
 
@@ -3619,7 +3621,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
     ("GET", "/api/recurring-chats/{key}"): RouteModels(response_model=CurrentRecurrence),
-    ("DELETE", "/api/recurring-chats/{key}"): RouteModels(response_model=RecurringChatKeyRemoved),
+    ("DELETE", "/api/recurring-chats/{key}"): RouteModels(
+        response_model=RecurringChatKeyRemoved, alternate_responses=(_RECURRENCE_REFUSED,)
+    ),
     ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
         request_model=NewRecurrenceRequest,
         response_model=StartedRecurrenceResponse,

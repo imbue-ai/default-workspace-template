@@ -4849,10 +4849,25 @@ class AgentManager:
         nothing, whether or not it pointed at a chat before."""
         with self._lock:
             recurring_chats = self._recurring_chats_locked()
-            if key not in recurring_chats.chats:
+            entry = recurring_chats.chats.get(key)
+            if self._is_call_on_key_locked(key, entry):
+                return RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"A call is in flight for the recurring chat {key}",
+                )
+            if entry is None:
                 return None
             self._write_recurring_chats_locked(recurring_chats.without_key(key))
         return None
+
+    def _is_call_on_key_locked(self, key: RecurringChatKey, entry: RecurringChatEntry | None) -> bool:
+        """Whether a call holds the key: one this process runs or keeps for a repeat, a stuck undo, or a call the
+        key's entry has in flight, an earlier process's included. Lock held."""
+        return (
+            key in self._recurrence_calls_by_key
+            or key in self._stuck_recurrence_undos_by_key
+            or (entry is not None and entry.in_flight is not None)
+        )
 
     def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | None:
         """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays (reading 9).
@@ -4901,12 +4916,7 @@ class AgentManager:
         if self._is_secondary or not self._is_agent_list_known or isinstance(recurring_chats, RecurringChatsError):
             return None
         entry = recurring_chats.chats.get(key)
-        if (
-            entry is None
-            or entry.in_flight is not None
-            or key in self._recurrence_calls_by_key
-            or key in self._stuck_recurrence_undos_by_key
-        ):
+        if entry is None or self._is_call_on_key_locked(key, entry):
             return None
         chat = self._resolve_chat_locked(entry.chat_id)
         if chat is not None and chat.active_agent_id in self._agents:
