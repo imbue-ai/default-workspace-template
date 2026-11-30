@@ -213,6 +213,7 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
+from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
@@ -224,6 +225,7 @@ from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import ScriptedMngr
 from imbue.chat.testing import block_onboarding_markers
+from imbue.chat.testing import build_temporary_secret_request_store
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import drain_connecting_pushes
 from imbue.chat.testing import drain_is_connecting_pushes
@@ -15909,3 +15911,36 @@ def test_a_recurrence_notes_the_permission_requests_every_agent_of_the_previous_
 
     abandoned = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
     assert sorted(abandoned) == sorted((handed_off_request_id, active_request_id))
+
+
+def _read_secret_requests_from(chat: _RecurringChat) -> SecretRequestStore:
+    """A store of secret requests the chat's manager reads the pending ones of, as the composition root wires it."""
+    store = build_temporary_secret_request_store()
+    chat.manager.set_pending_secret_request_ids_reader(
+        lambda chat_id: tuple(request.request_id for request in store.pending_requests(str(chat_id)))
+    )
+    return store
+
+
+def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_is_stopped_and_none_filed_after(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 35: a request the next agent files before the commit is its own, and is not dropped later."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    secret_requests = _read_secret_requests_from(chat)
+    filed_before = secret_requests.file_request(chat.chat_id, "weather", ["WEATHER_TOKEN"], "to read the forecast")
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        filed_after = secret_requests.file_request(chat.chat_id, "mail", ["MAIL_TOKEN"], "to read the inbox")
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    abandoned = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
+    assert filed_before.request.request_id in abandoned
+    assert filed_after.request.request_id not in abandoned

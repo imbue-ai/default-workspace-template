@@ -3804,6 +3804,9 @@ def create_application(state: ChatAppState) -> Flask:
     # The handoff borrows the watchers and the send path from here; wired where the routes
     # are, so a manager built by a test that never assembles the app refuses to hand off.
     state.agent_manager.set_handoff_capabilities(_build_handoff_capabilities(state))
+    state.agent_manager.set_pending_secret_request_ids_reader(
+        lambda chat_id: tuple(request.request_id for request in state.secret_requests.pending_requests(str(chat_id)))
+    )
     application.register_error_handler(Exception, handle_unhandled_exception)
     application.register_error_handler(ChatAppError, answer_chat_app_error)
     sock = build_sock(application)
