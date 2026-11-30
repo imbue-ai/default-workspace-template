@@ -17,6 +17,7 @@ from oom_priority.app_registry import stoppable_programs
 from oom_priority.meminfo import is_tmpfs, read_meminfo
 from oom_priority.paths import shed_ledger_path
 from oom_priority.processes import has_breakdown, read_processes
+from oom_priority.registry import agent_ids_by_pid
 from oom_priority.supervisor_rpc import supervised_pids
 
 from system_monitor import cpu, memory, programs, stops, usage
@@ -41,7 +42,7 @@ def snapshot(
     }
     meminfo = read_meminfo()
     apps, supervised = programs.user_apps(), supervised_pids()
-    agents = programs.agents_by_pid()
+    agents = agent_ids_by_pid()
     program_names = programs.program_names(supervised)
     scratch = memory.disk(usage.SCRATCH_DIR)
     # Scratch space is memory only where /tmp is a tmpfs; elsewhere its files are on disk.

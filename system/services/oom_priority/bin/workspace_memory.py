@@ -105,7 +105,7 @@ from oom_priority.processes import (
     read_processes,
     unowned_item,
 )
-from oom_priority.registry import live_pids_by_agent_id
+from oom_priority.registry import agent_ids_by_pid
 from oom_priority.stopping import (
     StopKind,
     StopRefusedError,
@@ -905,11 +905,7 @@ def registered_agent_pids(
 ) -> dict[int, str]:
     """pid -> agent id for every agent main process: the live ones the agent-pid registry holds
     and the pid mngr reports for each agent whose processes may be alive."""
-    registered = {
-        pid: agent_id
-        for agent_id, pids in live_pids_by_agent_id(proc_dir).items()
-        for pid in pids
-    }
+    registered = agent_ids_by_pid(proc_dir)
     for agent in agents or ():
         if agent.pid is not None and agent.state in MEMORY_HOLDING_AGENT_STATES:
             registered.setdefault(agent.pid, agent.agent_id)

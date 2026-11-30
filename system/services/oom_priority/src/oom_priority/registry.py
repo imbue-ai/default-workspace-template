@@ -192,6 +192,16 @@ def live_pids_by_agent_id(proc_dir: Path = _PROC_DIR) -> dict[str, list[int]]:
     return pids_by_agent_id
 
 
+def agent_ids_by_pid(proc_dir: Path = _PROC_DIR) -> dict[int, str]:
+    """pid -> agent id for every registered pid that still names its process: ``live_pids_by_agent_id``
+    keyed by pid, which is how a walk of ``/proc`` finds each agent's main processes, whatever the harness."""
+    return {
+        pid: agent_id
+        for agent_id, pids in live_pids_by_agent_id(proc_dir).items()
+        for pid in pids
+    }
+
+
 def lookup_pids_by_agent_id(agent_id: str, proc_dir: Path = _PROC_DIR) -> list[int]:
     """Every live main-process pid recorded for ``agent_id``, sorted; empty when none.
 

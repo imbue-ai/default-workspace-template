@@ -38,7 +38,7 @@ from urllib.parse import quote
 
 from oom_priority import app_registry
 from oom_priority.processes import Process, checker_pids_of_chat, read_processes
-from oom_priority.registry import live_pids_by_agent_id
+from oom_priority.registry import agent_ids_by_pid
 
 CHAT_APP_NAME: Final[str] = "chat"
 # The Screen service's address, resolved as its commands (system/apps/screen/src/screen/cli.py) do: the browser
@@ -192,15 +192,7 @@ def stop_checkers(
     Raises StopRefusedError when the chat has none running, or one is not ours to stop.
     """
     live = procs if procs is not None else read_processes()
-    registered = (
-        agents
-        if agents is not None
-        else {
-            pid: owner
-            for owner, pids in live_pids_by_agent_id().items()
-            for pid in pids
-        }
-    )
+    registered = agents if agents is not None else agent_ids_by_pid()
     pids = checker_pids_of_chat(live, registered, agent_id)
     if not pids:
         raise StopRefusedError(_NOT_FOUND, "That chat has no code checkers running")

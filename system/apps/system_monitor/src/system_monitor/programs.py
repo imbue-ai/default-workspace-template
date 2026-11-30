@@ -10,8 +10,6 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from oom_priority.agent_identity import WORKER_LABEL, is_label_true
-from oom_priority.meminfo import PROC
-from oom_priority.registry import live_pids_by_agent_id
 
 # mngr's host dir is not the same path on every host (a container keeps it at /home/user/.mngr, a
 # Modal sandbox at /mngr), so the agent records are found through the agent environment's own.
@@ -124,21 +122,6 @@ def program_names(
     return {
         program: PROGRAM_NAMES.get(program) or registered.get(program) or program
         for program in supervised
-    }
-
-
-def agents_by_pid(proc: Path = PROC) -> dict[int, str]:
-    """pid -> agent id, for every live agent's main process, whatever its harness.
-
-    Each agent records its own main-process pid at launch in oom_priority's agent-pid registry
-    (codex records both its TUI and its app-server). This is how a chat on claude, codex, or pi
-    is recognised alike. A registered pid counts only while it still names the process that
-    registered it, so a pid a later, unrelated process reused is left out.
-    """
-    return {
-        pid: agent_id
-        for agent_id, pids in live_pids_by_agent_id(proc).items()
-        for pid in pids
     }
 
 
