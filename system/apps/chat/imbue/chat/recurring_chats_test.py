@@ -285,3 +285,11 @@ def test_an_entry_at_recurrence_0_has_its_first_call_in_flight() -> None:
 
     with pytest.raises(ValidationError, match="recurrence 0"):
         entry.model_validate({**entry.model_dump(), "in_flight": None})
+
+
+@pytest.mark.parametrize("recurrence", [1, 42])
+def test_an_entry_from_recurrence_1_on_has_started(recurrence: int) -> None:
+    entry = _replacement_in_flight_entry()
+
+    with pytest.raises(ValidationError, match=f"recurrence {recurrence}"):
+        entry.model_validate({**entry.model_dump(), "recurrence": recurrence, "started_at": None})
