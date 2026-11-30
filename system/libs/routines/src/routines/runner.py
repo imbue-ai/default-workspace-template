@@ -361,7 +361,8 @@ class Runner(MutableModel):
         skill: str,
         timeout: timedelta,
     ) -> WakeOutcome:
-        """Wake the routine's chat with the skill and wait for the turn, keeping the chat on the routine's state.
+        """Start a new recurrence of the routine's chat with the skill, every attempt carrying the request id, and
+        wait for the turn, keeping the chat on the routine's state.
 
         Given the run this happens inside (``run_id`` of ``run_routine_id``: a skill run's own, or the run of a
         command that calls ``routines wake``, possibly for another routine's chat), an agent that stops to wait

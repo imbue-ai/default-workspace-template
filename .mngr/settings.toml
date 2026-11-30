@@ -1812,11 +1812,12 @@ setting__extend = [
     "agent_types.claude.settings_overrides.fastMode=true",
 ]
 
-# Automation: the agent a skill routine runs in (system/libs/routines). The
-# routines runner creates one per routine on its first run, labels it
-# routine=<id>, and on every later run clears its chat and sends `/<skill>` --
-# so a new automation (e.g. a morning news digest) needs only a skill plus a
-# routine definition, no new template. The Caretaker is one such routine.
+# Automation: the agent a skill routine runs in (system/libs/routines). Each
+# run asks the chat app for a new recurrence of the routine's chat, under the
+# key routine:<id>, and the chat app creates its agent from this template,
+# labelled routine=<id>, with `/<skill>` as the first message -- so a new
+# automation (e.g. a morning news digest) needs only a skill plus a routine
+# definition, no new template. The Caretaker is one such routine.
 [create_templates.automation]
 transfer = "none"
 env__extend = ["MNGR_AGENT_ROLE=automation"]
