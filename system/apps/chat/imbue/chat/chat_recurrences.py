@@ -11,6 +11,7 @@ from typing import Final
 
 from pydantic import Field
 
+from imbue.chat.errors import ChatAppError
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
@@ -28,6 +29,10 @@ from imbue.imbue_common.pure import pure
 
 # What a failed answer says when the create that failed left no reason of its own.
 _NO_REASON_GIVEN_DETAIL: Final[str] = "The chat could not be created."
+
+
+class InvalidRecurrenceRequestError(ChatAppError, ValueError):
+    """A request the chat app cannot read at all (spec section 4.3): nothing was looked at, and no answer is due."""
 
 
 class RecurrenceRefusalReason(LowerCaseStrEnum):

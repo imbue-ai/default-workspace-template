@@ -101,6 +101,7 @@ from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
+from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
@@ -11578,11 +11579,15 @@ _DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest"
 _DIGEST_OPENING_MESSAGE: Final[str] = "Write today's digest"
 
 
-def _digest_call(request_id: str | None = None, account: str | None = None) -> RecurrenceCall:
+def _digest_call(
+    request_id: str | None = None, account: str | None = None, labels: dict[str, str] | None = None
+) -> RecurrenceCall:
     """A routine's call for its recurring chat, under a request id of its own unless one is given."""
     return RecurrenceCall(
         recipe=RecurrenceRecipe(
-            title="Morning digest", template=CreateTemplate.AUTOMATION, labels={"routine": "morning-digest"}
+            title="Morning digest",
+            template=CreateTemplate.AUTOMATION,
+            labels=labels if labels is not None else {"routine": "morning-digest"},
         ),
         opening_message=_DIGEST_OPENING_MESSAGE,
         request_id=request_id if request_id is not None else uuid4().hex,
@@ -11922,4 +11927,22 @@ def test_a_secondary_instance_refuses_every_recurrence_call_as_unavailable_and_t
     assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
     assert "preview" in refusal.detail
     assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
+
+
+def test_a_recipe_label_the_chat_app_owns_is_a_request_it_cannot_read_and_writes_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.3 and 11.3: the chat app sets these labels itself, so a recipe may not restate one."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call(labels={"routine": "morning-digest", "chat_seq": "7", "account": "acct-other"})
+    try:
+        with pytest.raises(InvalidRecurrenceRequestError, match="account, chat_seq"):
+            manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        manager.stop()
+
+    assert store.read() == RecurringChatsFile()
+    assert manager.get_provisional_chats() == []
     assert not argv_log.exists()
