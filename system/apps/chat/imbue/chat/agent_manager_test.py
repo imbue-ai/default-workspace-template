@@ -12273,13 +12273,23 @@ def test_a_keys_first_call_whose_create_cannot_start_answers_failed_and_leaves_n
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A create refused after its chat was listed as being created (its folder cannot be written) runs no
-    ``mngr create``, so nothing would ever settle that chat: the call takes it off the list itself."""
+    ``mngr create``, so nothing would ever settle that chat: the call takes it off the list itself, and does not
+    leave its id marked as a chat deleted while it was created, which the chat list passes over."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    manager.note_agent_list_known()
     (tmp_path / "chats").write_text("a file where the chats' folders would go")
     pushes = broadcaster.register()
     try:
         answer = manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        provisional_chats_after_the_call = manager.get_provisional_chats()
+        (destroy_line,) = argv_log.read_text().splitlines()
+        minted_id = destroy_line.split()[1]
+        # An agent the stream lists under the id is a chat like any other: the list does not pass the id over.
+        manager._handle_observe_event(
+            make_agent_state_event(_agent_details("Morning-digest", agent_id=MngrAgentId(minted_id)))
+        )
+        chats_listed_under_the_id = [snapshot.chat_id for snapshot in manager.get_chat_snapshots()]
     finally:
         manager.stop()
 
@@ -12289,10 +12299,9 @@ def test_a_keys_first_call_whose_create_cannot_start_answers_failed_and_leaves_n
         case _:
             raise AssertionError(f"the call did not fail: {answer}")
     assert store.read() == RecurringChatsFile()
-    assert manager.get_provisional_chats() == []
-    assert manager._abandoned_creates == set()
-    (destroy_line,) = argv_log.read_text().splitlines()
-    assert destroy_line.startswith("destroy ")
+    assert provisional_chats_after_the_call == []
+    assert destroy_line == f"destroy {minted_id} --force"
+    assert chats_listed_under_the_id == [minted_id]
     completions = [message for message in _drain(pushes) if message["type"] == "provisional_chat_completed"]
     assert [(message["success"], message["error"]) for message in completions] == [(False, None)]
 
