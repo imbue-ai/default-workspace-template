@@ -27,6 +27,9 @@ task's completion will start the next one.
   not here; this package holds only what every writer and reader shares.
 - The chat app -- reads the markers on its state poller, shows the `background`
   status, and removes a Claude marker once the transcript reports the task over.
+  Before it hands a chat to its next recurrence's agent, it ends the chat's
+  runners, their commands with them, and removes their markers, so that no task
+  reports into the next recurrence.
 - The shell's avatar, which keeps working while a chat is busy.
 - `system/services/oom_priority/bin/memory_candidates.py`, which never offers a
   busy chat's agent as safe to stop.
