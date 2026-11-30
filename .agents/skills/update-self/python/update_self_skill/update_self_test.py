@@ -8826,6 +8826,23 @@ def test_a_writer_never_replaces_the_run_records_recurrence_id(
     assert record["recurrence_id"] == "recurrence-agent-1"
 
 
+def test_a_writer_of_another_chat_leaves_a_run_record_without_a_recurrence_id_without_one(
+    tmp_path, monkeypatch
+) -> None:
+    """Only the update's own agent stamps its run's record: a critical-app pass in a routine's
+    chat lands through the same apply, whose marker mirrors into the update's record."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    assert update_self.main(["run-status", "start", "--repo-root", str(tmp_path)]) == 0
+
+    monkeypatch.setenv("MNGR_AGENT_NAME", "critical-app-chat")
+    monkeypatch.setenv("MINDS_RECURRENCE_ID", "recurrence-agent-3")
+    _plant_marker(tmp_path, phase=update_apply_contract.PHASE_MERGED)
+
+    record = _raw_run_record(tmp_path)
+    assert record["apply_phase"] == update_apply_contract.PHASE_MERGED
+    assert "recurrence_id" not in record
+
+
 def test_run_status_verdict_tells_its_own_run_from_another_by_the_recurrence_id(
     tmp_path, monkeypatch, capsys
 ) -> None:
