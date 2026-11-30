@@ -1,15 +1,17 @@
 import json
 import os
+import signal
 from pathlib import Path
 
 import pytest
 
 from chat_background_tasks import markers
 from chat_background_tasks.markers import BackgroundTask, TaskSource
-from chat_background_tasks.testing import runner_task
+from chat_background_tasks.testing import runner_task, stand_in_runner
 
 _CHAT_ID = "agent-0123456789abcdef0123456789abcdef"
 _OTHER_CHAT_ID = "agent-fedcba9876543210fedcba9876543210"
+_EXIT_SECONDS = 10.0
 
 
 def test_only_live_well_formed_markers_count_oldest_first(
@@ -152,3 +154,18 @@ def test_a_marker_whose_pid_no_process_can_have_is_stale(marker_root: Path) -> N
     )
 
     assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
+
+
+def test_ending_a_chats_runners_ends_each_live_runner_and_its_command_and_removes_its_marker(
+    marker_root: Path,
+) -> None:
+    with stand_in_runner() as runner:
+        task = runner_task("live", "2026-10-08T10:00:00+00:00", pid=runner.process.pid)
+        markers.write_marker(marker_root, _CHAT_ID, task)
+
+        ended = markers.end_runners(marker_root, _CHAT_ID)
+
+        assert runner.process.wait(timeout=_EXIT_SECONDS) == -signal.SIGTERM
+        assert runner.has_command_exited(_EXIT_SECONDS)
+        assert ended == [task]
+        assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
