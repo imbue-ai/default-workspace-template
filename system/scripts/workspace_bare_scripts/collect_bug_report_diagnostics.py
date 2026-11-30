@@ -1779,7 +1779,8 @@ class Collector:
         # scan still reads the result, so a credential the blanking misses is still
         # withheld. Inline images are stubbed here too, for every class: files, log
         # dbs and chats were stubbed as they were read, and this catches anything
-        # read another way, such as a pane.
+        # read another way, such as a pane. A pane wraps a long image onto several
+        # lines, so only its first is stubbed; the scan reads the rest.
         collected = [
             (
                 key,
