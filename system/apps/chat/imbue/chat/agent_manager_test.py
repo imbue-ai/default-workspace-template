@@ -10,6 +10,7 @@ import time
 import tomllib
 from collections.abc import Callable
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -178,10 +179,12 @@ from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
 from imbue.chat.state import ChatAppState
@@ -11581,25 +11584,32 @@ def _digest_call(request_id: str | None = None) -> RecurrenceCall:
 
 
 def _recurrence_manager(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[AgentManager, InMemoryRecurringChatsStore, Path]:
-    """A manager over a recording stand-in ``mngr`` and a pointer file held in memory; with them, the store and the
-    stand-in's argv log."""
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr_binary: str,
+    store: RecurringChatsStore | None = None,
+) -> tuple[AgentManager, RecurringChatsStore]:
+    """A manager over the stand-in ``mngr`` given and a pointer file held in memory unless a store is given; with
+    it, the store."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    store = InMemoryRecurringChatsStore()
+    recurring_chats_store = store if store is not None else InMemoryRecurringChatsStore()
     manager = AgentManager.build(
-        broadcaster, mngr_binary=mngr_binary, chat_files_root=tmp_path / "chats", recurring_chats_store=store
+        broadcaster,
+        mngr_binary=mngr_binary,
+        chat_files_root=tmp_path / "chats",
+        recurring_chats_store=recurring_chats_store,
     )
-    return manager, store, argv_log
+    return manager, recurring_chats_store
 
 
 def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_with_the_opening_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec sections 5.1 and 11.3: the recipe's template and labels, and the opening message as the first message."""
-    manager, _store, argv_log = _recurrence_manager(broadcaster, tmp_path, monkeypatch)
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
         manager.new_recurrence(_DIGEST_KEY, _digest_call())
         (chat,) = manager.get_chat_snapshots()
@@ -11621,7 +11631,8 @@ def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_create
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 4.1: the first agent's id is the chat's, and recurrence 1 opens on no event."""
-    manager, _store, _argv_log = _recurrence_manager(broadcaster, tmp_path, monkeypatch)
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
         answer = manager.new_recurrence(_DIGEST_KEY, _digest_call())
         (chat,) = manager.get_chat_snapshots()
@@ -11647,7 +11658,8 @@ def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 5.1, step 4: started, with nothing in flight, and the answer kept for a repeat of the request."""
-    manager, store, _argv_log = _recurrence_manager(broadcaster, tmp_path, monkeypatch)
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     call = _digest_call()
     called_at = datetime.now(timezone.utc)
     try:
@@ -11663,5 +11675,47 @@ def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as
         started_at=entry.started_at,
         last_request=FinishedRecurrenceRequest(request_id=call.request_id, answer=answer.answer),
         in_flight=None,
+        abandoned_requests=(),
+    )
+
+
+def test_while_a_keys_first_chat_is_created_its_entry_holds_the_call_in_flight_at_recurrence_0(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.1, step 2: the entry is written before the create, under the id minted for the chat, so that
+    a restart can finish or drop the call."""
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    call = _digest_call()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            pending = pool.submit(manager.new_recurrence, _DIGEST_KEY, call)
+            wait_until_true(lambda: argv_log.exists() and "create " in argv_log.read_text(), 10, "the create's start")
+            entry_during_the_create = store.read().chats[_DIGEST_KEY]
+            go_path.touch()
+            answer = pending.result(timeout=10)
+        finally:
+            go_path.touch()
+            manager.stop()
+
+    (create_line,) = argv_log.read_text().splitlines()
+    create_argv = create_line.split()
+    minted_id = create_argv[create_argv.index("--id") + 1]
+    assert answer.chat_id == minted_id
+    assert entry_during_the_create == RecurringChatEntry(
+        chat_id=ChatId(minted_id),
+        recurrence=0,
+        started_at=None,
+        last_request=None,
+        in_flight=RecurrenceCallInFlight(
+            request_id=call.request_id,
+            handoff_id=None,
+            next_agent_id=minted_id,
+            recipe=call.recipe,
+            opening_message=_DIGEST_OPENING_MESSAGE,
+            account=None,
+            interrupt=False,
+            is_busy_replaced=False,
+        ),
         abandoned_requests=(),
     )
