@@ -140,6 +140,7 @@ from imbue.chat.chat_recurrences import is_any_agent_of_chat_listed
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
+from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import take_up_refusal
@@ -4444,7 +4445,12 @@ class AgentManager:
         refusal = self._settle_what_the_keys_last_call_left(key, call)
         if refusal is not None:
             return refusal
-        self._drop_entry_of_gone_chat(key)
+        gone = self._drop_entry_of_gone_chat(key)
+        answer_to_repeat = (
+            repeat_of_a_gone_chats_last_request(key, gone, call.request_id) if gone is not None else None
+        )
+        if answer_to_repeat is not None:
+            return answer_to_repeat
         with self._lock:
             active_agent = self._agent_the_call_replaces_locked(key, call)
         # Resolved before the lock is taken, as every create and every switch resolves its account.
