@@ -499,7 +499,7 @@ class RecurrenceRunner:
             self._deliver_opening_message(replacement)
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement.key, undo)
+            self._end_call_of_deleted_chat(replacement.key, chat_id, undo.next_agent_id)
             return
         except SuccessorAccountError as e:
             self._undo(replacement.key, undo, replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None))
@@ -580,7 +580,7 @@ class RecurrenceRunner:
             )
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the commit: {}", replacement.key, chat_id, e)
-            self._deps.close_call_of_deleted_chat(replacement.key, _failed(_CHAT_DELETED_DETAIL))
+            self._end_call_of_deleted_chat(replacement.key, chat_id, handoff.next_agent_id)
             return
         self._deps.record_message_sent(chat_id)
         started = RecurrenceStarted(
@@ -666,17 +666,15 @@ class RecurrenceRunner:
                 return False
         return True
 
-    def _end_call_of_deleted_chat(self, key: RecurringChatKey, undo: RecurrenceUndo) -> None:
+    def _end_call_of_deleted_chat(self, key: RecurringChatKey, chat_id: ChatId, next_agent_id: str | None) -> None:
         """The chat was deleted under the call: its next agent goes too, and the key's entry with it."""
-        if undo.next_agent_id is not None:
+        if next_agent_id is not None:
             try:
-                self._deps.destroy_agent(undo.next_agent_id)
+                self._deps.destroy_agent(next_agent_id)
             except AgentDestroyError as e:
-                logger.error(
-                    "Chat {}: the next agent {} could not be destroyed: {}", undo.chat_id, undo.next_agent_id, e
-                )
+                logger.error("Chat {}: the next agent {} could not be destroyed: {}", chat_id, next_agent_id, e)
             else:
-                self._deps.remove_agent(undo.next_agent_id)
+                self._deps.remove_agent(next_agent_id)
         self._deps.close_call_of_deleted_chat(key, _failed(_CHAT_DELETED_DETAIL))
 
     def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> None:
