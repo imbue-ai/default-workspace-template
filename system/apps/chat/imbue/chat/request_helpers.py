@@ -14,6 +14,9 @@ from flask import Response
 from flask import request
 from loguru import logger
 from werkzeug.exceptions import HTTPException
+from workspace_layout.identity import IDENTITY_HEADER
+from workspace_layout.identity import is_loopback_address
+from workspace_layout.identity import is_loopback_host
 
 from imbue.app_sdk.routes import error_response
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
@@ -33,6 +36,17 @@ def require_loopback() -> Response | None:
     """A 403 for a request from a peer that is not this machine, else None."""
     if (request.remote_addr or "") not in _LOOPBACK_CLIENT_HOSTS:
         return error_response("this route is only callable from loopback", 403)
+    return None
+
+
+def require_program_in_the_workspace() -> Response | None:
+    """A 403 for a request that is not a program's inside the workspace, else None: only a request from a loopback
+    peer, under a loopback ``Host``, carrying no identity header, is one (spec section 4.2). A header any proxy
+    stamped, the owner's own page's included, marks a request that came through the shell or a share."""
+    if IDENTITY_HEADER in request.headers:
+        return error_response(f"this route takes no request carrying {IDENTITY_HEADER}", 403)
+    if not is_loopback_address(request.remote_addr) or not is_loopback_host(request.host):
+        return error_response("this route is only callable from loopback, under a loopback Host", 403)
     return None
 
 
