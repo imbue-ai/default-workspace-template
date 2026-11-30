@@ -19,9 +19,13 @@ def _recurrences_of_one_agent_each(count: int) -> tuple[tuple[str, ...], ...]:
     return tuple((_agent_id(),) for _ in range(count))
 
 
-def _running_agent(agent_id: str, lead_id: str | None) -> AgentStateItem:
+def _agent_in_state(agent_id: str, lead_id: str | None, state: str) -> AgentStateItem:
     labels = {} if lead_id is None else {"lead_agent": lead_id}
-    return AgentStateItem(id=agent_id, name=f"worker-{agent_id}", state="RUNNING", labels=labels, work_dir=None)
+    return AgentStateItem(id=agent_id, name=f"worker-{agent_id}", state=state, labels=labels, work_dir=None)
+
+
+def _running_agent(agent_id: str, lead_id: str | None) -> AgentStateItem:
+    return _agent_in_state(agent_id, lead_id=lead_id, state="RUNNING")
 
 
 def test_keeping_every_recurrence_prunes_nothing() -> None:
@@ -117,3 +121,14 @@ def test_two_leads_and_a_labelling_cycle_name_each_worker_once_and_the_walk_ends
     stopped = workers_to_stop(agents, lead_ids=(first_lead_id, second_lead_id))
 
     assert sorted(stopped) == sorted((worker_id, nested_worker_id, second_leads_worker_id))
+
+
+def test_a_dead_worker_is_left_out_while_its_running_worker_is_stopped() -> None:
+    lead_id, dead_worker_id, running_worker_id = (_agent_id() for _ in range(3))
+    agents = (
+        _running_agent(lead_id, lead_id=None),
+        _agent_in_state(dead_worker_id, lead_id=lead_id, state="STOPPED"),
+        _running_agent(running_worker_id, lead_id=dead_worker_id),
+    )
+
+    assert workers_to_stop(agents, lead_ids=(lead_id,)) == (running_worker_id,)
