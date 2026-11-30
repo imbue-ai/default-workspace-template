@@ -619,7 +619,11 @@ def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
     }
 
 
-def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
+def _start_recurrence(
+    base_url: str,
+    request: RecurrenceRequest,
+    sleep: Callable[[float], None],
+) -> int:
     path = recurrence_request_path(request.key)
     body = recurrence_request_body(request)
     while True:
@@ -633,6 +637,9 @@ def _start_recurrence(base_url: str, request: RecurrenceRequest) -> int:
                 f"The chat app dropped the recurrence's request, which is repeated: {exc}",
                 file=sys.stderr,
             )
+            continue
+        if answer.status == 503:
+            sleep(NOT_READY_RETRY_INTERVAL_SECONDS)
             continue
         break
     if answer.status == 404:
@@ -1182,6 +1189,7 @@ def main(
                 account=args.account,
                 adopt_chat_id=args.adopt_chat,
             ),
+            sleep,
         )
     if args.create:
         request = CreateRequest(
