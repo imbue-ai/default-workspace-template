@@ -7,12 +7,14 @@ The manager holds the state: its lock, the pointer file's copy, and the calls ru
 from collections.abc import Callable
 from datetime import datetime
 from enum import auto
+from typing import Final
 
 from pydantic import Field
 
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceOutcome
@@ -23,6 +25,9 @@ from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
+
+# What a failed answer says when the create that failed left no reason of its own.
+_NO_REASON_GIVEN_DETAIL: Final[str] = "The chat could not be created."
 
 
 class RecurrenceRefusalReason(LowerCaseStrEnum):
@@ -56,6 +61,15 @@ class RecurrenceStarted(FrozenModel):
     name: str = Field(description="The chat's true (canonical) name")
     display_name: str = Field(description="The chat's human-readable name")
     answer: StartedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
+
+
+class RecurrenceFailed(FrozenModel):
+    """The recurrence did not start, and what the call did has been undone."""
+
+    answer: FailedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
+
+
+type RecurrenceAnswer = RecurrenceStarted | RecurrenceFailed
 
 
 @pure
@@ -107,6 +121,10 @@ class RecurrenceDeps(FrozenModel):
     wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
     # Close the call of the given request id as started: the key's entry on its new recurrence, the answer kept.
     close_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
+    # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder.
+    discard_created_chat: Callable[[ChatId], None]
+    # Close a call that created nothing that is kept: the key has no entry again, and no answer is stored.
+    close_undone_first_call: Callable[[RecurringChatKey], None]
 
 
 class RecurrenceRunner:
@@ -121,10 +139,19 @@ class RecurrenceRunner:
         runner._deps = deps
         return runner
 
-    def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> RecurrenceStarted:
-        """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1)."""
+    def create_recurring_chat(self, key: RecurringChatKey, call: RecurrenceCall, chat_id: ChatId) -> RecurrenceAnswer:
+        """Create the chat of a key that has none, which is its recurrence 1 (spec section 5.1).
+
+        A create that fails is undone: no chat exists, the key has no entry, and no answer is kept, so a repeat
+        of the request tries again.
+        """
         created = self._deps.create_chat(call, chat_id)
-        self._deps.wait_for_chat_creation(chat_id)
+        outcome = self._deps.wait_for_chat_creation(chat_id)
+        if outcome is None or not outcome.is_created:
+            self._deps.discard_created_chat(chat_id)
+            self._deps.close_undone_first_call(key)
+            detail = outcome.error if outcome is not None and outcome.error else _NO_REASON_GIVEN_DETAIL
+            return RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
         started = RecurrenceStarted(
             chat_id=created.chat_id,
             name=created.name,

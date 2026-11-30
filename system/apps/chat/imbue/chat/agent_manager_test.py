@@ -98,7 +98,9 @@ from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
+from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
@@ -174,6 +176,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
@@ -11276,6 +11279,7 @@ def _recurrence_manager(
     monkeypatch: pytest.MonkeyPatch,
     mngr_binary: str,
     store: RecurringChatsStore | None = None,
+    **build_arguments: Any,
 ) -> tuple[AgentManager, RecurringChatsStore]:
     """A manager over the stand-in ``mngr`` given and a pointer file held in memory unless a store is given; with
     it, the store."""
@@ -11287,8 +11291,17 @@ def _recurrence_manager(
         mngr_binary=mngr_binary,
         chat_files_root=tmp_path / "chats",
         recurring_chats_store=recurring_chats_store,
+        **build_arguments,
     )
     return manager, recurring_chats_store
+
+
+def _started(answer: RecurrenceAnswer) -> RecurrenceStarted:
+    match answer:
+        case RecurrenceStarted():
+            return answer
+        case _:
+            raise AssertionError(f"the call did not start a recurrence: {answer}")
 
 
 def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_with_the_opening_message(
@@ -11350,7 +11363,7 @@ def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as
     call = _digest_call()
     called_at = datetime.now(timezone.utc)
     try:
-        answer = manager.new_recurrence(_DIGEST_KEY, call)
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
     finally:
         manager.stop()
 
@@ -11380,7 +11393,7 @@ def test_while_a_keys_first_chat_is_created_its_entry_holds_the_call_in_flight_a
             wait_until_true(lambda: argv_log.exists() and "create " in argv_log.read_text(), 10, "the create's start")
             entry_during_the_create = store.read().chats[_DIGEST_KEY]
             go_path.touch()
-            answer = pending.result(timeout=10)
+            answer = _started(pending.result(timeout=10))
         finally:
             go_path.touch()
             manager.stop()
@@ -11406,3 +11419,50 @@ def test_while_a_keys_first_chat_is_created_its_entry_holds_the_call_in_flight_a
         ),
         abandoned_requests=(),
     )
+
+
+def test_a_keys_first_call_whose_create_fails_answers_failed_and_leaves_nothing_so_a_repeat_creates_again(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.1, step 5: no chat exists and the key has no entry. The failed chat is gone from every page,
+    with no "Try again", and nothing is kept as the key's answer, so the same request id is a new call."""
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
+    go_path.touch()
+    manager, store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr_binary,
+        chat_record_store=FileChatRecordStore(root=tmp_path / "chats"),
+    )
+    pushes = broadcaster.register()
+    call = _digest_call()
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, call)
+        argv_lines = argv_log.read_text().splitlines()
+        chats_after_the_call = store.read().chats
+        provisional_chats_after_the_call = manager.get_provisional_chats()
+        answer_to_the_repeat = manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        manager.stop()
+
+    failed = RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail="mngr create exited with code 3")
+    )
+    assert answer == failed
+    assert chats_after_the_call == {}
+    assert provisional_chats_after_the_call == []
+    # The create and its one second try, each followed by the destroy of what it left.
+    assert [line.split()[0] for line in argv_lines] == ["create", "destroy", "create", "destroy"]
+    create_argv = argv_lines[0].split()
+    minted_id = create_argv[create_argv.index("--id") + 1]
+    assert argv_lines[3] == f"destroy {minted_id} --force"
+    assert not (tmp_path / "chats" / minted_id).exists()
+
+    assert answer_to_the_repeat == failed
+    every_argv_line = argv_log.read_text().splitlines()
+    assert [line.split()[0] for line in every_argv_line] == ["create", "destroy", "create", "destroy"] * 2
+    assert store.read().chats == {}
+    completions = [message for message in _drain(pushes) if message["type"] == "provisional_chat_completed"]
+    assert [(message["success"], message["error"]) for message in completions] == [(False, None), (False, None)]
