@@ -288,3 +288,18 @@ def test_a_chat_whose_directory_cannot_be_listed_reads_as_having_no_live_tasks(
         revoke_access(markers.chat_dir(marker_root, _CHAT_ID))
 
         assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
+
+
+def test_ending_the_runners_of_a_chat_with_a_marker_that_cannot_be_read_raises(
+    marker_root: Path, revoke_access: Callable[[Path], None]
+) -> None:
+    with stand_in_runner() as runner:
+        task = runner_task(
+            "unread", "2026-10-08T10:00:00+00:00", pid=runner.process.pid
+        )
+        markers.write_marker(marker_root, _CHAT_ID, task)
+        revoke_access(markers.chat_dir(marker_root, _CHAT_ID) / task.file_name)
+
+        with pytest.raises(PermissionError):
+            markers.end_runners(marker_root, _CHAT_ID)
+        assert runner.process.poll() is None
