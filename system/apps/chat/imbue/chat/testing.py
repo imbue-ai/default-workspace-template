@@ -59,6 +59,7 @@ from flask import Flask
 from flask import request
 from onboarding_activity.markers import MARKER_DIR_ENV
 from pydantic import Field
+from pydantic import PrivateAttr
 from workspace_layout.client import DisconnectedShell
 from workspace_layout.interfaces import ShellLayoutInterface
 
@@ -72,13 +73,19 @@ from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.agent_manager import _account_binding_args
+from imbue.chat.agent_manager import _build_chat_create_command
 from imbue.chat.authors import AuthorStore
 from imbue.chat.background_tasks import BackgroundTaskReader
+from imbue.chat.chat_handoffs import HandoffCancelledError
+from imbue.chat.chat_handoffs import SuccessorCreateSpec
+from imbue.chat.chat_handoffs import prompt_message_id
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRebindRecord
 from imbue.chat.chat_records import ChatRecord
+from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.config import Config
 from imbue.chat.create_defaults import TYPE_KEY
 from imbue.chat.event_queues import AgentEventQueues
@@ -88,6 +95,8 @@ from imbue.chat.harnesses.codex.watcher import codex_sessions_dir
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import MESSAGE_LOCK_FILENAME
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
+from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
+from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.mentions import MentionStore
@@ -97,6 +106,7 @@ from imbue.chat.models import ChatSnapshot
 from imbue.chat.models import HandoffPhase
 from imbue.chat.models import HeldSend
 from imbue.chat.models import HeldSendOrigin
+from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
@@ -116,6 +126,8 @@ from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.chat.wsgi import make_threaded_server
 from imbue.chat.wsgi import make_threaded_server_on
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.message import AgentSendFailure
 from imbue.mngr.api.message import MessageResult
@@ -2119,3 +2131,214 @@ def running_workspace(
                 chat_server.shutdown()
                 chat_thread.join(timeout=5.0)
                 chat_state.shutdown()
+
+
+class EventsReader(ListTranscriptReader):
+    """A transcript double whose events carry the fields the summary freshness rule reads."""
+
+    def __init__(self, events: list[dict[str, Any]]) -> None:
+        super().__init__([str(event["event_id"]) for event in events])
+        self._full_events = events
+
+    def get_all_events(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        return list(self._full_events)
+
+
+class FakeHandoffWorkspace(MutableModel):
+    """The manager's side of a handoff, in memory: the record, the tracked agents, the sends, the mngr log.
+
+    Every ``HandoffDeps`` callable is bound to a method here, so a test reads what the runner
+    did off one object.
+    """
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    tmp_path: Path
+    chat_id: ChatId
+    store: InMemoryChatRecordStore = Field(default_factory=InMemoryChatRecordStore)
+    agents: dict[str, AgentStateItem] = Field(default_factory=dict)
+    activity_by_agent: dict[str, ActivityState | None] = Field(default_factory=dict)
+    events_by_agent: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
+    delivered: list[tuple[str, str, str]] = Field(default_factory=list)
+    applied: list[tuple[str, ModelPick]] = Field(default_factory=list)
+    launch_fast_applied: list[tuple[ChatId, str]] = Field(default_factory=list)
+    # Every deliver and apply in the order they happened, so a test can assert the pick landed
+    # before the successor's first message.
+    steps: list[str] = Field(default_factory=list)
+    broadcasts: list[tuple[str, list[dict[str, Any]]]] = Field(default_factory=list)
+    drained: list[str] = Field(default_factory=list)
+    stopped: list[str] = Field(default_factory=list)
+    drain_block: str = ""
+    # What ``deliver`` does with the summary request: write the file, or nothing.
+    is_summary_written_on_request: bool = True
+    # Whether the summary request is refused (the agent is blocked on a dialog, say); every other
+    # send lands, so the successor's prompt can still be read off ``delivered``.
+    is_summary_request_refused: bool = False
+    is_model_apply_refused: bool = False
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    mngr_log: Path
+    fail_dir: Path
+    clock: float = 0.0
+    # Each held send reported as never landing, as ``(chat_id, message_id, detail, kind)``.
+    undelivered: list[tuple[str, str, str, str]] = Field(default_factory=list)
+
+    def record(self) -> ChatRecord:
+        record = self.store.read(self.chat_id)
+        assert record is not None
+        return record
+
+    def read_record(self, chat_id: ChatId) -> ChatRecord | None:
+        return self.store.read(chat_id)
+
+    def _require(self, chat_id: ChatId, handoff_id: str) -> ChatRecord:
+        record = self.store.read(chat_id)
+        if record is None or record.handoff is None or record.handoff.handoff_id != handoff_id:
+            raise HandoffCancelledError("not this handoff")
+        return record
+
+    def update_record(self, chat_id: ChatId, handoff_id: str, apply: Callable[[ChatRecord], ChatRecord]) -> ChatRecord:
+        with self._lock:
+            updated = apply(self._require(chat_id, handoff_id))
+            self.store.write(updated)
+            return updated
+
+    def take_next_held_send(self, chat_id: ChatId, handoff_id: str) -> HeldSend | None:
+        with self._lock:
+            record = self._require(chat_id, handoff_id)
+            handoff = record.handoff
+            assert handoff is not None
+            if handoff.held_sends:
+                self.store.write(
+                    record.model_copy_update(
+                        to_update(record.field_ref().handoff, handoff.with_oldest_held_send_delivered())
+                    )
+                )
+                return handoff.held_sends[0]
+            self.store.write(record.model_copy_update(to_update(record.field_ref().handoff, None)))
+            return None
+
+    def get_agent_state(self, agent_id: str) -> AgentStateItem | None:
+        state = self.agents.get(agent_id)
+        if state is None:
+            return None
+        return state.model_copy_update(
+            to_update(state.field_ref().activity_state, self.activity_by_agent.get(agent_id))
+        )
+
+    def get_agent_info(self, agent_id: str) -> AgentInfo | None:
+        state = self.agents.get(agent_id)
+        if state is None:
+            return None
+        return AgentInfo(
+            id=agent_id,
+            name=state.name,
+            state=state.state,
+            agent_state_dir=self.tmp_path / "agents" / agent_id,
+            claude_config_dir=self.tmp_path / "claude",
+            labels=state.labels,
+            harness=state.harness,
+        )
+
+    def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        if self.is_summary_request_refused and text.startswith(HANDOFF_SUMMARY_COMMAND):
+            raise SendFailedError("the agent is in shell mode", kind="INPUT_BLOCKED")
+        self.delivered.append((agent_info.id, text, message_id))
+        self.steps.append(f"deliver:{message_id}")
+        if self.is_summary_written_on_request:
+            write_summary_for_request(text)
+        return SendOutcome.OK
+
+    def apply_model(self, agent_info: AgentInfo, pick: ModelPick) -> None:
+        if self.is_model_apply_refused:
+            raise ModelApplyError(f"Unknown model '{pick.model_id}'")
+        self.applied.append((agent_info.id, pick))
+        self.steps.append("apply")
+
+    def apply_launch_fast_mode(self, chat_id: ChatId, agent_info: AgentInfo) -> None:
+        self.launch_fast_applied.append((chat_id, agent_info.id))
+
+    def delivered_prompt(self, handoff_id: str = "h-1") -> str:
+        """The handoff prompt the successor received, the one send under the prompt's own id."""
+        texts = [text for _agent, text, message_id in self.delivered if message_id == prompt_message_id(handoff_id)]
+        assert len(texts) == 1, texts
+        return texts[0]
+
+    def drain_to_composer(self, agent_info: AgentInfo) -> str:
+        self.drained.append(agent_info.id)
+        return self.drain_block
+
+    def ensure_watcher(self, agent_info: AgentInfo) -> EventsReader:
+        return EventsReader(self.events_by_agent.get(agent_info.id, []))
+
+    def stop_agent(self, agent_info: AgentInfo) -> None:
+        self.stopped.append(agent_info.id)
+        state = self.agents[agent_info.id]
+        self.agents[agent_info.id] = state.model_copy_update(to_update(state.field_ref().state, "STOPPED"))
+
+    def destroy_agent(self, agent_id: str) -> None:
+        # Logged in the fake mngr's own line shape, so a test reads the whole switch off one log.
+        with self.mngr_log.open("a") as log:
+            log.write(f"destroy {agent_id} --force\n")
+        self.agents.pop(agent_id, None)
+
+    def note_agent_renamed(self, agent_id: str, name: str, labels: Mapping[str, str]) -> None:
+        state = self.agents[agent_id]
+        self.agents[agent_id] = state.model_copy_update(
+            to_update(state.field_ref().name, name), to_update(state.field_ref().labels, {**state.labels, **labels})
+        )
+
+    def note_agent_created(self, agent_state: AgentStateItem) -> None:
+        self.agents[agent_state.id] = agent_state
+
+    def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
+        return _build_chat_create_command(
+            str(self.tmp_path / "fake-mngr"),
+            spec.name,
+            spec.chat_id,
+            spec.agent_id,
+            {},
+            spec.harness,
+            (),
+            spec.project_id,
+            _account_binding_args(spec.harness, spec.account_id, self.tmp_path / "agents" / spec.agent_id),
+            extra_labels=spec.extra_labels,
+            create_template=spec.create_template,
+            recurrence=spec.recurrence,
+        )
+
+    def broadcast(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
+        self.broadcasts.append((str(chat_id), events))
+
+    def monotonic(self) -> float:
+        return self.clock
+
+    def report_undelivered(self, chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
+        self.undelivered.append((str(chat_id), message_id, detail, kind))
+
+    def sleep(self, seconds: float) -> None:
+        self.clock += seconds
+
+    def argv_lines(self) -> list[str]:
+        return self.mngr_log.read_text().splitlines() if self.mngr_log.exists() else []
+
+
+def write_failing_mngr_binary(tmp_path: Path) -> tuple[Path, Path]:
+    """A stand-in ``mngr`` that logs its argv; ``create`` fails while ``fail-create`` exists in the
+    fail dir and refuses the id once while ``dup-once`` does."""
+    log = tmp_path / "mngr-argv.log"
+    fail_dir = tmp_path / "fail"
+    fail_dir.mkdir()
+    script = tmp_path / "fake-mngr"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{log}"\n'
+        f'if [ "$1" = "rename" ] && [ -f "{fail_dir}/fail-rename" ]; then echo "host lock held" >&2; exit 3; fi\n'
+        'if [ "$1" = "create" ]; then\n'
+        f'  if [ -f "{fail_dir}/fail-create" ]; then echo "No provider account is signed in" >&2; exit 3; fi\n'
+        f'  if [ -f "{fail_dir}/dup-once" ]; then rm "{fail_dir}/dup-once"; '
+        'echo "DuplicateAgentIdOnHostError: an agent with that id exists" >&2; exit 1; fi\n'
+        "fi\n"
+        "exit 0\n"
+    )
+    script.chmod(0o755)
+    return log, fail_dir
