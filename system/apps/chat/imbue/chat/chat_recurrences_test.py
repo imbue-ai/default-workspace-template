@@ -1,14 +1,26 @@
 """The call of ``newRecurrence``, its answers, and the runner that orders a call's steps."""
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
 from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceDeps
+from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
+from imbue.chat.chat_recurrences import RecurrenceRunner
+from imbue.chat.models import AgentCreationError
+from imbue.chat.models import ChatCreationOutcome
+from imbue.chat.models import CreatedChat
+from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.concurrency_group.event_utils import ShutdownEvent
 
 
 def test_the_refusal_reasons_are_exactly_the_codes_of_the_spec() -> None:
@@ -39,3 +51,60 @@ def test_a_call_with_no_opening_message_or_no_request_id_is_not_a_call(empty_fie
 
     with pytest.raises(ValidationError, match=empty_field):
         RecurrenceCall(**{**arguments, empty_field: ""})
+
+
+def _updates_call() -> RecurrenceCall:
+    return RecurrenceCall(
+        recipe=RecurrenceRecipe(title="Updates", template=CreateTemplate.CHAT, labels={}),
+        opening_message="/update-self",
+        request_id="attempt-1",
+        interrupt=False,
+        account=None,
+    )
+
+
+def _runner_recording_its_steps(
+    steps: list[tuple[Any, ...]], create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
+) -> RecurrenceRunner:
+    """A runner over a manager that only writes down what it is asked to do, and whose every create settles as
+    one that made nothing."""
+    return RecurrenceRunner.build(
+        RecurrenceDeps(
+            shutdown_event=ShutdownEvent.build_root(),
+            create_chat=create_chat,
+            wait_for_chat_creation=lambda chat_id: ChatCreationOutcome(is_created=False, error="mngr said no"),
+            record_message_sent=lambda chat_id: steps.append(("record_message_sent", chat_id)),
+            close_started=lambda key, request_id, started: steps.append(("close_started", key, request_id, started)),
+            discard_created_chat=lambda chat_id: steps.append(("discard_created_chat", chat_id)),
+            close_undone_first_call=lambda key, failed: steps.append(("close_undone_first_call", key, failed)),
+            close_interrupted_first_call=lambda key, interruption: steps.append(
+                ("close_interrupted_first_call", key, interruption)
+            ),
+        )
+    )
+
+
+def test_a_create_that_cannot_start_is_undone_and_answered_failed_with_its_reason() -> None:
+    """A title no agent can be named after, or a folder that cannot be written, refuses the create before any
+    ``mngr create`` runs. The key's entry is on disk by then, so the call is undone as a failed create is."""
+    steps: list[tuple[Any, ...]] = []
+    key = RecurringChatKey("update")
+    chat_id = ChatId("agent-1f0e")
+
+    def refuse_the_create(call: RecurrenceCall, chat_id: ChatId) -> CreatedChat:
+        raise AgentCreationError("Chat name '!!!' contains no usable characters")
+
+    _runner_recording_its_steps(steps, refuse_the_create).create_recurring_chat(key, _updates_call(), chat_id)
+
+    assert steps == [
+        ("discard_created_chat", chat_id),
+        (
+            "close_undone_first_call",
+            key,
+            RecurrenceFailed(
+                answer=FailedRecurrenceAnswer(
+                    outcome=RecurrenceOutcome.FAILED, detail="Chat name '!!!' contains no usable characters"
+                )
+            ),
+        ),
+    ]

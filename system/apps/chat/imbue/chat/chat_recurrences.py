@@ -9,9 +9,11 @@ from datetime import datetime
 from enum import auto
 from typing import Final
 
+from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat.errors import ChatAppError
+from imbue.chat.models import AgentCreationError
 from imbue.chat.models import ChatCreationOutcome
 from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
@@ -27,6 +29,8 @@ from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
+
+logger = _loguru_logger
 
 # What a failed answer says when the create that failed left no reason of its own.
 _NO_REASON_GIVEN_DETAIL: Final[str] = "The chat could not be created."
@@ -184,21 +188,15 @@ class RecurrenceRunner:
         undone: no chat exists, the key has no entry, and no answer is kept, so a repeat of the request tries
         again. An undo the chat app's own stop caused is not answered as a failure.
         """
-        created = self._deps.create_chat(call, chat_id)
+        try:
+            created = self._deps.create_chat(call, chat_id)
+        except (AgentCreationError, OSError) as e:
+            logger.warning("Recurring chat {}: the create of its chat {} could not start: {}", key, chat_id, e)
+            self._undo_first_call(key, chat_id, str(e))
+            return
         outcome = self._deps.wait_for_chat_creation(chat_id)
         if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
-            self._deps.discard_created_chat(chat_id)
-            if self._deps.shutdown_event.is_set():
-                self._deps.close_interrupted_first_call(
-                    key, RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
-                )
-                return
-            failed = RecurrenceFailed(
-                answer=FailedRecurrenceAnswer(
-                    outcome=RecurrenceOutcome.FAILED, detail=_failed_first_call_detail(outcome)
-                )
-            )
-            self._deps.close_undone_first_call(key, failed)
+            self._undo_first_call(key, chat_id, _failed_first_call_detail(outcome))
             return
         started = RecurrenceStarted(
             chat_id=created.chat_id,
@@ -215,3 +213,16 @@ class RecurrenceRunner:
         )
         self._deps.record_message_sent(chat_id)
         self._deps.close_started(key, call.request_id, started)
+
+    def _undo_first_call(self, key: RecurringChatKey, chat_id: ChatId, detail: str) -> None:
+        """Undo a call that would have created its key's chat, and answer it ``failed`` with ``detail``; or give its
+        callers no answer, when it is the chat app's stop that cut the call short."""
+        self._deps.discard_created_chat(chat_id)
+        if self._deps.shutdown_event.is_set():
+            self._deps.close_interrupted_first_call(
+                key, RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
+            )
+            return
+        self._deps.close_undone_first_call(
+            key, RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
+        )
