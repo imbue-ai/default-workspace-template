@@ -332,6 +332,21 @@ def test_a_skill_run_whose_agent_waits_on_the_user_is_recorded_blocked_and_notif
     ]
 
 
+def test_a_run_that_replaced_a_busy_recurrence_carries_the_warning(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, chat_app: ScriptedChatApp
+) -> None:
+    _skill_routine(definitions)
+    chat_app.recurrence_answers = [started_answer("agent-old", is_chat_created=False, is_busy_replaced=True)]
+    chat_app.script("agent-old", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "ok")
+
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None)
+
+    assert event.outcome is RunOutcome.SUCCEEDED
+    assert event.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
+    last_run = states.read(SYNC).last_run
+    assert last_run is not None and last_run.warnings == (RunWarning.RESTARTED_PREVIOUS_RUN,)
+
+
 def test_the_tick_closes_off_a_run_whose_process_is_gone(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, ledger: FileLedger, clock: FakeClock
 ) -> None:

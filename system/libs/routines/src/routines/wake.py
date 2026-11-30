@@ -186,6 +186,7 @@ def wake_skill(
         return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
     assert isinstance(answer, RecurrenceStarted)
     on_chat_known(answer.chat_id)
+    warnings = (RunWarning.RESTARTED_PREVIOUS_RUN,) if answer.is_busy_replaced else ()
     try:
         return _wait_for_turn(
             chat_app,
@@ -196,8 +197,8 @@ def wake_skill(
             START_DEADLINE,
             answer.opening_event_id,
             deadline,
-            (),
+            warnings,
             on_blocked,
         )
     except ChatAppError as e:
-        return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=answer.chat_id, warnings=())
+        return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=answer.chat_id, warnings=warnings)
