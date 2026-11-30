@@ -578,6 +578,27 @@ describe("a stretch of the agent's output", () => {
     expect(layout(plain)).toEqual(["u-t1", ["a-t2", "handoff-sw1"], ["a-t4"]]);
   });
 
+  // A recurrence's agent is a fresh start, whose handoff node comes off the timeline: the divider is all that marks it.
+  it("shows a fresh start into another recurrence as its divider alone, with no handoff node", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:30:00+00:00" };
+    const rows = buildConversationRows(
+      "agent-1",
+      [
+        userMsg("t1", "run the routine"),
+        assistantText("t2", "done", "end_turn"),
+        { ...AGENT_SWITCH, is_fresh_start: true, recurrence_start: start },
+        userMsg("t4", "run the routine again"),
+        assistantText("t5", "on it", "end_turn"),
+      ],
+      true,
+    );
+
+    expect(layout(rows)).toEqual(["u-t1", ["a-t2"], "recurrence-sw1", "u-t4", ["a-t5"]]);
+    const list = renderRows(rows);
+    expect(list.querySelectorAll(".pv-handoff-rule")).toHaveLength(0);
+    expect(list.querySelector("#recurrence-sw1")?.textContent).toContain("Recurrence 2");
+  });
+
   it("names the person again below a recurrence's divider rather than carrying on their run from above it", () => {
     const start = { recurrence: 2, started_at: "2026-12-01T09:30:00+00:00" };
     const rows = buildConversationRows(
