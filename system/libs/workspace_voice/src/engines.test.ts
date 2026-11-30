@@ -3,14 +3,12 @@ import {
   ENGINES,
   EngineRegistryError,
   defaultEngineId,
+  engineBytes,
   engineSpec,
-  engineVariant,
   engineWindowSeconds,
   maxTokensFor,
   parseEngineRegistry,
   pinnedFileUrl,
-  variantBytes,
-  variantFiles,
 } from "./engines";
 
 /** A mutable copy of the registered engine ``id``, as the registry file would spell it. */
@@ -24,26 +22,32 @@ function registryOf(engine: { id: string }) {
 }
 
 describe("the engine registry", () => {
-  it("offers Moonshine Base on a desktop and Moonshine Tiny on a touch device, each with a variant for each device", () => {
+  it("offers Moonshine Base on a desktop and Moonshine Tiny on a touch device", () => {
     expect(defaultEngineId("desktop")).toBe("moonshine-base");
     expect(defaultEngineId("touch")).toBe("moonshine-tiny");
     for (const deviceClass of ["desktop", "touch"] as const) {
       const spec = engineSpec(defaultEngineId(deviceClass));
       expect(spec.devices).toContain(deviceClass);
       expect(spec.runtime).toBe("transformers-js");
-      expect(spec.variants.map((variant) => variant.device).sort()).toEqual(["wasm", "webgpu"]);
     }
   });
 
-  it("downloads the quantized weights for WebAssembly and the full-precision ones for WebGPU, fewer of each for Tiny", () => {
-    const base = engineSpec("moonshine-base");
-    const tiny = engineSpec("moonshine-tiny");
-    // The quantized weights are what WebAssembly runs; the full-precision ones are WebGPU's (the spec's D2).
-    expect(variantBytes(base, engineVariant(base, "wasm")!)).toBeLessThan(70_000_000);
-    expect(variantBytes(base, engineVariant(base, "webgpu")!)).toBeGreaterThan(250_000_000);
-    // Tiny is the touch default for being the lighter model and the smaller download (the spec's D9).
-    expect(variantBytes(tiny, engineVariant(tiny, "wasm")!)).toBeLessThan(35_000_000);
-    expect(variantBytes(tiny, engineVariant(tiny, "webgpu")!)).toBeLessThan(120_000_000);
+  it("pins only each engine's 8-bit weights: 66.9 MB for Moonshine Base and 32 MB for Moonshine Tiny", () => {
+    // The spec's D10: the full-precision weights (251 MB for Base) are not downloaded.
+    expect(engineBytes(engineSpec("moonshine-base"))).toBe(66_910_619);
+    expect(engineBytes(engineSpec("moonshine-tiny"))).toBe(32_079_632);
+    for (const spec of ENGINES) {
+      expect(spec.dtype).toBe("q8");
+      expect(spec.files.map((file) => file.path)).toEqual([
+        "config.json",
+        "generation_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "preprocessor_config.json",
+        "onnx/encoder_model_quantized.onnx",
+        "onnx/decoder_model_merged_quantized.onnx",
+      ]);
+    }
   });
 
   it("names every file of every engine at the engine's commit, never at a branch", () => {
@@ -52,18 +56,12 @@ describe("the engine registry", () => {
       "onnx-community/moonshine-tiny-ONNX",
     ]);
     for (const spec of ENGINES) {
-      for (const variant of spec.variants) {
-        for (const file of variantFiles(spec, variant)) {
-          expect(pinnedFileUrl(spec, file)).toBe(
-            `https://huggingface.co/${spec.repo}/resolve/${spec.commit}/${file.path}`,
-          );
-          expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
-        }
+      for (const file of spec.files) {
+        expect(pinnedFileUrl(spec, file)).toBe(
+          `https://huggingface.co/${spec.repo}/resolve/${spec.commit}/${file.path}`,
+        );
+        expect(file.sha256).toMatch(/^[0-9a-f]{64}$/);
       }
-      expect(engineVariant(spec, "wasm")!.files.map((file) => file.path)).toEqual([
-        "onnx/encoder_model_quantized.onnx",
-        "onnx/decoder_model_merged_quantized.onnx",
-      ]);
     }
   });
 
@@ -83,17 +81,20 @@ describe("the engine registry", () => {
     engine.commit = "main";
     expect(() => parseEngineRegistry(registryOf(engine))).toThrow(EngineRegistryError);
     const other = copyOfEngine("moonshine-base");
-    other.sharedFiles[0].sha256 = "abc";
+    other.files[0].sha256 = "abc";
     expect(() => parseEngineRegistry(registryOf(other))).toThrow(/sha256/);
   });
 
-  it("refuses a registry that names one file twice or one device twice", () => {
+  it("refuses a registry that names one file twice", () => {
     const engine = copyOfEngine("moonshine-base");
-    engine.variants[1].files.push({ ...engine.sharedFiles[0] });
+    engine.files.push({ ...engine.files[0] });
     expect(() => parseEngineRegistry(registryOf(engine))).toThrow(/twice/);
-    const other = copyOfEngine("moonshine-base");
-    other.variants[1].device = other.variants[0].device;
-    expect(() => parseEngineRegistry(registryOf(other))).toThrow(/two variants/);
+  });
+
+  it("refuses a registry that pins weights other than 8-bit ones", () => {
+    const engine = copyOfEngine("moonshine-base");
+    engine.dtype = "fp32";
+    expect(() => parseEngineRegistry(registryOf(engine))).toThrow(/dtype/);
   });
 
   it("refuses a registry whose default for a kind of device is missing, unregistered, or not offered there", () => {

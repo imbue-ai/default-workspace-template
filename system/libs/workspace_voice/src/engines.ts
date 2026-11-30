@@ -4,16 +4,14 @@
  * engines are data, ``voice_models.json``, read and checked here once at load; the only code an engine needs is
  * its runtime adapter, which the worker alone imports.
  *
- * Every file is named by a Hugging Face commit, so the same bytes come down every time, and carries the size and
- * SHA-256 the download is checked against (``download.ts``).
+ * Every engine runs its 8-bit weights on WebAssembly, on every device (D10). Every file is named by a Hugging Face
+ * commit, so the same bytes come down every time, and carries the size and SHA-256 the download is checked against
+ * (``download.ts``).
  */
 
 import registry from "./voice_models.json";
 
 export type EngineId = string;
-
-/** Where the engine runs: WebGPU when the device has an adapter, else single-threaded WebAssembly. */
-export type Device = "webgpu" | "wasm";
 
 /** The kind of device an engine may be offered on (the spec's D9: a phone is offered only what fits it). */
 export type DeviceClass = "desktop" | "touch";
@@ -21,8 +19,8 @@ export type DeviceClass = "desktop" | "touch";
 /** The runtime an engine's adapter is written against. */
 export type EngineRuntime = "transformers-js";
 
-/** The weights' precision, in the runtime's vocabulary. */
-export type Dtype = "fp32" | "fp16" | "q8" | "int8" | "uint8" | "q4" | "q4f16" | "bnb4";
+/** The weights' precision, in the runtime's vocabulary: 8-bit, the only weights dictation runs (the spec's D10). */
+export type Dtype = "q8" | "int8" | "uint8";
 
 /** One file of an engine, downloaded from Hugging Face at the engine's commit and checked against its hash. */
 export interface PinnedFile {
@@ -30,13 +28,6 @@ export interface PinnedFile {
   readonly path: string;
   readonly sha256: string;
   readonly bytes: number;
-}
-
-export interface EngineVariant {
-  readonly device: Device;
-  readonly dtype: Dtype;
-  /** The files only this variant needs, beside the engine's shared files. */
-  readonly files: readonly PinnedFile[];
 }
 
 export interface EngineLicence {
@@ -52,9 +43,9 @@ export interface EngineSpec {
   readonly repo: string;
   /** The commit every file is taken at. */
   readonly commit: string;
-  /** The files every variant needs (the configuration and the tokenizer). */
-  readonly sharedFiles: readonly PinnedFile[];
-  readonly variants: readonly EngineVariant[];
+  readonly dtype: Dtype;
+  /** Every file the engine needs: its configuration, its tokenizer, and its weights. */
+  readonly files: readonly PinnedFile[];
   /** The most audio one call may carry; sizes the streaming window. */
   readonly maxSecondsPerCall: number;
   readonly emitsWordTimestamps: boolean;
@@ -74,8 +65,7 @@ export interface EngineRegistry {
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const COMMIT_HEX = /^[0-9a-f]{40}$/;
-const DEVICES: readonly Device[] = ["webgpu", "wasm"];
-const DTYPES: readonly Dtype[] = ["fp32", "fp16", "q8", "int8", "uint8", "q4", "q4f16", "bnb4"];
+const DTYPES: readonly Dtype[] = ["q8", "int8", "uint8"];
 const DEVICE_CLASSES: readonly DeviceClass[] = ["desktop", "touch"];
 const RUNTIMES: readonly EngineRuntime[] = ["transformers-js"];
 
@@ -122,29 +112,9 @@ function parseEngine(raw: unknown, what: string): EngineSpec {
   const id = asString(raw.id, `${what}.id`);
   const commit = asString(raw.commit, `${what}.commit`);
   if (!COMMIT_HEX.test(commit)) throw new EngineRegistryError(`${what}.commit must be a full commit hash`);
-  if (!Array.isArray(raw.variants) || raw.variants.length === 0) {
-    throw new EngineRegistryError(`${what}.variants must name at least one variant`);
-  }
-  const sharedFiles = parseFiles(raw.sharedFiles, `${what}.sharedFiles`);
-  const variants = raw.variants.map((variant, index): EngineVariant => {
-    const variantWhat = `${what}.variants[${index}]`;
-    if (!isRecord(variant)) throw new EngineRegistryError(`${variantWhat} must be a table`);
-    return {
-      device: asOneOf(variant.device, DEVICES, `${variantWhat}.device`),
-      dtype: asOneOf(variant.dtype, DTYPES, `${variantWhat}.dtype`),
-      files: parseFiles(variant.files, `${variantWhat}.files`),
-    };
-  });
-  const variantDevices = variants.map((variant) => variant.device);
-  if (new Set(variantDevices).size !== variantDevices.length) {
-    throw new EngineRegistryError(`${what} declares two variants for one device`);
-  }
-  for (const variant of variants) {
-    const paths = [...sharedFiles, ...variant.files].map((file) => file.path);
-    if (new Set(paths).size !== paths.length) {
-      throw new EngineRegistryError(`${what} names one file twice for ${variant.device}`);
-    }
-  }
+  const files = parseFiles(raw.files, `${what}.files`);
+  const paths = files.map((file) => file.path);
+  if (new Set(paths).size !== paths.length) throw new EngineRegistryError(`${what} names one file twice`);
   if (!isRecord(raw.licence)) throw new EngineRegistryError(`${what}.licence must be a table`);
   if (!Array.isArray(raw.devices) || raw.devices.length === 0) {
     throw new EngineRegistryError(`${what}.devices must name at least one kind of device`);
@@ -156,8 +126,8 @@ function parseEngine(raw: unknown, what: string): EngineSpec {
     runtime: asOneOf(raw.runtime, RUNTIMES, `${what}.runtime`),
     repo: asString(raw.repo, `${what}.repo`),
     commit,
-    sharedFiles,
-    variants,
+    dtype: asOneOf(raw.dtype, DTYPES, `${what}.dtype`),
+    files,
     maxSecondsPerCall: asPositiveNumber(raw.maxSecondsPerCall, `${what}.maxSecondsPerCall`),
     emitsWordTimestamps: raw.emitsWordTimestamps === true,
     maxTokensPerSecond:
@@ -225,19 +195,9 @@ export function engineSpec(id: EngineId): EngineSpec {
   return spec;
 }
 
-/** The engine's variant for ``device``, or null when it has none for it. */
-export function engineVariant(spec: EngineSpec, device: Device): EngineVariant | null {
-  return spec.variants.find((variant) => variant.device === device) ?? null;
-}
-
-/** Every file a variant needs: the engine's shared files, then the variant's own. */
-export function variantFiles(spec: EngineSpec, variant: EngineVariant): readonly PinnedFile[] {
-  return [...spec.sharedFiles, ...variant.files];
-}
-
-/** The bytes a variant downloads. */
-export function variantBytes(spec: EngineSpec, variant: EngineVariant): number {
-  return variantFiles(spec, variant).reduce((total, file) => total + file.bytes, 0);
+/** The bytes an engine downloads. */
+export function engineBytes(spec: EngineSpec): number {
+  return spec.files.reduce((total, file) => total + file.bytes, 0);
 }
 
 /** Where every file of the engine, at any commit, is downloaded from. */
