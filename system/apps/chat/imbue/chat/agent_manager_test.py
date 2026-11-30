@@ -103,6 +103,7 @@ from imbue.chat.chat_rebinds import RebindCancelledError
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
+from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
@@ -13107,7 +13108,7 @@ class _RecurringChat(FrozenModel):
 
     manager: AgentManager
     pointer_store: InMemoryRecurringChatsStore
-    record_store: InMemoryChatRecordStore
+    record_store: ChatRecordStore
     chat_id: ChatId
     account_id: str
     sender: _LoggingSender
@@ -13129,38 +13130,44 @@ def _recurring_chat(
     activity_state: ActivityState | None = None,
     account_id: str | None = None,
     harness: HarnessType = HarnessType.CLAUDE,
+    pointer_writes_left: int | None = None,
+    record_store: ChatRecordStore | None = None,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
-    ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight."""
+    ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
+    ``pointer_writes_left`` writes when it is given, and the records are kept in memory unless a store is given."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
-    pointer_store = InMemoryRecurringChatsStore(
-        recurring_chats=RecurringChatsFile(
-            chats={
-                _DIGEST_KEY: RecurringChatEntry(
-                    chat_id=chat_id,
-                    recurrence=1,
-                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
-                    last_request=FinishedRecurrenceRequest(
-                        request_id=_DIGEST_FIRST_REQUEST_ID,
-                        answer=StartedRecurrenceAnswer(
-                            outcome=RecurrenceOutcome.STARTED,
-                            agent_id=chat_id,
-                            recurrence=1,
-                            is_chat_created=True,
-                            is_busy_replaced=False,
-                            opening_event_id=None,
-                        ),
+    recurring_chats = RecurringChatsFile(
+        chats={
+            _DIGEST_KEY: RecurringChatEntry(
+                chat_id=chat_id,
+                recurrence=1,
+                started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                last_request=FinishedRecurrenceRequest(
+                    request_id=_DIGEST_FIRST_REQUEST_ID,
+                    answer=StartedRecurrenceAnswer(
+                        outcome=RecurrenceOutcome.STARTED,
+                        agent_id=chat_id,
+                        recurrence=1,
+                        is_chat_created=True,
+                        is_busy_replaced=False,
+                        opening_event_id=None,
                     ),
-                    in_flight=None,
-                    abandoned_requests=(),
-                )
-            }
-        )
+                ),
+                in_flight=None,
+                abandoned_requests=(),
+            )
+        }
     )
-    record_store = InMemoryChatRecordStore()
+    pointer_store = (
+        InMemoryRecurringChatsStore(recurring_chats=recurring_chats)
+        if pointer_writes_left is None
+        else WriteLimitedRecurringChatsStore(recurring_chats=recurring_chats, writes_left=pointer_writes_left)
+    )
+    records = record_store if record_store is not None else InMemoryChatRecordStore()
     manager, _store = _recurrence_manager(
-        broadcaster, tmp_path, monkeypatch, mngr.binary, store=pointer_store, chat_record_store=record_store
+        broadcaster, tmp_path, monkeypatch, mngr.binary, store=pointer_store, chat_record_store=records
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -13191,7 +13198,7 @@ def _recurring_chat(
     return _RecurringChat(
         manager=manager,
         pointer_store=pointer_store,
-        record_store=record_store,
+        record_store=records,
         chat_id=chat_id,
         account_id=account,
         sender=sender,
@@ -13754,3 +13761,118 @@ def test_a_working_chat_whose_account_was_signed_out_is_refused_busy(
     refusal = _refuse_and_change_nothing(chat, mngr, _digest_call())
 
     assert refusal.reason is RecurrenceRefusalReason.BUSY
+
+
+def _failed(answer: RecurrenceAnswer) -> RecurrenceFailed:
+    match answer:
+        case RecurrenceFailed():
+            return answer
+        case _:
+            raise AssertionError(f"the call did not fail: {answer}")
+
+
+_STEPS_BEFORE_THE_CREATE: Final[frozenset[str]] = frozenset({"stop", "rename-aside"})
+# How each failure's sentence begins: it names the step that failed.
+_FAILURE_DETAIL_OPENINGS: Final[dict[str, str]] = {
+    "stop": "The chat's previous agent could not be stopped: ",
+    "rename-aside": "The chat's previous agent could not be moved aside for the next one: ",
+    "create": "The chat's next agent could not be created: ",
+    "create-leaving-an-agent": "The chat's next agent could not be created: ",
+    "account-gone": "The account the chat's next agent was to run on is gone: ",
+    "model": "The chat's next agent refused the model no-such-model (effort high, fast mode off): ",
+    "opening-message": "The chat's next agent did not take the opening message: ",
+}
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["stop", "rename-aside", "create", "create-leaving-an-agent", "account-gone", "model", "opening-message"],
+)
+def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previous_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Spec section 6.2: what the call did is undone in reverse, the next agent destroyed before the previous one
+    takes its name back (the build log, fact 1); the previous agent is stopped and not archived, a message held
+    during the call reaches it, and the answer ``failed`` is kept for a repeat while a new request runs afresh."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, record_store=FileChatRecordStore(root=tmp_path / "chats")
+    )
+    kept_upload = tmp_path / "chats" / chat.chat_id / "uploads" / "kept.txt"
+    kept_upload.parent.mkdir(parents=True)
+    kept_upload.write_text("an upload the chat keeps")
+    previous_id = chat.chat_id
+    call = _digest_call()
+    model_state = get_model_state_path(HarnessType.CLAUDE, chat.manager._get_agent_state_dir(previous_id))
+    match failure:
+        case "stop":
+            mngr.refuse("cause", "stop ")
+        case "rename-aside":
+            mngr.refuse("cause", "recurrence-swap-")
+        case "create":
+            mngr.refuse("cause", "create ")
+        case "create-leaving-an-agent":
+            mngr.refuse("cause", "create ")
+            mngr.hold("create", "create ")
+        case "model":
+            model_state.parent.mkdir(parents=True, exist_ok=True)
+            model_state.write_text(json.dumps({"model": "no-such-model", "effort": "high", "fast": False}))
+        case "opening-message":
+            chat.sender.refused_message_ids.add(f"recurrence-{call.request_id}")
+        case _:
+            assert failure == "account-gone"
+    mngr.hold("stop", f"stop {_DIGEST_CHAT_NAME}")
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "stop ")
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+        assert in_flight is not None
+        next_id = in_flight.next_agent_id
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        if failure == "account-gone":
+            delete_account(chat.account_id)
+        mngr.release("stop")
+        if failure == "create-leaving-an-agent":
+            _wait_until_logged(mngr, "create ")
+            seed_agent_state(chat.manager, next_id, name=_DIGEST_CHAT_NAME)
+            mngr.release("create")
+        failed = _failed(answer.result(timeout=30))
+        lines_after_the_call = mngr.lines()
+        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
+        lines_after_the_repeat = mngr.lines()
+        previous = chat.manager.get_agent_by_id(previous_id)
+        is_next_tracked = chat.manager.get_agent_by_id(next_id) is not None
+        record = chat.record_store.read(chat.chat_id)
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        if failure in ("stop", "rename-aside", "create", "create-leaving-an-agent"):
+            mngr.stop_refusing("cause")
+        elif failure == "model":
+            model_state.unlink()
+        elif failure == "opening-message":
+            chat.sender.refused_message_ids.clear()
+        else:
+            assert failure == "account-gone"
+        afresh = chat.manager.new_recurrence(
+            _DIGEST_KEY, _digest_call(account=_signed_in_anthropic_account() if failure == "account-gone" else None)
+        )
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert failed.answer.detail.startswith(_FAILURE_DETAIL_OPENINGS[failure])
+    rename_back = f"rename {previous_id} {_DIGEST_CHAT_NAME}"
+    if failure in _STEPS_BEFORE_THE_CREATE:
+        assert not any(line.startswith(f"destroy {next_id}") for line in lines_after_the_call)
+    else:
+        assert lines_after_the_call.index(f"destroy {next_id} --force") < lines_after_the_call.index(rename_back)
+    assert (rename_back in lines_after_the_call) is (failure not in _STEPS_BEFORE_THE_CREATE)
+    assert f"deliver {previous_id} m-held" in lines_after_the_call
+    assert not is_next_tracked
+    assert previous is not None and previous.name == _DIGEST_CHAT_NAME and "archived_at" not in previous.labels
+    assert previous.state == ("RUNNING" if failure == "stop" else "STOPPED")
+    assert record is not None and record.handoff is None and record.member_agent_ids == (previous_id,)
+    assert kept_upload.exists()
+    assert entry.recurrence == 1 and entry.in_flight is None
+    assert entry.last_request == FinishedRecurrenceRequest(request_id=call.request_id, answer=failed.answer)
+    assert answer_to_the_repeat == failed and lines_after_the_repeat == lines_after_the_call
+    _started(afresh)
