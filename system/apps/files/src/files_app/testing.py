@@ -12,30 +12,43 @@ from files_app.gateway import Gateway
 DEVICE: Final[str] = "host-mac"
 
 
-def propfind_body(folder: str, children: list[tuple[str, bool, int]]) -> bytes:
-    """A multistatus the way the computer's file server writes one: hrefs under ``/users/``, the folder first."""
+def _propfind_response(href: str, is_folder: bool, size: int) -> str:
+    kind = "<ns0:resourcetype><ns0:collection /></ns0:resourcetype>" if is_folder else "<ns0:resourcetype />"
+    length = "" if is_folder else f"<ns0:getcontentlength>{size}</ns0:getcontentlength>"
+    content_type = "" if is_folder else "<ns0:getcontenttype>text/plain</ns0:getcontenttype>"
+    return (
+        f"<ns0:response><ns0:href>{href}</ns0:href><ns0:propstat><ns0:prop>{kind}{length}{content_type}"
+        "<ns0:getlastmodified>Thu, 23 Jan 2025 00:40:34 GMT</ns0:getlastmodified></ns0:prop>"
+        "<ns0:status>HTTP/1.1 200 OK</ns0:status></ns0:propstat></ns0:response>"
+    )
 
-    def response(href: str, is_folder: bool, size: int) -> str:
-        kind = "<ns0:resourcetype><ns0:collection /></ns0:resourcetype>" if is_folder else "<ns0:resourcetype />"
-        length = "" if is_folder else f"<ns0:getcontentlength>{size}</ns0:getcontentlength>"
-        content_type = "" if is_folder else "<ns0:getcontenttype>text/plain</ns0:getcontenttype>"
-        return (
-            f"<ns0:response><ns0:href>{href}</ns0:href><ns0:propstat><ns0:prop>{kind}{length}{content_type}"
-            "<ns0:getlastmodified>Thu, 23 Jan 2025 00:40:34 GMT</ns0:getlastmodified></ns0:prop>"
-            "<ns0:status>HTTP/1.1 200 OK</ns0:status></ns0:propstat></ns0:response>"
-        )
 
-    base = "/users" + folder[len("/Users") :] if folder.startswith("/Users") else folder
-    quoted = base.replace(" ", "%20")
-    parts = [response(quoted, True, 0)] + [
-        response(f"{quoted.rstrip('/')}/{name.replace(' ', '%20')}{'/' if is_folder else ''}", is_folder, size)
-        for name, is_folder, size in children
-    ]
+def _computer_href(path: str) -> str:
+    """A path as the computer's file server names it: under ``/users/``, spaces quoted."""
+    base = "/users" + path[len("/Users") :] if path.startswith("/Users") else path
+    return base.replace(" ", "%20")
+
+
+def _multistatus(responses: list[str]) -> bytes:
     return (
         '<?xml version="1.0" encoding="utf-8" ?><ns0:multistatus xmlns:ns0="DAV:">'
-        + "".join(parts)
+        + "".join(responses)
         + "</ns0:multistatus>"
     ).encode()
+
+
+def propfind_body(folder: str, children: list[tuple[str, bool, int]]) -> bytes:
+    """A multistatus the way the computer's file server writes one: hrefs under ``/users/``, the folder first."""
+    quoted = _computer_href(folder)
+    return _multistatus(
+        [_propfind_response(quoted, True, 0)]
+        + [
+            _propfind_response(
+                f"{quoted.rstrip('/')}/{name.replace(' ', '%20')}{'/' if is_folder else ''}", is_folder, size
+            )
+            for name, is_folder, size in children
+        ]
+    )
 
 
 class FakeComputer:
@@ -92,12 +105,8 @@ class FakeComputer:
                 children = self.folders[folder] if request.headers.get("Depth") == "1" else []
                 return httpx.Response(207, content=propfind_body(folder + "/", children))
             if on_computer in self.files:
-                return httpx.Response(
-                    207,
-                    content=propfind_body(on_computer, []).replace(
-                        b"<ns0:resourcetype><ns0:collection /></ns0:resourcetype>", b"<ns0:resourcetype />"
-                    ),
-                )
+                file_response = _propfind_response(_computer_href(on_computer), False, len(self.files[on_computer]))
+                return httpx.Response(207, content=_multistatus([file_response]))
             return httpx.Response(404)
         if request.method == "GET" and on_computer in self.files:
             name = on_computer.rsplit("/", 1)[-1]
