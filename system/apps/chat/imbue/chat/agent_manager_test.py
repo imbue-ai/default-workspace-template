@@ -12764,6 +12764,7 @@ def test_an_opening_message_that_follows_the_create_and_lands_starts_the_recurre
 
 
 _DIGEST_CHAT_NAME: Final[str] = "Morning-digest"
+_WRITES_ENOUGH_FOR_ANY_TEST: Final[int] = 1000
 _DIGEST_CHAT_TITLE: Final[str] = "Morning digest"
 _DIGEST_FIRST_REQUEST_ID: Final[str] = "first-run"
 
@@ -12795,7 +12796,7 @@ class _RecurringChat(FrozenModel):
     model_config = {"arbitrary_types_allowed": True}
 
     manager: AgentManager
-    pointer_store: InMemoryRecurringChatsStore
+    pointer_store: WriteLimitedRecurringChatsStore
     record_store: ChatRecordStore
     chat_id: ChatId
     account_id: str
@@ -12848,10 +12849,9 @@ def _recurring_chat(
             )
         }
     )
-    pointer_store = (
-        InMemoryRecurringChatsStore(recurring_chats=recurring_chats)
-        if pointer_writes_left is None
-        else WriteLimitedRecurringChatsStore(recurring_chats=recurring_chats, writes_left=pointer_writes_left)
+    pointer_store = WriteLimitedRecurringChatsStore(
+        recurring_chats=recurring_chats,
+        writes_left=pointer_writes_left if pointer_writes_left is not None else _WRITES_ENOUGH_FOR_ANY_TEST,
     )
     records = record_store if record_store is not None else InMemoryChatRecordStore()
     manager, _store = _recurrence_manager(
@@ -13787,3 +13787,35 @@ def test_a_recurrence_whose_undo_cannot_write_the_record_is_left_stuck_and_the_k
         request_id=call.request_id, answer=failed.answer
     )
     assert record_after_the_retry is not None and record_after_the_retry.handoff is None
+
+
+def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_is_left_stuck_and_the_keys_next_call_finishes_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2's warning: the call stays in flight, and is tried again by the key's next call."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    pointer_store = chat.pointer_store
+    mngr.refuse("create", "create ")
+    mngr.hold("stop", f"stop {_DIGEST_CHAT_NAME}")
+    call = _digest_call()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "stop ")
+        pointer_store.writes_left = 0
+        mngr.release("stop")
+        failed = _failed(answer.result(timeout=30))
+        entry_while_stuck = pointer_store.read().chats[_DIGEST_KEY]
+        pointer_store.writes_left = 100
+        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
+        entry_after_the_retry = pointer_store.read().chats[_DIGEST_KEY]
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert entry_while_stuck.in_flight is not None and entry_while_stuck.in_flight.request_id == call.request_id
+    assert answer_to_the_repeat == failed
+    assert entry_after_the_retry.in_flight is None
+    assert entry_after_the_retry.last_request == FinishedRecurrenceRequest(
+        request_id=call.request_id, answer=failed.answer
+    )
