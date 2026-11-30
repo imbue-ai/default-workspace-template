@@ -239,6 +239,8 @@ def wake_skill(
             )
             is_taking_up = False
             continue
+        if isinstance(answer, RecurrenceRefused):
+            return WakeOutcome(outcome=RunOutcome.FAILED, summary=answer.detail, chat_id=known_chat_id, warnings=())
         assert isinstance(answer, RecurrenceStarted)
         return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
     return WakeOutcome(outcome=RunOutcome.TIMED_OUT, summary=hold_up, chat_id=known_chat_id, warnings=())

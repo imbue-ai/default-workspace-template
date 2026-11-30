@@ -173,6 +173,23 @@ def test_a_chat_that_may_not_be_taken_up_gives_way_at_once_and_for_good_to_a_new
     assert known == ["agent-created"]
 
 
+def test_a_refusal_for_any_other_reason_is_a_failed_run_in_the_chat_apps_words(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    chat_app.recurrence_answers = [
+        RecurrenceRefused(reason=RecurrenceRefusalReason.SIGNED_OUT, detail="The chat's account was signed out.")
+    ]
+    chat_app.script("agent-1", (ChatStatusWord.IDLE,), None)
+
+    outcome, _, known = _wake(chat_app, clock, "agent-1")
+
+    assert outcome == WakeOutcome(
+        outcome=RunOutcome.FAILED, summary="The chat's account was signed out.", chat_id="agent-1", warnings=()
+    )
+    assert chat_app.calls == [_call("agent-1")]
+    assert known == []
+
+
 def test_the_reply_is_read_after_the_event_that_opens_the_recurrence_or_from_the_start_of_a_new_chat(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
