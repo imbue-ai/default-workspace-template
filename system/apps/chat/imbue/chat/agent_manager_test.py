@@ -12572,3 +12572,25 @@ def test_a_discarded_chat_whose_landed_agent_cannot_be_destroyed_still_ends_the_
             manager.stop()
 
     assert store.read().chats == {_DIGEST_KEY: entry_of_first_call_in_flight(call, chat_id)}
+
+
+def test_a_recurrence_call_whose_thread_cannot_be_started_is_let_go_and_its_caller_told(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop can end the group the call's thread runs in after the call was taken. Nothing ran for such a call,
+    so its entry is removed, and it must not stay the key's running call with an answer nobody will give."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    # The group has ended, as it has late in a stop, while the stop itself is not yet seen by the call.
+    manager._creation_cg.__exit__(None, None, None)
+    try:
+        with pytest.raises(RecurrenceInterruptedError):
+            manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        # A call with another request id is not refused as converging: the first one was let go.
+        with pytest.raises(RecurrenceInterruptedError):
+            manager.new_recurrence(_DIGEST_KEY, _digest_call())
+    finally:
+        manager.stop()
+
+    assert store.read() == RecurringChatsFile()
+    assert not argv_log.exists()
