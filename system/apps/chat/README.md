@@ -149,6 +149,11 @@ observe`, its own supervised service) writes, and serves:
   settings route writes the workspace's chat settings, and `suggestions_updated`
   (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
   removed.
+- `/api/recurring-chats/<key>`: the recurring chats (below). `POST
+  .../recurrences` starts the key's next recurrence, `GET` names the key's chat
+  and its current recurrence, and `DELETE` removes the key. Only the
+  workspace's own programs reach them: a request from loopback, under a
+  loopback `Host`, with no `X-Imbue-Identity` header.
 - `POST /api/focus-chat`: what the shell posts for the Imbue Studio app's `minds:focus-chat` (the user opened a
   chat's notification), since the manifest registers the type under `[[message_handlers]]`. It takes the
   message's `chatId` and the `client_id` the shell adds, and asks the shell's `show` op
@@ -266,7 +271,9 @@ closing: busy and `working`, with no activity on the strip, until the marker
 goes; the poller rechecks a closing turn on every pass, since that removal is
 the only sign of its end. The tasks
 are the chat's, so a handoff moves nothing: the successor reads the same
-directory. A switch stops the agent, which ends its tasks: the harness's own end
+directory. A recurrence of a recurring chat (below) ends the chat's runners and
+removes their markers before it stops the previous agent, so no task of one
+run reports to the next. A switch stops the agent, which ends its tasks: the harness's own end
 unreported, while the runner reports how its command ended to the chat. The
 handoff prompt tells the successor which was which, and Claude Code itself tells
 a Claude that resumes after a restart (a rebind, or any other) which of its own
@@ -446,6 +453,22 @@ after a handoff, on the same harness and lane after a rebind) and "Start a new
 chat instead". The verbs the app refuses meanwhile answer 409 with a detail
 written for the user, which the page shows as is.
 
+Where a recurrence of a recurring chat (below) begins, the `agent_switch`
+marker carries `recurrence_start`, `{"recurrence": <number>, "started_at":
+<ISO 8601>}`, and the page draws a divider across the conversation, "Recurrence
+3" and the time it began in the user's locale
+(`frontend/src/views/recurrence-divider.ts`). The app decides where, from the
+labels of the chat's agents (`chat_transcript.py`), for a read and for the live
+broadcast as the next agent is adopted: walking the agents in order and
+carrying the recurrence id forward, an agent whose `recurrence_id` differs
+from the one carried begins a recurrence, numbered from its own
+`recurrence_seq` and timed from the start of its entry in the record. An agent
+with no id belongs to the recurrence before it, a switch inside a recurrence
+keeps the id and draws no divider, and the chat's first agent draws none. The
+page's two rules that carry a step across a switch (a step in progress moves
+into the next agent's section, and steps never started wait at the chat's tail)
+stop at a divider.
+
 A handoff's successor is created silent: its model pick is applied first
 (`POST /api/chats/<chat-id>/handoff` takes `model`), then the handoff prompt
 goes to it through the send path, then the held messages. A held message the
@@ -597,12 +620,106 @@ and update chats go through it, run inside the workspace by `mngr exec`). Beside
 agent (`auto_open=true` has the shell surface its window; the labels the app sets
 itself are refused) and `should_wait`, which holds the answer until `mngr create`
 has finished: the chat's identity when it landed, a 500 carrying the create's own
-reason when it failed, a 504 if it is still running at the wait's ceiling. The
+reason when it failed (a chat deleted while it is being created is answered so as
+soon as its create ends), a 504 if it is still running at the wait's ceiling. The
 script falls back to a plain `mngr create --template chat` on the send's terms
 plus one of its own: a chat app that cannot be reached, one with no create
 route, and one whose create route predates these fields, which it tells apart by
 the 400 naming the field it does not know (a workspace that has taken a template
 update and has not restarted its chat app yet).
+
+A **recurring chat** is one chat that a program starts over, again and again,
+in place (`chat_recurrences.py`; the design is `specs/recurring-chats/spec.md`
+in the mngr repo). Each run is a **recurrence**: a new agent in the same chat,
+built from the program's recipe and holding none of the earlier runs' context,
+while the chat keeps its id, title, URL, window and settings, and the earlier
+runs stay readable above a divider. A program names its chat by a **key** it
+chooses (a routine's is `routine:<id>`, the updates' is `update`; lower-case
+letters, digits, `:`, `-`, `_` and `.`, at most 128), and nothing on the chat
+itself says it is recurring. `POST /api/recurring-chats/<key>/recurrences`
+(the routines library, and `message_chat.py --recurrence-key`) takes a
+`recipe` (`title`, `template`, `chat` or `automation`, and `labels`, none of
+them one the app sets itself), the `opening_message`, delivered as written, a
+`request_id`, and optionally `interrupt`, `account` and `adopt_chat_id`. A key
+with no chat gets one, created as any chat is but from the recipe, and that is
+recurrence 1. A key with a chat has its agent replaced: the call is written
+down as in flight on the key and on the chat's record (the chat converges, and
+a send is held, as in a handoff), the previous agent is stopped and renamed
+aside, and the next agent is created under the chat's name with the recipe's
+template and labels and the chat's settings, given its model and effort, and
+sent the opening message. Once it has taken it the call commits: the previous
+agent gets its archival name and labels, the record gains the next agent, and
+the key's count goes up. The call answers `200` `started` then, with
+`chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
+`is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
+null for recurrence 1, whose reader starts at the transcript's beginning),
+`name` and `display_name`. After the answer the held sends are delivered, the
+chat's window is raised (below), the previous recurrence's workers are
+stopped, and old recurrences are pruned; none of these can fail the call.
+
+A call is refused before anything is touched (`409`, `refused`, with a `reason`
+and a `detail`): `room` for a chat switched into a room; `converging` for a
+chat in a switch (a handoff or a rebind, a failed handoff waiting on the user,
+or another call on the key); `busy` for a chat that is working, in the
+background or waiting on a permission request, unless the call `interrupt`s
+it; `signed_out`, `account_unavailable` or `no_account` when the account the
+next agent would run on is not signed in (the chat's own, unless the call
+names another, which then becomes the chat's); `not_adoptable`; and
+`unavailable` on a secondary instance or for a pointer file this build cannot
+read or write. A call that fails after that (`502`, `failed`, the reason in
+`detail`) is undone in reverse (the next agent destroyed, the previous one
+renamed back, the call cleared), so the chat stays on its previous recurrence,
+stopped; an undo that fails leaves the call in flight and is tried again by
+the key's next call. A body the app cannot read is `400` `invalid`, and before
+the agent list has been read once every route answers `503`. Calls on one key
+run one at a time: a repeat of a request id gets the first call's answer,
+waiting for it while it runs, and starts nothing; another request id while one
+runs is refused `converging`. An undo that this app's own stop caused stores no
+answer, so the caller's repeat starts the recurrence, and at its next start the
+app finishes or undoes every call it finds in flight.
+
+A key with no chat may name an ordinary chat to take up, `adopt_chat_id`, which
+only the routines library passes, for the chats routines had before they had
+keys. An agent's chat the app lists, that no key points at and that is not the
+main chat is entered under the key as recurrence 1 (or, when its agents carry
+`recurrence_seq` already, under the highest number they carry) and then replaced; any other
+chat the app lists is refused `not_adoptable`, one in a switch `converging`,
+and an id that names no chat is ignored.
+
+Every agent of a recurrence carries its **recurrence id**, `recurrence-`
+followed by the id of the recurrence's first agent (so a chat's first is
+`recurrence-<chat id>`), as the label `recurrence_id` and the variable
+`MINDS_RECURRENCE_ID`, and its number as the label `recurrence_seq`, an agent
+that a switch inside the recurrence creates included (`primitives.py` keeps
+the names). Anything that tells one run from another matches on the id: tk
+scopes a step by it (`system/vendor/tk/ticket`), so each recurrence starts with
+no open steps while a switch inside one keeps them, and the update's run record
+and lease carry it. Nothing else of one recurrence's work reaches the next:
+the chat's background-task runners are ended before the previous agent stops
+(above), the workers whose `lead_agent` is an agent of the previous recurrence
+are stopped after the commit, deepest first, and the permission and secret
+requests the previous recurrence left pending are noted on the key, so a
+message that later announces the answer to one is dropped and its sender told
+it was delivered.
+
+The keys live in `data/.apps/chat/recurring_chats.json`, beside
+`main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,
+whole, under its lock. For each key it holds the chat it points at (`chat_id`), the current
+`recurrence` and when it `started_at`, the `last_request` and its answer, the
+call `in_flight` with what a restart needs to finish or undo it, and
+`abandoned_requests`, the newest 64 pending requests a replaced recurrence
+left. A file of a version this build does not know is never overwritten, and the
+routes answer `unavailable` while it is there. `GET
+/api/recurring-chats/<key>` answers the key's `chat_id`, `recurrence` and
+`recurrence_id`, or `404` before its first recurrence has started and once its
+chat is gone, dropping the entry then. `DELETE` removes the key and leaves the
+chat as an ordinary chat (`200` whether or not the key had an entry, `409`
+`converging` while a call runs), and deleting a recurring chat removes its key.
+A chat keeps its `KEPT_RECURRENCES` most recent ended recurrences
+(`recurrence_cleanup.py`; `None`, which keeps every one, as released): after a
+commit the agents of every older recurrence that mngr still lists are
+destroyed, and the record keeps their entries, which the transcript passes
+over.
 
 A chat can also open on turns no agent wrote, its seed (`chat_seed.py`): the
 first chat of a new workspace and the main chat of a workspace updated from
@@ -728,7 +845,7 @@ The workspace has one **main chat**, where a text with no chat of its own goes
 `data/.apps/chat/main_chat.json`; no chat is special in itself, so a handoff, a
 crash, or a relaunch leaves it where it is. The welcome chat a new workspace opens takes it first, named
 "Main" (`MAIN_CHAT_NAME`), and a chat's "Make main chat" menu row (`POST
-/api/chats/<chat-id>/make-main`, 409 for a helper another agent started) moves it there.
+/api/chats/<chat-id>/make-main`, 409 for a helper another agent started or a recurring chat) moves it there.
 A workspace that had chats before there was a main chat (one updated from an earlier
 version) gets a new one instead: when the app first reads the agent list and finds chats
 but no `main_chat.json`, it opens a seeded chat named "Main" on a short introduction to the
@@ -740,7 +857,7 @@ welcome chat goes the other way round: it is recorded in `main_chat.json` before
 are written. The update's main chat is opened in the same step that makes the agent list known, which the
 opener of a new workspace's welcome chat waits for, so the two never race.
 When the chat it names is deleted, another takes it at once: the chat
-messaged most recently, never a helper another agent started; with no chat left, the
+messaged most recently, never a helper another agent started nor a recurring chat; with no chat left, the
 chat the list opens (one awaiting its first send) takes it. Every `chats_updated` push
 and `GET /api/chats` carry its id as `main_chat_id`. The chat list leads with it, alone
 above a rule and in a medium weight, its helpers right under the rule; the root
@@ -1592,6 +1709,13 @@ exception is a workspace with no ledger to read (its chats predate this app
 keeping one, or the file was lost): every labeled chat it already has is adopted
 as shown, since a window for each is worse than missing one.
 
+A recurring chat (above) is owed its window again at every recurrence, the
+first included: each commit asks the same reactor (`request_open_again`), which
+drops the chat from the ledger and holds the open as it holds a labeled chat's,
+so recurrences that pass while nobody is connected raise it once. Its agent
+carries no label, so an open still owed when this app restarts is not raised.
+The window earns the chat no protection from the memory guard.
+
 ## Dictation
 
 The composer dictates (the workspace-voice-input spec in the mngr repository):
@@ -1904,7 +2028,12 @@ The chat app re-tags chat agents' `oom_score_adj` from live activity
 (`oom_prioritizer.py`), fed by the pages' presence reports and by its own send
 path, and keeps each chat's last-messaged stamp under `data/.apps/chat/` so a
 restart seeds the ranking from real history. The app itself runs in the `chat`
-band, just above the shell.
+band, just above the shell. A recurring chat whose status is `idle` sits at
+`oom_priority`'s `IDLE_RECURRING_CHAT` (1000, which the guard takes first), whatever its windows,
+presence or messages: a program started it, and its next recurrence replaces
+its agent anyway. With any other status it is placed as any chat is. The status
+is taken as this app answers it, so after a restart a recurring chat blocked on
+a permission request reads `idle` until its transcript is read.
 
 It also keeps its own footprint down. Folding the agent stream is a continuous
 churn of short-lived allocations, and glibc keeps the freed pages in the
