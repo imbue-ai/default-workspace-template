@@ -4376,6 +4376,7 @@ class AgentManager:
         refusal = self._settle_what_the_keys_last_call_left(key, call)
         if refusal is not None:
             return refusal
+        self._drop_entry_of_gone_chat(key)
         with self._lock:
             active_agent = self._agent_the_call_replaces_locked(key, call)
         # Resolved before the lock is taken, as every create and every switch resolves its account.
