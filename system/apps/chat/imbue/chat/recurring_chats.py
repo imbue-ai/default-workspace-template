@@ -88,6 +88,20 @@ class RecurrenceOutcome(LowerCaseStrEnum):
     FAILED = auto()
 
 
+class RecurrenceRefusalReason(LowerCaseStrEnum):
+    """Why a call was refused before anything was touched; the values are the codes a caller branches on (spec
+    section 6.1)."""
+
+    BUSY = auto()
+    CONVERGING = auto()
+    SIGNED_OUT = auto()
+    ACCOUNT_UNAVAILABLE = auto()
+    NO_ACCOUNT = auto()
+    NOT_ADOPTABLE = auto()
+    ROOM = auto()
+    UNAVAILABLE = auto()
+
+
 class RecurrenceRecipe(FrozenModel):
     """What the chat app needs to create a recurrence's agent."""
 

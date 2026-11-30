@@ -144,9 +144,12 @@ from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
+from imbue.chat.recurring_chats import RecurrenceCallInFlight
+from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
@@ -197,6 +200,7 @@ from imbue.chat.testing import write_compacting_marker
 from imbue.chat.testing import write_gated_mngr_binary
 from imbue.chat.testing import write_plain_app_registry
 from imbue.chat.testing import write_recording_mngr_binary
+from imbue.chat.testing import write_scripted_mngr_binary
 from imbue.chat.testing import write_workspace_with_a_user_built_app
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.chat.ws_broadcaster import provisional_chat_created_message
@@ -9138,3 +9142,57 @@ def test_a_recurrence_call_before_mngrs_agents_are_read_is_answered_503_and_star
     assert response.status_code == 503
     assert list(response.get_json()) == ["detail"]
     assert store.read().chats == {} and not argv_log.exists()
+
+
+def _store_with_a_first_call_in_flight() -> InMemoryRecurringChatsStore:
+    """The pointer file as an earlier process left it, the key's first call in flight: every call for the key is
+    refused until it is settled."""
+    in_flight = RecurrenceCallInFlight(
+        request_id="request-of-an-earlier-process",
+        handoff_id=None,
+        next_agent_id=f"agent-{uuid4().hex}",
+        recipe=RecurrenceRecipe(title="Morning digest", template=CreateTemplate.AUTOMATION, labels={}),
+        opening_message="Write today's digest",
+        account=None,
+        interrupt=False,
+        is_busy_replaced=False,
+    )
+    entry = RecurringChatEntry(
+        chat_id=ChatId(in_flight.next_agent_id),
+        recurrence=0,
+        started_at=None,
+        last_request=None,
+        in_flight=in_flight,
+        abandoned_requests=(),
+    )
+    return InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={RecurringChatKey(_RECURRING_KEY): entry})
+    )
+
+
+def test_a_refused_recurrence_call_is_answered_409_with_its_reason_and_a_failed_one_502(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.3: a refusal touched nothing and the caller may branch on its reason; a failure is mngr's or
+    the harness's."""
+    refusing_client, refusing_manager, _store = _recurrence_client(
+        tmp_path, monkeypatch, store=_store_with_a_first_call_in_flight()
+    )
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    failing_client, failing_manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr.binary)
+    try:
+        refused = refusing_client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+        failed = failing_client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+    finally:
+        refusing_manager.stop()
+        failing_manager.stop()
+
+    assert refused.status_code == 409
+    assert refused.get_json() == {
+        "outcome": "refused",
+        "reason": "converging",
+        "detail": f"Another call is in flight for the recurring chat {_RECURRING_KEY}",
+    }
+    assert failed.status_code == 502
+    assert sorted(failed.get_json()) == ["detail", "outcome"] and failed.get_json()["outcome"] == "failed"

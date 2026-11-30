@@ -118,6 +118,8 @@ from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
@@ -229,6 +231,7 @@ from imbue.chat.models import PendingIntakeView
 from imbue.chat.models import PoweredByResponse
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
+from imbue.chat.models import RefusedRecurrenceResponse
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
 from imbue.chat.models import ScreenCaptureResponse
@@ -258,6 +261,8 @@ from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.request_helpers import answer_chat_app_error
 from imbue.chat.request_helpers import handle_unhandled_exception
@@ -3173,21 +3178,34 @@ def _new_recurrence_endpoint(key: str) -> Response:
 
 def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
     """A call's answer as the route gives it (spec section 4.3)."""
-    assert isinstance(answer, RecurrenceStarted)
-    started = answer.answer
+    match answer:
+        case RecurrenceStarted(answer=started):
+            return model_response(
+                StartedRecurrenceResponse(
+                    outcome=started.outcome,
+                    chat_id=answer.chat_id,
+                    agent_id=started.agent_id,
+                    recurrence=started.recurrence,
+                    recurrence_id=answer.recurrence_id,
+                    is_chat_created=started.is_chat_created,
+                    is_busy_replaced=started.is_busy_replaced,
+                    opening_event_id=started.opening_event_id,
+                    name=answer.name,
+                    display_name=answer.display_name,
+                )
+            )
+        case RecurrenceRefused():
+            return _recurrence_refusal_response(answer)
+        case RecurrenceFailed(answer=failed):
+            return model_response(failed, 502)
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _recurrence_refusal_response(refusal: RecurrenceRefused) -> Response:
     return model_response(
-        StartedRecurrenceResponse(
-            outcome=started.outcome,
-            chat_id=answer.chat_id,
-            agent_id=started.agent_id,
-            recurrence=started.recurrence,
-            recurrence_id=answer.recurrence_id,
-            is_chat_created=started.is_chat_created,
-            is_busy_replaced=started.is_busy_replaced,
-            opening_event_id=started.opening_event_id,
-            name=answer.name,
-            display_name=answer.display_name,
-        )
+        RefusedRecurrenceResponse(outcome=RecurrenceOutcome.REFUSED, reason=refusal.reason, detail=refusal.detail),
+        409,
     )
 
 
@@ -3478,6 +3496,9 @@ _SEND_FAILURES: Final[tuple[AlternateResponse, ...]] = (
 # A create refused for its account (nothing signed in, or a signed-out account named), with the refusal's kind.
 _CREATE_REFUSAL: Final[AlternateResponse] = AlternateResponse(status=400, model=SendFailureResponse)
 
+# What the recurring chats' routes refuse with (spec section 4.3).
+_RECURRENCE_REFUSED: Final[AlternateResponse] = AlternateResponse(status=409, model=RefusedRecurrenceResponse)
+
 # The events exchange JSON but are schemaless: their shape is the harness's, not a model's.
 _LOOSE_EVENTS_REASON: Final[str] = (
     "Loosely shaped harness events the chat page consumes; their shape is the harness's, not a model's"
@@ -3531,7 +3552,12 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
     ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
-        request_model=NewRecurrenceRequest, response_model=StartedRecurrenceResponse
+        request_model=NewRecurrenceRequest,
+        response_model=StartedRecurrenceResponse,
+        alternate_responses=(
+            _RECURRENCE_REFUSED,
+            AlternateResponse(status=502, model=FailedRecurrenceAnswer),
+        ),
     ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
         request_model=RenameChatRequest, response_model=RenameChatResponse

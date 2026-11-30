@@ -58,6 +58,7 @@ from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurrenceRefusalReason
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
@@ -88,20 +89,6 @@ class InvalidRecurrenceRequestError(ChatAppError, ValueError):
 class RecurrenceInterruptedError(ChatAppError, RuntimeError):
     """The chat app's stop cut the call short: what it did was undone, and it has no answer. Its caller, whose
     connection drops with the chat app, repeats the request."""
-
-
-class RecurrenceRefusalReason(LowerCaseStrEnum):
-    """Why a call was refused before anything was touched; the values are the codes a caller branches on (spec
-    section 6.1)."""
-
-    BUSY = auto()
-    CONVERGING = auto()
-    SIGNED_OUT = auto()
-    ACCOUNT_UNAVAILABLE = auto()
-    NO_ACCOUNT = auto()
-    NOT_ADOPTABLE = auto()
-    ROOM = auto()
-    UNAVAILABLE = auto()
 
 
 class RecurrenceCall(FrozenModel):
