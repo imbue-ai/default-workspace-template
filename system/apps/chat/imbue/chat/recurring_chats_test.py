@@ -20,6 +20,7 @@ from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import UnknownRecurringChatsVersionError
+from imbue.chat.recurring_chats import UnreadableRecurringChatsError
 
 # The example of spec section 11.1, with the started answer carrying every field it has.
 _EXAMPLE_FILE: Final[str] = """
@@ -165,3 +166,31 @@ def test_a_file_of_a_newer_version_is_neither_read_nor_overwritten(tmp_path: Pat
     with pytest.raises(UnknownRecurringChatsVersionError, match="version 2"):
         store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
     assert path.read_text() == newer
+
+
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        pytest.param('{"version": 1, "chats": {', id="not_json"),
+        pytest.param('{"version": 1, "chats": {}, "owner": "routines"}', id="unknown_field"),
+        pytest.param(
+            '{"version": 1, "chats": {"update": {"chat_id": "agent-6105", "recurrence": 2, "started_at": '
+            '"2026-11-26T09:00:04Z", "last_request": null, "in_flight": null, "abandoned_requests": [], "pinned": true}}}',
+            id="unknown_field_in_an_entry",
+        ),
+        pytest.param('[{"version": 1}]', id="not_an_object"),
+        pytest.param('{"chats": {}}', id="no_version"),
+        pytest.param('{"version": "1", "chats": {}}', id="version_not_a_number"),
+    ],
+)
+def test_a_file_that_does_not_fit_is_not_read_as_empty_and_not_replaced(tmp_path: Path, unreadable: str) -> None:
+    """Read as empty, it would make the next call create a second chat for a key the chat app could not read."""
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    path.write_text(unreadable)
+    store = FileRecurringChatsStore(path=path)
+
+    with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
+        store.read()
+    with pytest.raises(UnreadableRecurringChatsError, match=str(path)):
+        store.write(RecurringChatsFile(chats={"update": _replacement_in_flight_entry()}))
+    assert path.read_text() == unreadable
