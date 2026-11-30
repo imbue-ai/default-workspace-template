@@ -12779,3 +12779,37 @@ def test_a_keys_first_call_answers_with_the_name_its_chat_has_when_the_call_clos
 
     assert (answer.name, answer.display_name) == ("Evening-digest", "Evening digest")
     assert answer_to_the_repeat == answer
+
+
+def test_an_opening_message_that_follows_the_create_and_lands_starts_the_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat that launches fast on codex is switched fast once it is up, so its first message is sent after the
+    create rather than by it: the call answers started once that send has landed."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    settings = ChatSettingsStore(path=None)
+    settings.write(ChatSettings(fast_mode_default=FastModeMode.ON))
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, chat_settings=settings)
+    landed_sends: list[tuple[str, str]] = []
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        landed_sends.append((agent_info.id, text))
+        return SendOutcome.OK
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=deliver,
+        )
+    )
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call(account=_openai_account())))
+    finally:
+        manager.stop()
+
+    (create_line,) = argv_log.read_text().splitlines()
+    assert "--message" not in create_line.split()
+    assert landed_sends == [(answer.chat_id, _DIGEST_OPENING_MESSAGE)]
+    assert answer.answer.recurrence == 1
+    assert store.read().chats[_DIGEST_KEY].in_flight is None
