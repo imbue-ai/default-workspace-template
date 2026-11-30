@@ -385,7 +385,14 @@ def test_an_idle_recurring_chat_ties_with_an_aged_ordinary_chat() -> None:
 
 
 @pytest.mark.parametrize(
-    ("is_open", "is_visible", "recency_rank", "idle_seconds", "is_mid_turn", "expected_adj"),
+    (
+        "is_open",
+        "is_visible",
+        "recency_rank",
+        "idle_seconds",
+        "is_mid_turn",
+        "expected_adj",
+    ),
     [
         (True, True, 0, 0.0, False, 300),
         (True, False, 2, 4.5 * _HOUR, False, 695),
