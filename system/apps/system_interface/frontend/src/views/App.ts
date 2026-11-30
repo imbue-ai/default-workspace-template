@@ -1513,8 +1513,7 @@ export function App(): m.Component<AppAttrs> {
             "div",
             {
               [BACKDROP_AREA_ATTRIBUTE]: "",
-              // Clipped, not hidden, as every box between a page and the viewport is: a hidden box is a scroll
-              // container, which a page's scrollIntoView would scroll, shifting the whole desktop out of reach.
+              // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
               class: "backdrop-area relative min-h-0 flex-1 overflow-clip",
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;

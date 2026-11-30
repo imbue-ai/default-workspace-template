@@ -3663,9 +3663,8 @@ _ADD_A_SCROLL_TO_ROW_BUTTON_JS = """() => {
   document.body.append(list);
 }"""
 
-# A box far taller than the viewport, parked out of sight the way the pages' layer parks a hidden page, laid in the
-# box the page's frame is: something that overflows every box around the frame, as a hidden page's box left from
-# when the desktop was taller does.
+# A box far taller than the viewport, parked out of sight the way the pages' layer parks a hidden page, laid beside
+# the page's frame: something that overflows every box around the frame.
 _ADD_AN_OVERFLOWING_PARKED_BOX_JS = """(windowId) => {
   const host = document.querySelector(`iframe[data-live-page="${windowId}"]`).closest('.live-page').parentElement;
   const box = document.createElement('div');
@@ -3720,10 +3719,8 @@ def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generat
 def test_a_pages_scroll_into_view_scrolls_nothing_of_the_shell_around_it(
     tmp_path: Path, page: Page, layout: str
 ) -> None:
-    """A click in an app's page that scrolls one of the page's own rows into view scrolls the page's list and nothing
-    around the page, in every layout, even with something overflowing the box the page is laid in: the windows,
-    the floating entry, and the page itself stay where they were, rather than the whole desktop shifting up out of
-    reach of any scrollbar."""
+    """A click in an app's page that scrolls one of the page's own rows into view scrolls the page's list and no box
+    around the page, in every layout, even with something overflowing the box the page is laid in."""
     with (
         _running_e2e_server(tmp_path, pin=("avatar", "linked", "floating")) as server,
         _a_stub_page_shown_in(page, server, layout) as (shell, window_id),
