@@ -284,6 +284,23 @@ def replacement_refusal(check: ReplacementCheck) -> RecurrenceRefused | None:
     return check.account_refusal
 
 
+class TakeUpCheck(FrozenModel):
+    """What the check of a chat a call names to take up reads, in the hold of the lock that admits the call."""
+
+    is_room: bool = Field(description="Whether the chat's active agent is a room")
+
+
+@pure
+def take_up_refusal(chat_id: ChatId, check: TakeUpCheck) -> RecurrenceRefused | None:
+    """The refusal of a chat a call names to take up that waiting would not cure, or None when the call may go on as
+    one that replaces the chat's agent (spec section 5.3)."""
+    if check.is_room:
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.NOT_ADOPTABLE, detail=f"Chat {chat_id} is a room, which has no agent"
+        )
+    return None
+
+
 @pure
 def swap_name(handoff_id: str) -> str:
     """The temporary name of a replacement's previous agent, from which a restart can tell the replacement."""
