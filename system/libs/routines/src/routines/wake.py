@@ -206,9 +206,11 @@ def wake_skill(
     deadline = clock.now() + timeout
     # What kept the recurrence from starting, which a wake that runs out of time reports.
     hold_up = NOT_STARTED_IN_TIME_SUMMARY
+    # Once the chat app says the chat may not be taken up, the routine gets a new chat, and the old one stays.
+    is_taking_up = True
     while clock.now() < deadline:
         try:
-            adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id)
+            adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id) if is_taking_up else None
             answer = chat_app.new_recurrence(
                 routine_id,
                 title,
@@ -222,6 +224,16 @@ def wake_skill(
         if isinstance(answer, RecurrenceRefused) and answer.reason is RecurrenceRefusalReason.CONVERGING:
             hold_up = answer.detail
             clock.pause(RETRY_PAUSE_SECONDS)
+            continue
+        if (
+            isinstance(answer, RecurrenceRefused)
+            and answer.reason is RecurrenceRefusalReason.NOT_ADOPTABLE
+            and adopt_chat_id is not None
+        ):
+            logger.info(
+                "The chat {} of {} may not be taken up; the routine gets a new chat", adopt_chat_id, routine_id
+            )
+            is_taking_up = False
             continue
         assert isinstance(answer, RecurrenceStarted)
         return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
