@@ -1087,14 +1087,14 @@ cmd_closed() {
     ' | head -n "$limit"
 }
 
-# List step records belonging to a specific agent (default: current
-# tk_creator). Step records are turn-bound progress markers and
+# List step records belonging to a specific agent (default: the current
+# tk_step_scope). Step records are turn-bound progress markers and
 # are by design creator-private -- this command is the canonical way
 # for the chat-progress reminder hooks and for an agent to see its own
 # outstanding steps. Use `--all-agents` to peek at every agent's steps
 # (debugging / observability).
 cmd_steps() {
-    local agent_filter="$(tk_creator)" status_filter="" all_agents=0
+    local agent_filter="$(tk_step_scope)" status_filter="" all_agents=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --status=*) status_filter="${1#--status=}"; shift ;;
