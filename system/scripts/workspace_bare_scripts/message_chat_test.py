@@ -1381,3 +1381,18 @@ def test_a_recurrences_opening_message_from_a_file_or_stdin_is_sent_as_written(
         "/update-self from stdin\n",
     ]
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_refused_recurrence_exits_nine_and_prints_the_refusal(
+    fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    refusal = {"outcome": "refused", "reason": "busy", "detail": "The chat is working."}
+    fake_chat_app.answers = [(409, refusal)]
+
+    rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
+
+    assert rc == 9
+    assert slept == []
+    assert len(fake_chat_app.posted) == 1
+    assert capsys.readouterr().out == json.dumps(refusal) + "\n"
+    assert _mngr_calls(fake_mngr) == []
