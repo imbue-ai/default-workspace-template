@@ -5,7 +5,7 @@ import select
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import NamedTuple
 
@@ -51,7 +51,7 @@ class StandInRunner(NamedTuple):
 
 
 @contextmanager
-def stand_in_runner() -> Iterator[StandInRunner]:
+def stand_in_runner() -> Generator[StandInRunner, None, None]:
     """A process shaped as ``run_in_background.py`` starts its runner: the leader of a session of
     its own, whose command, a sleep, is a plain child in its process group. Whatever of the two is
     still running when the block ends is killed."""
