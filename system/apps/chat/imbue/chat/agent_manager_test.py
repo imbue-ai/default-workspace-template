@@ -201,6 +201,7 @@ from imbue.chat.primitives import RECURRENCE_ID_ENV_VAR
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import recurrence_id_of_first_agent
+from imbue.chat.recurrence_cleanup import KEPT_RECURRENCES
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
@@ -13144,12 +13145,14 @@ def _recurring_chat(
     auto_open: AutoOpenReactor | None = None,
     background_tasks: BackgroundTaskReader | None = None,
     is_keyed: bool = True,
+    kept_recurrences: int | None = KEPT_RECURRENCES,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
     ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, the
     manager raises windows through ``auto_open`` and reads background tasks through ``background_tasks`` when each
-    is given. Unless ``is_keyed``, the pointer file names no chat, and the chat is an ordinary one."""
+    is given. Unless ``is_keyed``, the pointer file names no chat, and the chat is an ordinary one. Pruning keeps
+    ``kept_recurrences`` ended recurrences."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
     recurring_chats = RecurringChatsFile(
@@ -13188,6 +13191,7 @@ def _recurring_chat(
         chat_record_store=records,
         auto_open=auto_open,
         background_tasks=background_tasks,
+        kept_recurrences=kept_recurrences,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -16103,3 +16107,34 @@ def test_the_manager_gives_its_prioritizer_the_idle_recurring_chats(broadcaster:
         assert manager._oom_prioritizer._list_idle_recurring_chat_ids == manager.list_idle_recurring_chat_ids
     finally:
         manager.stop()
+
+
+def test_with_one_ended_recurrence_kept_the_third_recurrence_prunes_the_first_after_its_answer(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    """Spec sections 9.1 and 9.2: with a finite K, pruning destroys, in one command and once the call is answered,
+    the agents of every recurrence older than the K most recent ended ones; the record keeps their entries, and the
+    transcript passes over them without logging it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=1)
+    try:
+        second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        mngr.hold("prune", "destroy ")
+        third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_logged(mngr, "destroy ")
+        is_tracked_while_held = chat.manager.get_agent_by_id(chat.chat_id) is not None
+        mngr.release("prune")
+        wait_until_true(lambda: chat.manager.get_agent_by_id(chat.chat_id) is None, 5, "the pruned agent's removal")
+        record = _wait_until_settled(chat.record_store, chat.chat_id)
+        loguru_records.clear()
+        segments = chat.manager.get_chat_segments(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert [line for line in mngr.lines() if line.startswith("destroy ")] == [f"destroy {chat.chat_id} --force"]
+    assert is_tracked_while_held
+    assert record.member_agent_ids == (chat.chat_id, second.answer.agent_id, third.answer.agent_id)
+    assert segments is not None
+    assert [segment.agent.id for segment in segments] == [second.answer.agent_id, third.answer.agent_id]
+    assert not any(chat.chat_id in line for line in loguru_records)

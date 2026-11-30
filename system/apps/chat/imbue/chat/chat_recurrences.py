@@ -620,6 +620,8 @@ class RecurrenceDeps(ReplacementDeps):
     request_window: Callable[[ChatId], None]
     # Stop the workers the chat's archived agents launched, deepest first; a stop that fails is logged.
     stop_workers: Callable[[ChatId], None]
+    # Destroy the agents of the chat's recurrences older than the ended ones it keeps; a failure is logged.
+    prune: Callable[[ChatId], None]
     # Clear an undone call off the record and the key's entry, keeping the undo's failure for a repeat; each is
     # written only while it still names the call.
     close_undone_replacement: Callable[[RecurringChatKey, RecurrenceUndo], UndoneReplacementClose]
@@ -892,7 +894,7 @@ class RecurrenceRunner:
 
     def _after_commit(self, replacement: RecurrenceReplacement) -> None:
         """The work after the commit (spec section 5.2, step 8), in its order: the held sends, the window, the
-        workers. It runs once the call is answered, and nothing in it can fail the call."""
+        workers, pruning. It runs once the call is answered, and nothing in it can fail the call."""
         handoff = replacement.handoff
         try:
             self._deps.update_record(replacement.chat_id, handoff.handoff_id, _without_held_background_task_reports)
@@ -903,6 +905,7 @@ class RecurrenceRunner:
             )
         self._deps.request_window(replacement.chat_id)
         self._deps.stop_workers(replacement.chat_id)
+        self._deps.prune(replacement.chat_id)
 
     def _undo(
         self, replacement: RecurrenceReplacement, next_agent_id: str | None, is_renamed_aside: bool, detail: str
