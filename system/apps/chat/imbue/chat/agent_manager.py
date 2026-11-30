@@ -4158,24 +4158,9 @@ class AgentManager:
         one, so that a repeat of the request gets this answer and no other call is taken for the key.
         """
         with self._lock:
-            running = self._recurrence_calls_by_key[key]
             started = self._started_recurrence_locked(chat_id, answer)
             entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
-            try:
-                self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
-            except RecurringChatsError as e:
-                _loguru_logger.error(
-                    "Recurring chat {}: recurrence {} of chat {} started, but the file could not be closed: {}",
-                    key,
-                    started.answer.recurrence,
-                    started.chat_id,
-                    e,
-                )
-                self._recurrence_calls_by_key[key] = running.model_copy_update(
-                    to_update(running.field_ref().unwritten_entry, entry)
-                )
-            else:
-                del self._recurrence_calls_by_key[key]
+            running = self._close_started_call_locked(key, entry, started)
         running.answer.set_result(started)
 
     def _close_replacement_started(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
@@ -4186,26 +4171,35 @@ class AgentManager:
         finish, and the call stays the key's running one, so that a repeat of the request gets this answer.
         """
         with self._lock:
-            running = self._recurrence_calls_by_key[key]
             entry = entry_of_recurrence_started(
                 self._recurring_chats_locked().chats[key], request_id, started.answer, datetime.now(timezone.utc)
             )
-            try:
-                self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
-            except RecurringChatsError as e:
-                _loguru_logger.error(
-                    "Recurring chat {}: recurrence {} of chat {} started, but the file could not be closed: {}",
-                    key,
-                    started.answer.recurrence,
-                    started.chat_id,
-                    e,
-                )
-                self._recurrence_calls_by_key[key] = running.model_copy_update(
-                    to_update(running.field_ref().unwritten_entry, entry)
-                )
-            else:
-                del self._recurrence_calls_by_key[key]
+            running = self._close_started_call_locked(key, entry, started)
         running.answer.set_result(started)
+
+    def _close_started_call_locked(
+        self, key: RecurringChatKey, entry: RecurringChatEntry, started: RecurrenceStarted
+    ) -> _RunningRecurrenceCall:
+        """Write the key's entry for a call that started a recurrence, and let go of the call; or, when the file
+        cannot be written, keep the call as the key's running one with the entry it could not write. Returns the
+        call, for its callers to be answered. Lock held."""
+        running = self._recurrence_calls_by_key[key]
+        try:
+            self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: recurrence {} of chat {} started, but the file could not be closed: {}",
+                key,
+                started.answer.recurrence,
+                started.chat_id,
+                e,
+            )
+            self._recurrence_calls_by_key[key] = running.model_copy_update(
+                to_update(running.field_ref().unwritten_entry, entry)
+            )
+        else:
+            del self._recurrence_calls_by_key[key]
+        return running
 
     def _note_archival_owed(self, key: RecurringChatKey, owed: OwedArchival) -> None:
         with self._lock:
