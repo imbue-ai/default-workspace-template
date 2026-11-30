@@ -2929,13 +2929,14 @@ def test_create_chat_refuses_a_label_the_app_sets_itself(agent_manager: AgentMan
 def test_neither_a_create_nor_a_recipe_may_name_the_recurrence_an_agent_belongs_to(
     agent_manager: AgentManager,
 ) -> None:
-    """Spec sections 3 and 11.3: the chat app sets ``recurrence_id`` itself, and a handoff passes it on, so a caller's
-    label would make an ordinary chat read as recurring, or an agent read as another recurrence's."""
-    recurrence = {RECURRENCE_ID_LABEL_KEY: "recurrence-agent-123"}
-    with pytest.raises(AgentCreationError, match=RECURRENCE_ID_LABEL_KEY):
-        agent_manager.create_chat("x", labels=recurrence)
-    with pytest.raises(InvalidRecurrenceRequestError, match=RECURRENCE_ID_LABEL_KEY):
-        agent_manager.new_recurrence(_DIGEST_KEY, _digest_call(labels={"routine": "morning-digest", **recurrence}))
+    """Spec sections 3 and 11.3: the chat app sets ``recurrence_id`` and ``recurrence_seq`` itself, and a handoff
+    passes them on, so a caller's label would make an ordinary chat read as recurring, or an agent read as another
+    recurrence's."""
+    for key, value in ((RECURRENCE_ID_LABEL_KEY, "recurrence-agent-123"), (RECURRENCE_SEQ_LABEL_KEY, "2")):
+        with pytest.raises(AgentCreationError, match=key):
+            agent_manager.create_chat("x", labels={key: value})
+        with pytest.raises(InvalidRecurrenceRequestError, match=key):
+            agent_manager.new_recurrence(_DIGEST_KEY, _digest_call(labels={"routine": "morning-digest", key: value}))
     assert agent_manager.get_provisional_chats() == []
 
 

@@ -947,8 +947,8 @@ class CreateChatRequest(FrozenModel):
         default_factory=dict,
         description="Extra labels for the chat's agent (an ``auto_open`` that surfaces its window, say); "
         "the labels the app sets itself (``APP_OWNED_LABEL_KEYS``: ``user_created``, ``display_name``, "
-        "``account``, ``project``, ``chat_id``, ``chat_seq``, ``autocompact``, ``recurrence_id``) are refused, "
-        "and a chat minted earlier keeps the ones it was minted with",
+        "``account``, ``project``, ``chat_id``, ``chat_seq``, ``autocompact``, ``recurrence_id``, "
+        "``recurrence_seq``) are refused, and a chat minted earlier keeps the ones it was minted with",
     )
     should_wait: bool = Field(
         default=False,
