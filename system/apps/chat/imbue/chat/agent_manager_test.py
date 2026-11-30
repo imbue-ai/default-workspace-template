@@ -152,6 +152,7 @@ from imbue.chat.main_chat import MAIN_CHAT_INTRODUCTION
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.main_chat import MainChatStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentNameConflictError
@@ -11891,3 +11892,30 @@ def test_a_stop_of_the_chat_app_during_a_keys_first_call_undoes_it_and_gives_its
     assert create_line.startswith("create ")
     assert destroy_line == f"destroy {chat_id} --force"
     assert manager.get_provisional_chats() == []
+
+
+def test_a_closing_write_that_fails_still_answers_started_and_leaves_the_key_converging_for_another_call(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The chat exists and has taken its opening message, so the recurrence has started whatever the file says.
+    The entry stays in flight for the next start to settle; until then this process answers a repeat of the
+    request as it answered the call, and takes no other call for the key."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    # The opening write is taken, and the closing one refused.
+    store = WriteLimitedRecurringChatsStore(writes_left=1)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, store=store)
+    call = _digest_call()
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
+        answer_to_the_repeat = manager.new_recurrence(_DIGEST_KEY, call)
+        refusal_of_another_call = _refused(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        agent = manager.get_agent_by_id(answer.chat_id)
+    finally:
+        manager.stop()
+
+    assert answer.answer.recurrence == 1 and agent is not None
+    assert store.read().chats == {_DIGEST_KEY: entry_of_first_call_in_flight(call, answer.chat_id)}
+    assert answer_to_the_repeat == answer
+    assert refusal_of_another_call.reason is RecurrenceRefusalReason.CONVERGING
+    (create_line,) = argv_log.read_text().splitlines()
+    assert create_line.startswith("create ")
