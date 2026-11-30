@@ -1315,3 +1315,33 @@ def test_a_recurrence_posts_the_whole_call_once_and_prints_the_started_answer_as
     }
     assert capsys.readouterr().out == json.dumps(_STARTED_BODY) + "\n"
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_a_recurrences_template_interrupt_account_and_chat_to_take_up_reach_their_fields(
+    fake_chat_app: Any, fake_mngr: Path
+) -> None:
+    fake_chat_app.answers = [(200, _STARTED_BODY)]
+
+    rc, _ = _run_recurrence(
+        "--recurrence-key",
+        "update",
+        "--template",
+        "automation",
+        "--interrupt",
+        "--account",
+        "account-7e1d",
+        "--adopt-chat",
+        "agent-3b9f",
+        "-m",
+        "/update-self",
+    )
+
+    assert rc == 0
+    [(_path, body)] = fake_chat_app.posted
+    assert body["recipe"]["template"] == "automation"
+    assert body["interrupt"] is True
+    assert body["account"] == "account-7e1d"
+    assert body["adopt_chat_id"] == "agent-3b9f"
+    # The interrupt is the call's own, never the interrupt route's.
+    assert [path for path, _body in fake_chat_app.posted] == [_RECURRENCES_PATH]
+    assert _mngr_calls(fake_mngr) == []
