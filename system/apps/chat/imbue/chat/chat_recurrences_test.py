@@ -117,6 +117,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         read_record=workspace.read_record,
         read_model_pick=lambda agent_id: None,
         wait_for_sends_to_land=lambda agent_id: None,
+        end_runners=lambda chat_id: None,
         remove_agent=lambda agent_id: None,
         deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
         close_replacement_started=lambda key, request_id, started: None,

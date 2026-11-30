@@ -12826,11 +12826,13 @@ def _recurring_chat(
     pointer_writes_left: int | None = None,
     record_store: ChatRecordStore | None = None,
     auto_open: AutoOpenReactor | None = None,
+    background_tasks: BackgroundTaskReader | None = None,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
-    ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, and the
-    manager raises windows through ``auto_open`` when it is given."""
+    ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, the
+    manager raises windows through ``auto_open`` and reads background tasks through ``background_tasks`` when each
+    is given."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
     recurring_chats = RecurringChatsFile(
@@ -12868,6 +12870,7 @@ def _recurring_chat(
         store=pointer_store,
         chat_record_store=records,
         auto_open=auto_open,
+        background_tasks=background_tasks,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -15324,3 +15327,44 @@ def test_when_the_main_chat_is_gone_the_chat_app_does_not_choose_a_recurring_cha
         chat.manager.stop()
 
     assert main_chat_id is None
+class _RunnerEndingLog(BackgroundTaskReader):
+    """A background task reader whose ending of a chat's runners signals nothing: it is logged among the stand-in
+    mngr's calls as ``end-runners <chat id>``, and raises ``OSError`` while ``is_refusing`` is set."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    mngr: ScriptedMngr
+    is_refusing: threading.Event = Field(default_factory=threading.Event)
+
+    def end_runners(self, chat_id: ChatId) -> tuple[BackgroundTask, ...]:
+        self.mngr.note(f"end-runners {chat_id}")
+        if self.is_refusing.is_set():
+            raise OSError(f"the test cannot list the background tasks of chat {chat_id}")
+        return ()
+
+
+def _runner_ending_log(tmp_path: Path, mngr: ScriptedMngr) -> _RunnerEndingLog:
+    return _RunnerEndingLog(root=tmp_path / "background_tasks", mngr=mngr)
+
+
+def test_a_recurrence_ends_the_chats_runners_before_and_after_it_stops_the_previous_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 3: the chat's background tasks are ended before the stop, so none reports into the
+    next recurrence, and again after it, for one started in between; all before the previous agent is moved aside."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, background_tasks=_runner_ending_log(tmp_path, mngr)
+    )
+    try:
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    before, stop, after, aside = mngr.lines()[:4]
+    assert (before, stop, after) == (
+        f"end-runners {chat.chat_id}",
+        f"stop {_DIGEST_CHAT_NAME}",
+        f"end-runners {chat.chat_id}",
+    )
+    assert aside.startswith(f"rename {chat.chat_id} recurrence-swap-")

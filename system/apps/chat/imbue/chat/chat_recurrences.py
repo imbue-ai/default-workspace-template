@@ -558,6 +558,9 @@ class RecurrenceDeps(ReplacementDeps):
     read_model_pick: Callable[[str], ModelPick | None]
     # Wait, bounded, while a send is on its way to the agent.
     wait_for_sends_to_land: Callable[[str], None]
+    # End the chat's ``run_in_background.py`` runners and remove their markers; raises ``OSError`` when they may
+    # still run.
+    end_runners: Callable[[ChatId], None]
     # Forget an agent that has been destroyed.
     remove_agent: Callable[[str], None]
     # Hand sends a call held to the agent the chat stays on, in order.
@@ -667,10 +670,13 @@ class RecurrenceRunner:
         self._undo(replacement, next_agent_id, is_renamed_aside, detail)
 
     def _stop_previous_agent(self, chat_id: ChatId, agent_id: str) -> None:
-        """Stop the previous agent, once a send already on its way to it has landed: that message belongs to the
-        previous recurrence."""
+        """End the chat's background tasks, then stop the previous agent, once a send already on its way to it has
+        landed: that message belongs to the previous recurrence. The tasks are ended again after the stop, for one
+        the agent started in between."""
         self._deps.wait_for_sends_to_land(agent_id)
+        self._deps.end_runners(chat_id)
         self._replacement.stop_retiring_agent(chat_id, agent_id)
+        self._deps.end_runners(chat_id)
 
     def _raise_unless_current(self, replacement: RecurrenceReplacement) -> None:
         """Raise ``HandoffCancelledError`` once the record no longer carries the call, and ``ReplacementStepError``
