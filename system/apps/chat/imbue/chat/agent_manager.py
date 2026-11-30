@@ -4019,10 +4019,27 @@ class AgentManager:
         self._recurring_chats = recurring_chats
 
     def _close_started_recurrence(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
+        """Close a call that started a recurrence, and answer it.
+
+        The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
+        message. The entry then stays in flight for the next start to settle, and the call stays the key's running
+        one, so that a repeat of the request gets this answer and no other call is taken for the key.
+        """
         entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
         with self._lock:
-            self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
-            running = self._recurrence_calls_by_key.pop(key)
+            running = self._recurrence_calls_by_key[key]
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: recurrence {} of chat {} started, but the file could not be closed: {}",
+                    key,
+                    started.answer.recurrence,
+                    started.chat_id,
+                    e,
+                )
+            else:
+                del self._recurrence_calls_by_key[key]
         running.answer.set_result(started)
 
     def _discard_recurring_chat_create(self, chat_id: ChatId) -> None:
