@@ -232,6 +232,7 @@ from imbue.chat.models import TransitionKind
 from imbue.chat.naming import AUTO_NAME_WORD
 from imbue.chat.naming import canonical_agent_name
 from imbue.chat.naming import first_free_numbered_name
+from imbue.chat.naming import first_free_title
 from imbue.chat.naming import is_minted_chat_name
 from imbue.chat.naming import is_name_conflict
 from imbue.chat.onboarding_markers import set_onboarding_marker
@@ -4971,12 +4972,15 @@ class AgentManager:
                 taken.append(provisional.name)
         return taken
 
-    def _mint_display_name_locked(self, explicit_name: str) -> str:
+    def _mint_display_name_locked(self, explicit_name: str, is_numbered_when_taken: bool = False) -> str:
         """The display name a new chat gets: ``explicit_name`` when it is free, else the first free
-        "Chat N". Raises ``AgentNameConflictError`` for a name already in use. Lock held."""
+        "Chat N". Raises ``AgentNameConflictError`` for a name already in use, unless
+        ``is_numbered_when_taken``, which gives it the first free number instead. Lock held."""
         taken_names = self._taken_names_locked()
         if not explicit_name:
             return first_free_numbered_name(AUTO_NAME_WORD, taken_names)
+        if is_numbered_when_taken:
+            return first_free_title(explicit_name, taken_names)
         if is_name_conflict(explicit_name, taken_names):
             raise AgentNameConflictError(f"A chat named '{explicit_name}' already exists; pick another name")
         return explicit_name
@@ -5531,7 +5535,9 @@ class AgentManager:
         ``create_template`` is the role template the agent is built from in place of ``chat``.
 
         ``recurring_chat_id`` is the id a call of ``new_recurrence`` minted for the chat it creates, which the
-        pointer file names already; the chat is created under it.
+        pointer file names already; the chat is created under it. A program's title is fixed, so one another
+        chat holds takes the first free number ("Updates 2") rather than refuse the create. A create that fails
+        keeps no provisional chat.
         """
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
@@ -5604,7 +5610,9 @@ class AgentManager:
                 extra_labels = dict(provisional.labels)
             else:
                 launched_chat_id = recurring_chat_id if recurring_chat_id is not None else ChatId(str(AgentId()))
-                display_name = self._mint_display_name_locked(explicit_name)
+                display_name = self._mint_display_name_locked(
+                    explicit_name, is_numbered_when_taken=recurring_chat_id is not None
+                )
 
             # A seeded chat's id is its seed's; its first agent is a member of its own, like a
             # handoff's successor, with a fresh id and the membership labels. It goes on the

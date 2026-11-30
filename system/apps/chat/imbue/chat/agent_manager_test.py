@@ -11779,3 +11779,21 @@ def test_a_keys_first_call_whose_create_fails_answers_failed_and_leaves_nothing_
     assert store.read().chats == {}
     completions = [message for message in _drain(pushes) if message["type"] == "provisional_chat_completed"]
     assert [(message["success"], message["error"]) for message in completions] == [(False, None), (False, None)]
+
+
+def test_a_keys_first_chat_whose_title_another_chat_holds_takes_the_first_free_number(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.1, step 3: a program's fixed title must not fail the call because a chat already holds it."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    seed_agent_state(manager, f"agent-{uuid4().hex}", name="Morning-digest", labels={"display_name": "Morning digest"})
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert (answer.name, answer.display_name) == ("Morning-digest-2", "Morning digest 2")
+    (argv_line,) = argv_log.read_text().splitlines()
+    assert argv_line.startswith("create Morning-digest-2 ")
+    assert "--label display_name=Morning digest 2 " in argv_line
