@@ -472,3 +472,13 @@ def test_every_read_returns_the_same_switch_with_its_divider() -> None:
     assert [read["event_id"] for read in reads] == [_SWITCH_1] * 4
     assert reads[0][RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:02:00+00:00"}
     assert all(read == reads[0] for read in reads)
+
+
+def test_an_agent_that_begins_a_recurrence_with_no_start_time_cannot_be_read() -> None:
+    with pytest.raises(ChatTranscriptError, match="agent-second"):
+        _switches(
+            (
+                _segment("agent-first", 1, 1, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+                _segment("agent-second", 2, None, HarnessType.CLAUDE, recurrence=_RECURRENCE_B),
+            )
+        )
