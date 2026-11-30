@@ -134,6 +134,7 @@ from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
+from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_seed import SeedRole
@@ -4563,7 +4564,11 @@ class AgentManager:
                 key,
                 call,
                 recurring_chats,
-                entry_of_chat_taken_up(call.adopt_chat_id, 1, datetime.now(timezone.utc)),
+                entry_of_chat_taken_up(
+                    call.adopt_chat_id,
+                    self._recurrence_of_chat_taken_up_locked(call.adopt_chat_id),
+                    datetime.now(timezone.utc),
+                ),
                 resolved_for,
                 replacement_account,
             )
@@ -4703,6 +4708,14 @@ class AgentManager:
                 is_busy_replaced=is_busy_replaced,
                 is_previous_agent_renamed_aside=names.is_previous_agent_renamed_aside,
             ),
+        )
+
+    def _recurrence_of_chat_taken_up_locked(self, chat_id: ChatId) -> int:
+        """The recurrence a chat taken up is entered as, read off the labels of its agents mngr lists. Lock held."""
+        chat = self._resolve_chat_locked(chat_id)
+        member_ids = chat.member_agent_ids if chat is not None else ()
+        return recurrence_of_chat_taken_up(
+            [agent for agent in (self._agents.get(member_id) for member_id in member_ids) if agent is not None]
         )
 
     def _names_no_chat_locked(self, chat_id: ChatId) -> bool:

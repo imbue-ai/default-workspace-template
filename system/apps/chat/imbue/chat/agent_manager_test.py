@@ -14570,3 +14570,55 @@ def test_while_a_chat_is_taken_up_the_key_holds_it_on_recurrence_1_with_the_call
         True,
     )
     assert record.member_agent_ids == (chat.chat_id,)
+
+
+def test_a_chat_taken_up_whose_agents_carry_numbers_continues_from_the_highest_one_mngr_lists(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ruling 3 of Choice 25: a chat whose key was removed is entered on the highest number among its agents mngr
+    still lists, and its next agent is numbered one above it; a member mngr no longer lists, and another chat's
+    agent, count for nothing."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    unlisted_id, active_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
+    chat.record_store.write(
+        ChatRecord(
+            chat_id=chat.chat_id,
+            agents=(
+                make_chat_agent_entry(1, chat.chat_id, is_archived=True),
+                make_chat_agent_entry(2, unlisted_id, is_archived=True),
+                make_chat_agent_entry(3, active_id, is_archived=False, account_id=chat.account_id),
+            ),
+        )
+    )
+    chat.manager.refresh_chat_records()
+    for agent_id, name, title, number in (
+        (chat.chat_id, f"archived-1-Daily-news-{chat.chat_id}", "Daily news (archived 1)", "3"),
+        (active_id, "Daily-news", _ROUTINE_CHAT_TITLE, "4"),
+    ):
+        seed_agent_state(
+            chat.manager,
+            agent_id,
+            name=name,
+            labels={
+                "display_name": title,
+                RECURRENCE_ID_LABEL_KEY: f"recurrence-{agent_id}",
+                RECURRENCE_SEQ_LABEL_KEY: number,
+            },
+        )
+    other_id = f"agent-{uuid4().hex}"
+    seed_agent_state(
+        chat.manager,
+        other_id,
+        name="Other",
+        labels={RECURRENCE_ID_LABEL_KEY: f"recurrence-{other_id}", RECURRENCE_SEQ_LABEL_KEY: "9"},
+    )
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=chat.chat_id)))
+    finally:
+        chat.manager.stop()
+
+    create = next(line for line in mngr.lines() if line.startswith("create "))
+    assert "--label recurrence_seq=5" in create
+    assert started.answer.recurrence == 5
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].recurrence == 5
