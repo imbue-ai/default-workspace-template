@@ -13851,3 +13851,29 @@ def test_a_recurrence_whose_commit_cannot_write_the_record_answers_started_and_t
     assert following.answer.recurrence == 3
     assert record.member_agent_ids == (chat.chat_id, started.answer.agent_id, following.answer.agent_id)
     assert [entry.is_fresh_start for entry in record.agents] == [False, True, True]
+
+
+def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_be_written_is_settled_by_the_next_call(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: a call that cannot be written down is refused ``unavailable``; when the pointer file cannot
+    be put back either, the key's next call clears it, keeps no answer for the refused call, and goes ahead."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore(is_refusing=True)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=1, record_store=record_store)
+    refused_call = _digest_call()
+    try:
+        refusal = _refused(chat.manager.new_recurrence(_DIGEST_KEY, refused_call))
+        entry_after_the_refusal = chat.pointer_store.read().chats[_DIGEST_KEY]
+        chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+        record_store.is_refusing = False
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        answer_to_the_refused_call = _started(chat.manager.new_recurrence(_DIGEST_KEY, refused_call))
+    finally:
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    assert entry_after_the_refusal.in_flight is not None
+    assert entry_after_the_refusal.in_flight.request_id == refused_call.request_id
+    assert following.answer.recurrence == 2
+    assert answer_to_the_refused_call.answer.recurrence == 3

@@ -380,7 +380,12 @@ class RecurrenceUndo(FrozenModel):
     request_id: str = Field(description="The caller's id for the call")
     previous_agent_id: str = Field(description="The agent the chat stays on")
     chat_name: str = Field(description="The name the previous agent had, which it is renamed back to")
-    detail: str = Field(description="Why the call failed, which a successful undo keeps as its answer")
+    failure: FailedRecurrenceAnswer | None = Field(
+        description=(
+            "The answer the key keeps for the call once its undo is done; None when none is kept: the chat app's "
+            "stop caused the undo, or the call was refused"
+        )
+    )
     next_agent_id: str | None = Field(description="The next agent, once its create was reached; else None")
     is_renamed_aside: bool = Field(description="Whether the previous agent was renamed aside")
 
@@ -428,11 +433,9 @@ class RecurrenceDeps(ReplacementDeps):
     keep_commit_unfinished: Callable[[RecurringChatKey, UnfinishedCommit], None]
     # Keep a previous agent whose archival failed at the commit, for the key's next call to archive first.
     note_archival_owed: Callable[[RecurringChatKey, OwedArchival], None]
-    # Clear an undone call off the record and the key's entry, keeping ``failed`` for a repeat unless the ending is
-    # the chat app's stop; each is written only while it still names the call.
-    close_undone_replacement: Callable[
-        [RecurringChatKey, RecurrenceUndo, UnstartedRecurrenceEnding], UndoneReplacementClose
-    ]
+    # Clear an undone call off the record and the key's entry, keeping the undo's failure for a repeat; each is
+    # written only while it still names the call.
+    close_undone_replacement: Callable[[RecurringChatKey, RecurrenceUndo], UndoneReplacementClose]
     # End a call for its callers and let go of it.
     end_call: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
     # End a call whose undo failed for its callers, and keep what is left to undo for the key's next call; the
@@ -489,7 +492,7 @@ class RecurrenceRunner:
             request_id=replacement.call.request_id,
             previous_agent_id=previous_id,
             chat_name=handoff.chat_name,
-            detail="",
+            failure=None,
             next_agent_id=None,
             is_renamed_aside=False,
         )
@@ -676,21 +679,23 @@ class RecurrenceRunner:
     def _undo(self, key: RecurringChatKey, undo: RecurrenceUndo, detail: str) -> None:
         """Undo a replacement that did not start, in reverse, and answer it ``failed``; or give its callers no answer,
         when it is the chat app's stop that cut the call short. An undo that fails leaves the call in flight."""
-        undo = undo.model_copy_update(to_update(undo.field_ref().detail, detail))
         ending: UnstartedRecurrenceEnding = (
             RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
             if self._deps.shutdown_event.is_set()
             else _failed(detail)
         )
-        if not self._undo_in_mngr(undo) or not self._close_undone(key, undo, ending):
+        undo = undo.model_copy_update(
+            to_update(undo.field_ref().failure, ending.answer if isinstance(ending, RecurrenceFailed) else None)
+        )
+        if not self._undo_in_mngr(undo) or not self._close_undone(key, undo):
             self._deps.leave_undo_stuck(key, undo, ending)
             return
         self._deps.end_call(key, ending)
 
-    def _close_undone(self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding) -> bool:
+    def _close_undone(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
         """Clear the undone call off the record and the key's entry, and hand the sends it held to the agent the chat
         stays on; False when a write failed, which leaves the rest for the undo's next try."""
-        closed = self._deps.close_undone_replacement(key, undo, ending)
+        closed = self._deps.close_undone_replacement(key, undo)
         if closed.held_sends:
             self._deps.deliver_to_agent(undo.chat_id, undo.previous_agent_id, closed.held_sends)
         return closed.is_closed
@@ -698,7 +703,7 @@ class RecurrenceRunner:
     def retry_undo(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
         """Run a stuck undo again (spec section 6.2's warning); when it succeeds, keep ``failed`` for its call. False
         when it failed again, which leaves it stuck."""
-        return self._undo_in_mngr(undo) and self._close_undone(key, undo, _failed(undo.detail))
+        return self._undo_in_mngr(undo) and self._close_undone(key, undo)
 
     def archive_owed(self, owed: OwedArchival) -> bool:
         """Archive a previous agent whose archival failed at its commit; False when it fails again."""
