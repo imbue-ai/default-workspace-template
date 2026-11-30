@@ -7,6 +7,12 @@ steps again: each one either finds its work done or does it. The runner here own
 the manager owns the record, the lock, and the tracked agents, and hands the runner what it
 needs as bound callables (``HandoffDeps``), the same shape the harness sessions take.
 
+The steps that replace the chat's agent (stopping and archiving the one that retires, creating
+and tracking its successor, moving the record from one to the other, delivering what was held)
+are ``ReplacementSteps``, each of which runs by itself. The runner calls them in a handoff's
+order; a recurrence, which replaces a chat's agent with no summary to carry, calls the same
+steps in its own.
+
 The phases, in order: ``draining`` (wait out an in-flight send, return the queue to the
 composer), ``summarizing`` (reuse a fresh summary or ask the retiring agent for one; skipped
 outright for a retiring agent that never received a user turn), ``switching`` (stop, archive,
