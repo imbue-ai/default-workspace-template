@@ -1,0 +1,9 @@
+`update-self` tells one update from the next in the one Updates chat by its recurrence id (`MINDS_RECURRENCE_ID`), compared by equality. Where the record, the dispatch or the agent has none (an older build's), it matches by the chat's name, as before.
+
+- The run record (`data/.state/update-apply/run.json`) carries `recurrence_id`. Every write stamps the writer's id on a record that has none and never replaces one, so a writer older than the field that dropped it mid-run has it put back.
+
+- The id decides whether a record is the writer's own run or another's, the `run-status start` notes on what it carries over, whether the app's last dispatch (`last-dispatch.json`) started this run, and whether an apply stops the update's worker.
+
+- `run-status verdict --recurrence-id ID`, for the dispatcher's STUCK write: it records on that recurrence's record, or on the one `--chat` names when the record has no id, and on another recurrence's record writes nothing and exits 1.
+
+- The lease check reads a lease's `recurrence_id:`: your own earlier attempt when it is your id, held while an unarchived running or waiting agent carries it. A kept pass is set aside when `run.json`'s id is not yours.
