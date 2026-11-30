@@ -14190,3 +14190,38 @@ def test_a_call_that_starts_no_recurrence_and_a_users_handoff_raise_no_window(
 
     assert reactor.pending_chat_ids() == set()
     assert shell.shows == []
+
+
+@pytest.mark.parametrize("call_of_the_key", ["first", "later"])
+def test_a_call_whose_closing_write_of_the_pointer_file_fails_still_raises_the_chats_window(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call_of_the_key: str
+) -> None:
+    """Spec section 10.2: the recurrence has started once its agent has taken the opening message, whatever the
+    pointer file says, so its window is raised."""
+    reactor, shell = _reactor_over_one_client()
+    if call_of_the_key == "first":
+        mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+        # The opening write is taken, and the closing one refused.
+        store = WriteLimitedRecurringChatsStore(writes_left=1)
+        manager, _store = _recurrence_manager(
+            broadcaster, tmp_path, monkeypatch, mngr_binary, store=store, auto_open=reactor
+        )
+    else:
+        chat = _recurring_chat(
+            broadcaster,
+            tmp_path,
+            monkeypatch,
+            write_scripted_mngr_binary(tmp_path),
+            pointer_writes_left=1,
+            auto_open=reactor,
+        )
+        manager, store = chat.manager, chat.pointer_store
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _flush_once_owed(reactor, answer.chat_id)
+    finally:
+        manager.stop()
+
+    in_flight = store.read().chats[_DIGEST_KEY].in_flight
+    assert in_flight is not None and in_flight.next_agent_id == answer.answer.agent_id
+    assert _windows_shown(shell) == [(chat_root_path(answer.chat_id), "c1")]
