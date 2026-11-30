@@ -35,6 +35,7 @@ from imbue.imbue_common.mutable_model import MutableModel
 RECURRING_CHATS_FILENAME: Final[str] = "recurring_chats.json"
 RECURRING_CHATS_VERSION: Final[int] = 1
 MAX_RECURRING_CHAT_KEY_LENGTH: Final[int] = 128
+MAX_ABANDONED_REQUEST_COUNT: Final[int] = 64
 RECURRING_CHAT_KEY_PATTERN: Final[re.Pattern[str]] = re.compile(rf"[a-z0-9:_.-]{{1,{MAX_RECURRING_CHAT_KEY_LENGTH}}}")
 
 
@@ -143,7 +144,8 @@ class RecurringChatEntry(FrozenModel):
     last_request: FinishedRecurrenceRequest | None = Field(description="The last finished call, or None")
     in_flight: RecurrenceCallInFlight | None = Field(description="The call now running, or None")
     abandoned_requests: tuple[str, ...] = Field(
-        description="The permission requests still pending when the recurrence that made them was replaced"
+        max_length=MAX_ABANDONED_REQUEST_COUNT,
+        description="The permission requests still pending when the recurrence that made them was replaced",
     )
 
     @model_validator(mode="after")

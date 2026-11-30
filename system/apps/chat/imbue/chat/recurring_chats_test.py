@@ -300,3 +300,15 @@ def test_an_entry_with_a_negative_recurrence_is_refused() -> None:
 
     with pytest.raises(ValidationError, match="recurrence"):
         entry.model_validate({**entry.model_dump(), "recurrence": -1})
+
+
+def test_an_entry_keeps_at_most_64_abandoned_requests() -> None:
+    entry = _replacement_in_flight_entry()
+    request_ids = [f"toolu_{uuid4().hex}" for _ in range(65)]
+
+    assert (
+        len(entry.model_validate({**entry.model_dump(), "abandoned_requests": request_ids[:64]}).abandoned_requests)
+        == 64
+    )
+    with pytest.raises(ValidationError, match="abandoned_requests"):
+        entry.model_validate({**entry.model_dump(), "abandoned_requests": request_ids})
