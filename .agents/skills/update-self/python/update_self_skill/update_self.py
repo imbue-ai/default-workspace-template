@@ -1266,9 +1266,10 @@ def _run_status_for_recorder(
         and recorder
         and not status.is_run_of(recorder, recurrence_id)
     ):
+        recorded = describe_run(status.chat_agent_name, status.recurrence_id)
         writer = describe_run(recorder, recurrence_id)
         sys.stderr.write(
-            f"warning: {run_status_path(repo_root)} records {describe_run(status.chat_agent_name, status.recurrence_id)}, "
+            f"warning: {run_status_path(repo_root)} records {recorded}, "
             f"not {writer}; recording under {writer} instead.\n"
         )
         status = None
