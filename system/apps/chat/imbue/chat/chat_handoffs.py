@@ -40,7 +40,6 @@ from typing import assert_never
 from chat_background_tasks.markers import TaskSource
 from loguru import logger as _loguru_logger
 from pydantic import Field
-from pydantic import ValidationError
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
 from imbue.chat.accounts import Account
@@ -1283,18 +1282,9 @@ class HandoffRunner:
         user's switch.
         """
         agent_state = self._deps.get_agent_state(agent_id)
-        if agent_state is None or RECURRENCE_ID_LABEL_KEY not in agent_state.labels:
+        if agent_state is None:
             return None
-        try:
-            return RecurrenceMembership.model_validate(
-                {
-                    "recurrence_id": agent_state.labels[RECURRENCE_ID_LABEL_KEY],
-                    "recurrence_seq": agent_state.labels.get(RECURRENCE_SEQ_LABEL_KEY),
-                }
-            )
-        except ValidationError as e:
-            logger.warning("Handoff of chat {}: agent {}'s successor joins no recurrence: {}", chat_id, agent_id, e)
-            return None
+        return recurrence_membership_of_labels(agent_id, agent_state.labels)
 
     def _track_successor_on_its_model(
         self, chat_id: ChatId, handoff_id: str, successor_state: AgentStateItem, handoff: ChatHandoffRecord
