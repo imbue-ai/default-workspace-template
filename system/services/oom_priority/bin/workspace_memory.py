@@ -2206,8 +2206,12 @@ def run(args: argparse.Namespace, now: datetime) -> tuple[str, bool]:
         return render_free_memory(free) + "\n", True
     report = _collect_live_report(now)
     if args.command == "stop":
+        # A worker runs this from its own worktree, which has no app registry: the main checkout's is the live one.
         return run_stop(
-            report, StopKind(args.kind), args.target, resolve_endpoints(_REPO_ROOT)
+            report,
+            StopKind(args.kind),
+            args.target,
+            resolve_endpoints(markers.main_checkout(_REPO_ROOT)),
         )
     if args.command == "show":
         return render_show(report, args.target, _PROC_DIR)
@@ -2234,6 +2238,7 @@ def main() -> None:
 
 
 def _collect_live_report(now: datetime) -> Report:
+    main_checkout = markers.main_checkout(_REPO_ROOT)
     return collect_report(
         Sources(
             proc_dir=_PROC_DIR,
@@ -2243,11 +2248,11 @@ def _collect_live_report(now: datetime) -> Report:
             fetch_json=fetch_json_over_http,
             read_supervised_pids=supervised_pids,
             read_scratch_kib=read_scratch_kib,
-            screen_service_url=resolve_screen_service_url(_REPO_ROOT, os.environ),
+            screen_service_url=resolve_screen_service_url(main_checkout, os.environ),
             shell_url=resolve_shell_url(os.environ),
             now=now,
             is_chat_busy=busy_chat_check(os.environ),
-            main_chat_file=markers.main_checkout(_REPO_ROOT) / MAIN_CHAT_FILE,
+            main_chat_file=main_checkout / MAIN_CHAT_FILE,
         )
     )
 
