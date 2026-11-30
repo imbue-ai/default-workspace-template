@@ -157,3 +157,16 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket create 'Follow up on the outage'" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
     Then the command should succeed
     And the created ticket should have field "agent" with value "agent-c"
+
+  Scenario: tk steps in a recurrence lists that recurrence's steps only
+    When I run "ticket create 'Step of the last run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket create 'Step of this run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket create 'Step of the chat' --step" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    When I run "ticket steps" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of this run"
+    And the output should not contain "Step of the last run"
+    And the output should not contain "Step of the chat"
