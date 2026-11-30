@@ -15778,3 +15778,49 @@ def test_a_background_tasks_report_held_during_a_recurrence_that_fails_reaches_t
 
     deliveries = [line for line in mngr.lines() if line.startswith("deliver ")]
     assert deliveries == [f"deliver {chat.chat_id} r-held", f"deliver {chat.chat_id} m-held"]
+
+
+def _seed_worker(manager: AgentManager, lead_id: str) -> tuple[str, str]:
+    """A running worker the agent ``lead_id`` launched, as the launch-task skill labels it; its id and its name."""
+    worker_id = f"agent-{uuid4().hex}"
+    name = f"worker-{worker_id[-12:]}"
+    seed_agent_state(manager, worker_id, name=name, labels={"lead_agent": lead_id, "agent_created": "true"})
+    return worker_id, name
+
+
+def test_after_a_recurrence_the_workers_its_previous_agents_launched_are_stopped_deepest_first_after_the_answer(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.2, step 8, and 7.3: the workers whose lead is an archived agent of the chat are stopped,
+    each after the workers it launched, once the call is answered and after the held sends and the window; a
+    worker another chat's agent launched is left alone."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, _shell = _reactor_over_one_client()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
+    worker_id, worker = _seed_worker(chat.manager, chat.chat_id)
+    _deeper_worker_id, deeper_worker = _seed_worker(chat.manager, worker_id)
+    _other_chats_worker_id, other_chats_worker = _seed_worker(chat.manager, f"agent-{uuid4().hex}")
+    chat.sender.gated_message_ids.add("m-held")
+    mngr.hold("create", "create ")
+    mngr.hold("workers", f"stop {deeper_worker}")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        mngr.release("create")
+        started = _started(answer.result(timeout=30))
+        is_owed_before_the_held_sends = chat.chat_id in reactor.pending_chat_ids()
+        chat.sender.gate.set()
+        _wait_until_logged(mngr, f"stop {deeper_worker}")
+        is_owed_before_the_workers = chat.chat_id in reactor.pending_chat_ids()
+        mngr.release("workers")
+        _wait_until_logged(mngr, f"stop {worker}")
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    lines = mngr.lines()
+    held_delivery = lines.index(f"deliver {started.answer.agent_id} m-held")
+    assert held_delivery < lines.index(f"stop {deeper_worker}") < lines.index(f"stop {worker}")
+    assert not is_owed_before_the_held_sends and is_owed_before_the_workers
+    assert f"stop {other_chats_worker}" not in lines

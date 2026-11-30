@@ -278,6 +278,7 @@ from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.primitives import parse_chat_ref
 from imbue.chat.primitives import recurrence_id_of_first_agent
+from imbue.chat.recurrence_cleanup import workers_to_stop
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
@@ -4144,6 +4145,7 @@ class AgentManager:
             keep_commit_unfinished=self._keep_recurrence_commit_unfinished,
             note_archival_owed=self._note_archival_owed,
             request_window=self._request_recurrence_window,
+            stop_workers=self._stop_workers_of_archived_agents,
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,
@@ -4222,6 +4224,26 @@ class AgentManager:
     def _request_recurrence_window(self, chat_id: ChatId) -> None:
         """Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2). Lock not held."""
         self._auto_open.request_open_again(chat_id)
+
+    def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
+        """Stop the workers whose lead is any archived agent of the chat, each after the workers it launched, so that
+        none a restart left running reports into the chat's next recurrence (spec section 7.3). A stop that fails is
+        logged. Lock not held."""
+        with self._lock:
+            record = self._chat_record_by_id.get(chat_id)
+            agents = list(self._agents.values())
+        if record is None:
+            return
+        active_id = record.agents[-1].agent_id
+        lead_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
+        names_by_id = {agent.id: agent.name for agent in agents}
+        for worker_id in workers_to_stop(agents, lead_ids):
+            try:
+                self._run_mngr_stop(names_by_id[worker_id])
+            except AgentStopError as e:
+                _loguru_logger.warning(
+                    "Chat {}: worker {} of its previous recurrence was not stopped: {}", chat_id, worker_id, e
+                )
 
     def _close_replacement_started(self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted) -> None:
         """Close a call that replaced its chat's agent as started, and answer its callers.
