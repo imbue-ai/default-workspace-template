@@ -6,6 +6,52 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: `validate_skill.py` enforces the new skill authoring guide (`docs/system/skill_authoring_guide.md`) with `size`, `reachability`, `depth`, `paths`, `contents` and `boundary` checks, run over built-in skills by `system/test_skills.py`; failing skills carry `exempt-checks` in their frontmatter, and `--stamp` (run by `update-self` and the migration flows) exempts a user's existing skills instead of restructuring them.
+- Added: `update_self.py stage-shared-prose --ref <ref>` stages `.agents/shared/` from the target release, and `update-self` reads its shared prose from there instead of the workspace's older tree.
+- Added: The System Monitor sampler records the five largest memory holders every ten minutes and memory stretches (85%+ for a minute) with their peak holders; explorer-plan analytics now collects these and other machine readings.
+- Added: `app-install` (`system/libs/app_install/`) registers apps the agent builds or installs, with a record in `system/config/apps/<name>.toml` and supervisord programs and skill links generated from `app.toml` (`add`, `regenerate`, `check`, `list`, `uninstall`, `migrate`, `install <url>`, `update <name>`, `verify`, `link`, `reference`); build-app's scaffolder and update-self use it.
+- Added: The app SDK (`imbue-app-sdk`, `imbue.app_sdk`) holds the request guard, route helpers, API document and request identity; every built-in app imports it, and `app_schema` and `workspace_layout.identity` now only re-export it for older apps.
+- Added: `app.toml` can declare how an app runs and what it needs (`version`, `verified_template`, `[run]`, `[[services]]`, `[[permissions]]`, `[llm]`, `[environment]`, `[[dependencies]]`, `[[adaptation]]`, `[publish] exclude`) and extra ports (`[[ports]]`, `{port:<name>}`); `load_manifest` now warns on and ignores unknown keys unless `ManifestReadMode.STRICT`.
+- Added: `publish-app` skill and `app-install publish` (`compare`, `set-version`, `assemble`, `push`, `record`, `visibility`) publish one app to its own GitHub repository, private unless asked otherwise; publishing requires a `LICENSE`, refuses on found secrets, and moves the app's skills into it and onto the released `imbue-app-sdk` where one fits.
+- Added: `install-app` and `update-installed-app` skills install a published app from its repository URL and bring in newer versions over the workspace's changes.
+- Added: `github-sync` keeps each linked app's private dev repository (`<name>-dev`, created by `app-install link`) current; `github-sync sync-app <name>` does it for one app without workspace sync, and `github-sync status` reports each app's state.
+- Added: Getting Started's catalog lists published apps (`app:<name>` shelf entries and an "All apps" row) with "Add to this workspace" and "Create a new workspace with this"; `catalog/new-tab-templates.json` gains `apps`.
+- Added: Routines can live inside an app (`system/apps/<package>/routines/`, `routines add --app`); such a routine can only be rescheduled or toggled, and the Routines app names its app and offers "Back to the app's schedule" (`DELETE /api/routines/<id>/schedule`).
+- Added: `POST /api/chats/seed` takes `first_message`, sent as the user's first message once the chat's agent launches; a workspace created from an app is seeded with `/install-app <url>`.
+
+### Changed
+
+- Changed: The `datalib` skill installs datalib v0.58.0 (was v0.55.0), which renames the sync runner to `datalib-pipeline` with verb subcommands (`datalib-pipeline sync <data_root> <step>`; `datalib-dag` is gone), adds Markdown (Local), Google Drive folder and Discord sources, a Library card and a Google method on `contacts`, speeds up search over a large library, re-keys the Claude Code raw store on first start, lets `datalib-pipeline reset` and `free-disk-space` run while the Datalib app runs, turns contacts groups into labels, and holds agent suggestions until approved.
+- Changed: Major skill restructure: `harden-worker` moved from `.agents/shared/worker/` to `.agents/skills/harden-worker/`, references used by several skills moved into `.agents/shared/references/` (including new `review-gates.md`, `apply-exit-codes.md` and `apps/`), and the `dealing-with-the-unexpected` skill was deleted.
+- Changed: `build-app` and `update-app` are rewritten as short numbered checklists (SKILL.md under 14 KB each) with detail in references; `build-app` now asks for approval once, at the mock, instead of first proposing a plan and waiting.
+- Changed: A message sent to a chat from outside it (launcher, Getting Started tile, `workspace-layout open chat --launch`) while its first agent is starting is delivered to that agent instead of being left unsent in the composer.
+- Changed: `submit-upstream-changes` adds the changelog entry CI requires and waits for green CI before reporting the PR ready.
+- Changed: Claude chats tell progress updates from reasoning with mngr_claude's common-transcript rule, matching `mngr transcript`.
+- Changed: Latchkey is bumped to 3.26.0 (was 3.22.1).
+- Changed: The `datalib` skill covers a workspace's first datalib use and checking a synced copy is complete before answering from it, deferring per-source details to `datalib-step help agent` and `datalib-step help <type>`.
+- Changed: The `datalib` skill and the Datalib app use `data/.mirrored-data` as the data root (was `data/.skills/datalib/Default`); the libraries folder and the launcher's move of old stores into `Default` are gone.
+- Changed: The first run's provider page opens its dialogs as white cards like Imbue Studio's first-run sign-in, has a smaller Next button, and leaving it (Next or Skip) focuses the chat's message box.
+- Changed: The chat composer lines up with the agent's message bubbles (phone layout too), and a reply's suggestion line reads "Disable" and "Hide", naming each in full in a tooltip.
+- Changed: Share in a window's title bar and window menu uses Studio's outlined forward-arrow icon (`shareIcon()`), with tighter spacing.
+- Changed: `AGENTS.md` and the app skills follow the new app model: build-app links a new app when GitHub sync is on, a skill built for an app is taken into it only when published, and a GitHub request is read as one of an app's own repository, whole-workspace sync or publishing, never turning one on for another.
+- Changed: An invalid user id or participant key raises the SDK's `InvalidIdentityValueError` (re-exported from `workspace_layout.errors`) instead of `InvalidLayoutValueError`.
+- Changed: The pinned `imbue-common` no longer installs `boto3`, `sentry-sdk` or `cryptography`.
+
+### Fixed
+
+- Fixed: Markdown in chat no longer makes the conversation scroll sideways: wide tables scroll in their own box, unbreakable URLs wrap, and raw-HTML audio/SVG is capped to the column width.
+- Fixed: Stopping an Antigravity chat or switching it to another provider no longer fails with "'AntigravityHarnessSession' object has no attribute '_handed_back_tokens'".
+- Fixed: The list of connected people no longer gets stuck out of date when a profile loads as someone arrives or leaves, and someone briefly shown as gone reappears as soon as their window checks in.
+- Fixed: The `datalib` skill, its install script and the Datalib launcher use `/home/user` instead of `$HOME`, so an agent shell (`HOME=/root`) no longer writes configs the Datalib app can't read or installs a second copy of the binaries.
+- Fixed: Maximizing, fullscreening or restoring a window no longer leaves its size menu open over the moved window's controls.
+- Fixed: `use-template` and `update-installed-template` merge the fetched commit by hash, so the scratch-worktree merge no longer fails on an unknown `FETCH_HEAD`.
+
+### Security
+
+- Security: A new GitHub repository (published template, published app or dev repository) is used only after GitHub confirms the requested visibility.
+
 ## [minds-v0.10.7] - 2026-11-23
 
 This release polishes the first run and the show-around tour: the provider page can remove a connected account, system apps no longer show Share in their title bar, the Onboarding checklist and its pointers read more clearly, next-step suggestions get more time to think, and the tour's Getting Started window and title-bar cards sit where they no longer cover what they point at.
