@@ -1261,7 +1261,9 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
             started_at=now(),
             updated_at=0.0,
             started_by=args.started_by
-            or dispatched_started_by(repo_root, chat_agent_name, lead.chat_id),
+            or dispatched_started_by(
+                repo_root, chat_agent_name, lead.chat_id, recurrence_id_from_environ()
+            ),
             stopped_agents=still_paused,
             stopped_programs=still_stopped,
         ),
@@ -1457,6 +1459,7 @@ def _cmd_run_status_started_by(args: argparse.Namespace) -> int:
             repo_root,
             args.chat or lead.agent_name,
             args.chat_id or lead.chat_id,
+            recurrence_id_from_environ(),
         )
         or "unknown"
     )

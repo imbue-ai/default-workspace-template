@@ -771,16 +771,21 @@ def last_dispatch_path(repo_root: Path) -> Path:
 
 
 def dispatched_started_by(
-    repo_root: Path, chat_agent_name: str, chat_id: str = ""
+    repo_root: Path,
+    chat_agent_name: str,
+    chat_id: str = "",
+    recurrence_id: str | None = None,
 ) -> str | None:
     """How the app's last dispatch started this chat's run, or ``None``.
 
-    ``None`` unless the last-dispatch file names this very chat: a run started by
+    ``None`` unless the last-dispatch file names this very run: a run started by
     hand, or an older run's chat, was not started by that dispatch. A missing or
     unreadable file is the same ``None``; the field is the app's to show, never a
     reason to fail a run's start.
 
-    Either identifier settles it. The name is what the app knows it created, but a
+    The recurrence id settles it when the dispatch and the run both have one: every
+    update in the one Updates chat has the same name and chat id. Otherwise either
+    identifier of the chat settles it. The name is what the app knows it created, but a
     rename renames the agent and the name goes stale under a live chat, which is
     why the dispatch also carries the chat id. An empty identifier never matches:
     the file omitting a field and the caller lacking it must not read as the same
@@ -792,10 +797,22 @@ def dispatched_started_by(
         return None
     if not isinstance(raw, dict):
         return None
-    is_this_chats = (
-        chat_agent_name and raw.get("chat_agent_name") == chat_agent_name
-    ) or (chat_id and raw.get("chat_id") == chat_id)
-    if not is_this_chats:
+    dispatched_recurrence_id = raw.get(RECURRENCE_ID_FIELD)
+    if (
+        isinstance(dispatched_recurrence_id, str)
+        and dispatched_recurrence_id
+        and recurrence_id
+    ):
+        is_this_runs = dispatched_recurrence_id == recurrence_id
+    else:
+        # CLEANUP: once the oldest release the app updates in place records recurrence_id in the
+        # last dispatch, an id on one side alone means another run, and the chat's name or id
+        # decides only when neither side has one (a run outside a recurring chat).
+        is_this_runs = bool(
+            (chat_agent_name and raw.get("chat_agent_name") == chat_agent_name)
+            or (chat_id and raw.get("chat_id") == chat_id)
+        )
+    if not is_this_runs:
         return None
     started_by = raw.get("started_by")
     return started_by if started_by in STARTED_BY_VALUES else None

@@ -9445,6 +9445,51 @@ def test_run_status_verdict_for_a_recurrence_matches_a_record_with_no_id_by_its_
     assert "recurrence_id" not in record
 
 
+def _write_updates_dispatch(repo_root: Path, recurrence_id: str | None) -> None:
+    """The app's last dispatch of an update into the Updates chat, scheduled."""
+    dispatch: dict[str, object] = {
+        "schema": 1,
+        "chat_agent_name": "Updates",
+        "chat_id": "agent-updates-chat",
+        "started_by": "scheduled",
+    }
+    if recurrence_id is not None:
+        dispatch["recurrence_id"] = recurrence_id
+    path = update_apply_contract.last_dispatch_path(repo_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(dispatch))
+
+
+@pytest.mark.parametrize(
+    ("dispatched_recurrence_id", "run_recurrence_id", "expected"),
+    [
+        ("recurrence-agent-1", "recurrence-agent-1", "scheduled"),
+        ("recurrence-agent-1", "recurrence-agent-2", "unknown"),
+        (None, "recurrence-agent-2", "scheduled"),
+        ("recurrence-agent-1", None, "scheduled"),
+    ],
+)
+def test_run_status_started_by_matches_the_last_dispatch_by_the_recurrence_id(
+    tmp_path,
+    monkeypatch,
+    capsys,
+    dispatched_recurrence_id: str | None,
+    run_recurrence_id: str | None,
+    expected: str,
+) -> None:
+    """Every update in the Updates chat has the chat's name and id, so only the recurrence tells
+    the dispatch that started this run from an earlier one; with no id on a side, the name does."""
+    monkeypatch.setenv("MNGR_AGENT_NAME", "Updates")
+    monkeypatch.setenv("MINDS_CHAT_ID", "agent-updates-chat")
+    if run_recurrence_id is not None:
+        monkeypatch.setenv("MINDS_RECURRENCE_ID", run_recurrence_id)
+    _write_updates_dispatch(tmp_path, dispatched_recurrence_id)
+
+    root = ["--repo-root", str(tmp_path)]
+    assert update_self.main(["run-status", "started-by", *root]) == 0
+    assert capsys.readouterr().out.strip() == expected
+
+
 def test_the_marker_mirrors_the_apply_into_the_run_record(
     tmp_path, monkeypatch
 ) -> None:
