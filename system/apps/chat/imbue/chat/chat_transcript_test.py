@@ -441,3 +441,34 @@ def test_recurrence_labels_that_do_not_read_are_read_as_none_and_logged(
 def test_an_agent_with_no_recurrence_label_is_in_no_recurrence_and_logs_nothing(loguru_records: list[str]) -> None:
     assert recurrence_membership_of_labels("agent-plain", {"chat_id": "agent-first"}) is None
     assert not [record for record in loguru_records if "agent-plain" in record]
+
+
+def test_every_read_returns_the_same_switch_with_its_divider() -> None:
+    transcript = ChatTranscript.build(
+        _CHAT_ID,
+        (
+            _segment("agent-first", 1, 3, HarnessType.CLAUDE, recurrence=_RECURRENCE_A, started_at=_started_at(1)),
+            _segment(
+                "agent-second",
+                2,
+                None,
+                HarnessType.CLAUDE,
+                is_fresh_start=True,
+                recurrence=_RECURRENCE_B,
+                started_at=_started_at(2),
+            ),
+        ),
+        {"agent-second": ListTranscriptReader(["b1", "b2"])},
+        _LoadRecorder({"agent-first": ListTranscriptReader(["a1", "a2", "a3"])}),
+    )
+
+    reads = [
+        transcript.get_tail_events(3)[0],
+        transcript.get_backfill_events("b1", 1)[0],
+        transcript.get_forward_events("a3", 1)[0],
+        transcript.get_events_at_offset(3, 1)[0],
+    ]
+
+    assert [read["event_id"] for read in reads] == [_SWITCH_1] * 4
+    assert reads[0][RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:02:00+00:00"}
+    assert all(read == reads[0] for read in reads)
