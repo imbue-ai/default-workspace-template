@@ -1463,3 +1463,26 @@ def test_a_recurrence_answered_404_exits_two_at_once(
     assert captured.out == ""
     assert "Not Found" in captured.err
     assert _mngr_calls(fake_mngr) == []
+
+
+@pytest.mark.parametrize(
+    "request_id_args", [["--request-id", "a1"], []], ids=["given", "minted"]
+)
+def test_a_recurrence_whose_request_was_dropped_is_repeated_with_the_same_request_id(
+    fake_chat_app: Any, fake_mngr: Path, request_id_args: list[str]
+) -> None:
+    """The dropped attempt may have started the recurrence; the same request id is what makes
+    the repeat get that start's answer rather than a second one (spec section 4.4)."""
+    fake_chat_app.requests_left_to_drop = 1
+    fake_chat_app.answers = [(200, _STARTED_BODY)]
+
+    rc, _ = _run_recurrence(
+        "--recurrence-key", "update", *request_id_args, "-m", "/update-self"
+    )
+
+    assert rc == 0
+    [(_, first_body), (_, second_body)] = fake_chat_app.posted
+    assert first_body == second_body
+    if request_id_args:
+        assert first_body["request_id"] == "a1"
+    assert _mngr_calls(fake_mngr) == []
