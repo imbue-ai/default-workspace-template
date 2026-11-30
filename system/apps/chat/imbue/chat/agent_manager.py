@@ -4044,8 +4044,23 @@ class AgentManager:
                 args=(key, call, admission.chat_id_to_create),
                 name=f"recurrence-{str(admission.chat_id_to_create)[:14]}",
                 is_checked=False,
+                on_failure=lambda error: self._abandon_recurrence_call(key, error),
             )
         return admission.answer.result()
+
+    def _abandon_recurrence_call(self, key: RecurringChatKey, error: BaseException) -> None:
+        """Let go of a call whose thread ended on an error it had no answer for, and give its callers that error
+        rather than leave them waiting.
+
+        What the call left behind is not known, so the key's entry stays in flight, which refuses every call for
+        the key until the next start settles it.
+        """
+        with self._lock:
+            running = self._recurrence_calls_by_key.get(key)
+            if running is None or running.answer.done():
+                return
+            del self._recurrence_calls_by_key[key]
+        running.answer.set_exception(error)
 
     def _admit_recurrence_call_locked(
         self, key: RecurringChatKey, call: RecurrenceCall, account_refusal: RecurrenceRefused | None

@@ -11973,3 +11973,24 @@ def test_an_undo_whose_write_fails_still_answers_failed_and_leaves_the_key_conve
     assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
     (entry,) = store.read().chats.values()
     assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
+
+
+def test_a_recurrence_call_whose_thread_dies_gives_its_callers_the_error_and_leaves_the_key_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no ``mngr`` to run, not even the undo's destroy can start, and the call's thread ends on that error.
+    Its callers must not wait on an answer nobody will give. What the call left is not known, so its entry stays
+    in flight for the next start to settle."""
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, str(tmp_path / "no-such-mngr"))
+    call = _digest_call()
+    try:
+        with pytest.raises(ProcessSetupError):
+            manager.new_recurrence(_DIGEST_KEY, call)
+        refusal_of_the_repeat = _refused(manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        manager.stop()
+
+    assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
+    (entry,) = store.read().chats.values()
+    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
