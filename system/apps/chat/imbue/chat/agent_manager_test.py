@@ -15511,3 +15511,26 @@ def test_after_a_recurrence_the_workers_its_previous_agents_launched_are_stopped
     assert held_delivery < lines.index(f"stop {deeper_worker}") < lines.index(f"stop {worker}")
     assert not is_owed_before_the_held_sends and is_owed_before_the_workers
     assert f"stop {other_chats_worker}" not in lines
+
+
+def test_a_worker_whose_stop_fails_after_a_recurrence_is_logged_and_the_rest_of_the_work_goes_on(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    """Spec section 5.2, step 8: nothing after the commit can fail the call; a worker mngr will not stop is logged,
+    and the workers after it are still stopped."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    worker_id, worker = _seed_worker(chat.manager, chat.chat_id)
+    deeper_worker_id, deeper_worker = _seed_worker(chat.manager, worker_id)
+    mngr.refuse("worker", f"stop {deeper_worker}")
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_logged(mngr, f"stop {worker}")
+        record = _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert f"stop {deeper_worker}" in mngr.lines()
+    assert any(line.startswith("WARNING") and deeper_worker_id in line for line in loguru_records)
+    assert record.member_agent_ids == (chat.chat_id, started.answer.agent_id)
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None
