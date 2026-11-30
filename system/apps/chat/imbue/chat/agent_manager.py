@@ -1325,6 +1325,16 @@ def _converging_status(phase: HandoffPhase) -> ChatStatus:
 
 
 @pure
+def _status_as_listed(chat: _ResolvedChat, status_of_active_agent: ChatStatus) -> ChatStatus:
+    """A chat's status as the chat list reports it: a converging chat's until its switch has landed, else its active
+    agent's."""
+    transition = chat.transition
+    if transition is not None and not _has_landed(chat.record):
+        return _converging_status(transition.phase)
+    return status_of_active_agent
+
+
+@pure
 def chat_snapshot_for_active_agent(
     agent: AgentStateItem,
     chat: _ResolvedChat,
@@ -1346,7 +1356,6 @@ def chat_snapshot_for_active_agent(
     in may already carry its archival name.
     """
     handoff = chat.handoff
-    transition = chat.transition
     is_busy = resolve_is_busy(
         activity_state=agent.activity_state,
         is_turn_closing=agent.is_turn_closing,
@@ -1359,10 +1368,11 @@ def chat_snapshot_for_active_agent(
         title=handoff.chat_title if handoff is not None else (agent.labels.get("display_name") or agent.name),
         name=handoff.chat_name if handoff is not None else agent.name,
         project=agent.labels.get("project"),
-        status=_converging_status(transition.phase)
-        if transition is not None and not _has_landed(chat.record)
-        else chat_status_for_agent(
-            agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing
+        status=_status_as_listed(
+            chat,
+            chat_status_for_agent(
+                agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing
+            ),
         ),
         labels=agent.labels,
         agent_ids=chat.member_agent_ids,
@@ -2802,6 +2812,22 @@ class AgentManager:
             recorded_event_count=seed.final_event_count,
             ended_at=seed.ended_at,
         )
+
+    def list_idle_recurring_chat_ids(self) -> list[ChatId]:
+        """The chats a key points at whose status, as the chat list reports it, is ``idle``: the OOM prioritizer
+        places them first in the kill order (spec section 8.1). The status is trusted as it is answered for every
+        chat (Choice 25, point 1)."""
+        with self._lock:
+            recurring_chats = self._recurring_chats
+            if isinstance(recurring_chats, RecurringChatsError):
+                return []
+            keyed_chat_ids = {entry.chat_id for entry in recurring_chats.chats.values()}
+            return [
+                chat.chat_id
+                for agent, chat in self._listed_chats_locked()
+                if chat.chat_id in keyed_chat_ids
+                and _status_as_listed(chat, self._chat_status_locked(chat.chat_id, agent)) is ChatStatus.IDLE
+            ]
 
     def get_chat_ids(self) -> list[ChatId]:
         """Ids of the chats the OOM prioritizer manages: user-facing chats only.
