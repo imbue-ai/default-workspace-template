@@ -13,7 +13,6 @@ from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import ChatCreationOutcome
-from imbue.chat.models import CreatedChat
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
@@ -65,7 +64,7 @@ def _updates_call() -> RecurrenceCall:
 
 
 def _runner_recording_its_steps(
-    steps: list[tuple[Any, ...]], create_chat: Callable[[RecurrenceCall, ChatId], CreatedChat]
+    steps: list[tuple[Any, ...]], create_chat: Callable[[RecurrenceCall, ChatId], None]
 ) -> RecurrenceRunner:
     """A runner over a manager that only writes down what it is asked to do, whose every create settles as one
     that made nothing, and whose every undo finds nothing it cannot remove."""
@@ -80,7 +79,9 @@ def _runner_recording_its_steps(
             create_chat=create_chat,
             wait_for_chat_creation=lambda chat_id: ChatCreationOutcome(is_created=False, error="mngr said no"),
             record_message_sent=lambda chat_id: steps.append(("record_message_sent", chat_id)),
-            close_started=lambda key, request_id, started: steps.append(("close_started", key, request_id, started)),
+            close_started=lambda key, request_id, chat_id, answer: steps.append(
+                ("close_started", key, request_id, chat_id, answer)
+            ),
             discard_created_chat=discard_created_chat,
             close_undone_first_call=lambda key, ending: steps.append(("close_undone_first_call", key, ending)),
             leave_first_call_in_flight=lambda key, ending: steps.append(("leave_first_call_in_flight", key, ending)),
@@ -95,7 +96,7 @@ def test_a_create_that_cannot_start_is_undone_and_answered_failed_with_its_reaso
     key = RecurringChatKey("update")
     chat_id = ChatId("agent-1f0e")
 
-    def refuse_the_create(call: RecurrenceCall, chat_id: ChatId) -> CreatedChat:
+    def refuse_the_create(call: RecurrenceCall, chat_id: ChatId) -> None:
         raise AgentCreationError("Chat name '!!!' contains no usable characters")
 
     _runner_recording_its_steps(steps, refuse_the_create).create_recurring_chat(key, _updates_call(), chat_id)
