@@ -184,13 +184,9 @@ finds something.
 
 1. **Say hello first -- as a chat message, before any `tk` step.** Send the hello
    as your opening reply *before* you create or start any step, so it lands in the
-   conversation and never as a step title, caption, or ticket. Right after the
-   hello is sent, silently surface your chat window with
-   `uv run --no-sync workspace-layout show chat --path "/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --showing "/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --repoint /`
-   (best-effort, continue on failure; it lands on the desktop the user is looking
-   at) -- after, not before, so the window never pops up empty. It is one short,
-   friendly opening message -- who you are and what you're about to do -- shaped by
-   whether they've allowed you to check their apps (read it from
+   conversation and never as a step title, caption, or ticket. It is one short,
+   friendly opening message -- who you are and what you're about to do -- shaped
+   by whether they've allowed you to check their apps (read it from
    `data/.state/caretaker/permissions.md`):
    - allowed to check (`yes`): something like "Hi, I'm the Caretaker for your
      workspace. Since you've said I can check for problems, I'm going to take a look

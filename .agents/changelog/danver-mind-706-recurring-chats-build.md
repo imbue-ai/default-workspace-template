@@ -7,3 +7,5 @@
 - `run-status verdict --recurrence-id ID`, for the dispatcher's STUCK write: it records on that recurrence's record, or on the one `--chat` names when the record has no id, and on another recurrence's record writes nothing and exits 1.
 
 - The lease check reads a lease's `recurrence_id:`: your own earlier attempt when it is your id, held while an unarchived running or waiting agent carries it. A kept pass is set aside when `run.json`'s id is not yours.
+
+The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence.
