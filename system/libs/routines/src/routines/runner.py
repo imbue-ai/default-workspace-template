@@ -334,7 +334,13 @@ class Runner(MutableModel):
     def _execute_skill(self, routine_id: RoutineId, run_id: RunId, definition: RoutineDefinition) -> _Execution:
         assert definition.skill is not None
         wake = self.wake(
-            routine_id, run_id, routine_id, str(definition.title), str(definition.skill), definition.timeout.timedelta
+            routine_id,
+            wake_request_id(run_id),
+            run_id,
+            routine_id,
+            str(definition.title),
+            str(definition.skill),
+            definition.timeout.timedelta,
         )
         self._append_to_log(routine_id, run_id, f"{wake.outcome.lower()}: {wake.summary}\n")
         return _Execution(
@@ -348,6 +354,7 @@ class Runner(MutableModel):
     def wake(
         self,
         routine_id: RoutineId,
+        request_id: RecurrenceRequestId,
         run_id: RunId | None,
         run_routine_id: RoutineId | None,
         title: str,
@@ -388,7 +395,7 @@ class Runner(MutableModel):
             title=title,
             skill=skill,
             known_chat_id=self.states.read(routine_id).chat_id,
-            request_id=RecurrenceRequestId(uuid4().hex),
+            request_id=request_id,
             timeout=timeout,
             chat_app=self.chat_app,
             clock=self.clock,
@@ -617,6 +624,12 @@ def _read_housekeeping_date(stamp_path: Path) -> str | None:
         logger.warning("Keeping house again: the stamp {} names no date", stamp_path)
         return None
     return date
+
+
+def wake_request_id(skill_run_id: RunId | None) -> RecurrenceRequestId:
+    """The id every attempt of one wake's call carries: a skill run's own id, else one minted for the wake, so that
+    two ``routines wake`` inside one command run are two calls and not a repeat of one."""
+    return RecurrenceRequestId(str(skill_run_id) if skill_run_id is not None else f"wake-{uuid4().hex}")
 
 
 def _recording_command_group(run_id: RunId, pgid: int) -> Callable[[RoutineState], RoutineState]:

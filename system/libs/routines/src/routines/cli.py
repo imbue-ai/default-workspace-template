@@ -50,6 +50,7 @@ from routines.primitives import Weekday
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
+from routines.runner import wake_request_id
 from routines.service import DEFAULT_RUN_LIMIT
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -541,7 +542,9 @@ def wake_command(skill: str, routine_id: str | None, title: str | None, timeout:
             wait = wait_within_run(
                 service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
             )
-        outcome = service.runner.wake(wanted_id, run_id, run_routine_id, defaults.title, skill, wait)
+        outcome = service.runner.wake(
+            wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait
+        )
     except RoutinesError as e:
         _fail(str(e))
     run_dir = os.environ.get(RUN_DIR_ENV, "")
