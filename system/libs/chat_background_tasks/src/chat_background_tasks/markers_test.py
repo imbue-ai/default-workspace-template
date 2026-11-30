@@ -169,3 +169,13 @@ def test_ending_a_chats_runners_ends_each_live_runner_and_its_command_and_remove
         assert runner.has_command_exited(_EXIT_SECONDS)
         assert ended == [task]
         assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
+
+
+def test_ending_a_chats_runners_removes_a_dead_runners_marker_and_returns_nothing_for_it(
+    marker_root: Path, exited_pid: int
+) -> None:
+    task = runner_task("dead", "2026-10-08T10:00:00+00:00", pid=exited_pid)
+    markers.write_marker(marker_root, _CHAT_ID, task)
+
+    assert markers.end_runners(marker_root, _CHAT_ID) == []
+    assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
