@@ -469,17 +469,22 @@ def entry_with_call_in_flight(entry: RecurringChatEntry, in_flight: RecurrenceCa
 
 @pure
 def entry_of_recurrence_started(
-    entry: RecurringChatEntry, request_id: str, answer: StartedRecurrenceAnswer, started_at: datetime
+    entry: RecurringChatEntry,
+    request_id: str,
+    answer: StartedRecurrenceAnswer,
+    started_at: datetime,
+    # The requests the previous recurrence left pending, which join the entry's list.
+    abandoned_requests: tuple[str, ...],
 ) -> RecurringChatEntry:
     """A key's entry once a call that replaced its chat's agent has been answered: on the new recurrence, nothing
-    in flight, and the answer kept for a repeat."""
+    in flight, the answer kept for a repeat, and the requests the previous recurrence left pending noted."""
     return RecurringChatEntry(
         chat_id=entry.chat_id,
         recurrence=answer.recurrence,
         started_at=started_at,
         last_request=FinishedRecurrenceRequest(request_id=request_id, answer=answer),
         in_flight=None,
-        abandoned_requests=entry.abandoned_requests,
+        abandoned_requests=(*entry.abandoned_requests, *abandoned_requests),
     )
 
 
@@ -547,6 +552,9 @@ class UnfinishedCommit(FrozenModel):
 
     replacement: RecurrenceReplacement = Field(description="The call that started the recurrence")
     started: RecurrenceStarted = Field(description="The answer the call got")
+    abandoned_requests: tuple[str, ...] = Field(
+        description="The requests the previous recurrence left pending, noted when the commit is finished"
+    )
 
 
 class OwedArchival(FrozenModel):
@@ -575,8 +583,11 @@ class RecurrenceDeps(ReplacementDeps):
     # Hand sends a call held to the agent the chat stays on, in order.
     deliver_to_agent: Callable[[ChatId, str, tuple[HeldSend, ...]], None]
     # Close a call that replaced its chat's agent as started: the key's entry on the new recurrence, with the answer
-    # kept for a repeat; then answer its callers.
-    close_replacement_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
+    # kept for a repeat and the requests the previous recurrence left pending noted; then answer its callers.
+    close_replacement_started: Callable[[RecurringChatKey, str, RecurrenceStarted, tuple[str, ...]], None]
+    # The permission requests every agent of the recurrence before the given next agent left pending, each agent's
+    # transcript read first.
+    pending_permission_requests_before: Callable[[ChatId, str], tuple[str, ...]]
     # Answer a started call whose commit could not write the record, and keep the commit for the key's next call.
     keep_commit_unfinished: Callable[[RecurringChatKey, UnfinishedCommit], None]
     # Keep a previous agent whose archival failed at the commit, for the key's next call to archive first.
@@ -780,11 +791,20 @@ class RecurrenceRunner:
                 e,
             )
             self._deps.keep_commit_unfinished(
-                replacement.key, UnfinishedCommit(replacement=replacement, started=started)
+                replacement.key,
+                UnfinishedCommit(
+                    replacement=replacement, started=started, abandoned_requests=self._abandoned_requests(replacement)
+                ),
             )
             return
-        self._deps.close_replacement_started(replacement.key, replacement.call.request_id, started)
+        self._deps.close_replacement_started(
+            replacement.key, replacement.call.request_id, started, self._abandoned_requests(replacement)
+        )
         self._after_commit(replacement)
+
+    def _abandoned_requests(self, replacement: RecurrenceReplacement) -> tuple[str, ...]:
+        """The requests the previous recurrence left pending, which the commit notes (spec section 7.3)."""
+        return self._deps.pending_permission_requests_before(replacement.chat_id, replacement.handoff.next_agent_id)
 
     def finish_commit(self, unfinished: UnfinishedCommit) -> bool:
         """Finish a commit that could not write the record, then the key's entry and the work after the commit;
@@ -804,7 +824,9 @@ class RecurrenceRunner:
         except (ChatRecordError, OSError) as e:
             logger.error("Recurring chat {}: the record still cannot be moved on: {}", replacement.key, e)
             return False
-        self._deps.close_replacement_started(replacement.key, replacement.call.request_id, unfinished.started)
+        self._deps.close_replacement_started(
+            replacement.key, replacement.call.request_id, unfinished.started, unfinished.abandoned_requests
+        )
         self._after_commit(replacement)
         return True
 
