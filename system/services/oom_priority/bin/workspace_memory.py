@@ -2049,14 +2049,16 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
         raise StopNotOfferedError(
             f"whether {row.name} can be stopped is unknown: {row.detail}"
         )
-    if kind is StopKind.CHAT:
-        (chat_id,) = {
-            agent.chat_id
-            for agent in report.agents.candidates or ()
-            if agent.name == row.name
-        }
-        return StopPlan(row, kind, chat_id)
-    return StopPlan(row, kind, row.name)
+    match kind:
+        case StopKind.CHAT:
+            (chat_id,) = {
+                agent.chat_id
+                for agent in report.agents.candidates or ()
+                if agent.name == row.name
+            }
+            return StopPlan(row, kind, chat_id)
+        case StopKind.WORKER | StopKind.CHECKERS | StopKind.APP | StopKind.BROWSER:
+            return StopPlan(row, kind, row.name)
 
 
 def run_stop(
