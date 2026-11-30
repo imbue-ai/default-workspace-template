@@ -3934,6 +3934,11 @@ class AgentManager:
         account_refusal = self._first_recurrence_account_refusal(call)
         chat_id = ChatId(str(AgentId()))
         with self._lock:
+            if self._is_secondary:
+                return RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.UNAVAILABLE,
+                    detail="A preview of the chat app starts no recurrence; call the live chat app",
+                )
             try:
                 recurring_chats = self._recurring_chats_locked()
             except RecurringChatsError as e:
