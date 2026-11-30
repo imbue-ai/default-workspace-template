@@ -273,3 +273,18 @@ def test_ending_the_runners_of_a_chat_whose_directory_cannot_be_listed_raises(
 
     with pytest.raises(PermissionError):
         markers.end_runners(marker_root, _CHAT_ID)
+
+
+def test_a_chat_whose_directory_cannot_be_listed_reads_as_having_no_live_tasks(
+    marker_root: Path, revoke_access: Callable[[Path], None]
+) -> None:
+    """The readers stay quiet where ``end_runners`` raises: their callers take an unreadable chat as not busy."""
+    with stand_in_runner() as runner:
+        markers.write_marker(
+            marker_root,
+            _CHAT_ID,
+            runner_task("unseen", "2026-10-08T10:00:00+00:00", pid=runner.process.pid),
+        )
+        revoke_access(markers.chat_dir(marker_root, _CHAT_ID))
+
+        assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
