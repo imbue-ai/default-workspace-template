@@ -14060,3 +14060,22 @@ def test_a_recurrence_whose_record_cannot_be_written_is_refused_unavailable_and_
 
     assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
     assert chat.pointer_store.writes_left == _WRITES_ENOUGH_FOR_ANY_TEST - 2
+
+
+def test_a_recurrence_that_may_interrupt_replaces_a_chat_waiting_on_a_permission_request_and_says_so(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: a recurrence blocked on a permission request is busy, and ``interrupt`` replaces it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, agent_state="WAITING")
+    with chat.manager._lock:
+        chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {"req-1"}
+    try:
+        status = chat.manager.get_chat_snapshot(chat.chat_id)
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True)))
+    finally:
+        chat.manager.stop()
+
+    assert status is not None and status.status.value == "attention"
+    assert answer.answer.is_busy_replaced is True
+    assert mngr.lines()[0] == f"stop {_DIGEST_CHAT_NAME}"
