@@ -386,9 +386,14 @@ def read_bounded(path: str, from_end: bool) -> str:
         size = os.path.getsize(path)
         with open(path, "rb") as fh:
             if from_end and size > MAX_READ_BYTES:
-                fh.seek(size - MAX_READ_BYTES)
+                # One byte before the window too, so a window that starts on a
+                # line boundary keeps its first line: that byte is the newline
+                # ending the line before, and only it is dropped.
+                fh.seek(size - MAX_READ_BYTES - 1)
                 is_mid_file = True
-            data = fh.read(MAX_READ_BYTES)
+                data = fh.read(MAX_READ_BYTES + 1)
+            else:
+                data = fh.read(MAX_READ_BYTES)
     except OSError as e:
         return "(unreadable: {!r})".format(e)
     if is_mid_file:

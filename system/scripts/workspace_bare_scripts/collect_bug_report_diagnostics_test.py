@@ -1389,6 +1389,19 @@ def test_a_log_tail_that_begins_inside_an_image_cannot_cost_the_log(
         assert archive.read("agent-logs/viewer/app_server.log").decode() == "turn done"
 
 
+def test_a_log_tail_that_begins_on_a_line_boundary_keeps_its_first_line(
+    tmp_path: Path,
+) -> None:
+    """Only a fragment is dropped from the start of a tail: a read window that
+    begins exactly where a line does holds that line whole."""
+    first = "kept line\n"
+    filler = "x" * (diagnostics.MAX_READ_BYTES - len(first) - 1) + "\n"
+    log = tmp_path / "service.log"
+    log.write_text("older line\n" + first + filler, encoding="utf-8")
+
+    assert diagnostics.read_tail(str(log), 10).splitlines()[0] == "kept line"
+
+
 def test_a_workspace_whose_mngr_cannot_be_asked_reports_no_chats(
     tmp_path: Path,
 ) -> None:
