@@ -1282,6 +1282,43 @@ def test_a_collection_asked_for_nothing_asks_mngr_nothing(
     assert not (tmp_path / "stub-argv.log").exists()
 
 
+def test_an_image_in_a_harness_log_is_stubbed_and_cannot_cost_the_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Harness logs can carry the same data URLs a codex chat does, and logs are
+    withheld whole, so a chance match inside an image would cost the whole log."""
+    image = os.urandom(1000)
+    data_url = _png_data_url(image)
+    gate = tmp_path / "gate"
+    _write_content_matching_stub_scan_gate(gate, secret=data_url[200:240])
+    agents_dir = tmp_path / "agents"
+    _write_agent_log(
+        agents_dir,
+        "viewer",
+        "app_server.log",
+        mtime=time.time(),
+        content=f"tool result {data_url}\nturn done\n",
+    )
+    conf = tmp_path / "supervisord.conf"
+    conf.write_text(_FIXTURE_SUPERVISORD_CONF, encoding="utf-8")
+    collector = _collector(
+        supervisor_log_dir=tmp_path / "supervisor",
+        mngr_binary=_write_mngr_stub(tmp_path, agents=("viewer",)),
+        supervisord_conf=conf,
+        workspace_dir=tmp_path / "workspace",
+        scan_gate_dir=gate,
+        agents_dir=agents_dir,
+    )
+
+    collector.run(["--logs"])
+
+    with _zip_from_stdout(capsys.readouterr().out) as archive:
+        shipped = archive.read("agent-logs/viewer/app_server.log").decode("utf-8")
+    assert shipped == (
+        "tool result [image/png image, 1000 bytes, left out of the bug report]\nturn done"
+    )
+
+
 def test_a_workspace_whose_mngr_cannot_be_asked_reports_no_chats(
     tmp_path: Path,
 ) -> None:

@@ -1756,13 +1756,15 @@ class Collector:
         # a link pasted into a chat or logged by a service costs the report that
         # value rather than the whole file the scan would otherwise withhold. The
         # scan still reads the result, so a credential the blanking misses is still
-        # withheld.
+        # withheld. Inline images are stubbed here too, for every class: a harness
+        # log or log db can carry the same data URLs a chat does (chats were already
+        # stubbed as they were fetched).
         collected = [
             (
                 key,
                 label,
                 [
-                    (name, redact_url_credentials(content), mtime)
+                    (name, redact_url_credentials(stub_inline_images(content)), mtime)
                     for name, content, mtime in class_members
                 ],
             )
