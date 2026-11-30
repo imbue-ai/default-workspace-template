@@ -1489,14 +1489,6 @@ class _RecurrenceAdmission(FrozenModel):
     )
 
 
-class _ReplacementAccount(FrozenModel):
-    """The account the next agent of a key's chat would run on, resolved for the chat's active agent."""
-
-    agent_id: str = Field(description="The active agent the account was resolved for")
-    account: Account | None = Field(description="The account; None when it cannot run the next agent")
-    refusal: RecurrenceRefused | None = Field(description="Why it cannot, or None when it can")
-
-
 def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: UnstartedRecurrenceEnding) -> None:
     """Tell every caller of a call that started no recurrence how it ended."""
     match ending:
@@ -1506,6 +1498,21 @@ def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: Unst
             running.answer.set_exception(ending)
         case _ as unreachable:
             assert_never(unreachable)
+
+
+def _account_refusal_of(
+    replacement_account: Account | RecurrenceRefused | None, harness: HarnessType | None
+) -> RecurrenceRefused | None:
+    """Why the account the next agent would run on cannot run it, or None when it can: refused as it resolved, or on
+    a lane this build does not have."""
+    if isinstance(replacement_account, RecurrenceRefused):
+        return replacement_account
+    if replacement_account is not None and harness is None:
+        return RecurrenceRefused(
+            reason=RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE,
+            detail=f"Account {replacement_account.id} is on a lane this chat app does not have",
+        )
+    return None
 
 
 def _answered_at_once(answer: RecurrenceAnswer) -> _RecurrenceAdmission:
@@ -4422,7 +4429,9 @@ class AgentManager:
         replacement_account = self._replacement_account(call, active_agent) if active_agent is not None else None
         account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
         with self._lock:
-            admission = self._admit_recurrence_call_locked(key, call, account_refusal, replacement_account)
+            admission = self._admit_recurrence_call_locked(
+                key, call, account_refusal, active_agent, replacement_account
+            )
         if admission.replacement is not None:
             self._broadcast_chats_updated()
             self._start_replacement(admission.replacement)
@@ -4516,7 +4525,7 @@ class AgentManager:
         chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
         return self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
 
-    def _replacement_account(self, call: RecurrenceCall, active_agent: AgentStateItem) -> _ReplacementAccount:
+    def _replacement_account(self, call: RecurrenceCall, active_agent: AgentStateItem) -> Account | RecurrenceRefused:
         """The account a call's next agent runs on (spec section 7.4): the one the call names, which must be signed
         in on a lane this build has; else the chat's own, which must still be signed in; else, for an agent that names
         none, the account a new chat would take."""
@@ -4531,17 +4540,15 @@ class AgentManager:
                 if own_account_id
                 else RecurrenceRefusalReason.NO_ACCOUNT
             )
-            refusal = RecurrenceRefused(reason=reason, detail=str(e))
+            return RecurrenceRefused(reason=reason, detail=str(e))
         except (AccountError, BindingError) as e:
             reason = (
                 RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
                 if call.account or not own_account_id
                 else RecurrenceRefusalReason.SIGNED_OUT
             )
-            refusal = RecurrenceRefused(reason=reason, detail=str(e))
-        else:
-            return _ReplacementAccount(agent_id=active_agent.id, account=account, refusal=None)
-        return _ReplacementAccount(agent_id=active_agent.id, account=None, refusal=refusal)
+            return RecurrenceRefused(reason=reason, detail=str(e))
+        return account
 
     def _abandon_recurrence_call(self, key: RecurringChatKey, error: BaseException) -> None:
         """Let go of a call whose thread ended on an error it had no answer for, and give its callers that error
@@ -4562,7 +4569,8 @@ class AgentManager:
         key: RecurringChatKey,
         call: RecurrenceCall,
         account_refusal: RecurrenceRefused | None,
-        replacement_account: _ReplacementAccount | None,
+        resolved_for: AgentStateItem | None,
+        replacement_account: Account | RecurrenceRefused | None,
     ) -> _RecurrenceAdmission:
         """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
         of the same request already running, or write its entry and register it as the key's running call."""
@@ -4602,7 +4610,7 @@ class AgentManager:
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
         if entry is not None:
-            return self._admit_replacement_locked(key, call, recurring_chats, entry, replacement_account)
+            return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
         if account_refusal is not None:
             return _answered_at_once(account_refusal)
         chat_id = ChatId(str(AgentId()))
@@ -4622,7 +4630,8 @@ class AgentManager:
         call: RecurrenceCall,
         recurring_chats: RecurringChatsFile,
         entry: RecurringChatEntry,
-        replacement_account: _ReplacementAccount | None,
+        resolved_for: AgentStateItem | None,
+        replacement_account: Account | RecurrenceRefused | None,
     ) -> _RecurrenceAdmission:
         """Take in a call that replaces its chat's agent: refuse it as section 6.1 says, or write it down as in
         flight, in the pointer file and then in the chat's record, and register it. Lock held."""
@@ -4639,23 +4648,22 @@ class AgentManager:
             )
         transition = chat.transition
         status = self._chat_status_locked(chat.chat_id, agent)
+        harness = harness_for(replacement_account) if isinstance(replacement_account, Account) else None
         refusal = replacement_refusal(
             ReplacementCheck(
                 is_room=agent.harness is HarnessType.ROOM,
                 converging_detail=_converging_detail_of(transition) if transition is not None else None,
                 status=status,
                 interrupt=call.interrupt,
-                account_refusal=replacement_account.refusal if replacement_account is not None else None,
+                account_refusal=_account_refusal_of(replacement_account, harness),
             )
         )
         if refusal is not None:
             return _answered_at_once(refusal)
-        account = replacement_account.account if replacement_account is not None else None
-        harness = harness_for(account) if account is not None else None
         if (
-            replacement_account is None
-            or replacement_account.agent_id != agent.id
-            or account is None
+            resolved_for is None
+            or resolved_for.id != agent.id
+            or not isinstance(replacement_account, Account)
             or harness is None
         ):
             return _answered_at_once(
@@ -4664,6 +4672,7 @@ class AgentManager:
                     detail=f"The chat of the recurring chat {key} moved to another agent while the call was taken in",
                 )
             )
+        account = replacement_account
         now = datetime.now(timezone.utc)
         record = self._chat_record_by_id.get(chat.chat_id)
         record = record if record is not None else self._first_record_locked(chat.chat_id, agent, now)

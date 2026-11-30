@@ -14261,3 +14261,32 @@ def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_
     renames = [line for line in mngr.lines() if line.startswith("rename ")]
     assert renames[-1] == f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
     assert renames[0].startswith(f"rename {chat.chat_id} recurrence-swap-")
+
+
+def _admit_against(
+    chat: _RecurringChat, call: RecurrenceCall, resolved_for: AgentStateItem, account: Account
+) -> RecurrenceAnswer:
+    """Admit ``call`` as if its account had been resolved, outside the lock, as ``account`` for ``resolved_for``; the
+    window between the two holds is where a lane can go or a rebind can land."""
+    with chat.manager._lock:
+        admission = chat.manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, resolved_for, account)
+    return admission.answer.result(timeout=30)
+
+
+def test_a_call_whose_account_runs_on_a_lane_this_build_lacks_is_refused_account_unavailable(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.1: the next agent would run on an account the chat app cannot run, which waiting does not
+    cure."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    agent = chat.manager.get_agent_by_id(chat.chat_id)
+    assert agent is not None
+    stray = Account(id="acct-stray", lane="no-such-lane", seq=9, display="Stray")
+    try:
+        refusal = _refused(_admit_against(chat, _digest_call(), agent, stray))
+    finally:
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.ACCOUNT_UNAVAILABLE
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None and mngr.lines() == []
