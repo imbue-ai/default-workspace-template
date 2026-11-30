@@ -15205,3 +15205,22 @@ def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_k
     assert (following.chat_id, following.answer.recurrence) == (chat.chat_id, 2)
     assert (following.name, following.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
     assert [line.split()[0] for line in lines_of_the_following_call] == ["create", "deliver", "rename"]
+
+
+def test_a_failed_take_up_that_moved_the_routines_agent_aside_renames_it_back_to_its_own_name(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2: the undo renames the previous agent back to the name that agent had."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, name="Daily-news")
+    mngr.refuse("create", "create ")
+    try:
+        _failed(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(adopt_chat_id=chat.chat_id)))
+        routines_agent = chat.manager.get_agent_by_id(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    renames = [line for line in mngr.lines() if line.startswith("rename ")]
+    assert renames[0].startswith(f"rename {chat.chat_id} recurrence-swap-")
+    assert renames[-1] == f"rename {chat.chat_id} Daily-news"
+    assert routines_agent is not None and routines_agent.name == "Daily-news"
