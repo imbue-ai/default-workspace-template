@@ -10,13 +10,13 @@ repoint, so the shell raises a window already showing the chat, else points this
 window at it (pinned-taskbar-entries plan section 4.8; the pinned window is independent, so each
 client's own view moves and nobody else's does), else opens a chat root window on it.
 
-A chat is owed its window exactly once. The ledger keeps on disk both the chats still owed a
-window and the ones already shown, so a restart of this app (the update run itself restarts it)
-neither re-pops a window the user has since closed nor loses one nobody was there to take: with
-no client connected the show is held and retried until a client connects, for as long as the
-chat exists. Only a chat the ledger names as shown is left to the saved layout -- along with the
-chats a workspace already had the first time this app kept a ledger at all, which are adopted as
-shown rather than each popping a window.
+A chat is owed its window once, and a recurring chat again at each recurrence. The ledger keeps
+on disk both the chats still owed a window and the ones already shown, so a restart of this app
+(the update run itself restarts it) neither re-pops a window the user has since closed nor loses
+one nobody was there to take: with no client connected the show is held and retried until a
+client connects, for as long as the chat exists. Only a chat the ledger names as shown is left
+to the saved layout -- along with the chats a workspace already had the first time this app kept
+a ledger at all, which are adopted as shown rather than each popping a window.
 """
 
 from __future__ import annotations
@@ -176,7 +176,7 @@ class AutoOpenLedger(MutableModel):
             self._save_unlocked()
 
     def forget(self, chat_id: ChatId) -> None:
-        """Drop a destroyed chat's entry, so the ledger only ever names live chats."""
+        """Drop a chat's entry: a destroyed one's, so only live chats are named, or one owed its window again."""
         with self._lock:
             if chat_id not in self._delivered and chat_id not in self._owed:
                 return
@@ -186,7 +186,7 @@ class AutoOpenLedger(MutableModel):
 
 
 class AutoOpenReactor(MutableModel):
-    """Delivers the open a labeled chat is owed, once, to the clients connected when it can.
+    """Delivers each open a chat is owed to the clients connected when it can: one, or one per recurrence.
 
     ``flush`` is what delivers: it is run from a thread of its own, woken by every chat newly
     owed its open and otherwise every ``FLUSH_INTERVAL_SECONDS`` while anything is owed, so a
