@@ -96,7 +96,10 @@ declared schemaless with what they answer (`?json` page data included).
 one package of the npm workspace at `system/package.json`. Its vite build writes
 `static/` (gitignored), which the server serves under `/__files/assets/`: the
 files there are named by their content, so a browser keeps them, while
-`index.html`, which names this build's, is read afresh for every page. Everything
+`index.html`, which names this build's, is read afresh for every page. The PDF
+view is a chunk of its own, and its frame's viewer and PDF.js's worker are built
+as self-contained classic scripts beside it; PDF.js's runtime files keep their
+names under `pdfjs/` and are revalidated. Everything
 after the page goes over the server's HTTP API, which
 `frontend/src/models/server.ts` wraps.
 
@@ -181,8 +184,8 @@ its own, and Edit its `?edit` page, each through the app contract's `shell:open`
 with `ifPresent: "focus"`, so a window already on that page is raised instead of
 a second one opening. Outside the workspace the page opens in place. A file's
 window is for that file alone and is closed when done with: it offers no way
-back to the folder, and deleting the file leaves it saying so. A view page draws images, video, audio, and PDFs in the browser's own
-viewers and text as text; an image zooms around the pointer with a pinch (on a
+back to the folder, and deleting the file leaves it saying so. A view page draws images, video, and audio in the browser's own
+viewers, a PDF with PDF.js (below), and text as text; an image zooms around the pointer with a pinch (on a
 trackpad, or two fingers on a touch screen) or Ctrl+scroll, and moves by
 dragging while zoomed, never past its own edges (`views/ZoomableImage.ts`, with
 `@panzoom/panzoom`'s own gestures). An edit page is a text editor
@@ -194,6 +197,27 @@ build as-is and served, with status 404, for every page asked for that does not
 exist. Nothing is filled in there, so the page reads the path asked for from its
 own address, names it, links the nearest folder above it that exists (asking each
 folder's `?json`), and posts the location beacon, titled after the missing name.
+
+A PDF's view page draws it with PDF.js (`frontend/src/pdf/`, whose code loads only
+when such a page opens): every page scrolled through, each drawn as it comes into
+view, with its text selectable and its links live, under a bar with the page in
+view (a field to jump to another), the page count, and the zoom (out, fit to width,
+in); a pinch or Ctrl+scroll zooms around the pointer, as on an image. A link within
+the document moves within it, and a link out of it is followed as any link in the
+page is (the app contract's link rule). PDF.js parses bytes nobody vouches for, and
+the Files origin can change the whole workspace, so PDF.js runs in a frame
+sandboxed with `allow-scripts` alone, which has no origin, under a policy that
+reaches no network (`frameDocument.ts`), and never runs a PDF's own JavaScript. The
+page alone talks to the server (`session.ts`): it reads the file in ranges
+(`ranges.ts`: its length from the first answer's `Content-Range`, each later range
+of that same version, by `If-Range`), so a large PDF's first page shows without
+the whole file being fetched, and hands the frame, by message (`protocol.ts`), the
+viewer's code, PDF.js's worker, and each of PDF.js's own files it asks for: its
+character maps, standard fonts, and image decoders, which the build ships under
+`static/pdfjs/` with their licences. A PDF that cannot be shown (damaged, protected
+by a password, or not readable from the server) says so and offers Download. The
+browser's own PDF viewer is not used: Chromium does not run it in a sandboxed
+frame, and every Files page sits in two, Imbue Studio's and the shell's.
 
 ## Opening a linked file or folder
 
@@ -223,3 +247,10 @@ by drop, the sidebar's rows and resizing, the phone layout, and the file
 pages. The shell's
 `test_e2e.py` runs the Files server to check that files open in workspace
 windows.
+
+`test_files_pdf.py` (marked `browser`) opens PDFs written by the test: every page
+drawn with its text and the page count, jumping and zooming, drawing inside a frame
+with the shell's sandbox list, the PDF frame's lack of an origin and of the network,
+links within and out of a document, the character maps reaching the frame through
+the page, a damaged PDF, and a large PDF whose first page shows after under half of
+it is read.
