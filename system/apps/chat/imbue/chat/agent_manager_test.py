@@ -11947,3 +11947,29 @@ def test_a_keys_first_call_whose_create_cannot_start_answers_failed_and_leaves_n
     assert destroy_line.startswith("destroy ")
     completions = [message for message in _drain(pushes) if message["type"] == "provisional_chat_completed"]
     assert [(message["success"], message["error"]) for message in completions] == [(False, None)]
+
+
+def test_an_undo_whose_write_fails_still_answers_failed_and_leaves_the_key_converging(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The entry of a call that made no chat could not be removed: the caller is still answered, and the entry
+    stays in flight for the next start to settle, so no call may create a chat for the key meanwhile."""
+    put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
+    mngr_binary, go_path, _argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
+    go_path.touch()
+    # The opening write is taken, and the one that removes the entry refused.
+    store = WriteLimitedRecurringChatsStore(writes_left=1)
+    manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, store=store)
+    call = _digest_call()
+    try:
+        answer = manager.new_recurrence(_DIGEST_KEY, call)
+        refusal_of_the_repeat = _refused(manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        manager.stop()
+
+    assert answer == RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail="mngr create exited with code 3")
+    )
+    assert refusal_of_the_repeat.reason is RecurrenceRefusalReason.CONVERGING
+    (entry,) = store.read().chats.values()
+    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id

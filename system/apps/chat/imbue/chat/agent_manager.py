@@ -4006,9 +4006,18 @@ class AgentManager:
 
     def _drop_first_recurrence_call(self, key: RecurringChatKey) -> _RunningRecurrenceCall:
         """Remove the entry of a key whose first call made no chat, and let go of the call, which is returned for
-        its callers to be told."""
+        its callers to be told.
+
+        An entry that cannot be removed stays in flight for the next start to settle, and refuses every call for
+        the key until then; the call's own callers are told all the same.
+        """
         with self._lock:
-            self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            try:
+                self._write_recurring_chats_locked(self._recurring_chats_locked().without_key(key))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the entry of a call that made no chat could not be removed: {}", key, e
+                )
             return self._recurrence_calls_by_key.pop(key)
 
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
