@@ -24,7 +24,15 @@ class NegativeKeptRecurrencesError(ChatAppError, ValueError):
 
 
 @pure
-def prunable_agent_ids(recurrences: Sequence[Sequence[str]], kept: int | None) -> tuple[str, ...]:
+def prunable_agent_ids(
+    # Each recurrence's agent ids, oldest recurrence first and the active one last.
+    recurrences: Sequence[Sequence[str]],
+    kept: int | None,
+) -> tuple[str, ...]:
+    """The agents of every recurrence older than the ``kept`` most recent ended ones, oldest first.
+
+    The active recurrence is never named, and a ``kept`` of None names nothing.
+    """
     if kept is None:
         return ()
     if kept < 0:
@@ -36,12 +44,17 @@ def prunable_agent_ids(recurrences: Sequence[Sequence[str]], kept: int | None) -
 
 @pure
 def workers_to_stop(agents: Sequence[AgentStateItem], lead_ids: Iterable[str]) -> tuple[str, ...]:
+    """Every agent whose ``lead_agent`` chain reaches one of ``lead_ids``, each after all of its own workers.
+
+    Each is named once, the leads never, and a dead agent not at all, though its running workers are.
+    """
     worker_ids_by_lead_id: dict[str, list[str]] = {}
     for agent in agents:
         lead_id = agent.labels.get(LEAD_AGENT_LABEL)
         if lead_id is not None:
             worker_ids_by_lead_id.setdefault(lead_id, []).append(agent.id)
     lead_id_tuple = tuple(lead_ids)
+    # Seeded with the leads, so that no lead is named, even one that another lead launched.
     seen_ids = set(lead_id_tuple)
     ordered_ids: list[str] = []
     for lead_id in lead_id_tuple:

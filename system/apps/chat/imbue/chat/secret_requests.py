@@ -392,7 +392,9 @@ class SecretRequestStore(MutableModel):
         with self._lock:
             loaded = self._load_all()
         pending = (
-            request for request in loaded if request.chat_id == chat_id and request.status is SecretRequestStatus.PENDING
+            request
+            for request in loaded
+            if request.chat_id == chat_id and request.status is SecretRequestStatus.PENDING
         )
         return tuple(sorted(pending, key=lambda request: request.filed_at))
 

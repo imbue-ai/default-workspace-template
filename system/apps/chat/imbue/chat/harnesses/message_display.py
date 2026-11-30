@@ -581,6 +581,10 @@ _REQUEST_ANSWER_KINDS: Final[frozenset[DisplayKind]] = frozenset(
 
 @pure
 def answered_request_id(text: str) -> str | None:
+    """The id of the permission or secret request a delivered message announces the answer to.
+
+    None for any other message, and for a permission notice in the legacy prose that names no id.
+    """
     decision = classify_delivered_message(text)
     if decision is None or decision.display not in _REQUEST_ANSWER_KINDS:
         return None
