@@ -14622,3 +14622,15 @@ def test_a_chat_taken_up_whose_agents_carry_numbers_continues_from_the_highest_o
     assert "--label recurrence_seq=5" in create
     assert started.answer.recurrence == 5
     assert chat.pointer_store.read().chats[_DIGEST_KEY].recurrence == 5
+
+
+def test_a_room_named_to_take_up_is_refused_not_adoptable(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: only an agent's chat may be taken up, and waiting does not make a room one."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, harness=HarnessType.ROOM)
+
+    refusal = _refuse_and_change_nothing(chat, mngr, _digest_call(adopt_chat_id=chat.chat_id))
+
+    assert refusal.reason is RecurrenceRefusalReason.NOT_ADOPTABLE

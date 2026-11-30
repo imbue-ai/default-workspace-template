@@ -123,6 +123,7 @@ from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_recurrences import RecurrenceUndo
 from imbue.chat.chat_recurrences import ReplacementCheck
+from imbue.chat.chat_recurrences import TakeUpCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import UnfinishedCommit
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
@@ -137,6 +138,7 @@ from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
+from imbue.chat.chat_recurrences import take_up_refusal
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -4560,17 +4562,8 @@ class AgentManager:
         if entry is not None:
             return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
         if call.adopt_chat_id is not None and not self._names_no_chat_locked(call.adopt_chat_id):
-            return self._admit_replacement_locked(
-                key,
-                call,
-                recurring_chats,
-                entry_of_chat_taken_up(
-                    call.adopt_chat_id,
-                    self._recurrence_of_chat_taken_up_locked(call.adopt_chat_id),
-                    datetime.now(timezone.utc),
-                ),
-                resolved_for,
-                replacement_account,
+            return self._admit_take_up_locked(
+                key, call, recurring_chats, call.adopt_chat_id, resolved_for, replacement_account
             )
         if account_refusal is not None:
             return _answered_at_once(account_refusal)
@@ -4584,6 +4577,30 @@ class AgentManager:
         admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
         self._recurrence_calls_by_key[key] = admitted
         return _RecurrenceAdmission(answer=admitted.answer, chat_id_to_create=chat_id)
+
+    def _admit_take_up_locked(
+        self,
+        key: RecurringChatKey,
+        call: RecurrenceCall,
+        recurring_chats: RecurringChatsFile,
+        chat_id: ChatId,
+        resolved_for: AgentStateItem | None,
+        replacement_account: Account | RecurrenceRefused | None,
+    ) -> _RecurrenceAdmission:
+        """Take in a call that names a chat to take up for a key that has none (spec section 5.3): refuse a chat that
+        may not be taken up, else enter it under the key, on the recurrence its agents carry, and take the call in as
+        one that replaces its agent. Lock held."""
+        chat = self._resolve_chat_locked(chat_id)
+        agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        refusal = take_up_refusal(
+            chat_id, TakeUpCheck(is_room=agent is not None and agent.harness is HarnessType.ROOM)
+        )
+        if refusal is not None:
+            return _answered_at_once(refusal)
+        entry = entry_of_chat_taken_up(
+            chat_id, self._recurrence_of_chat_taken_up_locked(chat_id), datetime.now(timezone.utc)
+        )
+        return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
 
     def _admit_replacement_locked(
         self,
