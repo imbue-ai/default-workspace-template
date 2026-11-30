@@ -9,6 +9,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -11806,6 +11807,7 @@ def _digest_call(
     labels: dict[str, str] | None = None,
     title: str = "Morning digest",
     interrupt: bool = False,
+    adopt_chat_id: ChatId | None = None,
 ) -> RecurrenceCall:
     """A routine's call for its recurring chat, under a request id of its own unless one is given."""
     return RecurrenceCall(
@@ -11818,6 +11820,7 @@ def _digest_call(
         request_id=request_id if request_id is not None else uuid4().hex,
         interrupt=interrupt,
         account=account,
+        adopt_chat_id=adopt_chat_id,
     )
 
 
@@ -13106,7 +13109,7 @@ class _LoggingSender(MutableModel):
 
 
 class _RecurringChat(FrozenModel):
-    """A key's chat on its first recurrence, of one agent, and the manager and stores around it."""
+    """A chat of one agent, and the manager and stores around it."""
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -13214,6 +13217,85 @@ def _recurring_chat(
         account_id=account,
         sender=sender,
     )
+
+
+_ROUTINE_ID: Final[str] = "morning-digest"
+# The title the routine had when its agent was made, which its call's recipe no longer carries.
+_ROUTINE_CHAT_TITLE: Final[str] = "Daily news"
+
+
+def _chat_to_take_up(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    *,
+    name: str = _ROUTINE_ID,
+    activity_state: ActivityState | None = None,
+    is_account_labelled: bool = False,
+    harness: HarnessType = HarnessType.CLAUDE,
+    other_keys: Mapping[RecurringChatKey, RecurringChatEntry] | None = None,
+) -> _RecurringChat:
+    """An ordinary chat of one agent that no key points at, as the routines library made a routine's before the
+    operation: named after the routine unless ``name`` is given, labelled ``routine``, ``display_name`` and
+    ``workspace``, with no recurrence and, unless ``is_account_labelled``, no account; an Anthropic account is signed
+    in. The pointer file holds ``other_keys`` and no entry for the routine's key."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    account = _signed_in_anthropic_account()
+    pointer_store = WriteLimitedRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats=dict(other_keys) if other_keys is not None else {}),
+        writes_left=_WRITES_ENOUGH_FOR_ANY_TEST,
+    )
+    records = InMemoryChatRecordStore()
+    manager, _store = _recurrence_manager(
+        broadcaster, tmp_path, monkeypatch, mngr.binary, store=pointer_store, chat_record_store=records
+    )
+    sender = _LoggingSender(mngr=mngr)
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader(["e-1", "e-2", "e-3"]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=sender.deliver,
+        )
+    )
+    labels = {"routine": _ROUTINE_ID, "display_name": _ROUTINE_CHAT_TITLE, "workspace": "ws-1"}
+    if is_account_labelled:
+        labels["account"] = account
+    seed_agent_state(manager, chat_id, name=name, labels=labels, harness=harness, activity_state=activity_state)
+    return _RecurringChat(
+        manager=manager,
+        pointer_store=pointer_store,
+        record_store=records,
+        chat_id=chat_id,
+        account_id=account,
+        sender=sender,
+    )
+
+
+def test_taking_up_a_chat_stops_its_agent_creates_the_next_delivers_and_archives_with_no_rename_aside(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: the call goes on as in section 5.2, and the routine's agent, which does not hold the name the
+    next agent is created under, is not moved aside; the chat is entered as recurrence 1, so the answer is the
+    recurrence 2 that opens on the switch after it (ruling 3 of Choice 25)."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call(adopt_chat_id=chat.chat_id)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        chat.manager.stop()
+
+    next_id = started.answer.agent_id
+    stop, create, delivery, archive = mngr.lines()
+    assert stop == f"stop {_ROUTINE_ID}"
+    assert create.split()[:2] == ["create", "Daily-news"] and f"--id {next_id}" in create
+    assert delivery == f"deliver {next_id} recurrence-{call.request_id}"
+    assert archive.startswith(f"rename {chat.chat_id} archived-1-Daily-news-{chat.chat_id} ")
+    assert started.chat_id == chat.chat_id and next_id != chat.chat_id
+    assert (started.answer.recurrence, started.answer.is_chat_created) == (2, False)
+    assert started.answer.opening_event_id == f"{chat.chat_id}:switch:1"
+    assert started.recurrence_id == f"recurrence-{next_id}"
 
 
 def test_a_recurrence_of_a_chat_stops_renames_aside_creates_delivers_and_archives_in_that_order(

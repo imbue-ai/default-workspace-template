@@ -128,12 +128,14 @@ from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import UnfinishedCommit
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
+from imbue.chat.chat_recurrences import entry_of_chat_taken_up
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import is_busy_status
+from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_seed import SeedRole
@@ -4431,10 +4433,15 @@ class AgentManager:
         if refusal is not None:
             return refusal
         with self._lock:
-            active_agent = self._active_agent_of_recurring_chat_locked(key)
-        # Resolved before the lock is taken, as every create and every switch resolves its account.
+            active_agent = self._agent_the_call_replaces_locked(key, call)
+        # Resolved before the lock is taken, as every create and every switch resolves its account. A chat named to
+        # take up may be gone by then, and the call then creates one.
         replacement_account = self._replacement_account(call, active_agent) if active_agent is not None else None
-        account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
+        account_refusal = (
+            self._first_recurrence_account_refusal(call)
+            if active_agent is None or call.adopt_chat_id is not None
+            else None
+        )
         with self._lock:
             admission = self._admit_recurrence_call_locked(
                 key, call, account_refusal, active_agent, replacement_account
@@ -4522,14 +4529,15 @@ class AgentManager:
             detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
         )
 
-    def _active_agent_of_recurring_chat_locked(self, key: RecurringChatKey) -> AgentStateItem | None:
-        """The tracked agent the key's chat runs on, or None when the key has no chat this process can read. Lock
-        held."""
+    def _agent_the_call_replaces_locked(self, key: RecurringChatKey, call: RecurrenceCall) -> AgentStateItem | None:
+        """The tracked agent the key's chat runs on, or for a key with no chat the one the chat the call names to take
+        up runs on; None when there is none this process can read. Lock held."""
         recurring_chats = self._recurring_chats
         if isinstance(recurring_chats, RecurringChatsError):
             return None
         entry = recurring_chats.chats.get(key)
-        chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
+        chat_id = entry.chat_id if entry is not None else call.adopt_chat_id
+        chat = self._resolve_chat_locked(chat_id) if chat_id is not None else None
         return self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
 
     def _replacement_account(self, call: RecurrenceCall, active_agent: AgentStateItem) -> Account | RecurrenceRefused:
@@ -4618,6 +4626,15 @@ class AgentManager:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
         if entry is not None:
             return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
+        if call.adopt_chat_id is not None and not self._names_no_chat_locked(call.adopt_chat_id):
+            return self._admit_replacement_locked(
+                key,
+                call,
+                recurring_chats,
+                entry_of_chat_taken_up(call.adopt_chat_id, 1, datetime.now(timezone.utc)),
+                resolved_for,
+                replacement_account,
+            )
         if account_refusal is not None:
             return _answered_at_once(account_refusal)
         chat_id = ChatId(str(AgentId()))
@@ -4685,6 +4702,7 @@ class AgentManager:
         now = datetime.now(timezone.utc)
         record = self._chat_record_by_id.get(chat.chat_id)
         record = record if record is not None else self._first_record_locked(chat.chat_id, agent, now)
+        names = next_agent_names(agent.name, agent.labels.get("display_name") or agent.name)
         handoff = replacement_handoff_record(
             handoff_id=uuid4().hex,
             request_id=call.request_id,
@@ -4693,8 +4711,8 @@ class AgentManager:
             harness=harness,
             retiring=record.agents[-1],
             next_agent_id=str(AgentId()),
-            chat_name=agent.name,
-            chat_title=agent.labels.get("display_name") or agent.name,
+            chat_name=names.chat_name,
+            chat_title=names.chat_title,
             project_label=agent.labels.get("project", ""),
         )
         is_busy_replaced = is_busy_status(status)
@@ -4749,7 +4767,18 @@ class AgentManager:
                 retiring=record.agents[-1],
                 recurrence=entry.recurrence + 1,
                 is_busy_replaced=is_busy_replaced,
+                is_previous_agent_renamed_aside=names.is_previous_agent_renamed_aside,
             ),
+        )
+
+    def _names_no_chat_locked(self, chat_id: ChatId) -> bool:
+        """Whether an id names nothing this process knows: no chat being created, no agent mngr lists, and no
+        record's member. A chat named to take up that is gone so is no chat at all (spec section 5.3), decided on this
+        process's own view of mngr's agents rather than on a fresh listing. Lock held."""
+        return (
+            chat_id not in self._provisional_chats
+            and str(chat_id) not in self._agents
+            and self._record_naming_locked(str(chat_id)) is None
         )
 
     def _chat_status_locked(self, chat_id: ChatId, agent: AgentStateItem) -> ChatStatus:
