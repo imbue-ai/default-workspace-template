@@ -40,6 +40,7 @@ from typing import assert_never
 from chat_background_tasks.markers import TaskSource
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from pydantic import ValidationError
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
 from imbue.chat.accounts import Account
@@ -84,10 +85,8 @@ from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
-from imbue.chat.primitives import InvalidRecurrenceIdError
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
-from imbue.chat.primitives import RecurrenceId
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -1235,17 +1234,20 @@ class HandoffRunner:
         labels, since the record has no field for them; None for an agent without ``recurrence_id``, or one mngr no
         longer lists.
 
-        A label that names no recurrence is logged and passes nothing on: it must not stop the user's switch.
+        Labels that name no recurrence, or no number for it, are logged and pass nothing on: they must not stop the
+        user's switch.
         """
         agent_state = self._deps.get_agent_state(agent_id)
-        label = None if agent_state is None else agent_state.labels.get(RECURRENCE_ID_LABEL_KEY)
-        if agent_state is None or label is None:
+        if agent_state is None or RECURRENCE_ID_LABEL_KEY not in agent_state.labels:
             return None
         try:
-            return RecurrenceMembership(
-                recurrence_id=RecurrenceId(label), recurrence_seq=int(agent_state.labels[RECURRENCE_SEQ_LABEL_KEY])
+            return RecurrenceMembership.model_validate(
+                {
+                    "recurrence_id": agent_state.labels[RECURRENCE_ID_LABEL_KEY],
+                    "recurrence_seq": agent_state.labels.get(RECURRENCE_SEQ_LABEL_KEY),
+                }
             )
-        except InvalidRecurrenceIdError as e:
+        except ValidationError as e:
             logger.warning("Handoff of chat {}: agent {}'s successor joins no recurrence: {}", chat_id, agent_id, e)
             return None
 
