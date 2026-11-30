@@ -15871,3 +15871,29 @@ def test_a_prune_whose_destroy_fails_is_logged_and_fails_nothing(
 
     assert is_first_tracked
     assert (second.answer.recurrence, third.answer.recurrence) == (2, 3)
+
+
+def test_a_message_held_during_a_recurrence_that_carries_a_report_beside_a_persons_words_reaches_the_next_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3: only a held send that is wholly a task's report is the previous recurrence's; one that
+    carries a person's words beside a report, as a queue flushed into one message does, is the person's, and the
+    commit delivers it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(
+            chat.chat_id, "m-mixed", f"Also check the calendar\n{_HELD_REPORT_TEXT}", HeldSendOrigin.CLIENT
+        )
+        mngr.release("create")
+        started = _started(answer.result(timeout=30))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    held_deliveries = [line for line in mngr.lines() if line.startswith("deliver ") and "recurrence-" not in line]
+    assert held_deliveries == [f"deliver {started.answer.agent_id} m-mixed"]
