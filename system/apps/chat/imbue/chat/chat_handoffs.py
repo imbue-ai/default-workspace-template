@@ -156,9 +156,13 @@ class SuccessorCreateError(ReplacementStepError):
     last lines mngr printed."""
 
 
-class SuccessorUntrackedError(HandoffStepError):
-    """The successor exists but the observe stream has not listed it yet: nothing is wrong, and the record
-    keeps its phase for the next resume rather than failing."""
+class SuccessorModelError(ReplacementStepError):
+    """A successor could not be put on the model picked for it; the text is the reason the user sees."""
+
+
+class SuccessorUntrackedError(ReplacementStepError):
+    """The successor exists but the observe stream has not listed it yet: nothing is wrong, and a handoff's
+    record keeps its phase for the next resume rather than failing."""
 
 
 @pure
@@ -494,12 +498,19 @@ class ReplacementDeps(FrozenModel):
     get_agent_state: Callable[[str], AgentStateItem | None]
     get_agent_info: Callable[[str], AgentInfo | None]
     resolve_account: Callable[[str], Account]
+    # Apply a model pick to a running agent, validated against its option set as the model
+    # bar's own pick is; raises ``ModelApplyError`` with the reason the failed page shows.
+    apply_model: Callable[[AgentInfo, ModelPick], None]
+    # Turn fast mode on for a successor with no pick, when the chat launches fast and the harness
+    # takes fast mode as a switch rather than from the launch template; never raises.
+    apply_launch_fast_mode: Callable[[ChatId, AgentInfo], None]
     ensure_watcher: Callable[[AgentInfo], TranscriptReader]
     # ``mngr stop`` plus the session's dead-lifecycle teardown, reflected in the tracked state.
     stop_agent: Callable[[AgentInfo], None]
     # ``mngr destroy --force`` of one agent by id; raises ``AgentDestroyError`` when mngr refuses or fails.
     destroy_agent: Callable[[str], None]
     note_agent_renamed: Callable[[str, str, Mapping[str, str]], None]
+    note_agent_created: Callable[[AgentStateItem], None]
     build_create_command: Callable[[SuccessorCreateSpec], list[str]]
     get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
     now: Callable[[], datetime]
@@ -701,6 +712,37 @@ class ReplacementSteps:
         self._deps.update_record(chat_id, transition_id, lambda record: _with_last_entry(record, closed))
         return closed
 
+    def track_successor_and_apply_model(
+        self, chat_id: ChatId, successor_state: AgentStateItem, model_pick: ModelPick | None
+    ) -> None:
+        """Track the successor, then put it on the model picked for it; one with no pick keeps its harness's
+        default model, and runs fast when the chat launches fast.
+
+        Tracked before it is appended to the record: the record's switch names the successor, so a tracked
+        successor the record has yet to append is hidden, whereas an appended one that is not tracked yet would
+        list the chat as nothing for that instant. The pick lands before the successor's first message, on an
+        agent that is up and idle, so it governs the whole segment.
+
+        Raises ``SuccessorModelError`` when the pick is refused, which leaves the successor tracked, and
+        ``SuccessorUntrackedError`` when the tracked list does not hold the successor.
+        """
+        self._deps.note_agent_created(successor_state)
+        successor_info = _require_successor_info(self._deps, chat_id, successor_state.id)
+        if model_pick is None:
+            self._deps.apply_launch_fast_mode(chat_id, successor_info)
+            return
+        try:
+            self._deps.apply_model(successor_info, model_pick)
+        except ModelApplyError as e:
+            raise SuccessorModelError(str(e)) from e
+        logger.info(
+            "{} of chat {}: agent {} runs on model {}",
+            self._operation,
+            chat_id,
+            successor_state.id,
+            model_pick.model_id,
+        )
+
 
 class HandoffDeps(ReplacementDeps):
     """Everything the runner needs from the manager and the app state, bound once: what the replacement steps
@@ -718,17 +760,10 @@ class HandoffDeps(ReplacementDeps):
     deliver: Callable[[AgentInfo, str, str], SendOutcome]
     # Told of a held send that never landed (``HeldSendDelivery.report_undelivered``).
     report_undelivered: Callable[[ChatId, str, str, str], None]
-    # Apply a model pick to a running agent, validated against its option set as the model
-    # bar's own pick is; raises ``ModelApplyError`` with the reason the failed page shows.
-    apply_model: Callable[[AgentInfo, ModelPick], None]
-    # Turn fast mode on for a successor with no pick, when the chat launches fast and the harness
-    # takes fast mode as a switch rather than from the launch template; never raises.
-    apply_launch_fast_mode: Callable[[ChatId, AgentInfo], None]
     # Interrupt the agent's turn and return its queue as one block (the stop button's path).
     drain_to_composer: Callable[[AgentInfo], str]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
-    note_agent_created: Callable[[AgentStateItem], None]
     broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
     monotonic: Callable[[], float]
     sleep: Callable[[float], None]
@@ -1048,11 +1083,7 @@ class HandoffRunner:
             closed_retiring = self._close_retiring_entry(chat_id, handoff_id, retiring, handoff)
             if successor_state is None:
                 return
-            # Tracked first: the record's handoff names the successor, so a tracked successor
-            # the record has yet to append is hidden, whereas an appended one that is not
-            # tracked yet would list the chat as nothing for that instant.
-            self._deps.note_agent_created(successor_state)
-            if not self._apply_model_pick(chat_id, handoff_id, handoff):
+            if not self._track_successor_on_its_model(chat_id, handoff_id, successor_state, handoff):
                 return
             self._adopt_successor(chat_id, handoff_id, closed_retiring, handoff)
         self._deliver_prompt(chat_id, handoff_id)
@@ -1119,38 +1150,17 @@ class HandoffRunner:
         self._fail(chat_id, handoff_id, error, HandoffFailedStep.START)
         return None
 
-    def _apply_model_pick(self, chat_id: ChatId, handoff_id: str, handoff: ChatHandoffRecord) -> bool:
-        """Put the successor on the model the user picked, or fail the switch at that step. True when it is set.
-
-        Runs before the successor's first message, on an agent that is up and idle, so the pick
-        governs the whole segment; a successor with no pick keeps its harness's default model, and
-        runs fast when the chat launches fast.
-        """
-        successor_info = self._require_successor_info(chat_id, handoff.next_agent_id)
-        if handoff.model_pick is None:
-            self._deps.apply_launch_fast_mode(chat_id, successor_info)
-            return True
+    def _track_successor_on_its_model(
+        self, chat_id: ChatId, handoff_id: str, successor_state: AgentStateItem, handoff: ChatHandoffRecord
+    ) -> bool:
+        """Track the successor and put it on the model the user picked, or fail the switch at that step. True when
+        it is set."""
         try:
-            self._deps.apply_model(successor_info, handoff.model_pick)
-        except ModelApplyError as e:
+            self._replacement.track_successor_and_apply_model(chat_id, successor_state, handoff.model_pick)
+        except SuccessorModelError as e:
             self._fail(chat_id, handoff_id, str(e), HandoffFailedStep.MODEL)
             return False
-        logger.info(
-            "Handoff of chat {}: agent {} runs on model {}",
-            chat_id,
-            handoff.next_agent_id,
-            handoff.model_pick.model_id,
-        )
         return True
-
-    def _require_successor_info(self, chat_id: ChatId, successor_id: str) -> AgentInfo:
-        """The tracked successor, or the step error that leaves the record for the next resume."""
-        successor_info = self._deps.get_agent_info(successor_id)
-        if successor_info is None:
-            raise SuccessorUntrackedError(
-                f"agent {successor_id} of chat {chat_id} is untracked; the switch resumes later"
-            )
-        return successor_info
 
     def _fail(self, chat_id: ChatId, handoff_id: str, error: str, step: HandoffFailedStep) -> None:
         """The failed phase (spec 5.10): the chat lists its retiring agent, the page shows why, and a retry reruns ``step``."""
@@ -1230,7 +1240,7 @@ class HandoffRunner:
         _, handoff = self._current(chat_id, handoff_id)
         if handoff.prompt is None or handoff.is_prompt_delivered:
             return
-        successor_info = self._require_successor_info(chat_id, handoff.next_agent_id)
+        successor_info = _require_successor_info(self._deps, chat_id, handoff.next_agent_id)
         self._deps.ensure_watcher(successor_info)
         deliver_held_send(
             self._held_send_delivery(),
@@ -1394,6 +1404,14 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
         work_dir=str(work_dir),
         harness=spec.harness,
     )
+
+
+def _require_successor_info(deps: ReplacementDeps, chat_id: ChatId, successor_id: str) -> AgentInfo:
+    """The tracked successor, or the error that says the tracked list does not hold it yet."""
+    successor_info = deps.get_agent_info(successor_id)
+    if successor_info is None:
+        raise SuccessorUntrackedError(f"agent {successor_id} of chat {chat_id} is untracked")
+    return successor_info
 
 
 @pure

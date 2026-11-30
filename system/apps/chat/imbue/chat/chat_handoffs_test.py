@@ -36,6 +36,8 @@ from imbue.chat.chat_handoffs import SuccessorAccountError
 from imbue.chat.chat_handoffs import SuccessorCreateError
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import SuccessorCreation
+from imbue.chat.chat_handoffs import SuccessorModelError
+from imbue.chat.chat_handoffs import SuccessorUntrackedError
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import archive_rename_command
 from imbue.chat.chat_handoffs import archived_agent_name
@@ -2206,10 +2208,13 @@ def _replacement_steps(workspace: _FakeWorkspace, **overrides: Any) -> Replaceme
         get_agent_state=workspace.get_agent_state,
         get_agent_info=workspace.get_agent_info,
         resolve_account=lambda account_id: _OPENAI_ACCOUNT,
+        apply_model=workspace.apply_model,
+        apply_launch_fast_mode=workspace.apply_launch_fast_mode,
         ensure_watcher=workspace.ensure_watcher,
         stop_agent=workspace.stop_agent,
         destroy_agent=workspace.destroy_agent,
         note_agent_renamed=workspace.note_agent_renamed,
+        note_agent_created=workspace.note_agent_created,
         build_create_command=workspace.build_create_command,
         get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
         now=lambda: _NOW,
@@ -2559,3 +2564,72 @@ def test_the_close_step_raises_what_the_record_raises_for_a_switch_it_no_longer_
         )
 
     assert workspace.record() == before
+
+
+def _created_successor_state(successor: str) -> AgentStateItem:
+    """The state the create step hands back for a successor, for a step that takes it from there."""
+    return AgentStateItem(
+        id=successor,
+        name="Chat-1",
+        state="RUNNING",
+        labels={"display_name": "Chat 1", "chat_seq": "2"},
+        work_dir=None,
+        harness=HarnessType.CODEX,
+    )
+
+
+def test_the_model_step_tracks_the_successor_and_puts_it_on_the_model_picked_for_it(tmp_path: Path) -> None:
+    """Run by itself: the successor joins the tracked agents and takes the pick, which says its own fast mode, so
+    the chat's launch fast mode is not applied on top. The record does not list the successor yet: adopting it is
+    another step."""
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    before = workspace.record()
+    state = _created_successor_state(successor)
+
+    _replacement_steps(workspace).track_successor_and_apply_model(workspace.chat_id, state, _PICK)
+
+    assert workspace.agents[successor] == state
+    assert workspace.applied == [(successor, _PICK)] and workspace.launch_fast_applied == []
+    assert workspace.record() == before
+
+
+def test_the_model_step_applies_the_chats_launch_fast_mode_to_a_successor_with_no_pick(tmp_path: Path) -> None:
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+
+    _replacement_steps(workspace).track_successor_and_apply_model(
+        workspace.chat_id, _created_successor_state(successor), None
+    )
+
+    assert successor in workspace.agents
+    assert workspace.applied == [] and workspace.launch_fast_applied == [(workspace.chat_id, successor)]
+
+
+def test_the_model_step_raises_a_refused_pick_with_the_successor_tracked_and_the_record_as_it_was(
+    tmp_path: Path,
+) -> None:
+    """A handoff answers a refused pick with its failed phase at the model step. The step only raises the reason
+    the harness gave: the successor stays tracked, for whoever ran the step to adopt later or destroy."""
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+    workspace.is_model_apply_refused = True
+    before = workspace.record()
+
+    with pytest.raises(SuccessorModelError, match="^Unknown model 'gpt-6-astra'$"):
+        _replacement_steps(workspace).track_successor_and_apply_model(
+            workspace.chat_id, _created_successor_state(successor), _PICK
+        )
+
+    assert successor in workspace.agents and workspace.record() == before
+
+
+def test_the_model_step_raises_for_a_successor_the_tracked_list_does_not_hold(tmp_path: Path) -> None:
+    """A model is applied to a tracked agent. The error is one of the steps' own, so a caller that answers every
+    step's failure the same way catches it with the rest, and one that can wait tells it apart."""
+    workspace, _first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
+
+    with pytest.raises(ReplacementStepError, match=f"agent {successor} of chat .* is untracked") as raised:
+        _replacement_steps(workspace, get_agent_info=lambda agent_id: None).track_successor_and_apply_model(
+            workspace.chat_id, _created_successor_state(successor), _PICK
+        )
+
+    assert type(raised.value) is SuccessorUntrackedError
+    assert workspace.applied == [] and workspace.launch_fast_applied == []
