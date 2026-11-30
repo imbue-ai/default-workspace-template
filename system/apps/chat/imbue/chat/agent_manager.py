@@ -119,6 +119,7 @@ from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import RecurrenceStarted
+from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
 from imbue.chat.chat_seed import SeedRole
@@ -1377,6 +1378,17 @@ class _RecurrenceAdmission(FrozenModel):
     chat_id_to_create: ChatId | None = Field(
         description="The id minted for the chat a new call creates, whose steps have still to be started; else None"
     )
+
+
+def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: UnstartedRecurrenceEnding) -> None:
+    """Tell every caller of a call that started no recurrence how it ended."""
+    match ending:
+        case RecurrenceFailed():
+            running.answer.set_result(ending)
+        case RecurrenceInterruptedError():
+            running.answer.set_exception(ending)
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _answered_at_once(answer: RecurrenceAnswer) -> _RecurrenceAdmission:
@@ -3914,7 +3926,7 @@ class AgentManager:
             close_started=self._close_started_recurrence,
             discard_created_chat=self._discard_recurring_chat_create,
             close_undone_first_call=self._close_undone_first_recurrence_call,
-            close_interrupted_first_call=self._close_interrupted_first_recurrence_call,
+            leave_first_call_in_flight=self._leave_first_recurrence_call_in_flight,
         )
         return RecurrenceRunner.build(deps)
 
@@ -3974,14 +3986,25 @@ class AgentManager:
                 del self._recurrence_calls_by_key[key]
         running.answer.set_result(started)
 
-    def _discard_recurring_chat_create(self, chat_id: ChatId) -> None:
+    def _discard_recurring_chat_create(self, chat_id: ChatId) -> bool:
         """Remove what the create of a key's first chat left: its agent, tracked or half made, its provisional chat
-        if one is left, and the folder the create wrote the chat's settings into."""
+        if one is left, and the folder the create wrote the chat's settings into.
+
+        False when mngr refused to destroy an agent it lists: the agent lives on, and nothing of the chat is
+        removed. A refusal for an agent mngr never listed is how it answers when the create left nothing.
+        """
         agent_id = str(chat_id)
         with self._lock:
             is_tracked = agent_id in self._agents
         if is_tracked:
-            self._discard_successor(chat_id, agent_id)
+            try:
+                self.destroy_agent_process(agent_id)
+            except AgentDestroyError as e:
+                _loguru_logger.error(
+                    "Chat {}: the agent of a recurring chat that did not start could not be destroyed: {}", chat_id, e
+                )
+                return False
+            self.remove_agent(agent_id)
         else:
             self._destroy_half_made_agent(chat_id, agent_id)
         self.discard_provisional_chat(chat_id)
@@ -3995,14 +4018,17 @@ class AgentManager:
                 _loguru_logger.warning(
                     "Chat {}: could not remove the folder of the chat that was not made: {}", chat_id, e
                 )
+        return True
 
-    def _close_undone_first_recurrence_call(self, key: RecurringChatKey, failed: RecurrenceFailed) -> None:
-        self._drop_first_recurrence_call(key).answer.set_result(failed)
+    def _close_undone_first_recurrence_call(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        _end_unstarted_recurrence_call(self._drop_first_recurrence_call(key), ending)
 
-    def _close_interrupted_first_recurrence_call(
-        self, key: RecurringChatKey, interruption: RecurrenceInterruptedError
-    ) -> None:
-        self._drop_first_recurrence_call(key).answer.set_exception(interruption)
+    def _leave_first_recurrence_call_in_flight(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
+        """End a call whose undo failed for its callers, and let go of it. Its entry stays in flight, which refuses
+        every call for the key until what the call left is settled."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.pop(key)
+        _end_unstarted_recurrence_call(running, ending)
 
     def _drop_first_recurrence_call(self, key: RecurringChatKey) -> _RunningRecurrenceCall:
         """Remove the entry of a key whose first call made no chat, and let go of the call, which is returned for

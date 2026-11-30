@@ -96,6 +96,10 @@ class RecurrenceRefused(FrozenModel):
 
 type RecurrenceAnswer = RecurrenceStarted | RecurrenceRefused | RecurrenceFailed
 
+# How a call that started no recurrence ends for its callers: answered ``failed``, or, when it is the chat app's stop
+# that cut it short, given the error and no answer.
+type UnstartedRecurrenceEnding = RecurrenceFailed | RecurrenceInterruptedError
+
 
 @pure
 def entry_of_first_call_in_flight(call: RecurrenceCall, chat_id: ChatId) -> RecurringChatEntry:
@@ -160,13 +164,15 @@ class RecurrenceDeps(FrozenModel):
     # Close the call of the given request id as started, and answer it: the key's entry on its new recurrence, with
     # the answer kept for a repeat.
     close_started: Callable[[RecurringChatKey, str, RecurrenceStarted], None]
-    # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder.
-    discard_created_chat: Callable[[ChatId], None]
-    # Close a call that created nothing that is kept, and answer it: the key has no entry again, and no answer is
-    # stored.
-    close_undone_first_call: Callable[[RecurringChatKey, RecurrenceFailed], None]
-    # The same close for a call the chat app's stop cut short, whose callers get the error and no answer.
-    close_interrupted_first_call: Callable[[RecurringChatKey, RecurrenceInterruptedError], None]
+    # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder. False
+    # when the agent could not be destroyed, and so lives on.
+    discard_created_chat: Callable[[ChatId], bool]
+    # Close a call whose create was undone, and end it for its callers: the key has no entry again, and no answer
+    # is stored.
+    close_undone_first_call: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
+    # End a call whose undo failed for its callers, and leave its entry in flight, which keeps the key naming the
+    # agent that lives on.
+    leave_first_call_in_flight: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
 
 
 class RecurrenceRunner:
@@ -216,13 +222,17 @@ class RecurrenceRunner:
 
     def _undo_first_call(self, key: RecurringChatKey, chat_id: ChatId, detail: str) -> None:
         """Undo a call that would have created its key's chat, and answer it ``failed`` with ``detail``; or give its
-        callers no answer, when it is the chat app's stop that cut the call short."""
-        self._deps.discard_created_chat(chat_id)
-        if self._deps.shutdown_event.is_set():
-            self._deps.close_interrupted_first_call(
-                key, RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
-            )
-            return
-        self._deps.close_undone_first_call(
-            key, RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
+        callers no answer, when it is the chat app's stop that cut the call short.
+
+        An undo that could not destroy the agent leaves the call in flight (spec section 6.2): the key goes on
+        naming the agent, and refuses every call until that agent is settled.
+        """
+        ending: UnstartedRecurrenceEnding = (
+            RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
+            if self._deps.shutdown_event.is_set()
+            else RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
         )
+        if self._deps.discard_created_chat(chat_id):
+            self._deps.close_undone_first_call(key, ending)
+        else:
+            self._deps.leave_first_call_in_flight(key, ending)
