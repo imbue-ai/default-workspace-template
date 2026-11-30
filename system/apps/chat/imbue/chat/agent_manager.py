@@ -110,6 +110,7 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceRunner
@@ -259,6 +260,7 @@ from imbue.concurrency_group.subprocess_utils import FinishedProcess
 from imbue.concurrency_group.subprocess_utils import run_local_command_modern_version
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr.agents.tui_utils import RELAXED_CONFIRMATION_TIMEOUT_SECONDS
 from imbue.mngr.api.find import AgentMatch
@@ -1362,6 +1364,19 @@ class _CreatedAgentAwaitingObserve(FrozenModel):
         return self.model_copy_update(to_update(self.field_ref().snapshots_without_it, self.snapshots_without_it + 1))
 
 
+class _CreationSettlement(MutableModel):
+    """How a chat's ``mngr create`` ended, left by its creation thread for whoever waits on the create."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    settled: threading.Event = Field(
+        default_factory=threading.Event, description="Set once the creation thread has settled the chat"
+    )
+    unlisted_error: str = Field(
+        default="", description="Why the create failed, when no provisional chat is kept to say so; else ''"
+    )
+
+
 class _RecentRename(FrozenModel):
     """Renames this server made of one agent that the observe stream has not reported yet.
 
@@ -1577,11 +1592,11 @@ class AgentManager:
     # on the workspace's agents on its own initiative to the live chat.
     _is_secondary: bool
     _creation_cg: ConcurrencyGroup
-    # Set once a chat's creation thread has settled its record, whichever way; what
+    # Settled once a chat's creation thread has settled its record, whichever way; what
     # ``wait_for_chat_creation`` waits on. Dropped once waited on, with the record, or with
     # the chat, so what is held is bounded by the chats the workspace has rather than by
     # every chat it has ever created (nothing waits on most of them).
-    _creation_settled_by_chat: dict[ChatId, threading.Event]
+    _creation_settled_by_chat: dict[ChatId, _CreationSettlement]
     # The chats deleted while their create ran. They are listed nowhere, and the agent the create
     # makes is destroyed as it lands.
     _abandoned_creates: set[ChatId]
@@ -3907,6 +3922,8 @@ class AgentManager:
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
             close_started=self._close_started_recurrence,
+            discard_created_chat=self._discard_recurring_chat_create,
+            close_undone_first_call=self._close_undone_first_recurrence_call,
         )
         return RecurrenceRunner.build(deps)
 
@@ -3930,7 +3947,30 @@ class AgentManager:
         with self._lock:
             self._write_recurring_chats_locked(self._recurring_chats.with_entry(key, entry))
 
-    def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceStarted:
+    def _discard_recurring_chat_create(self, chat_id: ChatId) -> None:
+        """Remove what the create of a key's first chat left: its agent, tracked or half made, its provisional chat
+        if one is left, and the folder the create wrote the chat's settings into."""
+        agent_id = str(chat_id)
+        with self._lock:
+            is_tracked = agent_id in self._agents
+        if is_tracked:
+            self._discard_successor(chat_id, agent_id)
+        else:
+            self._destroy_half_made_agent(chat_id, agent_id)
+        self.discard_provisional_chat(chat_id)
+        with self._lock:
+            try:
+                self._delete_record_locked(chat_id)
+            except ChatRecordError as e:
+                _loguru_logger.warning(
+                    "Chat {}: could not remove the folder of the chat that was not made: {}", chat_id, e
+                )
+
+    def _close_undone_first_recurrence_call(self, key: RecurringChatKey) -> None:
+        with self._lock:
+            self._write_recurring_chats_locked(self._recurring_chats.without_key(key))
+
+    def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
         """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat gets one, on its
         recurrence 1.
 
@@ -5696,7 +5736,7 @@ class AgentManager:
         )
         canonical_name = canonical_agent_name(display_name)
         with self._lock:
-            self._creation_settled_by_chat[launched_chat_id] = threading.Event()
+            self._creation_settled_by_chat[launched_chat_id] = _CreationSettlement()
         self._launch_creation_thread(
             launched_chat_id,
             agent_id,
@@ -5709,6 +5749,7 @@ class AgentManager:
             model_pick,
             first_message,
             words_after_first_message,
+            is_recurring=recurring_chat_id is not None,
         )
 
         return CreatedChat(chat_id=launched_chat_id, name=canonical_name, display_name=display_name)
@@ -5749,10 +5790,10 @@ class AgentManager:
         neither (destroyed meanwhile) reads as a failure with no reason.
         """
         with self._lock:
-            settled = self._creation_settled_by_chat.get(chat_id)
-        if settled is None:
+            settlement = self._creation_settled_by_chat.get(chat_id)
+        if settlement is None:
             return None
-        if not settled.wait(timeout):
+        if not settlement.settled.wait(timeout):
             with self._lock:
                 self._creation_settled_by_chat.pop(chat_id, None)
             return None
@@ -5762,8 +5803,9 @@ class AgentManager:
             if any(self._chat_id_of_agent_locked(agent_id) == chat_id for agent_id in self._agents):
                 return ChatCreationOutcome(is_created=True)
             provisional = self._provisional_chats.get(chat_id)
-        error = provisional.error if provisional is not None and provisional.error is not None else ""
-        return ChatCreationOutcome(is_created=False, error=error)
+        if provisional is not None and provisional.error is not None:
+            return ChatCreationOutcome(is_created=False, error=provisional.error)
+        return ChatCreationOutcome(is_created=False, error=settlement.unlisted_error)
 
     def _launch_creation_thread(
         self,
@@ -5778,6 +5820,7 @@ class AgentManager:
         model_pick: ModelPick | None = None,
         first_message: FirstMessage | None = None,
         sends_after_first_message: tuple[HeldSend, ...] = (),
+        is_recurring: bool = False,
     ) -> None:
         """Start a background thread to run agent creation."""
         self._creation_cg.start_new_thread(
@@ -5794,6 +5837,7 @@ class AgentManager:
                 model_pick,
                 first_message,
                 sends_after_first_message,
+                is_recurring,
             ),
             name=f"create-{agent_id[:8]}",
             is_checked=False,
@@ -5821,6 +5865,7 @@ class AgentManager:
         model_pick: ModelPick | None = None,
         first_message: FirstMessage | None = None,
         sends_after_first_message: tuple[HeldSend, ...] = (),
+        is_recurring: bool = False,
     ) -> None:
         """Run mngr create in the background and always settle the provisional chat.
 
@@ -5840,6 +5885,10 @@ class AgentManager:
         ``record_entry`` is the agent's membership of a seeded chat, on the record since before
         the create (``create_chat``); a create that fails takes it back off, so the chat is
         seed-only again for the page's retry or its discard.
+
+        ``is_recurring`` marks the create of a recurring chat's first agent (``new_recurrence``). When it fails
+        no provisional chat is kept: the call that asked for it undoes it and answers its caller, who repeats the
+        call, so the page has nothing to try again.
         """
         success = False
         error: str | None = None
@@ -5889,7 +5938,9 @@ class AgentManager:
                             )
                         )
                 else:
-                    self._mark_creation_failed_locked(chat_id, failure_notice(error, output_tail.text()))
+                    self._settle_failed_creation_locked(
+                        chat_id, failure_notice(error, output_tail.text()), is_recurring
+                    )
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
         except Exception as e:
@@ -5907,7 +5958,7 @@ class AgentManager:
             try:
                 with self._lock:
                     is_abandoned = chat_id in self._abandoned_creates
-                    self._mark_creation_failed_locked(chat_id, error)
+                    self._settle_failed_creation_locked(chat_id, error, is_recurring)
                     if record_entry is not None:
                         half_made_agent_id = self._withdraw_seeded_member_locked(chat_id, record_entry)
             except (OSError, RuntimeError) as cleanup_exc:
@@ -5933,6 +5984,9 @@ class AgentManager:
                     self._move_created_chat(
                         chat_id, agent_id, account_chosen_while_created, model_pick, first_message, sends_to_deliver
                     )
+            elif is_recurring:
+                # No provisional chat is kept, so the pages drop the chat as they drop a discarded one.
+                error = None
             else:
                 # The pages show what the record holds: the reason and the output behind it.
                 failed = self.get_provisional_chat(chat_id)
@@ -5940,9 +5994,9 @@ class AgentManager:
                     error = failed.error
         finally:
             with self._lock:
-                settled = self._creation_settled_by_chat.get(chat_id)
-            if settled is not None:
-                settled.set()
+                settlement = self._creation_settled_by_chat.get(chat_id)
+            if settlement is not None:
+                settlement.settled.set()
             self._broadcaster.broadcast_provisional_chat_completed(chat_id=chat_id, success=success, error=error)
 
     def _move_created_chat(
@@ -6151,6 +6205,17 @@ class AgentManager:
         kept_send_delivery = self._kept_send_delivery(capabilities, chat_id)
         for held in held_sends:
             deliver_held_send(kept_send_delivery, agent_info, held, chat_id)
+
+    def _settle_failed_creation_locked(self, chat_id: ChatId, error: str, is_recurring: bool) -> None:
+        """Settle a chat whose create failed: kept as a failed provisional chat, or, for a recurring chat's first
+        create, dropped, with the reason left for the call that waits on the create. Lock held."""
+        if not is_recurring:
+            self._mark_creation_failed_locked(chat_id, error)
+            return
+        self._provisional_chats.pop(chat_id, None)
+        settlement = self._creation_settled_by_chat.get(chat_id)
+        if settlement is not None:
+            settlement.unlisted_error = error
 
     def _mark_creation_failed_locked(self, chat_id: ChatId, error: str) -> None:
         """Keep the provisional chat, in the failed phase: its page shows the reason and can
