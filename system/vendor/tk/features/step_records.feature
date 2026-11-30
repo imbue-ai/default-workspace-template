@@ -179,3 +179,19 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket steps" as agent "digest-switched" of chat "agent-c" in recurrence "recurrence-agent-r2"
     Then the command should succeed
     And the output should contain "Step before the switch"
+
+  Scenario: A step made outside a recurrence, or in an empty one, is scoped to the chat
+    When I run "ticket create 'Step with no recurrence' --step" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+    When I run "ticket create 'Step with an empty recurrence' --step" as agent "digest" of chat "agent-c" in recurrence ""
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+    When I run "ticket steps" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    And the output should contain "Step with no recurrence"
+    And the output should contain "Step with an empty recurrence"
+    When I run "ticket steps" as agent "digest" of chat "agent-c" in recurrence ""
+    Then the command should succeed
+    And the output should contain "Step with no recurrence"
+    And the output should contain "Step with an empty recurrence"
