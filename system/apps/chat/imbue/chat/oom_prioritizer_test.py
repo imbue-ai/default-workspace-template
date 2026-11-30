@@ -575,3 +575,26 @@ def test_the_idle_recurring_chats_are_read_again_on_every_pass() -> None:
         is_open=False, is_visible=False, recency_rank=None, idle_seconds=0.0, is_mid_turn=True
     )
     assert h.latest_adj_by_pid() == {10: mid_turn, 20: bands.IDLE_RECURRING_CHAT}
+
+
+def test_a_prioritizer_built_without_the_idle_recurring_chats_writes_every_chat_its_ordinary_band() -> None:
+    h = _Harness(chat_ids=["engaged", "aging", "running"], pids={"engaged": 10, "aging": 20, "running": 30})
+    h.process_started_at[ChatId("aging")] = h.now - 4.5 * _HOUR
+    h.report("engaged", PresenceState.VISIBLE)
+    h.prioritizer.record_message(ChatId("engaged"))
+    h.prioritizer.record_running_chats([ChatId("running")])
+
+    def ordinary(*, is_open: bool, recency_rank: int | None, idle_seconds: float, is_mid_turn: bool) -> int:
+        return bands.chat_agent_oom_score_adj(
+            is_open=is_open,
+            is_visible=is_open,
+            recency_rank=recency_rank,
+            idle_seconds=idle_seconds,
+            is_mid_turn=is_mid_turn,
+        )
+
+    assert h.latest_adj_by_pid() == {
+        10: ordinary(is_open=True, recency_rank=0, idle_seconds=0.0, is_mid_turn=False),
+        20: ordinary(is_open=False, recency_rank=None, idle_seconds=4.5 * _HOUR, is_mid_turn=False),
+        30: ordinary(is_open=False, recency_rank=None, idle_seconds=0.0, is_mid_turn=True),
+    }
