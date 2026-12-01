@@ -218,17 +218,13 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - `.agents/shared/references/apps/verify.md` has the call's other forms (an app already on screen
-  is refreshed, not opened; a framed app takes neither flag) and the manual
-  checks. Always refresh after a change, so the user sees it.
+  is refreshed, not opened; a framed app takes neither flag), the manual
+  checks, and the window commands after a check done another way. Always
+  refresh after a change, so the user sees it.
 - For a symptom in the window (stuck on the loading page, broken WebSockets),
   read `.agents/shared/references/apps/gotchas.md`.
 
 Skip the window only for an app with no UI (a JSON API, a webhook receiver).
-When the check was done another way, the window commands are
-`uv run --no-sync workspace-layout open <name> --beside` (drop `--beside` only
-for an app the user wanted running, not shown) and
-`uv run --no-sync workspace-layout refresh --app <name>`. Everything else about
-windows is the `manage-desktop` skill.
 
 Then stop and hand the running app to the user: ask a plain "this generally
 looks good?". With the change committed and the app on their screen, start
