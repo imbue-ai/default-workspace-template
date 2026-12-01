@@ -619,7 +619,7 @@ describe("falling back from the app's speech service to the page's own worker", 
     await settled();
     studio.connection().say({ type: "progress", loadedBytes: 5, totalBytes: 50 });
     expect(progress()).toEqual({ loadedBytes: 5, totalBytes: 50 });
-    studio.connection().close("service_failed");
+    studio.connection().close("service_exited");
     await settled();
     expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
     // The service's progress is not the page's own download's.
@@ -758,7 +758,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
       .transcribe(new Float32Array(4))
       .catch((error: unknown) => error);
     expect(sentTypes()).toEqual(["load", "transcribe"]);
-    studio.connection().close("service_failed");
+    studio.connection().close("service_exited");
     expect(await inFlight).toBeInstanceOf(EngineWorkerLostError);
     expect(loadState()).toMatchObject({ status: "pending", fetchStatus: "idle" });
 
@@ -799,7 +799,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
 
   it("runs the job in the page's own worker when the app will not have the page back", async () => {
     const { models, studio, pagePorts, pagePort } = await loaded();
-    studio.connection().close("service_failed");
+    studio.connection().close("service_exited");
     const retried = models.engine(OPTIONS).transcribe(new Float32Array(4));
     await settled();
     studio.connection().refuse("service_failed");
@@ -818,7 +818,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
 
   it("tells a job whose model can be loaded nowhere why, and asks again at the next", async () => {
     const { models, studio, pagePort } = await loaded();
-    studio.connection().close("service_failed");
+    studio.connection().close("service_exited");
     const failed = models
       .engine(OPTIONS)
       .transcribe(new Float32Array(4))
@@ -851,7 +851,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
       page.studio.connection().say(READY);
       await settled();
     }
-    page.studio.connection().close("service_failed");
+    page.studio.connection().close("service_exited");
     expect(await job).toBeInstanceOf(EngineWorkerLostError);
   }
 
@@ -889,7 +889,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     const committed = lane.commit(spoken);
     const queuedBehind = lane.commit(new Float32Array([0.1]));
     await settled();
-    studio.connection().close("service_failed");
+    studio.connection().close("service_exited");
     await settled();
     // The lane's own retry found the service again and is waiting on the model, not on the person.
     expect(studio.connects.length).toBe(2);
@@ -916,7 +916,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     const page = await loaded();
     for (let restarts = 1; restarts <= 3; restarts += 1) {
       // The service goes away with no job running, and the next press of the mic asks for the model again.
-      page.studio.connection().close("service_failed");
+      page.studio.connection().close("service_exited");
       const requested = page.models.request(OPTIONS);
       await settled();
       expect(page.studio.connects.length).toBe(1 + restarts);

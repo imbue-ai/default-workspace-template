@@ -1627,8 +1627,10 @@ download in its tooltip, and a press shows the `starting` spinner for the
 moment the engine takes to load. A page the app does not serve (a shared
 workspace, an older app), and one whose app fails it, runs the model itself as
 above: a failure during a load goes on to the page's own load, download
-included, in place of an error. A plain browser and a phone are unchanged. The
-library's README has the bridge and the rules for falling back.
+included, in place of an error, and from then on the mic is drawn as that
+page's own, with the badge and the download it would need. A plain browser and a
+phone are unchanged. The library's README has the bridge and the rules for
+falling back.
 
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
