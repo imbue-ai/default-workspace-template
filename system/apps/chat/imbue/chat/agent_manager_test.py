@@ -317,6 +317,7 @@ def _agent_details(
     work_dir: str = "/tmp/work",
     host_id: HostId | None = None,
     provider_name: ProviderInstanceName = _PROVIDER,
+    create_time: datetime | None = None,
 ) -> AgentDetails:
     """Build an ``AgentDetails`` with controllable identity, state, and location.
 
@@ -331,7 +332,7 @@ def _agent_details(
         command=CommandString("claude"),
         work_dir=Path(work_dir),
         initial_branch=None,
-        create_time=datetime.now(timezone.utc),
+        create_time=create_time if create_time is not None else datetime.now(timezone.utc),
         start_on_boot=False,
         state=state,
         labels=labels if labels is not None else {},
@@ -8653,6 +8654,31 @@ def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_sam
     assert f"--env MINDS_RECURRENCE_ID={recurrence_id}" in create_line
     assert successor is not None and successor.labels[RECURRENCE_ID_LABEL_KEY] == recurrence_id
     assert successor.labels[RECURRENCE_SEQ_LABEL_KEY] == "3"
+
+
+def test_the_record_an_ordinary_chats_first_handoff_writes_begins_its_first_agent_when_mngr_created_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A chat no key points at keeps the start its first agent always had on the record: mngr's create time, which
+    only a key's chat still on recurrence 1 replaces with the time that recurrence began."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, _argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    first = f"agent-{uuid4().hex}"
+    created_at = datetime(2026, 11, 2, 8, 0, tzinfo=timezone.utc)
+    listed = _agent_details(
+        "Chat-1",
+        agent_id=MngrAgentId(first),
+        labels={"user_created": "true", "display_name": "Chat 1", "account": "acct-anthropic"},
+        create_time=created_at,
+    )
+    manager._handle_observe_event(make_agent_state_event(listed))
+    try:
+        manager.begin_handoff(ChatId(first), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(first))
+    finally:
+        manager.stop()
+
+    assert (record.agents[0].agent_id, record.agents[0].started_at) == (first, created_at)
 
 
 def test_a_handoff_off_an_agent_of_no_recurrence_creates_its_successor_exactly_as_before(
