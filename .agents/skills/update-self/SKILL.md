@@ -634,10 +634,11 @@ path below instead.
 `system/apps/getting_started/frontend/`, `system/apps/files/frontend/`,
 `system/apps/routines/frontend/`, `system/apps/screen/frontend/`,
 `system/apps/style_guide/frontend/`, `system/apps/onboarding_checklist/frontend/`,
+`system/apps/system_monitor/frontend/`,
 `system/libs/workspace_ui/`,
 `system/libs/workspace_layout/`, `system/libs/workspace_themes/`, or `system/package.json` /
 `system/package-lock.json` at all** (every critical app's tree, plus the
-Getting Started, Files, Routines, Screen, Style Guide and Onboarding checklist frontends, the shared library,
+Getting Started, Files, Routines, Screen, Style Guide, Onboarding checklist and System Monitor frontends, the shared library,
 and the npm files, whose change rebuilds every frontend bundle, and the layout
 wire contract and theme library the critical apps run), also take the `editing
 critical app <name>` lease for each critical app it touches through the apply,
@@ -776,11 +777,11 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
 ```
 
 When the report names the worker's **built frontend bundles** (the shell's
-`static/`, the chat app's, the Getting Started app's, the Files app's, the Routines app's, the Screen's, the Style Guide's, and the Onboarding checklist's), append
+`static/`, the chat app's, the Getting Started app's, the Files app's, the Routines app's, the Screen's, the Style Guide's, the Onboarding checklist's, and the System Monitor's), append
 `--worker-bundle system_interface=<path> --worker-bundle chat=<path>
 --worker-bundle getting_started=<path> --worker-bundle files=<path> --worker-bundle routines=<path>
 --worker-bundle screen=<path> --worker-bundle style_guide=<path>
---worker-bundle onboarding_checklist=<path>` so the
+--worker-bundle onboarding_checklist=<path> --worker-bundle system_monitor=<path>` so the
 exact builds the worker validated
 are installed instead of a live build; the apply installs them only as a set (one
 `npm run build` emits them all), and builds live when any is missing or stale.
