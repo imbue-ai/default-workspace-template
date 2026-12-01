@@ -3590,6 +3590,108 @@ describe("MessageInput dictation", () => {
       expect(micState(render())).toBe("ready");
     });
 
+    describe("downloaded by the page under a dictation", () => {
+      /** A composer dictating on a model an embedding app keeps at hand. */
+      async function dictatingOnAModelAtHand() {
+        const mounted = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
+        mocks.voiceQueryClient.setQueryData(LOAD_KEY, LOADED);
+        startDictating(mounted.render);
+        return mounted;
+      }
+
+      /** The app's engine fails under the dictation, and the page's speech models move the model to the page's
+       *  own worker: it is loaded nowhere, and ``store`` is what the page's own store says of its files, null
+       *  while it is still being asked. */
+      async function fallBack(store: { isDownloaded: boolean } | null): Promise<void> {
+        await mocks.voiceQueryClient.resetQueries({ queryKey: LOAD_KEY, exact: true });
+        mocks.voiceQueryClient.setQueryData(
+          FALL_BACK_PROBE_KEY,
+          store === null ? null : { ...store, totalBytes: 66_910_619, isAtHand: false },
+        );
+        await settled();
+      }
+
+      function downloadNotice(tree: unknown): AnyVnode | undefined {
+        return findByClass(tree, "message-input-dictation-download");
+      }
+
+      it("is told over the composer with how far it has got, while the mic stays the dictation's", async () => {
+        const { render } = await dictatingOnAModelAtHand();
+        expect(downloadNotice(render())).toBeUndefined();
+        // Until the page's own store has said whether it keeps the files, there is nothing to tell.
+        await fallBack(null);
+        expect(downloadNotice(render())).toBeUndefined();
+        await fallBack({ isDownloaded: false });
+        const tree = render();
+        expect(downloadNotice(tree)).toBeDefined();
+        expect(micState(tree)).toBe("listening");
+        expect(findByClass(tree, "dictation-morph-label")?.attrs?.disabled).toBe(true);
+        mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, { loadedBytes: 30_000_000, totalBytes: 66_910_619 });
+        await settled();
+        expect(findByClass(render(), "message-input-dictation-download-bar")?.attrs?.style).toEqual({ width: "44%" });
+        // The download ends, the model loads, and the words go on with nothing more to say, from that moment.
+        mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, null);
+        mocks.voiceQueryClient.setQueryData(LOAD_KEY, LOADED);
+        expect(downloadNotice(render())).toBeUndefined();
+        await settled();
+        expect(downloadNotice(render())).toBeUndefined();
+      });
+
+      it("is still told while the dictation finishes its words, and no longer once it has ended", async () => {
+        const { render } = await dictatingOnAModelAtHand();
+        await fallBack({ isDownloaded: false });
+        setDictationState("stopping");
+        expect(downloadNotice(render())).toBeDefined();
+        setDictationState("idle");
+        const tree = render();
+        expect(downloadNotice(tree)).toBeUndefined();
+        // The mic says what a press now has to do first.
+        expect(micState(tree)).toBe("load-needed");
+        expect(mic(tree).attrs!["data-hover-tooltip"]).toMatch(/^Dictate after a one-time .+ download \(/);
+      });
+
+      it("is not told when the page's own store keeps the model's files, which load in a moment", async () => {
+        const { render } = await dictatingOnAModelAtHand();
+        await fallBack({ isDownloaded: true });
+        expect(downloadNotice(render())).toBeUndefined();
+      });
+
+      it("is not told of a model that is loaded, whatever the page's own store says of its files", async () => {
+        // A page that fell back before this composer mounted, and whose store could not keep the files its worker
+        // went on to load: the model is in the worker's hands, and a dictation on it waits for nothing.
+        const unkept = { isDownloaded: false, totalBytes: 66_910_619, isAtHand: false };
+        mocks.voiceQueryClient.setQueryData(FALL_BACK_PROBE_KEY, unkept);
+        mocks.speechModelProbe.mockResolvedValue(unkept);
+        const { render } = composer();
+        await settled();
+        startDictating(render);
+        expect(micState(render())).toBe("listening");
+        expect(downloadNotice(render())).toBeUndefined();
+      });
+
+      it("gives way to what the dictation itself has to say", async () => {
+        const { render } = await dictatingOnAModelAtHand();
+        await fallBack({ isDownloaded: false });
+        mocks.dictationEvents!.onProblem({ kind: "held", message: "Some words are held.", canRetry: true });
+        const tree = render();
+        expect(downloadNotice(tree)).toBeUndefined();
+        expect(findByClass(tree, "message-input-dictation-notice")).toBeDefined();
+      });
+
+      it("is never told on a page that has only ever had its own worker", async () => {
+        // A plain browser whose store could not keep the files: the model is loaded all the same, and then the
+        // worker is lost under a dictation. Nothing downloads there, so nothing is said of a download.
+        mocks.speechModelProbe.mockResolvedValue({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+        const { render } = composer();
+        await settled();
+        startDictating(render);
+        await mocks.voiceQueryClient.resetQueries({ queryKey: LOAD_KEY, exact: true });
+        await settled();
+        expect(micState(render())).toBe("listening");
+        expect(downloadNotice(render())).toBeUndefined();
+      });
+    });
+
     it("asks for the load once at a press and shows it on the mic alone, the box left as it is", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);

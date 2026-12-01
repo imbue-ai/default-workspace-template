@@ -132,7 +132,12 @@ import {
   pageDictationOptions,
 } from "@imbue/workspace-voice/src/support";
 import type { PageDictationOptions } from "@imbue/workspace-voice/src/support";
-import { DictationButton, dictationNotice, dictationProgressPercent } from "./DictationButton";
+import {
+  DictationButton,
+  dictationDownloadNotice,
+  dictationNotice,
+  dictationProgressPercent,
+} from "./DictationButton";
 import type { DictationButtonState } from "./DictationButton";
 
 export const MAX_TEXTAREA_HEIGHT_PX = 240;
@@ -736,6 +741,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   // the load's progress as the page's cache holds them, observed for as long as the composer is on the page.
   let speechModelLoad: QueryObserver<SpeechModel, Error> | null = null;
   let speechModelProgress: QueryObserver<SpeechModelProgress | null, Error> | null = null;
+  // What a load costs once the page's speech models have moved the engine to the page's own worker, which they
+  // do when an engine an embedding app offered fails: nothing until then, and null while that is being found out.
+  let speechModelFallBack: QueryObserver<EngineLoadProbe | null, Error> | null = null;
   let stopObservingSpeechModel: (() => void) | null = null;
   let lastShownProgressPercent = -1;
   // Whether this composer is showing the model's load: from the press that asked for it until the load settles
@@ -835,6 +843,18 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     return isSpeechModelAtHand && speechModelProgress?.getCurrentResult().data == null;
   }
 
+  /** Whether a dictation is waiting on a download nobody asked for: the engine it ran on failed under it, the
+   *  page's own worker has taken the model over, and the model's files are still to be fetched there. The mic is
+   *  the dictation's own control meanwhile, so this is told in a notice over the composer. */
+  function isDictationWaitingOnDownload(): boolean {
+    return (
+      dictationState !== "idle" &&
+      speechModelFallBack?.getCurrentResult().data !== undefined &&
+      !isSpeechModelLoaded() &&
+      isSpeechModelDownloaded === false
+    );
+  }
+
   /** What the mic shows: dictation's own state while one runs, else the speech model's as this composer sees it. */
   function micState(): DictationButtonState {
     if (dictationState !== "idle") return dictationState;
@@ -894,11 +914,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     });
     // What a load costs changes under a page only when its engine moves to the page's own worker: the page's
     // speech models then keep the answer here, null while that worker's store is being asked.
-    const fallBackProbe = new QueryObserver<EngineLoadProbe | null, Error>(queryClient, {
+    speechModelFallBack = new QueryObserver<EngineLoadProbe | null, Error>(queryClient, {
       queryKey: models.fallBackProbeQueryKey(options),
       queryFn: skipToken,
     });
-    const stopObservingFallBackProbe = fallBackProbe.subscribe((result) => {
+    const stopObservingFallBackProbe = speechModelFallBack.subscribe((result) => {
       if (result.data === undefined) return;
       takeSpeechModelCost(result.data);
       m.redraw();
@@ -1097,6 +1117,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     stopObservingSpeechModel = null;
     speechModelLoad = null;
     speechModelProgress = null;
+    speechModelFallBack = null;
     dismissModelLoad();
     disposeDictation();
   }
@@ -2458,7 +2479,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           interceptedAuthCommand !== null ? renderAuthCommandNotice(interceptedAuthCommand) : null,
           declinedSend !== null ? renderDeclinedCommandNotice(declinedSend) : null,
           actionFailureDetail !== null ? renderActionFailureNotice(actionFailureDetail) : null,
-          dictationProblem !== null ? renderDictationNotice(dictationProblem) : null,
+          dictationProblem !== null
+            ? renderDictationNotice(dictationProblem)
+            : isDictationWaitingOnDownload()
+              ? dictationDownloadNotice(speechModelProgress?.getCurrentResult().data ?? null, speechModelDownloadBytes)
+              : null,
           switchTarget !== null ? renderSwitchStrip(switchTarget) : null,
           blockingNotice,
           m("input", {
