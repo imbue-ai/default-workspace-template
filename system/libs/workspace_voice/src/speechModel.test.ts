@@ -12,6 +12,7 @@ import {
   getVoiceQueryClient,
 } from "./speechModel";
 import type { SpeechModel, SpeechModelChannel, SpeechModels } from "./speechModel";
+import type { StudioVoiceBridge, StudioVoiceRequest } from "./studioBridge";
 import type { PageDictationOptions } from "./support";
 import { fakeStudioBridge } from "./testing/studioBridge";
 import { EngineLoadError, EngineWorkerLostError, connectEngineWorker } from "./workerClient";
@@ -980,6 +981,85 @@ describe("the pages of a workspace", () => {
     expect(opened.observer.getCurrentResult()).toMatchObject({ status: "success", data: LOADED });
     await expect(opened.models.request(OPTIONS)).resolves.toEqual(LOADED);
     expect(loadsStarted).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a page and an app's speech service, end to end", () => {
+  it("dictates through the app's engine over a boundary that copies everything: asked, connected, loaded, transcribed", async () => {
+    // The service: the worker's own host, which the app's is specified to behave as, reached only through
+    // copies, as a page reaches an app.
+    const heardByEngine: number[][] = [];
+    const host = createWorkerHost({
+      loadEngine: async () => ({
+        transcribe: async (samples) => {
+          heardByEngine.push(Array.from(samples));
+          return { text: "spoken words", words: null };
+        },
+        dispose: async () => undefined,
+      }),
+      download: async (_spec, files) => new Map(files.map((file) => [file.path, new ArrayBuffer(1)])),
+      store: NO_FILE_STORE,
+    });
+    const later = (deliver: () => void): void => void Promise.resolve().then(deliver);
+    const asked: StudioVoiceRequest[] = [];
+    let connections = 0;
+    const bridge: StudioVoiceBridge = {
+      version: 1,
+      describe: async (request) => {
+        asked.push(structuredClone(request));
+        return { offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 };
+      },
+      connect: async (_request, onMessage) => {
+        connections += 1;
+        const handle = host.connect({ postMessage: (message) => later(() => onMessage(structuredClone(message))) });
+        return {
+          ok: true,
+          post: (message) => {
+            const copy = structuredClone(message) as PageMessage;
+            later(() => void handle(copy));
+          },
+          close: () => undefined,
+        };
+      },
+    };
+    const queryClient = createVoiceQueryClient();
+    const pageWorker = pageWorkerTransport({
+      isShared: true,
+      probeDownload: async () => ({ isDownloaded: false, totalBytes: 66_910_619 }),
+      openPort: () => {
+        throw new Error("the page's own worker has no part in this");
+      },
+    });
+    const models = createSpeechModels({
+      queryClient,
+      chooseTransport: (engineId) =>
+        chooseEngineTransport(engineId, {
+          bridge,
+          pageWorker,
+          engineIdentity: (id) => ({ id, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" }),
+        }),
+      pageWorker,
+      connect: connectEngineWorker,
+      createChannel: () => null,
+    });
+
+    // The composer mounts: the mic is ready, and nothing is started.
+    const probe = await models.probe(OPTIONS);
+    expect(probe).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
+    await models.discover(OPTIONS, probe.isDownloaded);
+    expect(asked).toEqual([
+      { protocol: 1, engine: { id: ENGINE_ID, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" } },
+    ]);
+    expect(connections).toBe(0);
+
+    // The press: connect, load, and then the words.
+    await expect(models.request(OPTIONS)).resolves.toEqual(LOADED);
+    expect(connections).toBe(1);
+    const samples = new Float32Array([0.5, -0.5, 0.25]);
+    await expect(models.engine(OPTIONS).transcribe(samples)).resolves.toEqual({ text: "spoken words", words: null });
+    expect(heardByEngine).toEqual([[0.5, -0.5, 0.25]]);
+    // Copied, not moved: the page still holds what it sent.
+    expect(Array.from(samples)).toEqual([0.5, -0.5, 0.25]);
   });
 });
 
