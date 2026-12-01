@@ -4822,8 +4822,10 @@ class AgentManager:
                 return self._commit_call_left_in_flight(settle, read)
             case LeftInFlightSettlement.DISCARD_CHAT:
                 return self._discard_first_call_left_in_flight(settle, read)
-            case _:
-                return False
+            case LeftInFlightSettlement.START_FIRST_RECURRENCE:
+                return self._start_first_recurrence_left_in_flight(settle, read)
+            case _ as unreachable:
+                assert_never(unreachable)
 
     def _read_call_left_in_flight(self, settle: _RecurrenceSettle) -> _CallLeftInFlightRead | None:
         """What the record and mngr show of the call; None when the key's entry no longer names it. Raises
@@ -4877,6 +4879,22 @@ class AgentManager:
             return NextAgentFinding.ABSENT
         events = self._watch_through_switch_capabilities(agent_info).get_all_events()
         return NextAgentFinding.WITH_TURN if has_user_turn(events) else NextAgentFinding.WITHOUT_TURN
+
+    def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last
+        row), keeping ``started`` for a repeat and asking for the chat's window, as the call's own close does."""
+        answer = StartedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.STARTED,
+            agent_id=str(read.chat_id),
+            recurrence=1,
+            is_chat_created=True,
+            is_busy_replaced=False,
+            opening_event_id=None,
+        )
+        self._close_started_recurrence(settle.key, settle.in_flight.request_id, read.chat_id, answer)
+        with self._lock:
+            entry = self._recurring_chats_locked().chats.get(settle.key)
+            return entry is None or entry.in_flight is None
 
     def _discard_first_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Remove what a key's first call that made no chat left (spec section 6.3, the last row): its agent, which
