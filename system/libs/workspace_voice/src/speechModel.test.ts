@@ -1,6 +1,7 @@
 import { QueryObserver, environmentManager, onlineManager } from "@tanstack/query-core";
 import type { QueryClient } from "@tanstack/query-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pageWorkerTransport } from "./engineTransport";
 import { NO_FILE_STORE } from "./fileStore";
 import {
   createSpeechModels,
@@ -65,15 +66,20 @@ function harness({ isShared = true, hasChannel = true }: { isShared?: boolean; h
   const ports: FakePort[] = [];
   const channel = new FakeChannel();
   const createChannel = vi.fn(() => (hasChannel ? channel : null));
+  const pageWorker = pageWorkerTransport({
+    isShared,
+    probeDownload: async () => ({ isDownloaded: false, totalBytes: 66_910_619 }),
+    openPort: () => {
+      const port = new FakePort();
+      ports.push(port);
+      return port;
+    },
+  });
   const models = createSpeechModels({
     queryClient,
-    connect: (engineId, assetBase) =>
-      connectEngineWorker(engineId, assetBase, () => {
-        const port = new FakePort();
-        ports.push(port);
-        return port;
-      }),
-    isWorkerShared: () => isShared,
+    chooseTransport: () => pageWorker,
+    pageWorker,
+    connect: connectEngineWorker,
     createChannel,
   });
   /** The newest connection's port. */
@@ -417,10 +423,16 @@ function workspace() {
       for (const other of channels) if (other !== channel) later(() => other.hear(message));
     };
     channels.push(channel);
+    const pageWorker = pageWorkerTransport({
+      isShared: true,
+      probeDownload: async () => ({ isDownloaded: true, totalBytes: 66_910_619 }),
+      openPort,
+    });
     const models = createSpeechModels({
       queryClient,
-      connect: (engineId, assetBase) => connectEngineWorker(engineId, assetBase, openPort),
-      isWorkerShared: () => true,
+      chooseTransport: () => pageWorker,
+      pageWorker,
+      connect: connectEngineWorker,
       createChannel: () => channel,
     });
     return {

@@ -11,9 +11,14 @@
  */
 
 import { QueryClient } from "@tanstack/query-core";
+import { probeEngineDownload } from "./downloadProbe";
+import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
+import type { EngineTransport } from "./engineTransport";
+import { engineSpec } from "./engines";
 import type { EngineId } from "./engines";
+import { readStudioVoiceBridge } from "./studioBridge";
 import type { PageDictationOptions } from "./support";
-import type { EngineWorkerClient } from "./workerClient";
+import type { EngineWorkerClient, PortFactory } from "./workerClient";
 import { connectEngineWorker, isEngineWorkerShared, openEngineWorkerPort } from "./workerClient";
 
 /** A loaded speech model. */
@@ -65,20 +70,40 @@ export interface SpeechModelChannel {
 
 export interface SpeechModelsDeps {
   queryClient: QueryClient;
-  connect(engineId: EngineId, assetBase: string): EngineWorkerClient;
-  /** Whether every page of the workspace reaches the one worker, rather than each a worker of its own. */
-  isWorkerShared(): boolean;
+  /** The transport an engine starts on (``engineTransport.ts``): given at once, or promised while an embedding
+   *  app is asked whether it offers an engine of its own. */
+  chooseTransport(engineId: EngineId): EngineTransport | Promise<EngineTransport>;
+  /** The page's own worker. */
+  pageWorker: EngineTransport;
+  connect(engineId: EngineId, assetBase: string, openPort: PortFactory): EngineWorkerClient;
   /** What every page of the workspace hears a model being asked for on; null where the realm has none. */
   createChannel(): SpeechModelChannel | null;
 }
 
 export const SPEECH_MODEL_CHANNEL_NAME = "workspace-voice:speech-model";
 
+/** The page's speech models as a page runs them. This is the one place the library looks at the page's global
+ *  for an embedding app's bridge. */
 export function defaultSpeechModelsDeps(): SpeechModelsDeps {
+  const pageWorker = pageWorkerTransport({
+    isShared: isEngineWorkerShared(),
+    probeDownload: (options) => probeEngineDownload(options),
+    openPort: openEngineWorkerPort,
+  });
+  const bridge = readStudioVoiceBridge(globalThis);
   return {
     queryClient: getVoiceQueryClient(),
-    connect: (engineId, assetBase) => connectEngineWorker(engineId, assetBase, openEngineWorkerPort),
-    isWorkerShared: isEngineWorkerShared,
+    chooseTransport: (engineId) =>
+      chooseEngineTransport(engineId, {
+        bridge,
+        pageWorker,
+        engineIdentity: (id) => {
+          const { repo, commit } = engineSpec(id);
+          return { id, repo, commit };
+        },
+      }),
+    pageWorker,
+    connect: connectEngineWorker,
     createChannel: () =>
       typeof BroadcastChannel === "function" ? new BroadcastChannel(SPEECH_MODEL_CHANNEL_NAME) : null,
   };
@@ -124,9 +149,46 @@ interface EngineConnection {
 export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const { queryClient } = deps;
   const connections = new Map<EngineId, EngineConnection>();
+  // The transport each engine is on, chosen at the first need of it: a promise while it is being chosen.
+  const transports = new Map<EngineId, EngineTransport | Promise<EngineTransport>>();
   // The engines this page wants to know about, each with the options to connect by.
   const watched = new Map<EngineId, PageDictationOptions>();
   let channel: SpeechModelChannel | null = null;
+
+  const transportOf = (engineId: EngineId): EngineTransport | Promise<EngineTransport> => {
+    const held = transports.get(engineId);
+    if (held !== undefined) return held;
+    const chosen = deps.chooseTransport(engineId);
+    if (!(chosen instanceof Promise)) {
+      transports.set(engineId, chosen);
+      return chosen;
+    }
+    const choosing: Promise<EngineTransport> = chosen.then(
+      (transport) => {
+        // Something that could not wait may have settled the engine on the page's own worker meanwhile.
+        if (transports.get(engineId) === choosing) transports.set(engineId, transport);
+        return settledTransport(engineId);
+      },
+      () => settledTransport(engineId),
+    );
+    transports.set(engineId, choosing);
+    return choosing;
+  };
+
+  /** The engine's transport now. One still being chosen is settled as the page's own worker, for something that
+   *  cannot wait on the choice. */
+  const settledTransport = (engineId: EngineId): EngineTransport => {
+    const held = transportOf(engineId);
+    if (!(held instanceof Promise)) return held;
+    transports.set(engineId, deps.pageWorker);
+    return deps.pageWorker;
+  };
+
+  /** Run ``run`` with the engine's transport: at once when it is chosen, and otherwise when it has been. */
+  const withTransport = <T>(engineId: EngineId, run: (transport: EngineTransport) => T | Promise<T>): Promise<T> => {
+    const held = transportOf(engineId);
+    return held instanceof Promise ? held.then(run) : Promise.resolve(run(held));
+  };
 
   /** Keep the cache saying what the engine's worker says on ``client``. */
   const mirror = (client: EngineWorkerClient, options: PageDictationOptions): void => {
@@ -178,7 +240,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const connection = (options: PageDictationOptions): EngineConnection => {
     const held = connections.get(options.engineId);
     if (held !== undefined && !held.client.isDead) return held;
-    const client = deps.connect(options.engineId, options.assetBase);
+    const transport = settledTransport(options.engineId);
+    const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
     mirror(client, options);
     const made: EngineConnection = { client, greeted: greeting(client) };
     connections.set(options.engineId, made);
@@ -197,7 +260,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       if (type !== "speech-model-requested" || typeof engineId !== "string") return;
       // The worker is about to load a model another page asked for: connected, this page hears it happen.
       const options = watched.get(engineId);
-      if (options !== undefined) connection(options);
+      if (options !== undefined) void withTransport(engineId, () => void connection(options));
     };
     return channel;
   };
@@ -206,28 +269,34 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     queryKey: loadQueryKey(options),
     // The download's progress reaches the cache as the worker tells it (``mirror``), whichever page asked.
     queryFn: (): Promise<SpeechModel> =>
-      connection(options)
-        .client.load(() => undefined)
-        .then(() => ({ engineId: options.engineId })),
+      withTransport(options.engineId, () =>
+        connection(options)
+          .client.load(() => undefined)
+          .then(() => ({ engineId: options.engineId })),
+      ),
   });
 
   return {
     loadQueryOptions,
     progressQueryKey,
     request(options) {
-      if (deps.isWorkerShared()) {
-        openChannel()?.postMessage({ type: "speech-model-requested", engineId: options.engineId });
-      }
-      return queryClient.query(loadQueryOptions(options));
+      return withTransport(options.engineId, (transport) => {
+        if (transport.isShared) {
+          openChannel()?.postMessage({ type: "speech-model-requested", engineId: options.engineId });
+        }
+        return queryClient.query(loadQueryOptions(options));
+      });
     },
-    async discover(options, isDownloaded) {
-      // A worker of the page's own starts empty.
-      if (!deps.isWorkerShared()) return;
-      watched.set(options.engineId, options);
-      openChannel();
-      // Nothing can be loaded that was never downloaded, and a page whose user has not set dictation up should
-      // not start the worker.
-      if (isDownloaded) await connection(options).greeted;
+    discover(options, isDownloaded) {
+      return withTransport(options.engineId, (transport) => {
+        // A worker of the page's own starts empty.
+        if (!transport.isShared) return;
+        watched.set(options.engineId, options);
+        openChannel();
+        // Nothing can be loaded that was never downloaded, and a page whose user has not set dictation up should
+        // not start the worker.
+        if (isDownloaded) return connection(options).greeted;
+      });
     },
     engine: (options) => connection(options).client,
   };
