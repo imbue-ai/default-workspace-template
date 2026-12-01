@@ -174,11 +174,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
         m("span", { class: TILE_MARK_CLASS, "aria-hidden": "true" }, m.trust(providerMark(lane.id, MARK_SIZE))),
         m("span", { class: "flex min-w-0 flex-col text-left" }, [
           m("span", { class: NAME_CLASS }, lane.provider_name),
-          m(
-            "span",
-            { class: LINE_CLASS },
-            TILE_LINE_BY_LANE[lane.id] ?? lane.subtitle,
-          ),
+          m("span", { class: LINE_CLASS }, TILE_LINE_BY_LANE[lane.id] ?? lane.subtitle),
         ]),
       ],
     );
@@ -188,11 +184,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
    *  has no default to tell apart and none to choose: the row then says nothing of it. */
   function accountRow(account: ProviderAccount, defaultAccountId: string | null): m.Children {
     const identity = [
-      m(
-        "span",
-        { class: TILE_MARK_CLASS, "aria-hidden": "true" },
-        m.trust(providerMark(account.lane, MARK_SIZE)),
-      ),
+      m("span", { class: TILE_MARK_CLASS, "aria-hidden": "true" }, m.trust(providerMark(account.lane, MARK_SIZE))),
       m("span", { class: "flex min-w-0 flex-col" }, [
         m("span", { class: NAME_CLASS }, account.provider),
         m("span", { class: LINE_CLASS }, account.harness_label),
@@ -263,7 +255,9 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
             { class: `${hasAccount ? "mt-4" : "mt-12"} grid grid-cols-1 gap-2.5 sm:grid-cols-3` },
             getLanes().map(laneTile),
           ),
-          failure === "" ? null : m("p", { class: "mt-6 text-center type-body text-danger-surface", role: "alert" }, failure),
+          failure === ""
+            ? null
+            : m("p", { class: "mt-6 text-center type-body text-danger-surface", role: "alert" }, failure),
           // Skip is for leaving with nothing connected; once something is, Next is the one way on.
           m("div", { class: `mt-12 flex items-center ${hasAccount ? "justify-end" : "justify-between"}` }, [
             hasAccount

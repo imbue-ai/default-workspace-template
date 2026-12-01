@@ -244,11 +244,7 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const whenNothingIsPicked =
     dialog.kind === "rebind" ? `${harness} keeps its current model` : `${harness} starts on its default model`;
   if (dialog.options === null) {
-    return m(
-      "p",
-      { class: "switch-dialog-loading type-caption text-content-secondary" },
-      "Loading models…",
-    );
+    return m("p", { class: "switch-dialog-loading type-caption text-content-secondary" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
     return m(

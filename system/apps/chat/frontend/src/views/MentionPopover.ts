@@ -67,7 +67,9 @@ export function mentionPopover(attrs: MentionPopoverAttrs): m.Vnode | null {
   return m(
     "div",
     {
-      class: menuCardClass("message-input-mentions absolute bottom-full left-0 mb-1 max-h-64 w-72 max-w-full overflow-y-auto"),
+      class: menuCardClass(
+        "message-input-mentions absolute bottom-full left-0 mb-1 max-h-64 w-72 max-w-full overflow-y-auto",
+      ),
       role: "listbox",
       "data-mention-popover": "",
       // The textarea keeps the focus (and the caret) through a click on a row.

@@ -1257,7 +1257,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         )
       : summary === undefined
         ? null
-        : m("span", { class: `${ATTACHMENT_DETAIL_CLASS} composer-attachment-summary text-content-secondary` }, summary);
+        : m(
+            "span",
+            { class: `${ATTACHMENT_DETAIL_CLASS} composer-attachment-summary text-content-secondary` },
+            summary,
+          );
     return m(
       "div",
       {
@@ -1270,7 +1274,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         m(
           "span",
           {
-            class: "composer-attachment-icon inline-flex size-icon-lg flex-none items-center justify-center text-content-secondary",
+            class:
+              "composer-attachment-icon inline-flex size-icon-lg flex-none items-center justify-center text-content-secondary",
           },
           isUploading
             ? m("span", { class: "composer-attachment-uploading", "aria-label": "Uploading", role: "img" }, spinner)

@@ -19,8 +19,12 @@ export const LIST_ROW_CLASS =
   "cursor-pointer rounded-md no-underline transition-colors duration-base ease-out hover:bg-neutral-hover " +
   "active:bg-neutral-pressed focus-ring-inside";
 
-/** A link in the page's text: the accent, underlined under the pointer. */
+/** A link that stands on its own (a "View conversation", a back link): the accent, underlined under the pointer. */
 export const LINK_CLASS = "text-accent-surface hover:underline active:text-accent-pressed focus-ring-gap";
+
+/** A link inside a sentence: the accent, always underlined so it reads apart from the words around it. */
+export const LINK_IN_TEXT_CLASS =
+  "text-accent-surface underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed focus-ring-gap";
 
 /** A link in a breadcrumb trail: quieter than a link in the text, since it only leads back. */
 export const CRUMB_LINK_CLASS = "text-content-secondary hover:text-content hover:underline focus-ring-gap";

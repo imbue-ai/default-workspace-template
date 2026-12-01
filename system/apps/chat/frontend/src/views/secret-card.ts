@@ -227,11 +227,10 @@ function verdictLabel(resolution: SecretResolution): string {
 }
 
 function renderEyebrow(): m.Vnode {
-  return m(
-    "div",
-    { class: "secret-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" },
-    [m.trust(icon("key", { size: 14, className: "secret-request-icon shrink-0" })), m("span", "Secret request")],
-  );
+  return m("div", { class: "secret-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" }, [
+    m.trust(icon("key", { size: 14, className: "secret-request-icon shrink-0" })),
+    m("span", "Secret request"),
+  ]);
 }
 
 function renderVerdict(resolution: SecretResolution): m.Vnode {
@@ -347,9 +346,7 @@ export function renderSecretCard(
         ),
         renderVerdict(resolution),
       ]),
-      note
-        ? m("div", { class: "secret-request-note mt-1.5 type-caption text-content-secondary" }, note)
-        : null,
+      note ? m("div", { class: "secret-request-note mt-1.5 type-caption text-content-secondary" }, note) : null,
     ]);
   }
 
@@ -373,11 +370,7 @@ export function renderSecretCard(
     m("div", { class: "secret-request-body mt-2.5 flex flex-col gap-1" }, [
       renderTitle(details),
       details.rationale
-        ? m(
-            "div",
-            { class: "secret-request-reason type-caption text-content-secondary" },
-            details.rationale,
-          )
+        ? m("div", { class: "secret-request-reason type-caption text-content-secondary" }, details.rationale)
         : null,
       details.overwrites.length > 0
         ? m(

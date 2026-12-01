@@ -4,7 +4,6 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 /** A composer attachment chip's height, which the strip's end fades match. */
 export const ATTACHMENT_CHIP_HEIGHT_CLASS = "h-10";
 
-
 export interface AttachmentStripAttrs {
   children: m.Children;
 }

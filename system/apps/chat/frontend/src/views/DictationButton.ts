@@ -211,7 +211,14 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
         "aria-hidden": "true",
       },
       [
-        m("circle", { class: "stroke-(--border-default)", cx: 14, cy: 14, r: RING_RADIUS, fill: "none", "stroke-width": 2 }),
+        m("circle", {
+          class: "stroke-(--border-default)",
+          cx: 14,
+          cy: 14,
+          r: RING_RADIUS,
+          fill: "none",
+          "stroke-width": 2,
+        }),
         m("circle", {
           class: "dictation-ring-arc stroke-primary-surface",
           cx: 14,

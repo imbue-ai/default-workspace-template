@@ -305,11 +305,7 @@ function renderResentNote(eventId: string): m.Vnode {
       ),
     ]),
     isExpanded
-      ? m(
-          "p",
-          { class: "message-resent-note-text text-right type-caption text-content-secondary" },
-          RESENT_NOTE_HELP,
-        )
+      ? m("p", { class: "message-resent-note-text text-right type-caption text-content-secondary" }, RESENT_NOTE_HELP)
       : null,
   ]);
 }

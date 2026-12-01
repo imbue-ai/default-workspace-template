@@ -93,11 +93,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
             },
             [
               m("div", { class: "type-title text-content" }, chat.name),
-              m(
-                "div",
-                { class: "type-body text-content-faint" },
-                handoffPhaseText(chat.handoff, agent.harness),
-              ),
+              m("div", { class: "type-body text-content-faint" }, handoffPhaseText(chat.handoff, agent.harness)),
             ],
           );
         }

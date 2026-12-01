@@ -55,11 +55,7 @@ function renderPane(marker: string, text: string, extra = ""): m.Vnode {
     m(
       "pre",
       { class: "overflow-x-auto" },
-      m(
-        "code",
-        { class: "type-caption type-literal break-all whitespace-pre-wrap" },
-        text,
-      ),
+      m("code", { class: "type-caption type-literal break-all whitespace-pre-wrap" }, text),
     ),
   ]);
 }
@@ -157,8 +153,7 @@ export function renderToolBlock(options: {
       ? m(
           "div",
           {
-            class:
-              "tool-call-error-snippet border-t px-2.5 py-0.5 type-caption type-literal text-danger-surface",
+            class: "tool-call-error-snippet border-t px-2.5 py-0.5 type-caption type-literal text-danger-surface",
           },
           errorSnippet,
         )

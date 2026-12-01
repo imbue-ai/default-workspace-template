@@ -31,6 +31,7 @@
  * own: the phone's under-bar carries the switch only while the terminal face is up, to turn back.
  */
 
+import { switchKnobClass, switchTrackClass } from "@imbue/workspace-ui/src/components/Switch";
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatById, getProvisionalChat, setLaunchChoice } from "../models/Chats";
@@ -478,8 +479,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, "Source view"),
         m(
           "span",
-          { class: `ml-auto ${css.SWITCH_TRACK} ${sourceView.on ? css.SWITCH_ON : css.SWITCH_OFF}` },
-          m("span", { class: css.switchKnobClass(sourceView.on) }),
+          { class: `ml-auto ${switchTrackClass(sourceView.on)}` },
+          m("span", { class: switchKnobClass(sourceView.on) }),
         ),
       ],
     );

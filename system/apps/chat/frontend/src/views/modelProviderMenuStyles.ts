@@ -124,31 +124,14 @@ const EFFORT_SEGMENT_SHAPE = `${SEGMENT_SHAPE} h-control-md flex-1`;
 export const EFFORT_SEGMENT = `${EFFORT_SEGMENT_SHAPE} ${SEGMENT_OFF}`;
 export const EFFORT_SEGMENT_ON = `${EFFORT_SEGMENT_SHAPE} ${SEGMENT_ON}`;
 
-// The switch
-/** The shared `Switch`'s look (28 by 16, the knob 2px in from either end), drawn as a picture inside a control that
- *  is the switch itself -- a row, or the Source view toggle with its label -- since a button cannot hold another.
- *  The track; its colour is `SWITCH_ON` / `SWITCH_OFF` below. */
-export const SWITCH_TRACK =
-  "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors duration-base ease-out";
-
-/** The knob, already at the position `on` puts it in. */
-export function switchKnobClass(on: boolean): string {
-  return (
-    "size-3 rounded-full bg-surface-raised shadow-raised transition-transform duration-base ease-out " +
-    (on ? "translate-x-3" : "translate-x-0")
-  );
-}
-
-export const SWITCH_ON = "bg-primary-surface";
-export const SWITCH_OFF = "bg-(--border-strong)";
-
 // The submenus' own content
 /** The search field at the head of the model list. The wrapper positions the magnifier over the
  *  field's own left padding; the field itself is the shared `inputClass`, so its frame, focus
  *  ring and placeholder match every other text field in the workspace. The margin is BELOW it,
  *  separating it from the list it filters -- above it the submenu's own padding is the gap. */
 export const SEARCH_WRAP = "relative mx-1.5 mb-1.5";
-export const SEARCH_ICON = "pointer-events-none absolute left-2.5 top-1/2 z-content -translate-y-1/2 text-content-faint";
+export const SEARCH_ICON =
+  "pointer-events-none absolute left-2.5 top-1/2 z-content -translate-y-1/2 text-content-faint";
 /** Room for the magnifier. */
 export const SEARCH_INPUT_EXTRA = "py-0 pl-8";
 /** The list under the search field, the part of the submenu that scrolls. A slim, always-visible

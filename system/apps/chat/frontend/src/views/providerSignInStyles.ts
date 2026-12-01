@@ -17,6 +17,7 @@
  * if it does not, add it there rather than here.
  */
 
+import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 
 /** The workspace's modal-card chrome (see MODAL_CARD_CLASS in components/Modal.ts) minus its
@@ -92,8 +93,7 @@ export const LEAD = "mb-4 type-body text-content";
 /** A link inside the lead. Where to GET the key, said in the sentence that explains the screen
  *  rather than promoted to a numbered step -- "go to a website if you have not already" is not
  *  half of a two-part procedure. */
-export const LEAD_LINK =
-  "text-accent-surface underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed";
+export const LEAD_LINK = LINK_IN_TEXT_CLASS;
 /** Something to do on the provider's side before the sign-in can work. Under the lead, in full
  *  colour rather than a hint's faint, because skipping it fails the sign-in. */
 export const NOTE =
@@ -147,7 +147,8 @@ export const RAW_VALUE =
 
 /** The device flow's one-time code. Label weight in the literal face: legible enough to read aloud and retype, and
  *  level with the copy button beside it. */
-export const CODE = "flex-1 rounded-sm bg-surface-sunken p-2 text-center type-label type-literal text-content select-all";
+export const CODE =
+  "flex-1 rounded-sm bg-surface-sunken p-2 text-center type-label type-literal text-content select-all";
 
 /** verifying / success / error, one shape for all three.
  *

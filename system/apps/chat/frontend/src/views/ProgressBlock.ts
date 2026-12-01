@@ -173,12 +173,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
             disabled: !canExpand,
             onclick: canExpand ? () => toggleBlockExpanded(stepKey(step.ticket_id)) : undefined,
           },
-          [
-            renderTimelineTitleText(step.title),
-            canExpand
-              ? renderTimelineChevron(isExpanded)
-              : null,
-          ],
+          [renderTimelineTitleText(step.title), canExpand ? renderTimelineChevron(isExpanded) : null],
         ),
         renderStepCaption(step, isExpanded, draft),
         isExpanded

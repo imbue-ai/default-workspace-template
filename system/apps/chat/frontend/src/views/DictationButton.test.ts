@@ -154,7 +154,9 @@ describe("DictationButton", () => {
     const downloaded = mountButton({ state: "load-needed", download: null });
     expect(hoverTooltipText(downloaded.button)).toBe("Dictate once the speech model has loaded (Cmd+Shift+M)");
     expect(downloaded.button.querySelector(".dictation-setup-badge")).not.toBeNull();
-    expect(downloaded.button.querySelector("svg.dictation-glyph")!.classList.contains("text-content-faint")).toBe(true);
+    expect(downloaded.button.querySelector("svg.dictation-glyph")!.classList.contains("text-content-faint")).toBe(
+      true,
+    );
   });
 
   it("wears the badge and the faint glyph in no other state, whatever is still to download", () => {

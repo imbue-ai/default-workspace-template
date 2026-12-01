@@ -449,11 +449,7 @@ export function renderPermissionCard(
       m("div", { class: "permission-request-info min-w-0 flex-1" }, [
         bodyTitle !== null ? m("div", { class: "permission-request-title type-title text-content" }, bodyTitle) : null,
         details.rationale
-          ? m(
-              "div",
-              { class: "permission-request-reason type-caption text-content-secondary" },
-              details.rationale,
-            )
+          ? m("div", { class: "permission-request-reason type-caption text-content-secondary" }, details.rationale)
           : null,
       ]),
     ]),

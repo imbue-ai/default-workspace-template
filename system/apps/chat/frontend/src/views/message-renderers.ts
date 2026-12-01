@@ -3,6 +3,7 @@
  * Used by both ChatPanel and SubagentView.
  */
 
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
@@ -412,11 +413,7 @@ export function renderSubagentCard(
     [
       m("div", { class: "subagent-card-header flex min-w-0 flex-1 items-center gap-2" }, [
         statusIndicator,
-        m(
-          "span",
-          { class: "subagent-card-description truncate type-title text-content" },
-          description,
-        ),
+        m("span", { class: "subagent-card-description truncate type-title text-content" }, description),
         agentType
           ? m("span", { class: badgeClass("neutral", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
           : null,
@@ -429,7 +426,7 @@ export function renderSubagentCard(
         ? m(
             "a",
             {
-              class: `subagent-card-link ${linkBase} text-accent-surface no-underline hover:text-accent-hover hover:underline active:text-accent-pressed`,
+              class: `subagent-card-link ${linkBase} ${LINK_CLASS}`,
               href: "javascript:void(0)",
               onclick(e: Event) {
                 e.preventDefault();
@@ -553,13 +550,17 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
               offer.label,
             ),
           ];
-  return m("div", { class: "message-auth-recovered rounded-lg bg-neutral-subtle-surface px-3 py-2 text-content-secondary" }, [
-    m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
-    m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-secondary" }, [
-      m("summary", { class: "cursor-pointer" }, "See details"),
-      m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
-    ]),
-  ]);
+  return m(
+    "div",
+    { class: "message-auth-recovered rounded-lg bg-neutral-subtle-surface px-3 py-2 text-content-secondary" },
+    [
+      m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
+      m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-secondary" }, [
+        m("summary", { class: "cursor-pointer" }, "See details"),
+        m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
+      ]),
+    ],
+  );
 }
 
 /** The grey note shown under a provider-fault API error: the failure is the model
@@ -613,7 +614,10 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
           }
         },
       },
-      [m("span", { class: "tool-call-chevron inline-flex" }, m.trust(icon("chevron-right", { size: 12 }))), "thinking"],
+      [
+        m("span", { class: "tool-call-chevron inline-flex" }, m.trust(icon("chevron-right", { size: 12 }))),
+        "thinking",
+      ],
     ),
     body,
   ]);
@@ -775,21 +779,21 @@ function appendEventParts(
       // throwing a sign-in screen over whatever the user was doing.
       children.push(
         onLineAsBox(
-          m("div", { class: "message-api-error rounded-lg bg-danger-subtle-surface px-3 py-2 text-danger-subtle-content" }, [
-            m(MarkdownContent, {
-              content: textContent,
-              requestedAt: event.timestamp,
-              expansionKeyPrefix: event.event_id,
-            }),
-            event.is_provider_fault
-              ? m(
-                  "div",
-                  { class: API_ERROR_NOTE_CLASS },
-                  providerFaultNote(event.api_error_kind),
-                )
-              : null,
-            event.is_auth_error ? renderReauthAction(chatId) : null,
-          ]),
+          m(
+            "div",
+            { class: "message-api-error rounded-lg bg-danger-subtle-surface px-3 py-2 text-danger-subtle-content" },
+            [
+              m(MarkdownContent, {
+                content: textContent,
+                requestedAt: event.timestamp,
+                expansionKeyPrefix: event.event_id,
+              }),
+              event.is_provider_fault
+                ? m("div", { class: API_ERROR_NOTE_CLASS }, providerFaultNote(event.api_error_kind))
+                : null,
+              event.is_auth_error ? renderReauthAction(chatId) : null,
+            ],
+          ),
           placement,
         ),
       );

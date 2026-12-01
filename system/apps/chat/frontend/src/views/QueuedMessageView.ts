@@ -190,8 +190,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
       m(
         "span",
         {
-          class:
-            "queued-header-label min-w-0 truncate type-caption font-medium text-content-secondary",
+          class: "queued-header-label min-w-0 truncate type-caption font-medium text-content-secondary",
         },
         "Queued messages",
       ),

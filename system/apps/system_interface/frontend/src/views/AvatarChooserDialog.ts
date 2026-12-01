@@ -7,6 +7,7 @@
  * workspace's selection; every window, this one included, follows the shell's broadcast.
  */
 
+import { LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
@@ -153,7 +154,7 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
           : m(
               "a",
               {
-                class: "type-caption mt-2 inline-block text-accent-surface underline",
+                class: `type-caption mt-2 inline-block ${LINK_IN_TEXT_CLASS}`,
                 "data-avatar-source": "",
                 href: avatarSourceUrl(selected.id),
                 ...hoverTooltipAttrs(selected.source_path),

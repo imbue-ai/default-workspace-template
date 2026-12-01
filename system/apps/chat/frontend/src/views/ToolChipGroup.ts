@@ -292,8 +292,7 @@ function renderPaneNote(marker: string, state: "loading" | "unavailable", extra 
   return m(
     "div",
     {
-      class:
-        `${marker} tool-call-payload-note py-0.5 type-caption italic text-content-secondary ${extra}`.trim(),
+      class: `${marker} tool-call-payload-note py-0.5 type-caption italic text-content-secondary ${extra}`.trim(),
     },
     state === "loading" ? "Loading…" : "No longer available",
   );

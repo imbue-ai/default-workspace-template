@@ -129,12 +129,7 @@ export function renderHandoffNode(
           disabled: !canExpand,
           onclick: canExpand ? () => toggleBlockExpanded(options.expansionKey) : undefined,
         },
-        [
-          renderTimelineTitleText(title),
-          canExpand
-            ? renderTimelineChevron(isExpanded)
-            : null,
-        ],
+        [renderTimelineTitleText(title), canExpand ? renderTimelineChevron(isExpanded) : null],
       ),
       isExpanded
         ? m(
@@ -203,9 +198,7 @@ export function renderFramedHandoffNode(
     "div",
     {
       key: frame.key,
-      class:
-        (frame.extraClass === undefined ? "" : `${frame.extraClass} `) +
-        "progress-block type-body",
+      class: (frame.extraClass === undefined ? "" : `${frame.extraClass} `) + "progress-block type-body",
     },
     m(
       "div",

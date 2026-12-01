@@ -748,7 +748,11 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       fetchScreenCapture(chatId);
       return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
         m("p", { class: "type-heading text-content" }, "No conversation data"),
-        m("p", { class: "text-content-secondary" }, "This agent has no Claude session. It may have crashed on startup."),
+        m(
+          "p",
+          { class: "text-content-secondary" },
+          "This agent has no Claude session. It may have crashed on startup.",
+        ),
         screenLoading
           ? m("p", { class: "text-content-secondary" }, "Loading terminal output...")
           : screenContent
@@ -804,7 +808,11 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             "div",
             { class: "message-list-stale-notice flex items-center gap-3 border-b border-default px-3 py-1.5" },
             [
-              m("span", { class: "type-body text-danger-surface" }, `Couldn't refresh this conversation: ${load.error}`),
+              m(
+                "span",
+                { class: "type-body text-danger-surface" },
+                `Couldn't refresh this conversation: ${load.error}`,
+              ),
               m(
                 Button,
                 { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },

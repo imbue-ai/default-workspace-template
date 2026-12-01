@@ -89,7 +89,11 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
             m("span", { class: "background-tasks-line__label truncate" }, waitSummary(tasks.length)),
             oldestElapsed === null
               ? null
-              : m("span", { class: "background-tasks-line__elapsed flex-none text-content-faint" }, `· ${oldestElapsed}`),
+              : m(
+                  "span",
+                  { class: "background-tasks-line__elapsed flex-none text-content-faint" },
+                  `· ${oldestElapsed}`,
+                ),
             m(
               "span",
               { class: `flex-none text-content-faint transition-transform ${isExpanded ? "rotate-180" : ""}` },
@@ -107,8 +111,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
                   "li",
                   {
                     key: `${task.source}-${task.harness}-${task.id}`,
-                    class:
-                      "background-tasks-line__task flex items-center gap-2 type-caption text-content-secondary",
+                    class: "background-tasks-line__task flex items-center gap-2 type-caption text-content-secondary",
                   },
                   [
                     m(
@@ -118,7 +121,11 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
                     ),
                     elapsed === null
                       ? null
-                      : m("span", { class: "background-tasks-line__task-elapsed flex-none text-content-faint" }, elapsed),
+                      : m(
+                          "span",
+                          { class: "background-tasks-line__task-elapsed flex-none text-content-faint" },
+                          elapsed,
+                        ),
                   ],
                 );
               }),
