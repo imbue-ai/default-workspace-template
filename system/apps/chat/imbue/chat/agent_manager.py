@@ -4717,9 +4717,15 @@ class AgentManager:
     def _settle_what_the_keys_last_call_left(
         self, key: RecurringChatKey, call: RecurrenceCall
     ) -> RecurrenceRefused | None:
-        """Before a call is taken in, finish what the key's last call left in this process: a commit that could not
-        write the record, the archival of a previous agent that failed at its commit, and a stuck undo (spec section
-        6.2's warning). The refusal of the call when the commit or the undo fails again, else None."""
+        """Before a call is taken in, settle a call in flight on the key that no call of this process runs (spec
+        section 6.3), and finish what the key's last call left in this process: a commit that could not write the
+        record, the archival of a previous agent that failed at its commit, and a stuck undo (spec section 6.2's
+        warning). The refusal of the call when the settle, the commit or the undo fails again, else None."""
+        if not self._settle_call_left_in_flight_on_arrival(key):
+            return RecurrenceRefused(
+                reason=RecurrenceRefusalReason.CONVERGING,
+                detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
+            )
         with self._lock:
             running = self._recurrence_calls_by_key.get(key)
             unfinished = (
@@ -4749,10 +4755,30 @@ class AgentManager:
             detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
         )
 
+    def _settle_call_left_in_flight_on_arrival(self, key: RecurringChatKey) -> bool:
+        """Settle the key's call in flight that no call of this process runs, in the arriving call's thread, after
+        waiting for a settle of the key already running; False when the call could not be settled."""
+        while True:
+            with self._lock:
+                running = self._recurrence_settles_by_key.get(key)
+                claimed = self._claim_call_left_in_flight_locked(key) if running is None else None
+            if running is None:
+                break
+            running.done.wait()
+        return claimed is None or self._settle_call_left_in_flight(claimed)
+
     def _claim_calls_left_in_flight_locked(self) -> tuple[_RecurrenceSettle, ...]:
-        """Claim every call in flight that no call of this process runs, for a settle each, once mngr's agents have
-        been read: an empty listing would read every next agent as absent. A secondary chat app settles nothing.
-        Lock held."""
+        """Claim every key's call in flight that no call of this process runs, for a settle each. Lock held."""
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return ()
+        claimed = (self._claim_call_left_in_flight_locked(key) for key in recurring_chats.chats)
+        return tuple(settle for settle in claimed if settle is not None)
+
+    def _claim_call_left_in_flight_locked(self, key: RecurringChatKey) -> _RecurrenceSettle | None:
+        """Claim the key's call in flight for a settle, when no call of this process runs it, and only once mngr's
+        agents have been read: an empty listing would read every next agent as absent. A secondary chat app settles
+        nothing. Lock held."""
         recurring_chats = self._recurring_chats
         if (
             self._is_secondary
@@ -4760,21 +4786,21 @@ class AgentManager:
             or not self._is_agent_list_known
             or isinstance(recurring_chats, RecurringChatsError)
         ):
-            return ()
-        claimed: list[_RecurrenceSettle] = []
-        for key, entry in recurring_chats.chats.items():
-            if (
-                entry.in_flight is None
-                or key in self._recurrence_calls_by_key
-                or key in self._recurrence_settles_by_key
-            ):
-                continue
-            running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
-            settle = _RecurrenceSettle(key=key, in_flight=entry.in_flight, running=running, done=threading.Event())
-            self._recurrence_settles_by_key[key] = settle
-            self._recurrence_calls_by_key[key] = running
-            claimed.append(settle)
-        return tuple(claimed)
+            return None
+        entry = recurring_chats.chats.get(key)
+        if (
+            entry is None
+            or entry.in_flight is None
+            or key in self._recurrence_calls_by_key
+            or key in self._recurrence_settles_by_key
+            or key in self._stuck_recurrence_undos_by_key
+        ):
+            return None
+        running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
+        settle = _RecurrenceSettle(key=key, in_flight=entry.in_flight, running=running, done=threading.Event())
+        self._recurrence_settles_by_key[key] = settle
+        self._recurrence_calls_by_key[key] = running
+        return settle
 
     def _start_settles(self, settles: Sequence[_RecurrenceSettle]) -> None:
         """Settle each claimed call on a thread of its own, as a handoff resumes."""
