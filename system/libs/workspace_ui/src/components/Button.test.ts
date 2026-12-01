@@ -34,7 +34,7 @@ describe("Button readonly option", () => {
     const element = renderButton({});
     expect(element.getAttribute("aria-disabled")).toBeNull();
     expect(element.classList.contains("cursor-pointer")).toBe(true);
-    expect(element.classList.contains("aria-disabled:opacity-40")).toBe(true);
+    expect(element.classList.contains("aria-disabled:opacity-disabled")).toBe(true);
   });
 
   it("stays a real enabled <button> (not disabled), so hover/focus events still fire", () => {
@@ -66,22 +66,19 @@ describe("Button lifecycle passthrough", () => {
   });
 });
 
-describe("Button quiet option", () => {
-  it("swaps the medium weight for regular, emitting exactly one weight utility", () => {
-    const quiet = renderButton({ quiet: true });
-    expect(quiet.classList.contains("font-regular")).toBe(true);
-    expect(quiet.classList.contains("font-medium")).toBe(false);
-    const standard = renderButton({});
-    expect(standard.classList.contains("font-medium")).toBe(true);
-    expect(standard.classList.contains("font-regular")).toBe(false);
+describe("Button text", () => {
+  it("is the control type role, with no weight of its own to fight it", () => {
+    const element = renderButton({});
+    expect(element.classList.contains("type-control")).toBe(true);
+    expect(Array.from(element.classList).filter((name) => name.startsWith("font-"))).toEqual([]);
   });
 });
 
 describe("Button selected option", () => {
-  it("swaps the ghost palette for the accent tint, dropping the hover utilities", () => {
+  it("swaps the ghost palette for the selected fill, dropping the hover utilities", () => {
     const element = renderButton({ variant: "ghost", selected: true });
     expect(element.classList.contains("bg-fill-selected")).toBe(true);
-    expect(element.classList.contains("text-primary-surface")).toBe(true);
+    expect(element.classList.contains("text-content")).toBe(true);
     const hoverUtilities = Array.from(element.classList).filter((name) => name.includes("hover:"));
     expect(hoverUtilities).toEqual([]);
   });
