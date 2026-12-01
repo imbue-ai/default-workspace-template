@@ -143,7 +143,7 @@ const mocks = vi.hoisted(() => {
       onProblem(problem: unknown): void;
     },
     // What the probe at mount says of the speech model: on this device unless a test says otherwise.
-    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" })),
+    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
     // The page's speech models: a real query client and a stand-in for the models over it, both made afresh
     // for each dictation test.
@@ -320,7 +320,7 @@ vi.mock("@imbue/workspace-voice/src/support", async (importOriginal) => ({
   isDictationSupported: () => mocks.isDictationSupported,
   pageDictationOptions: (_storage: unknown, _basePath: string, _pageUrl: string, deviceClass: string) => {
     mocks.dictationDeviceClasses.push(deviceClass);
-    return { engineId: "moonshine-base", preferredDevice: null, assetBase: "https://chat.test/assets/voice/" };
+    return { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
   },
 }));
 vi.mock("@imbue/workspace-voice/src/downloadProbe", () => ({
@@ -330,6 +330,7 @@ vi.mock("@imbue/workspace-voice/src/readyChime", () => ({ createReadyChime: () =
 
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { jsonBlock } from "@imbue/workspace-ui/src/element_reference";
+import type { SpeechModel } from "@imbue/workspace-voice/src/speechModel";
 import { isApplePlatform } from "@imbue/workspace-voice/src/support";
 import { EngineLoadError } from "@imbue/workspace-voice/src/workerClient";
 import { handoffStateFixture } from "../models/chatSnapshotFixture";
@@ -356,11 +357,11 @@ type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unk
  *  the test's client, which the test settles through ``loads``; discovery answers when the test says. */
 interface FakeSpeechModels {
   /** Every load a request started, in order, each for the test to settle. */
-  readonly loads: { resolve(model: { device: "wasm" }): void; reject(error: Error): void }[];
+  readonly loads: { resolve(model: SpeechModel): void; reject(error: Error): void }[];
   finishDiscovery(): void;
-  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<{ device: "wasm" }> };
+  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<SpeechModel> };
   progressQueryKey(): readonly unknown[];
-  request: ReturnType<typeof vi.fn<() => Promise<{ device: "wasm" }>>>;
+  request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
 
@@ -2978,9 +2979,9 @@ describe("MessageInput on a chat whose account was signed out", () => {
 
 describe("MessageInput dictation", () => {
   const CHAT = "agent-dictating";
-  const LOAD_KEY = ["speech-model", "moonshine-base", null];
-  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base", null];
-  const LOADED = { device: "wasm" } as const;
+  const LOAD_KEY = ["speech-model", "moonshine-base"];
+  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base"];
+  const LOADED: SpeechModel = { engineId: "moonshine-base" };
 
   /** The page's speech models over the test's query client, standing in for the worker. */
   function fakeSpeechModels(): FakeSpeechModels {
@@ -2992,7 +2993,7 @@ describe("MessageInput dictation", () => {
     const loadQueryOptions = () => ({
       queryKey: LOAD_KEY,
       queryFn: () =>
-        new Promise<{ device: "wasm" }>((resolve, reject) => {
+        new Promise<SpeechModel>((resolve, reject) => {
           loads.push({ resolve, reject });
         }),
     });
@@ -3013,7 +3014,7 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
     const { createVoiceQueryClient } = await vi.importActual<typeof import("@imbue/workspace-voice/src/speechModel")>(
@@ -3068,7 +3069,7 @@ describe("MessageInput dictation", () => {
   /** A composer on a page whose speech model is not loaded, once the page knows it: the probe has answered
    *  (``isDownloaded``), and so has discovery unless ``isDiscovered`` is false. */
   async function composerWithoutModel({ isDownloaded = false, isDiscovered = true } = {}) {
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 66_910_619 });
     const mounted = unmountedComposer();
     putOnPage(mounted.render);
     await settled();
@@ -3848,7 +3849,7 @@ describe("MessageInput dictation", () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
       stopDictationWhenHidden();
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
 
       const tree = render();
@@ -3864,7 +3865,7 @@ describe("MessageInput dictation", () => {
     it("takes a failed load's notice down once the model is seen loaded", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(render(), "message-input-dictation-notice")!.attrs!["data-dictation-problem"]).toBe("engine");
       // What the worker's word that another panel's load finished does to the page's cache.
@@ -3960,7 +3961,7 @@ describe("MessageInput dictation", () => {
       expect(isLoadShown(asking.render())).toBe(true);
       expect(isLoadShown(other.render())).toBe(false);
       expect(micState(other.render())).toBe("load-needed");
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(asking.render(), "message-input-dictation-notice")).toBeDefined();
       expect(findByClass(other.render(), "message-input-dictation-notice")).toBeUndefined();

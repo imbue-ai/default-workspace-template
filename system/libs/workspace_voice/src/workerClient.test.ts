@@ -40,25 +40,20 @@ afterEach(() => {
 });
 
 describe("the engine worker client", () => {
-  it("asks for the engine and resolves with the device once the worker says ready, reporting progress", async () => {
+  it("asks for the engine and resolves once the worker says ready, reporting progress", async () => {
     const { port, client } = connect();
     const progress: [number, number][] = [];
-    const load = client.load("webgpu", (loaded, total) => progress.push([loaded, total]));
-    expect(port.sent[0].message).toEqual({
-      type: "load",
-      engineId: "moonshine-base",
-      preferredDevice: "webgpu",
-      assetBase: ASSET_BASE,
-    });
+    const load = client.load((loaded, total) => progress.push([loaded, total]));
+    expect(port.sent[0].message).toEqual({ type: "load", engineId: "moonshine-base", assetBase: ASSET_BASE });
     port.answer({ type: "progress", loadedBytes: 10, totalBytes: 100 });
-    port.answer({ type: "ready", engineId: "moonshine-base", device: "wasm" });
-    await expect(load).resolves.toBe("wasm");
+    port.answer({ type: "ready", engineId: "moonshine-base" });
+    await expect(load).resolves.toBeUndefined();
     expect(progress).toEqual([[10, 100]]);
   });
 
   it("rejects a load the worker could not do, naming the file when a download failed", async () => {
     const { port, client } = connect();
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     port.answer({
       type: "load-error",
       message: "config.json does not match its pinned SHA-256",
@@ -101,12 +96,12 @@ describe("the engine worker client", () => {
     expect(await settledFirst).toBeInstanceOf(EngineWorkerLostError);
     expect(client.isDead).toBe(true);
     await expect(client.transcribe(new Float32Array(4))).rejects.toBeInstanceOf(EngineWorkerLostError);
-    await expect(client.load(null, () => undefined)).rejects.toBeInstanceOf(EngineWorkerLostError);
+    await expect(client.load(() => undefined)).rejects.toBeInstanceOf(EngineWorkerLostError);
   });
 
   it("takes a load that goes quiet for a lost worker, but not one that keeps reporting", async () => {
     const { port, client } = connect({ loadStallTimeoutMs: 1000 });
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     const settled = load.catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(900);
     port.answer({ type: "progress", loadedBytes: 1, totalBytes: 2 });
@@ -121,7 +116,7 @@ describe("the engine worker client", () => {
 
   it("dies on the worker's own error, failing what is pending", async () => {
     const { port, client } = connect();
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     port.onerror?.({ message: "boom" } as ErrorEvent);
     await expect(load).rejects.toThrow("boom");
     expect(client.isDead).toBe(true);
@@ -157,14 +152,14 @@ describe("the engine worker client", () => {
 
   it("takes a hello for neither the answer to a load nor word of one", async () => {
     const { port, client } = connect({ loadStallTimeoutMs: 1000 });
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     let isSettled = false;
     const settle = (): void => {
       isSettled = true;
     };
     load.then(settle, settle);
     await vi.advanceTimersByTimeAsync(900);
-    port.answer({ type: "hello", loaded: { engineId: "moonshine-base", device: "wasm" } });
+    port.answer({ type: "hello", loaded: { engineId: "moonshine-base" } });
     await vi.advanceTimersByTimeAsync(99);
     expect(isSettled).toBe(false);
     expect(client.isDead).toBe(false);
@@ -178,7 +173,7 @@ describe("the engine worker client", () => {
     const stalled = connect({ loadStallTimeoutMs: 1000 });
     const onStalled = vi.fn();
     stalled.client.onLost(onStalled);
-    const load = stalled.client.load(null, () => undefined).catch((e: unknown) => e);
+    const load = stalled.client.load(() => undefined).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(1000);
     expect(await load).toBeInstanceOf(EngineWorkerLostError);
     expect(onStalled).toHaveBeenCalledTimes(1);
