@@ -4830,14 +4830,20 @@ class AgentManager:
     def _settle_call_left_in_flight_on_arrival(self, key: RecurringChatKey) -> bool:
         """Settle the key's call in flight that no call of this process runs, in the arriving call's thread, after
         waiting for a settle of the key already running; False when the call could not be settled."""
-        while True:
-            with self._lock:
-                running = self._recurrence_settles_by_key.get(key)
-                claimed = self._claim_call_left_in_flight_locked(key) if running is None else None
-            if running is None:
-                break
+        running, claimed = self._running_settle_or_claim(key)
+        while running is not None:
             running.done.wait()
+            running, claimed = self._running_settle_or_claim(key)
         return claimed is None or self._settle_call_left_in_flight(claimed)
+
+    def _running_settle_or_claim(
+        self, key: RecurringChatKey
+    ) -> tuple[_RecurrenceSettle | None, _RecurrenceSettle | None]:
+        """The key's settle already running, or else the settle this claims for the key's call left in flight, if
+        any, in one hold of the lock."""
+        with self._lock:
+            running = self._recurrence_settles_by_key.get(key)
+            return running, self._claim_call_left_in_flight_locked(key) if running is None else None
 
     def _claim_calls_left_in_flight_locked(self) -> tuple[_RecurrenceSettle, ...]:
         """Claim every key's call in flight that no call of this process runs, for a settle each. Lock held."""
