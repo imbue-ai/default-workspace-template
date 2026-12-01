@@ -14433,6 +14433,43 @@ def test_a_recurrence_whose_step_raises_an_error_no_step_names_is_undone_and_its
     assert answer_to_the_repeat.answer.recurrence == 2
 
 
+# The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_recurrence_whose_undo_after_an_error_no_step_names_fails_is_left_stuck_and_its_callers_get_that_error(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    loguru_records: list[str],
+) -> None:
+    """Spec section 6.2's warning: the undo's own failure is logged and does not hide the error the callers get. The
+    call stays in flight, keeping no answer, and the key's next call, here a repeat of it, runs the undo again and
+    is then taken in."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    is_failing = threading.Event()
+    is_failing.set()
+    _fail_next_agents_watch(chat, is_failing)
+    mngr.refuse("destroy", "destroy ")
+    call = _digest_call()
+    try:
+        with pytest.raises(OSError, match="the next agent's transcript cannot be opened"):
+            chat.manager.new_recurrence(_DIGEST_KEY, call)
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record = chat.record_store.read(chat.chat_id)
+        mngr.stop_refusing("destroy")
+        is_failing.clear()
+        answer_to_the_repeat = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        chat.manager.stop()
+
+    assert entry.in_flight is not None and entry.in_flight.request_id == call.request_id
+    assert entry.in_flight.failure is None
+    assert entry.last_request is not None and entry.last_request.request_id == _DIGEST_FIRST_REQUEST_ID
+    assert record is not None and record.handoff is not None
+    assert any(record.startswith("ERROR") and "could not be destroyed" in record for record in loguru_records)
+    assert answer_to_the_repeat.answer.recurrence == 2
+
+
 def test_a_recurrence_whose_undo_fails_answers_failed_keeps_no_answer_and_leaves_the_call_in_flight(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
