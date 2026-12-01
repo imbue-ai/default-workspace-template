@@ -88,6 +88,7 @@ from imbue.chat.chat_handoffs import HandoffDeps
 from imbue.chat.chat_handoffs import HandoffRunner
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
+from imbue.chat.chat_handoffs import archived_agent_name
 from imbue.chat.chat_handoffs import cancel_refused_detail
 from imbue.chat.chat_handoffs import converging_detail
 from imbue.chat.chat_handoffs import create_command_env
@@ -112,6 +113,9 @@ from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
 from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
+from imbue.chat.chat_recurrences import LeftInFlightFindings
+from imbue.chat.chat_recurrences import LeftInFlightSettlement
+from imbue.chat.chat_recurrences import NextAgentFinding
 from imbue.chat.chat_recurrences import OwedArchival
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
@@ -145,6 +149,7 @@ from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
+from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.chat_recurrences import take_up_refusal
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
@@ -1498,6 +1503,21 @@ class _RunningRecurrenceCall(FrozenModel):
     )
 
 
+class _RecurrenceSettle(FrozenModel):
+    """A settle of a call in flight on a key that no call of this process runs: an earlier process's, or one whose
+    thread died (spec section 6.3). It holds the key from its claim until it lets go."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    key: RecurringChatKey = Field(description="The key whose call it settles")
+    in_flight: RecurrenceCallInFlight = Field(description="The call it settles, as the key's entry named it")
+    running: _RunningRecurrenceCall = Field(
+        description="The settle's registration as the key's running call, through which the closes a commit reaches "
+        "find the key"
+    )
+    done: threading.Event = Field(description="Set once the settle has let go of the key")
+
+
 class _RecurrenceAdmission(FrozenModel):
     """What one call of ``new_recurrence`` is to do once the lock is released."""
 
@@ -1741,12 +1761,15 @@ class AgentManager:
     # of that read, which leaves the file unwritten for good and every call of ``new_recurrence`` refused.
     _recurring_chats_store: RecurringChatsStore
     _recurring_chats: RecurringChatsFile | RecurringChatsError
-    # Lists mngr's agents afresh, outside the lock: what confirms that a key's chat is gone (reading 9).
+    # Lists mngr's agents afresh, outside the lock: the first read of the agent list, and what confirms that a key's
+    # chat is gone (reading 9).
     _agent_lister: Callable[[], Sequence[AgentInfo]]
     # How many ended recurrences pruning keeps of each recurring chat; None keeps every one.
     _kept_recurrences: int | None
     # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
+    # The settles of calls left in flight now running, by key; a call for the key waits for its settle.
+    _recurrence_settles_by_key: dict[RecurringChatKey, _RecurrenceSettle]
     # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
     _stuck_recurrence_undos_by_key: dict[RecurringChatKey, RecurrenceUndo]
     # The previous agents whose archival failed at a key's commits, which the key's next call archives first.
@@ -2063,6 +2086,7 @@ class AgentManager:
             manager._recurring_chats = e
         manager._kept_recurrences = kept_recurrences
         manager._recurrence_calls_by_key = {}
+        manager._recurrence_settles_by_key = {}
         manager._agent_lister = agent_lister
         manager._stuck_recurrence_undos_by_key = {}
         manager._owed_archivals_by_key = {}
@@ -4778,6 +4802,136 @@ class AgentManager:
             reason=RecurrenceRefusalReason.CONVERGING,
             detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
         )
+
+    def _claim_calls_left_in_flight_locked(self) -> tuple[_RecurrenceSettle, ...]:
+        """Claim every call in flight that no call of this process runs, for a settle each, once mngr's agents have
+        been read: an empty listing would read every next agent as absent. A secondary chat app settles nothing.
+        Lock held."""
+        recurring_chats = self._recurring_chats
+        if (
+            self._is_secondary
+            or self._handoff_capabilities is None
+            or not self._is_agent_list_known
+            or isinstance(recurring_chats, RecurringChatsError)
+        ):
+            return ()
+        claimed: list[_RecurrenceSettle] = []
+        for key, entry in recurring_chats.chats.items():
+            if (
+                entry.in_flight is None
+                or key in self._recurrence_calls_by_key
+                or key in self._recurrence_settles_by_key
+            ):
+                continue
+            running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
+            settle = _RecurrenceSettle(key=key, in_flight=entry.in_flight, running=running, done=threading.Event())
+            self._recurrence_settles_by_key[key] = settle
+            self._recurrence_calls_by_key[key] = running
+            claimed.append(settle)
+        return tuple(claimed)
+
+    def _start_settles(self, settles: Sequence[_RecurrenceSettle]) -> None:
+        """Settle each claimed call on a thread of its own, as a handoff resumes."""
+        for settle in settles:
+            try:
+                self._creation_cg.start_new_thread(
+                    target=self._settle_call_left_in_flight,
+                    args=(settle,),
+                    name=f"recurrence-settle-{settle.key[:20]}",
+                    is_checked=False,
+                )
+            except ConcurrencyGroupError as e:
+                _loguru_logger.warning("Recurring chat {}: its call left in flight was not settled: {}", settle.key, e)
+                self._let_go_of_settle(settle)
+
+    def _settle_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """Settle a call in flight that no call of this process runs (spec section 6.3), then let go of its key;
+        whether it was settled."""
+        try:
+            return self._settle_claimed_call(settle)
+        finally:
+            self._let_go_of_settle(settle)
+
+    def _let_go_of_settle(self, settle: _RecurrenceSettle) -> None:
+        with self._lock:
+            self._recurrence_settles_by_key.pop(settle.key, None)
+            if self._recurrence_calls_by_key.get(settle.key) is settle.running:
+                del self._recurrence_calls_by_key[settle.key]
+        settle.done.set()
+
+    def _settle_claimed_call(self, settle: _RecurrenceSettle) -> bool:
+        findings = self._findings_of_call_left_in_flight(settle)
+        if findings is None:
+            return False
+        match settlement_of_call_left_in_flight(findings):
+            case LeftInFlightSettlement.CLEAR_CALL:
+                return self._clear_call_left_in_flight(settle)
+            case _:
+                return False
+
+    def _findings_of_call_left_in_flight(self, settle: _RecurrenceSettle) -> LeftInFlightFindings | None:
+        """What the record and mngr show of the call; None when the next agent's transcript cannot be read, which
+        leaves the call for the key's next call to settle."""
+        in_flight = settle.in_flight
+        with self._lock:
+            entry = self._recurring_chats_locked().chats.get(settle.key)
+            record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
+            handoff = record.handoff if record is not None else None
+            is_call_on_record = handoff is not None and handoff.handoff_id == in_flight.handoff_id
+            is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
+            previous = (
+                next((agent for agent in record.agents if agent.seq == handoff.retiring_seq), None)
+                if record is not None and handoff is not None and is_call_on_record
+                else None
+            )
+            previous_state = self._agents.get(previous.agent_id) if previous is not None else None
+            is_previous_agent_archived = (
+                previous is not None
+                and handoff is not None
+                and previous_state is not None
+                and previous_state.name == archived_agent_name(previous.seq, handoff.chat_name, previous.agent_id)
+            )
+        next_agent = self._next_agent_finding(in_flight.next_agent_id)
+        if next_agent is None:
+            return None
+        return LeftInFlightFindings(
+            is_chat_being_created=in_flight.handoff_id is None,
+            is_call_on_record=is_call_on_record,
+            is_next_agent_on_record=is_next_agent_on_record,
+            next_agent=next_agent,
+            is_previous_agent_archived=is_previous_agent_archived,
+        )
+
+    def _next_agent_finding(self, agent_id: str) -> NextAgentFinding | None:
+        """Whether mngr lists the agent, and whether its transcript holds a genuine user turn; None when the
+        transcript cannot be read."""
+        agent_info = self.get_agent_info_by_id(agent_id)
+        if agent_info is None:
+            return NextAgentFinding.ABSENT
+        try:
+            events = self._watch_through_switch_capabilities(agent_info).get_all_events()
+        except (HandoffError, OSError) as e:
+            _loguru_logger.warning("Agent {}'s transcript could not be read to settle its call: {}", agent_id, e)
+            return None
+        return NextAgentFinding.WITH_TURN if has_user_turn(events) else NextAgentFinding.WITHOUT_TURN
+
+    def _clear_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """Clear a call that only the key's entry names, keeping no answer for it: the restart undid it."""
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(settle.key)
+            if entry is None or entry.in_flight != settle.in_flight:
+                return True
+            try:
+                self._write_recurring_chats_locked(
+                    recurring_chats.with_entry(settle.key, entry_of_replacement_undone(entry, None))
+                )
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: its call left in flight could not be cleared: {}", settle.key, e
+                )
+                return False
+        return True
 
     def _agent_the_call_replaces_locked(self, key: RecurringChatKey, call: RecurrenceCall) -> AgentStateItem | None:
         """The tracked agent the key's chat runs on, or for a key with no chat the one the chat the call names to take
@@ -7602,7 +7756,7 @@ class AgentManager:
     def _initial_discover(self) -> None:
         """Perform initial agent discovery and start per-agent tracking."""
         try:
-            self._adopt_initial_listing(discover_agents())
+            self._adopt_initial_listing(self._agent_lister())
         except (OSError, ValueError, RuntimeError, MngrError) as e:
             _loguru_logger.opt(exception=e).error("Initial agent discovery failed")
 
@@ -7622,6 +7776,7 @@ class AgentManager:
                 self._agents[agent_info.id] = agent_state
             self._is_agent_list_known = True
             opened_main_chat = self._open_main_chat_on_upgrade_locked()
+            settles = self._claim_calls_left_in_flight_locked()
             labels_by_chat_id = {
                 self._chat_id_of_agent_locked(agent_info.id): agent_info.labels
                 for agent_info in agents
@@ -7630,6 +7785,7 @@ class AgentManager:
         self._auto_open.seed_at_startup(labels_by_chat_id)
         if opened_main_chat is not None:
             self._publish_seeded_chat(opened_main_chat)
+        self._start_settles(settles)
 
         for agent_info in agents:
             self._ensure_activity_tracking(agent_info.id)
