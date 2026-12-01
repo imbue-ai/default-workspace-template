@@ -1268,14 +1268,29 @@ def _started_of_replacement(replacement: RecurrenceReplacement) -> RecurrenceSta
         chat_id=replacement.chat_id,
         name=handoff.chat_name,
         display_name=handoff.chat_title,
-        answer=StartedRecurrenceAnswer(
-            outcome=RecurrenceOutcome.STARTED,
-            agent_id=handoff.next_agent_id,
-            recurrence=replacement.recurrence,
-            is_chat_created=False,
-            is_busy_replaced=replacement.is_busy_replaced,
-            opening_event_id=agent_switch_event_id(replacement.chat_id, replacement.retiring.seq),
+        answer=replacement_started_answer(
+            replacement.chat_id,
+            handoff.next_agent_id,
+            replacement.recurrence,
+            replacement.retiring.seq,
+            replacement.is_busy_replaced,
         ),
+    )
+
+
+@pure
+def replacement_started_answer(
+    chat_id: ChatId, next_agent_id: str, recurrence: int, retiring_seq: int, is_busy_replaced: bool
+) -> StartedRecurrenceAnswer:
+    """The answer of a call that replaced its chat's agent, as the key keeps it for a repeat: the recurrence opens on
+    the switch after the previous agent's segment."""
+    return StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id=next_agent_id,
+        recurrence=recurrence,
+        is_chat_created=False,
+        is_busy_replaced=is_busy_replaced,
+        opening_event_id=agent_switch_event_id(chat_id, retiring_seq),
     )
 
 

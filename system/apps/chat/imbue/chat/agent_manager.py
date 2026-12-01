@@ -150,6 +150,7 @@ from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_of_committed_call
 from imbue.chat.chat_recurrences import replacement_refusal
+from imbue.chat.chat_recurrences import replacement_started_answer
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.chat_recurrences import swap_name
 from imbue.chat.chat_recurrences import take_up_refusal
@@ -5086,16 +5087,13 @@ class AgentManager:
             return settle.key not in self._recurring_chats_locked().chats
 
     def _commit_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """Commit a call whose recurrence started before the restart (spec section 6.3, rows 3 and 4)."""
+        """Commit a call whose recurrence started before the restart (spec section 6.3, rows 3 and 4). A record that
+        lists a next agent mngr no longer lists gives no replacement to commit through, whose steps need that agent's
+        names: the commit then stands as the record has it."""
         handoff = read.handoff
         previous = read.previous
         if handoff is None or previous is None:
-            _loguru_logger.error(
-                "Recurring chat {}: its record lists the next agent, which mngr no longer lists, so its commit cannot "
-                "be finished",
-                settle.key,
-            )
-            return False
+            return self._finish_file_of_commit_on_record(settle)
         in_flight = settle.in_flight
         replacement = RecurrenceReplacement(
             key=settle.key,
@@ -5116,6 +5114,49 @@ class AgentManager:
         return self._recurrence_runner().commit_left_in_flight(
             replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
         )
+
+    def _finish_file_of_commit_on_record(self, settle: _RecurrenceSettle) -> bool:
+        """Finish the pointer file's part of a commit whose record lists its next agent (spec section 6.3, row 4): the
+        key's entry moves on to the recurrence the record began, keeping ``started`` for a repeat, and the commit asks
+        for the chat's window. No agent is touched. False when the record does not list the next agent, or the file
+        cannot be written."""
+        in_flight = settle.in_flight
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(settle.key)
+            if entry is None or entry.in_flight != in_flight:
+                return True
+            record = self._chat_record_by_id.get(entry.chat_id)
+            next_entry = record.agents[-1] if record is not None else None
+            if next_entry is None or next_entry.agent_id != in_flight.next_agent_id:
+                _loguru_logger.error(
+                    "Recurring chat {}: its record carries no replacement to commit and does not list the next agent",
+                    settle.key,
+                )
+                return False
+            answer = replacement_started_answer(
+                entry.chat_id,
+                next_entry.agent_id,
+                entry.recurrence + 1,
+                next_entry.seq - 1,
+                in_flight.is_busy_replaced,
+            )
+            closed = entry_of_recurrence_started(
+                entry, in_flight.request_id, answer, next_entry.started_at, in_flight.abandoned_requests
+            )
+            try:
+                self._write_recurring_chats_locked(recurring_chats.with_entry(settle.key, closed))
+            except RecurringChatsError as e:
+                _loguru_logger.error("Recurring chat {}: the commit's file could not be closed: {}", settle.key, e)
+                return False
+        _loguru_logger.info(
+            "Recurring chat {}: recurrence {}, on agent {}, stands as its record has it",
+            settle.key,
+            answer.recurrence,
+            next_entry.agent_id,
+        )
+        self._request_recurrence_window(entry.chat_id)
+        return True
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it unless it was
