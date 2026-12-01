@@ -1,0 +1,1 @@
+Files follows the design system: rows with hover and pressed fills, the sidebar on the sunken surface, the read-only pill a badge, the sync notice a banner, and file-type colours drawn from the colour families where they can be.
