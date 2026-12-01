@@ -176,7 +176,7 @@
     border-top: 1px solid var(--border-subtle);
   }
 
-  /* A push button: <button>, or <button data-variant="primary|secondary|ghost|accent|destructive"> for emphasis;
+  /* A push button: <button>, or <button data-variant="primary|secondary|ghost|accent|destructive|ghost-inverse">;
      data-size="sm" for the small one; a button that is only an icon is data-shape="icon". */
   [data-part="button"],
   button:not([data-part]) {
@@ -280,6 +280,22 @@
   :is([data-part="button"], button:not([data-part]))[data-variant="ghost"]:not(:disabled):hover {
     background: var(--_state-hover-neutral);
     color: var(--content);
+  }
+  /* Bare, on a dark surface (the inverse surface, a scrim, the terminal). */
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"] {
+    border-color: transparent;
+    background: transparent;
+    color: var(--inverse-content-secondary);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"]:not(:disabled):hover {
+    background: var(--_state-hover-inverse);
+    color: var(--inverse-content);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"]:not(:disabled):active {
+    background: var(--_state-pressed-inverse);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost-inverse"]:focus-visible {
+    outline-offset: 2px;
   }
 
   /* A text field, a text area, a select: 34 tall, sides 12, the text centred by the height. */

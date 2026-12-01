@@ -112,6 +112,11 @@ _XTERM_THEME_KEYS: Final[tuple[str, ...]] = (
     "brightCyan",
     "brightWhite",
 )
+# The page kit's stylesheet (docs/system/design-system.md), which the shell builds beside the app contract and this
+# app serves from its own origin.
+PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
+PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
+
 # What the script needs to know of workspace themes, from the theme library rather than copied into the script.
 _THEME_SCRIPT_CONFIG: Final[str] = json.dumps(
     {
@@ -128,16 +133,19 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>__TITLE__</title>
+<link rel="stylesheet" href="__PAGE_KIT_PATH__" />
 <style>
   html { height: 100%; }
-  /* ttyd's own default background, so the moment before it draws its terminal reads as the terminal. */
-  body { display: flex; flex-direction: column; height: 100%; height: 100dvh; margin: 0; background: #2b2b2b; color: #ddd; font-family: system-ui, sans-serif; }
+  /* The terminal's own surround: ttyd's default background (the terminal palette, outside the design system), so
+     the moment before it draws its terminal reads as the terminal. The rest is the design system's dark surface. */
+  body { display: flex; flex-direction: column; height: 100%; height: 100dvh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--inverse-content, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
-  #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; font-size: 14px; color: #888; }
-  /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. */
-  #keys { display: none; flex: none; gap: 6px; padding: 6px; background: #111; border-top: 1px solid #262626; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  #keys button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0; border: 1px solid #333; border-radius: 6px; background: #1c1c1c; color: #ddd; font: 13px system-ui, sans-serif; }
-  #keys button[aria-pressed="true"] { background: #ddd; border-color: #ddd; color: #000; }
+  #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--inverse-content-secondary); }
+  /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is
+     a touch target on the inverse surface. */
+  #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--inverse-surface); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #keys button { flex: 1 1 0; min-width: 0; height: var(--touch); padding: 0; }
+  #keys button[aria-pressed="true"] { background: var(--_state-pressed-inverse); color: var(--inverse-content); }
   /* A finger on a phone-sized page, by the shell's phone rule: a mouse-driven desktop window that small never gets it. */
   @media (pointer: coarse) and (max-width: 500px) and (max-height: 1000px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) { #keys { display: flex; } }
   [hidden] { display: none !important; }
@@ -145,15 +153,15 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 </head>
 <body>
 <iframe id="pty" title="Terminal" hidden sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write"></iframe>
-<div id="empty" hidden></div>
+<div id="empty" class="type-body" hidden></div>
 <div id="keys" role="toolbar" aria-label="Terminal keys" hidden>
-  <button type="button" data-key="Escape">Esc</button>
-  <button type="button" data-key="Tab">Tab</button>
-  <button type="button" data-ctrl aria-pressed="false">Ctrl</button>
-  <button type="button" data-key="ArrowLeft" aria-label="Left">&larr;</button>
-  <button type="button" data-key="ArrowUp" aria-label="Up">&uarr;</button>
-  <button type="button" data-key="ArrowDown" aria-label="Down">&darr;</button>
-  <button type="button" data-key="ArrowRight" aria-label="Right">&rarr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="Escape">Esc</button>
+  <button type="button" data-variant="ghost-inverse" data-key="Tab">Tab</button>
+  <button type="button" data-variant="ghost-inverse" data-ctrl aria-pressed="false">Ctrl</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowLeft" aria-label="Left">&larr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowUp" aria-label="Up">&uarr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowDown" aria-label="Down">&darr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowRight" aria-label="Right">&rarr;</button>
 </div>
 <script type="application/json" id="__CONFIG_ID__">__CONFIG__</script>
 <script type="module">
@@ -540,6 +548,9 @@ ROUTE_TABLE: RouteTable = {
     ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(
         reason="the app contract module, a JavaScript file"
     ),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(
+        reason="the page kit's stylesheet: the design system's tokens and controls, a CSS file"
+    ),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
@@ -576,6 +587,7 @@ def render_page(config: PageConfig) -> str:
         "CONFIG_ID": _CONFIG_ELEMENT_ID,
         "CONFIG": encoded,
         "CONTRACT_PATH": APP_CONTRACT_ROUTE,
+        "PAGE_KIT_PATH": PAGE_KIT_STYLESHEET_ROUTE,
         "THEME": _THEME_SCRIPT_CONFIG,
         "VIEWER_ARGUMENT": VIEWER_ARGUMENT,
     }
@@ -686,6 +698,18 @@ def build_pages_blueprint(
             )
         # Flask resolves a relative path against the app's own directory, not the cwd the path names.
         return send_file(contract_path.absolute(), mimetype="text/javascript")
+
+    @blueprint.get(PAGE_KIT_STYLESHEET_ROUTE)
+    def page_kit_stylesheet() -> ResponseReturnValue:
+        """The page kit's stylesheet, which the shell builds beside the app contract: the design system's tokens and
+        controls for this plain page."""
+        stylesheet_path = contract_path.parent / PAGE_KIT_STYLESHEET_NAME
+        if not stylesheet_path.is_file():
+            return error_response(
+                f"the workspace shell's frontend is not built: {stylesheet_path} is missing",
+                HTTP_NOT_FOUND,
+            )
+        return send_file(stylesheet_path.absolute(), mimetype="text/css")
 
     @blueprint.errorhandler(UnknownSessionPageError)
     def answer_unknown_session(error: UnknownSessionPageError) -> ResponseReturnValue:

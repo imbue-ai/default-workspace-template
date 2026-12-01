@@ -35,6 +35,11 @@
       "path": "system/apps/getting_started/frontend/src/views/TemplateShelves.ts",
       "match": "style: { opacity: isShown",
       "reason": "The rail's edge fade toggles between 0 and 1 at runtime; the opacity utilities do not apply on that element."
+    },
+    {
+      "path": "system/apps/terminal/src/terminal_app/pages.py",
+      "match": "var(--term-background, #2b2b2b)",
+      "reason": "The terminal's surround is the terminal palette (the --term-* tokens, outside the design system), falling back to ttyd's own background so the moment before it draws reads as the terminal; the other two fallbacks are token defaults for a page served before the shell's build."
     }
   ]
 }

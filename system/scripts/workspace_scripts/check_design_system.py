@@ -40,7 +40,10 @@ SOURCE_GLOBS: Final[tuple[str, ...]] = (
     "system/apps/*/frontend/index.html",
     "system/apps/*/src/**/*.html",
     "system/apps/*/src/**/*.css",
+    "system/apps/*/src/**/*.py",
 )
+# A Python file is checked only when it carries a page (an HTML template in a string).
+_PAGE_IN_PYTHON: Final = re.compile(r"<!doctype html|<html", re.IGNORECASE)
 # Where the system itself is defined: the tokens, the fonts, and the two stylesheets that set the type roles and
 # components from them (the library's Tailwind layer and the page kit's plain CSS).
 EXEMPT_FILES: Final[frozenset[str]] = frozenset(
@@ -177,8 +180,8 @@ def _source_files() -> list[Path]:
 def find_in_text(relative_path: str, text: str) -> list[Finding]:
     """Every raw look in one file's text."""
     findings: list[Finding] = []
-    is_css = relative_path.endswith(".css")
-    is_markup = relative_path.endswith(".html")
+    is_css = relative_path.endswith((".css", ".py"))
+    is_markup = relative_path.endswith((".html", ".py"))
     for number, line in enumerate(text.splitlines(), start=1):
         if _COMMENT_LINE.match(line):
             continue
@@ -232,7 +235,10 @@ def main() -> int:
     failures: list[Finding] = []
     for path in _source_files():
         relative = path.relative_to(REPO_ROOT).as_posix()
-        for finding in find_in_text(relative, path.read_text(encoding="utf-8", errors="replace")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if path.suffix == ".py" and (path.name.endswith("_test.py") or not _PAGE_IN_PYTHON.search(text)):
+            continue
+        for finding in find_in_text(relative, text):
             entry = is_allowed(finding, allowlist)
             if entry is None:
                 failures.append(finding)
