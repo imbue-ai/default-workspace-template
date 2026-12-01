@@ -1,9 +1,9 @@
 /**
- * Whether the speech model is already on this device: asked by a page as it mounts its composer, so the mic can
- * offer the one-time download as its own step rather than springing it on the first press. The page asks its own
- * Cache Storage whether every pinned file of the engine is kept. Presence is enough here: the load checks every
- * file's size and hash again before the engine sees it, so a kept file that fails its check costs one download,
- * not a wrong answer to the user.
+ * Whether the speech model is already on this device: asked for a page that runs the engine in its own worker
+ * (``engineTransport.ts``) as it mounts its composer, so the mic can offer the one-time download as its own step
+ * rather than springing it on the first press. The page asks its own Cache Storage whether every pinned file of
+ * the engine is kept. Presence is enough here: the load checks every file's size and hash again before the engine
+ * sees it, so a kept file that fails its check costs one download, not a wrong answer to the user.
  */
 
 import { engineBytes, engineSpec, pinnedFileUrl } from "./engines";
