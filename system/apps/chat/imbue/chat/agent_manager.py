@@ -5057,7 +5057,11 @@ class AgentManager:
         )
         self.record_message_sent(read.chat_id)
         self._close_started_recurrence(
-            settle.key, settle.in_flight.request_id, read.chat_id, answer, datetime.now(timezone.utc)
+            settle.key,
+            settle.in_flight.request_id,
+            read.chat_id,
+            answer,
+            read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc),
         )
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(settle.key)

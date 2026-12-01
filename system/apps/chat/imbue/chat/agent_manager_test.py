@@ -17326,6 +17326,28 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and
     assert not left.chat_folder.exists()
 
 
+def test_a_keys_first_recurrence_a_restart_starts_begins_at_the_turn_its_agent_took_the_opening_message_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, the last row: recurrence 1 began when the chat's agent took the opening message, before the
+    restart, so the key's ``started_at`` is the time of that turn and not the time of the restart."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _first_call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        agent_events=[{**_OPENING_TURN, "timestamp": _OPENING_TAKEN_AT.isoformat()}],
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert settled is not None and (settled.recurrence, settled.started_at) == (1, _OPENING_TAKEN_AT)
+
+
 def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_starts_recurrence_1_and_asks_its_window(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
