@@ -516,6 +516,38 @@ describe("a page the app's speech service serves", () => {
   });
 });
 
+describe("falling back from the app's speech service to the page's own worker", () => {
+  /** A page the app offered its service to, with a request for the model under way and observed. */
+  async function requesting() {
+    const page = studioHarness();
+    void page.models.probe(OPTIONS);
+    await page.offer();
+    const { observer } = observe(page.queryClient, page.models);
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    return { ...page, observer, requested };
+  }
+
+  it("loads in the page's worker, within the same request, when the app refuses the connection", async () => {
+    const { models, studio, pagePorts, pagePort, observer, requested, progress } = await requesting();
+    studio.connection().refuse("service_failed");
+    await settled();
+    // The request is still the one the person is watching, now running in the page.
+    expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    expect(pagePorts.length).toBe(1);
+    expect(pagePort().sent).toEqual([{ type: "load", engineId: ENGINE_ID, assetBase: OPTIONS.assetBase }]);
+    pagePort().say({ type: "progress", loadedBytes: 10, totalBytes: 100 });
+    expect(progress()).toEqual({ loadedBytes: 10, totalBytes: 100 });
+    pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+    expect(observer.getCurrentResult()).toMatchObject({ status: "success", fetchStatus: "idle", data: LOADED });
+    // The page is its own for good: nothing more is asked of the app.
+    expect(studio.connects.length).toBe(1);
+    expect(models.engine(OPTIONS).isDead).toBe(false);
+    expect(pagePorts.length).toBe(1);
+  });
+});
+
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
  *  ports and each other over a channel, both delivering as the real ones do: later, and in order. */
 function workspace() {
