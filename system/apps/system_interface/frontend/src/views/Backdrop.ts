@@ -123,7 +123,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           // The wallpaper is the app layout's, painted across the whole viewport so the taskbar has
           // something to blur; this layer stays clear of it, except for the band around a letterboxed desktop,
           // whose wallpaper is the stage's.
-          class: "backdrop relative isolate h-full w-full overflow-hidden select-none",
+          // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
+          class: "backdrop relative isolate h-full w-full overflow-clip select-none",
           style:
             letterbox === null
               ? {}
