@@ -1,0 +1,1 @@
+mngr is pinned to a public export of the mngr `gabriel/codex-done-chat-revive` branch. It carries mngr's `start_agent_for_delivery`, which the chat app's sends now call, and its reading of a codex agent whose daemon died as DONE.
