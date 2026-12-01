@@ -151,6 +151,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         close_undone_replacement=lambda key, undo: _CLOSED,
         end_call=lambda key, ending: None,
         leave_undo_stuck=lambda key, undo, ending: None,
+        keep_undo_stuck=lambda key, undo: None,
         close_call_of_deleted_chat=lambda key, ending: None,
     )
 
@@ -180,6 +181,7 @@ def _runner_recording_its_steps(
             discard_created_chat=discard_created_chat,
             close_undone_first_call=lambda key, ending: steps.append(("close_undone_first_call", key, ending)),
             leave_first_call_in_flight=lambda key, ending: steps.append(("leave_first_call_in_flight", key, ending)),
+            remove_first_call_entry=lambda key: steps.append(("remove_first_call_entry", key)),
         )
     )
 
@@ -315,6 +317,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
         "discard_created_chat": lambda chat_id: True,
         "close_undone_first_call": lambda key, ending: None,
         "leave_first_call_in_flight": lambda key, ending: None,
+        "remove_first_call_entry": lambda key: None,
     }
     return RecurrenceRunner.build(RecurrenceDeps(**{**bound, **overrides}))
 
