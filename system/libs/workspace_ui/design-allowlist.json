@@ -137,11 +137,6 @@
       "reason": "Fixture data for a participant's own colour."
     },
     {
-      "path": "system/apps/chat/frontend/src/views/participant-picture.ts",
-      "match": "background-color: ${colo",
-      "reason": "A person's picture size is the caller's geometry and its colour is the person's own (data)."
-    },
-    {
       "path": "system/apps/chat/frontend/src/views/providerMarks.ts",
       "match": "<svg width=\"{S}\"",
       "reason": "Provider logos are their brands' artwork."
