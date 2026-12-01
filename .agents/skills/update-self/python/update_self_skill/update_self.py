@@ -72,17 +72,21 @@ belong in tested code rather than agent prose:
     still carries one, by the same rule.
 
 ``restart-agents``
-    After a successful apply of an update that changes what an agent process loads at
-    start, restart every chat that has ended its turn (not the pass's own, not its
-    worker, not one the pass's resume started after the update landed, not a room), through
-    the chat app, and report as JSON which were restarted, which were left running because they
-    were busy (``busy_with`` says with what), and which failed.
+    After a successful apply, restart every chat that has ended its turn (not the pass's own,
+    not its worker, not one the pass's resume started after the update landed, not a room),
+    through the chat app; with ``--only-out-of-date``, only those whose agent's mngr-written
+    files the update's mngr would rewrite (``mngr upgrade --dry-run``). Unless the update's
+    agent upgrade is off, each restart upgrades those files while the agent is down. Report as
+    JSON which were restarted, which were left running because they were busy (``busy_with``
+    says with what), which failed, which were restarted on the files they had
+    (``not_updated``), and whether the pass's own chat is out of date.
 
 ``restart-self``
-    Detach a helper that restarts the pass's own chat once its last turn ends, then sends
-    it a note (a ``<background-task-report>``, one line to the user) asking it to confirm
-    the restart, or, when the restart does not happen, a note saying so. The helper
-    drops ``MNGR_AGENT_ID`` so the restart's stop does not kill it.
+    Detach a helper that restarts the pass's own chat once its last turn ends, upgrading its
+    agent's files as ``restart-agents`` does, then sends it a note (a
+    ``<background-task-report>``, one line to the user) asking it to confirm the restart, or,
+    when the restart does not happen, a note saying so. The helper drops ``MNGR_AGENT_ID`` so
+    the restart's stop does not kill it.
 
 ``bootstrap-skill``
     Stage the copy of the update-self skill (SKILL.md, references, scripts) that
@@ -194,6 +198,10 @@ from update_self_skill.update_agent_restarts import (
     restart_idle_agents,
     restart_self_when_idle,
     start_self_restart,
+)
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    out_of_date_agent_ids,
 )
 from update_self_skill.update_app_pause import start_programs, stop_programs
 from update_self_skill.update_apply import (
@@ -781,9 +789,21 @@ def _cmd_restart_agents(args: argparse.Namespace) -> int:
             if entry.is_started_after_landing
         }
     )
+    runner = Runner()
     try:
         report = restart_idle_agents(
-            repo_root, chat_id, started_after_landing, HttpClient()
+            repo_root,
+            chat_id,
+            started_after_landing,
+            HttpClient(),
+            args.only_out_of_date,
+            (
+                lambda agent_ids: out_of_date_agent_ids(
+                    runner, repo_root, agent_ids, os.environ
+                )
+            )
+            if is_agent_upgrade_on(repo_root)
+            else None,
         )
     except ChatListUnavailableError as exc:
         print(f"error: no agent was restarted: {exc}", file=sys.stderr)
@@ -801,7 +821,13 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
         # The helper has to outlive the chat it restarts, so it leaves the band of the tool
         # call that started it, which is shed before the agent.
         move_to_runner_oom_band(OWN_OOM_SCORE_ADJ_PATH)
-        return restart_self_when_idle(repo_root, chat_id, HttpClient(), Runner())
+        return restart_self_when_idle(
+            repo_root,
+            chat_id,
+            HttpClient(),
+            Runner(),
+            is_agent_upgrade_on(repo_root),
+        )
     if not args.reason or args.restart_report is None:
         print(
             "error: --reason (what the restart picks up, in one plain line) and --restart-report "
@@ -1399,13 +1425,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="Restart every chat that has ended its turn (not this pass's own, not its worker, not "
         "one this pass's resume started after the update landed, not a room) onto what the update "
         "installed, "
-        "and report which were restarted, left running, or failed.",
+        "and report which were restarted, left running, failed, or kept their old agent files.",
         parents=[common],
     )
     restart_agents_parser.add_argument(
         "--chat-id",
         default="",
         help="This pass's own chat, which is left alone (default: $MINDS_CHAT_ID, else $MNGR_AGENT_ID).",
+    )
+    restart_agents_parser.add_argument(
+        "--only-out-of-date",
+        action="store_true",
+        help="Restart only the chats whose agent's mngr-written files the update's mngr would rewrite.",
     )
     restart_agents_parser.set_defaults(func=_cmd_restart_agents)
 

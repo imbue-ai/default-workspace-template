@@ -233,6 +233,130 @@ def test_an_upgrade_that_cannot_run_warns(tmp_path: Path, capsys) -> None:
     ]
 
 
+def _dry_run(mngr: _FakeMngr, tmp_path: Path, agent_ids: list[str]) -> set[str]:
+    return update_agent_upgrade.out_of_date_agent_ids(
+        mngr,
+        tmp_path,
+        agent_ids,
+        {"MNGR_AGENT_ID": "agent-lead", "PATH": "/fake/bin"},
+    )
+
+
+def test_the_dry_run_names_the_agents_whose_files_would_change_whatever_they_are_doing(
+    tmp_path: Path, capsys
+) -> None:
+    mngr = _FakeMngr(
+        "",
+        subprocess.CompletedProcess(
+            [],
+            1,
+            _outcome(
+                "agent_upgraded",
+                "agent-lead",
+                plan="RESTART_IDLE",
+                prior_state="WAITING",
+                dry_run=True,
+            )
+            + _outcome(
+                "agent_upgraded",
+                "agent-busy",
+                plan="RESTART_INTERRUPTING",
+                prior_state="RUNNING",
+                dry_run=True,
+            )
+            + _outcome("agent_current", "agent-current", dry_run=True)
+            + _outcome(
+                "agent_skipped",
+                "agent-pi",
+                kind="UNSUPPORTED",
+                detail="agent type 'pi' has no upgrade support; re-create it with "
+                "`mngr create pi --reuse --update`",
+                dry_run=True,
+            )
+            + _outcome(
+                "agent_failed",
+                "agent-broken",
+                step="START_CHECK",
+                error_message="its work dir is gone",
+            ),
+            "",
+        ),
+    )
+
+    out_of_date = _dry_run(
+        mngr,
+        tmp_path,
+        ["agent-lead", "agent-busy", "agent-current", "agent-pi", "agent-broken"],
+    )
+
+    assert out_of_date == {"agent-lead", "agent-busy"}
+    assert mngr.upgrades() == [
+        [
+            "mngr",
+            "upgrade",
+            "agent-lead",
+            "agent-busy",
+            "agent-current",
+            "agent-pi",
+            "agent-broken",
+            "--dry-run",
+            "--force",
+            "--on-error",
+            "continue",
+            "--format",
+            "jsonl",
+        ]
+    ]
+    [kwargs] = mngr.kwargs
+    assert kwargs["env"] == {"PATH": "/fake/bin"}
+    assert kwargs["cwd"] == str(tmp_path)
+    assert capsys.readouterr().err.splitlines() == [
+        "agent upgrade: skipped pi: agent type 'pi' has no upgrade support",
+        "warning: agent upgrade: could not check broken: start_check (its work dir is gone)",
+    ]
+
+
+def test_a_dry_run_asked_about_no_agent_runs_nothing(tmp_path: Path) -> None:
+    mngr = _FakeMngr("")
+
+    assert _dry_run(mngr, tmp_path, []) == set()
+    assert mngr.calls == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected", "warning"),
+    [
+        (
+            subprocess.TimeoutExpired(
+                [],
+                update_agent_upgrade.MNGR_UPGRADE_TIMEOUT_SECONDS,
+                output=_outcome("agent_upgraded", "agent-a", dry_run=True).encode(),
+            ),
+            {"agent-a"},
+            "warning: agent upgrade: mngr upgrade did not finish within 60 s",
+        ),
+        (
+            FileNotFoundError("mngr"),
+            set(),
+            "warning: agent upgrade: mngr upgrade could not run (mngr)",
+        ),
+        (
+            subprocess.CompletedProcess([], 2, "", "Error: No such command 'upgrade'."),
+            set(),
+            "warning: agent upgrade: mngr upgrade exited 2: Error: No such command 'upgrade'.",
+        ),
+    ],
+    ids=["timed-out", "missing-mngr", "no-upgrade-command"],
+)
+def test_a_dry_run_that_does_not_finish_counts_only_what_it_reported_and_warns(
+    tmp_path: Path, capsys, answer: object, expected: set[str], warning: str
+) -> None:
+    mngr = _FakeMngr("", answer)
+
+    assert _dry_run(mngr, tmp_path, ["agent-a", "agent-b"]) == expected
+    assert capsys.readouterr().err.splitlines() == [warning]
+
+
 def _write_updates_config(repo_root: Path, content: str) -> None:
     path = repo_root / update_agent_upgrade.UPDATES_CONFIG_PATH
     path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,7 @@
 """Tests for restarting the workspace's agents after an update: which chats are asked to restart
-and how each answer lands in the report, the chat list's retries, the self-restart's wait, and
-the pass's own restart from a detached helper.
+and how each answer lands in the report, the out-of-date selection and the upgrade of the agents'
+files each restart asks for, the chat list's retries, the self-restart's wait, and the pass's own
+restart from a detached helper.
 
 The chat app is the ``fake_chat_app`` fixture over loopback; ``message_chat.py`` is a recorder
 installed in the workspace's tree, as the release's own copy would be.
@@ -13,6 +14,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ import pytest
 
 from update_self_skill import (
     update_agent_restarts,
+    update_agent_upgrade,
     update_layout,
     update_runtime,
     update_self,
@@ -31,19 +34,39 @@ _OWN_CHAT = "agent-00000000000000000000000000000001"
 _UPDATE_SELF_SCRIPT = update_self.ENTRY_STUB_PATH
 _DELIVERY_DEADLINE_SECONDS = 8.0
 _ONLY_IF_IDLE = {"only_if_idle": True}
+_ONLY_IF_IDLE_UPGRADING_FILES = {"only_if_idle": True, "upgrade_agent_files": True}
 
 
 def _chat(
-    chat_id: str, title: str, status: str, name: str = "", kind: str = "agent"
+    chat_id: str,
+    title: str,
+    status: str,
+    name: str = "",
+    kind: str = "agent",
+    agent_id: str = "",
 ) -> dict[str, Any]:
-    """One chat of ``GET /api/chats``, in the chat app's ``ChatSnapshot`` shape (the fields read here)."""
+    """One chat of ``GET /api/chats``, in the chat app's ``ChatSnapshot`` shape (the fields read here); its
+    active agent is ``agent_id``, else the agent the chat started on."""
     return {
         "chat_id": chat_id,
         "title": title,
         "name": name or title.lower().replace(" ", "-"),
         "status": status,
         "kind": kind,
+        "active_agent": {"agent_id": agent_id or chat_id},
     }
+
+
+class _OutOfDateAgents:
+    """Answers which agents are out of date from a fixed set, recording each question."""
+
+    def __init__(self, out_of_date: set[str]) -> None:
+        self._out_of_date = out_of_date
+        self.asked: list[list[str]] = []
+
+    def __call__(self, agent_ids: Sequence[str]) -> set[str]:
+        self.asked.append(list(agent_ids))
+        return self._out_of_date & set(agent_ids)
 
 
 def test_every_chat_but_the_pass_its_worker_stopped_ones_and_rooms_is_asked_and_its_answer_reported(
@@ -79,7 +102,12 @@ def test_every_chat_but_the_pass_its_worker_stopped_ones_and_rooms_is_asked_and_
     }
 
     report = update_agent_restarts.restart_idle_agents(
-        fake_chat_app.workspace, _OWN_CHAT, set(), update_runtime.HttpClient()
+        fake_chat_app.workspace,
+        _OWN_CHAT,
+        set(),
+        update_runtime.HttpClient(),
+        is_only_out_of_date=False,
+        out_of_date_agents=None,
     )
 
     assert fake_chat_app.interrupts == [
@@ -115,7 +143,176 @@ def test_every_chat_but_the_pass_its_worker_stopped_ones_and_rooms_is_asked_and_
                 "detail": "Failed to interrupt agent 'budget': mngr start failed",
             }
         ],
+        "not_updated": [],
+        "own_chat_out_of_date": False,
     }
+
+
+def _update_chats() -> list[dict[str, Any]]:
+    """The pass's chat on a successor agent, its worker, and idle, busy, stopped and room chats."""
+    return [
+        _chat(_OWN_CHAT, "Update", "idle", agent_id="agent-own-successor"),
+        _chat("agent-worker", "Update worker", "idle", name="update-self"),
+        _chat("agent-stale", "Trip planning", "idle", agent_id="agent-stale-2"),
+        _chat("agent-current", "Research", "idle"),
+        _chat("agent-stale-busy", "Inbox", "working"),
+        _chat("agent-stopped", "Old chat", "stopped"),
+        _chat("agent-room", "Lounge", "idle", kind="room"),
+    ]
+
+
+def test_only_the_chats_whose_agents_are_out_of_date_are_restarted_and_each_upgrades_its_files(
+    fake_chat_app: FakeChatAppServer,
+) -> None:
+    fake_chat_app.answers = [(200, {"chats": _update_chats()})]
+    fake_chat_app.interrupt_answers = {
+        "agent-stale": [(200, {"status": "ok", "agent_files": "upgraded"})],
+        "agent-stale-busy": [(409, {"detail": "busy", "busy_with": "working"})],
+    }
+    out_of_date_agents = _OutOfDateAgents(
+        {"agent-own-successor", "agent-stale-2", "agent-stale-busy", "agent-stopped"}
+    )
+
+    report = update_agent_restarts.restart_idle_agents(
+        fake_chat_app.workspace,
+        _OWN_CHAT,
+        set(),
+        update_runtime.HttpClient(),
+        is_only_out_of_date=True,
+        out_of_date_agents=out_of_date_agents,
+    )
+
+    assert out_of_date_agents.asked == [
+        ["agent-own-successor", "agent-stale-2", "agent-current", "agent-stale-busy"]
+    ]
+    assert fake_chat_app.interrupts == [
+        ("agent-stale", _ONLY_IF_IDLE_UPGRADING_FILES),
+        ("agent-stale-busy", _ONLY_IF_IDLE_UPGRADING_FILES),
+    ]
+    assert report == {
+        "restarted": [{"chat_id": "agent-stale", "title": "Trip planning"}],
+        "left_running": [
+            {"chat_id": "agent-stale-busy", "title": "Inbox", "busy_with": "working"}
+        ],
+        "failed": [],
+        "not_updated": [],
+        "own_chat_out_of_date": True,
+    }
+
+
+def test_a_harness_restart_restarts_every_idle_chat_and_asks_only_about_its_own(
+    fake_chat_app: FakeChatAppServer,
+) -> None:
+    fake_chat_app.answers = [(200, {"chats": _update_chats()})]
+    out_of_date_agents = _OutOfDateAgents({"agent-stale-2"})
+
+    report = update_agent_restarts.restart_idle_agents(
+        fake_chat_app.workspace,
+        _OWN_CHAT,
+        set(),
+        update_runtime.HttpClient(),
+        is_only_out_of_date=False,
+        out_of_date_agents=out_of_date_agents,
+    )
+
+    assert out_of_date_agents.asked == [["agent-own-successor"]]
+    assert fake_chat_app.interrupts == [
+        (chat_id, _ONLY_IF_IDLE_UPGRADING_FILES)
+        for chat_id in ("agent-stale", "agent-current", "agent-stale-busy")
+    ]
+    assert report["own_chat_out_of_date"] is False
+
+
+def test_with_the_agent_upgrade_off_only_a_harness_restart_restarts_and_none_asks_for_files(
+    fake_chat_app: FakeChatAppServer,
+) -> None:
+    fake_chat_app.answers = [(200, {"chats": _update_chats()})]
+
+    def restart(is_only_out_of_date: bool) -> update_agent_restarts.RestartReport:
+        return update_agent_restarts.restart_idle_agents(
+            fake_chat_app.workspace,
+            _OWN_CHAT,
+            set(),
+            update_runtime.HttpClient(),
+            is_only_out_of_date=is_only_out_of_date,
+            out_of_date_agents=None,
+        )
+
+    assert restart(is_only_out_of_date=True)["restarted"] == []
+    assert fake_chat_app.interrupts == []
+
+    report = restart(is_only_out_of_date=False)
+
+    assert fake_chat_app.interrupts == [
+        (chat_id, _ONLY_IF_IDLE)
+        for chat_id in ("agent-stale", "agent-current", "agent-stale-busy")
+    ]
+    assert report["own_chat_out_of_date"] is False
+
+
+def test_a_restart_that_kept_the_agents_old_files_is_reported_not_updated(
+    fake_chat_app: FakeChatAppServer, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A failed upgrade is named for the results message; an agent mngr has no upgrade for is only told
+    on stderr, since nothing later would change it."""
+    fake_chat_app.answers = [
+        (
+            200,
+            {
+                "chats": [
+                    _chat("agent-failed", "Budget", "idle"),
+                    _chat("agent-pi", "Notes", "idle"),
+                    _chat("agent-current", "Research", "idle"),
+                ]
+            },
+        )
+    ]
+    fake_chat_app.interrupt_answers = {
+        "agent-failed": [
+            (
+                200,
+                {
+                    "status": "ok",
+                    "agent_files": "failed",
+                    "agent_files_detail": "swap: disk full",
+                },
+            )
+        ],
+        "agent-pi": [
+            (
+                200,
+                {
+                    "status": "ok",
+                    "agent_files": "unsupported",
+                    "agent_files_detail": "agent type 'pi' has no upgrade support",
+                },
+            )
+        ],
+        "agent-current": [
+            (200, {"status": "ok", "agent_files": "current", "agent_files_detail": ""})
+        ],
+    }
+
+    report = update_agent_restarts.restart_idle_agents(
+        fake_chat_app.workspace,
+        _OWN_CHAT,
+        set(),
+        update_runtime.HttpClient(),
+        is_only_out_of_date=False,
+        out_of_date_agents=_OutOfDateAgents(set()),
+    )
+
+    assert [entry["chat_id"] for entry in report["restarted"]] == [
+        "agent-failed",
+        "agent-pi",
+        "agent-current",
+    ]
+    assert report["not_updated"] == [
+        {"chat_id": "agent-failed", "title": "Budget", "detail": "swap: disk full"}
+    ]
+    assert capsys.readouterr().err == (
+        "agent upgrade: skipped Notes: agent type 'pi' has no upgrade support\n"
+    )
 
 
 class _ScriptedHttp(update_runtime.HttpClient):
@@ -180,7 +377,12 @@ def test_a_restart_the_chat_app_cannot_take_is_reported_failed_not_forced(
     )
 
     report = update_agent_restarts.restart_idle_agents(
-        _registered_workspace(tmp_path), _OWN_CHAT, set(), http
+        _registered_workspace(tmp_path),
+        _OWN_CHAT,
+        set(),
+        http,
+        is_only_out_of_date=False,
+        out_of_date_agents=None,
     )
 
     assert report["restarted"] == [] and report["left_running"] == []
@@ -233,15 +435,17 @@ def test_the_pass_is_restarted_once_the_chat_app_finds_it_idle(tmp_path: Path) -
         [_page(409, {"busy_with": "working"}), None, _page(200, {"status": "ok"})],
     )
 
-    problem = update_agent_restarts.restart_when_idle(
+    restart = update_agent_restarts.restart_when_idle(
         _registered_workspace(tmp_path),
         _OWN_CHAT,
         http,
+        False,
         _FakeClock(0.0),
         lambda _: None,
     )
 
-    assert problem is None
+    assert isinstance(restart, update_agent_restarts.InterruptOutcome)
+    assert restart.verdict is update_agent_restarts.InterruptVerdict.RESTARTED
     assert len(http.posted) == 3
 
 
@@ -254,6 +458,7 @@ def test_a_pass_still_busy_at_the_deadline_is_not_restarted(tmp_path: Path) -> N
         _registered_workspace(tmp_path),
         _OWN_CHAT,
         http,
+        False,
         _FakeClock(update_agent_restarts.SELF_RESTART_DEADLINE_SECONDS),
         lambda _: None,
     )
@@ -311,13 +516,30 @@ def test_the_note_ends_a_reason_that_already_ends_in_a_period_with_just_that_one
     )
 
 
+def _turn_the_agent_upgrade_off(workspace: Path) -> None:
+    config = workspace / update_agent_upgrade.UPDATES_CONFIG_PATH
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("upgrade_agents = false\n")
+
+
+@pytest.mark.parametrize(
+    ("is_agent_upgrade_on", "expected_request"),
+    [(True, _ONLY_IF_IDLE_UPGRADING_FILES), (False, _ONLY_IF_IDLE)],
+    ids=["upgrade-on", "upgrade-off"],
+)
 def test_restart_self_restarts_the_chat_from_a_helper_the_restart_cannot_kill(
-    fake_chat_app: FakeChatAppServer, recording_messengers: RecordingMessengers
+    fake_chat_app: FakeChatAppServer,
+    recording_messengers: RecordingMessengers,
+    is_agent_upgrade_on: bool,
+    expected_request: dict[str, bool],
 ) -> None:
     """The helper is detached and carries no agent id, so the stop half of the restart, which
-    kills every process carrying the chat's agent id, leaves it alive to send the note."""
+    kills every process carrying the chat's agent id, leaves it alive to send the note. It asks
+    the restart to upgrade the chat's agent files unless the template turns that off."""
     workspace = fake_chat_app.workspace
     recording_messengers.install_message_chat(workspace)
+    if not is_agent_upgrade_on:
+        _turn_the_agent_upgrade_off(workspace)
     report_path = workspace / "agent-restarts.json"
     report_path.write_text(
         json.dumps(
@@ -361,7 +583,7 @@ def test_restart_self_restarts_the_chat_from_a_helper_the_restart_cannot_kill(
     while not recording_messengers.calls():
         assert time.monotonic() < deadline, "the helper never sent the note"
         time.sleep(0.1)
-    assert fake_chat_app.interrupts == [(_OWN_CHAT, _ONLY_IF_IDLE)]
+    assert fake_chat_app.interrupts == [(_OWN_CHAT, expected_request)]
     [note_call] = recording_messengers.calls()
     assert note_call["messenger"] == "message_chat.py"
     assert note_call["argv"][:2] == [_OWN_CHAT, "--message-file"]
@@ -386,6 +608,7 @@ def test_a_self_restart_that_never_happens_tells_the_chat_so(
         _OWN_CHAT,
         update_runtime.HttpClient(),
         update_runtime.Runner(),
+        True,
         _FakeClock(update_agent_restarts.SELF_RESTART_DEADLINE_SECONDS),
         lambda _: None,
     )
@@ -395,3 +618,45 @@ def test_a_self_restart_that_never_happens_tells_the_chat_so(
     assert failure_call["messenger"] == "message_chat.py"
     assert failure_call["argv"][:2] == [_OWN_CHAT, "--message-file"]
     assert "the restart kept failing (mngr start failed)" in failure_call["text"]
+
+
+def test_a_self_restart_that_kept_its_old_agent_files_is_logged_and_still_confirmed(
+    fake_chat_app: FakeChatAppServer,
+    recording_messengers: RecordingMessengers,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    workspace = fake_chat_app.workspace
+    recording_messengers.install_message_chat(workspace)
+    note_dir = workspace / update_agent_restarts.SELF_RESTART_DIR_REL
+    note_dir.mkdir(parents=True)
+    (note_dir / update_agent_restarts.SELF_RESTART_NOTE_NAME).write_text("the note")
+    fake_chat_app.interrupt_answers = {
+        _OWN_CHAT: [
+            (
+                200,
+                {
+                    "status": "ok",
+                    "agent_files": "failed",
+                    "agent_files_detail": "swap: disk full",
+                },
+            )
+        ]
+    }
+
+    rc = update_agent_restarts.restart_self_when_idle(
+        workspace,
+        _OWN_CHAT,
+        update_runtime.HttpClient(),
+        update_runtime.Runner(),
+        True,
+        _FakeClock(0.0),
+        lambda _: None,
+    )
+
+    assert rc == 0
+    assert fake_chat_app.interrupts == [(_OWN_CHAT, _ONLY_IF_IDLE_UPGRADING_FILES)]
+    assert [call["text"] for call in recording_messengers.calls()] == ["the note"]
+    assert (
+        f"Chat {_OWN_CHAT}'s agent files were not upgraded (failed): swap: disk full"
+        in capsys.readouterr().out
+    )

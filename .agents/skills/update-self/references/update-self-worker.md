@@ -531,9 +531,10 @@ a `question` gate for the lead -- never a silent adaptation.
 The apply restarts the services, never the agents: every chat and worker keeps
 the harness process it had, which loaded its binary and some of its config
 once, when it started. After a successful apply the lead restarts them all
-(itself last) when the update changes what those processes loaded. **Whether
-that happens is decided by rule**; record the verdict and its evidence in your
-report. The mechanical half is a command, run from the tree the live workspace
+(itself last) when the update changes what those processes loaded, and
+otherwise only those whose mngr-written files the new mngr would rewrite.
+**Whether all of them restart is decided by rule**; record the verdict and its
+evidence in your report. The mechanical half is a command, run from the tree the live workspace
 runs (`footprint-ranges`' `update_base`, the same base Step 4's update range
 reads from) to `HEAD`, wherever 4c's fix commits left it. After a rolled-back
 update that tree is the commit under Step 1's rollback reverts: the reverts,
@@ -584,11 +585,12 @@ A restart is **not needed** for:
   an agent's state directory when it creates the agent (a move of the mngr pin
   can change these): mngr records both at create, and a restart replays them
   unchanged. A launch command, arguments or environment reach only agents
-  created after the update. The mngr-written files reach every existing agent
-  that is stopped when the update lands (the chats the lead pauses among them);
-  a chat that kept running keeps the old ones. When that matters to the user,
-  say so under **Agent restarts** so the results message can offer a fresh
-  chat.
+  created after the update. The mngr-written files need no verdict here: they
+  reach every existing agent that is stopped when the update lands (the chats
+  the lead pauses among them), and the lead's restarts bring each running one
+  whose files the new mngr would rewrite back on them, whatever this verdict.
+  When a change that reaches only new agents matters to the user, say so under
+  **Agent restarts** so the results message can offer a fresh chat.
 
 When the rule is unclear for a file (a new harness, a config file whose
 loading you cannot place), that is a `question` gate (Step 6), and the

@@ -349,12 +349,37 @@ class InterruptAgentRequest(FrozenModel):
         default=False,
         description="Resend the messages queued for the agent as one turn after the restart, instead of dropping them",
     )
+    upgrade_agent_files: bool = Field(
+        default=False,
+        description="Rewrite the agent's mngr-written files with the running mngr (`mngr upgrade`) while it is down "
+        "for the restart",
+    )
 
 
 class InterruptAgentResponse(FrozenModel):
     """Response from the /api/chats/{id}/interrupt endpoint."""
 
     status: str = Field(description="Status of the interrupt operation")
+
+
+class AgentFilesUpgrade(LowerCaseStrEnum):
+    """What an interrupt asked to upgrade the agent's mngr-written files did with them."""
+
+    # Rewritten while the agent was down; it restarted on them.
+    UPGRADED = auto()
+    # Already what the running mngr writes.
+    CURRENT = auto()
+    # mngr has no upgrade for the agent's type.
+    UNSUPPORTED = auto()
+    # The upgrade failed or did not finish; the agent restarted as a plain interrupt restarts it.
+    FAILED = auto()
+
+
+class AgentFilesInterruptResponse(InterruptAgentResponse):
+    """Response from the /api/chats/{id}/interrupt endpoint to a request with ``upgrade_agent_files``."""
+
+    agent_files: AgentFilesUpgrade = Field(description="What the restart did with the agent's mngr-written files")
+    agent_files_detail: str = Field(description="Why they were left as they were (unsupported, failed); else empty")
 
 
 class ScreenCaptureResponse(FrozenModel):

@@ -8,10 +8,12 @@ this app's manifest registers for (``focus_chat.py``).
 
 import json
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
 from collections.abc import Iterator
+from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
@@ -166,6 +168,8 @@ from imbue.chat.mentions import MentionHandler
 from imbue.chat.mentions_endpoints import requester_mention_keys
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
+from imbue.chat.models import AgentFilesInterruptResponse
+from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentListItem
 from imbue.chat.models import AgentListResponse
 from imbue.chat.models import AgentNameConflictError
@@ -1692,8 +1696,11 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     answered 409, its ``busy_with`` saying what it is doing. With ``keep_queue``
     the messages queued for the agent are resent to it as one turn after the
     restart, as the flush does, instead of dying with the process; a resend that
-    fails is a 500 too, though the restart has happened. A body that is not an
-    ``InterruptAgentRequest`` is a 400, and nothing is restarted.
+    fails is a 500 too, though the restart has happened. With
+    ``upgrade_agent_files`` the restart rewrites the agent's mngr-written files
+    while it is down (``_restart_upgrading_agent_files``), and the 200 says what
+    it did with them. A body that is not an ``InterruptAgentRequest`` is a 400,
+    and nothing is restarted.
 
     Refuses to interrupt agents carrying the ``is_primary=true`` label: that's
     the services agent for the workspace, and restarting it would stop the
@@ -1728,21 +1735,39 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
                 409,
             )
 
+    is_files_upgrade_asked = interrupt_request.upgrade_agent_files
+    upgrades: list[_AgentFilesUpgradeResult] = []
+
     if interrupt_request.keep_queue:
         watcher, restart_process, _ = _interrupt_capabilities(agent_info)
+        if not is_files_upgrade_asked:
+            return _restart_and_resend_queue(
+                chat_id, agent_info, watcher, restart_process, lambda: _settle_after_interrupt(agent_info)
+            )
         return _restart_and_resend_queue(
-            chat_id, agent_info, watcher, restart_process, lambda: _settle_after_interrupt(agent_info)
+            chat_id,
+            agent_info,
+            watcher,
+            lambda: _restart_upgrading_agent_files(agent_info.name, upgrades),
+            lambda: _settle_after_interrupt(agent_info),
+            lambda status: _agent_files_answer(status, upgrades),
         )
 
     agent_name = agent_info.name
 
     with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
-        is_restarted, output = _restart_agent_process(agent_name)
+        is_restarted, output = (
+            _restart_upgrading_agent_files(agent_name, upgrades)
+            if is_files_upgrade_asked
+            else _restart_agent_process(agent_name)
+        )
     if not is_restarted:
         return error_response(f"Failed to interrupt agent '{agent_name}': {output}", 500)
 
     _settle_after_interrupt(agent_info)
 
+    if is_files_upgrade_asked:
+        return _agent_files_answer("ok", upgrades)
     return model_response(InterruptAgentResponse(status="ok"))
 
 
@@ -1795,6 +1820,103 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
     )
     is_restarted = result.returncode == 0
     return is_restarted, (result.stdout.strip() if is_restarted else result.stderr.strip())
+
+
+# How long ``mngr upgrade`` may take to stop, rewrite and start an agent, its waits for the agent's
+# message lock and readiness included.
+_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS: Final[float] = 120.0
+_LEAVE_STOPPED_UPGRADE_PLAN: Final[str] = "LEAVE_STOPPED"
+_UNSUPPORTED_UPGRADE_SKIP_KIND: Final[str] = "UNSUPPORTED"
+# A command ``mngr upgrade`` suggests, such as ``; re-create it with `mngr create a --reuse --update` ``.
+_UPGRADE_COMMAND_HINT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
+)
+
+
+class _AgentFilesUpgradeResult(FrozenModel):
+    """What ``mngr upgrade`` did with the agent an interrupt restarts."""
+
+    agent_files: AgentFilesUpgrade = Field(description="What it did with the agent's mngr-written files")
+    detail: str = Field(description="Why it left them as they were; empty otherwise")
+    is_restarted: bool = Field(description="Whether it restarted the agent")
+
+
+def _restart_upgrading_agent_files(agent_name: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
+    """``_restart_agent_process`` run as ``mngr upgrade --force``, which stops the agent, rewrites its mngr-written
+    files and starts it again under one hold of mngr's host lock; the plain restart when that leaves the agent
+    unrestarted. Appends what the upgrade did to ``upgrades``."""
+    upgrade = _upgrade_agent_files(agent_name)
+    upgrades.append(upgrade)
+    if upgrade.is_restarted:
+        return True, ""
+    return _restart_agent_process(agent_name)
+
+
+def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult]) -> Response:
+    """The interrupt's 200 to a request with ``upgrade_agent_files``: ``status`` and what the restart's upgrade did
+    with the agent's files."""
+    [upgrade] = upgrades
+    return model_response(
+        AgentFilesInterruptResponse(status=status, agent_files=upgrade.agent_files, agent_files_detail=upgrade.detail)
+    )
+
+
+def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
+    """Run ``mngr upgrade <agent> --force``, which restarts an out-of-date agent on rewritten files and leaves a
+    current one, an unsupported one, or one it failed on as it is; what it did."""
+    result = run_local_command_modern_version(
+        command=["mngr", "upgrade", agent_name, "--force", "--format", "jsonl"],
+        cwd=None,
+        is_checked=False,
+        timeout=_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS,
+    )
+    for line in result.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        upgrade = _agent_files_upgrade_of(event) if isinstance(event, dict) else None
+        if upgrade is not None:
+            return upgrade
+    if result.is_timed_out:
+        detail = f"mngr upgrade did not finish within {_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS:g} s"
+    else:
+        detail = result.stderr.strip()[-500:] or f"mngr upgrade exited {result.returncode} and named no outcome"
+    return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.FAILED, detail=detail, is_restarted=False)
+
+
+@pure
+def _agent_files_upgrade_of(event: Mapping[str, Any]) -> _AgentFilesUpgradeResult | None:
+    """What one ``mngr upgrade --format jsonl`` event says was done with the agent; None for one that says nothing."""
+    match event.get("event"):
+        case "agent_upgraded":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UPGRADED,
+                detail="",
+                is_restarted=event.get("plan") != _LEAVE_STOPPED_UPGRADE_PLAN,
+            )
+        case "agent_current":
+            return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.CURRENT, detail="", is_restarted=False)
+        case "agent_skipped":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UNSUPPORTED
+                if event.get("kind") == _UNSUPPORTED_UPGRADE_SKIP_KIND
+                else AgentFilesUpgrade.FAILED,
+                detail=_UPGRADE_COMMAND_HINT_PATTERN.sub("", str(event.get("detail") or "")),
+                is_restarted=False,
+            )
+        case "agent_failed":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.FAILED,
+                detail=f"{str(event.get('step')).lower()}: {event.get('error_message')}",
+                is_restarted=False,
+            )
+        case "error":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.FAILED, detail=str(event.get("message") or ""), is_restarted=False
+            )
+        case _:
+            return None
 
 
 def _refuse_queue_action_on_primary(agent_info: AgentInfo, action: str) -> Response | None:
@@ -1861,14 +1983,20 @@ def _flush_queue_endpoint(chat_id: str) -> Response:
     return _restart_and_resend_queue(chat_id, agent_info, watcher, restart_process, settle_activity)
 
 
+def _send_status_response(status: str) -> Response:
+    return model_response(SendMessageResponse(status=status))
+
+
 def _restart_and_resend_queue(
     chat_id: str,
     agent_info: AgentInfo,
     watcher: AgentSessionWatcher,
     restart_process: Callable[[], tuple[bool, str]],
     settle_activity: Callable[[], None],
+    answer_success: Callable[[str], Response] = _send_status_response,
 ) -> Response:
-    """Restart the agent, then resend whatever was queued as one turn: 500 if either fails, 200 otherwise."""
+    """Restart the agent, then resend whatever was queued as one turn: 500 if either fails, else
+    ``answer_success`` with the send's status."""
     agent_manager: AgentManager = get_state().agent_manager
     try:
         with agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
@@ -1886,9 +2014,9 @@ def _restart_and_resend_queue(
             return model_response(SendFailureResponse(detail=resend.reason, kind=resend.kind), 500)
         if resend is SendDelivery.RESENT:
             agent_manager.note_resent_send(agent_info.id, block, sent_after)
-            return model_response(SendMessageResponse(status=RESENT_SEND_STATUS))
+            return answer_success(RESENT_SEND_STATUS)
 
-    return model_response(SendMessageResponse(status="ok"))
+    return answer_success("ok")
 
 
 def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
@@ -3396,6 +3524,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
             AlternateResponse(status=409, model=InterruptBusyResponse),
             # ``keep_queue`` answers as the flush does.
             AlternateResponse(status=200, model=SendMessageResponse),
+            AlternateResponse(status=200, model=AgentFilesInterruptResponse),
             AlternateResponse(status=500, model=SendFailureResponse),
         ),
         is_body_parsed_by_view=True,

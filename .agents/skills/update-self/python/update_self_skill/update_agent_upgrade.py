@@ -1,4 +1,5 @@
-"""Rewriting the stopped local agents' mngr-generated files with the mngr on PATH (``mngr upgrade``), leaving them stopped."""
+"""``mngr upgrade`` with the mngr on PATH: rewriting the stopped local agents' mngr-generated files, leaving them
+stopped, and asking which agents' files it would rewrite."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from update_self_skill.update_chat_pause import (
@@ -26,6 +27,8 @@ MNGR_UPGRADE_TIMEOUT_SECONDS = 60.0
 # `mngr upgrade` skipped an agent and none failed.
 _MNGR_UPGRADE_EXIT_SKIPPED = 9
 _LEAVE_STOPPED_PLAN = "LEAVE_STOPPED"
+# What `mngr upgrade` reads as the agent running it, which it then skips.
+_CALLER_AGENT_ID_ENV = "MNGR_AGENT_ID"
 # A command `mngr upgrade` suggests, such as ``; re-create it with `mngr create a --reuse --update` `` or `` (--force interrupts it)``.
 _COMMAND_HINT_PATTERN = re.compile(
     r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
@@ -42,14 +45,14 @@ def is_agent_upgrade_on(repo_root: Path) -> bool:
         return True
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
         _say(
-            f"warning: {_LINE_PREFIX} could not read {path} ({exc}); upgrading the stopped agents"
+            f"warning: {_LINE_PREFIX} could not read {path} ({exc}); leaving the agent upgrade on"
         )
         return True
     is_on = settings.get(UPGRADE_AGENTS_KEY, True)
     if not isinstance(is_on, bool):
         _say(
             f"warning: {_LINE_PREFIX} {UPGRADE_AGENTS_KEY} in {path} is neither true nor false; "
-            "upgrading the stopped agents"
+            "leaving the agent upgrade on"
         )
         return True
     return is_on
@@ -75,10 +78,55 @@ def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:
         "--format",
         "jsonl",
     ]
+    _run_upgrade(runner, repo_root, argv, None, _relay_outcomes)
+
+
+def out_of_date_agent_ids(
+    runner: Runner,
+    repo_root: Path,
+    agent_ids: Sequence[str],
+    environ: Mapping[str, str],
+) -> set[str]:
+    """The ones of ``agent_ids`` whose mngr-generated files ``mngr upgrade`` would rewrite, whatever they are doing.
+
+    Asked with ``--dry-run``, which changes nothing, and ``--force``, so a busy agent is judged by its files
+    too, with the caller's own agent id out of ``environ`` so its agent is judged as well. One mngr cannot
+    judge (unsupported, failed, or not reached in time) counts as current, with a line on stderr. Never raises.
+    """
+    if not agent_ids:
+        return set()
+    argv = [
+        "mngr",
+        "upgrade",
+        *agent_ids,
+        "--dry-run",
+        "--force",
+        "--on-error",
+        "continue",
+        "--format",
+        "jsonl",
+    ]
+    env = {key: value for key, value in environ.items() if key != _CALLER_AGENT_ID_ENV}
+    out_of_date: set[str] = set()
+    _run_upgrade(
+        runner, repo_root, argv, env, lambda stdout: _read_dry_run(stdout, out_of_date)
+    )
+    return out_of_date
+
+
+def _run_upgrade(
+    runner: Runner,
+    repo_root: Path,
+    argv: Sequence[str],
+    env: Mapping[str, str] | None,
+    relay: Callable[[str], bool],
+) -> None:
+    """Run ``argv`` (a ``mngr upgrade --format jsonl``) and ``relay`` its output, which says whether it warned;
+    a run that failed with no warning of its own, or did not finish, gets one."""
     try:
-        completed = _run(runner, repo_root, argv, MNGR_UPGRADE_TIMEOUT_SECONDS)
+        completed = _run(runner, repo_root, argv, MNGR_UPGRADE_TIMEOUT_SECONDS, env)
     except subprocess.TimeoutExpired as exc:
-        _relay_outcomes(_decoded(exc.stdout))
+        relay(_decoded(exc.stdout))
         _say(
             f"warning: {_LINE_PREFIX} mngr upgrade did not finish within {MNGR_UPGRADE_TIMEOUT_SECONDS:g} s"
         )
@@ -86,7 +134,7 @@ def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:
     except OSError as exc:
         _say(f"warning: {_LINE_PREFIX} mngr upgrade could not run ({exc})")
         return
-    has_warned = _relay_outcomes(completed.stdout or "")
+    has_warned = relay(completed.stdout or "")
     if completed.returncode not in (0, _MNGR_UPGRADE_EXIT_SKIPPED) and not has_warned:
         stderr_tail = _without_hints((completed.stderr or "").strip()[-500:])
         _say(
@@ -97,18 +145,8 @@ def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:
 
 def _relay_outcomes(stdout: str) -> bool:
     """Relay each outcome ``mngr upgrade --format jsonl`` printed; whether any line was a warning."""
-    has_warned = False
-    for line in stdout.splitlines():
-        if not line.strip():
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            event = None
-        if not isinstance(event, dict):
-            _say(f"warning: {_LINE_PREFIX} {line}")
-            has_warned = True
-            continue
+    events, has_warned = _events(stdout)
+    for event in events:
         name = event.get("agent_name")
         match event.get("event"):
             case "agent_upgraded" if event.get("plan") == _LEAVE_STOPPED_PLAN:
@@ -137,12 +175,59 @@ def _relay_outcomes(stdout: str) -> bool:
     return has_warned
 
 
+def _read_dry_run(stdout: str, out_of_date: set[str]) -> bool:
+    """Add to ``out_of_date`` each agent a ``mngr upgrade --dry-run`` would rewrite, relaying each it could not
+    judge; whether any line was a warning."""
+    events, has_warned = _events(stdout)
+    for event in events:
+        name = event.get("agent_name")
+        match event.get("event"):
+            case "agent_upgraded":
+                out_of_date.add(str(event.get("agent_id")))
+            case "agent_skipped":
+                _say(
+                    f"{_LINE_PREFIX} skipped {name}: {_without_hints(str(event.get('detail')))}"
+                )
+            case "agent_failed":
+                _say(
+                    f"warning: {_LINE_PREFIX} could not check {name}: {str(event.get('step')).lower()} "
+                    f"({event.get('error_message')})"
+                )
+                has_warned = True
+            case "error":
+                _say(f"warning: {_LINE_PREFIX} {event.get('message')}")
+                has_warned = True
+            case _:
+                pass
+    return has_warned
+
+
+def _events(stdout: str) -> tuple[list[dict[str, object]], bool]:
+    """The JSON objects of a ``--format jsonl`` run's stdout, each other line relayed as a warning; whether
+    there was one."""
+    events: list[dict[str, object]] = []
+    has_warned = False
+    for line in stdout.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            event = None
+        if isinstance(event, dict):
+            events.append(event)
+        else:
+            _say(f"warning: {_LINE_PREFIX} {line}")
+            has_warned = True
+    return events, has_warned
+
+
 def _command_runner(runner: Runner, repo_root: Path) -> CommandRunner:
     """``runner`` as a ``CommandRunner`` from ``repo_root``; a command that could not run or finish reads as exit 1."""
 
     def run(argv: Sequence[str], timeout: float) -> subprocess.CompletedProcess[str]:
         try:
-            return _run(runner, repo_root, argv, timeout)
+            return _run(runner, repo_root, argv, timeout, None)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return subprocess.CompletedProcess(list(argv), 1, "", str(exc))
 
@@ -150,8 +235,14 @@ def _command_runner(runner: Runner, repo_root: Path) -> CommandRunner:
 
 
 def _run(
-    runner: Runner, repo_root: Path, argv: Sequence[str], timeout: float
+    runner: Runner,
+    repo_root: Path,
+    argv: Sequence[str],
+    timeout: float,
+    env: Mapping[str, str] | None,
 ) -> subprocess.CompletedProcess[str]:
+    """``argv`` run from ``repo_root`` with its output captured, in ``env`` when given, else this process's."""
+    env_kwargs = {} if env is None else {"env": dict(env)}
     return runner.run(
         list(argv),
         cwd=str(repo_root),
@@ -161,6 +252,7 @@ def _run(
         check=False,
         stdin=subprocess.DEVNULL,
         timeout=timeout,
+        **env_kwargs,
     )
 
 

@@ -1,9 +1,10 @@
 """A stand-in for the workspace's agents, for the ``run-status stop-chats`` / ``resume-chats`` tests.
 
 A fake ``mngr`` on PATH keeps the agents in a JSON file: ``list`` renders the ``--format``
-template it is given against them, and ``stop`` / ``start`` change an agent's state, so a
-listing after a pause shows what the pause did. A recording ``message_chat.py`` in the tree
-takes the resume notes. Every call is appended to one JSON-lines record.
+template it is given against them, ``stop`` / ``start`` change an agent's state, so a
+listing after a pause shows what the pause did, and ``upgrade --dry-run`` names the agents
+marked ``is_out_of_date``. A recording ``message_chat.py`` in the tree takes the resume notes.
+Every call is appended to one JSON-lines record, with the agent id its caller ran as.
 """
 
 from __future__ import annotations
@@ -15,11 +16,11 @@ from typing import Any
 
 _FAKE_MNGR = """\
 #!/usr/bin/env python3
-import json, re, sys
+import json, os, re, sys
 state_path, record_path, failures_path = {state!r}, {record!r}, {failures!r}
 argv = sys.argv[1:]
 with open(record_path, "a") as handle:
-    handle.write(json.dumps({{"tool": "mngr", "argv": argv}}) + "\\n")
+    handle.write(json.dumps({{"tool": "mngr", "argv": argv, "caller": os.environ.get("MNGR_AGENT_ID")}}) + "\\n")
 agents = json.load(open(state_path))
 failures = json.load(open(failures_path))
 if argv[0] == "list":
@@ -40,6 +41,17 @@ if argv[0] in ("stop", "start"):
         if target in (agent["id"], agent["name"]):
             agent["state"] = "STOPPED" if argv[0] == "stop" else "WAITING"
     json.dump(agents, open(state_path, "w"))
+    sys.exit(0)
+if argv[0] == "upgrade" and "--dry-run" in argv:
+    named = []
+    for arg in argv[1:]:
+        if arg.startswith("--"):
+            break
+        named.append(arg)
+    for agent in agents:
+        if agent["id"] in named:
+            event = "agent_upgraded" if agent.get("is_out_of_date") else "agent_current"
+            print(json.dumps({{"event": event, "agent_id": agent["id"], "agent_name": agent["name"], "dry_run": True}}))
     sys.exit(0)
 sys.exit(1)
 """

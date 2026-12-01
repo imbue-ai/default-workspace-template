@@ -1,4 +1,4 @@
-# How an update treats this workspace's existing agents (read by the update-self skill).
+# How an update treats this workspace's existing agents (read by the update-self skill and `message_chat.py --interrupt`).
 
-# Whether an update, or its rollback, rewrites stopped agents' mngr-written hooks and scripts with the mngr it installs.
+# Whether an update rewrites agents' mngr-written hooks and scripts with the mngr it installs: the stopped ones when it lands or is rolled back, and each chat its restarts bring back.
 upgrade_agents = true

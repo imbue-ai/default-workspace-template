@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from mngr_cli_contract.contract import assert_mngr_argv_valid
+from update_self_skill import update_agent_upgrade
 
 from workspace_bare_scripts import message_chat
 
@@ -718,9 +719,21 @@ _START_RESULT_LINE = (
 )
 
 
+def _write_updates_config(repo_root: Path, content: str) -> None:
+    path = repo_root / message_chat.UPDATES_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+
+
 def test_an_interrupt_restarts_the_chat_then_sends_the_message(
-    fake_chat_app: Any, fake_mngr: Path
+    fake_chat_app: Any,
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    monkeypatch.chdir(tmp_path)
+
     rc, _ = _run("--interrupt", "-m", "you are back")
 
     assert rc == message_chat.EXIT_DELIVERED
@@ -728,11 +741,100 @@ def test_an_interrupt_restarts_the_chat_then_sends_the_message(
         fake_chat_app.posted
     )
     assert interrupt_path == f"/api/chats/{_CHAT_ID}/interrupt"
-    # Anything queued for the agent is resent after the restart rather than dropped.
-    assert interrupt_body == {"keep_queue": True}
+    # Anything queued for the agent is resent after the restart rather than dropped, and the
+    # agent comes back on the files the workspace's mngr writes.
+    assert interrupt_body == {"keep_queue": True, "upgrade_agent_files": True}
     assert message_path == f"/api/chats/{_CHAT_ID}/message"
     assert message_body["message"] == "you are back"
     assert _mngr_calls(fake_mngr) == []
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("updates_config", "expected_body"),
+    [
+        ("upgrade_agents = true\n", {"keep_queue": True, "upgrade_agent_files": True}),
+        ("# nothing set\n", {"keep_queue": True, "upgrade_agent_files": True}),
+        ("upgrade_agents = false\n", {"keep_queue": True}),
+        ('upgrade_agents = "no"\n', {"keep_queue": True, "upgrade_agent_files": True}),
+        ("upgrade_agents =\n", {"keep_queue": True, "upgrade_agent_files": True}),
+    ],
+    ids=["on", "unset", "off", "not-a-bool", "not-toml"],
+)
+def test_an_interrupt_asks_to_upgrade_the_agent_files_unless_the_template_turns_it_off(
+    fake_chat_app: Any,
+    fake_mngr: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    updates_config: str,
+    expected_body: dict[str, bool],
+) -> None:
+    _write_updates_config(tmp_path, updates_config)
+    monkeypatch.chdir(tmp_path)
+
+    rc, _ = _run("--interrupt", "-m", "you are back")
+
+    assert rc == message_chat.EXIT_DELIVERED
+    assert fake_chat_app.posted[0][1] == expected_body
+
+
+def test_the_switch_is_the_one_update_self_reads_for_its_own_restarts() -> None:
+    assert (
+        message_chat.UPDATES_CONFIG_PATH
+        == update_agent_upgrade.UPDATES_CONFIG_PATH.as_posix()
+    )
+    assert message_chat.UPGRADE_AGENTS_KEY == update_agent_upgrade.UPGRADE_AGENTS_KEY
+
+
+def test_the_template_ships_the_agent_upgrade_on() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+
+    assert (repo_root / message_chat.UPDATES_CONFIG_PATH).is_file()
+    assert message_chat.is_agent_upgrade_on(repo_root) is True
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected_err"),
+    [
+        (
+            {
+                "status": "ok",
+                "agent_files": "failed",
+                "agent_files_detail": "swap: disk full",
+            },
+            f"Chat {_CHAT_ID} restarted, but its agent files could not be updated: swap: disk full\n",
+        ),
+        (
+            {
+                "status": "ok",
+                "agent_files": "unsupported",
+                "agent_files_detail": "agent type 'pi' has no upgrade support",
+            },
+            f"Chat {_CHAT_ID} restarted, but its agent files cannot be updated for its kind of agent: "
+            "agent type 'pi' has no upgrade support\n",
+        ),
+        ({"status": "ok", "agent_files": "upgraded", "agent_files_detail": ""}, ""),
+        ({"status": "ok", "agent_files": "current", "agent_files_detail": ""}, ""),
+    ],
+    ids=["failed", "unsupported", "upgraded", "current"],
+)
+def test_a_restart_that_left_the_agent_files_as_they_were_says_why_and_still_succeeds(
+    fake_chat_app: Any,
+    fake_mngr: Path,
+    capsys: pytest.CaptureFixture[str],
+    answer: dict[str, str],
+    expected_err: str,
+) -> None:
+    fake_chat_app.answers = [(200, answer), (200, {"status": "ok"})]
+
+    rc, _ = _run("--interrupt", "-m", "you are back")
+
+    assert rc == message_chat.EXIT_DELIVERED
+    assert capsys.readouterr().err == expected_err
+    assert [path for path, _body in fake_chat_app.posted] == [
+        f"/api/chats/{_CHAT_ID}/interrupt",
+        f"/api/chats/{_CHAT_ID}/message",
+    ]
 
 
 def test_an_interrupt_with_no_message_only_restarts_the_chat(

@@ -121,6 +121,21 @@ observe`, its own supervised service) writes, and serves:
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone.
+- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
+  `mngr start --restart --no-resume` (each harness resumes its own session),
+  refusing the services agent and a chat that is converging. Its optional body
+  (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
+  has not ended its turn running and answers 409 with what it is doing
+  (`busy_with`); `keep_queue` resends what was queued for the agent as one turn
+  after the restart; `upgrade_agent_files` (what `update-self`'s restarts and
+  `message_chat.py --interrupt` send) runs the restart as `mngr upgrade
+  <agent> --force`, which stops the agent, rewrites its mngr-written files with
+  the workspace's mngr and starts it again under one hold of mngr's host lock,
+  so no send or other start brings it up in between, and answers what it did
+  with them (`agent_files`: `upgraded`, `current`, `unsupported` or `failed`,
+  with `agent_files_detail` saying why for the last two). When that leaves the
+  agent unrestarted (current, unsupported, or failed) the plain restart
+  follows, so the chat always comes back.
 - `/api/ws`: the chat pages' socket, carrying `chats_updated` (a `ChatSnapshot`
   per chat, the agent-level facts under `active_agent` and the epoch seconds of
   its last message as `last_messaged_at`, which the chat root's list orders on;
@@ -1267,8 +1282,9 @@ the pair replaces it. The state comes from two signals:
   Claude chat: the sweep's, a `/compact` typed in the composer or the terminal,
   and Claude's own. mngr writes these hooks when it creates an agent, and an
   update that moves mngr writes them into an older Claude agent that is stopped
-  when the update lands (`update-self`); until then an older agent lacks them (a
-  handoff's successor is a new agent; a rebind keeps the old one).
+  when the update lands or that the update restarts (`update-self`); until then
+  an older agent lacks them (a handoff's successor is a new agent; a rebind
+  keeps the old one).
 - The chat app's own requests: the sweep's and a composer `/compact`'s, on every
   harness mngr can compact.
 

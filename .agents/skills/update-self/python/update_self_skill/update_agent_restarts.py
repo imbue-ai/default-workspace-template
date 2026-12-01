@@ -4,28 +4,34 @@ An agent's harness process loads its binary, its extensions and some of its conf
 it starts, so an update that changes one of them reaches a running agent only when that agent
 is restarted. A restart keeps the conversation: each harness resumes its own session.
 
-``restart_idle_agents`` asks the chat app to restart every running chat it lists, other than
-the pass's own chat, its worker, the chats the pass's resume started after the update landed,
-and rooms (whose agent is the room's reader, not a harness), if that chat has ended its turn,
-and reports the ones the chat app left running because they were busy. ``start_self_restart`` detaches a helper (``restart_self_when_idle``) that
-restarts the pass's own chat once its last turn ends and sends it a note to confirm the restart
-to the user (or, when the restart does not happen, a note saying so).
+``restart_idle_agents`` asks the chat app to restart every running chat it lists, or only those
+whose agent's mngr-written files the update's mngr would rewrite, other than the pass's own chat,
+its worker, the chats the pass's resume started after the update landed, and rooms (whose agent
+is the room's reader, not a harness), if that chat has ended its turn, and reports the ones the
+chat app left running because they were busy. ``start_self_restart`` detaches a helper
+(``restart_self_when_idle``) that restarts the pass's own chat once its last turn ends and sends
+it a note to confirm the restart to the user (or, when the restart does not happen, a note
+saying so).
 
 Every restart is the chat app's interrupt route with ``only_if_idle``: the chat app knows which
 agent a chat runs on and what it is doing, decides at the moment of the restart, and refuses
 one during a handoff. The route is posted to directly, never through ``mngr``, which would
-check none of that. These run only after a successful apply, so the chat app is the release's.
+check none of that. Unless the update's agent upgrade is off, each restart also asks the route
+to upgrade the agent's mngr-written files while it is down. These run only after a successful
+apply, so the chat app is the release's.
 """
 
 from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import TypedDict
 
 from update_self_skill.run_in_background import (
     AGENT_ID_ENV,
@@ -44,12 +50,19 @@ SELF_RESTART_NOTE_NAME = "note.md"
 SELF_RESTART_FAILURE_NOTE_NAME = "failure-note.md"
 SELF_RESTART_LOG_NAME = "helper.log"
 
-# Cross-layer contract with the chat app (its chat list's ``ChatStatus`` and ``ChatKind``, and its
-# interrupt route's ``InterruptAgentRequest`` and 409 answers). A ``system/apps/chat`` server test
-# runs ``restart_idle_agents`` against the real app, so it fails when these drift from it.
+# Cross-layer contract with the chat app (its chat list's ``ChatStatus``, ``ChatKind`` and active
+# agent, and its interrupt route's ``InterruptAgentRequest``, ``AgentFilesInterruptResponse`` and 409
+# answers). A ``system/apps/chat`` server test runs ``restart_idle_agents`` against the real app, so
+# it fails when these drift from it.
 STOPPED_CHAT_STATUS = "stopped"
 ROOM_CHAT_KIND = "room"
+ACTIVE_AGENT_FIELD = "active_agent"
 INTERRUPT_IF_IDLE_REQUEST: Mapping[str, object] = {"only_if_idle": True}
+UPGRADE_AGENT_FILES_FIELD = "upgrade_agent_files"
+AGENT_FILES_FIELD = "agent_files"
+AGENT_FILES_DETAIL_FIELD = "agent_files_detail"
+AGENT_FILES_UNSUPPORTED = "unsupported"
+AGENT_FILES_FAILED = "failed"
 BUSY_WITH_FIELD = "busy_with"
 # What the chat app's 409 for a chat mid-handoff carries instead of ``BUSY_WITH_FIELD``.
 HANDOFF_PHASE_FIELD = "phase"
@@ -60,8 +73,9 @@ CHAT_LIST_RETRY_WINDOW_SECONDS = 60.0
 CHAT_LIST_RETRY_INTERVAL_SECONDS = 2.0
 CHAT_LIST_REQUEST_TIMEOUT_SECONDS = 10.0
 
-# The interrupt route answers once its ``mngr start --restart`` has finished.
-INTERRUPT_REQUEST_TIMEOUT_SECONDS = 120.0
+# The interrupt route answers once its restart, and the upgrade of the agent's files it was asked
+# for, have finished.
+INTERRUPT_REQUEST_TIMEOUT_SECONDS = 240.0
 MESSAGE_CHAT_TIMEOUT_SECONDS = 180.0
 
 # How long the self-restart helper waits for the pass's last turn to end.
@@ -84,6 +98,8 @@ class ListedChat:
     status: str
     # What the chat is (its ``ChatKind`` wire value): an agent chat, or a room.
     kind: str
+    # The id of the agent the chat runs on; empty when the list names none.
+    agent_id: str
 
 
 class InterruptVerdict(Enum):
@@ -98,6 +114,23 @@ class InterruptOutcome:
     verdict: InterruptVerdict
     # What a busy chat is doing, or why the restart failed; empty otherwise.
     detail: str
+    # What a restart asked to upgrade the agent's files did with them (the route's ``agent_files``); empty otherwise.
+    agent_files: str = ""
+    # Why it left them as they were; empty otherwise.
+    agent_files_detail: str = ""
+
+
+class RestartReport(TypedDict):
+    """What ``restart-agents`` prints: the chats by what happened to each, and whether the pass's own chat is
+    out of date."""
+
+    restarted: list[dict[str, str]]
+    left_running: list[dict[str, str]]
+    failed: list[dict[str, str]]
+    # Restarted, but on the files the agent had: the upgrade of its files failed (``detail`` says how).
+    not_updated: list[dict[str, str]]
+    # Whether the update's mngr would rewrite the files of the agent the pass's own chat runs on.
+    own_chat_out_of_date: bool
 
 
 def parse_chat_list(answer_text: str) -> list[ListedChat]:
@@ -111,6 +144,7 @@ def parse_chat_list(answer_text: str) -> list[ListedChat]:
         chat_id = raw.get("chat_id") if isinstance(raw, dict) else None
         if not isinstance(chat_id, str) or not chat_id:
             raise ValueError(f"a chat in the list has no id: {raw!r}")
+        active_agent = raw.get(ACTIVE_AGENT_FIELD)
         chats.append(
             ListedChat(
                 chat_id=chat_id,
@@ -118,6 +152,9 @@ def parse_chat_list(answer_text: str) -> list[ListedChat]:
                 title=str(raw.get("title") or raw.get("name") or chat_id),
                 status=str(raw.get("status") or ""),
                 kind=str(raw.get("kind") or ""),
+                agent_id=str(active_agent.get("agent_id") or "")
+                if isinstance(active_agent, dict)
+                else "",
             )
         )
     return chats
@@ -156,9 +193,10 @@ def fetch_chat_list(
 
 
 def interrupt_if_idle(
-    repo_root: Path, chat_id: str, http: HttpClient
+    repo_root: Path, chat_id: str, http: HttpClient, is_agent_files_upgrade_asked: bool
 ) -> InterruptOutcome:
-    """Ask the chat app to restart ``chat_id`` only if it has ended its turn, and report what it did."""
+    """Ask the chat app to restart ``chat_id`` only if it has ended its turn, upgrading its agent's files
+    while it is down when ``is_agent_files_upgrade_asked``, and report what it did."""
     base_url = registry_app_url(repo_root, CHAT_APP_NAME)
     if base_url is None:
         return InterruptOutcome(
@@ -166,15 +204,15 @@ def interrupt_if_idle(
         )
     page = http.post_json(
         f"{base_url.rstrip('/')}{CHATS_PATH}/{chat_id}/interrupt",
-        INTERRUPT_IF_IDLE_REQUEST,
+        {**INTERRUPT_IF_IDLE_REQUEST, UPGRADE_AGENT_FILES_FIELD: True}
+        if is_agent_files_upgrade_asked
+        else INTERRUPT_IF_IDLE_REQUEST,
         INTERRUPT_REQUEST_TIMEOUT_SECONDS,
     )
     if page is None:
         return InterruptOutcome(
             InterruptVerdict.FAILED, f"the chat app at {base_url} did not answer"
         )
-    if 200 <= page.status < 300:
-        return InterruptOutcome(InterruptVerdict.RESTARTED, "")
     if page.status == 404:
         return InterruptOutcome(InterruptVerdict.GONE, "")
     try:
@@ -182,6 +220,13 @@ def interrupt_if_idle(
     except ValueError:
         body = None
     body = body if isinstance(body, dict) else {}
+    if 200 <= page.status < 300:
+        return InterruptOutcome(
+            InterruptVerdict.RESTARTED,
+            "",
+            agent_files=str(body.get(AGENT_FILES_FIELD) or ""),
+            agent_files_detail=str(body.get(AGENT_FILES_DETAIL_FIELD) or ""),
+        )
     if page.status == 409:
         if HANDOFF_PHASE_FIELD in body:
             return InterruptOutcome(InterruptVerdict.BUSY, "switching to another agent")
@@ -199,36 +244,68 @@ def restart_idle_agents(
     own_chat_id: str,
     started_after_landing: Collection[str],
     http: HttpClient,
+    is_only_out_of_date: bool,
+    out_of_date_agents: Callable[[Sequence[str]], Collection[str]] | None,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-) -> dict[str, list[dict[str, str]]]:
-    """Restart every idle chat but the pass's own and its worker's; the report of what happened.
+) -> RestartReport:
+    """Restart every idle chat but the pass's own and its worker's, or with ``is_only_out_of_date`` only
+    those whose agent ``out_of_date_agents`` names; the report of what happened.
 
-    A stopped chat needs nothing, since its next start loads what the update installed, and
-    neither does one in ``started_after_landing`` (chat ids the pass's resume started after the
-    update landed), nor a room, whose agent runs no harness; one deleted since the list was
-    read is skipped. Raises
-    ``ChatListUnavailableError`` when there is no chat list to act on.
+    ``out_of_date_agents`` answers which of the agent ids it is given have mngr-written files the
+    update's mngr would rewrite, the pass's own chat's always among those asked about; it is None when
+    the update's agent upgrade is off, which leaves every chat current and asks no restart to upgrade
+    an agent's files. A stopped chat needs nothing, since its next start loads what the update
+    installed, and neither does one in ``started_after_landing`` (chat ids the pass's resume started
+    after the update landed), nor a room, whose agent runs no harness; one deleted since the list was
+    read is skipped. Raises ``ChatListUnavailableError`` when there is no chat list to act on.
     """
-    report: dict[str, list[dict[str, str]]] = {
+    chats = fetch_chat_list(repo_root, http, monotonic, sleep)
+    candidates = [
+        chat
+        for chat in chats
+        if chat.chat_id != own_chat_id
+        and chat.name != UPDATE_WORKER_NAME
+        and chat.status != STOPPED_CHAT_STATUS
+        and chat.kind != ROOM_CHAT_KIND
+        and chat.chat_id not in started_after_landing
+    ]
+    own_agent_ids = [
+        chat.agent_id for chat in chats if chat.chat_id == own_chat_id and chat.agent_id
+    ]
+    asked_agent_ids = [
+        *own_agent_ids,
+        *(
+            chat.agent_id
+            for chat in candidates
+            if is_only_out_of_date and chat.agent_id
+        ),
+    ]
+    out_of_date = (
+        set(out_of_date_agents(asked_agent_ids))
+        if out_of_date_agents is not None and asked_agent_ids
+        else set()
+    )
+    report: RestartReport = {
         "restarted": [],
         "left_running": [],
         "failed": [],
+        "not_updated": [],
+        "own_chat_out_of_date": any(
+            agent_id in out_of_date for agent_id in own_agent_ids
+        ),
     }
-    for chat in fetch_chat_list(repo_root, http, monotonic, sleep):
-        if chat.chat_id == own_chat_id or chat.name == UPDATE_WORKER_NAME:
+    for chat in candidates:
+        if is_only_out_of_date and chat.agent_id not in out_of_date:
             continue
-        if (
-            chat.status == STOPPED_CHAT_STATUS
-            or chat.kind == ROOM_CHAT_KIND
-            or chat.chat_id in started_after_landing
-        ):
-            continue
-        outcome = interrupt_if_idle(repo_root, chat.chat_id, http)
+        outcome = interrupt_if_idle(
+            repo_root, chat.chat_id, http, out_of_date_agents is not None
+        )
         entry = {"chat_id": chat.chat_id, "title": chat.title}
         match outcome.verdict:
             case InterruptVerdict.RESTARTED:
                 report["restarted"].append(entry)
+                _note_agent_files(report, entry, outcome)
             case InterruptVerdict.BUSY:
                 report["left_running"].append({**entry, "busy_with": outcome.detail})
             case InterruptVerdict.FAILED:
@@ -236,6 +313,20 @@ def restart_idle_agents(
             case InterruptVerdict.GONE:
                 pass
     return report
+
+
+def _note_agent_files(
+    report: RestartReport, entry: Mapping[str, str], outcome: InterruptOutcome
+) -> None:
+    """Put a restarted chat whose agent's files were not upgraded under ``not_updated``; one whose agent mngr
+    cannot upgrade is only told on stderr."""
+    if outcome.agent_files == AGENT_FILES_FAILED:
+        report["not_updated"].append({**entry, "detail": outcome.agent_files_detail})
+    elif outcome.agent_files == AGENT_FILES_UNSUPPORTED:
+        print(
+            f"agent upgrade: skipped {entry['title']}: {outcome.agent_files_detail}",
+            file=sys.stderr,
+        )
 
 
 def read_restart_report(path: Path) -> Mapping[str, list[dict[str, str]]] | None:
@@ -366,10 +457,11 @@ def restart_when_idle(
     repo_root: Path,
     chat_id: str,
     http: HttpClient,
+    is_agent_files_upgrade_asked: bool,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
-) -> str | None:
-    """Keep asking the chat app to restart ``chat_id`` if idle until it does; None once it has,
+) -> InterruptOutcome | str:
+    """Keep asking the chat app to restart ``chat_id`` if idle until it does; its answer once it has,
     else why it never did.
 
     A busy chat and a chat app that cannot answer right now are both asked again; only a chat
@@ -377,10 +469,12 @@ def restart_when_idle(
     """
     started_at = monotonic()
     while True:
-        outcome = interrupt_if_idle(repo_root, chat_id, http)
+        outcome = interrupt_if_idle(
+            repo_root, chat_id, http, is_agent_files_upgrade_asked
+        )
         match outcome.verdict:
             case InterruptVerdict.RESTARTED:
-                return None
+                return outcome
             case InterruptVerdict.GONE:
                 return "the chat no longer exists"
             case InterruptVerdict.BUSY | InterruptVerdict.FAILED:
@@ -399,17 +493,26 @@ def restart_self_when_idle(
     chat_id: str,
     http: HttpClient,
     runner: Runner,
+    is_agent_files_upgrade_asked: bool,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """The detached helper's work: restart the chat once its turn has ended, then send it the note.
 
-    A restart that does not happen is told to the chat instead, in a note of its own.
+    A restart that does not happen is told to the chat instead, in a note of its own. Agent files
+    the restart did not upgrade are only logged.
     """
     _log(f"Waiting for chat {chat_id} to end its turn")
     work_dir = repo_root / SELF_RESTART_DIR_REL
-    problem = restart_when_idle(repo_root, chat_id, http, monotonic, sleep)
-    if problem is None:
+    restart = restart_when_idle(
+        repo_root, chat_id, http, is_agent_files_upgrade_asked, monotonic, sleep
+    )
+    if isinstance(restart, InterruptOutcome):
+        if restart.agent_files in (AGENT_FILES_FAILED, AGENT_FILES_UNSUPPORTED):
+            _log(
+                f"Chat {chat_id}'s agent files were not upgraded ({restart.agent_files}): "
+                f"{restart.agent_files_detail}"
+            )
         note_problem = _send_note(
             repo_root, chat_id, work_dir / SELF_RESTART_NOTE_NAME, runner
         )
@@ -420,10 +523,10 @@ def restart_self_when_idle(
             return 1
         _log(f"Restarted chat {chat_id} and sent it the note")
         return 0
-    _log(f"Chat {chat_id} was not restarted: {problem}")
+    _log(f"Chat {chat_id} was not restarted: {restart}")
     failure_note_path = work_dir / SELF_RESTART_FAILURE_NOTE_NAME
     work_dir.mkdir(parents=True, exist_ok=True)
-    failure_note_path.write_text(compose_self_restart_failure_note(problem))
+    failure_note_path.write_text(compose_self_restart_failure_note(restart))
     send_problem = _send_note(repo_root, chat_id, failure_note_path, runner)
     if send_problem is not None:
         _log(

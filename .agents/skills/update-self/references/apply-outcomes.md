@@ -31,8 +31,10 @@ reads `upgraded <chat> (restarted: ...)`, and one mngr has no upgrade for reads
 `skipped <chat>: ...`. A `warning: agent upgrade:` line (an agent whose upgrade
 failed, or the pass itself timing out or not running) changes nothing about the
 landing and needs nothing from you: the update stays applied, and that agent
-keeps its old files. `upgrade_agents = false` in `system/config/updates.toml`
-turns this pass off.
+keeps its old files. A running chat or background agent gets the new files when
+SKILL.md §5c's `restart-agents` restarts it. `upgrade_agents = false` in
+`system/config/updates.toml` turns this pass off, and the rewrite on those
+restarts with it.
 
 ## Exit 2 -- automatically rolled back
 
