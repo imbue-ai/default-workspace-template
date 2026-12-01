@@ -599,6 +599,54 @@ describe("falling back from the app's speech service to the page's own worker", 
   });
 });
 
+describe("an engine the app's speech service lets go of under a dictation", () => {
+  /** A page whose model the app's service has loaded, as when a dictation is running on it. */
+  async function loaded() {
+    const page = studioHarness();
+    void page.models.probe(OPTIONS);
+    await page.offer();
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    page.studio.connection().accept();
+    await settled();
+    page.studio.connection().say(READY);
+    await requested;
+    /** What the page has sent on the app's newest connection, by type. */
+    const sentTypes = (): unknown[] =>
+      page.studio.connection().posted.map((message) => (message as { type: unknown }).type);
+    return { ...page, sentTypes };
+  }
+
+  it("runs a job sent after the connection was lost on a new one, once the service has loaded the model again", async () => {
+    const { models, studio, pagePorts, sentTypes, loadState } = await loaded();
+    const inFlight = models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch((error: unknown) => error);
+    expect(sentTypes()).toEqual(["load", "transcribe"]);
+    studio.connection().close("service_failed");
+    expect(await inFlight).toBeInstanceOf(EngineWorkerLostError);
+    expect(loadState()).toMatchObject({ status: "pending", fetchStatus: "idle" });
+
+    // The dictation tries the job again, as it does after any lost worker.
+    const retried = models.engine(OPTIONS).transcribe(new Float32Array(4));
+    await settled();
+    expect(studio.connects.length).toBe(2);
+    studio.connection().accept();
+    await settled();
+    // A service started afresh holds nothing: the job waits for the model rather than failing on its absence.
+    expect(sentTypes()).toEqual(["load"]);
+    studio.connection().say({ type: "hello", loaded: null });
+    studio.connection().say(READY);
+    await settled();
+    expect(sentTypes()).toEqual(["load", "transcribe"]);
+    const job = studio.connection().posted[1] as { id: number };
+    studio.connection().say({ type: "result", id: job.id, text: "hello again", words: null });
+    await expect(retried).resolves.toEqual({ text: "hello again", words: null });
+    expect(pagePorts).toEqual([]);
+  });
+});
+
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
  *  ports and each other over a channel, both delivering as the real ones do: later, and in order. */
 function workspace() {
