@@ -2976,10 +2976,11 @@ def _stop_chat(chat_id: str) -> Response:
 
 
 def _start_chat(chat_id: str) -> Response:
-    """Ensure a chat's agent is running so its terminal session is attachable (the chat's terminal back face calls this).
+    """Ensure a chat's agent is running, for the terminal back face and the composer's warm-up of a stopped chat.
 
     mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
-    lingering session as it is (a send relaunches that agent instead).
+    lingering session as it is, so the terminal can still show it. A send relaunches a DONE agent instead,
+    which means the warm-up does nothing for one.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
