@@ -495,6 +495,17 @@ def test_a_call_in_flight_always_says_whether_it_stopped_a_busy_recurrence() -> 
         RecurrenceCallInFlight.model_validate(without_busy_replaced)
 
 
+def test_a_call_in_flight_written_before_it_kept_abandoned_requests_or_a_failure_reads_as_holding_neither() -> None:
+    """The pointer file stays version 1: a call written down without the two fields reads as one whose stop noted
+    nothing pending and which has no failure to keep."""
+    call = _call_in_flight(handoff_id=uuid4().hex).model_dump(mode="json")
+    written_before = {name: value for name, value in call.items() if name not in ("abandoned_requests", "failure")}
+
+    read = RecurrenceCallInFlight.model_validate(written_before)
+
+    assert (read.abandoned_requests, read.failure) == ((), None)
+
+
 @pytest.mark.parametrize(
     ("entry", "handoff_id"),
     [
