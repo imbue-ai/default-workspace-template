@@ -882,64 +882,77 @@ class RecurrenceRunner:
         """Replace the chat's agent with the next recurrence's (spec section 5.2, steps 3 to 8), and answer the call.
 
         The recurrence has started once the next agent has taken the opening message. Anything less is undone in
-        reverse, and the chat stays on its previous recurrence (spec section 6.2).
+        reverse, and the chat stays on its previous recurrence (spec section 6.2). A failure a step names is answered
+        ``failed``; an error no step names is undone on its way to the thread's handler, which gives the call's
+        callers that error.
         """
         handoff = replacement.handoff
         chat_id = replacement.chat_id
         previous_id = replacement.retiring.agent_id
         is_renamed_aside = False
         next_agent_id: str | None = None
-        model_pick = (
-            self._deps.read_model_pick(previous_id) if handoff.target_harness is replacement.retiring.harness else None
-        )
         step = ReplacementStep.STOP
+        # Set where the steps end, at the commit or at a failure a step names; an error no step names passes it.
+        is_steps_ended = False
         try:
-            secret_requests = self._stop_previous_agent(chat_id, previous_id)
-            self._raise_unless_current(replacement)
-            step = ReplacementStep.ABANDONED_REQUESTS
-            self._note_abandoned_requests(replacement, secret_requests)
-            if replacement.is_previous_agent_renamed_aside:
-                step = ReplacementStep.RENAME
-                # Marked first: a rename mngr reports as failed, one that ran out of time, may have happened.
-                is_renamed_aside = True
-                self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
+            model_pick = (
+                self._deps.read_model_pick(previous_id)
+                if handoff.target_harness is replacement.retiring.harness
+                else None
+            )
+            try:
+                secret_requests = self._stop_previous_agent(chat_id, previous_id)
                 self._raise_unless_current(replacement)
-            step = ReplacementStep.CREATE
-            next_agent_id = handoff.next_agent_id
-            successor_state = self._replacement.create_successor(
-                chat_id, _successor_creation(replacement), lambda: self._raise_unless_current(replacement)
-            )
-            self._replacement.track_successor_and_apply_model(chat_id, successor_state, model_pick)
-            self._raise_unless_current(replacement)
-            step = ReplacementStep.OPENING_MESSAGE
-            self._deliver_opening_message(replacement)
-            step = ReplacementStep.OPENING_ACCEPTANCE
-            opening_taken = self._wait_for_opening_message_taken(
-                handoff.next_agent_id,
-                replacement.call.opening_message,
-                lambda: self._raise_unless_current(replacement),
-            )
-            if not isinstance(opening_taken, datetime):
-                raise ReplacementStepError(self._opening_not_taken_reason())
-        except HandoffCancelledError as e:
-            logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement, next_agent_id)
-            return
-        except RunnersNotEndedError as e:
-            detail = replacement_failure_detail(ReplacementStep.END_RUNNERS, str(e), None)
-        except SuccessorAccountError as e:
-            detail = replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None)
-        except SuccessorUntrackedError as e:
-            detail = replacement_failure_detail(ReplacementStep.TRACK, str(e), None)
-        except SuccessorModelError as e:
-            detail = replacement_failure_detail(ReplacementStep.MODEL, str(e), model_pick)
-        except (ReplacementStepError, AgentStopError) as e:
-            detail = replacement_failure_detail(step, str(e), model_pick)
-        else:
-            self._commit(replacement, opening_taken)
-            return
-        logger.warning("Recurring chat {}: {}", replacement.key, detail)
-        self._undo(replacement, next_agent_id, is_renamed_aside, detail)
+                step = ReplacementStep.ABANDONED_REQUESTS
+                self._note_abandoned_requests(replacement, secret_requests)
+                if replacement.is_previous_agent_renamed_aside:
+                    step = ReplacementStep.RENAME
+                    # Marked first: a rename mngr reports as failed, one that ran out of time, may have happened.
+                    is_renamed_aside = True
+                    self._replacement.rename_agent(chat_id, previous_id, swap_name(handoff.handoff_id))
+                    self._raise_unless_current(replacement)
+                step = ReplacementStep.CREATE
+                next_agent_id = handoff.next_agent_id
+                successor_state = self._replacement.create_successor(
+                    chat_id, _successor_creation(replacement), lambda: self._raise_unless_current(replacement)
+                )
+                self._replacement.track_successor_and_apply_model(chat_id, successor_state, model_pick)
+                self._raise_unless_current(replacement)
+                step = ReplacementStep.OPENING_MESSAGE
+                self._deliver_opening_message(replacement)
+                step = ReplacementStep.OPENING_ACCEPTANCE
+                opening_taken = self._wait_for_opening_message_taken(
+                    handoff.next_agent_id,
+                    replacement.call.opening_message,
+                    lambda: self._raise_unless_current(replacement),
+                )
+                if not isinstance(opening_taken, datetime):
+                    raise ReplacementStepError(self._opening_not_taken_reason())
+            except HandoffCancelledError as e:
+                is_steps_ended = True
+                logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
+                self._end_call_of_deleted_chat(replacement, next_agent_id)
+                return
+            except RunnersNotEndedError as e:
+                detail = replacement_failure_detail(ReplacementStep.END_RUNNERS, str(e), None)
+            except SuccessorAccountError as e:
+                detail = replacement_failure_detail(ReplacementStep.ACCOUNT, str(e), None)
+            except SuccessorUntrackedError as e:
+                detail = replacement_failure_detail(ReplacementStep.TRACK, str(e), None)
+            except SuccessorModelError as e:
+                detail = replacement_failure_detail(ReplacementStep.MODEL, str(e), model_pick)
+            except (ReplacementStepError, AgentStopError) as e:
+                detail = replacement_failure_detail(step, str(e), model_pick)
+            else:
+                is_steps_ended = True
+                self._commit(replacement, opening_taken)
+                return
+            is_steps_ended = True
+            logger.warning("Recurring chat {}: {}", replacement.key, detail)
+            self._undo(replacement, next_agent_id, is_renamed_aside, detail)
+        finally:
+            if not is_steps_ended:
+                self._undo_after_unnamed_error(replacement, next_agent_id, is_renamed_aside)
 
     def _stop_previous_agent(self, chat_id: ChatId, agent_id: str) -> tuple[str, ...]:
         """End the chat's background tasks, then stop the previous agent, once a send already on its way to it has
@@ -1189,20 +1202,29 @@ class RecurrenceRunner:
             if self._deps.shutdown_event.is_set()
             else _failed(detail)
         )
-        undo = RecurrenceUndo(
-            chat_id=replacement.chat_id,
-            handoff_id=replacement.handoff.handoff_id,
-            request_id=replacement.call.request_id,
-            previous_agent_id=replacement.retiring.agent_id,
-            chat_name=replacement.handoff.chat_name,
-            failure=ending.answer if isinstance(ending, RecurrenceFailed) else None,
-            next_agent_id=next_agent_id,
-            is_renamed_aside=is_renamed_aside,
+        undo = _undo_of_replacement(
+            replacement,
+            ending.answer if isinstance(ending, RecurrenceFailed) else None,
+            next_agent_id,
+            is_renamed_aside,
         )
         if not self._undo_in_mngr(undo) or not self._close_undone(replacement.key, undo):
             self._deps.leave_undo_stuck(replacement.key, undo, ending)
             return
         self._deps.end_call(replacement.key, ending)
+
+    def _undo_after_unnamed_error(
+        self, replacement: RecurrenceReplacement, next_agent_id: str | None, is_renamed_aside: bool
+    ) -> None:
+        """Undo a replacement whose steps ended on an error none of them names, as that error goes on to the thread's
+        handler, which gives it to the call's callers. No answer is kept for the call, so a repeat of it starts the
+        call again."""
+        logger.warning(
+            "Recurring chat {}: a step raised an error no step names, and the call is undone", replacement.key
+        )
+        undo = _undo_of_replacement(replacement, None, next_agent_id, is_renamed_aside)
+        if self._undo_in_mngr(undo):
+            self._close_undone(replacement.key, undo)
 
     def _close_undone(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
         """Clear the undone call off the record and the key's entry, and hand the sends it held to the agent the chat
@@ -1313,6 +1335,26 @@ class RecurrenceRunner:
             self._deps.close_undone_first_call(key, ending)
         else:
             self._deps.leave_first_call_in_flight(key, ending)
+
+
+@pure
+def _undo_of_replacement(
+    replacement: RecurrenceReplacement,
+    failure: FailedRecurrenceAnswer | None,
+    next_agent_id: str | None,
+    is_renamed_aside: bool,
+) -> RecurrenceUndo:
+    """What there is to undo of a replacement that did not start, keeping ``failure`` for its call once it is done."""
+    return RecurrenceUndo(
+        chat_id=replacement.chat_id,
+        handoff_id=replacement.handoff.handoff_id,
+        request_id=replacement.call.request_id,
+        previous_agent_id=replacement.retiring.agent_id,
+        chat_name=replacement.handoff.chat_name,
+        failure=failure,
+        next_agent_id=next_agent_id,
+        is_renamed_aside=is_renamed_aside,
+    )
 
 
 @pure
