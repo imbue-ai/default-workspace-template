@@ -703,6 +703,64 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     pagePort().say({ type: "result", id: sent.id, text: "at last", words: null });
     await expect(again).resolves.toEqual({ text: "at last", words: null });
   });
+
+  /** Lose the app's newest connection under a job, which fails as lost. */
+  async function loseUnderAJob(page: Awaited<ReturnType<typeof loaded>>): Promise<void> {
+    const job = page.models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch((error: unknown) => error);
+    await settled();
+    if (page.loadState()?.status !== "success") {
+      page.studio.connection().accept();
+      await settled();
+      page.studio.connection().say(READY);
+      await settled();
+    }
+    page.studio.connection().close("service_failed");
+    expect(await job).toBeInstanceOf(EngineWorkerLostError);
+  }
+
+  it("gives up a service that is lost twice running with no job answered, rather than going round again", async () => {
+    const page = await loaded();
+    await loseUnderAJob(page);
+    await loseUnderAJob(page);
+    expect(page.studio.connects.length).toBe(2);
+    // The third try is the page's own worker's, and it is the last place the page looks.
+    const job = page.models.engine(OPTIONS).transcribe(new Float32Array(4));
+    await settled();
+    expect(page.studio.connects.length).toBe(2);
+    expect(page.pagePorts.length).toBe(1);
+    page.pagePort().say(READY);
+    await settled();
+    const sent = page.pagePort().sent[1] as { id: number };
+    page.pagePort().say({ type: "result", id: sent.id, text: "in the page", words: null });
+    await expect(job).resolves.toEqual({ text: "in the page", words: null });
+  });
+
+  it("keeps a service that answers a job between two losses: each loss is then its first", async () => {
+    const page = await loaded();
+    await loseUnderAJob(page);
+    // The service comes back and does its work.
+    const answered = page.models.engine(OPTIONS).transcribe(new Float32Array(4));
+    await settled();
+    page.studio.connection().accept();
+    await settled();
+    page.studio.connection().say(READY);
+    await settled();
+    const sent = page.studio.connection().posted[1] as { id: number };
+    page.studio.connection().say({ type: "result", id: sent.id, text: "back", words: null });
+    await expect(answered).resolves.toEqual({ text: "back", words: null });
+    await loseUnderAJob(page);
+    // Lost again, but not twice running: the page asks the app once more.
+    void page.models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch(() => undefined);
+    await settled();
+    expect(page.studio.connects.length).toBe(3);
+    expect(page.pagePorts).toEqual([]);
+  });
 });
 
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over

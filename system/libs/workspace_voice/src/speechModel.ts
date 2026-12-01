@@ -144,6 +144,10 @@ function progressQueryKey(options: PageDictationOptions): readonly unknown[] {
   return ["speech-model-progress", options.engineId];
 }
 
+// A connection lost once is made again, since what holds the engine may only have been restarted. Lost again with
+// no job answered in between, it is not coming back, and trying it for ever would keep a dictation from its words.
+const LOSSES_BEFORE_FALLING_BACK = 2;
+
 interface EngineConnection {
   readonly client: EngineWorkerClient;
   /** Where the connection goes. */
@@ -162,6 +166,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   // The engines this page has reached through something other than its own worker, which can let an engine go, or
   // go away itself, under a page that is using it.
   const lent = new Set<EngineId>();
+  // How many of an engine's connections of that kind were lost one after another with no job answered between.
+  const lostInARow = new Map<EngineId, number>();
   let channel: SpeechModelChannel | null = null;
 
   const transportOf = (engineId: EngineId): EngineTransport | Promise<EngineTransport> => {
@@ -250,11 +256,18 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const held = connections.get(options.engineId);
     if (held !== undefined && !held.client.isDead) return held;
     const transport = settledTransport(options.engineId);
-    if (transport !== deps.pageWorker) lent.add(options.engineId);
     const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
     mirror(client, options);
     const made: EngineConnection = { client, transport, greeted: greeting(client) };
     connections.set(options.engineId, made);
+    if (transport !== deps.pageWorker) {
+      lent.add(options.engineId);
+      client.onLost(() => {
+        const lost = (lostInARow.get(options.engineId) ?? 0) + 1;
+        lostInARow.set(options.engineId, lost);
+        if (lost >= LOSSES_BEFORE_FALLING_BACK) fallBack(made, options.engineId);
+      });
+    }
     return made;
   };
 
@@ -312,7 +325,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     if (queryClient.getQueryData(loadQueryKey(options)) === undefined) {
       await queryClient.query(loadQueryOptions(options));
     }
-    return connection(options).client.transcribe(audio);
+    const result = await connection(options).client.transcribe(audio);
+    lostInARow.delete(options.engineId);
+    return result;
   };
 
   const engine = (options: PageDictationOptions): EngineWorkerClient => {
