@@ -4405,9 +4405,11 @@ class AgentManager:
         return pending
 
     def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
-        """Stop the workers whose lead is any archived agent of the chat, each after the workers it launched, so that
-        none a restart left running reports into the chat's next recurrence (spec section 7.3). A stop that fails is
-        logged, a stop mngr could not even be started included, and the next is still tried. Lock not held."""
+        """Stop every worker whose ``lead_agent`` chain reaches an agent of the chat's record other than its active
+        one, each after the workers it launched. Run after a commit, when those are the agents of the chat's ended
+        recurrences, it holds that no worker of an ended recurrence of the chat runs (spec section 7.3). A stop that
+        fails is logged, a stop mngr could not even be started included, and the next is still tried. Lock not
+        held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
