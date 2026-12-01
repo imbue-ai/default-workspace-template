@@ -297,9 +297,11 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
         if (!transport.isShared) return;
         watched.set(options.engineId, options);
         openChannel();
-        // Nothing can be loaded that was never downloaded, and a page whose user has not set dictation up should
-        // not start the worker.
-        if (isDownloaded) return connection(options).greeted;
+        // A transport that says whether its engine is loaded is taken at its word, and connecting to one that is
+        // not would start it for a page nobody has dictated on. The page's own worker can only be asked:
+        // nothing can be loaded there that was never downloaded, and a page whose user has not set dictation up
+        // should not start the worker.
+        if (transport.isLoaded ?? isDownloaded) return connection(options).greeted;
       });
     },
     engine: (options) => connection(options).client,
