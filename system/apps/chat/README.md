@@ -677,9 +677,17 @@ the whole try, so another call arriving meanwhile is refused `converging` and
 undoes nothing itself, and an undo whose call the key's entry no longer names is
 dropped without touching an agent. Such a call's failure is
 written into the call in flight too, so the undo keeps it as the key's answer
-whichever process finishes it. A call on a key whose chat
-this app does not list is `502` `failed` with nothing undone, and so is a
-repeat of the last request of a key whose chat is gone, which drops the entry.
+whichever process finishes it. A call on a key whose chat's active agent this
+app does not track looks at a fresh listing of mngr's agents first. When it
+shows no agent of the chat, the chat is gone: the entry is dropped, a repeat of
+the key's last request is `502` `failed`, and any other call creates a chat.
+When it shows the active agent, only this app's view lags: a call touches
+nothing and is answered `503`, as before the agent list is read, and a repeat
+of a call answered `started` gets that answer from what the key keeps of it
+(`503` too when what it keeps carries no names); so does any call when mngr
+cannot be listed. When it shows another of the chat's agents but not the active
+one, which was destroyed from outside, a call is `502` `failed` with nothing
+undone.
 A key or a body the app cannot read is `400` `invalid` on every route; a call
 this app's stop cut short, or that arrives while it stops, is `503`; and
 before the agent list has been read once every route answers `503`. Calls on one key
@@ -690,7 +698,10 @@ answer, so the caller's repeat starts the recurrence, and at its next start the
 app finishes or undoes every call it finds in flight, a next agent whose
 transcript shows the opening message taken by the same test having started its
 recurrence; an undo finished there stores no answer either, except the failure
-of a call that was answered `failed` before the stop with its undo stuck. Such
+of a call that was answered `failed` before the stop with its undo stuck. A
+commit whose record already lists its next agent stands as the record has it,
+even when mngr no longer lists that agent: the key's entry moves on, keeping
+`started`, and the window is raised. Such
 a call is always undone, even when its next agent took the opening message
 after the call gave up on it: a call answered `failed` never becomes `started`.
 
@@ -727,7 +738,8 @@ usual.
 The keys live in `data/.apps/chat/recurring_chats.json`, beside
 `main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,
 whole, under its lock. For each key it holds the chat it points at (`chat_id`), the current
-`recurrence` and when it `started_at`, the `last_request` and its answer, the
+`recurrence` and when it `started_at`, the `last_request` and its answer (a
+`started` one with the chat's `name` and `display_name` it was given under), the
 call `in_flight` with what a restart needs to finish or undo it (with the
 `abandoned_requests` its stop left pending, and the `failure` of a call
 answered `failed` whose undo is stuck), and
