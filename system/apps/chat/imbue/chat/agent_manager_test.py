@@ -18188,6 +18188,54 @@ def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_fi
     assert removal is None and _DIGEST_KEY not in left.pointer_store.read().chats
 
 
+def _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr: ScriptedMngr
+) -> tuple[_CallLeftInFlight, ChatRecord | None]:
+    """A key's chat as the settle at start of spec section 6.3, row 4, leaves it: the key on recurrence 2, whose agent
+    the record lists and mngr does not, while mngr lists the previous agent under its archival name. The manager is
+    started; with it, the chat's record after the settle."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        chat_id=chat_id,
+        is_call_on_record=False,
+        is_next_agent_on_record=True,
+        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
+        next_agent_events=None,
+    )
+    left.manager.start_without_observe()
+    settled = _wait_until_no_call_in_flight(left.pointer_store)
+    assert settled is not None and settled.recurrence == 2
+    return left, left.record_store.read(chat_id)
+
+
+def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.3, row 4, and 8.4: the settle leaves a chat whose active agent does not exist, which is gone
+    for the key as any such chat is: the call drops the entry and creates a chat on recurrence 1, and the old chat
+    is left as it is."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left, record_after_the_settle = _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
+        broadcaster, tmp_path, monkeypatch, mngr
+    )
+    try:
+        answer = _started(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        entry = left.pointer_store.read().chats[_DIGEST_KEY]
+        record = left.record_store.read(left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert answer.chat_id != left.chat_id
+    assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
+    assert (entry.chat_id, entry.recurrence) == (answer.chat_id, 1)
+    assert record == record_after_the_settle
+    assert [line.split()[0] for line in mngr.lines()] == ["create"]
+
+
 @pytest.mark.parametrize("call", ["replacement", "first call"])
 def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_messaged(
     call: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
