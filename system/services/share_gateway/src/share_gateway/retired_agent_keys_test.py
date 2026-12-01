@@ -4,9 +4,7 @@ from share_gateway.retired_agent_keys import AGENT_KEY_LINE_MARKER
 from share_gateway.retired_agent_keys import remove_agent_key_lines
 
 _OWNER_LINE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c owner@laptop"
-_DESKTOP_LINE = (
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDesktopGrantKeyDesktopGrantKeyDesktopGrantKey0 imbue-workspace-ssh"
-)
+_DESKTOP_LINE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDesktopGrantKeyDesktopGrantKeyDesktopGrantKey0 imbue-workspace-ssh"
 
 
 def _agent_line(agent_digit: str) -> str:
