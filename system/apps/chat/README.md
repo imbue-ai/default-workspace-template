@@ -290,7 +290,9 @@ Claude turn is in flight (its `active` marker), the app
 reads the reply being written off the agent's terminal pane three times a
 second, through mngr's `stream_snapshot` converter
 (`harnesses/claude/reply_draft.py`), and sends what changed:
-`{"type": "assistant_draft", "agent_id", "after_event_id", "text"}`. The page
+`{"type": "assistant_draft", "agent_id", "after_event_id", "text"}`. It reads
+only what Claude drew below the message the turn answers, since the replies
+above it are earlier turns', and sends no draft when that part holds no reply. The page
 shows the draft while `after_event_id` is still the last event it holds, so the
 reply landing replaces it at once; an empty `text` clears it. It shows where the
 reply will land: while a step is open, as that step's caption (or at the end of
@@ -299,7 +301,9 @@ the agent's output (see the stretch layout below). A step left open from an
 earlier turn takes it only once the agent works in it again in the new turn. A
 draft that matches a reply the transcript already holds is never sent. The
 terminal's rendering loses heading levels and code-fence languages, which the
-landed reply restores. Codex also writes an agent message
+landed reply restores, and it renumbers lists, writes a bare URL out as a link
+and interleaves wrapped table cells, so a Claude draft matches a landed reply
+by its words. Codex also writes an agent message
 to its rollout only once it is finished; its draft comes from the
 `item/agentMessage/delta` notifications the agent's live app-server connection
 already receives (`harnesses/codex/reply_stream.py`), and is dropped once the
