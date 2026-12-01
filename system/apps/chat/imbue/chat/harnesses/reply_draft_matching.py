@@ -29,9 +29,9 @@ _WORD_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\W_]+")
 _CODE_FENCE_INFO_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\s*```)[^\n]*$", re.MULTILINE)
 # An ordered list item's number, which the terminal draws counting up whatever the reply wrote.
 _LIST_ITEM_NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\s*)\d+[.)](?=\s)", re.MULTILINE)
-# The share of a terminal draft's distinct words a landed reply must hold for the draft to be that reply:
-# high enough that a new reply's opening words rarely all appear in a recent reply, low enough to absorb
-# the doubled URLs and list numbers a capture adds.
+# The share of a terminal draft's distinct words a landed reply must hold for the draft to be that reply.
+# A doubled URL or a renumbered list adds no word (the words are a set, and list numbers are dropped);
+# the share is below 1 so that a word or two the capture alters does not make a landed reply read as new.
 _LANDED_WORD_SHARE: Final[float] = 0.9
 
 
