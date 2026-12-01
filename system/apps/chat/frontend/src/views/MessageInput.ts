@@ -915,7 +915,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       .probe(options)
       .then((probe) => {
         takeSpeechModelCost(probe);
-        return models.discover(options, probe.isDownloaded);
+        return models.discover(options, probe?.isDownloaded ?? false);
       })
       .catch((error: unknown) => console.warn(`Could not tell what state the speech model is in: ${String(error)}`))
       .finally(() => {

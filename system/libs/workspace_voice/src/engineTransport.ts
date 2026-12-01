@@ -25,9 +25,10 @@ export interface EngineTransport {
   readonly kind: "page-worker" | "studio";
   /** Whether every page reaches the one engine through it, rather than each an engine of its own. */
   readonly isShared: boolean;
-  /** Whether the engine was loaded when the transport was chosen; null where only a connection can say. */
-  readonly isLoaded: boolean | null;
-  probe(options: PageDictationOptions): Promise<EngineLoadProbe>;
+  /** What a load would cost, found out afresh at each call; null when it cannot be told just now. */
+  probe(options: PageDictationOptions): Promise<EngineLoadProbe | null>;
+  /** Ask, without connecting, whether the engine is loaded now; null where only a connection can say. */
+  readonly askIsLoaded: (() => Promise<boolean>) | null;
   readonly openPort: PortFactory;
 }
 
@@ -43,8 +44,8 @@ export function pageWorkerTransport(deps: PageWorkerTransportDeps): EngineTransp
   return {
     kind: "page-worker",
     isShared: deps.isShared,
-    isLoaded: null,
     probe: async (options) => ({ ...(await deps.probeDownload(options)), isAtHand: false }),
+    askIsLoaded: null,
     openPort: deps.openPort,
   };
 }
@@ -59,8 +60,9 @@ export interface ChooseEngineTransportDeps {
   describeTimeoutMs?: number;
 }
 
-// The choice is for the page's life, so the wait is long enough to outlast an app that is busy starting up. An
-// app answers in milliseconds otherwise, and a page with no bridge never waits at all.
+// A page's first ask decides where its engine runs for the page's life, so the wait is long enough to outlast an
+// app that is busy starting up. An app answers in milliseconds otherwise, and a page with no bridge never waits at
+// all.
 export const STUDIO_DESCRIBE_TIMEOUT_MS = 5000;
 
 type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
@@ -75,18 +77,50 @@ function readServiceOffer(answer: unknown, protocol: number): StudioVoiceService
   return { offered, protocol, isLoaded, downloadBytes };
 }
 
-/** The app's service as a transport: one engine for every page the app serves, costing what ``offer`` said. */
+/** Ask the app whether it would serve the page and what a load would cost: its offer, or null for a refusal, a
+ *  failure, an answer of any other shape, or none within ``timeoutMs``. Asking starts nothing in the app. */
+function askService(
+  bridge: StudioVoiceBridge,
+  request: StudioVoiceRequest,
+  timeoutMs: number,
+): Promise<StudioVoiceService | null> {
+  return new Promise((resolve) => {
+    // An app that does not answer must not keep the mic from being drawn, or a press from being acted on.
+    const timer = setTimeout(() => resolve(null), timeoutMs);
+    const settle = (offer: StudioVoiceService | null): void => {
+      clearTimeout(timer);
+      resolve(offer);
+    };
+    try {
+      Promise.resolve(bridge.describe(request))
+        .then((answer) => readServiceOffer(answer, request.protocol))
+        .then(settle, () => settle(null));
+    } catch {
+      settle(null);
+    }
+  });
+}
+
+/** The app's service as a transport: one engine for every page the app serves. What a load costs and whether the
+ *  engine is loaded are asked of the app afresh each time, since the app fetches files, loads its engine and lets
+ *  it go without a word to a page that is not connected. An ask the app refuses, fails or leaves unanswered tells
+ *  nothing, for that ask alone: whether the page stays on the service is for a connection to show. */
 export function studioTransport(
   bridge: StudioVoiceBridge,
   request: StudioVoiceRequest,
-  offer: StudioVoiceService,
+  describeTimeoutMs: number = STUDIO_DESCRIBE_TIMEOUT_MS,
 ): EngineTransport {
-  const isDownloaded = offer.downloadBytes === 0;
+  const ask = (): Promise<StudioVoiceService | null> => askService(bridge, request, describeTimeoutMs);
   return {
     kind: "studio",
     isShared: true,
-    isLoaded: offer.isLoaded,
-    probe: async () => ({ isDownloaded, totalBytes: offer.downloadBytes, isAtHand: isDownloaded }),
+    probe: async () => {
+      const offer = await ask();
+      if (offer === null) return null;
+      const isDownloaded = offer.downloadBytes === 0;
+      return { isDownloaded, totalBytes: offer.downloadBytes, isAtHand: isDownloaded };
+    },
+    askIsLoaded: async () => (await ask())?.isLoaded ?? false,
     openPort: () => openStudioVoicePort(bridge, request),
   };
 }
@@ -99,23 +133,14 @@ export function chooseEngineTransport(
 ): EngineTransport | Promise<EngineTransport> {
   const { bridge, pageWorker } = deps;
   if (bridge === null) return pageWorker;
+  const timeoutMs = deps.describeTimeoutMs ?? STUDIO_DESCRIBE_TIMEOUT_MS;
   let request: StudioVoiceRequest;
-  let described: Promise<unknown>;
   try {
     request = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
-    described = Promise.resolve(bridge.describe(request));
   } catch {
     return pageWorker;
   }
-  return new Promise<EngineTransport>((resolve) => {
-    // An app that does not answer must not keep the mic from being drawn, or a press from being acted on.
-    const timer = setTimeout(() => resolve(pageWorker), deps.describeTimeoutMs ?? STUDIO_DESCRIBE_TIMEOUT_MS);
-    described
-      .then((answer) => readServiceOffer(answer, request.protocol))
-      .catch(() => null)
-      .then((offer) => {
-        clearTimeout(timer);
-        resolve(offer === null ? pageWorker : studioTransport(bridge, request, offer));
-      });
-  });
+  return askService(bridge, request, timeoutMs).then((offer) =>
+    offer === null ? pageWorker : studioTransport(bridge, request, timeoutMs),
+  );
 }

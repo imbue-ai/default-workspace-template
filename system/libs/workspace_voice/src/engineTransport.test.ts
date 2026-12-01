@@ -19,8 +19,8 @@ describe("the page's own worker as a transport", () => {
     const transport = pageWorkerTransport({ isShared: true, probeDownload, openPort });
     expect(transport.kind).toBe("page-worker");
     expect(transport.isShared).toBe(true);
-    // Only the worker can say what it holds.
-    expect(transport.isLoaded).toBeNull();
+    // Only the worker can say what it holds, so there is nothing to ask without connecting to it.
+    expect(transport.askIsLoaded).toBeNull();
     expect(transport.openPort("moonshine-base")).toBe(port);
     expect(openPort).toHaveBeenCalledWith("moonshine-base");
     // A load in the page is always told of first, downloaded or not.
@@ -63,9 +63,7 @@ describe("choosing a transport", () => {
     expect(transport.kind).toBe("studio");
     // One engine serves the whole app.
     expect(transport.isShared).toBe(true);
-    expect(transport.isLoaded).toBe(true);
-    expect(await transport.probe(OPTIONS)).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
-    // Asking what the service would cost starts nothing; only a port connects.
+    // Choosing starts nothing; only a port connects.
     expect(studio.connects).toEqual([]);
     const port = transport.openPort("moonshine-base");
     await Promise.resolve();
@@ -176,6 +174,71 @@ describe("choosing a transport", () => {
       });
       prompt.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
       expect((await answered).kind).toBe("studio");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("an app's service as a transport", () => {
+  /** The service, chosen on the app's offer; what the app says of itself after that is the test's to set. */
+  async function chosenService() {
+    const studio = fakeStudioBridge();
+    const chosen = chooseEngineTransport("moonshine-base", {
+      bridge: studio.bridge,
+      pageWorker: pageWorker(),
+      engineIdentity: () => IDENTITY,
+    });
+    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 66_910_619 });
+    return { studio, transport: await chosen };
+  }
+
+  it("asks the app afresh, each time it is asked, what a load would cost and whether the engine is loaded", async () => {
+    const { studio, transport } = await chosenService();
+    // The app has the engine's files still to fetch.
+    studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 66_910_619 });
+    expect(await transport.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+    expect(await transport.askIsLoaded?.()).toBe(false);
+    // It has since fetched them for another page, and loaded its engine.
+    studio.describeAs({ offered: true, protocol: 1, isLoaded: true, downloadBytes: 0 });
+    expect(await transport.probe(OPTIONS)).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
+    expect(await transport.askIsLoaded?.()).toBe(true);
+    // And then let the engine go.
+    studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    expect(await transport.askIsLoaded?.()).toBe(false);
+    expect(studio.describes.map((asked) => asked.request)).toEqual(Array(6).fill({ protocol: 1, engine: IDENTITY }));
+    // Asking starts nothing.
+    expect(studio.connects).toEqual([]);
+  });
+
+  it("takes a later refusal, failure or silence for nothing known and nothing loaded, for that ask alone", async () => {
+    vi.useFakeTimers();
+    try {
+      const { studio, transport } = await chosenService();
+      studio.describeAs({ offered: false, reason: "service_failed" });
+      expect(await transport.probe(OPTIONS)).toBeNull();
+      expect(await transport.askIsLoaded?.()).toBe(false);
+
+      studio.describeByHand();
+      const failed = transport.probe(OPTIONS);
+      studio.describes[studio.describes.length - 1].reject(new Error("the app went away"));
+      expect(await failed).toBeNull();
+
+      let unanswered: unknown = "still asking";
+      void transport.askIsLoaded?.().then((isLoaded) => {
+        unanswered = isLoaded;
+      });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(unanswered).toBe("still asking");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(unanswered).toBe(false);
+
+      // The next ask is a new one, and the transport is the app's service still.
+      studio.describeAs({ offered: true, protocol: 1, isLoaded: true, downloadBytes: 0 });
+      expect(await transport.askIsLoaded?.()).toBe(true);
+      expect(await transport.probe(OPTIONS)).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
+      expect(transport.kind).toBe("studio");
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
