@@ -15991,6 +15991,37 @@ def test_the_requests_a_commit_that_could_not_write_the_record_noted_are_written
     assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == (request_id,)
 
 
+def test_a_commit_that_could_not_write_the_record_is_finished_with_the_time_its_agent_took_the_opening_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: the key's next call finishes the commit, and the record's start of the next agent,
+    which the divider shows, is when that agent took its opening message, not when the commit was finished."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    call = _digest_call()
+    chat.sender.written_instead[f"recurrence-{call.request_id}"] = [
+        {**genuine_user_turn(call.opening_message, "turn-opening"), "timestamp": _OPENING_TAKEN_AT.isoformat()}
+    ]
+    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
+        record_store.is_refusing = True
+        mngr.release("archive")
+        started = _started(answer.result(timeout=30))
+        record_store.is_refusing = False
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record = record_store.read(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert record is not None
+    (entry,) = (entry for entry in record.agents if entry.agent_id == started.answer.agent_id)
+    assert entry.started_at == _OPENING_TAKEN_AT
+
+
 def _permission_answer(request_id: str) -> str:
     """The desktop app's notice that the user answered a permission request."""
     return f"Your permission request for GitHub was granted. (resolution: granted, request_id: {request_id})"
@@ -16820,6 +16851,32 @@ def test_a_restart_that_finds_the_next_agent_on_the_record_writes_only_the_files
     assert recorded_agents is not None and record.agents == recorded_agents.agents
     assert settled is not None and settled.recurrence == 2 and settled.in_flight is None
     assert settled.last_request is not None and settled.last_request.request_id == _LEFT_REQUEST_ID
+
+
+def test_a_commit_a_restart_finds_on_the_record_gives_the_key_the_records_start_of_the_next_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 4: the record, whose start of the next agent the divider shows, was written before the
+    restart; the key's ``started_at`` is that time too, and not the time of the restart."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        chat_id=chat_id,
+        is_next_agent_on_record=True,
+        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
+        next_agent_events=[_OPENING_TURN],
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert settled is not None and (settled.recurrence, settled.started_at) == (2, _LEFT_STARTED_AT)
 
 
 @pytest.mark.parametrize("settlement", ["commit", "undo"])
