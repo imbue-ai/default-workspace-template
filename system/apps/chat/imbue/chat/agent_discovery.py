@@ -655,9 +655,10 @@ def start_agent(agent_name: str) -> None:
 def start_agent_for_send(agent_name: str) -> None:
     """Bring an agent up so a message can be delivered to it, relaunching one whose process exited in its session (DONE).
 
-    The same step ``mngr message`` takes before it delivers (``start_agent_for_delivery``), for the
-    sends that do not go through mngr's own send (codex's, over its daemon), so sending a message
-    revives a stopped or exited agent on every harness alike. Raises ``MngrError`` as ``start_agent`` does.
+    The same step ``mngr message`` takes before it delivers (``start_agent_for_delivery``). The chat
+    takes it ahead of a send so it can wait for the agent to come up, and for codex's sends, which
+    reach the agent over its daemon rather than through mngr's send, so sending a message revives a
+    stopped or exited agent on every harness alike. Raises ``MngrError`` as ``start_agent`` does.
     """
     _start_agent_by_name(
         agent_name, lambda agent, host: start_agent_for_delivery(agent, host, agent.get_lifecycle_state())
