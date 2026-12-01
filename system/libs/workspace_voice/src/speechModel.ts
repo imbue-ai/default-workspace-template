@@ -11,14 +11,14 @@
  */
 
 import { QueryClient } from "@tanstack/query-core";
-import type { Device, EngineId } from "./engines";
+import type { EngineId } from "./engines";
 import type { PageDictationOptions } from "./support";
 import type { EngineWorkerClient } from "./workerClient";
 import { connectEngineWorker, isEngineWorkerShared, openEngineWorkerPort } from "./workerClient";
 
 /** A loaded speech model. */
 export interface SpeechModel {
-  readonly device: Device;
+  readonly engineId: EngineId;
 }
 
 /** How far a model's download has got. */
@@ -108,11 +108,11 @@ export interface SpeechModels {
 }
 
 function loadQueryKey(options: PageDictationOptions): readonly unknown[] {
-  return ["speech-model", options.engineId, options.preferredDevice];
+  return ["speech-model", options.engineId];
 }
 
 function progressQueryKey(options: PageDictationOptions): readonly unknown[] {
-  return ["speech-model-progress", options.engineId, options.preferredDevice];
+  return ["speech-model-progress", options.engineId];
 }
 
 interface EngineConnection {
@@ -135,8 +135,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const setProgress = (progress: SpeechModelProgress | null): void => {
       queryClient.setQueryData<SpeechModelProgress | null>(progressKey, progress);
     };
-    const setLoaded = (device: Device): void => {
-      queryClient.setQueryData<SpeechModel>(loadKey, { device });
+    const setLoaded = (engineId: EngineId): void => {
+      queryClient.setQueryData<SpeechModel>(loadKey, { engineId });
       setProgress(null);
     };
     const setNotLoaded = (): void => {
@@ -148,10 +148,10 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     client.onMessage((message) => {
       switch (message.type) {
         case "hello":
-          if (message.loaded !== null) setLoaded(message.loaded.device);
+          if (message.loaded !== null) setLoaded(message.loaded.engineId);
           break;
         case "ready":
-          setLoaded(message.device);
+          setLoaded(message.engineId);
           break;
         case "progress":
           setProgress({ loadedBytes: message.loadedBytes, totalBytes: message.totalBytes });
@@ -207,8 +207,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     // The download's progress reaches the cache as the worker tells it (``mirror``), whichever page asked.
     queryFn: (): Promise<SpeechModel> =>
       connection(options)
-        .client.load(options.preferredDevice, () => undefined)
-        .then((device) => ({ device })),
+        .client.load(() => undefined)
+        .then(() => ({ engineId: options.engineId })),
   });
 
   return {
