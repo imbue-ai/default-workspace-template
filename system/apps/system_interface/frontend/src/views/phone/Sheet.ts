@@ -71,7 +71,7 @@ export function Sheet(): m.Component<SheetAttrs> {
           place(0);
         },
       };
-      return m("div", { class: "phone-sheet-layer absolute inset-0 z-(--layer-floating)" }, [
+      return m("div", { class: "phone-sheet-layer absolute inset-0 z-floating" }, [
         m("div", {
           "data-phone-sheet-scrim": name,
           class: "phone-sheet-scrim absolute inset-0 animate-[phone-fade_var(--duration-slow)_ease-out] bg-black/30",

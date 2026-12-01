@@ -28,13 +28,11 @@ import type { ChromeSlot, ThemeChrome } from "../model/themes";
 import { appGlyph, glyph } from "./glyphs";
 
 const CONTROL_GLYPH_SIZE = 14;
-/** The two actions that follow the title: a smaller glyph than the window's own controls wear,
- *  in a box the same size as theirs. */
-const TITLE_ACTION_GLYPH_SIZE = 12;
-/** Share's glyph, a little larger than the other title actions': it matches Imbue Studio's own Share. */
-const SHARE_GLYPH_SIZE = 14;
+/** The bar's own actions (the window menu, Refresh, the balloon, Share): the window controls' glyph size, in a box
+ *  the same size as theirs. */
+const TITLE_ACTION_GLYPH_SIZE = 14;
 /** The app's own tile, taller than any glyph in the bar: it is a picture rather than a mark, and
- *  at a control's size it reads as mud. 20 in a 36 bar leaves 8 above and below. */
+ *  at a control's size it reads as mud. 20 in a 34 bar leaves 7 above and below. */
 const APP_GLYPH_SIZE = 20;
 
 export type WindowControl =
@@ -45,8 +43,8 @@ const SHARE_LABEL = "Share";
 
 /** The most of the bar the centred icon and title take, the ``max-w-[60%]`` their element wears. */
 const CENTERED_TITLE_MAX_FRACTION = 0.6;
-/** What a character of the title is taken to be wide: the focused bar's bold row type, measured in Chromium over
- *  the workspace's own app names and a 42-character sentence, runs from 5.8 to 7.6 a character. */
+/** What a character of the title is taken to be wide: the bar's control type is a monospace face at 13px, whose
+ *  every character is a little under 8 wide. */
 const TITLE_CHARACTER_WIDTH = 8;
 /** The centred icon and the gap between it and the title (``ml-1.5``). */
 const CENTERED_ICON_WIDTH = APP_GLYPH_SIZE + 6;
@@ -161,9 +159,8 @@ function control(
     },
     options.text === undefined
       ? m.trust(markup)
-      : // In the title's size and a lighter weight than its bold: the word belongs to the bar's type without
-        // competing with the window's name.
-        [m.trust(markup), m("span", { class: "type-body" }, options.text)],
+      : // The button's own control type, which is the title's too: the word belongs to the bar's type.
+        [m.trust(markup), m("span", options.text)],
   );
 }
 
@@ -239,13 +236,12 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           case "icon":
             // The app's icon paints itself (`docs/system/app-icons.md`), and so does the monogram an app with no
             // icon wears, so unlike every other glyph in the bar it cannot take the bar's colour: an unfocused
-            // window fades it by hand instead, and further than it fades the title, since a tile of colour pulls
-            // the eye harder than grey text does.
+            // window dims it by hand instead, as it dims the title.
             return m(
               "span",
               {
                 ...partAttrs("window-icon"),
-                class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-50"}`,
+                class: `flex shrink-0 items-center ${margin} ${isFocused ? "" : "opacity-dimmed"}`,
               },
               m.trust(appGlyph(app, APP_GLYPH_SIZE)),
             );
@@ -276,7 +272,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 : control(
                     "share",
                     app === undefined ? SHARE_LABEL : `${SHARE_LABEL} ${app.display_name}`,
-                    shareIcon(SHARE_GLYPH_SIZE),
+                    shareIcon(TITLE_ACTION_GLYPH_SIZE),
                     false,
                     onControl,
                     shareLook === "labelled"
@@ -315,17 +311,15 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
         }
       }
 
-      // Bold while the window is focused: the colour already says which window you are in, and the weight says
-      // it from across the screen, where a shade of grey does not read. Faded when it is not, so the name of a
-      // background window reads as a label rather than as something to act on.
+      // The control type, in the bar's colour: the bar's surface says which window you are in. Dimmed while the
+      // window is not focused, so the name of a background window reads as a label rather than as something to act on.
       function titleSpan(margin: string): m.Vnode {
         return m(
           "span",
           {
             ...partAttrs("window-title"),
             class:
-              `window-title ${margin} min-w-0 truncate type-body ` +
-              (isFocused ? "font-bold" : "font-medium opacity-70"),
+              `window-title ${margin} min-w-0 truncate type-control ` + (isFocused ? "" : "opacity-dimmed"),
           },
           title,
         );
@@ -343,8 +337,8 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               ...partAttrs("window-title"),
               class:
                 "window-title pointer-events-none absolute left-1/2 max-w-[60%] min-w-0 -translate-x-1/2 truncate " +
-                "type-body " +
-                (isFocused ? "font-bold" : "font-medium opacity-70"),
+                "type-control " +
+                (isFocused ? "" : "opacity-dimmed"),
             },
             title,
           );
@@ -357,7 +351,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               "span",
               {
                 ...partAttrs("window-icon"),
-                class: `flex shrink-0 items-center ${isFocused ? "" : "opacity-50"}`,
+                class: `flex shrink-0 items-center ${isFocused ? "" : "opacity-dimmed"}`,
               },
               m.trust(appGlyph(app, APP_GLYPH_SIZE)),
             ),
@@ -366,8 +360,8 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               {
                 ...partAttrs("window-title"),
                 class:
-                  "window-title ml-1.5 min-w-0 truncate type-body " +
-                  (isFocused ? "font-bold" : "font-medium opacity-70"),
+                  "window-title ml-1.5 min-w-0 truncate type-control " + (isFocused ? "" : "opacity-dimmed"),
+
               },
               title,
             ),

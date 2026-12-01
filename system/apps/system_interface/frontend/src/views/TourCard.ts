@@ -237,7 +237,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 : state.place.target
               : undefined,
           class:
-            "tour-card fixed z-(--layer-popover) rounded-md border border-default bg-surface-raised p-4 shadow-overlay " +
+            "tour-card fixed z-popover rounded-md border border-default bg-surface-raised p-4 shadow-overlay " +
             (size === null ? "invisible" : ""),
           style: { left: `${placement.left}px`, top: `${placement.top}px`, width: `${width}px` },
         },

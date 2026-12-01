@@ -1521,7 +1521,26 @@ describe("a fullscreen window", () => {
   });
 });
 
+describe("a tray entry's card", () => {
+  it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
+    const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("mouseenter"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    m.redraw.sync();
+    const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
+    // Opened by the pointer, it lays no sheet: the tray beside it stays hoverable.
+    expect(document.querySelector('[data-menu-part="sheet"]')).toBeNull();
+    (card.querySelector('[data-menu-row="change-avatar"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector(".tray-card-menu")).toBeNull();
+    expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
+  });
+});
+
 describe("a page's word that an agent is working in it", () => {
+
   recordResizeObservers();
   afterEach(resetEmbedderRelayForTesting);
 

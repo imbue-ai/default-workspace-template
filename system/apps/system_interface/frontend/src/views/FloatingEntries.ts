@@ -34,7 +34,7 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
     const attrs = vnode.attrs;
     return m(
       "div",
-      { "data-floating-entries": "", class: "floating-entries pointer-events-none absolute inset-0 z-(--layer-floating)" },
+      { "data-floating-entries": "", class: "floating-entries pointer-events-none absolute inset-0 z-floating" },
       attrs.entries.map((entry) => {
         const rect = attrs.rectOf(entry);
         const style = entry.look?.style ?? "plain";
@@ -57,9 +57,9 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
             "aria-label": tooltip,
             class:
               "floating-entry pointer-events-auto absolute flex cursor-pointer items-center justify-center " +
-              "touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-selected " +
+              "touch-none select-none focus-ring-gap " +
               (isAvatar
-                ? "rounded-2xl border-0 bg-transparent p-0 [&>img]:size-full "
+                ? "rounded-xl border-0 bg-transparent p-0 [&>img]:size-full "
                 : // The icon brings its own tile (`docs/system/app-icons.md`), so this box paints nothing and
                   // pads nothing, the way a backdrop shortcut does not: a surface and 8px of padding around a
                   // tile framed it in a second one, which is the pale edge the avatar loses when it is
@@ -68,13 +68,13 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
                   // tile growing and the open menu is a ring, since a tint behind the tile cannot be seen.
                   // The text colour still matters: the built-in glyph for a window whose app the registry no
                   // longer has is the one drawing here that takes it.
-                  "rounded-[32%] border-0 bg-transparent p-0 [&>svg]:size-full transition-transform " +
+                  "rounded-squircle border-0 bg-transparent p-0 [&>svg]:size-full transition-transform " +
                   "hover:scale-110 " +
                   (entry.isFocused ? "text-content shadow-overlay " : "text-content-secondary shadow-raised ")) +
               // Out of sight here either way: minimized, or shown in a desktop window of the chrome's own.
               // Not the avatar, though: dimming a character reads as unwell rather than as put away.
-              (!isAvatar && (entry.isMinimized || entry.isDetached) ? "opacity-70 " : "") +
-              (isMenuOpen && !isAvatar ? "ring-2 ring-selected" : ""),
+              (!isAvatar && (entry.isMinimized || entry.isDetached) ? "opacity-dimmed " : "") +
+              (isMenuOpen && !isAvatar ? "outline-2 outline-offset-2 outline-selected" : ""),
             style: rectStyle(rect),
             // Above for the avatar: it floats just over the taskbar, and the shared flip only fires
             // on viewport overflow, so the below placement would land the bubble on the bar.

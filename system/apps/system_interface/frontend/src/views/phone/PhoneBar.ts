@@ -50,7 +50,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
       {
         "data-phone-bar": "",
         class:
-          "phone-bar relative z-(--layer-content) flex shrink-0 items-center justify-center gap-2 border-t " +
+          "phone-bar relative z-content flex shrink-0 items-center justify-center gap-2 border-t " +
           "border-default bg-surface-page/90 px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
           "pb-(--desk-phone-safe-bottom) backdrop-blur-xl",
       },

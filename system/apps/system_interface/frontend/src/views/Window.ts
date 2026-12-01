@@ -112,9 +112,9 @@ export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
   const detail = app !== undefined && app.program !== "" ? "stopped" : "not running (managed outside the workspace)";
   return m(
     "div",
-    { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised" },
+    { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-page" },
     [
-      m("div", { class: "type-label text-content" }, label),
+      m("div", { class: "type-title text-content" }, label),
       m("div", { class: "type-body text-content-faint" }, detail),
     ],
   );

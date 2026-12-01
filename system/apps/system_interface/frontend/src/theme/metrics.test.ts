@@ -15,13 +15,40 @@ import {
 } from "./metrics";
 
 const THEME_CSS = readFileSync(new URL("./default.css", import.meta.url).pathname, "utf-8");
+/** The design system's tokens, which the theme file's defaults are written in. */
+const SYSTEM_TOKENS_CSS = readFileSync(
+  new URL("../../../../../libs/workspace_ui/src/tokens.css", import.meta.url).pathname,
+  "utf-8",
+);
 
-/** The value a token has in the `:root` block of the theme file. */
+/** A declaration's value in ``css``, or null. */
+function declared(css: string, token: string): string | null {
+  const match = new RegExp(`${token}:\\s*([^;]+);`).exec(css);
+  return match === null ? null : match[1].trim();
+}
+
+/** A value with a reference to a system token (``var(--control-md)``) read through to the token's own value. */
+function resolved(value: string): string {
+  const reference = /^var\((--[a-z0-9-]+)\)$/.exec(value);
+  if (reference === null) return value;
+  const token = declared(SYSTEM_TOKENS_CSS, reference[1]);
+  if (token === null) throw new Error(`no system token ${reference[1]}`);
+  return resolved(token);
+}
+
+/** The value a token has in the `:root` block of the theme file, read through to a system token's value. */
 function rootToken(token: string): string {
   const root = THEME_CSS.slice(THEME_CSS.indexOf(":root {"), THEME_CSS.indexOf("[data-touch]"));
-  const match = new RegExp(`${token}:\\s*([^;]+);`).exec(root);
-  if (match === null) throw new Error(`no ${token} on :root`);
-  return match[1].trim();
+  const value = declared(root, token);
+  if (value === null) throw new Error(`no ${token} on :root`);
+  return resolved(value);
+}
+
+/** The value a token has under the touch attribute, read through to a system token's value. */
+function touchToken(token: string): string {
+  const value = declared(THEME_CSS.slice(THEME_CSS.indexOf("[data-touch]")), token);
+  if (value === null) throw new Error(`no ${token} under [data-touch]`);
+  return resolved(value);
 }
 
 /** A computed style over a token table. */
@@ -51,20 +78,23 @@ const CONTRACT_TOKENS: Record<string, string> = {
   "--desk-overview-thumbnail-width": "200px",
 };
 
+/** The theme file's own defaults: the contract's metrics, with the title bar at the system's control height. */
+const DEFAULT_TOKENS: Record<string, string> = { ...CONTRACT_TOKENS, "--desk-title-bar-height": "34px" };
+
 describe("the theme file", () => {
   it("declares the contract's default metrics on :root", () => {
-    for (const [token, value] of Object.entries(CONTRACT_TOKENS)) expect(rootToken(token), token).toBe(value);
+    for (const [token, value] of Object.entries(DEFAULT_TOKENS)) expect(rootToken(token), token).toBe(value);
     expect(rootToken("--desk-default-wallpaper")).toMatch(/^url\(\/wallpapers\/bundled\/[a-z0-9-]+\)$/);
   });
 
   it("redeclares the touch values under their attribute", () => {
-    const touch = THEME_CSS.slice(THEME_CSS.indexOf("[data-touch]"));
-    expect(touch).toContain("--desk-title-bar-height: 44px");
-    expect(touch).toContain("--desk-taskbar-height: 56px");
-    expect(touch).toContain("--desk-drag-threshold: 8px");
-    expect(touch).toContain("--desk-touch-target: 44px");
+    expect(touchToken("--desk-title-bar-height")).toBe("44px");
+    expect(touchToken("--desk-taskbar-height")).toBe("56px");
+    expect(touchToken("--desk-drag-threshold")).toBe("8px");
+    expect(touchToken("--desk-touch-target")).toBe("44px");
   });
 });
+
 
 describe("readThemeMetrics", () => {
   it("reads every metric off the computed tokens", () => {

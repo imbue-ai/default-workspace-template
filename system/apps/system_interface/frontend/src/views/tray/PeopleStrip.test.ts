@@ -45,8 +45,7 @@ function render(overrides: Partial<PeopleStripAttrs> = {}): HTMLElement {
     hopping: new Set(),
     ringed: new Set(),
     onPersonClick: vi.fn(),
-    onHoverStart: vi.fn(),
-    onHoverEnd: vi.fn(),
+    cardTrigger: () => ({}),
     ...overrides,
   };
   return mountView(() => m(PeopleStrip, attrs));
@@ -86,7 +85,8 @@ describe("PeopleStrip", () => {
       josh.key,
     ]);
     expect(drawn[0].querySelector("img")?.getAttribute("src")).toBe("https://accounts.example.com/bob.png");
-    expect(drawn[0].querySelector("[data-tray-avatar]")?.getAttribute("style")).toContain("opacity: 0.35");
+    expect(drawn[0].querySelector("[data-tray-avatar]")?.classList.contains("opacity-disabled")).toBe(true);
+    expect(drawn[3].querySelector("[data-tray-avatar]")?.classList.contains("opacity-disabled")).toBe(false);
     // The faded picture sits on the bar's surface, so the entry tucked under it never shows through.
     expect(drawn[0].classList.contains("bg-(--desk-taskbar-surface)")).toBe(true);
     expect(drawn[2].classList.contains("bg-transparent")).toBe(true);
@@ -109,18 +109,21 @@ describe("PeopleStrip", () => {
     expect(onPersonClick.mock.calls.map(([entry]) => entry.key)).toEqual([bob.key]);
   });
 
-  it("hops an entry that just arrived or spoke, and tells the caller where the pointer is", () => {
-    const onHoverStart = vi.fn();
-    const onHoverEnd = vi.fn();
-    const root = render({ hopping: new Set([bob.key]), onHoverStart, onHoverEnd });
+  it("hops an entry that just arrived or spoke, and wears each entry's own card trigger", () => {
+    const onmouseenter = vi.fn();
+    const onmouseleave = vi.fn();
+    const cardTrigger = vi.fn(() => ({ onmouseenter, onmouseleave }));
+    const root = render({ hopping: new Set([bob.key]), cardTrigger });
     const [first] = entries(root);
     expect(first.getAttribute("data-tray-hopping")).toBe("true");
     expect(first.classList.contains("tray-hop")).toBe(true);
+    expect(cardTrigger).toHaveBeenCalledWith(bob);
     first.dispatchEvent(new MouseEvent("mouseenter"));
     first.dispatchEvent(new MouseEvent("mouseleave"));
-    expect(onHoverStart).toHaveBeenCalledWith(bob, first);
-    expect(onHoverEnd).toHaveBeenCalledTimes(1);
+    expect(onmouseenter).toHaveBeenCalledTimes(1);
+    expect(onmouseleave).toHaveBeenCalledTimes(1);
   });
+
 
   it("rings an entry whose desktop somebody else is viewing, in its colour past the bar's", () => {
     const root = render({ ringed: new Set([bob.key]) });

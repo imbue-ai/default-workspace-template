@@ -1,10 +1,11 @@
 /**
- * The speech bubbles (the multiplayer spec, section 6.5): 14px-rounded cards hanging above the tray with an arrow
+ * The speech bubbles (the multiplayer spec, section 6.5): rounded cards (--desk-bubble-radius) hanging above the tray with an arrow
  * down at the speaker's entry, each holding what was said, a dismiss X, and a click that opens the chat it was said
  * in. Bubbles of different speakers stack upward in arrival order. A mention of the viewer wears an accent border.
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { Bubble, BubbleStack } from "../../model/Bubbles";
 import { foldedLabel } from "../../model/Bubbles";
@@ -44,7 +45,7 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
     if (attrs.bubbles.length === 0) return null;
     return m(
       "div",
-      { "data-bubble-layer": "", class: "bubble-layer pointer-events-none fixed inset-0 z-(--layer-floating)" },
+      { "data-bubble-layer": "", class: "bubble-layer pointer-events-none fixed inset-0 z-floating" },
       attrs.bubbles.map((bubble, index) => {
         const anchor = attrs.anchorOf(bubble.speaker);
         const right =
@@ -66,7 +67,7 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
             "data-bubble-mention": bubble.isMention ? "true" : null,
             class:
               "bubble pointer-events-auto absolute flex max-w-(--desk-bubble-width) cursor-pointer items-start gap-1 rounded-(--desk-bubble-radius) " +
-              "border bg-surface-raised px-3 py-2 type-body text-content shadow-overlay " +
+              "border bg-surface-raised px-3 py-2 type-caption text-content shadow-overlay " +
               (bubble.isMention ? "border-selected border-2 " : "border-default "),
             style: { right: `${right}px`, bottom, zIndex: String(index + 1) },
             onclick: () => attrs.onOpen(bubble.speaker),
@@ -86,13 +87,14 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
                 : null,
             ]),
             m(
-              "button",
+              Button,
               {
-                type: "button",
+                variant: "ghost",
+                icon: true,
+                xs: true,
                 "data-bubble-dismiss": "",
-                class:
-                  "flex shrink-0 cursor-pointer items-center rounded-xs border-0 bg-transparent p-0.5 text-content-faint hover:bg-neutral-hover hover:text-content",
                 "aria-label": "Dismiss",
+
                 onclick: (event: MouseEvent) => {
                   event.stopPropagation();
                   attrs.onDismiss(bubble.speaker);

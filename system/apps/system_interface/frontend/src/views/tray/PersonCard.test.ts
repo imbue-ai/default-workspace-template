@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import "../../testing/dom";
-import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import { unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import { mountMenuRows } from "../../testing/menuRows";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import m from "mithril";
-
 import { appRecord, clientRecord, desktopRecord, rosterParticipantRecord, windowRecord } from "../../testing/records";
-import { PersonCard, desktopOfPerson, lookingAtOf } from "./PersonCard";
+import { desktopOfPerson, lookingAtOf, personCardRows } from "./PersonCard";
 import type { PersonCardAttrs } from "./PersonCard";
 
 const NOW = new Date("2026-10-25T12:00:00Z");
@@ -30,9 +29,6 @@ const home = desktopRecord("home", { name: "Home" });
 
 function render(overrides: Partial<PersonCardAttrs> = {}): HTMLElement {
   const attrs: PersonCardAttrs = {
-    anchor: null,
-    onEnter: vi.fn(),
-    onLeave: vi.fn(),
     entry: bob,
     isOwn: false,
     now: NOW,
@@ -44,7 +40,7 @@ function render(overrides: Partial<PersonCardAttrs> = {}): HTMLElement {
     onNewDesktop: vi.fn(),
     ...overrides,
   };
-  return mountView(() => m(PersonCard, attrs));
+  return mountMenuRows(() => personCardRows(attrs));
 }
 
 afterEach(() => {
@@ -93,7 +89,7 @@ describe("desktopOfPerson", () => {
   });
 });
 
-describe("PersonCard", () => {
+describe("personCardRows", () => {
   it("marks the desktop they are on, beside the viewer's own mark when both apply, and marks none on your own card", () => {
     const bobs = desktopRecord("bob", { name: "Bob's desk", owner: bob.key });
     const other = desktopRecord("bob-2", { name: "Bob's other desk", owner: bob.key });
@@ -101,10 +97,10 @@ describe("PersonCard", () => {
     const root = render({ desktops: [home, bobs, other], clients: [onBobs], activeDesktopId: "bob-2" });
     expect(root.querySelector("[data-tray-card-there='bob']")?.textContent).toBe("There now");
     expect(root.querySelector("[data-tray-card-there='bob-2']")).toBeNull();
-    expect(root.querySelector("[data-tray-card-desktop='bob-2']")?.textContent).toContain("Viewing");
+    expect(root.querySelector('[data-menu-row="desktop:bob-2"]')?.textContent).toContain("Viewing");
     unmountViews();
     const both = render({ desktops: [home, bobs], clients: [onBobs], activeDesktopId: "bob" });
-    const row = both.querySelector("[data-tray-card-desktop='bob']");
+    const row = both.querySelector('[data-menu-row="desktop:bob"]');
     expect(row?.textContent).toContain("There now");
     expect(row?.textContent).toContain("Viewing");
     unmountViews();
@@ -124,7 +120,7 @@ describe("PersonCard", () => {
     expect(root.querySelector("[data-tray-card-status]")?.textContent).toBe("Active");
     expect(root.querySelector("[data-tray-card-looking='win-1']")?.textContent).toContain("Reports");
     expect(root.querySelector("[data-tray-card-looking='win-1']")?.textContent).toContain("Looking at");
-    expect(root.querySelector("[data-tray-card-desktops]")).toBeNull();
+    expect(root.querySelector('[data-menu-part="section"]')).toBeNull();
     expect(root.querySelector("[data-tray-card-domain]")).toBeNull();
   });
 
@@ -147,13 +143,13 @@ describe("PersonCard", () => {
     const onOpenDesktop = vi.fn();
     const bobs = desktopRecord("bob", { name: "Bob's desk", owner: bob.key });
     const root = render({ desktops: [home, work, bobs], activeDesktopId: "bob", onOpenDesktop });
-    const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-tray-card-desktop]"));
-    expect(rows.map((row) => row.getAttribute("data-tray-card-desktop"))).toEqual(["bob"]);
-    expect(root.querySelector("[data-tray-card-desktops]")?.textContent).toContain("Bob's desktops");
+    const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-menu-row^='desktop:']"));
+    expect(rows.map((row) => row.getAttribute("data-menu-row"))).toEqual(["desktop:bob"]);
+    expect(root.querySelector('[data-menu-part="section"]')?.textContent).toBe("Bob's desktops");
     expect(rows[0].textContent).toContain("Viewing");
-    rows[0].click();
+    (rows[0].querySelector("button") as HTMLElement).click();
     expect(onOpenDesktop).toHaveBeenCalledWith("bob");
-    expect(root.querySelector("[data-tray-card-new-desktop]")).toBeNull();
+    expect(root.querySelector('[data-menu-row="new-desktop"]')).toBeNull();
   });
 
   it("lists your own desktops (the keyless ones, for the owner), marks the one you are on, switches on a click, and ends with New desktop", () => {
@@ -169,13 +165,13 @@ describe("PersonCard", () => {
       onNewDesktop,
     });
     expect(root.querySelector("[data-tray-card-name]")?.textContent).toBe("Josh (you)");
-    const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-tray-card-desktop]"));
-    expect(rows.map((row) => row.getAttribute("data-tray-card-desktop"))).toEqual(["home", "work"]);
+    const rows = Array.from(root.querySelectorAll<HTMLElement>("[data-menu-row^='desktop:']"));
+    expect(rows.map((row) => row.getAttribute("data-menu-row"))).toEqual(["desktop:home", "desktop:work"]);
     expect(rows[0].textContent).toContain("Viewing");
     expect(rows[1].textContent).not.toContain("Viewing");
-    rows[1].click();
+    (rows[1].querySelector("button") as HTMLElement).click();
     expect(onOpenDesktop).toHaveBeenCalledWith("work");
-    (root.querySelector("[data-tray-card-new-desktop]") as HTMLElement).click();
+    (root.querySelector('[data-menu-row="new-desktop"]') as HTMLElement).click();
     expect(onNewDesktop).toHaveBeenCalledTimes(1);
   });
 
@@ -193,7 +189,7 @@ describe("PersonCard", () => {
     });
     const root = render({ entry: seer, clients: [] });
     expect(root.querySelector("[data-tray-card-status]")?.textContent).toBe("Visiting agent · Active");
-    expect(root.querySelector("[data-tray-card-desktops]")).toBeNull();
+    expect(root.querySelector('[data-menu-part="section"]')).toBeNull();
     expect(root.querySelector("[data-tray-card-looking]")).toBeNull();
   });
 });

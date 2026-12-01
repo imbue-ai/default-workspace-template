@@ -10,7 +10,6 @@ import m from "mithril";
 import type { AvatarState } from "../../reducers/desktopState";
 import { AvatarImage } from "../AvatarImage";
 
-export const AGENT_PICTURE_SIZE_PX = 36;
 
 export interface AgentEntryAttrs {
   readonly avatar: AvatarState;
@@ -20,8 +19,8 @@ export interface AgentEntryAttrs {
   readonly isHopping: boolean;
   readonly onClick: () => void;
   readonly onContextMenu: (x: number, y: number) => void;
-  readonly onHoverStart: (element: HTMLElement) => void;
-  readonly onHoverEnd: () => void;
+  /** Spread onto the entry: resting on it opens its card (the caller's menu). */
+  readonly cardTrigger: m.Attributes;
 }
 
 export const AgentEntry: m.Component<AgentEntryAttrs> = {
@@ -34,18 +33,17 @@ export const AgentEntry: m.Component<AgentEntryAttrs> = {
         "data-tray-agent": "",
         "data-mood": attrs.avatar.status.mood,
         class:
-          "tray-agent flex shrink-0 cursor-pointer items-center justify-center rounded-2xl border-0 bg-transparent p-0 " +
-          "outline-none focus-visible:ring-2 focus-visible:ring-selected [&>img]:size-full [&>svg]:size-full " +
+          "tray-agent flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent p-0 " +
+          "focus-ring-gap [&>img]:size-full [&>svg]:size-full " +
           (attrs.isHopping ? "tray-hop " : ""),
-        style: { width: `${AGENT_PICTURE_SIZE_PX}px`, height: `${AGENT_PICTURE_SIZE_PX}px` },
+        ...attrs.cardTrigger,
         "aria-label": attrs.workspaceName === "" ? "The agent" : attrs.workspaceName,
         onclick: attrs.onClick,
         oncontextmenu: (event: MouseEvent) => {
           event.preventDefault();
           attrs.onContextMenu(event.clientX, event.clientY);
         },
-        onmouseenter: (event: MouseEvent) => attrs.onHoverStart(event.currentTarget as HTMLElement),
-        onmouseleave: attrs.onHoverEnd,
+
       },
       m(AvatarImage, {
         design: attrs.avatar.design,

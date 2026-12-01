@@ -93,24 +93,26 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
           class:
             // Fully round, and padded so its mark lands under the mark of the menu row above it: a
             // card row's glyph sits 14px inside the card's border, so the field's mark wants 14 too.
-            "launcher-field absolute inset-x-0 bottom-0 flex min-h-9 items-end gap-2 rounded-full " +
+            "launcher-field absolute inset-x-0 bottom-0 flex min-h-control-md items-end gap-2 rounded-full " +
             // A heavier edge than a panel seam: this is a control you type into, and it has to read
-            // as one against a bar of the same colour. Open is a ring OUTSIDE that edge rather than
-            // a recolouring of it, so the box does not change weight as it opens.
+            // as one against a bar of the same colour. Open is the focus ring on that edge, as a
+            // focused field's is.
             "border border-strong bg-surface-raised pr-2.5 pl-3.5 " +
-            (isOpen ? "ring-2 ring-selected" : ""),
+            (isOpen ? "outline-2 -outline-offset-1 outline-selected" : ""),
         },
         [
-          m("span", { class: "flex h-8.5 shrink-0 items-center text-content-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
+          // The field's one-row height inside its edge, so the mark stays on the first line as the field grows.
+          m("span", { class: "flex h-8 shrink-0 items-center text-content-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
           m("textarea", {
             rows: 1,
             "aria-label": LAUNCHER_PLACEHOLDER,
             placeholder: LAUNCHER_PLACEHOLDER,
             value: query,
             class:
-              // Body text rather than a row's: this is a line being written, not an entry in a list.
-              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.75  " +
-              "type-body text-content outline-none placeholder:text-content-secondary",
+              // Body text: this is a line being written. Its one line centred in the field's one row: body's 20px
+              // line and 6px above and below fill the 32 inside the edge.
+              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.5 " +
+              "type-body text-content outline-none placeholder:text-content-faint",
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
             // A row that ran closed the menu under a focused field: the focus goes with it, so the next keys do not
             // land in the field, and a click on the field (already focused, so no focus event) opens the menu again.
@@ -161,7 +163,7 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
             ? null
             : m(
                 "span",
-                { class: "flex h-8.5 shrink-0 items-center" },
+                { class: "flex h-8 shrink-0 items-center" },
                 m(
                   Button,
                   {
@@ -181,7 +183,8 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
       // places hold whatever the text's length. The slot is a flex item in the taskbar's flow.
       return m(
         "div",
-        { class: "launcher-field-slot relative h-9 w-(--desk-launcher-field-width) max-w-[40vw] shrink-0" },
+        { class: "launcher-field-slot relative h-control-md w-(--desk-launcher-field-width) max-w-[40vw] shrink-0" },
+
         field,
       );
     },

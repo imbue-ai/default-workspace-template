@@ -129,12 +129,12 @@
 }
 
 [data-touch] {
-  --desk-title-bar-height: 44px;
+  --desk-title-bar-height: var(--touch);
   /* A finger needs the whole touch target, so the controls fill the taller bar instead. */
   --desk-window-control-size: var(--desk-touch-target);
   --desk-taskbar-height: 56px;
   --desk-drag-threshold: 8px;
-  --desk-touch-target: 44px;
+  --desk-touch-target: var(--touch);
   /* A finger needs the whole touch target, and the entry is the drawing as well as the target, so
      the tile grows to it rather than sitting in a box larger than itself. */
   --desk-taskbar-entry-size: var(--desk-touch-target);
