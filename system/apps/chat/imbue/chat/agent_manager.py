@@ -145,8 +145,8 @@ from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import entry_without_abandoned_request
 from imbue.chat.chat_recurrences import is_any_agent_of_chat_listed
 from imbue.chat.chat_recurrences import is_busy_status
-from imbue.chat.chat_recurrences import is_opening_message_taken
 from imbue.chat.chat_recurrences import next_agent_names
+from imbue.chat.chat_recurrences import opening_message_turn
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
@@ -155,6 +155,7 @@ from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.chat_recurrences import swap_name
 from imbue.chat.chat_recurrences import take_up_refusal
+from imbue.chat.chat_recurrences import time_of_turn
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -1536,6 +1537,9 @@ class _CallLeftInFlightRead(FrozenModel):
         description="The previous agent's entry on the record, with the replacement"
     )
     previous_name: str | None = Field(description="The previous agent's name, when mngr lists it")
+    opening_taken_at: datetime | None = Field(
+        description="When the next agent took the opening message, as its transcript shows; None when it has not"
+    )
 
 
 class _RecurrenceAdmission(FrozenModel):
@@ -4983,7 +4987,7 @@ class AgentManager:
                 else None
             )
             previous_state = self._agents.get(previous.agent_id) if previous is not None else None
-        next_agent = self._next_agent_finding(in_flight.next_agent_id, in_flight.opening_message)
+        next_agent, opening_taken_at = self._read_next_agent(in_flight.next_agent_id, in_flight.opening_message)
         is_previous_agent_archived = (
             previous is not None
             and handoff is not None
@@ -5003,6 +5007,7 @@ class AgentManager:
             handoff=handoff,
             previous=previous,
             previous_name=previous_state.name if previous_state is not None else None,
+            opening_taken_at=opening_taken_at,
         )
 
     def _replacement_of_committed_call_locked(
@@ -5025,17 +5030,18 @@ class AgentManager:
             project_label=successor_state.labels.get("project", ""),
         )
 
-    def _next_agent_finding(self, agent_id: str, opening_message: str) -> NextAgentFinding:
-        """Whether mngr lists the agent, and whether its transcript shows it took the opening message."""
+    def _read_next_agent(self, agent_id: str, opening_message: str) -> tuple[NextAgentFinding, datetime | None]:
+        """Whether mngr lists the agent, and whether its transcript shows it took the opening message; with that, when
+        it took it."""
         agent_info = self.get_agent_info_by_id(agent_id)
         if agent_info is None:
-            return NextAgentFinding.ABSENT
-        events = self._watch_through_switch_capabilities(agent_info).get_all_events()
-        return (
-            NextAgentFinding.WITH_TURN
-            if is_opening_message_taken(events, opening_message)
-            else NextAgentFinding.WITHOUT_TURN
+            return NextAgentFinding.ABSENT, None
+        turn = opening_message_turn(
+            self._watch_through_switch_capabilities(agent_info).get_all_events(), opening_message
         )
+        if turn is None:
+            return NextAgentFinding.WITHOUT_TURN, None
+        return NextAgentFinding.WITH_TURN, time_of_turn(turn, datetime.now(timezone.utc))
 
     def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last
@@ -5094,7 +5100,9 @@ class AgentManager:
             is_busy_replaced=in_flight.is_busy_replaced,
             is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
-        return self._recurrence_runner().commit_left_in_flight(replacement)
+        return self._recurrence_runner().commit_left_in_flight(
+            replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
+        )
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it."""
