@@ -363,6 +363,20 @@ def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_name
     assert in_flight.workspace.steps == []
 
 
+def test_a_read_of_the_previous_agents_model_that_raises_is_undone_and_its_error_goes_on(tmp_path: Path) -> None:
+    """Spec section 6.2: the read of the previous agent's model comes after the call is written in flight, so an error
+    it raises, which no step names, is undone, keeping no answer, and goes on to the thread's handler."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+
+    def read_model_pick(agent_id: str) -> ModelPick | None:
+        raise OSError("the previous agent's model state cannot be read")
+
+    with pytest.raises(OSError, match="the previous agent's model state cannot be read"):
+        _replacement_runner(in_flight, read_model_pick=read_model_pick).replace_chat_agent(in_flight.replacement)
+
+    assert in_flight.told == [("undone", None)]
+
+
 def test_a_next_agent_that_is_not_tracked_fails_the_call_with_a_sentence_that_names_no_model(tmp_path: Path) -> None:
     """Spec section 6.2: the sentence names the step that failed, and a model only when the model was refused."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
