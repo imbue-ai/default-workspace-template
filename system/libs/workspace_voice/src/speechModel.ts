@@ -8,6 +8,12 @@
  * A load is a query a surface observes without fetching (a ``QueryObserver`` given ``enabled: false``) and asks
  * for with ``request``; its progress sits under a key of its own. Nothing here cancels a load or knows of any
  * interface: a surface that stops caring stops listening.
+ *
+ * Where the engine runs is its transport (``engineTransport.ts``): the page's own worker, or an engine an
+ * embedding app hosts, chosen once per engine. The app's engine is used for as long as it works. When it refuses
+ * the page, is lost, or fails while loading, the page runs the engine in its own worker for the rest of its life,
+ * and the load that was running goes on there. A page on the app's engine connects only when the model is asked
+ * for or the app says it is loaded, since connecting is what starts the app's engine.
  */
 
 import { QueryClient } from "@tanstack/query-core";
@@ -133,11 +139,12 @@ export interface SpeechModels {
   /** What a load of the model would cost, asked of wherever the engine runs: whether it would download, how
    *  much, and whether it needs telling of at all. Loads nothing and connects to nothing. */
   probe(options: PageDictationOptions): Promise<EngineLoadProbe>;
-  /** Find out, without loading anything, what the workspace's worker already holds; resolves once the page
+  /** Find out, without loading anything, what the engine the pages share already holds; resolves once the page
    *  knows. ``isDownloaded`` is the probe's answer. */
   discover(options: PageDictationOptions, isDownloaded: boolean): Promise<void>;
-  /** The page's port to the engine's worker, which dictation transcribes on; connected on first use, and
-   *  connected again after a loss. */
+  /** The page's port to the engine, which dictation transcribes on; connected on first use, and connected again
+   *  after a loss. On an engine an app hosts, which can be let go under the page, a job waits for the model to be
+   *  loaded again. */
   engine(options: PageDictationOptions): EngineWorkerClient;
 }
 
@@ -205,10 +212,16 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     return deps.pageWorker;
   };
 
-  /** Run ``run`` with the engine's transport: at once when it is chosen, and otherwise when it has been. */
+  /** Run ``run`` with the engine's transport: at once when it is chosen, and otherwise when it has been. What
+   *  ``run`` throws is the promise's failure either way. */
   const withTransport = <T>(engineId: EngineId, run: (transport: EngineTransport) => T | Promise<T>): Promise<T> => {
     const held = transportOf(engineId);
-    return held instanceof Promise ? held.then(run) : Promise.resolve(run(held));
+    if (held instanceof Promise) return held.then(run);
+    try {
+      return Promise.resolve(run(held));
+    } catch (error) {
+      return Promise.reject(error);
+    }
   };
 
   /** Keep the cache saying what the engine's worker says on ``client``. */
@@ -320,7 +333,10 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   /** Transcribe on an engine that may have been let go since the dictation began: the model is asked for
    *  first when the page no longer has it loaded, so the job waits for a load rather than failing for the want
    *  of one, wherever the engine runs by then. */
-  const transcribeLoaded = async (options: PageDictationOptions, audio: Float32Array): Promise<TranscriptionResult> => {
+  const transcribeLoaded = async (
+    options: PageDictationOptions,
+    audio: Float32Array,
+  ): Promise<TranscriptionResult> => {
     if (queryClient.getQueryData(loadQueryKey(options)) === undefined) {
       await queryClient.query(loadQueryOptions(options));
     }

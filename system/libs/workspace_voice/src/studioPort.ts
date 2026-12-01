@@ -6,12 +6,7 @@
  */
 
 import { describeError } from "./download";
-import type {
-  StudioVoiceBridge,
-  StudioVoiceConnection,
-  StudioVoiceRefusal,
-  StudioVoiceRequest,
-} from "./studioBridge";
+import type { StudioVoiceBridge, StudioVoiceConnection, StudioVoiceRefusal, StudioVoiceRequest } from "./studioBridge";
 import type { EngineWorkerPort } from "./workerClient";
 import { isWorkerMessage } from "./workerProtocol";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
