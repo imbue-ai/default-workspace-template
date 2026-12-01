@@ -14221,6 +14221,41 @@ def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_is_left_stuck_and
     )
 
 
+def test_a_recurrence_whose_call_cannot_take_what_its_stop_left_pending_fails_before_the_commit_and_is_undone(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.2 and 7.3: what the previous agent's stop left pending is written into the call in flight
+    right after the stop, and a write that fails there is a failure before the commit. Nothing is created, the chat
+    stays on its previous recurrence, and ``failed``, naming that step, is kept for a repeat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("stop", f"stop {_DIGEST_CHAT_NAME}")
+    call = _digest_call()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "stop ")
+        chat.pointer_store.refused_writes = 1
+        mngr.release("stop")
+        failed = _failed(answer.result(timeout=30))
+        answer_to_the_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert failed.answer.detail.startswith(
+        "The requests the chat's previous agent left pending could not be written down: "
+    )
+    assert not any(line.startswith(("create ", "rename ")) for line in mngr.lines())
+    assert previous is not None and (previous.name, previous.state) == (_DIGEST_CHAT_NAME, "STOPPED")
+    record = chat.record_store.read(chat.chat_id)
+    assert record is not None and record.handoff is None
+    entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+    assert (entry.recurrence, entry.in_flight) == (1, None)
+    assert entry.last_request == FinishedRecurrenceRequest(request_id=call.request_id, answer=failed.answer)
+    assert answer_to_the_repeat == failed
+
+
 def test_a_recurrence_whose_commit_cannot_write_the_record_answers_started_and_the_keys_next_call_finishes_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
