@@ -88,9 +88,9 @@ def test_a_removal_stops_the_chat_and_removes_the_key_once_going_ahead_when_the_
 
     assert chat_app.verbs == [("agent-1", "stop")]
     assert chat_app.key_removals == [SYNC, never_run]
-    assert not paths.definition_path(SYNC).exists()
+    assert not paths.workspace_definition_path(SYNC).exists()
     assert not paths.routine_state_dir(SYNC).exists()
-    assert not paths.definition_path(never_run).exists()
+    assert not paths.workspace_definition_path(never_run).exists()
 
 
 def test_a_run_record_a_dead_runner_left_is_not_a_run_in_flight(
