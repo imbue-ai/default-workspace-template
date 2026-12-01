@@ -4820,6 +4820,8 @@ class AgentManager:
                 return self._undo_call_left_in_flight(settle, read)
             case LeftInFlightSettlement.COMMIT:
                 return self._commit_call_left_in_flight(settle, read)
+            case LeftInFlightSettlement.DISCARD_CHAT:
+                return self._discard_first_call_left_in_flight(settle, read)
             case _:
                 return False
 
@@ -4875,6 +4877,15 @@ class AgentManager:
             return NextAgentFinding.ABSENT
         events = self._watch_through_switch_capabilities(agent_info).get_all_events()
         return NextAgentFinding.WITH_TURN if has_user_turn(events) else NextAgentFinding.WITHOUT_TURN
+
+    def _discard_first_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Remove what a key's first call that made no chat left (spec section 6.3, the last row): its agent, which
+        may be half made, the chat's folder, and the key's entry, keeping no answer."""
+        if not self._discard_recurring_chat_create(read.chat_id):
+            return False
+        self._drop_first_recurrence_call(settle.key)
+        with self._lock:
+            return settle.key not in self._recurring_chats_locked().chats
 
     def _commit_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Commit a call whose recurrence started before the restart (spec section 6.3, rows 3 and 4)."""
