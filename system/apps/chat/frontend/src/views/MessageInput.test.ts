@@ -142,8 +142,9 @@ const mocks = vi.hoisted(() => {
       onUtteranceEnd(): void;
       onProblem(problem: unknown): void;
     },
-    // What the probe at mount says of the speech model: on this device unless a test says otherwise.
-    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
+    // What the page's speech models say at mount a load of the model would cost: nothing to download, unless a
+    // test says otherwise.
+    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619, isAtHand: false })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
     // The page's speech models: a real query client and a stand-in for the models over it, both made afresh
     // for each dictation test.
@@ -323,9 +324,6 @@ vi.mock("@imbue/workspace-voice/src/support", async (importOriginal) => ({
     return { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
   },
 }));
-vi.mock("@imbue/workspace-voice/src/downloadProbe", () => ({
-  probeEngineDownload: () => mocks.speechModelProbe(),
-}));
 vi.mock("@imbue/workspace-voice/src/readyChime", () => ({ createReadyChime: () => mocks.readyChime }));
 
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
@@ -362,6 +360,7 @@ interface FakeSpeechModels {
   loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<SpeechModel> };
   progressQueryKey(): readonly unknown[];
   request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
+  probe(): Promise<{ isDownloaded: boolean; totalBytes: number; isAtHand: boolean }>;
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
 
@@ -3003,6 +3002,7 @@ describe("MessageInput dictation", () => {
       loadQueryOptions,
       progressQueryKey: () => PROGRESS_KEY,
       request: vi.fn(() => mocks.voiceQueryClient.query(loadQueryOptions())),
+      probe: () => mocks.speechModelProbe(),
       discover: vi.fn(() => discovered),
     };
   }
@@ -3014,7 +3014,7 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619, isAtHand: false });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
     const { createVoiceQueryClient } = await vi.importActual<typeof import("@imbue/workspace-voice/src/speechModel")>(
@@ -3068,8 +3068,8 @@ describe("MessageInput dictation", () => {
 
   /** A composer on a page whose speech model is not loaded, once the page knows it: the probe has answered
    *  (``isDownloaded``), and so has discovery unless ``isDiscovered`` is false. */
-  async function composerWithoutModel({ isDownloaded = false, isDiscovered = true } = {}) {
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 66_910_619 });
+  async function composerWithoutModel({ isDownloaded = false, isDiscovered = true, isAtHand = false } = {}) {
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 66_910_619, isAtHand });
     const mounted = unmountedComposer();
     putOnPage(mounted.render);
     await settled();
