@@ -48,7 +48,9 @@ _EXAMPLE_FILE: Final[str] = """
           "recurrence": 42,
           "is_chat_created": false,
           "is_busy_replaced": false,
-          "opening_event_id": "<event id>"
+          "opening_event_id": "<event id>",
+          "name": "Morning-digest",
+          "display_name": "Morning digest"
         }
       },
       "in_flight": null,
