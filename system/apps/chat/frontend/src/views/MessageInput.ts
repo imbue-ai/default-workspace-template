@@ -749,6 +749,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   // once the model has been seen loaded. While false a load is a download, sized by the probe.
   let isSpeechModelDownloaded: boolean | null = null;
   let speechModelDownloadBytes: number | null = null;
+  // Whether the probe at mount said the model is kept at hand outside the page (by an app that embeds it), with
+  // nothing to download: its load is then a moment of starting to dictate, and the mic never asks for it first.
+  let isSpeechModelAtHand = false;
 
   /** Write the dictation's words into the box: the live span, with the caret at its end so the words stay in
    *  view, and only the final words to the saved draft. */
@@ -824,11 +827,17 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     );
   }
 
+  /** Whether a load of the model is nothing to tell the person of: the model is kept at hand, and no download
+   *  has shown itself since, as one does when the page ends up loading the model itself after all. */
+  function isModelLoadUnremarkable(): boolean {
+    return isSpeechModelAtHand && speechModelProgress?.getCurrentResult().data == null;
+  }
+
   /** What the mic shows: dictation's own state while one runs, else the speech model's as this composer sees it. */
   function micState(): DictationButtonState {
     if (dictationState !== "idle") return dictationState;
-    if (isModelLoadShown()) return "loading";
-    return isSpeechModelLoaded() || !isSpeechModelStateKnown ? "ready" : "load-needed";
+    if (isModelLoadShown()) return isModelLoadUnremarkable() ? "starting" : "loading";
+    return isSpeechModelLoaded() || !isSpeechModelStateKnown || isModelLoadUnremarkable() ? "ready" : "load-needed";
   }
 
   /** The page knows what state the model is in, or has stopped waiting to. From here the mic is drawn as the
@@ -885,6 +894,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       .then((probe) => {
         isSpeechModelDownloaded = probe.isDownloaded;
         speechModelDownloadBytes = probe.totalBytes;
+        isSpeechModelAtHand = probe.isAtHand;
         return models.discover(options, probe.isDownloaded);
       })
       .catch((error: unknown) => console.warn(`Could not tell what state the speech model is in: ${String(error)}`))
