@@ -16934,3 +16934,29 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_sta
     assert mngr.lines() == []
     assert _windows_shown(shell) == [(chat_root_path(left.chat_id), "c1")]
     assert left.chat_folder.exists()
+
+
+def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_call_which_goes_ahead_once_it_succeeds(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2's warning and reading 15: the call stays in flight and the chat converging. A call that
+    arrives for the key runs the undo again: refused ``converging`` while the undo still fails, and taken in once it
+    succeeds."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID))
+    rename_back = f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"
+    mngr.refuse("rename-back", rename_back)
+    try:
+        left.manager.start_without_observe()
+        _wait_until_logged(mngr, rename_back)
+        refusal = _refused(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        entry_while_stuck = left.pointer_store.read().chats[_DIGEST_KEY]
+        mngr.stop_refusing("rename-back")
+        answer = _started(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        left.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert entry_while_stuck.in_flight == left.entry.in_flight
+    assert [line for line in mngr.lines() if line == rename_back] == [rename_back] * 3
+    assert answer.answer.recurrence == 2

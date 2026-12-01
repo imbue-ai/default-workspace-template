@@ -9295,17 +9295,28 @@ def test_a_refused_recurrence_call_is_answered_409_with_its_reason_and_a_failed_
     signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 4.3: a refusal touched nothing and the caller may branch on its reason; a failure is mngr's or
-    the harness's."""
-    refusing_client, refusing_manager, _store = _recurrence_client(
-        tmp_path, monkeypatch, store=_store_with_a_first_call_in_flight()
+    the harness's. The refusal is of a call that arrives while another call for the key is in flight."""
+    holding_dir = tmp_path / "holding"
+    holding_dir.mkdir()
+    holding_mngr = write_scripted_mngr_binary(holding_dir)
+    holding_mngr.hold("create", "create ")
+    refusing_client, refusing_manager, _store = _recurrence_client(tmp_path, monkeypatch, holding_mngr.binary)
+    call_in_flight = threading.Thread(
+        target=lambda: refusing_client.application.test_client().post(
+            f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body()
+        )
     )
     mngr = write_scripted_mngr_binary(tmp_path)
     mngr.refuse("create", "create ")
     failing_client, failing_manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr.binary)
     try:
+        call_in_flight.start()
+        wait_until_true(lambda: bool(holding_mngr.lines()), 5, "the call in flight's create")
         refused = refusing_client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
         failed = failing_client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
     finally:
+        holding_mngr.release("create")
+        call_in_flight.join(timeout=5)
         refusing_manager.stop()
         failing_manager.stop()
 
