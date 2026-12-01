@@ -16,6 +16,7 @@ import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
 import type { EngineLoadProbe, EngineTransport } from "./engineTransport";
 import { engineSpec } from "./engines";
 import type { EngineId } from "./engines";
+import type { TranscriptionResult } from "./speechEngine";
 import { readStudioVoiceBridge } from "./studioBridge";
 import type { PageDictationOptions } from "./support";
 import type { EngineWorkerClient, PortFactory } from "./workerClient";
@@ -158,6 +159,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const transports = new Map<EngineId, EngineTransport | Promise<EngineTransport>>();
   // The engines this page wants to know about, each with the options to connect by.
   const watched = new Map<EngineId, PageDictationOptions>();
+  // The engines this page has reached through something other than its own worker, which can let an engine go, or
+  // go away itself, under a page that is using it.
+  const lent = new Set<EngineId>();
   let channel: SpeechModelChannel | null = null;
 
   const transportOf = (engineId: EngineId): EngineTransport | Promise<EngineTransport> => {
@@ -246,6 +250,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const held = connections.get(options.engineId);
     if (held !== undefined && !held.client.isDead) return held;
     const transport = settledTransport(options.engineId);
+    if (transport !== deps.pageWorker) lent.add(options.engineId);
     const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
     mirror(client, options);
     const made: EngineConnection = { client, transport, greeted: greeting(client) };
@@ -300,6 +305,34 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     queryFn: (): Promise<SpeechModel> => withTransport(options.engineId, () => load(options)),
   });
 
+  /** Transcribe on an engine that may have been let go since the dictation began: the model is asked for
+   *  first when the page no longer has it loaded, so the job waits for a load rather than failing for the want
+   *  of one, wherever the engine runs by then. */
+  const transcribeLoaded = async (options: PageDictationOptions, audio: Float32Array): Promise<TranscriptionResult> => {
+    if (queryClient.getQueryData(loadQueryKey(options)) === undefined) {
+      await queryClient.query(loadQueryOptions(options));
+    }
+    return connection(options).client.transcribe(audio);
+  };
+
+  const engine = (options: PageDictationOptions): EngineWorkerClient => {
+    const { client } = connection(options);
+    // The page's own worker keeps its engine for as long as it lives, and its jobs go straight to it.
+    if (!lent.has(options.engineId)) return client;
+    return {
+      engineId: client.engineId,
+      get isDead() {
+        return client.isDead;
+      },
+      load: (onProgress) => client.load(onProgress),
+      transcribe: (audio) => transcribeLoaded(options, audio),
+      onUnloaded: (listener) => client.onUnloaded(listener),
+      onMessage: (listener) => client.onMessage(listener),
+      onLost: (listener) => client.onLost(listener),
+      dispose: () => client.dispose(),
+    };
+  };
+
   return {
     loadQueryOptions,
     progressQueryKey,
@@ -325,7 +358,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
         if (transport.isLoaded ?? isDownloaded) return connection(options).greeted;
       });
     },
-    engine: (options) => connection(options).client,
+    engine,
   };
 }
 
