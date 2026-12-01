@@ -79,7 +79,9 @@ _NO_REASON_GIVEN_DETAIL: Final[str] = "The chat could not be created."
 _OPENING_MESSAGE_NOT_TAKEN_DETAIL: Final[str] = "The chat's agent did not take the opening message."
 _CHAT_DELETED_DETAIL: Final[str] = "The chat was deleted while its recurrence was starting."
 # How long a call waits, once mngr reports its opening message delivered, for the agent's transcript to show the
-# message taken as a user turn: the agent has accepted it then, and not before (spec section 5.2, step 7).
+# message taken as a user turn: the agent has accepted it then, and not before (spec section 5.2, step 7). A real
+# Claude shows it within a second; the margin is wide because the undo of a call that runs out destroys an agent
+# that may have begun the work.
 OPENING_ACCEPTANCE_SECONDS: Final[float] = 120.0
 _OPENING_ACCEPTANCE_POLL_SECONDS: Final[float] = 0.25
 # The name the previous agent is moved aside to while the next one is created under the chat's name.
@@ -909,23 +911,31 @@ class RecurrenceRunner:
         app stops, or the agent is gone: mngr's delivery is no proof, since an agent can reject a message mngr typed
         into it. ``raise_unless_current`` runs before every look."""
         delivered_at = self._deps.monotonic()
-        while True:
-            raise_unless_current()
-            if self._deps.shutdown_event.is_set():
-                return OpeningAcceptance.NOT_TAKEN
-            agent_info = self._deps.get_agent_info(agent_id)
-            if agent_info is None:
-                return OpeningAcceptance.AGENT_GONE
-            if is_opening_message_taken(self._deps.ensure_watcher(agent_info).get_all_events(), opening_message):
-                logger.info(
-                    "Agent {} took its opening message {:.2f}s after its delivery",
-                    agent_id,
-                    self._deps.monotonic() - delivered_at,
-                )
-                return OpeningAcceptance.TAKEN
-            if self._deps.monotonic() - delivered_at >= self._deps.opening_acceptance_seconds:
-                return OpeningAcceptance.NOT_TAKEN
+        acceptance = self._look_for_opening_message(agent_id, opening_message, raise_unless_current)
+        while acceptance is None and self._deps.monotonic() - delivered_at < self._deps.opening_acceptance_seconds:
             self._deps.sleep(_OPENING_ACCEPTANCE_POLL_SECONDS)
+            acceptance = self._look_for_opening_message(agent_id, opening_message, raise_unless_current)
+        if acceptance is OpeningAcceptance.TAKEN:
+            logger.info(
+                "Agent {} took its opening message {:.2f}s after its delivery",
+                agent_id,
+                self._deps.monotonic() - delivered_at,
+            )
+        return acceptance if acceptance is not None else OpeningAcceptance.NOT_TAKEN
+
+    def _look_for_opening_message(
+        self, agent_id: str, opening_message: str, raise_unless_current: Callable[[], None]
+    ) -> OpeningAcceptance | None:
+        """One look at whether the agent took its opening message; None when it has not yet, and may still."""
+        raise_unless_current()
+        if self._deps.shutdown_event.is_set():
+            return OpeningAcceptance.NOT_TAKEN
+        agent_info = self._deps.get_agent_info(agent_id)
+        if agent_info is None:
+            return OpeningAcceptance.AGENT_GONE
+        if is_opening_message_taken(self._deps.ensure_watcher(agent_info).get_all_events(), opening_message):
+            return OpeningAcceptance.TAKEN
+        return None
 
     def _opening_not_taken_reason(self) -> str:
         return (
@@ -1258,7 +1268,7 @@ def _failed(detail: str) -> RecurrenceFailed:
 
 
 def _nothing_to_check() -> None:
-    """A first call has no record to lose: only the chat app's stop ends its wait early."""
+    """A first call has no record to lose: its wait ends early only when the chat app stops or its agent is gone."""
 
 
 def _tell_no_page(chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
