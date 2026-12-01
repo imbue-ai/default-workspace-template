@@ -1780,7 +1780,7 @@ class AgentManager:
     _recurring_chats_store: RecurringChatsStore
     _recurring_chats: RecurringChatsFile | RecurringChatsError
     # Lists mngr's agents afresh, outside the lock: the first read of the agent list, and what confirms that a key's
-    # chat is gone (reading 9).
+    # chat is gone.
     _agent_lister: Callable[[], Sequence[AgentInfo]]
     # How many ended recurrences pruning keeps of each recurring chat; None keeps every one.
     _kept_recurrences: int | None
@@ -4689,8 +4689,8 @@ class AgentManager:
         """Remove the entry of a key whose first call made no chat, and let go of the call, which is returned for
         its callers to be told.
 
-        An entry that cannot be removed stays in flight for the next start to settle, and refuses every call for
-        the key until then; the call's own callers are told all the same.
+        An entry that cannot be removed stays in flight, for the key's next call or the next start to settle; the
+        call's own callers are told all the same.
         """
         with self._lock:
             try:
@@ -5148,8 +5148,8 @@ class AgentManager:
         """Let go of a call whose thread ended on an error it had no answer for, and give its callers that error
         rather than leave them waiting.
 
-        What the call left behind is not known, so the key's entry stays in flight, which refuses every call for
-        the key until the next start settles it.
+        What the call left behind is not known, so the key's entry stays in flight, for the key's next call or the
+        next start to settle.
         """
         with self._lock:
             running = self._recurrence_calls_by_key.get(key)
@@ -5447,7 +5447,7 @@ class AgentManager:
         return key in self._recurrence_calls_by_key or (entry is not None and entry.in_flight is not None)
 
     def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | RecurrenceRefused | None:
-        """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays (reading 9),
+        """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays,
         and the refusal ``unavailable`` when the pointer file cannot be written to drop it.
 
         A chat whose active agent the manager does not track may only be one the observe stream has not reported
@@ -5919,7 +5919,7 @@ class AgentManager:
         close or a commit kept for a repeat, and archivals owed. A call this process is running on the chat is left
         to close the entry itself, as it does for any chat deleted under it. Lock held.
 
-        An entry that cannot be dropped is logged; the key's next call finds the chat gone (reading 9).
+        An entry that cannot be dropped is logged; the key's next call finds the chat gone.
         """
         recurring_chats = self._recurring_chats
         if isinstance(recurring_chats, RecurringChatsError):

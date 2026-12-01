@@ -1,5 +1,5 @@
 """What the chat app clears away once a recurring chat's next recurrence has started: the agents of the
-recurrences it no longer keeps, and the workers the previous recurrence's agents launched."""
+recurrences it no longer keeps, and the workers the chat's archived agents launched."""
 
 from collections.abc import Iterable
 from collections.abc import Mapping

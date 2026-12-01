@@ -376,7 +376,7 @@ def replacement_of_committed_call(
     project_label: str,
 ) -> ChatHandoffRecord:
     """The record's entry of a call whose commit moved the record onto the next agent and then cleared the entry, once
-    the sends it held were delivered, while the pointer file could not be closed (reading 32): rebuilt from the
+    the sends it held were delivered, while the pointer file could not be closed: rebuilt from the
     record's two agents and the names the next agent has, for a restart to finish the commit."""
     return ChatHandoffRecord(
         handoff_id=handoff_id,
@@ -426,7 +426,7 @@ def next_agent_names(previous_name: str, title: str, taken_names: Sequence[str])
 
 def recurrence_of_chat_taken_up(listed_agents: Sequence[AgentStateItem]) -> int:
     """The recurrence a chat taken up is entered as: the highest number among its agents that mngr still lists, which
-    a chat whose key was removed carries, else 1 (ruling 3 of Choice 25)."""
+    a chat whose key was removed carries, else 1 (spec section 5.3)."""
     numbers = [
         membership.recurrence_seq
         for agent in listed_agents
@@ -437,7 +437,7 @@ def recurrence_of_chat_taken_up(listed_agents: Sequence[AgentStateItem]) -> int:
 
 def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateItem]) -> RecurrenceId:
     """The id of a chat's current recurrence, carried forward through its agents that mngr still lists, in order: an
-    agent with no id belongs to the recurrence of the agent before it (ruling 2 of Choice 25). When none carries
+    agent with no id belongs to the recurrence of the agent before it (spec section 10.1). When none carries
     one, the chat is on its first recurrence, whose id is ``recurrence-<chat id>`` (spec section 3)."""
     carried: RecurrenceId | None = None
     for agent in listed_members:
@@ -449,7 +449,7 @@ def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateIt
 
 @pure
 def chat_deleted_while_starting() -> RecurrenceFailed:
-    """The answer of a call whose chat was deleted under it (reading 14), which is never stored."""
+    """The answer of a call whose chat was deleted under it, which is never stored."""
     return _failed(_CHAT_DELETED_DETAIL)
 
 
@@ -891,7 +891,7 @@ class RecurrenceRunner:
 
     def _archive_or_owe(self, replacement: RecurrenceReplacement) -> None:
         """Archive the previous agent; one that cannot be archived is owed, for the key's next call to archive first:
-        the recurrence has started all the same (reading 3)."""
+        the recurrence has started all the same."""
         handoff = replacement.handoff
         try:
             self._replacement.archive_retiring_agent(

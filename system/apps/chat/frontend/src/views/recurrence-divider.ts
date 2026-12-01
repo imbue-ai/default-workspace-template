@@ -7,7 +7,7 @@
 import m from "mithril";
 import type { RecurrenceStart } from "../models/Response";
 
-/** The divider's words: its title, and its start time in the user's locale. Both are proposals to the owner. */
+/** The divider's words: its title, and its start time in the user's locale. */
 export function recurrenceDividerWords(start: RecurrenceStart): { title: string; startedAt: string } {
   return {
     title: `Recurrence ${start.recurrence}`,

@@ -9182,7 +9182,7 @@ def test_a_recurrence_call_from_a_program_in_the_workspace_answers_started_with_
     signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 4.3: from loopback, under a loopback Host, with no identity header, the call is taken, and its
-    answer carries the names Q12 gave the wire and the recurrence's id."""
+    answer carries the names of spec section 4.3 and the recurrence's id."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     client, manager, _store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
     try:
@@ -9363,7 +9363,7 @@ _UNREADABLE_RECURRENCE_REQUESTS: Final[dict[str, tuple[str, str]]] = {
 def test_a_recurrence_call_the_chat_app_cannot_read_is_answered_400_invalid_and_starts_nothing(
     case: str, signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.3 and reading 37: every answer names its outcome, a request the chat app cannot read
+    """Spec section 4.3: every answer names its outcome, a request the chat app cannot read
     included."""
     key, body = _UNREADABLE_RECURRENCE_REQUESTS[case]
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
@@ -9435,7 +9435,7 @@ def test_the_messaging_scripts_recurrence_request_is_the_routes_path_and_body_ke
 def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_answered_503_for_its_caller_to_repeat(
     signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 37 and Q3: what the stop undid stores no answer, and the caller asks again once the chat app is
+    """What the stop undid stores no answer, and the caller asks again once the chat app is
     back."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     client, manager, store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
@@ -9505,7 +9505,7 @@ def _key_on_a_chat_of_three_agents(
 def test_a_recurring_chat_is_answered_with_its_current_recurrence_and_the_id_its_agents_carry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.3 and ruling 5 of Choice 25: the id is carried forward through the chat's agents, so an agent
+    """Spec section 4.3: the id is carried forward through the chat's agents, so an agent
     with none belongs to the recurrence of the agent before it."""
     chat = _key_on_a_chat_of_three_agents(tmp_path, monkeypatch)
     try:
@@ -9540,7 +9540,7 @@ def test_a_key_whose_first_recurrence_has_not_started_is_answered_404(
 def test_a_chat_taken_up_on_its_first_recurrence_whose_agent_carries_no_id_is_answered_the_chats_first_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Q1 of the build's questions on 3d to 3f: a routine's agent made before the operation carries no recurrence
+    """Spec section 3: a routine's agent made before the operation carries no recurrence
     id, and a chat with none carried is on its first recurrence, whose id is ``recurrence-<chat id>``."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     entry = RecurringChatEntry(
@@ -9595,7 +9595,7 @@ def _listed_agent(agent_id: str, tmp_path: Path, labels: Mapping[str, str] | Non
 def test_a_key_whose_chat_is_gone_is_answered_404_and_dropped_once_a_fresh_listing_confirms_it(
     is_still_listed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 9 and spec section 8.4: a chat whose agents were destroyed with mngr directly is one the chat app no
+    """Spec section 8.4: a chat whose agents were destroyed with mngr directly is one the chat app no
     longer lists; a fresh listing that still shows an agent of it says the chat app is behind, not that it is
     gone."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
@@ -9640,7 +9640,7 @@ def test_removing_a_key_answers_200_whether_or_not_it_had_an_entry_and_its_chat_
 def test_removing_a_key_whose_call_is_in_flight_is_answered_409_converging_and_keeps_the_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 14: an earlier process's call in flight, which no call of this one runs, holds the key too."""
+    """An earlier process's call in flight, which no call of this one runs, holds the key too."""
     store = _store_with_a_first_call_in_flight()
     entry_before = store.read().chats[RecurringChatKey(_RECURRING_KEY)]
     client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store)
@@ -9684,7 +9684,7 @@ def test_reading_or_removing_a_key_with_an_identity_header_is_refused_and_touche
 def test_reading_or_removing_a_key_before_mngrs_agents_are_read_is_answered_503_and_touches_nothing(
     method: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 37: until mngr's agents are read every chat reads as gone, which ``GET`` would answer and drop."""
+    """Spec section 4.3: until mngr's agents are read every chat reads as gone, which ``GET`` would answer and drop."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     store = _store_pointing_at(chat_id)
     client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=store, is_agent_list_known=False)
@@ -9702,7 +9702,7 @@ def test_reading_or_removing_a_key_before_mngrs_agents_are_read_is_answered_503_
 def test_reading_or_removing_a_key_that_does_not_fit_is_answered_400_invalid(
     method: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reading 37: a key that does not fit is a request the chat app cannot read."""
+    """Spec section 4.3: a key that does not fit is a request the chat app cannot read."""
     client, manager, _store = _recurrence_client(tmp_path, monkeypatch)
     try:
         response = client.open("/api/recurring-chats/Routine:Morning-Digest", method=method)
@@ -9794,7 +9794,7 @@ def test_a_key_whose_entry_cannot_be_written_away_is_refused_unavailable_and_kep
 def test_make_main_chat_on_a_recurring_chat_is_answered_409_with_the_sentence_any_refused_chat_gets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.3, and Q3 of the build's questions on 3d to 3f: the page shows the route's detail, which a
+    """Spec section 8.3: the page shows the route's detail, which a
     routine's or the update's chat, which the user did not start, fits."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     client, manager, _store = _recurrence_client(tmp_path, monkeypatch, store=_store_pointing_at(chat_id))
