@@ -59,13 +59,23 @@ export interface ChooseEngineTransportDeps {
 
 type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
 
+/** The app's offer to serve a page speaking ``protocol``, or null for any other answer: a refusal, another
+ *  protocol, or an offer with a part missing or of the wrong kind. */
+function readServiceOffer(answer: unknown, protocol: number): StudioVoiceService | null {
+  if (typeof answer !== "object" || answer === null) return null;
+  const { offered, protocol: offeredProtocol, isLoaded, downloadBytes } = answer as Record<string, unknown>;
+  if (offered !== true || offeredProtocol !== protocol || typeof isLoaded !== "boolean") return null;
+  if (typeof downloadBytes !== "number" || !Number.isFinite(downloadBytes) || downloadBytes < 0) return null;
+  return { offered, protocol, isLoaded, downloadBytes };
+}
+
 /** The app's service as a transport: one engine for every page the app serves, costing what ``offer`` said. */
 export function studioTransport(
   bridge: StudioVoiceBridge,
   request: StudioVoiceRequest,
   offer: StudioVoiceService,
 ): EngineTransport {
-  const isDownloaded = offer.downloadBytes <= 0;
+  const isDownloaded = offer.downloadBytes === 0;
   return {
     kind: "studio",
     isShared: true,
@@ -84,8 +94,8 @@ export function chooseEngineTransport(
   const { bridge } = deps;
   if (bridge === null) return deps.pageWorker;
   const request: StudioVoiceRequest = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
-  return bridge.describe(request).then((offer) => {
-    if (!offer.offered) return deps.pageWorker;
-    return studioTransport(bridge, request, offer);
+  return bridge.describe(request).then((answer: unknown) => {
+    const offer = readServiceOffer(answer, request.protocol);
+    return offer === null ? deps.pageWorker : studioTransport(bridge, request, offer);
   });
 }

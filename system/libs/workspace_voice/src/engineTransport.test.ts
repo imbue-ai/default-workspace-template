@@ -72,4 +72,33 @@ describe("choosing a transport", () => {
     expect(studio.connects.length).toBe(1);
     expect(studio.connection().request).toEqual({ protocol: 1, engine: IDENTITY });
   });
+
+  it("is the page's own worker on any answer but an offer of the protocol it speaks, whole", async () => {
+    const answers: unknown[] = [
+      { offered: false, reason: "shared_workspace" },
+      { offered: true, protocol: 2, isLoaded: false, downloadBytes: 0 },
+      { offered: true, isLoaded: false, downloadBytes: 0 },
+      { offered: true, protocol: 1, downloadBytes: 0 },
+      { offered: true, protocol: 1, isLoaded: "no", downloadBytes: 0 },
+      { offered: true, protocol: 1, isLoaded: false },
+      { offered: true, protocol: 1, isLoaded: false, downloadBytes: -1 },
+      { offered: true, protocol: 1, isLoaded: false, downloadBytes: Number.NaN },
+      { offered: "yes", protocol: 1, isLoaded: false, downloadBytes: 0 },
+      {},
+      null,
+      undefined,
+      "offered",
+    ];
+    for (const answer of answers) {
+      const studio = fakeStudioBridge();
+      const own = pageWorker();
+      const chosen = chooseEngineTransport("moonshine-base", {
+        bridge: studio.bridge,
+        pageWorker: own,
+        engineIdentity: () => IDENTITY,
+      });
+      studio.describes[0].answer(answer);
+      expect(await chosen, JSON.stringify(answer)).toBe(own);
+    }
+  });
 });
