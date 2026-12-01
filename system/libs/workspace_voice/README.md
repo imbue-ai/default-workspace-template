@@ -149,7 +149,9 @@ interface StudioVoiceBridge {
   one asks `describe` as its composer mounts, and is on the app's engine only
   when the answer is a whole offer of the protocol it speaks. A refusal, an
   error, an answer of any other shape, another protocol, and no answer within
-  1.5 seconds each select the page's own worker.
+  5 seconds each select the page's own worker. The choice is for the page's
+  life, so the wait is long enough for an app that is busy starting up; an app
+  answers in milliseconds otherwise.
 - **No early start.** A page on the app's engine connects when the model is
   asked for, when the app said its engine is loaded already, or when it hears
   another page of the workspace ask. A page that only opened connects to

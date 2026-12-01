@@ -133,7 +133,7 @@ describe("choosing a transport", () => {
     expect(unnamed.describes).toEqual([]);
   });
 
-  it("stops waiting for the app's answer after a second and a half, and a late answer changes nothing", async () => {
+  it("stops waiting for the app's answer after five seconds, and a late answer changes nothing", async () => {
     vi.useFakeTimers();
     try {
       const studio = fakeStudioBridge();
@@ -148,13 +148,24 @@ describe("choosing a transport", () => {
       ).then((transport) => {
         chosen = transport;
       });
-      await vi.advanceTimersByTimeAsync(1499);
+      await vi.advanceTimersByTimeAsync(4999);
       expect(chosen).toBeNull();
       await vi.advanceTimersByTimeAsync(1);
       expect(chosen).toBe(own);
       studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: true, downloadBytes: 0 });
       await vi.advanceTimersByTimeAsync(0);
       expect(chosen).toBe(own);
+
+      // An app too busy to answer at once is still the page's for the asking: the choice is for the page's life.
+      const busy = fakeStudioBridge();
+      const waitedFor = chooseEngineTransport("moonshine-base", {
+        bridge: busy.bridge,
+        pageWorker: own,
+        engineIdentity: () => IDENTITY,
+      });
+      await vi.advanceTimersByTimeAsync(4000);
+      busy.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+      expect((await waitedFor).kind).toBe("studio");
 
       // An answer in time leaves no timer behind.
       const prompt = fakeStudioBridge();

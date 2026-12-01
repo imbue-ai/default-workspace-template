@@ -59,7 +59,9 @@ export interface ChooseEngineTransportDeps {
   describeTimeoutMs?: number;
 }
 
-export const STUDIO_DESCRIBE_TIMEOUT_MS = 1500;
+// The choice is for the page's life, so the wait is long enough to outlast an app that is busy starting up. An
+// app answers in milliseconds otherwise, and a page with no bridge never waits at all.
+export const STUDIO_DESCRIBE_TIMEOUT_MS = 5000;
 
 type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
 
