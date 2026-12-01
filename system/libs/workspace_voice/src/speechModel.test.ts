@@ -642,6 +642,20 @@ describe("falling back from the app's speech service to the page's own worker", 
     await expect(requested).resolves.toEqual(LOADED);
   });
 
+  it("does the same ten seconds on when the app makes the connection and its service then says nothing", async () => {
+    const { studio, pagePorts, pagePort, observer, requested } = await requesting();
+    studio.connection().accept();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(pagePorts).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    // Well short of the three minutes a load may go quiet for.
+    expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    expect(studio.connection().isClosedByPage).toBe(true);
+    expect(pagePort().loadsAsked()).toBe(1);
+    pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
   it("tells a load that fails in the page's worker too as that failure, and asks the page's worker alone from then on", async () => {
     const { models, studio, pagePorts, pagePort, requested, loadState, probeDownload } = await requesting();
     studio.connection().refuse("service_failed");

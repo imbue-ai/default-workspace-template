@@ -125,11 +125,12 @@ describe("a port over the studio voice bridge", () => {
       expect(silent.studio.connection().posted).toEqual([]);
       expect(silent.studio.connection().isClosedByPage).toBe(true);
 
-      // An answer in time, or the page letting go first, leaves no timer behind.
+      // A service that answers and speaks in time, or a page that lets go first, leaves no timer behind.
       const prompt = open();
       await vi.advanceTimersByTimeAsync(0);
       prompt.studio.connection().accept();
       await vi.advanceTimersByTimeAsync(0);
+      prompt.studio.connection().say({ type: "hello", loaded: null });
       const letGo = open();
       await vi.advanceTimersByTimeAsync(0);
       letGo.port.close?.();
@@ -137,6 +138,59 @@ describe("a port over the studio voice bridge", () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(prompt.errors).toEqual([]);
       expect(letGo.errors).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes a service that says nothing on a connection the app made for one that is not there, ten seconds on", async () => {
+    vi.useFakeTimers();
+    try {
+      // The app answers a connect at once, before its service has started: only the service's first word says
+      // that it did.
+      const mute = open();
+      mute.port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
+      await vi.advanceTimersByTimeAsync(6_000);
+      mute.studio.connection().accept();
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(mute.errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mute.errors).toEqual(["The speech service said nothing on the connection"]);
+      expect(mute.studio.connection().isClosedByPage).toBe(true);
+
+      // Its first word is all that is waited for: a service may then be as long about a load as it likes.
+      const slow = open();
+      await vi.advanceTimersByTimeAsync(0);
+      slow.studio.connection().accept();
+      await vi.advanceTimersByTimeAsync(9_000);
+      slow.studio.connection().say({ type: "hello", loaded: null });
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(slow.errors).toEqual([]);
+      expect(slow.heard).toEqual([{ type: "hello", loaded: null }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes a word that outruns the app's answer for the service's first, and still waits for the answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const eager = open();
+      await vi.advanceTimersByTimeAsync(0);
+      eager.studio.connection().say({ type: "hello", loaded: null });
+      eager.studio.connection().accept();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(eager.errors).toEqual([]);
+      expect(eager.heard).toEqual([{ type: "hello", loaded: null }]);
+
+      const halfMade = open();
+      await vi.advanceTimersByTimeAsync(0);
+      halfMade.studio.connection().say({ type: "hello", loaded: null });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(halfMade.errors).toEqual(["The speech service did not answer the connection"]);
     } finally {
       vi.useRealTimers();
     }
