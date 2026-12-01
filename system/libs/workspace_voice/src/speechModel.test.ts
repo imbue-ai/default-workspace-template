@@ -466,6 +466,54 @@ describe("a page the app's speech service serves", () => {
     expect(pagePorts).toEqual([]);
     expect(loadState()?.data).toBeUndefined();
   });
+
+  it("connects as it opens when the app says its engine is loaded, and so finds the model loaded without a load", async () => {
+    const { models, studio, pagePorts, offer, loadState } = studioHarness();
+    const probed = models.probe(OPTIONS);
+    await offer({ isLoaded: true });
+    const discovered = models.discover(OPTIONS, (await probed).isDownloaded);
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    studio.connection().accept();
+    await settled();
+    studio.connection().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await discovered;
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+    expect(studio.connection().posted).toEqual([]);
+    expect(pagePorts).toEqual([]);
+  });
+
+  it("connects when the model is asked for, and loads it over the app's connection", async () => {
+    const { models, studio, pagePorts, offer, loadState } = studioHarness();
+    void models.probe(OPTIONS);
+    await offer();
+    const requested = models.request(OPTIONS);
+    await settled();
+    expect(loadState()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    expect(studio.connects.length).toBe(1);
+    studio.connection().accept();
+    await settled();
+    expect(studio.connection().posted).toEqual([{ type: "load", engineId: ENGINE_ID, assetBase: OPTIONS.assetBase }]);
+    studio.connection().say({ type: "hello", loaded: null });
+    studio.connection().say({ type: "loading" });
+    studio.connection().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+    expect(pagePorts).toEqual([]);
+  });
+
+  it("waits for the app's answer when the model is asked for before it has come", async () => {
+    const { models, studio, pagePorts, offer } = studioHarness();
+    const requested = models.request(OPTIONS);
+    await settled();
+    expect(studio.connects).toEqual([]);
+    expect(pagePorts).toEqual([]);
+    await offer();
+    expect(studio.connects.length).toBe(1);
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
 });
 
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
