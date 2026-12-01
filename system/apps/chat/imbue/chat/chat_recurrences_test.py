@@ -31,7 +31,7 @@ from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
-from imbue.chat.chat_recurrences import is_opening_message_taken
+from imbue.chat.chat_recurrences import opening_message_turn
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
@@ -555,7 +555,10 @@ def test_a_skill_command_claude_recorded_with_its_arguments_is_the_opening_messa
         ]
     )
 
-    assert is_opening_message_taken(
-        events, "/word-probe\n\nWhat made-up word were you asked to remember?\nAnswer with the word alone."
+    assert (
+        opening_message_turn(
+            events, "/word-probe\n\nWhat made-up word were you asked to remember?\nAnswer with the word alone."
+        )
+        == events[0]
     )
-    assert not is_opening_message_taken(events, "/word-probe\n\nWhat made-up word were you asked to forget?")
+    assert opening_message_turn(events, "/word-probe\n\nWhat made-up word were you asked to forget?") is None

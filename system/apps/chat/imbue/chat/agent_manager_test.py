@@ -16681,6 +16681,32 @@ def test_a_restart_and_a_running_call_agree_on_whether_a_next_agent_took_its_ope
     assert (settled.recurrence == 2) is is_started_while_running
 
 
+def test_a_commit_a_restart_finishes_begins_the_recurrence_at_the_turn_the_next_agent_took_the_opening_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 3: the recurrence began when the next agent took the opening message, before the
+    restart, so the record's start of the next agent, which the divider shows, and the key's ``started_at`` are the
+    time of that turn and not the time of the restart."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[{**_OPENING_TURN, "timestamp": _OPENING_TAKEN_AT.isoformat()}],
+    )
+    try:
+        left.manager.start_without_observe()
+        record = _wait_until_the_record_carries_no_replacement(left.record_store, left.chat_id)
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert (record.agents[-1].agent_id, record.agents[-1].started_at) == (left.next_agent_id, _OPENING_TAKEN_AT)
+    assert settled is not None and settled.started_at == _OPENING_TAKEN_AT
+
+
 def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a_repeat_of_it_gets_started(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

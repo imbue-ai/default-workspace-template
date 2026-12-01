@@ -217,19 +217,13 @@ def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
 
 
 @pure
-def is_opening_message_taken(events: Sequence[dict[str, Any]], opening_message: str) -> bool:
-    """Whether an agent's transcript shows it took the opening message: a genuine user turn carrying it
-    (``opening_message_turn``). It is the one test of whether a recurrence has started, for a call that waits on its
-    agent and for a call a restart settles (spec sections 5.2, step 7, and 6.3).
+def opening_message_turn(events: Sequence[dict[str, Any]], opening_message: str) -> dict[str, Any] | None:
+    """The turn in which an agent took the opening message: the first genuine user turn carrying it; None when it has
+    not taken it. It is the one test of whether a recurrence has started, for a call that waits on its agent and for
+    a call a restart settles, and the turn's time is when the recurrence began (spec sections 5.2, step 7, and 6.3).
 
     The words are compared and not the spacing between them: Claude records a slash command as ``/name args``,
     dropping the blank line an update's opening message puts after the command."""
-    return opening_message_turn(events, opening_message) is not None
-
-
-@pure
-def opening_message_turn(events: Sequence[dict[str, Any]], opening_message: str) -> dict[str, Any] | None:
-    """The first genuine user turn carrying the opening message, in which the agent took it; None when it has not."""
     words = opening_message.split()
     return next(
         (
@@ -1036,18 +1030,18 @@ class RecurrenceRunner:
                 ),
             )
 
-    def commit_left_in_flight(self, replacement: RecurrenceReplacement) -> bool:
-        """Commit a replacement whose recurrence started before its call was cut short, by a restart of the chat app
-        or by its thread's end (spec section 6.3), from wherever its commit stopped: archive the previous agent,
-        which one that has its archival name already skips, stamp the chat as messaged, then finish the commit,
-        noting the secret requests pending now. False when the record cannot be written, which keeps the commit for
-        the key's next call to finish."""
+    def commit_left_in_flight(self, replacement: RecurrenceReplacement, started_at: datetime) -> bool:
+        """Commit a replacement whose recurrence started at ``started_at``, before its call was cut short by a restart
+        of the chat app or by its thread's end (spec section 6.3), from wherever its commit stopped: archive the
+        previous agent, which one that has its archival name already skips, stamp the chat as messaged, then finish
+        the commit, noting the secret requests pending now. False when the record cannot be written, which keeps the
+        commit for the key's next call to finish."""
         self._archive_or_owe(replacement)
         self._deps.record_message_sent(replacement.chat_id)
         unfinished = UnfinishedCommit(
             replacement=replacement,
             started=_started_of_replacement(replacement),
-            started_at=self._deps.now(),
+            started_at=started_at,
             abandoned_requests=self._abandoned_requests(
                 replacement, self._deps.pending_secret_requests(replacement.chat_id)
             ),
