@@ -3,6 +3,8 @@ id = "mac-classic"
 name = "Classic Mac"
 description = "Black-and-white Macintosh System 6 and 7: pinstriped title bars, rounded buttons, a one-pixel gray desktop, on system.css."
 base = "standard"
+# Keeps its own colours whatever the workspace colour is.
+workspace_color = false
 
 [styles]
 files = ["vendor/system.css", "tokens.css", "parts.css"]

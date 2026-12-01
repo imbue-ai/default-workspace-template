@@ -20,6 +20,10 @@ BUILTIN_THEMES_DIRECTORY: Final[str] = "system/themes"
 WORKSPACE_THEMES_DIRECTORY: Final[str] = "themes"
 # Where icons generated in a workspace for a built-in theme are kept, so the built-in folder stays as shipped.
 GENERATED_ICONS_DIRECTORY: Final[str] = "data/.themes"
+# Where the shell keeps the workspace colour it last read from Imbue Studio's label, for every app to serve.
+WORKSPACE_COLOR_STATE_PATH: Final[str] = "data/.state/workspace_color.json"
+# Where every app serves the colour keys that colour stands for, beside the theme bundles.
+WORKSPACE_COLOR_ROUTE: Final[str] = "/_static/workspace_color.css"
 
 # The most themes a base chain holds, counting standard and the theme itself.
 MAX_BASE_CHAIN_DEPTH: Final[int] = 4

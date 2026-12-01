@@ -4,6 +4,9 @@ contract = 1
 id = "standard"
 name = "Standard"
 description = "The workspace's own look: warm neutrals, a green accent, and hand-drawn two-color icon tiles."
+# Takes the workspace colour: its keys come from the colour picked for the workspace in Imbue Studio. A theme built on
+# this one takes it too unless it says otherwise.
+workspace_color = true
 
 [icons]
 guide = "icons/guide.md"
