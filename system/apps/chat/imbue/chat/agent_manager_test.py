@@ -14616,6 +14616,7 @@ def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_b
         chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
         record_store.is_refusing = False
         following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_settled(record_store, chat.chat_id)
         answer_to_the_refused_call = _started(chat.manager.new_recurrence(_DIGEST_KEY, refused_call))
     finally:
         chat.manager.stop()
