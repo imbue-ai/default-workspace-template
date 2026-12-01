@@ -153,7 +153,7 @@ observe`, its own supervised service) writes, and serves:
   .../recurrences` starts the key's next recurrence, `GET` names the key's chat
   and its current recurrence, and `DELETE` removes the key. Only the
   workspace's own programs reach them: a request from loopback, under a
-  loopback `Host`, with no `X-Imbue-Identity` header.
+  loopback `Host`, with no `X-Imbue-Identity` header; any other gets `403`.
 - `POST /api/focus-chat`: what the shell posts for the Imbue Studio app's `minds:focus-chat` (the user opened a
   chat's notification), since the manifest registers the type under `[[message_handlers]]`. It takes the
   message's `chatId` and the `client_id` the shell adds, and asks the shell's `show` op
@@ -629,18 +629,21 @@ them one the app sets itself), the `opening_message`, delivered as written, a
 with no chat gets one, created as any chat is but from the recipe, and that is
 recurrence 1. A key with a chat has its agent replaced: the call is written
 down as in flight on the key and on the chat's record (the chat converges, and
-a send is held, as in a handoff), the previous agent is stopped and renamed
-aside, and the next agent is created under the chat's name with the recipe's
-template and labels and the chat's settings, given its model and effort, and
-sent the opening message. Once it has taken it the call commits: the previous
+a send is held, as in a handoff), the previous agent is stopped and, when it
+holds the chat's name, renamed aside, and the next agent is created under the
+chat's name with the recipe's template and labels and the chat's settings,
+given the previous agent's model, effort and fast mode when it runs on the same
+harness, and sent the opening message. Once it has taken it the call commits: the previous
 agent gets its archival name and labels, the record gains the next agent, and
 the key's count goes up. The call answers `200` `started` then, with
 `chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
 `is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
 null for recurrence 1, whose reader starts at the transcript's beginning),
-`name` and `display_name`. After the answer the held sends are delivered, the
-chat's window is raised (below), the previous recurrence's workers are
-stopped, and old recurrences are pruned; none of these can fail the call.
+`name` and `display_name`. After the answer the held sends are delivered,
+except one that is wholly a background task's report, which belongs to the
+previous recurrence and is dropped; the chat's window is raised (below); the
+workers of the chat's archived agents are stopped; and old recurrences are
+pruned. None of these can fail the call.
 
 A call is refused before anything is touched (`409`, `refused`, with a `reason`
 and a `detail`): `room` for a chat switched into a room; `converging` for a
@@ -655,8 +658,13 @@ read or write. A call that fails after that (`502`, `failed`, the reason in
 `detail`) is undone in reverse (the next agent destroyed, the previous one
 renamed back, the call cleared), so the chat stays on its previous recurrence,
 stopped; an undo that fails leaves the call in flight and is tried again by
-the key's next call. A body the app cannot read is `400` `invalid`, and before
-the agent list has been read once every route answers `503`. Calls on one key
+the key's next call, which is refused `converging` while it still fails, as it
+is while the last call's commit cannot be finished. A call on a key whose chat
+this app does not list is `502` `failed` with nothing undone, and so is a
+repeat of the last request of a key whose chat is gone, which drops the entry.
+A key or a body the app cannot read is `400` `invalid` on every route; a call
+this app's stop cut short, or that arrives while it stops, is `503`; and
+before the agent list has been read once every route answers `503`. Calls on one key
 run one at a time: a repeat of a request id gets the first call's answer,
 waiting for it while it runs, and starts nothing; another request id while one
 runs is refused `converging`. An undo that this app's own stop caused stores no
@@ -664,8 +672,8 @@ answer, so the caller's repeat starts the recurrence, and at its next start the
 app finishes or undoes every call it finds in flight.
 
 A key with no chat may name an ordinary chat to take up, `adopt_chat_id`, which
-only the routines library passes, for the chats routines had before they had
-keys. An agent's chat the app lists, that no key points at and that is not the
+the routines library passes for the chats routines had before they had keys
+(`message_chat.py --adopt-chat` passes it too). An agent's chat the app lists, that no key points at and that is not the
 main chat is entered under the key as recurrence 1 (or, when its agents carry
 `recurrence_seq` already, under the highest number they carry) and then replaced; any other
 chat the app lists is refused `not_adoptable`, one in a switch `converging`,
@@ -681,8 +689,8 @@ scopes a step by it (`system/vendor/tk/ticket`), so each recurrence starts with
 no open steps while a switch inside one keeps them, and the update's run record
 and lease carry it. Nothing else of one recurrence's work reaches the next:
 the chat's background-task runners are ended before the previous agent stops
-(above), the workers whose `lead_agent` is an agent of the previous recurrence
-are stopped after the commit, deepest first, and the permission and secret
+(above), the workers whose `lead_agent` chain reaches any of the chat's
+archived agents are stopped after the commit, deepest first, and the permission and secret
 requests the previous recurrence left pending are noted on the key, so a
 message that later announces the answer to one is dropped and its sender told
 it was delivered.
@@ -693,8 +701,10 @@ whole, under its lock. For each key it holds the chat it points at (`chat_id`), 
 `recurrence` and when it `started_at`, the `last_request` and its answer, the
 call `in_flight` with what a restart needs to finish or undo it, and
 `abandoned_requests`, the newest 64 pending requests a replaced recurrence
-left. A file of a version this build does not know is never overwritten, and the
-routes answer `unavailable` while it is there. `GET
+left. The app reads the file once, as it starts; when that read fails (a
+version this build does not know, a file that is not JSON or does not fit),
+the file is never overwritten, and all three routes answer `refused`
+`unavailable` until the app restarts. `GET
 /api/recurring-chats/<key>` answers the key's `chat_id`, `recurrence` and
 `recurrence_id`, or `404` before its first recurrence has started and once its
 chat is gone, dropping the entry then. `DELETE` removes the key and leaves the
