@@ -55,7 +55,11 @@ export interface ChooseEngineTransportDeps {
   pageWorker: EngineTransport;
   /** The engine as the page's own registry pins it, which the app must hold the same to serve it. */
   engineIdentity(engineId: EngineId): StudioVoiceRequest["engine"];
+  /** How long the app has to say whether it offers its service. */
+  describeTimeoutMs?: number;
 }
+
+export const STUDIO_DESCRIBE_TIMEOUT_MS = 1500;
 
 type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
 
@@ -91,11 +95,25 @@ export function chooseEngineTransport(
   engineId: EngineId,
   deps: ChooseEngineTransportDeps,
 ): EngineTransport | Promise<EngineTransport> {
-  const { bridge } = deps;
-  if (bridge === null) return deps.pageWorker;
-  const request: StudioVoiceRequest = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
-  return bridge.describe(request).then((answer: unknown) => {
-    const offer = readServiceOffer(answer, request.protocol);
-    return offer === null ? deps.pageWorker : studioTransport(bridge, request, offer);
+  const { bridge, pageWorker } = deps;
+  if (bridge === null) return pageWorker;
+  let request: StudioVoiceRequest;
+  let described: Promise<unknown>;
+  try {
+    request = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
+    described = Promise.resolve(bridge.describe(request));
+  } catch {
+    return pageWorker;
+  }
+  return new Promise<EngineTransport>((resolve) => {
+    // An app that does not answer must not keep the mic from being drawn, or a press from being acted on.
+    const timer = setTimeout(() => resolve(pageWorker), deps.describeTimeoutMs ?? STUDIO_DESCRIBE_TIMEOUT_MS);
+    described
+      .then((answer) => readServiceOffer(answer, request.protocol))
+      .catch(() => null)
+      .then((offer) => {
+        clearTimeout(timer);
+        resolve(offer === null ? pageWorker : studioTransport(bridge, request, offer));
+      });
   });
 }
