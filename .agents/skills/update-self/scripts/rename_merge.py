@@ -32,6 +32,8 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def _load_rename_table(target: str, scratch: Path) -> ModuleType | None:
+    """The TARGET release's rename table, loaded from the file the target holds. It cannot be imported: mid-update
+    the workspace's venv still holds the release being left, which has no table (or an older one)."""
     shown = _git("show", f"{target}:{RENAME_TABLE_PATH}")
     if shown.returncode != 0:
         return None

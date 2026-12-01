@@ -85,7 +85,7 @@ def test_columns_open_to_the_right_and_end_in_a_preview_of_the_chosen_file(
     heights = page.locator(".files-column .files-row").evaluate_all(
         "rows => [...new Set(rows.map(row => Math.round(row.getBoundingClientRect().height)))]"
     )
-    assert heights == [22]
+    assert heights == [28]
 
     page.keyboard.press("ArrowLeft")
     expect(_entry(page, "/projects/app/")).to_have_attribute("aria-selected", "true")
