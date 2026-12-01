@@ -631,8 +631,9 @@ with no chat gets one, created as any chat is but from the recipe with the
 opening message as its first message, and that is recurrence 1 once the agent
 has taken the message (below). A key with a chat has its agent replaced: the call is written
 down as in flight on the key and on the chat's record (the chat converges, and
-a send is held, as in a handoff), the previous agent is stopped and, when it
-holds the chat's name, renamed aside, and the next agent is created under the
+a send is held, as in a handoff), the previous agent is stopped, the requests
+it left pending are written into the call (below), the previous agent, when it
+holds the chat's name, is renamed aside, and the next agent is created under the
 chat's name with the recipe's template and labels and the chat's settings,
 given the previous agent's model, effort and fast mode when it runs on the same
 harness, and sent the opening message. The agent has taken it once its
@@ -671,7 +672,9 @@ and keeps no answer, so its repeat creates the chat again; a later call is
 undone in reverse (the next agent destroyed, the previous one renamed back, the
 call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight and is tried again by
 the key's next call, which is refused `converging` while it still fails, as it
-is while the last call's commit cannot be finished. A call on a key whose chat
+is while the last call's commit cannot be finished. Such a call's failure is
+written into the call in flight too, so the undo keeps it as the key's answer
+whichever process finishes it. A call on a key whose chat
 this app does not list is `502` `failed` with nothing undone, and so is a
 repeat of the last request of a key whose chat is gone, which drops the entry.
 A key or a body the app cannot read is `400` `invalid` on every route; a call
@@ -683,7 +686,8 @@ runs is refused `converging`. An undo that this app's own stop caused stores no
 answer, so the caller's repeat starts the recurrence, and at its next start the
 app finishes or undoes every call it finds in flight, a next agent whose
 transcript shows the opening message taken by the same test having started its
-recurrence.
+recurrence; an undo finished there stores no answer either, except the failure
+of a call that was answered `failed` before the stop with its undo stuck.
 
 A key with no chat may name an ordinary chat to take up, `adopt_chat_id`, which
 the routines library passes for the chats routines had before they had keys
@@ -707,13 +711,21 @@ the chat's background-task runners are ended before the previous agent stops
 archived agents are stopped after the commit, deepest first, and the permission and secret
 requests the previous recurrence left pending are noted on the key, so a
 message that later announces the answer to one is dropped and its sender told
-it was delivered.
+it was delivered. Which requests those are is decided when the previous agent
+is stopped: the pending permission requests of every agent of its recurrence,
+and the chat's pending secret requests, are written into the call in flight
+right after the stop (a write that fails fails the call, which is undone), and
+the commit notes that set and nothing else, a commit finished after a restart
+included, so a request the next agent files before the commit is answered as
+usual.
 
 The keys live in `data/.apps/chat/recurring_chats.json`, beside
 `main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,
 whole, under its lock. For each key it holds the chat it points at (`chat_id`), the current
 `recurrence` and when it `started_at`, the `last_request` and its answer, the
-call `in_flight` with what a restart needs to finish or undo it, and
+call `in_flight` with what a restart needs to finish or undo it (with the
+`abandoned_requests` its stop left pending, and the `failure` of a call
+answered `failed` whose undo is stuck), and
 `abandoned_requests`, the newest 64 pending requests a replaced recurrence
 left. The app reads the file once, as it starts; when that read fails (a
 version this build does not know, a file that is not JSON or does not fit),
