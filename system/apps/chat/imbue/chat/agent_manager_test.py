@@ -13928,8 +13928,8 @@ def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previ
             _DIGEST_KEY, _digest_call(account=_signed_in_anthropic_account() if failure == "account-gone" else None)
         )
     finally:
-        pool.shutdown()
         chat.manager.stop()
+        pool.shutdown()
 
     assert failed.answer.detail.startswith(_FAILURE_DETAIL_OPENINGS[failure])
     rename_back = f"rename {previous_id} {_DIGEST_CHAT_NAME}"
