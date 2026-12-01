@@ -8,6 +8,7 @@
  * as on any phone; once the video is pinch-zoomed the drag pans the view instead (the Screen keeps its size).
  */
 
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { PHONE_MEDIA_QUERY, TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { GestureClassifier, LONG_PRESS_MS } from "./gestures";
 import type { Gesture, PointerSample } from "./gestures";
@@ -59,6 +60,19 @@ const NAMED_KEYSYMS: Record<string, number> = {
   PageDown: 0xff56,
 };
 
+// The phone's modifier bar (spec section 14), below the stage: touch-sized keys, a latched modifier shown selected.
+// `screen-mobile-bar*` classes are bare markers.
+const BAR_CLASS =
+  "screen-mobile-bar flex shrink-0 items-center gap-2 overflow-x-auto border-t border-subtle bg-surface-page px-2 py-1.5";
+
+function setKeyPressed(button: HTMLButtonElement, isPressed: boolean): void {
+  button.setAttribute("aria-pressed", String(isPressed));
+  button.className = buttonClass("secondary", {
+    selected: isPressed,
+    extra: "screen-mobile-bar__key min-h-touch min-w-12",
+  });
+}
+
 export class MobileControls {
   readonly bar = document.createElement("div");
   private readonly keyboardInput = document.createElement("input");
@@ -86,7 +100,7 @@ export class MobileControls {
     private readonly scheduler: Scheduler,
   ) {
     this.latch = new ModifierLatch(keys);
-    this.bar.className = "screen-mobile-bar";
+    this.bar.className = BAR_CLASS;
     this.bar.dataset.screenMobileBar = "true";
     for (const [label, modifier] of [
       ["Ctrl", "ctrl"],
@@ -97,7 +111,7 @@ export class MobileControls {
       button.dataset.screenModifier = modifier;
       button.addEventListener("click", () => {
         const isLatched = this.latch.toggle(modifier);
-        button.setAttribute("aria-pressed", String(isLatched));
+        setKeyPressed(button, isLatched);
       });
       this.modifierButtons.set(modifier, button);
     }
@@ -114,7 +128,7 @@ export class MobileControls {
     const keyboard = this.makeButton("Keyboard");
     keyboard.dataset.screenKeyboard = "true";
     keyboard.addEventListener("click", () => this.keyboardInput.focus());
-    this.keyboardInput.className = "screen-mobile-keyboard-input";
+    this.keyboardInput.className = "screen-mobile-keyboard-input pointer-events-none absolute size-px opacity-0";
     this.keyboardInput.setAttribute("aria-label", "Type on the Screen");
     this.keyboardInput.autocapitalize = "off";
     this.keyboardInput.autocomplete = "off";
@@ -130,7 +144,7 @@ export class MobileControls {
       // The input relay ends a held touch itself when it is disabled; the drag is over here too.
       this.isTouchDragging = false;
       this.latch.releaseAll();
-      for (const button of this.modifierButtons.values()) button.setAttribute("aria-pressed", "false");
+      for (const button of this.modifierButtons.values()) setKeyPressed(button, false);
     }
   }
 
@@ -140,9 +154,8 @@ export class MobileControls {
 
   private makeButton(label: string): HTMLButtonElement {
     const button = document.createElement("button");
-    button.className = "screen-button screen-mobile-bar__key";
     button.textContent = label;
-    button.setAttribute("aria-pressed", "false");
+    setKeyPressed(button, false);
     this.bar.append(button);
     return button;
   }
@@ -160,7 +173,7 @@ export class MobileControls {
 
   private syncModifierButtons(): void {
     for (const [modifier, button] of this.modifierButtons) {
-      button.setAttribute("aria-pressed", String(this.latch.isLatched(modifier)));
+      setKeyPressed(button, this.latch.isLatched(modifier));
     }
   }
 

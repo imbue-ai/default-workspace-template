@@ -82,7 +82,7 @@ export class InputRelay implements KeySink {
     private readonly onInput: () => void = () => undefined,
   ) {
     this.keySink.type = "text";
-    this.keySink.className = "screen-key-sink";
+    this.keySink.className = "screen-key-sink pointer-events-none absolute top-0 left-0 size-px opacity-0";
     this.keySink.tabIndex = -1;
     this.keySink.setAttribute("aria-hidden", "true");
     this.keySink.autocapitalize = "off";
