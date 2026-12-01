@@ -79,6 +79,11 @@ class ChatAppNoAnswerError(ChatAppError):
     yet."""
 
 
+class ChatAppNoRouteError(ChatAppNoAnswerError):
+    """The chat app answered 404 for a route of the recurring chats: one older than the route, which an update is
+    replacing, or one that will never have it."""
+
+
 class RunNotFoundError(RoutinesError, KeyError):
     """No run by that id."""
 
