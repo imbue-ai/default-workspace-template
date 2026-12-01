@@ -5105,7 +5105,15 @@ class AgentManager:
         return self._recurrence_runner().retry_undo(settle.key, undo)
 
     def _clear_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
-        """Clear a call that only the key's entry names, keeping no answer for it: the restart undid it."""
+        """Clear a call that only the key's entry names, keeping no answer for it, since the restart undid it, unless
+        it was answered ``failed`` before the restart, with its undo stuck, which keeps that failure (spec section
+        4.4)."""
+        failure = settle.in_flight.failure
+        finished = (
+            FinishedRecurrenceRequest(request_id=settle.in_flight.request_id, answer=failure)
+            if failure is not None
+            else None
+        )
         with self._lock:
             recurring_chats = self._recurring_chats_locked()
             entry = recurring_chats.chats.get(settle.key)
@@ -5113,7 +5121,7 @@ class AgentManager:
                 return True
             try:
                 self._write_recurring_chats_locked(
-                    recurring_chats.with_entry(settle.key, entry_of_replacement_undone(entry, None))
+                    recurring_chats.with_entry(settle.key, entry_of_replacement_undone(entry, finished))
                 )
             except RecurringChatsError as e:
                 _loguru_logger.error(

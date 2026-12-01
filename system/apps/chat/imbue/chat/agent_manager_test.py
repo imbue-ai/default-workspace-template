@@ -17297,6 +17297,47 @@ def test_a_failed_call_whose_undo_was_stuck_keeps_its_failure_across_a_restart_a
     assert lines_of_the_repeat == []
 
 
+def test_a_failed_call_whose_undo_stuck_after_clearing_the_record_keeps_its_failure_when_a_restart_clears_the_call(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.4 and 6.3: the undo renamed the previous agent back and cleared the record, and then could not
+    clear the pointer file, which took the call's failure on the next write. The restart finds a call only the file
+    names, clears it, and stores that failure, so a repeat of the request gets it and starts nothing."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("cause", "create ")
+    mngr.hold("create", "create ")
+    call = _digest_call()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.pointer_store.refused_writes = 1
+        mngr.release("create")
+        failed = _failed(answer.result(timeout=30))
+        record_while_stuck = chat.record_store.read(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+    mngr.stop_refusing("cause")
+    restarted = _restarted_over(chat, broadcaster, tmp_path, monkeypatch, mngr, _DIGEST_CHAT_NAME)
+    try:
+        restarted.start_without_observe()
+        settled = _wait_until_no_call_in_flight(chat.pointer_store)
+        lines_before_the_repeat = mngr.lines()
+        answer_to_the_repeat = restarted.new_recurrence(_DIGEST_KEY, call)
+        lines_of_the_repeat = mngr.lines()[len(lines_before_the_repeat) :]
+    finally:
+        restarted.stop()
+
+    assert failed.answer.detail.startswith("The chat's next agent could not be created: ")
+    assert record_while_stuck is not None and record_while_stuck.handoff is None
+    assert settled is not None and settled.last_request == FinishedRecurrenceRequest(
+        request_id=call.request_id, answer=failed.answer
+    )
+    assert answer_to_the_repeat == failed
+    assert lines_of_the_repeat == []
+
+
 def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_call_which_goes_ahead_once_it_succeeds(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
