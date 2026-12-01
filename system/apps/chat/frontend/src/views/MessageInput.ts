@@ -935,6 +935,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       .probe(options)
       .then((probe) => {
         takeSpeechModelCost(probe);
+        // An answer that comes once the wait below has ended finds the mic already drawn from what was not known.
+        if (isSpeechModelStateKnown) m.redraw();
         return models.discover(options, probe?.isDownloaded ?? false);
       })
       .catch((error: unknown) => console.warn(`Could not tell what state the speech model is in: ${String(error)}`))
