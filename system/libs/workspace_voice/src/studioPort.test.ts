@@ -72,4 +72,33 @@ describe("a port over the studio voice bridge", () => {
     expect(errors).toEqual(["The speech service refused the connection (shared_workspace)"]);
     expect(heard).toEqual([]);
   });
+
+  it("tells a connect that fails, throws, or answers with neither a connection nor a refusal the same way", async () => {
+    const rejected = open();
+    await settled();
+    rejected.studio.connection().reject(new Error("the app went away"));
+    await settled();
+    expect(rejected.errors).toEqual(["The speech service could not be reached (the app went away)"]);
+
+    const throwing = fakeStudioBridge();
+    throwing.bridge.connect = () => {
+      throw new Error("no such channel");
+    };
+    const thrownErrors: string[] = [];
+    const thrownPort = openStudioVoicePort(throwing.bridge, REQUEST);
+    thrownPort.onerror = (event) => void thrownErrors.push(event.message);
+    await settled();
+    expect(thrownErrors).toEqual(["The speech service could not be reached (no such channel)"]);
+
+    const answers: unknown[] = [undefined, null, "ok", {}, { ok: true }, { ok: true, post: () => undefined }, { ok: 1 }];
+    for (const answer of answers) {
+      const malformed = open();
+      await settled();
+      malformed.studio.connection().answer(answer);
+      await settled();
+      expect(malformed.errors, JSON.stringify(answer)).toEqual([
+        "The speech service answered the connection with something unreadable",
+      ]);
+    }
+  });
 });
