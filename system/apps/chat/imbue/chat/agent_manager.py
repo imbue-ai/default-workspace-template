@@ -3801,9 +3801,13 @@ class AgentManager:
         return rebind
 
     def _first_record_locked(self, chat_id: ChatId, agent_state: AgentStateItem, now: datetime) -> ChatRecord:
-        """The record a chat gets at its first switch: its one agent so far, as seq 1. Lock held."""
+        """The record a chat gets at its first switch: its one agent so far, as seq 1, begun when mngr created it,
+        or, for a key's chat still on recurrence 1, when that recurrence began, which the key's entry holds: when the
+        agent took the opening message (spec section 10.1). Lock held."""
         account_label = account_id_of(agent_state.harness, agent_state.labels) or ""
         details = self._agent_details_by_id.get(agent_state.id)
+        created_at = details.create_time if details is not None else now
+        first_recurrence_start = self._first_recurrence_start_locked(chat_id)
         return ChatRecord(
             chat_id=chat_id,
             agents=(
@@ -3813,10 +3817,20 @@ class AgentManager:
                     lane=_lane_of_account_label(account_label),
                     account_id=account_label,
                     harness=agent_state.harness,
-                    started_at=details.create_time if details is not None else now,
+                    started_at=first_recurrence_start if first_recurrence_start is not None else created_at,
                 ),
             ),
         )
+
+    def _first_recurrence_start_locked(self, chat_id: ChatId) -> datetime | None:
+        """When a key's chat that is still on recurrence 1 began it, as the key's entry holds it; None for a chat no
+        key points at, and for one on a later recurrence. Lock held."""
+        recurring_chats = self._recurring_chats
+        if isinstance(recurring_chats, RecurringChatsError):
+            return None
+        key = recurring_chats.key_for_chat(chat_id)
+        entry = recurring_chats.chats.get(key) if key is not None else None
+        return entry.started_at if entry is not None and entry.recurrence == 1 else None
 
     def cancel_handoff(self, chat_id: ChatId) -> str:
         """Call a handoff off while that is still possible (draining or summarizing; spec 5.6).

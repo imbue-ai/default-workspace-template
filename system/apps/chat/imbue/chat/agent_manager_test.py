@@ -12517,6 +12517,43 @@ def test_a_keys_first_recurrence_begins_at_the_turn_its_agent_took_the_opening_m
     assert store.read().chats[_DIGEST_KEY].started_at == _OPENING_TAKEN_AT
 
 
+def test_the_record_a_keys_second_call_writes_begins_recurrence_1_at_the_turn_its_agent_took_the_opening_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.1, step 4, and 11.2: a chat of one agent has no record, and its second call writes one. The
+    chat's first agent began recurrence 1 when it took the opening message, so its entry on the record begins at that
+    turn's time, as the key's ``started_at`` did, and not when mngr created the agent."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    records = InMemoryChatRecordStore()
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr.binary, chat_record_store=records)
+    sent_turns: dict[str, list[dict[str, Any]]] = {}
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        sent_turns.setdefault(agent_info.id, []).append(genuine_user_turn(text, f"turn-{message_id}"))
+        return SendOutcome.OK
+
+    def transcript(agent_info: AgentInfo) -> EventsReader:
+        first_turns = turns_of_first_messages(mngr.log, agent_info.id)
+        return EventsReader(
+            [
+                *({**turn, "timestamp": _OPENING_TAKEN_AT.isoformat()} for turn in first_turns),
+                *sent_turns.get(agent_info.id, []),
+            ]
+        )
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(ensure_watcher=transcript, drain_to_composer=lambda agent_info: "", deliver=deliver)
+    )
+    try:
+        first = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record = _wait_until_settled(records, first.chat_id)
+    finally:
+        manager.stop()
+
+    assert (record.agents[0].agent_id, record.agents[0].started_at) == (first.chat_id, _OPENING_TAKEN_AT)
+
+
 def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_call_and_destroys_the_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
