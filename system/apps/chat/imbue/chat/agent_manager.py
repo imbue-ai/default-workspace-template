@@ -4347,9 +4347,14 @@ class AgentManager:
         self._recurring_chats = recurring_chats
 
     def _close_started_recurrence(
-        self, key: RecurringChatKey, request_id: str, chat_id: ChatId, answer: StartedRecurrenceAnswer
+        self,
+        key: RecurringChatKey,
+        request_id: str,
+        chat_id: ChatId,
+        answer: StartedRecurrenceAnswer,
+        started_at: datetime,
     ) -> None:
-        """Close a call that started a recurrence, and answer it under the names the chat has now.
+        """Close a call that started a recurrence at ``started_at``, and answer it under the names the chat has now.
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
         message. The entry then stays in flight, for the key's next call or the next start to finish, and the call
@@ -4359,7 +4364,7 @@ class AgentManager:
         with self._lock:
             started = self._started_recurrence_locked(chat_id, answer)
             if started is not None:
-                entry = entry_of_first_recurrence_started(request_id, started, datetime.now(timezone.utc))
+                entry = entry_of_first_recurrence_started(request_id, started, started_at)
                 running = self._close_started_call_locked(key, entry, started)
         if started is None:
             self._close_recurrence_call_of_deleted_chat(key, chat_deleted_while_starting())
@@ -4464,10 +4469,15 @@ class AgentManager:
                 )
 
     def _close_replacement_started(
-        self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted, abandoned_requests: tuple[str, ...]
+        self,
+        key: RecurringChatKey,
+        request_id: str,
+        started: RecurrenceStarted,
+        abandoned_requests: tuple[str, ...],
+        started_at: datetime,
     ) -> None:
-        """Close a call that replaced its chat's agent as started, noting the requests the previous recurrence left
-        pending, and answer its callers.
+        """Close a call that replaced its chat's agent as started, the recurrence begun at ``started_at``, noting the
+        requests the previous recurrence left pending, and answer its callers.
 
         The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
         and the record lists it. The entry then stays in flight, for the key's next call or the next start to
@@ -4478,7 +4488,7 @@ class AgentManager:
                 self._recurring_chats_locked().chats[key],
                 request_id,
                 started.answer,
-                datetime.now(timezone.utc),
+                started_at,
                 abandoned_requests,
             )
             running = self._close_started_call_locked(key, entry, started)
@@ -5040,7 +5050,9 @@ class AgentManager:
             opening_event_id=None,
         )
         self.record_message_sent(read.chat_id)
-        self._close_started_recurrence(settle.key, settle.in_flight.request_id, read.chat_id, answer)
+        self._close_started_recurrence(
+            settle.key, settle.in_flight.request_id, read.chat_id, answer, datetime.now(timezone.utc)
+        )
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(settle.key)
             return entry is None or entry.in_flight is None

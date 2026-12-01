@@ -11807,6 +11807,8 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
 
 _DIGEST_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:morning-digest")
 _DIGEST_OPENING_MESSAGE: Final[str] = "Write today's digest"
+# When a stand-in agent took its opening message, long before the call commits.
+_OPENING_TAKEN_AT: Final[datetime] = datetime(2026, 11, 30, 9, 0, 30, tzinfo=timezone.utc)
 # Long against a stand-in agent's taking its opening message, short against the suite.
 _SHORT_OPENING_ACCEPTANCE_SECONDS: Final[float] = 1.0
 # Long against the microseconds a refusal or a stored answer takes, short against the suite.
@@ -12484,6 +12486,32 @@ def test_a_keys_first_chat_deleted_while_its_agent_has_not_taken_the_opening_mes
         )
     )
     assert store.read() == RecurringChatsFile()
+
+
+def test_a_keys_first_recurrence_begins_at_the_turn_its_agent_took_the_opening_message_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.1, step 4: recurrence 1 begins when the chat's agent takes the opening message, so the time of
+    that turn is the key's ``started_at``."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    opening_turn = {
+        **genuine_user_turn(_DIGEST_OPENING_MESSAGE, "turn-opening"),
+        "timestamp": _OPENING_TAKEN_AT.isoformat(),
+    }
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: EventsReader([opening_turn]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: SendOutcome.OK,
+        )
+    )
+    try:
+        _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        manager.stop()
+
+    assert store.read().chats[_DIGEST_KEY].started_at == _OPENING_TAKEN_AT
 
 
 def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_call_and_destroys_the_agent(
@@ -14973,6 +15001,33 @@ def test_a_recurrences_switch_is_broadcast_with_the_divider_a_read_draws_and_a_h
     assert "recurrence_start" not in inside_it
 
 
+def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: the recurrence begins when its agent takes the opening message, so the time of that
+    turn is the record's start of the next agent, the key's ``started_at`` and the time on the divider."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    call = _digest_call()
+    chat.sender.written_instead[f"recurrence-{call.request_id}"] = [
+        {**genuine_user_turn(call.opening_message, "turn-opening"), "timestamp": _OPENING_TAKEN_AT.isoformat()}
+    ]
+    broadcast: list[dict[str, Any]] = []
+    chat.manager.set_transcript_broadcaster(lambda chat_id, events: broadcast.extend(events))
+    try:
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        record = _wait_until_settled(chat.record_store, chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    (switch,) = (event for event in broadcast if event["type"] == AGENT_SWITCH_EVENT_TYPE)
+    following = record.agents[-1]
+    assert following.agent_id == answer.answer.agent_id
+    assert following.started_at == _OPENING_TAKEN_AT
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].started_at == _OPENING_TAKEN_AT
+    assert switch["recurrence_start"]["started_at"] == _OPENING_TAKEN_AT.isoformat()
+
+
 def test_a_keys_second_call_broadcasts_the_switch_into_recurrence_2_and_answers_with_that_events_id(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -15767,6 +15822,7 @@ def test_a_keys_first_call_whose_chat_was_deleted_once_its_agent_took_the_openin
                 is_busy_replaced=False,
                 opening_event_id=None,
             ),
+            _OPENING_TAKEN_AT,
         )
         answer = _failed(admission.answer.result(timeout=5))
     finally:
