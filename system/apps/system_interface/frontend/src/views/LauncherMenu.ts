@@ -38,7 +38,7 @@ const APP_GLYPH_SIZE = 24;
 const MARK_GLYPH_SIZE = 20;
 /** The same two in a sheet's taller row. */
 const SHEET_APP_GLYPH_SIZE = 32;
-const SHEET_MARK_GLYPH_SIZE = 22;
+const SHEET_MARK_GLYPH_SIZE = 20;
 const NO_MATCH_MESSAGE = "No apps or windows match";
 /** How many words of the typed text a free-text row's caption repeats. */
 const PREVIEW_WORD_COUNT = 4;
@@ -77,11 +77,10 @@ export function textPreview(text: string): string {
 }
 
 // The shared menu's own row recipe, taken rather than copied so the two cannot drift: an inset slab
-// with the menu's corner, and its focus ring. The height is this menu's -- its rows carry an app's
+// with the menu's corner, and its focus ring. The height is the launcher field's: its rows carry an app's
 // tile, where a menu row carries a glyph.
 const ROW_CLASS =
-  `launcher-row flex h-10 items-center gap-2 text-left type-body ` +
-  `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
+  `launcher-row flex h-control-md items-center gap-2 text-left type-body ` + `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
 const SHEET_ROW_CLASS =
   `launcher-row flex h-(--desk-phone-row-height) items-center gap-3 text-left type-body ` +
   `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
@@ -102,7 +101,7 @@ function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs)
     "aria-disabled": isEnabled ? undefined : "true",
     class:
       (attrs.isSheet ? SHEET_ROW_CLASS : ROW_CLASS) +
-      (isEnabled ? "cursor-pointer text-content " : "cursor-default text-content-faint ") +
+      (isEnabled ? "cursor-pointer text-content active:bg-neutral-pressed " : "cursor-default text-content-faint ") +
       // The highlight is the menu's hover tint: the arrow keys move the same mark the pointer does.
       (isHighlighted ? "bg-neutral-hover" : ""),
     onpointerenter: isEnabled ? () => attrs.onHighlight(index) : undefined,

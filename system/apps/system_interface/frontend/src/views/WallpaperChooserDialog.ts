@@ -72,7 +72,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
         type: "button",
         "data-wallpaper": value === null ? "default" : `${value.kind}:${value.name}`,
         class:
-          "flex h-14 w-20 shrink-0 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-sm border bg-cover bg-center " +
+          "flex h-14 w-20 shrink-0 cursor-pointer flex-col items-center justify-end overflow-hidden rounded-md border bg-cover bg-center " +
           (isSelected ? "border-selected ring-2 ring-selected" : "border-default"),
         style: url === null ? "" : `background-image: url("${url}")`,
         "aria-pressed": isSelected ? "true" : "false",
@@ -80,7 +80,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
           wallpaper = value;
         },
       },
-      m("span", { class: "w-full truncate bg-surface-raised/80 px-1 text-center type-caption text-content" }, label),
+      m("span", { class: "w-full truncate bg-surface-raised px-1 text-center type-caption text-content" }, label),
     );
   }
 

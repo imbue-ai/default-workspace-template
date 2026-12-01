@@ -1,26 +1,22 @@
 /**
- * A person's card (the multiplayer spec, section 6.3): the picture, the name ("(you)", "(owner)"), the status line
- * with its dot, then, when connected, what they are looking at (the window at the top of the stack on the active
- * desktop of their newest client), then their desktops (the ones they own, section 8.1), one row each, the one they
- * are on marked "There now" and the one the viewer is on marked "Viewing", a click viewing it (section 8.3); your
- * own card lists your own desktops (a click switches) and ends with "New desktop". A visiting agent's card shows
- * its name, "Visiting agent", and the status line, and no desktops. On an unshared workspace the owner's own entry
- * is a neutral silhouette and the card reads "You".
+ * A person's card (the multiplayer spec, section 6.3), a menu: its header is the picture, the name ("(you)",
+ * "(owner)"), the status line with its dot, then, when connected, what they are looking at (the window at the top of
+ * the stack on the active desktop of their newest client); then their desktops (the ones they own, section 8.1) under
+ * a section label, one row each, the one they are on marked "There now" and the one the viewer is on marked
+ * "Viewing", a click viewing it (section 8.3); your own card lists your own desktops (a click switches) and ends with
+ * "New desktop". A visiting agent's card shows its name, "Visiting agent", and the status line, and no desktops. On
+ * an unshared workspace the owner's own entry is a neutral silhouette and the card reads "You".
  */
 
 import m from "mithril";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { desktopsOf, isClientOf } from "../../model/Ownership";
 import type { AppRecord, ClientRecord, Desktop, RosterParticipant, WindowRecord } from "../../model/records";
 import { OWNER_KEY, presenceStateOf, statusLineOf } from "../../model/Roster";
 import { appGlyph } from "../glyphs";
 import { TrayAvatar } from "./TrayAvatar";
-import { TrayCardFrame } from "./TrayCard";
-import type { TrayCardFrameAttrs } from "./TrayCard";
-
 const CARD_PICTURE_SIZE_PX = 32;
 const LOOKING_AT_ICON_SIZE = 16;
-const MONITOR_GLYPH_SIZE = 14;
 
 /** What a person is looking at: the window at the top of the stack on the active desktop of their newest connected
  *  client; null when they have no window open or no client of theirs is known. */
@@ -62,7 +58,7 @@ export function lookingAtOf(
   return { window, app: apps.find((app) => app.name === window.app), desktop };
 }
 
-export interface PersonCardAttrs extends Omit<TrayCardFrameAttrs, "label"> {
+export interface PersonCardAttrs {
   readonly entry: RosterParticipant;
   readonly isOwn: boolean;
   readonly now: Date;
@@ -95,136 +91,124 @@ function statusDotClass(state: ReturnType<typeof presenceStateOf>): string {
   }
 }
 
-export const PersonCard: m.Component<PersonCardAttrs> = {
-  view(vnode) {
-    const attrs = vnode.attrs;
-    const { entry, isOwn, now } = attrs;
-    const isAnonymousOwner = entry.key === OWNER_KEY;
-    const name = isAnonymousOwner ? "You" : entry.display_name + (isOwn ? " (you)" : entry.is_owner ? " (owner)" : "");
-    const state = presenceStateOf(entry, now);
-    const isVisitingAgent = entry.kind === "visiting_agent";
-    const looking =
-      state === "offline" || state === "invited" || isVisitingAgent
-        ? null
-        : lookingAtOf(entry, attrs.clients, attrs.desktops, attrs.apps);
-    const desktops = isVisitingAgent || entry.kind === "invited" ? [] : desktopsOf(entry, attrs.desktops);
-    // Where they are now, as the clients were read when the card opened; your own card says where you are
-    // through "Viewing" alone.
-    const theirDesktopId = isOwn || state === "offline" ? null : desktopOfPerson(entry, attrs.clients);
-    return m(TrayCardFrame, { anchor: attrs.anchor, label: name, onEnter: attrs.onEnter, onLeave: attrs.onLeave }, [
-      m("div", { class: "flex items-center gap-2" }, [
-        m(TrayAvatar, { entry, sizePx: CARD_PICTURE_SIZE_PX, isFaded: false }),
-        m("div", { class: "flex min-w-0 flex-col" }, [
-          m("div", { class: "truncate font-bold", "data-tray-card-name": "" }, name),
-          m("div", { class: "flex items-center gap-1.5 type-caption text-content-secondary" }, [
-            m("span", { class: `inline-block size-2 shrink-0 rounded-full ${statusDotClass(state)}` }),
-            m(
-              "span",
-              { "data-tray-card-status": "" },
-              isVisitingAgent ? `Visiting agent · ${statusLineOf(entry, now)}` : statusLineOf(entry, now),
-            ),
-          ]),
-          // Nobody granted them by name: their email's domain is what lets them in, so a granter looking for
-          // them in the share panel finds the domain, not a row of their own.
-          entry.is_admitted_by_domain
-            ? m(
-                "div",
-                { class: "type-caption text-content-faint", "data-tray-card-domain": "" },
-                `Here through ${domainOf(entry.email) ?? "a domain grant"}`,
-              )
-            : null,
-        ]),
-      ]),
-      looking === null
-        ? null
-        : m("div", { class: "flex flex-col gap-1", "data-tray-card-looking": looking.window.id }, [
-            m(
-              "div",
-              { class: "type-caption text-content-faint" },
-              state === "idle" ? "Last seen in" : "Looking at",
-            ),
-            m("div", { class: "flex items-center gap-1.5" }, [
+/** The header's line of what they are looking at, or null when there is nothing to say. */
+function lookingAtLine(looking: LookingAt, isIdle: boolean): m.Vnode {
+  return m("div", { class: "mt-2 flex flex-col gap-1", "data-tray-card-looking": looking.window.id }, [
+    m("div", { class: "type-caption text-content-faint" }, isIdle ? "Last seen in" : "Looking at"),
+    m("div", { class: "flex items-center gap-1.5" }, [
+      m(
+        "span",
+        { class: "flex size-icon-lg shrink-0 items-center [&>svg]:size-full" },
+        m.trust(appGlyph(looking.app, LOOKING_AT_ICON_SIZE)),
+      ),
+      m(
+        "span",
+        { class: "truncate" },
+        looking.window.title !== "" ? looking.window.title : (looking.app?.display_name ?? looking.window.app),
+      ),
+    ]),
+  ]);
+}
+
+/** A desktop row's marks: "There now" where they are, "Viewing" where the viewer is. */
+function desktopMarks(
+  desktop: Desktop,
+  entry: RosterParticipant,
+  theirDesktopId: string | null,
+  activeDesktopId: string | null,
+): m.Children {
+  return [
+    desktop.id === theirDesktopId
+      ? m(
+          "span",
+          {
+            class: "flex shrink-0 items-center gap-1 type-caption text-content-faint",
+            "data-tray-card-there": desktop.id,
+          },
+          [
+            // Their own colour, the one their picture and the viewing outline wear.
+            m("span", {
+              class: "inline-block size-1.5 shrink-0 rounded-full",
+              style: { backgroundColor: entry.color },
+            }),
+            "There now",
+          ],
+        )
+      : null,
+    desktop.id === activeDesktopId
+      ? m("span", { class: "shrink-0 type-caption text-content-faint" }, "Viewing")
+      : null,
+  ];
+}
+
+/** The card's rows, for the desktop's menu. */
+export function personCardRows(attrs: PersonCardAttrs): MenuRow[] {
+  const { entry, isOwn, now } = attrs;
+  const isAnonymousOwner = entry.key === OWNER_KEY;
+  const name = isAnonymousOwner ? "You" : entry.display_name + (isOwn ? " (you)" : entry.is_owner ? " (owner)" : "");
+  const state = presenceStateOf(entry, now);
+  const isVisitingAgent = entry.kind === "visiting_agent";
+  const looking =
+    state === "offline" || state === "invited" || isVisitingAgent
+      ? null
+      : lookingAtOf(entry, attrs.clients, attrs.desktops, attrs.apps);
+  const desktops = isVisitingAgent || entry.kind === "invited" ? [] : desktopsOf(entry, attrs.desktops);
+  // Where they are now, as the clients were read when the card opened; your own card says where you are
+  // through "Viewing" alone.
+  const theirDesktopId = isOwn || state === "offline" ? null : desktopOfPerson(entry, attrs.clients);
+  const rows: MenuRow[] = [
+    {
+      kind: "header",
+      key: "person",
+      render: () => [
+        m("div", { class: "flex items-center gap-2" }, [
+          m(TrayAvatar, { entry, sizePx: CARD_PICTURE_SIZE_PX, isFaded: false }),
+          m("div", { class: "flex min-w-0 flex-col gap-0.5" }, [
+            m("div", { class: "truncate type-title text-content", "data-tray-card-name": "" }, name),
+            m("div", { class: "flex items-center gap-1.5 type-caption text-content-secondary" }, [
+              m("span", { class: `inline-block size-2 shrink-0 rounded-full ${statusDotClass(state)}` }),
               m(
                 "span",
-                { class: "flex size-4 shrink-0 items-center [&>svg]:size-full" },
-                m.trust(appGlyph(looking.app, LOOKING_AT_ICON_SIZE)),
-              ),
-              m(
-                "span",
-                { class: "truncate" },
-                looking.window.title !== "" ? looking.window.title : (looking.app?.display_name ?? looking.window.app),
+                { "data-tray-card-status": "" },
+                isVisitingAgent ? `Visiting agent · ${statusLineOf(entry, now)}` : statusLineOf(entry, now),
               ),
             ]),
-          ]),
-      desktops.length === 0 && !isOwn
-        ? null
-        : m("div", { class: "flex flex-col gap-0.5", "data-tray-card-desktops": "" }, [
-            m(
-              "div",
-              { class: "type-caption text-content-faint" },
-              isOwn ? "Your desktops" : `${entry.display_name}'s desktops`,
-            ),
-            desktops.map((desktop) =>
-              m(
-                "button",
-                {
-                  key: desktop.id,
-                  type: "button",
-                  "data-tray-card-desktop": desktop.id,
-                  class:
-                    "flex cursor-pointer items-center gap-1.5 rounded-sm border-0 bg-transparent px-1 py-0.5 text-left text-content hover:bg-neutral-hover",
-                  onclick: () => attrs.onOpenDesktop(desktop.id),
-                },
-                [
-                  m(
-                    "span",
-                    { class: "flex shrink-0 items-center text-content-secondary" },
-                    m.trust(icon("columns", { size: MONITOR_GLYPH_SIZE })),
-                  ),
-                  m("span", { class: "min-w-0 flex-1 truncate" }, desktop.name),
-                  desktop.id === theirDesktopId
-                    ? m(
-                        "span",
-                        {
-                          class: "flex items-center gap-1 type-caption text-content-faint",
-                          "data-tray-card-there": desktop.id,
-                        },
-                        [
-                          m("span", {
-                            class: "inline-block size-1.5 shrink-0 rounded-full",
-                            style: { backgroundColor: entry.color },
-                          }),
-                          "There now",
-                        ],
-                      )
-                    : null,
-                  desktop.id === attrs.activeDesktopId
-                    ? m("span", { class: "type-caption text-content-faint" }, "Viewing")
-                    : null,
-                ],
-              ),
-            ),
-            isOwn
+            // Nobody granted them by name: their email's domain is what lets them in, so a granter looking for
+            // them in the share panel finds the domain, not a row of their own.
+            entry.is_admitted_by_domain
               ? m(
-                  "button",
-                  {
-                    type: "button",
-                    "data-tray-card-new-desktop": "",
-                    class:
-                      "flex cursor-pointer items-center gap-1.5 rounded-sm border-0 bg-transparent px-1 py-0.5 text-left text-content-secondary hover:bg-neutral-hover",
-                    onclick: attrs.onNewDesktop,
-                  },
-                  [
-                    m(
-                      "span",
-                      { class: "flex shrink-0 items-center" },
-                      m.trust(icon("plus", { size: MONITOR_GLYPH_SIZE })),
-                    ),
-                    "New desktop",
-                  ],
+                  "div",
+                  { class: "type-caption text-content-faint", "data-tray-card-domain": "" },
+                  `Here through ${domainOf(entry.email) ?? "a domain grant"}`,
                 )
               : null,
           ]),
-    ]);
-  },
-};
+        ]),
+        looking === null ? null : lookingAtLine(looking, state === "idle"),
+      ],
+    },
+  ];
+  if (desktops.length === 0 && !isOwn) return rows;
+  rows.push({ kind: "section", label: isOwn ? "Your desktops" : `${entry.display_name}'s desktops` });
+  for (const desktop of desktops) {
+    rows.push({
+      kind: "action",
+      key: `desktop:${desktop.id}`,
+      label: desktop.name,
+      icon: "columns",
+      trailing: desktopMarks(desktop, entry, theirDesktopId, attrs.activeDesktopId),
+      onSelect: () => attrs.onOpenDesktop(desktop.id),
+    });
+  }
+  if (isOwn) {
+    rows.push({
+      kind: "action",
+      key: "new-desktop",
+      label: "New desktop",
+      icon: "plus",
+      tone: "quiet",
+      onSelect: attrs.onNewDesktop,
+    });
+  }
+  return rows;
+}

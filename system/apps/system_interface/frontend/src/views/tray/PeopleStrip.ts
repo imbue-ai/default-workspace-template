@@ -46,8 +46,8 @@ export interface PeopleStripAttrs {
   /** The keys of the entries whose desktop somebody else is viewing. */
   readonly ringed: ReadonlySet<string>;
   readonly onPersonClick: (entry: RosterParticipant) => void;
-  readonly onHoverStart: (entry: RosterParticipant, element: HTMLElement) => void;
-  readonly onHoverEnd: () => void;
+  /** Spread onto an entry: resting on it opens its card (the caller's menu). */
+  readonly cardTrigger: (entry: RosterParticipant) => m.Attributes;
 }
 
 export const PeopleStrip: m.Component<PeopleStripAttrs> = {
@@ -81,7 +81,7 @@ export const PeopleStrip: m.Component<PeopleStripAttrs> = {
             "data-tray-ringed": isRinged ? "true" : null,
             class:
               "tray-person relative flex shrink-0 items-center justify-center rounded-full border-0 p-0 " +
-              "outline-none focus-visible:ring-2 focus-visible:ring-selected " +
+              "focus-ring-gap " +
               // The bar's surface under a faded picture, so it never shows the one tucked under it.
               (isFaded ? "bg-(--desk-taskbar-surface) " : "bg-transparent ") +
               (isClickable ? "cursor-pointer " : "cursor-default ") +
@@ -102,12 +102,11 @@ export const PeopleStrip: m.Component<PeopleStripAttrs> = {
                   }
                 : {}),
             },
+            ...attrs.cardTrigger(entry),
             "aria-label": entryTitle(entry, isOwn),
             onclick: () => {
               if (isClickable) attrs.onPersonClick(entry);
             },
-            onmouseenter: (event: MouseEvent) => attrs.onHoverStart(entry, event.currentTarget as HTMLElement),
-            onmouseleave: attrs.onHoverEnd,
           },
           m(TrayAvatar, { entry, sizePx: PERSON_PICTURE_SIZE_PX, isFaded }),
         );

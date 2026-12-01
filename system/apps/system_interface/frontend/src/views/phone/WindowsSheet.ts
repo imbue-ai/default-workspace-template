@@ -7,6 +7,7 @@
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { matchesQuery } from "@imbue/workspace-ui/src/search";
 import type { AvatarState } from "../../reducers/desktopState";
@@ -34,7 +35,8 @@ export interface WindowsSheetAttrs {
 }
 
 const ROW_ACTION_CLASS =
-  "flex size-9 shrink-0 items-center justify-center rounded-full text-content-faint active:bg-neutral-pressed";
+  "flex size-touch shrink-0 items-center justify-center rounded-full text-content-faint active:bg-neutral-pressed " +
+  "focus-ring-inside";
 
 export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
   view(vnode) {
@@ -51,14 +53,14 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
         name: "windows",
         onDismiss,
         head: m("div", { class: "flex items-center justify-between px-4 pt-1.5 pb-2.5" }, [
-          m("h2", { class: "m-0 type-heading font-bold text-content" }, "Windows"),
+          m("h2", { class: "m-0 type-heading text-content" }, "Windows"),
           m(
-            "button",
+            Button,
             {
-              type: "button",
+              variant: "ghost-destructive",
+              extra: "min-h-touch",
               "data-phone-close-all": "",
               disabled: closable === 0,
-              class: "py-1.5 type-body font-bold text-danger-surface disabled:text-content-faint",
               onclick: onCloseAll,
             },
             "Close all",
@@ -71,8 +73,9 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
               "label",
               {
                 class:
-                  "mx-3 mb-1.5 flex h-11 shrink-0 items-center gap-2.5 rounded-xl border border-strong bg-surface-raised px-3 " +
-                  "text-content-faint",
+                  "mx-3 mb-1.5 flex h-touch shrink-0 items-center gap-2.5 rounded-lg border border-default bg-surface-raised px-3 " +
+                  "text-content-faint hover:border-strong focus-within:outline-2 focus-within:-outline-offset-1 " +
+                  "focus-within:outline-selected",
               },
               [
                 m.trust(icon("search", { size: 20 })),
@@ -101,8 +104,9 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                 tabindex: 0,
                 class:
                   "phone-window-row mx-2 flex h-(--desk-phone-row-height) cursor-pointer items-center gap-3 " +
-                  "rounded-xl pr-1 pl-2 active:bg-neutral-hover " +
-                  (row.window.id === shownWindowId ? "bg-neutral-pressed" : ""),
+                  "rounded-lg pr-1 pl-2 focus-ring-inside " +
+                  // The window on screen holds the pressed fill, as the focused window's taskbar entry does.
+                  (row.window.id === shownWindowId ? "bg-neutral-pressed" : "active:bg-neutral-pressed"),
                 onclick: () => onShow(row.window.id),
                 // A row is a button to the keyboard too; its X and kebab, whose keys bubble here, are their own.
                 onkeydown: (event: KeyboardEvent) => {
@@ -130,7 +134,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                 ),
                 row.window.is_pinned
                   ? // Where the X would be, so the kebabs line up down the list.
-                    m("span", { class: "size-9 shrink-0" })
+                    m("span", { class: "size-touch shrink-0" })
                   : m(
                       "button",
                       {

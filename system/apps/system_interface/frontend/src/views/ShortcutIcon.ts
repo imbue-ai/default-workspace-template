@@ -105,7 +105,7 @@ function shortcutContent(app: AppRecord | undefined, label: string, isLifted: bo
       m(
         "span",
         {
-          class: "line-clamp-2 rounded-xs type-body font-bold text-primary-content",
+          class: "line-clamp-2 rounded-xs type-title text-inverse-content",
         },
         label,
       ),

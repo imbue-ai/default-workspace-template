@@ -75,8 +75,8 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
       ...TILE_PART,
       "aria-pressed": isSelected ? "true" : "false",
       class:
-        "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-sm border p-2 text-center type-caption " +
-        "hover:bg-neutral-hover focus-visible:outline-selected " +
+        "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 text-center type-caption " +
+        "hover:bg-neutral-hover active:bg-neutral-pressed " +
         (isSelected ? "border-selected bg-neutral-pressed text-content" : "border-transparent text-content-secondary"),
       onclick: () => attrs.onSelect(design.id),
     },
@@ -88,7 +88,8 @@ function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
     return m("p", { class: "type-caption text-danger-surface", role: "alert" }, attrs.loadError);
   }
-  if (attrs.designs === null) return m("p", { class: "type-caption text-content-faint", role: "status" }, "Loading designs…");
+  if (attrs.designs === null)
+    return m("p", { class: "type-caption text-content-faint", role: "status" }, "Loading designs…");
   return m(
     "div",
     { class: "grid grid-cols-4 gap-1" },
@@ -152,7 +153,7 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
           : m(
               "a",
               {
-                class: "type-caption mt-2 inline-block text-content-secondary underline",
+                class: "type-caption mt-2 inline-block text-accent-surface underline",
                 "data-avatar-source": "",
                 href: avatarSourceUrl(selected.id),
                 ...hoverTooltipAttrs(selected.source_path),

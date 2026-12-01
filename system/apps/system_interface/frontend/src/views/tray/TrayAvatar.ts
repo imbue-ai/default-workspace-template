@@ -10,9 +10,9 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { RosterParticipant } from "../../model/records";
 import { OWNER_KEY, monogramOf } from "../../model/Roster";
 
-/** The opacity of an entry that is not here: faint, over the bar's surface so a faded face never shows the one
- *  behind it. */
-export const DISCONNECTED_OPACITY = 0.35;
+/** How an entry that is not here is drawn: at the disabled opacity, over the bar's surface so a faded face never
+ *  shows the one behind it. */
+const DISCONNECTED_CLASS = "opacity-disabled ";
 
 export interface TrayAvatarAttrs {
   readonly entry: RosterParticipant;
@@ -23,6 +23,8 @@ export interface TrayAvatarAttrs {
 const ENVELOPE_GLYPH_SIZE = 14;
 const SILHOUETTE_GLYPH_SIZE = 20;
 const BASE_CLASS = "tray-avatar flex shrink-0 items-center justify-center overflow-hidden select-none ";
+/** A monogram, in place of a picture: caption at medium. */
+const MONOGRAM_CLASS = "type-caption font-medium ";
 
 export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
   // The picture URL whose load failed: the monogram stands in for it (a profile URL can 404 or expire),
@@ -32,12 +34,12 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
     view(vnode) {
       const { entry, sizePx, isFaded } = vnode.attrs;
       const style: Record<string, string> = { width: `${sizePx}px`, height: `${sizePx}px` };
-      if (isFaded) style.opacity = String(DISCONNECTED_OPACITY);
+      const base = BASE_CLASS + (isFaded ? DISCONNECTED_CLASS : "");
       if (entry.kind === "invited") {
         return m(
           "span",
           {
-            class: `${BASE_CLASS}rounded-full border border-dashed border-strong bg-surface-raised text-content-faint`,
+            class: `${base}rounded-full border border-dashed border-strong bg-surface-raised text-content-faint`,
             style,
             "data-tray-avatar": "invited",
           },
@@ -48,7 +50,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         return m(
           "span",
           {
-            class: `${BASE_CLASS}rounded-[32%] bg-surface-sunken type-caption font-bold text-content-secondary`,
+            class: `${base}${MONOGRAM_CLASS}rounded-squircle bg-surface-sunken text-content-secondary`,
             style,
             "data-tray-avatar": "visiting-agent",
           },
@@ -59,7 +61,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         return m(
           "span",
           {
-            class: `${BASE_CLASS}rounded-full bg-surface-sunken text-content-secondary`,
+            class: `${base}rounded-full bg-surface-sunken text-content-secondary`,
             style,
             "data-tray-avatar": "owner",
           },
@@ -74,7 +76,7 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         "span",
         {
           class:
-            `${BASE_CLASS}rounded-full bg-surface-raised type-caption font-bold ` +
+            `${base}${MONOGRAM_CLASS}rounded-full bg-surface-raised ` +
             (hasPicture ? "text-content-secondary" : "text-primary-content"),
           style,
           "data-tray-avatar": "person",

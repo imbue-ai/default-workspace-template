@@ -13,7 +13,7 @@ import { glyph } from "../glyphs";
 import { longPressAttrs } from "./longPress";
 import { windowIcon } from "./windowIcon";
 
-const CONTROL_GLYPH_SIZE = 26;
+const CONTROL_GLYPH_SIZE = 20;
 const PILL_GLYPH_SIZE = 32;
 
 export interface PhoneBarAttrs {
@@ -50,9 +50,9 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
       {
         "data-phone-bar": "",
         class:
-          "phone-bar relative z-(--layer-content) flex shrink-0 items-center justify-center gap-2 border-t " +
-          "border-default bg-surface-page/90 px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
-          "pb-(--desk-phone-safe-bottom) backdrop-blur-xl",
+          "phone-bar relative z-content flex shrink-0 items-center justify-center gap-2 border-t " +
+          "border-default bg-surface-page px-(--desk-phone-bar-padding) pt-(--desk-phone-bar-padding) " +
+          "pb-(--desk-phone-safe-bottom)",
       },
       [
         m(
@@ -85,7 +85,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
               "span",
               {
                 class:
-                  "phone-pill-title min-w-0 flex-1 truncate type-body font-bold " +
+                  "phone-pill-title min-w-0 flex-1 truncate type-title " +
                   (pill.kind === "opening" ? "animate-pulse text-content-secondary" : ""),
               },
               pill.title,
@@ -97,8 +97,8 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                   {
                     "data-phone-count": String(count),
                     class:
-                      "phone-pill-count ml-auto flex h-6.5 min-w-6.5 shrink-0 items-center justify-center " +
-                      "rounded-full bg-neutral-hover px-1.5 type-caption font-bold text-content-secondary",
+                      "phone-pill-count ml-auto flex h-6 min-w-6 shrink-0 items-center justify-center " +
+                      "rounded-full bg-neutral-subtle-surface px-1.5 type-caption font-bold text-neutral-subtle-content",
                   },
                   String(count),
                 ),
