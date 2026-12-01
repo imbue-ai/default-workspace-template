@@ -858,8 +858,16 @@ describe("an engine the app's speech service lets go of under a dictation", () =
   it("gives up a service that is lost twice running with no job answered, rather than going round again", async () => {
     const page = await loaded();
     await loseUnderAJob(page);
+    expect(page.queryClient.getQueryData(page.models.fallBackProbeQueryKey(OPTIONS))).toBeUndefined();
     await loseUnderAJob(page);
     expect(page.studio.connects.length).toBe(2);
+    // A surface that drew the model as at hand hears that it is the page's own to load from here.
+    await settled();
+    expect(page.queryClient.getQueryData(page.models.fallBackProbeQueryKey(OPTIONS))).toEqual({
+      isDownloaded: false,
+      totalBytes: 66_910_619,
+      isAtHand: false,
+    });
     // The third try is the page's own worker's, and it is the last place the page looks.
     const job = page.models.engine(OPTIONS).transcribe(new Float32Array(4));
     await settled();
