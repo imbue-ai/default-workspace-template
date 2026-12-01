@@ -1844,9 +1844,7 @@ class _AgentFilesUpgradeResult(FrozenModel):
 
 
 def _restart_upgrading_agent_files(agent_name: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
-    """``_restart_agent_process`` run as ``mngr upgrade --force``, which stops the agent, rewrites its mngr-written
-    files and starts it again under one hold of mngr's host lock; the plain restart when that leaves the agent
-    unrestarted. Appends what the upgrade did to ``upgrades``."""
+    """Restart the agent with ``mngr upgrade --force``, else ``_restart_agent_process``; records it in ``upgrades``."""
     upgrade = _upgrade_agent_files(agent_name)
     upgrades.append(upgrade)
     if upgrade.is_restarted:
@@ -1864,8 +1862,7 @@ def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult
 
 
 def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
-    """Run ``mngr upgrade <agent> --force``, which restarts an out-of-date agent on rewritten files and leaves a
-    current one, an unsupported one, or one it failed on as it is; what it did."""
+    """What ``mngr upgrade <agent> --force`` did with the agent."""
     result = run_local_command_modern_version(
         command=["mngr", "upgrade", agent_name, "--force", "--format", "jsonl"],
         cwd=None,

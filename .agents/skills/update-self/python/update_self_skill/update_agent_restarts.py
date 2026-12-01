@@ -245,21 +245,12 @@ def restart_idle_agents(
     started_after_landing: Collection[str],
     http: HttpClient,
     is_only_out_of_date: bool,
+    # Which of the agent ids it is given are out of date; None when the update's agent upgrade is off.
     out_of_date_agents: Callable[[Sequence[str]], Collection[str]] | None,
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RestartReport:
-    """Restart every idle chat but the pass's own and its worker's, or with ``is_only_out_of_date`` only
-    those whose agent ``out_of_date_agents`` names; the report of what happened.
-
-    ``out_of_date_agents`` answers which of the agent ids it is given have mngr-written files the
-    update's mngr would rewrite, the pass's own chat's always among those asked about; it is None when
-    the update's agent upgrade is off, which leaves every chat current and asks no restart to upgrade
-    an agent's files. A stopped chat needs nothing, since its next start loads what the update
-    installed, and neither does one in ``started_after_landing`` (chat ids the pass's resume started
-    after the update landed), nor a room, whose agent runs no harness; one deleted since the list was
-    read is skipped. Raises ``ChatListUnavailableError`` when there is no chat list to act on.
-    """
+    """Restart each idle chat but the pass's, its worker's and rooms, with ``is_only_out_of_date`` only out-of-date ones; the report."""
     report: RestartReport = {
         "restarted": [],
         "left_running": [],
@@ -332,7 +323,7 @@ def _note_agent_files(
         )
 
 
-def read_restart_report(path: Path) -> Mapping[str, list[dict[str, str]]] | None:
+def read_restart_report(path: Path) -> RestartReport | None:
     """What ``restart-agents`` printed into ``path``; None when it printed no report (it failed)."""
     try:
         report = json.loads(path.read_text())
@@ -341,9 +332,7 @@ def read_restart_report(path: Path) -> Mapping[str, list[dict[str, str]]] | None
     return report if isinstance(report, dict) else None
 
 
-def compose_self_restart_note(
-    reason: str, restart_report: Mapping[str, Sequence[Mapping[str, str]]] | None
-) -> str:
+def compose_self_restart_note(reason: str, restart_report: RestartReport | None) -> str:
     """The note the pass's own chat gets once it is back: all of it for the agent, one line for the user.
 
     It stands on its own, because a harness that cannot resume the old session starts a new

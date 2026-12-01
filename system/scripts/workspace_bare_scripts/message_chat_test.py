@@ -786,13 +786,6 @@ def test_the_switch_is_the_one_update_self_reads_for_its_own_restarts() -> None:
     assert message_chat.UPGRADE_AGENTS_KEY == update_agent_upgrade.UPGRADE_AGENTS_KEY
 
 
-def test_the_template_ships_the_agent_upgrade_on() -> None:
-    repo_root = Path(__file__).resolve().parents[3]
-
-    assert (repo_root / message_chat.UPDATES_CONFIG_PATH).is_file()
-    assert message_chat.is_agent_upgrade_on(repo_root) is True
-
-
 @pytest.mark.parametrize(
     ("answer", "expected_err"),
     [

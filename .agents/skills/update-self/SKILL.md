@@ -960,16 +960,17 @@ app the report's follow-ups name (below):
   waiting on background work, or in a state the chat app cannot read), and
   what `failed`. `not_updated` lists the restarted chats whose files could not
   be rewritten (each runs as before, and the next update tries again), and
-  `own_chat_out_of_date` says whether this chat's files would be (§6). Its
-  `agent upgrade:` lines on stderr name the agents mngr has no upgrade for,
-  which are left as they are. The chat app checks each chat at the moment of its restart,
-  so a chat mid-turn is left running, and so is one waiting on its harness's
-  own background work (a background shell, a subagent), which a restart would
-  end with no report. A restart does end a `run_in_background.py` command an
-  idle chat was waiting on; the command's runner outlives the restart and
-  sends the chat its report saying it was killed, so it can run it again. The
-  results message names each chat left running or failed, says it is still on
-  the previous version, and asks the user whether to interrupt and restart it
+  `own_chat_out_of_date` says whether this chat's files would be rewritten
+  (§6). Its `agent upgrade:` lines on stderr name the agents mngr has no
+  upgrade for, which are left as they are. The chat app checks each chat at
+  the moment of its restart, so a chat mid-turn is left running, and so is one
+  waiting on its harness's own background work (a background shell, a
+  subagent), which a restart would end with no report. A restart does end a
+  `run_in_background.py` command an idle chat was waiting on; the command's
+  runner outlives the restart and sends the chat its report saying it was
+  killed, so it can run it again. The results message names each chat left
+  running or failed, says it is still on the previous version, and asks the
+  user whether to interrupt and restart it
   (`python3 system/scripts/message_chat.py <chat-id> --interrupt` on a yes,
   which rewrites its files the same way and says on stderr when it could not);
   beside them it names each `not_updated` chat. A non-zero exit with no JSON

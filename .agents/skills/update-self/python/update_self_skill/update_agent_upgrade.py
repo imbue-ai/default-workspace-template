@@ -87,12 +87,7 @@ def out_of_date_agent_ids(
     agent_ids: Sequence[str],
     environ: Mapping[str, str],
 ) -> set[str]:
-    """The ones of ``agent_ids`` whose mngr-generated files ``mngr upgrade`` would rewrite, whatever they are doing.
-
-    Asked with ``--dry-run``, which changes nothing, and ``--force``, so a busy agent is judged by its files
-    too, with the caller's own agent id out of ``environ`` so its agent is judged as well. One mngr cannot
-    judge (unsupported, failed, or not reached in time) counts as current, with a line on stderr. Never raises.
-    """
+    """The ones of ``agent_ids``, busy or not, whose mngr-generated files ``mngr upgrade --dry-run`` would rewrite; never raises."""
     if not agent_ids:
         return set()
     argv = [

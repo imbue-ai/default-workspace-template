@@ -508,6 +508,8 @@ def test_a_pass_still_busy_at_the_deadline_is_not_restarted(tmp_path: Path) -> N
                 "failed": [
                     {"chat_id": "agent-failing", "title": "Budget", "detail": "x"}
                 ],
+                "not_updated": [],
+                "own_chat_out_of_date": False,
             },
             'still running the previous version: "Research" (agent-working), "Budget" (agent-failing).',
         ),
@@ -516,7 +518,7 @@ def test_a_pass_still_busy_at_the_deadline_is_not_restarted(tmp_path: Path) -> N
     ids=["some-not-restarted", "restart-agents-failed"],
 )
 def test_the_note_names_every_chat_not_restarted_or_that_none_were(
-    restart_report: dict[str, list[dict[str, str]]] | None, expected_line: str
+    restart_report: update_agent_restarts.RestartReport | None, expected_line: str
 ) -> None:
     note = update_agent_restarts.compose_self_restart_note(
         "Claude Code  2.1.300\n", restart_report
