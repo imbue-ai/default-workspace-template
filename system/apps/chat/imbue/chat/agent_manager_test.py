@@ -189,6 +189,7 @@ from imbue.chat.models import QueuedMessageState
 from imbue.chat.models import RecurrenceMembership
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.models import TransitionKind
+from imbue.chat.naming import canonical_agent_name
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceState
@@ -15985,6 +15986,7 @@ def _call_left_in_flight(
     other_records: tuple[ChatRecord, ...] = (),
     other_agents: tuple[AgentInfo, ...] = (),
     is_secondary: bool = False,
+    taken_up_at_recurrence: int | None = None,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -15994,7 +15996,9 @@ def _call_left_in_flight(
     manager is built with mngr listing exactly these agents, or failing to list them when
     ``is_first_listing_failed``, raising windows through ``auto_open`` when it is given, and is not started. Other
     chats' records and agents are there beside them when given. The manager is a secondary chat app when
-    ``is_secondary``."""
+    ``is_secondary``. When ``taken_up_at_recurrence`` is given, the call took the chat up instead (spec section 5.3):
+    a routine's chat whose agent carries that number, entered under the key on it, whose next agent is named after
+    the chat's title."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16008,8 +16012,8 @@ def _call_left_in_flight(
         harness=HarnessType.CLAUDE,
         retiring=previous_entry,
         next_agent_id=next_agent_id,
-        chat_name=_DIGEST_CHAT_NAME,
-        chat_title=_DIGEST_CHAT_TITLE,
+        chat_name=_DIGEST_CHAT_NAME if taken_up_at_recurrence is None else canonical_agent_name(_ROUTINE_CHAT_TITLE),
+        chat_title=_DIGEST_CHAT_TITLE if taken_up_at_recurrence is None else _ROUTINE_CHAT_TITLE,
         project_label="inbox",
     )
     record_store = InMemoryChatRecordStore()
@@ -16047,7 +16051,7 @@ def _call_left_in_flight(
         )
     entry = RecurringChatEntry(
         chat_id=chat_id,
-        recurrence=1,
+        recurrence=1 if taken_up_at_recurrence is None else taken_up_at_recurrence,
         started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
         last_request=FinishedRecurrenceRequest(
             request_id=_DIGEST_FIRST_REQUEST_ID,
@@ -16059,7 +16063,9 @@ def _call_left_in_flight(
                 is_busy_replaced=False,
                 opening_event_id=None,
             ),
-        ),
+        )
+        if taken_up_at_recurrence is None
+        else None,
         in_flight=RecurrenceCallInFlight(
             request_id=_LEFT_REQUEST_ID,
             handoff_id=_LEFT_HANDOFF_ID,
@@ -16073,14 +16079,25 @@ def _call_left_in_flight(
         abandoned_requests=(),
     )
     pointer_store = InMemoryRecurringChatsStore(recurring_chats=RecurringChatsFile(chats={_DIGEST_KEY: entry}))
-    previous_labels = {
-        "display_name": _DIGEST_CHAT_TITLE,
-        "routine": "morning-digest",
-        "project": "inbox",
-        "account": account_id,
-        RECURRENCE_ID_LABEL_KEY: f"recurrence-{chat_id}",
-        RECURRENCE_SEQ_LABEL_KEY: "1",
-    }
+    previous_labels = (
+        {
+            "display_name": _DIGEST_CHAT_TITLE,
+            "routine": "morning-digest",
+            "project": "inbox",
+            "account": account_id,
+            RECURRENCE_ID_LABEL_KEY: f"recurrence-{chat_id}",
+            RECURRENCE_SEQ_LABEL_KEY: "1",
+        }
+        if taken_up_at_recurrence is None
+        else {
+            "display_name": _ROUTINE_CHAT_TITLE,
+            "routine": _ROUTINE_ID,
+            "workspace": "ws-1",
+            "account": account_id,
+            RECURRENCE_ID_LABEL_KEY: f"recurrence-agent-{uuid4().hex}",
+            RECURRENCE_SEQ_LABEL_KEY: str(taken_up_at_recurrence),
+        }
+    )
     listing = [_listed_agent(tmp_path, chat_id, previous_name, previous_labels), *other_agents]
     transcripts: dict[str, list[dict[str, Any]]] = {
         chat_id: [{"event_id": "e-1", "type": "user_message", "timestamp": "2026-11-30T09:00:00+00:00"}]
@@ -16096,7 +16113,7 @@ def _call_left_in_flight(
             RECURRENCE_ID_LABEL_KEY: f"recurrence-{next_agent_id}",
             RECURRENCE_SEQ_LABEL_KEY: "2",
         }
-        listing.append(_listed_agent(tmp_path, next_agent_id, _DIGEST_CHAT_NAME, next_labels))
+        listing.append(_listed_agent(tmp_path, next_agent_id, handoff.chat_name, next_labels))
         transcripts[next_agent_id] = next_agent_events
     manager, _store = _recurrence_manager(
         broadcaster,
@@ -16848,3 +16865,31 @@ def test_a_secondary_chat_app_settles_no_call_left_in_flight(
     assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
     assert mngr.lines() == []
     assert left.pointer_store.read().chats[_DIGEST_KEY] == left.entry
+
+
+def test_a_taken_up_chats_first_replacement_cut_short_is_undone_at_start_and_its_key_stays_on_its_entered_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.3: a chat taken up is entered under the key on the recurrence its agents carry, and when its
+    replacement fails it stays under the key on that recurrence. Its agent, named after the routine, was not renamed
+    aside; the next agent, created under the chat's title, is destroyed."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=_ROUTINE_ID,
+        next_agent_events=[],
+        taken_up_at_recurrence=4,
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == [f"destroy {left.next_agent_id} --force"]
+    assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
+    assert settled is not None and settled.recurrence == 4
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
