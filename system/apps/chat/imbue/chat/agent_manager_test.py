@@ -14263,6 +14263,40 @@ def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previ
     _started(afresh)
 
 
+# Long against a call's steps before and after its wait for the opening message, short against pytest's time limit.
+_TIME_A_CALL_TAKES_BESIDE_ITS_WAIT_SECONDS: Final[float] = 4.0
+
+
+def test_a_call_whose_next_agent_never_takes_the_opening_message_is_answered_failed_once_the_bound_passes(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.2, step 7, and 6.2: the call waits for the next agent to take the opening message for the
+    bound and no longer, and is answered ``failed`` then. A wait that does not end at the bound fails this test once
+    the answer is late, and not at pytest's time limit."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
+    )
+    call = _digest_call()
+    chat.sender.written_instead[f"recurrence-{call.request_id}"] = []
+    called_at = time.monotonic()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        failed = _failed(
+            answer.result(timeout=_SHORT_OPENING_ACCEPTANCE_SECONDS + _TIME_A_CALL_TAKES_BESIDE_ITS_WAIT_SECONDS)
+        )
+        answered_after = time.monotonic() - called_at
+    finally:
+        chat.manager.stop()
+        pool.shutdown()
+
+    assert failed.answer.detail == (
+        "The chat's next agent did not accept the opening message: no turn carrying it reached its transcript "
+        f"within {_SHORT_OPENING_ACCEPTANCE_SECONDS:g}s of its delivery"
+    )
+    assert answered_after >= _SHORT_OPENING_ACCEPTANCE_SECONDS
+
+
 # The writes of the pointer file a call that replaces its chat's agent makes before its close: the call written down
 # as in flight, then the requests the previous agent's stop left pending written into it.
 _CALL_WRITES_BEFORE_ITS_CLOSE: Final[int] = 2
