@@ -116,6 +116,7 @@ import {
   isSpeechModelLoadProblem,
 } from "@imbue/workspace-voice/src/dictation";
 import type { Dictation, DictationProblem, DictationState } from "@imbue/workspace-voice/src/dictation";
+import type { EngineLoadProbe } from "@imbue/workspace-voice/src/engineTransport";
 import type { DeviceClass } from "@imbue/workspace-voice/src/engines";
 import { appendFinal, clearTentative, openSpan, renderSpan, setTentative } from "@imbue/workspace-voice/src/liveSpan";
 import type { LiveSpan } from "@imbue/workspace-voice/src/liveSpan";
@@ -849,6 +850,13 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     m.redraw();
   }
 
+  /** Take what a load of the model costs as the page's speech models have it, or null when they cannot say. */
+  function takeSpeechModelCost(cost: EngineLoadProbe | null): void {
+    isSpeechModelDownloaded = cost === null ? null : cost.isDownloaded;
+    speechModelDownloadBytes = cost === null ? null : cost.totalBytes;
+    isSpeechModelAtHand = cost !== null && cost.isAtHand;
+  }
+
   /** Follow the page's speech model from mount: observe its load and the load's progress in the page's cache,
    *  and find out what state it is in: what a load would cost (the probe), and what the engine the workspace's
    *  pages share already holds. */
@@ -884,19 +892,29 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         m.redraw();
       }
     });
+    // What a load costs changes under a page only when its engine moves to the page's own worker: the page's
+    // speech models then keep the answer here, null while that worker's store is being asked.
+    const fallBackProbe = new QueryObserver<EngineLoadProbe | null, Error>(queryClient, {
+      queryKey: models.fallBackProbeQueryKey(options),
+      queryFn: skipToken,
+    });
+    const stopObservingFallBackProbe = fallBackProbe.subscribe((result) => {
+      if (result.data === undefined) return;
+      takeSpeechModelCost(result.data);
+      m.redraw();
+    });
     // A worker that neither greets nor fails never answers the discovery below.
     const stateWaitTimer = setTimeout(endSpeechModelStateWait, SPEECH_MODEL_STATE_WAIT_MS);
     stopObservingSpeechModel = () => {
       stopObservingLoad();
       stopObservingProgress();
+      stopObservingFallBackProbe();
       clearTimeout(stateWaitTimer);
     };
     models
       .probe(options)
       .then((probe) => {
-        isSpeechModelDownloaded = probe.isDownloaded;
-        speechModelDownloadBytes = probe.totalBytes;
-        isSpeechModelAtHand = probe.isAtHand;
+        takeSpeechModelCost(probe);
         return models.discover(options, probe.isDownloaded);
       })
       .catch((error: unknown) => console.warn(`Could not tell what state the speech model is in: ${String(error)}`))
