@@ -667,7 +667,7 @@ def _start_recurrence(
 ) -> int:
     """Make the call of ``newRecurrence``, every attempt with the same body, and print its answer.
 
-    Provisional (C1): once an attempt was dropped after its request was sent, the call may have
+    Once an attempt was dropped after its request was sent, the call may have
     started, and a 2 would have the caller start it again its older way; so from then on only an
     answer ends the call. A failed connect and a 503 are repeated too, with no bound but the
     caller's own, and a 404 leaves the call with no answer to print.
@@ -737,7 +737,7 @@ def _print_recurrence_answer(answer: ChatAppAnswer) -> int:
 
 
 def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
-    """Provisional (C2): with no answer to print, the script exits 1 with nothing on stdout, never 2,
+    """With no answer to print, the script exits 1 with nothing on stdout, never 2,
     which would have the caller take its older path behind a call that may yet start."""
     print(f"The chat app gave the recurrence no answer: {detail}", file=sys.stderr)
     return EXIT_FAILED
@@ -1036,7 +1036,7 @@ def _reject_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace, complaint: str
 ) -> NoReturn:
     """Refuse the arguments as argparse does, except that once ``--recurrence-key`` is parsed the
-    status is 1 and not argparse's 2 (provisional, C3): a caller reads 2 as a script that
+    status is 1 and not argparse's 2: a caller reads 2 as a script that
     predates the argument."""
     if args.recurrence_key is None:
         parser.error(complaint)

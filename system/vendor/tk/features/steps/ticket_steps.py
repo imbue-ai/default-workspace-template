@@ -15,10 +15,6 @@ import parse
 use_step_matcher("re")
 
 
-# ============================================================================
-# Helper Functions
-# ============================================================================
-
 def created_id_from_output(stdout):
     """Resolve the created ticket id from `tk create` stdout.
 
@@ -105,10 +101,6 @@ def run_command_as_agent(context, command, agent_name, chat_id, recurrence_id):
     if 'ticket create' in command and result.returncode == 0:
         context.last_created_id = created_id_from_output(result.stdout)
 
-
-# ============================================================================
-# Given Steps
-# ============================================================================
 
 @given(r'a clean tickets directory')
 def step_clean_tickets_directory(context):
@@ -262,10 +254,6 @@ Description
     ticket_path.write_text(content)
 
 
-# ============================================================================
-# When Steps
-# ============================================================================
-
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" in non-TTY mode')
 def step_run_command_non_tty(context, command):
     """Run a command simulating non-TTY mode."""
@@ -410,10 +398,6 @@ def step_run_command(context, command):
     if 'ticket create' in command and result.returncode == 0:
         context.last_created_id = created_id_from_output(result.stdout)
 
-
-# ============================================================================
-# Then Steps
-# ============================================================================
 
 @then(r'the command should succeed')
 def step_command_succeed(context):
@@ -743,10 +727,6 @@ def step_dep_tree_order(context, first_id, second_id):
     assert first_line < second_line, \
         f"Expected '{first_id}' (line {first_line + 1}) before '{second_id}' (line {second_line + 1})\nOutput:\n{output}"
 
-
-# ============================================================================
-# Plugin Steps
-# ============================================================================
 
 def create_plugin(context, name, content):
     """Helper to create a plugin script in a temporary bin directory."""
