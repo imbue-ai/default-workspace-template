@@ -18,9 +18,11 @@ export interface EntryRecord {
   mtime: number;
 }
 
-/** What the server says of a path: a folder and its entries, or a file and whether it is small and reads as text. */
+/** What the server says of a path: a folder and its entries, or a file, whether it is small and reads as text, and
+ *  its size in bytes (null for what is not a file that can be read). */
 export type PageData =
-  { kind: "folder"; entries: EntryRecord[]; stamp?: string | null } | { kind: "file"; is_text: boolean };
+  | { kind: "folder"; entries: EntryRecord[]; stamp?: string | null }
+  | { kind: "file"; is_text: boolean; size: number | null };
 
 /** An entry of a folder as the app holds it. */
 export interface Entry {
