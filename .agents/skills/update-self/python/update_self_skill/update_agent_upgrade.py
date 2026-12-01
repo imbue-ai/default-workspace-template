@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -17,6 +18,10 @@ from update_self_skill.update_chat_pause import (
 )
 from update_self_skill.update_runtime import Runner
 
+# The template's update settings, such as ``upgrade_agents = false``.
+UPDATES_CONFIG_PATH = Path("system/config/updates.toml")
+UPGRADE_AGENTS_KEY = "upgrade_agents"
+
 MNGR_UPGRADE_TIMEOUT_SECONDS = 60.0
 # `mngr upgrade` skipped an agent and none failed.
 _MNGR_UPGRADE_EXIT_SKIPPED = 9
@@ -26,6 +31,28 @@ _COMMAND_HINT_PATTERN = re.compile(
     r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
 )
 _LINE_PREFIX = "agent upgrade:"
+
+
+def is_agent_upgrade_on(repo_root: Path) -> bool:
+    """Whether ``repo_root``'s ``UPDATES_CONFIG_PATH`` leaves the agent upgrade on, as it is unless set to false."""
+    path = repo_root / UPDATES_CONFIG_PATH
+    try:
+        settings = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return True
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        _say(
+            f"warning: {_LINE_PREFIX} could not read {path} ({exc}); upgrading the stopped agents"
+        )
+        return True
+    is_on = settings.get(UPGRADE_AGENTS_KEY, True)
+    if not isinstance(is_on, bool):
+        _say(
+            f"warning: {_LINE_PREFIX} {UPGRADE_AGENTS_KEY} in {path} is neither true nor false; "
+            "upgrading the stopped agents"
+        )
+        return True
+    return is_on
 
 
 def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:

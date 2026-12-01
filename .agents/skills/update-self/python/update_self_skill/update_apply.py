@@ -34,7 +34,10 @@ from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
-from update_self_skill.update_agent_upgrade import upgrade_stopped_agents
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    upgrade_stopped_agents,
+)
 from update_self_skill.update_apply_contract import (
     ENV_DRI_AGENT,
     PHASE_BUILT,
@@ -1624,7 +1627,7 @@ def apply_update(
         return 3
 
     # Only an update that re-synced the venv can have moved mngr.
-    if plan.resyncs_venv:
+    if plan.resyncs_venv and is_agent_upgrade_on(repo_root):
         # A rollback-last of the point just kept would move mngr and the agents' files under the pass.
         try:
             with (
@@ -2131,7 +2134,7 @@ def _run_rollback(
         _settle_rollback_record(record, repo_root, reason)
         sys.stderr.write(f"rollback incomplete: {reason}\n")
         return 3
-    if resyncs_venv:
+    if resyncs_venv and is_agent_upgrade_on(repo_root):
         _record_rollback_progress(
             record, repo_root, _ROLLBACK_PROGRESS_UPGRADING_AGENTS
         )

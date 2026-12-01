@@ -1,0 +1,1 @@
+New template setting `system/config/updates.toml`, read by update-self: `upgrade_agents` (on by default) says whether an update, or its rollback, rewrites the mngr-written hooks and scripts of the agents it finds stopped with the mngr it installs. Set it to `false` to keep updates from touching existing agents' files.

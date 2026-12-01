@@ -231,3 +231,50 @@ def test_an_upgrade_that_cannot_run_warns(tmp_path: Path, capsys) -> None:
     assert _pass_output(mngr, tmp_path, capsys) == [
         "warning: agent upgrade: mngr upgrade could not run (mngr)"
     ]
+
+
+def _write_updates_config(repo_root: Path, content: str) -> None:
+    path = repo_root / update_agent_upgrade.UPDATES_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+
+
+@pytest.mark.parametrize(
+    ("content", "is_on"),
+    [
+        (None, True),
+        ("upgrade_agents = true\n", True),
+        ("# nothing set here\n", True),
+        ("upgrade_agents = false\n", False),
+    ],
+    ids=["no-file", "true", "unset", "false"],
+)
+def test_the_agent_upgrade_is_on_unless_the_template_turns_it_off(
+    tmp_path: Path, capsys, content: str | None, is_on: bool
+) -> None:
+    if content is not None:
+        _write_updates_config(tmp_path, content)
+
+    assert update_agent_upgrade.is_agent_upgrade_on(tmp_path) is is_on
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    "content",
+    ['upgrade_agents = "false"\n', "upgrade_agents =\n"],
+    ids=["not-a-bool", "not-toml"],
+)
+def test_a_switch_that_cannot_be_read_leaves_the_agent_upgrade_on_and_warns(
+    tmp_path: Path, capsys, content: str
+) -> None:
+    _write_updates_config(tmp_path, content)
+
+    assert update_agent_upgrade.is_agent_upgrade_on(tmp_path) is True
+    assert capsys.readouterr().err.startswith("warning: agent upgrade: ")
+
+
+def test_the_template_ships_the_agent_upgrade_on() -> None:
+    repo_root = Path(__file__).resolve().parents[5]
+
+    assert (repo_root / update_agent_upgrade.UPDATES_CONFIG_PATH).is_file()
+    assert update_agent_upgrade.is_agent_upgrade_on(repo_root) is True

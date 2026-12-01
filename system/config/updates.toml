@@ -1,0 +1,4 @@
+# How an update treats this workspace's existing agents (read by the update-self skill).
+
+# Whether an update, or its rollback, rewrites stopped agents' mngr-written hooks and scripts with the mngr it installs.
+upgrade_agents = true

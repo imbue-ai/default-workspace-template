@@ -28,6 +28,7 @@ from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
     tool_env,
+    update_agent_upgrade,
     update_apply,
     update_apply_contract,
     update_banding,
@@ -10355,6 +10356,38 @@ def test_a_landing_upgrade_runs_beside_a_rollback_or_confirm_only_without_a_kept
     assert (
         "so the stopped agents were not upgraded" in capsys.readouterr().err
     ) is not is_upgraded
+
+
+def _turn_the_agent_upgrade_off(repo_root: Path) -> None:
+    config = repo_root / update_agent_upgrade.UPDATES_CONFIG_PATH
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("upgrade_agents = false\n")
+
+
+def test_a_landed_apply_with_the_agent_upgrade_off_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    _turn_the_agent_upgrade_off(apply_repo)
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
+
+
+def test_rollback_last_with_the_agent_upgrade_off_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    _turn_the_agent_upgrade_off(apply_repo)
+    runner = _venv_moving_rollback_point(apply_repo)
+
+    assert _rollback(runner, apply_repo) == 0
+
+    assert runner.ran("uv", "sync", "--all-packages", "--frozen")
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
 
 
 def test_the_preflight_boots_the_entry_points_supervisord_runs() -> None:
