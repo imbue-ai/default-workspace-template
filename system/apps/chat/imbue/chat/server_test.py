@@ -191,6 +191,7 @@ from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import VanishedAgentMngrMessenger
 from imbue.chat.testing import block_onboarding_markers
+from imbue.chat.testing import build_temporary_secret_request_store
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import close_ws
 from imbue.chat.testing import codex_image_generation_rollout_lines
@@ -9974,3 +9975,45 @@ def test_a_late_answer_dropped_at_the_message_route_names_no_chat_and_records_no
     assert messenger.sent == []
     assert (completion.prompts, renames) == ([], [])
     assert authors.annotations(ChatId(agent_id)) == ()
+
+
+def test_a_secret_request_a_previous_recurrence_left_pending_is_answered_on_its_card_and_reaches_no_agent() -> None:
+    """Spec section 7.3, its note on secret requests: the chat app's own notice for the answer, sent from the card's
+    route and not through the message route, is dropped for a request on the key's list, and delivered for one
+    that is not."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    secret_requests = build_temporary_secret_request_store()
+    abandoned = secret_requests.file_request(chat_id, "svc", ("SVC_TOKEN",), "to call the widget API").request
+    current = secret_requests.file_request(chat_id, "other", ("OTHER_TOKEN",), "to call the other API").request
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(
+            chats={
+                _ABANDONED_KEY: RecurringChatEntry(
+                    chat_id=chat_id,
+                    recurrence=2,
+                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                    last_request=None,
+                    in_flight=None,
+                    abandoned_requests=(abandoned.request_id,),
+                )
+            }
+        )
+    )
+    messenger = RecordingMngrMessenger()
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger, recurring_chats_store=pointer_store)
+    seed_agent_state(manager, chat_id, name="Inbox-sweep")
+    manager.note_agent_list_known()
+    client = create_application(build_test_state(agent_manager=manager, secret_requests=secret_requests)).test_client()
+
+    late = client.post(f"/api/secret-requests/{abandoned.request_id}/submit", json={"values": {"SVC_TOKEN": "v"}})
+
+    assert (late.status_code, late.get_json()["is_notice_delivered"]) == (200, True)
+    assert messenger.sent == []
+    assert pointer_store.read().chats[_ABANDONED_KEY].abandoned_requests == ()
+
+    answered = client.post(f"/api/secret-requests/{current.request_id}/submit", json={"values": {"OTHER_TOKEN": "w"}})
+
+    assert answered.status_code == 200
+    [(sent_to, notice)] = messenger.sent
+    assert sent_to == chat_id
+    assert notice.startswith("Secret stored: ") and f"request_id: {current.request_id}" in notice
