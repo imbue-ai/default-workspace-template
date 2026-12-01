@@ -32,7 +32,7 @@ kbd {
 [data-part="window-title"] {
   padding: 0 6px;
   background: #ffffff;
-  font-family: var(--font-display);
+  font-family: var(--theme-display);
   font-size: 12px;
   font-weight: 400;
   line-height: 19px;
@@ -119,7 +119,7 @@ kbd {
    button wears the thick ring Return would press. Icon-only buttons are bare glyphs that invert
    while pressed. */
 [data-part="button"] {
-  font-family: var(--font-display);
+  font-family: var(--font-control);
   font-weight: 400;
   color: #000000;
   background: #ffffff;
@@ -181,7 +181,7 @@ kbd {
 }
 /* A button that destroys something says so in the danger colour, on the theme's own face. */
 [data-part="button"]:is([data-variant="destructive"], [data-variant="ghost-destructive"]) {
-  color: var(--c-danger);
+  color: var(--danger-surface);
 }
 
 /* Check boxes: a white 12-pixel box with a one-pixel black edge, crossed by an X when checked, as System 7
@@ -237,7 +237,7 @@ select {
   border-radius: 0;
   box-shadow: 1px 1px 0 #000000;
   padding: 2px 0;
-  font-family: var(--font-display);
+  font-family: var(--font-control);
 }
 [data-part="menu-item"] {
   border-radius: 0;
@@ -245,9 +245,8 @@ select {
 [data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) {
   background: #000000;
   color: #ffffff;
-  /* The accent is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
-  --c-accent: #ffffff;
-  --c-accent-hover: #ffffff;
+  /* The primary is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
+  --primary-surface: #ffffff;
 }
 /* Only the text inside turns: a dot drawn in a colour other than the accent keeps it. */
 [data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) * {
@@ -267,7 +266,7 @@ select {
 /* The taskbar: a white strip ruled off from the desktop, the window you are in inverted. */
 [data-part="taskbar"] {
   border-top: 1px solid #000000;
-  font-family: var(--font-display);
+  font-family: var(--font-control);
 }
 [data-part="taskbar-entry"] {
   border-radius: 0;
@@ -300,9 +299,8 @@ select {
 [data-part="list-row"][aria-current="true"] {
   background: #000000;
   color: #ffffff;
-  /* The accent is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
-  --c-accent: #ffffff;
-  --c-accent-hover: #ffffff;
+  /* The primary is the selection's own colour, so a switch or dot drawn in it turns white with the text. */
+  --primary-surface: #ffffff;
 }
 /* Only the text inside turns: a status dot drawn in a colour other than the accent keeps it. */
 [data-part="list-row"][aria-current="true"] * {
@@ -329,4 +327,9 @@ select {
 [data-part="avatar"][data-avatar-kind="image"] {
   filter: grayscale(1) contrast(8);
   image-rendering: pixelated;
+}
+
+/* Chicago on titles and headings, as on the Mac. */
+[data-part="dialog-title"] {
+  font-family: var(--theme-display);
 }

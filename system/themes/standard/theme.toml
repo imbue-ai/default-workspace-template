@@ -1,9 +1,10 @@
-# The standard look, and the base every other theme starts from. Its tokens are the defaults compiled into
-# every app (system/libs/workspace_ui/src/base.css and the shell's theme/default.css), so it has no style files.
-contract = 1
+# The standard look, shown as "Imbue", and the base every other theme starts from. Its tokens are the defaults
+# compiled into every app (system/libs/workspace_ui/src/tokens.css and the shell's theme/default.css), so it has no
+# style files. Its colours come from the workspace colour.
+contract = 2
 id = "standard"
-name = "Standard"
-description = "The workspace's own look: warm neutrals, a green accent, and hand-drawn two-color icon tiles."
+name = "Imbue"
+description = "Imbue's own look: warm neutrals, every colour derived from the workspace's, and hand-drawn two-color icon tiles."
 
 [icons]
 guide = "icons/guide.md"
