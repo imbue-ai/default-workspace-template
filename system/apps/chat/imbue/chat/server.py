@@ -1827,8 +1827,10 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
 _AGENT_FILES_UPGRADE_TIMEOUT_SECONDS: Final[float] = 120.0
 _LEAVE_STOPPED_UPGRADE_PLAN: Final[str] = "LEAVE_STOPPED"
 _UNSUPPORTED_UPGRADE_SKIP_KIND: Final[str] = "UNSUPPORTED"
-# Failed steps that come after ``mngr upgrade`` has swapped the files and started the agent.
-_UPGRADE_STEPS_FAILED_AFTER_THE_RESTART: Final[frozenset[str]] = frozenset({"READY", "UNLOCK"})
+# Failed steps that come after ``mngr upgrade`` has swapped the files.
+_UPGRADE_STEPS_FAILED_AFTER_THE_SWAP: Final[frozenset[str]] = frozenset({"READY", "UNLOCK"})
+# The failed step that comes after ``mngr upgrade`` has also started the agent.
+_UPGRADE_STEP_FAILED_AFTER_THE_START: Final[str] = "READY"
 # A command ``mngr upgrade`` suggests, such as ``; re-create it with `mngr create a --reuse --update` ``.
 _UPGRADE_COMMAND_HINT_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
@@ -1839,7 +1841,7 @@ class _AgentFilesUpgradeResult(FrozenModel):
     """What ``mngr upgrade`` did with the agent an interrupt restarts."""
 
     agent_files: AgentFilesUpgrade = Field(description="What it did with the agent's mngr-written files")
-    detail: str = Field(description="Why it left them as they were; empty otherwise")
+    detail: str = Field(description="Why it left them as they were, or what failed after it rewrote them; else empty")
     is_restarted: bool = Field(description="Whether it restarted the agent")
 
 
@@ -1876,6 +1878,8 @@ def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
             continue
         upgrade = _agent_files_upgrade_of(event) if isinstance(event, dict) else None
         if upgrade is not None:
+            if upgrade.agent_files is AgentFilesUpgrade.UPGRADED and upgrade.detail:
+                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_name, upgrade.detail)
             return upgrade
     if result.is_timed_out:
         detail = f"mngr upgrade did not finish within {_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS:g} s"
@@ -1904,8 +1908,12 @@ def _agent_files_upgrade_of(event: Mapping[str, Any]) -> _AgentFilesUpgradeResul
                 detail=_UPGRADE_COMMAND_HINT_PATTERN.sub("", str(event.get("detail") or "")),
                 is_restarted=False,
             )
-        case "agent_failed" if event.get("step") in _UPGRADE_STEPS_FAILED_AFTER_THE_RESTART:
-            return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.UPGRADED, detail="", is_restarted=True)
+        case "agent_failed" if event.get("step") in _UPGRADE_STEPS_FAILED_AFTER_THE_SWAP:
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UPGRADED,
+                detail=f"{str(event.get('step')).lower()}: {event.get('error_message')}",
+                is_restarted=event.get("step") == _UPGRADE_STEP_FAILED_AFTER_THE_START,
+            )
         case "agent_failed":
             return _AgentFilesUpgradeResult(
                 agent_files=AgentFilesUpgrade.FAILED,
