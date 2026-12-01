@@ -111,7 +111,7 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
     // A notice being sent is drawn like the transcript row it becomes, as a sending bubble is.
     const rowClass = [
       "queued-message queued-notice",
-      queued.is_sending === true ? null : "opacity-85",
+      queued.is_sending === true ? null : "opacity-dimmed",
       isInGroup ? null : NOTICE_ROW_SPACING_CLASS,
     ]
       .filter((part) => part !== null)
@@ -138,12 +138,12 @@ function renderQueuedBubble(queued: QueuedMessage, isInGroup: boolean, run: Pend
     );
   }
   const isContinued = continuesPendingRun(run, author);
-  // opacity-85: the not-yet-sent muting; no bottom margin (the group's own gap
+  // opacity-dimmed: the not-yet-sent muting; no bottom margin (the group's own gap
   // is the rhythm between queued bubbles).
   return m(
     "div",
     { class: `${userMessageRowClass(author)} queued-message`, key: `queued-${queued.queued_id}` },
-    renderUserBubble(author, renderUserBubbleContent(cls.body), { isContinued, bubbleExtraClass: "opacity-85" }),
+    renderUserBubble(author, renderUserBubbleContent(cls.body), { isContinued, bubbleExtraClass: "opacity-dimmed" }),
   );
 }
 
@@ -191,7 +191,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
         "span",
         {
           class:
-            "queued-header-label min-w-0 truncate type-caption font-medium tracking-[0.02em] text-content-secondary",
+            "queued-header-label min-w-0 truncate type-caption font-medium text-content-secondary",
         },
         "Queued messages",
       ),
@@ -201,7 +201,7 @@ export function renderQueuedMessages(chatId: string, run: PendingBubbleRun = clo
         "span",
         {
           class:
-            "queued-info shrink-0 cursor-help type-caption text-content-secondary opacity-70 hover:opacity-100",
+            "queued-info shrink-0 cursor-help rounded-full type-caption text-content-faint hover:text-content-secondary focus-ring-gap",
           tabindex: 0,
           ...hoverTooltipAttrs(QUEUED_INFO_TOOLTIP, "above"),
           "aria-label": QUEUED_INFO_TOOLTIP,

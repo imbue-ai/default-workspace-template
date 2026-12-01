@@ -158,15 +158,15 @@ const INPUT_BOX_CLASS =
  *  width, with the paperclip and the toolbar on a row under it, and any attachments on a row between the two. */
 const MESSAGE_ROW_CLASS =
   "message-input-row group/row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-0.5 " +
-  "data-[stacked]:gap-y-0.5";
+  "data-stacked:gap-y-0.5";
 
 const ATTACH_BUTTON_CLASS =
-  "message-input-attach-button col-start-1 row-start-1 shrink-0 group-data-[stacked]/row:row-start-2 " +
-  "group-data-[attachments]/row:row-start-3!";
+  "message-input-attach-button col-start-1 row-start-1 shrink-0 group-data-stacked/row:row-start-2 " +
+  "group-data-attachments/row:row-start-3!";
 
 const TOOLBAR_CLASS =
   "message-input-toolbar col-start-3 row-start-1 flex shrink-0 items-center gap-1 justify-self-end " +
-  "group-data-[stacked]/row:row-start-2 group-data-[attachments]/row:row-start-3!";
+  "group-data-stacked/row:row-start-2 group-data-attachments/row:row-start-3!";
 
 const ATTACHMENT_DETAIL_CLASS = "composer-attachment-detail truncate type-micro";
 
@@ -2471,7 +2471,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                     class:
                       "message-input-textbox col-start-2 row-start-1 w-full resize-none border-none bg-transparent " +
                       "px-1 py-1 type-body text-content focus:outline-none " +
-                      "placeholder:text-content-faint group-data-[stacked]/row:col-span-3 group-data-[stacked]/row:col-start-1 " +
+                      "placeholder:text-content-faint group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-disabled",
                     // A switch off a room holds the message like any switch, so its wording comes first.
                     placeholder:

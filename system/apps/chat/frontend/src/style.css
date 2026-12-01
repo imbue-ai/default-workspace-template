@@ -16,6 +16,9 @@
    (views/participant-picture.ts). */
 :root {
   --width-face-gutter: 32px;
+  /* Where the agent's text starts outside a bubble: the face column plus a bubble's left padding
+     (views/machine-bubbles.ts AGENT_TEXT_EDGE_CLASS). */
+  --width-agent-text-edge: calc(var(--width-face-gutter) + --spacing(4));
 }
 
 /* The chat root's list (root/ChatRail.ts): a chat that is working wears a dot that breathes,
@@ -458,7 +461,7 @@
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   /* A face must be its own stacking context, or a z-indexed descendant (a transcript row's
-     z-[2], a timeline bullet) stacks in the turner's context instead and is painted mirrored
+     z-2, a timeline bullet) stacks in the turner's context instead and is painted mirrored
      over the other face: WebKit and Firefox draw it there, Chromium happens not to. */
   isolation: isolate;
   /* Each face paints the surface, so the card reads as one solid object mid-turn rather than
@@ -890,8 +893,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Still after the beat, but at once rather than fading. */
   .message-list-skeleton {
-    animation-duration: 0ms;
+    animation-timing-function: steps(1, start);
   }
 }
 

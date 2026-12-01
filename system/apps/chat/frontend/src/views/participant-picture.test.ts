@@ -39,7 +39,7 @@ describe("participantPicture", () => {
     expect(frame?.className).toContain("text-primary-content");
     expect(frame?.textContent).toBe("B");
     const neutral = render(participantPicture({ name: "Bob", pictureUrl: null, color: null, size: 24 }));
-    expect(neutral.querySelector<HTMLElement>("[data-participant-picture]")?.className).toContain("bg-neutral-hover");
+    expect(neutral.querySelector<HTMLElement>("[data-participant-picture]")?.className).toContain("bg-neutral-subtle-surface");
     // A picture is drawn as it is, whatever the colour.
     const pictured = render(
       participantPicture({ name: "Bob", pictureUrl: "https://p.example/b.png", color: "#3b5ba9", size: 24 }),

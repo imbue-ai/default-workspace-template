@@ -15,6 +15,7 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
@@ -314,9 +315,8 @@ function renderPicker(dialog: OpenDialog): m.Children {
         )
       : null,
     option !== null && option.supports_fast
-      ? m("label", { class: "switch-dialog-fast flex items-center gap-1.5 type-caption" }, [
-          m("input", {
-            type: "checkbox",
+      ? m("label", { class: "switch-dialog-fast flex items-center gap-2 type-body" }, [
+          m(Checkbox, {
             checked: dialog.fast,
             onchange: (event: Event) => {
               dialog.fast = (event.target as HTMLInputElement).checked;

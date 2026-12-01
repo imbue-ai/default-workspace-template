@@ -58,8 +58,8 @@ export interface SuggestionStripAttrs {
 const PILLS_CLASS = "suggestion-strip-pills ml-auto flex w-fit max-w-full flex-col items-stretch gap-1.5";
 
 const QUIET_LINK_CLASS =
-  "cursor-pointer type-caption text-content-faint hover:text-content-secondary hover:underline " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selected";
+  "cursor-pointer rounded-xs type-caption text-content-faint hover:text-content-secondary hover:underline " +
+  "active:text-content focus-ring-gap";
 
 // One height whatever it holds, so a set that arrives moves nothing. What it holds sits at its right end.
 const LINE_CLASS = "suggestion-line flex h-5 w-full items-center justify-end";

@@ -57,7 +57,7 @@ function renderPane(marker: string, text: string, extra = ""): m.Vnode {
       { class: "overflow-x-auto" },
       m(
         "code",
-        { class: "font-mono type-caption break-all whitespace-pre-wrap" },
+        { class: "type-caption type-literal break-all whitespace-pre-wrap" },
         text,
       ),
     ),

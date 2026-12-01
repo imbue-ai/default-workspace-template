@@ -111,7 +111,7 @@ export function ChatDrawer(): m.Component<ChatDrawerAttrs> {
     view({ attrs }) {
       onDismiss = attrs.onDismiss;
       isCovered = attrs.isCovered;
-      return m("div", { class: "chat-drawer absolute inset-0 z-(--layer-floating)", "data-chat-drawer": "" }, [
+      return m("div", { class: "chat-drawer absolute inset-0 z-floating", "data-chat-drawer": "" }, [
         m("div", {
           class: "chat-drawer-scrim absolute inset-0 bg-transparent",
           onclick: () => attrs.onDismiss(),

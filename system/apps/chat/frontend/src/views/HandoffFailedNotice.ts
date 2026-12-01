@@ -8,6 +8,7 @@
  */
 
 import m from "mithril";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
@@ -73,22 +74,19 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
         }
       }
 
+      // A danger banner; its content is a column of its own, since the banner lays out one row.
       return m(
         "div",
         {
-          class:
-            "handoff-failed-notice mx-auto mb-3 flex w-full max-w-(--width-message-column) flex-col gap-2 " +
-            "rounded-md border border-transparent bg-danger-subtle-surface p-3",
+          class: `${bannerClass("handoff-failed-notice", "danger")} mx-auto mb-3 w-full max-w-(--width-message-column)`,
           role: "alert",
         },
-        [
-          m("p", { class: "handoff-failed-title type-label text-danger-surface" }, title),
+        m("div", { class: "flex min-w-0 flex-1 flex-col gap-2 py-1" }, [
+          m("p", { class: "handoff-failed-title type-label" }, title),
           m(
             "pre",
             {
-              class:
-                "handoff-failed-reason max-h-40 overflow-auto font-mono type-caption " +
-                "whitespace-pre-wrap text-content",
+              class: "handoff-failed-reason max-h-40 overflow-auto type-caption type-literal whitespace-pre-wrap",
             },
             handoff.error ??
               (handoff.failed_step === "model" ? "The model could not be set." : "The agent could not be started."),
@@ -136,7 +134,7 @@ export function HandoffFailedNotice(): m.Component<{ chatId: string }> {
             ),
           ]),
           retryError !== null ? m("p", { class: "handoff-retry-error type-body text-danger-surface" }, retryError) : null,
-        ],
+        ]),
       );
     },
   };

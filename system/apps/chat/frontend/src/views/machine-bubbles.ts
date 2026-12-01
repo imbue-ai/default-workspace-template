@@ -18,7 +18,7 @@ import { StudioPicker } from "./StudioPickers";
 
 /** The bubbles' text edge, for a line of the agent's that stands outside a stretch (the status row under a person's
  *  turn, a notice not yet on the transcript): the face column plus a bubble's left padding. */
-export const AGENT_TEXT_EDGE_CLASS = "ml-[calc(var(--width-face-gutter)+1rem)]";
+export const AGENT_TEXT_EDGE_CLASS = "ml-(--width-agent-text-edge)";
 
 /** The bubbles' text edge, for a piece inside a stretch's column. */
 export const STRETCH_TEXT_EDGE_CLASS = "pl-4";

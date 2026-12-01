@@ -66,7 +66,7 @@ export const ROW_CHEVRON = "shrink-0 text-content-faint";
 export const ROW_WRAP = "group/conn relative";
 
 // The effort slider
-export const EFFORT_VALUE = "type-caption text-content";
+export const EFFORT_VALUE = "text-content";
 /** Wraps the track so the level dots can be positioned over it; a bare slider gives no clue
  *  where the levels are. */
 export const SLIDER_WRAP = "relative flex h-4 w-32 items-center";
@@ -148,7 +148,7 @@ export const SWITCH_OFF = "bg-(--border-strong)";
  *  ring and placeholder match every other text field in the workspace. The margin is BELOW it,
  *  separating it from the list it filters -- above it the submenu's own padding is the gap. */
 export const SEARCH_WRAP = "relative mx-1.5 mb-1.5";
-export const SEARCH_ICON = "pointer-events-none absolute left-2.5 top-1/2 z-(--layer-content) -translate-y-1/2 text-content-faint";
+export const SEARCH_ICON = "pointer-events-none absolute left-2.5 top-1/2 z-content -translate-y-1/2 text-content-faint";
 /** Room for the magnifier. */
 export const SEARCH_INPUT_EXTRA = "py-0 pl-8";
 /** The list under the search field, the part of the submenu that scrolls. A slim, always-visible

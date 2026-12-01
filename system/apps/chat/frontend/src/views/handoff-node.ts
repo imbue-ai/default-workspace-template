@@ -164,7 +164,7 @@ export function renderHandoffNode(
       // The boundary between the two agents' segments, once the switch has landed, pulled left under the bullet
       // so it spans the row.
       status === "done"
-        ? m("div", { class: "pv-handoff-rule mt-3.5 -ml-[30px] h-2 border-t border-subtle", "aria-hidden": "true" })
+        ? m("div", { class: "pv-handoff-rule mt-3.5 -ml-7.5 h-2 border-t border-subtle", "aria-hidden": "true" })
         : null,
     ]),
   ]);

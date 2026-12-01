@@ -50,15 +50,16 @@ const ParticipantPicture: m.ClosureComponent<ParticipantPictureAttrs> = () => {
       const hasPicture = pictureUrl !== null && pictureUrl !== failedUrl;
       const color = attrs.color ?? null;
       const isColored = !hasPicture && color !== null;
-      const style =
-        `width: ${attrs.size}px; height: ${attrs.size}px; font-size: ${Math.round(attrs.size * 0.5)}px` +
-        (isColored ? `; background-color: ${color}` : "");
+      // The size is the caller's geometry and the colour is the person's own (data), so both ride inline; the
+      // monogram is caption at medium, or micro on a picture too small to hold it.
+      const style = `width: ${attrs.size}px; height: ${attrs.size}px` + (isColored ? `; background-color: ${color}` : "");
+      const monogramRole = attrs.size >= TURN_FACE_SIZE_PX ? "type-caption" : "type-micro";
       return m(
         "span",
         {
           class:
-            "participant-picture flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full " +
-            (isColored ? "font-bold text-primary-content " : "bg-neutral-hover font-medium text-content-secondary ") +
+            `participant-picture flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full ${monogramRole} font-medium ` +
+            (isColored ? "text-primary-content " : "bg-neutral-subtle-surface text-content-secondary ") +
             (attrs.extra ?? ""),
           style,
           title: attrs.name,
