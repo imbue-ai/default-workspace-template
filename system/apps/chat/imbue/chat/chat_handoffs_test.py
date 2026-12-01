@@ -70,6 +70,7 @@ from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
 from imbue.chat.testing import EventsReader
 from imbue.chat.testing import FakeHandoffWorkspace
 from imbue.chat.testing import write_failing_mngr_binary
+from imbue.chat.testing import write_summary_for_request
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -899,7 +900,7 @@ def test_the_successor_is_created_while_the_retiring_agent_stops_and_measured_on
     assert record.agents[0].final_event_count == 3
 
 
-def _read_as_stopped(workspace: _FakeWorkspace, agent_id: str) -> None:
+def _read_as_stopped(workspace: FakeHandoffWorkspace, agent_id: str) -> None:
     """What the observe stream does after the drain restarts a claude agent: it reports the restart's stop once the
     new process is already up, so the agent reads STOPPED while it runs."""
     state = workspace.agents[agent_id]
