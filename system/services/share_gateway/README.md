@@ -436,7 +436,10 @@ event envelope (`type` `gateway_request_count`, `source` `gateway_requests`):
   `foreign_host`, `origin`, `agent_access_unconfigured`, `agent_token`,
   `no_session`, `grants_misconfigured` and `no_grant`. A redirect to the
   broker counts as `denied:no_session`; a CORS preflight of the hosted chrome
-  that reaches the auth step counts as allowed by nobody. At the machine
+  that reaches the auth step counts as allowed by nobody. A page load that
+  names the session's own account (`imbue_expected_user_id`) counts as
+  allowed under that session when it is sent on without the name, and the
+  request it is sent on to is counted again on its own. At the machine
   origin a visitor's request counts as `denied:no_grant` and a bearer token's
   as `denied:agent_token`.
 - `timestamp` is the window's end, when the count became final; a replay of
