@@ -3,14 +3,14 @@
 A draft stays on screen until the reply it previews lands in the transcript, and a source of
 drafts keeps showing a reply for a moment after that (a terminal between turns, a live
 connection until its turn ends), so each draft is compared with the latest replies the
-transcript holds and dropped when it matches one. The comparison ignores everything but
-letters and digits, and code-fence languages, since a draft read back off a terminal cannot
-restore heading levels, fence languages, or list markers exactly.
+transcript holds and dropped when it matches one. ``is_landed_reply`` compares the start of a
+draft by its letters and digits alone, without code-fence languages.
 
-A terminal changes more than punctuation, so a draft read off one is compared by its words
-instead (``is_landed_terminal_reply``): Claude's terminal draws a bare URL as a link the reverse mapping
-writes out as ``[url](url)``, renumbers a list written ``1. 1. 1.``, and interleaves the lines of
-table cells that wrap. Each keeps the reply's words while moving its letters.
+A draft read off a terminal is compared by its words instead (``is_landed_terminal_reply``), since
+the terminal changes more than punctuation: Claude's terminal loses heading levels and fence
+languages, draws a bare URL as a link the reverse mapping writes out as ``[url](url)``, renumbers a
+list written ``1. 1. 1.``, and interleaves the lines of table cells that wrap. Each keeps the reply's
+words while moving its letters.
 """
 
 import re
