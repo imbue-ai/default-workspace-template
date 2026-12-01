@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StudioVoiceRequest } from "./studioBridge";
 import { openStudioVoicePort } from "./studioPort";
 import { fakeStudioBridge } from "./testing/studioBridge";
@@ -107,6 +107,38 @@ describe("a port over the studio voice bridge", () => {
       expect(malformed.errors, JSON.stringify(answer)).toEqual([
         "The speech service answered the connection with something unreadable",
       ]);
+    }
+  });
+
+  it("takes an app that never answers the connect for one that cannot be reached, ten seconds on", async () => {
+    vi.useFakeTimers();
+    try {
+      const silent = open();
+      silent.port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(silent.errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(silent.errors).toEqual(["The speech service did not answer the connection"]);
+      // An answer that comes after all is let go rather than used.
+      silent.studio.connection().accept();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(silent.studio.connection().posted).toEqual([]);
+      expect(silent.studio.connection().isClosedByPage).toBe(true);
+
+      // An answer in time, or the page letting go first, leaves no timer behind.
+      const prompt = open();
+      await vi.advanceTimersByTimeAsync(0);
+      prompt.studio.connection().accept();
+      await vi.advanceTimersByTimeAsync(0);
+      const letGo = open();
+      await vi.advanceTimersByTimeAsync(0);
+      letGo.port.close?.();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(prompt.errors).toEqual([]);
+      expect(letGo.errors).toEqual([]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

@@ -134,10 +134,10 @@ interface StudioVoiceBridge {
 - `src/studioPort.ts` makes that connection a port the worker's client already
   speaks to. What the page posts waits until the connection is made. A message
   from the app is checked, whole, against the protocol (`isWorkerMessage`)
-  before anything sees it. A refusal, a failed `connect`, a message that is not
-  the protocol's, a message the bridge cannot carry, and the app closing the
-  connection all reach the client as the port's error, which it takes for a lost
-  worker. The bridge copies audio rather than moving it, so a job's samples are
+  before anything sees it. A refusal, a `connect` that fails or goes unanswered
+  for 10 seconds, a message that is not the protocol's, a message the bridge
+  cannot carry, and the app closing the connection all reach the client as the
+  port's error, which it takes for a lost worker. The bridge copies audio rather than moving it, so a job's samples are
   still the page's after it is sent, and can be sent again.
 - A change to a message in `workerProtocol.ts` that an app built for the version
   before could not serve must raise `ENGINE_PROTOCOL_VERSION`; such an app then

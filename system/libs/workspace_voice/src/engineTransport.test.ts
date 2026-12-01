@@ -67,10 +67,11 @@ describe("choosing a transport", () => {
     expect(await transport.probe(OPTIONS)).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
     // Asking what the service would cost starts nothing; only a port connects.
     expect(studio.connects).toEqual([]);
-    transport.openPort("moonshine-base");
+    const port = transport.openPort("moonshine-base");
     await Promise.resolve();
     expect(studio.connects.length).toBe(1);
     expect(studio.connection().request).toEqual({ protocol: 1, engine: IDENTITY });
+    port.close?.();
   });
 
   it("is the page's own worker on any answer but an offer of the protocol it speaks, whole", async () => {
