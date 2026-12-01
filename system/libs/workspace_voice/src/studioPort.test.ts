@@ -41,4 +41,25 @@ describe("a port over the studio voice bridge", () => {
     ]);
     expect(errors).toEqual([]);
   });
+
+  it("keeps what the page posts until the connection is made, then sends it in order, and the rest at once", async () => {
+    const { studio, port } = open();
+    const audio = new Float32Array([1, 2, 3]).buffer;
+    port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" });
+    port.postMessage({ type: "transcribe", id: 1, audio }, [audio]);
+    await settled();
+    expect(studio.connection().posted).toEqual([]);
+    studio.connection().accept();
+    await settled();
+    expect(studio.connection().posted).toEqual([
+      { type: "load", engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" },
+      { type: "transcribe", id: 1, audio },
+    ]);
+    // The bridge copies what it is handed, so the buffer goes as it is and stays the page's.
+    expect(audio.byteLength).toBe(12);
+    const next = new Float32Array(4).buffer;
+    port.postMessage({ type: "transcribe", id: 2, audio: next }, [next]);
+    expect(studio.connection().posted.length).toBe(3);
+    expect(studio.connection().posted[2]).toEqual({ type: "transcribe", id: 2, audio: next });
+  });
 });
