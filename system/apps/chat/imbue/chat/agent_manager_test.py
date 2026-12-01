@@ -220,6 +220,7 @@ from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.testing import CONTINUE_CHAT_TEMPLATE_PATH
+from imbue.chat.testing import EventsReader
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import ScriptedMngr
@@ -15935,3 +15936,185 @@ def test_when_mngr_cannot_be_started_after_a_commit_the_workers_step_is_logged_a
     worker_warning = next(index for index, line in enumerate(warnings) if worker_id in line)
     prune_warning = next(index for index, line in enumerate(warnings) if "pruned" in line)
     assert worker_warning < prune_warning
+
+
+_LEFT_REQUEST_ID: Final[str] = "run-2"
+_LEFT_HANDOFF_ID: Final[str] = "5e771e0f2b3c4d5e"
+_LEFT_STARTED_AT: Final[datetime] = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+_GENUINE_TURN: Final[dict[str, Any]] = {
+    "event_id": "n-1",
+    "type": "user_message",
+    "timestamp": "2026-12-01T09:00:30+00:00",
+}
+
+
+class _CallLeftInFlight(FrozenModel):
+    """A key's chat as a restart in the middle of its second call finds it, and the manager built over it."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    manager: AgentManager
+    pointer_store: InMemoryRecurringChatsStore
+    record_store: InMemoryChatRecordStore
+    chat_id: ChatId
+    next_agent_id: str
+    entry: RecurringChatEntry
+    call: RecurrenceCall
+    sender: _LoggingSender
+
+
+def _call_left_in_flight(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    *,
+    is_call_on_record: bool = True,
+    previous_name: str = _DIGEST_CHAT_NAME,
+    next_agent_events: list[dict[str, Any]] | None = None,
+) -> _CallLeftInFlight:
+    """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
+    written down in the pointer file, and in the record when ``is_call_on_record``; the previous agent under
+    ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
+    None. The manager is built with mngr listing exactly these agents, and is not started."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    next_agent_id = f"agent-{uuid4().hex}"
+    account_id = _signed_in_anthropic_account()
+    call = _digest_call(request_id=_LEFT_REQUEST_ID)
+    previous_entry = make_chat_agent_entry(1, chat_id, is_archived=False, account_id=account_id)
+    handoff = replacement_handoff_record(
+        handoff_id=_LEFT_HANDOFF_ID,
+        request_id=_LEFT_REQUEST_ID,
+        started_at=_LEFT_STARTED_AT,
+        account=resolve_account(account_id),
+        harness=HarnessType.CLAUDE,
+        retiring=previous_entry,
+        next_agent_id=next_agent_id,
+        chat_name=_DIGEST_CHAT_NAME,
+        chat_title=_DIGEST_CHAT_TITLE,
+        project_label="inbox",
+    )
+    record_store = InMemoryChatRecordStore()
+    if is_call_on_record:
+        record_store.write(ChatRecord(chat_id=chat_id, agents=(previous_entry,), handoff=handoff))
+    entry = RecurringChatEntry(
+        chat_id=chat_id,
+        recurrence=1,
+        started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+        last_request=FinishedRecurrenceRequest(
+            request_id=_DIGEST_FIRST_REQUEST_ID,
+            answer=StartedRecurrenceAnswer(
+                outcome=RecurrenceOutcome.STARTED,
+                agent_id=chat_id,
+                recurrence=1,
+                is_chat_created=True,
+                is_busy_replaced=False,
+                opening_event_id=None,
+            ),
+        ),
+        in_flight=RecurrenceCallInFlight(
+            request_id=_LEFT_REQUEST_ID,
+            handoff_id=_LEFT_HANDOFF_ID,
+            next_agent_id=next_agent_id,
+            recipe=call.recipe,
+            opening_message=call.opening_message,
+            account=None,
+            interrupt=False,
+            is_busy_replaced=False,
+        ),
+        abandoned_requests=(),
+    )
+    pointer_store = InMemoryRecurringChatsStore(recurring_chats=RecurringChatsFile(chats={_DIGEST_KEY: entry}))
+    previous_labels = {
+        "display_name": _DIGEST_CHAT_TITLE,
+        "routine": "morning-digest",
+        "project": "inbox",
+        "account": account_id,
+        RECURRENCE_ID_LABEL_KEY: f"recurrence-{chat_id}",
+        RECURRENCE_SEQ_LABEL_KEY: "1",
+    }
+    listing = [_listed_agent(tmp_path, chat_id, previous_name, previous_labels)]
+    transcripts: dict[str, list[dict[str, Any]]] = {
+        chat_id: [{"event_id": "e-1", "type": "user_message", "timestamp": "2026-11-30T09:00:00+00:00"}]
+    }
+    if next_agent_events is not None:
+        next_labels = {
+            "display_name": _DIGEST_CHAT_TITLE,
+            "routine": "morning-digest",
+            "project": "inbox",
+            "account": account_id,
+            "chat_id": chat_id,
+            "chat_seq": "2",
+            RECURRENCE_ID_LABEL_KEY: f"recurrence-{next_agent_id}",
+            RECURRENCE_SEQ_LABEL_KEY: "2",
+        }
+        listing.append(_listed_agent(tmp_path, next_agent_id, _DIGEST_CHAT_NAME, next_labels))
+        transcripts[next_agent_id] = next_agent_events
+    manager, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=pointer_store,
+        chat_record_store=record_store,
+        agent_lister=lambda: listing,
+    )
+    sender = _LoggingSender(mngr=mngr)
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: EventsReader(transcripts.get(agent_info.id, [])),
+            drain_to_composer=lambda agent_info: "",
+            deliver=sender.deliver,
+        )
+    )
+    return _CallLeftInFlight(
+        manager=manager,
+        pointer_store=pointer_store,
+        record_store=record_store,
+        chat_id=chat_id,
+        next_agent_id=next_agent_id,
+        entry=entry,
+        call=call,
+        sender=sender,
+    )
+
+
+def _listed_agent(tmp_path: Path, agent_id: str, name: str, labels: dict[str, str]) -> AgentInfo:
+    return AgentInfo(
+        id=agent_id,
+        name=name,
+        state="RUNNING",
+        agent_state_dir=tmp_path / "agents" / agent_id,
+        claude_config_dir=tmp_path / "claude" / agent_id,
+        labels=labels,
+    )
+
+
+def _wait_until_no_call_in_flight(store: RecurringChatsStore) -> RecurringChatEntry | None:
+    wait_until_true(
+        lambda: (entry := store.read().chats.get(_DIGEST_KEY)) is None or entry.in_flight is None,
+        8,
+        "the call left in flight to be settled",
+    )
+    return store.read().chats.get(_DIGEST_KEY)
+
+
+def test_a_restart_that_finds_a_call_only_the_file_names_clears_it_with_no_mngr_command_and_keeps_no_answer(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.4 and 6.3: the call was cut short before it was written into the record, so nothing was done.
+    It is cleared, and an undo the restart caused stores no answer, so a repeat of the request starts the
+    recurrence."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, is_call_on_record=False)
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        mngr_lines_of_the_settle = mngr.lines()
+        answer_to_the_repeat = _started(left.manager.new_recurrence(_DIGEST_KEY, left.call))
+    finally:
+        left.manager.stop()
+
+    assert mngr_lines_of_the_settle == []
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+    assert answer_to_the_repeat.answer.recurrence == 2
