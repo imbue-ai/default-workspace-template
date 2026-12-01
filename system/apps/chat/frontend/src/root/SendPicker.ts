@@ -107,8 +107,8 @@ export function SendPicker(): m.Component<SendPickerAttrs> {
                       "aria-selected": row === highlightedRow ? "true" : "false",
                       "data-highlighted": row === highlightedRow ? "true" : "false",
                       class:
-                        menuRowClass({ extra: "rounded-sm type-body text-content" }) +
-                        (row === highlightedRow ? " bg-neutral-pressed" : ""),
+                        menuRowClass({ extra: "type-body text-content" }) +
+                        (row === highlightedRow ? " bg-neutral-hover" : ""),
                       ...MENU_ITEM_PART,
                       onpointerenter: () => {
                         highlightIndex = shown.indexOf(row);

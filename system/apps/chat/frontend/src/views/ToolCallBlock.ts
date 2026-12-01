@@ -20,6 +20,7 @@
 import m from "mithril";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import { appPartAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 
 /** A tool the agent called and what came back (an open tool chip's panel, a tool call written into markdown) is
  *  the chat's declared `tool-call` part (its app.toml `[theming]`), which themes may style. The system chips this
@@ -31,12 +32,12 @@ export const TOOL_CALL_PART = appPartAttrs("chat", "tool-call");
 const BLOCK_CLASS = "tool-call-block group/tool overflow-hidden rounded-sm border bg-surface-sunken";
 
 const HEADER_CLASS =
-  "tool-call-header flex cursor-pointer items-center gap-1.5 px-2.5 py-[3px] font-mono " +
-  "type-caption text-content-secondary select-none transition-colors duration-(--duration-base) hover:bg-neutral-hover";
+  "tool-call-header flex cursor-pointer items-center gap-1.5 px-2.5 py-0.5 " +
+  "type-caption type-literal text-content-secondary select-none transition-colors duration-base ease-out " +
+  "hover:bg-neutral-hover active:bg-neutral-pressed";
 
-// text-[10px]: icon glyph (the chevron), sized independently of the text scale.
 const CHEVRON_CLASS =
-  "tool-call-chevron inline-block text-[10px] transition-transform duration-(--duration-base) " +
+  "tool-call-chevron inline-flex transition-transform duration-base ease-out " +
   "group-[.tool-call-block--expanded]/tool:rotate-90";
 
 const DETAILS_CLASS = "tool-call-details hidden border-t group-[.tool-call-block--expanded]/tool:block";
@@ -148,7 +149,7 @@ export function renderToolBlock(options: {
           }
         },
       },
-      [m("span", { class: CHEVRON_CLASS }, "▸"), m("span", headerText)],
+      [m("span", { class: CHEVRON_CLASS }, m.trust(icon("chevron-right", { size: 12 }))), m("span", headerText)],
     ),
     // A failed call stays glanceable without a fetch: its stamped first line
     // rides the event and shows under the collapsed header.
@@ -157,7 +158,7 @@ export function renderToolBlock(options: {
           "div",
           {
             class:
-              "tool-call-error-snippet border-t px-2.5 py-[3px] font-mono type-caption text-danger-surface",
+              "tool-call-error-snippet border-t px-2.5 py-0.5 type-caption type-literal text-danger-surface",
           },
           errorSnippet,
         )

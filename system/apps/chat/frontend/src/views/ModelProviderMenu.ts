@@ -142,10 +142,9 @@ function convergingPickLabel(chat: ChatSnapshot): string | null {
 /** Past this many rows, a query rather than a scroll is the way to a model. */
 const MODEL_SEARCH_CAP = 100;
 
-/** The slider's filled portion, deepening with effort. It stops at 40% lightness: darker than
- *  that reads as near-black rather than as a deep green. */
+/** The slider's filled portion, deepening with effort: from the success family's pale step toward its solid. */
 function effortFillColor(fraction: number): string {
-  return `hsl(152 39% ${Math.round(70 - 30 * fraction)}%)`;
+  return `color-mix(in oklab, var(--success-surface) ${Math.round(40 + 60 * fraction)}%, var(--success-subtle-surface))`;
 }
 
 /** The chip with no provider signed in: it says so, and a press opens the provider chooser with ``intent``. */
@@ -410,7 +409,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             value: position,
             style:
               `background: linear-gradient(to right, ${effortFillColor(pct / 100)} ${pct}%, ` +
-              `var(--color-fill-hover) ${pct}%)`,
+              `var(--border-default) ${pct}%)`,
             oninput: (event: Event) => {
               draggingEffortIndex = Number((event.target as HTMLInputElement).value);
             },
@@ -479,8 +478,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, "Source view"),
         m(
           "span",
-          { class: `ml-auto ${css.switchClass("sm")} ${sourceView.on ? css.SWITCH_ON : css.SWITCH_OFF}` },
-          m("span", { class: css.switchKnobClass("sm", sourceView.on) }),
+          { class: `ml-auto ${css.SWITCH_TRACK} ${sourceView.on ? css.SWITCH_ON : css.SWITCH_OFF}` },
+          m("span", { class: css.switchKnobClass(sourceView.on) }),
         ),
       ],
     );
@@ -777,7 +776,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   /** A row of the submenu that is still fetching its contents. */
   function loadingRow(): m.Vnode {
     return m("div", { class: `${css.SUBMENU_EMPTY} flex items-center gap-2` }, [
-      m("span", { class: "pv-spinner" }),
+      m("span", { class: "spinner spinner--sm" }),
       "Loading models...",
     ]);
   }

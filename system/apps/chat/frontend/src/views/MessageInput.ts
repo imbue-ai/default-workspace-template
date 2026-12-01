@@ -1,5 +1,6 @@
 import m from "mithril";
 import { faceGutterInset } from "./participant-picture";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import type { SendFailureKind } from "@imbue/workspace-ui/src/models/request-error";
 import {
@@ -144,13 +145,13 @@ export const MAX_TEXTAREA_HEIGHT_PX = 240;
  * property. */
 
 /** The composer card. No shadow: it sits at the foot of its own pane
- *  rather than floating over the transcript. Focus thickens its border to 2px
- *  in the accent, taking the extra pixel out of the padding so nothing moves.
- *  Its corners are concentric with the buttons and chips inside: their 6px
- *  radius plus the padding and the border. */
+ *  rather than floating over the transcript. Focus takes its edge, as a field's
+ *  does: the 2px ring in the selection colour replaces the border, so nothing moves.
+ *  Its corners are a control's (radius lg). */
 const INPUT_BOX_CLASS =
-  "message-input-box flex flex-col gap-0.5 rounded-[13px] border bg-surface-raised p-1.5 " +
-  "[transition:border-color_150ms] focus-within:border-2 focus-within:border-selected focus-within:p-[5px]";
+  "message-input-box flex flex-col gap-0.5 rounded-lg border bg-surface-raised p-1.5 " +
+  "transition-[border-color] duration-base ease-out focus-within:border-selected focus-within:outline-2 " +
+  "focus-within:-outline-offset-1 focus-within:outline-selected";
 
 /** The text and its buttons: paperclip | text | toolbar. ``fitComposer`` sets ``data-stacked`` on the row once
  *  the text needs a second line or there are attachments (``data-attachments``); the text then takes the full
@@ -167,7 +168,15 @@ const TOOLBAR_CLASS =
   "message-input-toolbar col-start-3 row-start-1 flex shrink-0 items-center gap-1 justify-self-end " +
   "group-data-[stacked]/row:row-start-2 group-data-[attachments]/row:row-start-3!";
 
-const ATTACHMENT_DETAIL_CLASS = "composer-attachment-detail truncate text-[11px] leading-[1.3]";
+const ATTACHMENT_DETAIL_CLASS = "composer-attachment-detail truncate type-micro";
+
+/** A small round button on an attachment chip's top edge (remove, paste as text): an inverse solid, shown while the
+ *  chip is under the pointer or the button has the keyboard. Each caller adds its own horizontal place. */
+const CHIP_CORNER_BUTTON_CLASS =
+  "absolute -top-2.5 z-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full " +
+  "bg-inverse-surface text-inverse-content opacity-0 shadow-raised focus-ring-gap " +
+  "transition-[opacity,background-color] duration-base ease-out hover:bg-inverse-hover active:bg-inverse-pressed " +
+  "group-hover/chip:opacity-100 focus-visible:opacity-100";
 
 const COMPOSER_HINT_KEY_PREFIX = "composer-hint:";
 
@@ -560,9 +569,7 @@ function providerNotice(markerClass: string, sentence: string, onChoose: () => v
     "div",
     {
       oncreate: onShown,
-      class:
-        `${markerClass} mb-2 flex flex-row items-center justify-between gap-3 rounded-[13px] border ` +
-        "border-default bg-surface-sunken py-3 pr-3 pl-5 type-body text-content-secondary",
+      class: `${bannerClass(markerClass, "neutral")} mb-2 justify-between`,
     },
     [
       m("span", sentence),
@@ -1184,12 +1191,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           "button",
           {
             type: "button",
-            // z-10: above the strip's end fades, so a half-hidden chip's remove button stays usable.
-            // Centred on the corner inside the chip's 1px border, not on the border's outer edge.
-            class:
-              "composer-attachment-remove absolute -top-[9px] -right-[9px] z-10 inline-flex h-5 w-5 cursor-pointer " +
-              "items-center justify-center rounded-full bg-inverse-surface text-primary-content opacity-0 shadow-raised " +
-              "transition-opacity group-hover/chip:opacity-100 focus-visible:opacity-100",
+            // z-1: above the strip's end fades, so a half-hidden chip's remove button stays usable.
+            // Centred on the chip's corner.
+            class: `composer-attachment-remove -right-2.5 ${CHIP_CORNER_BUTTON_CLASS}`,
             "aria-label": "Remove attachment",
             ...hoverTooltipAttrs("Remove attachment", "above"),
             onclick: () => removeComposerAttachment(chatId, attachment.localId),
@@ -1203,18 +1207,14 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             "button",
             {
               type: "button",
-              class:
-                "composer-attachment-put-back absolute -top-[9px] right-[17px] z-10 inline-flex h-5 w-5 cursor-pointer " +
-                "items-center justify-center rounded-full bg-inverse-surface text-primary-content opacity-0 shadow-raised " +
-                "transition-opacity group-hover/chip:opacity-100 focus-visible:opacity-100",
+              class: `composer-attachment-put-back right-4 ${CHIP_CORNER_BUTTON_CLASS}`,
               "aria-label": "Paste as text",
               ...hoverTooltipAttrs("Paste as text", "above"),
               onclick: () => putPastedTextBack(attachment.localId),
             },
             m.trust(icon("edit", { size: 12, strokeWidth: 2.5 })),
           );
-    // The status modifier is an interpolated marker; the one status the look distinguishes (a
-    // failed upload's red border) rides beside it.
+    // The status modifier is an interpolated marker; a failed upload says so in its detail line, not its edge.
     const chipMarker = `composer-attachment composer-attachment--${attachment.status}`;
     if (isThumbnail) {
       return m(
@@ -1237,7 +1237,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                 {
                   class:
                     "composer-attachment-uploading absolute inset-0 flex items-center justify-center rounded-sm " +
-                    "bg-black/40 text-white",
+                    "bg-scrim text-inverse-content",
                   "aria-label": "Uploading",
                   role: "img",
                 },
@@ -1264,14 +1264,13 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         key: attachment.localId,
         class:
           `${chipMarker} group/chip relative flex ${ATTACHMENT_CHIP_HEIGHT_CLASS} max-w-[160px] flex-none items-center ` +
-          "gap-1 rounded-sm border bg-surface-sunken pr-1.5 pl-1 " +
-          (isError ? "border-transparent" : "border-subtle"),
+          "gap-1 rounded-sm border border-subtle bg-surface-sunken pr-1.5 pl-1",
       },
       [
         m(
           "span",
           {
-            class: "composer-attachment-icon inline-flex h-4 w-4 flex-none items-center justify-center text-content-secondary",
+            class: "composer-attachment-icon inline-flex size-icon-lg flex-none items-center justify-center text-content-secondary",
           },
           isUploading
             ? m("span", { class: "composer-attachment-uploading", "aria-label": "Uploading", role: "img" }, spinner)
@@ -1281,7 +1280,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           m(
             "span",
             {
-              class: "composer-attachment-name truncate type-caption leading-[1.3] text-content",
+              class: "composer-attachment-name truncate type-caption leading-tight text-content",
             },
             attachment.fileName,
           ),
@@ -2471,9 +2470,9 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                   m("textarea", {
                     class:
                       "message-input-textbox col-start-2 row-start-1 w-full resize-none border-none bg-transparent " +
-                      "px-1 py-1 font-sans type-body leading-[1.4] text-content focus:outline-none " +
+                      "px-1 py-1 type-body text-content focus:outline-none " +
                       "placeholder:text-content-faint group-data-[stacked]/row:col-span-3 group-data-[stacked]/row:col-start-1 " +
-                      "disabled:cursor-not-allowed disabled:opacity-60",
+                      "disabled:cursor-not-allowed disabled:opacity-disabled",
                     // A switch off a room holds the message like any switch, so its wording comes first.
                     placeholder:
                       isSwitchInTheWay && handoff !== null
@@ -2609,13 +2608,13 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       : null,
                     // The send button reads "Switch and send" while a pending lane differs from the
                     // chat's harness (spec 5.1): the next send moves the chat, so the button says so.
-                    // Otherwise it stays in place: the green send button, or with nothing it can send a
+                    // Otherwise it stays in place: the accent send button, or with nothing it can send a
                     // disabled ghost -- the bare arrow, faded.
                     canSendNow && switchTarget !== null
                       ? m(
                           Button,
                           {
-                            variant: "primary",
+                            variant: "accent",
                             sm: true,
                             extra: "message-input-send-button message-input-send-button--switch shrink-0",
                             ...hoverTooltipAttrs(`Switch this chat to ${switchTarget.label} and send`, "above"),
@@ -2634,7 +2633,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       : m(
                           Button,
                           {
-                            variant: canSendNow ? "primary" : "ghost",
+                            variant: canSendNow ? "accent" : "ghost",
                             icon: true,
                             sm: true,
                             extra: "message-input-send-button shrink-0",

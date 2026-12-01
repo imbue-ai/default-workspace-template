@@ -22,6 +22,7 @@ import {
 } from "./auth-recovery";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { getExpansionVersion, isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import type { PermissionResolution, RequestResolution, SecretResolution } from "./message-classification";
 import { isSkillExpansionUserMessage } from "./message-classification";
@@ -607,7 +608,7 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
           }
         },
       },
-      [m("span", { class: "tool-call-chevron" }, "\u25B8"), "thinking"],
+      [m("span", { class: "tool-call-chevron inline-flex" }, m.trust(icon("chevron-right", { size: 12 }))), "thinking"],
     ),
     body,
   ]);

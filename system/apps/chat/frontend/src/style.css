@@ -34,8 +34,8 @@
   animation: chat-rail-pulse 1.6s ease-in-out infinite;
 }
 
-/* A chat waiting on a background task wears a dashed accent ring that turns slowly: alive, but
-   not working. The strip's wait line (views/BackgroundTasksLine.ts) wears the same ring. Reduced
+/* A chat waiting on a background task wears a dashed ring in the primary that turns slowly: alive,
+   but not working. The strip's wait line (views/BackgroundTasksLine.ts) wears the same ring. Reduced
    motion holds it still. */
 @keyframes chat-rail-spin {
   to {
@@ -44,10 +44,10 @@
 }
 
 .chat-rail-dot--dashed {
-  width: 10px;
-  height: 10px;
+  width: --spacing(2.5);
+  height: --spacing(2.5);
   margin: -1px;
-  border: 1.5px dashed var(--color-accent);
+  border: 1.5px dashed var(--primary-surface);
   background: transparent;
   box-sizing: border-box;
   animation: chat-rail-spin 6s linear infinite;
@@ -61,19 +61,20 @@
 }
 
 /* The chat list's New chat button pulses while a coach mark points at it (root/newChatCoachMark.ts): a ring in
-   the accent colour that spreads and fades. Reduced motion holds the ring steady. */
+   the selection colour that spreads and fades, outside the focus ring's 2px gap. Reduced motion holds the ring
+   steady. */
 @keyframes coach-pulse {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-surface) 55%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--border-selected) 55%, transparent);
   }
   to {
-    box-shadow: 0 0 0 8px transparent;
+    box-shadow: 0 0 0 --spacing(2) transparent;
   }
 }
 
 .coach-pulse {
-  outline: 2px solid var(--primary-surface);
-  outline-offset: 1px;
+  outline: var(--focus-width) solid var(--border-selected);
+  outline-offset: 2px;
   animation: coach-pulse 1.4s ease-out infinite;
 }
 
@@ -92,10 +93,14 @@
   }
 }
 
+.chat-drawer-panel {
+  animation: chat-drawer-in var(--duration-slow) var(--ease-out);
+}
+
 /* The phone layout's model card (views/slidingMenuTrack.ts): a submenu slides in over the card's
    own rows, and back out. */
 .sliding-menu-track {
-  transition: transform 220ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform var(--duration-slow) var(--ease-emphasized);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -116,23 +121,18 @@
    rather than a resizing spacer. The app only writes scrollTop for the discrete
    tail-follow and jump pins. */
 
+/* Rendered markdown reads in the type roles: body text, headings at heading and title, code as literal text at the
+   size of the text it sits in (a fenced block at caption). Spacing is on the 4px grid. */
 .markdown-content {
-  line-height: 1.4;
-  font-size: 14px;
+  @apply type-body;
   color: var(--content);
   /* A URL or key with nowhere to break wraps rather than running past the edge, wherever markdown is drawn. */
   overflow-wrap: break-word;
 }
 
-/* The agent's prose bubble sets its text a little looser than the transcript's markdown elsewhere, as a person's
-   bubble does. */
-.machine-bubble .markdown-content {
-  line-height: 1.5;
-}
-
 .markdown-content p {
   margin-top: 0;
-  margin-bottom: 0.6em;
+  margin-bottom: --spacing(2);
 }
 
 .markdown-content p:last-child {
@@ -140,7 +140,7 @@
 }
 
 .markdown-content strong {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
 }
 
 .markdown-content em {
@@ -153,29 +153,21 @@
 .markdown-content h4,
 .markdown-content h5,
 .markdown-content h6 {
-  font-weight: 600;
-  margin-top: 1.25em;
-  margin-bottom: 0.5em;
-  line-height: 1.3;
+  @apply type-title;
+  margin-top: --spacing(5);
+  margin-bottom: --spacing(2);
 }
 
-.markdown-content h1 {
-  font-size: 1.5em;
-}
-
+.markdown-content h1,
 .markdown-content h2 {
-  font-size: 1.3em;
-}
-
-.markdown-content h3 {
-  font-size: 1.15em;
+  @apply type-heading;
 }
 
 .markdown-content ul,
 .markdown-content ol {
-  margin-top: 0.5em;
-  margin-bottom: 0.75em;
-  padding-left: 1.5em;
+  margin-top: --spacing(2);
+  margin-bottom: --spacing(3);
+  padding-left: --spacing(5);
 }
 
 .markdown-content ul {
@@ -187,35 +179,35 @@
 }
 
 .markdown-content li {
-  margin-bottom: 0.25em;
+  margin-bottom: --spacing(1);
 }
 
 .markdown-content li > ul,
 .markdown-content li > ol {
-  margin-top: 0.25em;
+  margin-top: --spacing(1);
   margin-bottom: 0;
 }
 
 .markdown-content code {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
+  @apply type-literal;
   background-color: var(--surface-sunken);
   border: 1px solid var(--border-default);
-  border-radius: 0.25em;
-  padding: 0.08em 0.2em;
+  border-radius: var(--radius-xs);
+  padding: 0 --spacing(0.5);
 }
 
 .markdown-content pre {
-  margin-top: 0.75em;
-  margin-bottom: 0.75em;
-  padding: 14px 16px;
+  margin-top: --spacing(3);
+  margin-bottom: --spacing(3);
+  padding: --spacing(3.5) --spacing(4);
   background-color: var(--surface-sunken);
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   overflow-x: auto;
 }
 
 .markdown-content pre code {
+  @apply type-caption type-literal;
   background-color: transparent;
   padding: 0;
   /* The inline-code chip's border has to go too, not just its fill: a <code>
@@ -225,15 +217,13 @@
      prose stays inline.) */
   border: none;
   border-radius: 0;
-  font-size: 12px;
-  line-height: 1.55;
 }
 
 .markdown-content blockquote {
-  margin-top: 0.75em;
-  margin-bottom: 0.75em;
-  padding-left: 1em;
-  border-left: 3px solid var(--border-default);
+  margin-top: --spacing(3);
+  margin-bottom: --spacing(3);
+  padding-left: --spacing(3.5);
+  border-left: 2px solid var(--border-default);
   color: var(--content-secondary);
 }
 
@@ -257,11 +247,11 @@
    takes the image's own width and height when the image carries them (markdown.ts sets them for an
    upload), and it fades in over the box once loaded. */
 .markdown-content img.is-loading {
-  border-radius: var(--radius-md, 12px);
+  border-radius: var(--radius-md);
   background-color: var(--_state-hover-neutral);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg opacity='0.45' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2.5'/%3E%3Ccircle cx='8.5' cy='9.5' r='1.6'/%3E%3Cpath d='M21 16l-5-5-9 9'/%3E%3C/g%3E%3C/svg%3E"),
-    linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%);
+    linear-gradient(100deg, transparent 30%, color-mix(in oklab, var(--surface-raised) 60%, transparent) 50%, transparent 70%);
   background-size:
     36px 36px,
     250% 100%;
@@ -294,7 +284,7 @@
 /* The box's shade stays behind the image while it fades in, so nothing flashes empty. */
 .markdown-content img.is-arriving {
   background-color: var(--_state-hover-neutral);
-  animation: image-arrive 320ms ease-out;
+  animation: image-arrive var(--duration-gesture) var(--ease-out);
 }
 
 @keyframes image-arrive {
@@ -315,28 +305,26 @@
 
 .markdown-content .tool-call-block {
   cursor: pointer;
-  margin-top: 0.75em;
-  margin-bottom: 0.75em;
+  margin-top: --spacing(3);
+  margin-bottom: --spacing(3);
 }
 
 .markdown-content .tool-call-block pre {
   margin: 0;
-  padding-left: 28px;
+  padding-left: --spacing(7);
   position: relative;
 }
 
 .markdown-content .tool-call-block pre::before {
   content: "▸";
   position: absolute;
-  left: 10px;
-  top: 14px;
-  font-family: var(--font-mono);
-  /* Same size and leading as the code it points at, so the two line boxes start
-     together and the glyph sits on the first line rather than under it. */
-  font-size: 12px;
-  line-height: 1.55;
+  left: --spacing(2.5);
+  top: --spacing(3.5);
+  /* Same role as the code it points at, so the two line boxes start together and the glyph sits on the first
+     line rather than under it. */
+  @apply type-caption type-literal;
   color: var(--content-faint);
-  transition: transform 150ms;
+  transition: transform var(--duration-base) var(--ease-out);
   pointer-events: none;
 }
 
@@ -352,23 +340,29 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-height: 1.55em;
+  /* One line of the code's own leading (the base rule's line height). */
+  max-height: round(calc(var(--leading) * 1em), 1px);
 }
 
 .markdown-content hr {
-  margin-top: 1.25em;
-  margin-bottom: 1.25em;
+  margin-top: --spacing(5);
+  margin-bottom: --spacing(5);
   border: none;
   border-top: 1px solid var(--border-default);
 }
 
+/* Links are the chat's accent. */
 .markdown-content a {
-  color: var(--primary-surface);
+  color: var(--accent-surface);
   text-decoration: underline;
 }
 
 .markdown-content a:hover {
-  color: var(--_state-hover-primary);
+  color: var(--_state-hover-accent);
+}
+
+.markdown-content a:active {
+  color: var(--_state-pressed-accent);
 }
 
 /* A table scrolls sideways inside its own box (markdown.ts wraps it in one) when its columns need more than the
@@ -377,20 +371,20 @@
    each cell: browsers honour a table's min-width, but not reliably a cell's. */
 .markdown-content .markdown-table-scroll {
   overflow-x: auto;
-  margin-top: 0.75em;
-  margin-bottom: 0.75em;
+  margin-top: --spacing(3);
+  margin-bottom: --spacing(3);
 }
 
 .markdown-content table {
   min-width: max(100%, calc(var(--markdown-table-columns, 1) * 7em));
   border-collapse: collapse;
-  font-size: 0.875em;
+  @apply type-caption;
 }
 
 .markdown-content th,
 .markdown-content td {
   border: 1px solid var(--border-default);
-  padding: 0.5em 0.75em;
+  padding: --spacing(1.5) --spacing(2.5);
   text-align: left;
 }
 
@@ -403,7 +397,7 @@
 }
 
 .markdown-content th {
-  font-weight: 600;
+  font-weight: var(--weight-bold);
   background-color: var(--surface-sunken);
 }
 
@@ -479,7 +473,7 @@
   /* The terminal brings its own dark surface, so it sits IN the pane rather than filling it:
      a 4px gutter. The bottom is flush, though -- that edge is where the composer's bottom edge
      is on the other face, so turning the card over leaves the bottom line where it was. */
-  padding: 4px 4px 0;
+  padding: --spacing(1) --spacing(1) 0;
 }
 /* The ttyd frame fills that padded box and carries the corner: 8px is what the pane's own 12px
    corner leaves once you step 4px inward, so the terminal reads as concentric with the pane. An
@@ -539,8 +533,8 @@
 .terminal-view-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 8px;
+  gap: --spacing(1.5);
+  padding: --spacing(0.5) --spacing(2);
   border: none;
   background: none;
   border-radius: var(--radius-sm);
@@ -548,12 +542,15 @@
   /* Faint, like the model chip beside it: a view setting under the composer is not something to
      draw the eye down there. */
   color: var(--content-faint);
-  /* The model selector's size, so the two ends of the bar read as one line of text. */
-  font-size: 12px;
-  transition: color var(--duration-base);
+  /* The model selector's role, so the two ends of the bar read as one line of text. */
+  @apply type-caption focus-ring-gap;
+  transition: color var(--duration-base) var(--ease-out);
 }
 .terminal-view-toggle:hover {
   color: var(--content-secondary);
+}
+.terminal-view-toggle:active {
+  color: var(--content);
 }
 /* Switched ON is a state rather than a hover, and says so at full strength. */
 .terminal-view-toggle[aria-checked="true"] {
@@ -583,27 +580,52 @@
   background-color: var(--content-faint);
 }
 
+/* The composer's attachment row's edge fades (views/AttachmentStrip.ts): 4px of the composer's surface at the
+   edge, then an ease-out falloff ((1 - t)^2) over the rest of the box, so there is no visible band where a linear
+   ramp would end. */
+.attachment-strip-fade {
+  --_fade-to: to left;
+  background-image: linear-gradient(
+    var(--_fade-to),
+    var(--surface-raised) 4px,
+    color-mix(in oklab, var(--surface-raised) 72%, transparent) calc(4px + (100% - 4px) * 0.15),
+    color-mix(in oklab, var(--surface-raised) 49%, transparent) calc(4px + (100% - 4px) * 0.3),
+    color-mix(in oklab, var(--surface-raised) 30%, transparent) calc(4px + (100% - 4px) * 0.45),
+    color-mix(in oklab, var(--surface-raised) 16%, transparent) calc(4px + (100% - 4px) * 0.6),
+    color-mix(in oklab, var(--surface-raised) 6%, transparent) calc(4px + (100% - 4px) * 0.75),
+    color-mix(in oklab, var(--surface-raised) 1%, transparent) calc(4px + (100% - 4px) * 0.9),
+    transparent 100%
+  );
+}
+.attachment-strip-fade--left {
+  --_fade-to: to right;
+}
+
 /* The tiny muted thinking disclosure atop an assistant message
    (views/message-renderers.ts renderThinkingDisclosure). */
 .thinking-disclosure {
-  margin-bottom: 2px;
+  margin-bottom: --spacing(0.5);
 }
 
 .thinking-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: --spacing(1);
   border: none;
   background: transparent;
   padding: 0;
-  font-size: 12px;
-  color: var(--content-secondary);
-  opacity: 0.7;
+  @apply type-caption focus-ring-gap;
+  color: var(--content-faint);
   cursor: pointer;
+  transition: color var(--duration-base) var(--ease-out);
 }
 
 .thinking-toggle:hover {
-  opacity: 1;
+  color: var(--content-secondary);
+}
+
+.thinking-toggle:active {
+  color: var(--content);
 }
 
 .thinking-disclosure--expanded .tool-call-chevron {
@@ -614,10 +636,10 @@
    the memoized message wrapper skips re-patching, so a collapse must not need one. */
 .thinking-body {
   display: none;
-  margin: 2px 0 6px;
-  padding: 6px 10px;
+  margin: --spacing(0.5) 0 --spacing(1.5);
+  padding: --spacing(1.5) --spacing(2.5);
   border-left: 2px solid var(--border-default);
-  font-size: 14px;
+  @apply type-body;
   color: var(--content-secondary);
   white-space: pre-wrap;
 }
@@ -661,10 +683,9 @@
      as a caption under it (the settled one below keeps the gap). */
   margin-top: 0;
   padding-left: --spacing(0.5);
-  font-size: 12px;
+  @apply type-caption;
   font-style: italic;
   color: var(--content);
-  line-height: 1.5;
 }
 
 /* The glint that sweeps across the live task -- its title AND its narration, so
@@ -673,10 +694,9 @@
    utility is the fallback where background-clip:text is unsupported. */
 .pv-tl-title--current > .pv-tl-title-text,
 .pv-tl-narration {
-  /* #bcbcbc: the highlight, deliberately lighter than --content-faint. A
-     design-system-exception -- it is one end of a moving gradient, not a text
-     role, and at faint the sweep barely reads against the text it crosses. */
-  background: linear-gradient(90deg, var(--content) 0%, #bcbcbc 40%, var(--content) 80%);
+  /* The highlight is the strong edge, deliberately lighter than --content-faint: it is one end of a moving
+     gradient, not a text role, and at faint the sweep barely reads against the text it crosses. */
+  background: linear-gradient(90deg, var(--content) 0%, var(--border-strong) 40%, var(--content) 80%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -695,16 +715,15 @@
 /* Static (settled) narration: an unclosed step that went idle still shows
    its mid-work narration, but without the live shimmer -- muted italic. */
 .pv-tl-narration--static {
-  margin-top: 3px;
+  margin-top: --spacing(1);
   padding-left: --spacing(0.5);
-  font-size: 12px;
+  @apply type-caption;
   font-style: italic;
   color: var(--content-secondary);
-  line-height: 1.5;
 }
 .pv-tl-narration p,
 .pv-tl-narration--static p {
-  margin: 0 0 0.4em;
+  margin: 0 0 --spacing(1);
 }
 .pv-tl-narration p:last-child,
 .pv-tl-narration--static p:last-child {
@@ -712,8 +731,8 @@
 }
 .pv-tl-narration code,
 .pv-tl-narration--static code {
-  font-size: 0.9em;
-  padding: 0.1em 0.35em;
+  @apply type-literal;
+  padding: 0 --spacing(1);
   background: var(--border-subtle);
   border-radius: var(--radius-xs);
   font-style: normal;
@@ -728,12 +747,11 @@
 }
 .pv-tl-narration pre,
 .pv-tl-narration--static pre {
-  margin: 0.4em 0;
-  padding: 0.5em 0.7em;
+  margin: --spacing(1.5) 0;
+  padding: --spacing(1.5) --spacing(2.5);
   background: var(--border-subtle);
   border-radius: var(--radius-xs);
   overflow-x: auto;
-  font-size: 0.9em;
   font-style: normal;
   -webkit-text-fill-color: var(--content-secondary);
   -webkit-background-clip: padding-box;
@@ -758,27 +776,26 @@
 .pv-tl-narration ol,
 .pv-tl-narration--static ul,
 .pv-tl-narration--static ol {
-  margin: 0.3em 0;
-  padding-left: 1.5em;
+  margin: --spacing(1) 0;
+  padding-left: --spacing(5);
 }
 .pv-tl-narration li,
 .pv-tl-narration--static li {
-  margin-bottom: 0.15em;
+  margin-bottom: --spacing(0.5);
 }
 
 /* Expanded panel: matches the rest of the chat -- interleaved markdown +
    tool-call-blocks (the container's indent + left rule are utilities in
    ProgressBlock.ts; these are its rendered-content children). */
 .pv-expanded p {
-  margin: 0 0 0.6em;
-  line-height: 1.5;
+  margin: 0 0 --spacing(2);
   color: var(--content);
 }
 .pv-expanded p:last-child {
   margin-bottom: 0;
 }
 .pv-expanded .tool-call-block {
-  margin: 0.5em 0;
+  margin: --spacing(2) 0;
 }
 
 /* Transcript custom scrollbar (transcript-smooth-scroll spec) */
@@ -804,13 +821,13 @@
    stay on so the edge is grabbable even while faded out. */
 .transcript-scrollbar {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  right: 2px;
-  width: 12px;
+  top: --spacing(1);
+  bottom: --spacing(1);
+  right: --spacing(0.5);
+  width: --spacing(3);
   z-index: var(--layer-content);
   opacity: 0;
-  transition: opacity var(--duration-slow) ease;
+  transition: opacity var(--duration-slow) var(--ease-out);
   touch-action: none;
 }
 
@@ -821,16 +838,16 @@
 
 .transcript-scrollbar-thumb {
   position: absolute;
-  left: 2px;
-  right: 2px;
-  border-radius: 5px;
+  left: --spacing(0.5);
+  right: --spacing(0.5);
+  border-radius: var(--radius-full);
   background: var(--border-default);
   pointer-events: none;
 }
 
 .transcript-scrollbar:hover .transcript-scrollbar-thumb,
 .transcript-scrollbar-shown .transcript-scrollbar-thumb {
-  background: color-mix(in srgb, var(--content-secondary) 55%, transparent);
+  background: var(--border-strong);
 }
 
 /* The shape of a conversation whose transcript is loading (views/ChatPanel.ts). It fades in only
@@ -849,13 +866,14 @@
   flex-direction: column;
   gap: --spacing(4);
   opacity: 0;
-  animation: message-list-skeleton-in 300ms ease-out 400ms forwards;
+  /* Waits a beat (two slow steps) before it fades in. */
+  animation: message-list-skeleton-in var(--duration-gesture) var(--ease-out) calc(2 * var(--duration-slow)) forwards;
 }
 
 .message-list-skeleton-bar {
   height: --spacing(3);
   width: 70%;
-  border-radius: var(--radius-full, 9999px);
+  border-radius: var(--radius-full);
   background: var(--_state-hover-neutral);
 }
 
@@ -863,7 +881,7 @@
   align-self: flex-end;
   width: 35%;
   height: --spacing(8);
-  border-radius: var(--radius-md, 12px);
+  border-radius: var(--radius-xl);
   background: var(--accent-tint-surface);
 }
 
@@ -881,8 +899,7 @@
    appear. They are dashed, to read as offers rather than as controls of the page, under a shadow light enough to
    lift them off the chat without boxing them; the recommended one is the success green. Reduced motion shows them
    in place. A pill is filled with the chat's own background, since the open pills of the strip above the composer
-   float over the transcript's text; its hover tint is laid over that fill rather than replacing it, the tint being
-   translucent. */
+   float over the transcript's text; hover and pressed are the neutral fills, which are opaque. */
 @keyframes suggestion-rise {
   from {
     opacity: 0;
@@ -891,48 +908,39 @@
 }
 
 .suggestion-rise {
-  animation: suggestion-rise 150ms ease-out;
+  animation: suggestion-rise var(--duration-slow) var(--ease-out);
 }
 
 .suggestion-pill {
   max-width: 100%;
-  /* 15px and the 1px border set the label in 16px, as a bubble's px-4 sets its text: the pills' text ends where the
+  /* 4 less the 1px border sets the label 16px in, as a bubble's px-4 sets its text: the pills' text ends where the
      bubbles' does. */
-  padding: 4px 15px;
+  padding: --spacing(1) calc(--spacing(4) - 1px);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   background-color: var(--surface-page);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.045),
-    0 1px 1px rgba(0, 0, 0, 0.03);
+  box-shadow: var(--shadow-raised);
   color: var(--content);
-  font-size: 14px;
-  line-height: 18px;
+  @apply type-body focus-ring-edge;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
   transition:
-    background-color var(--duration-base) ease,
-    border-color var(--duration-base) ease;
+    background-color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out);
 }
 
 .suggestion-pill:hover {
-  background-image: linear-gradient(var(--_state-hover-neutral), var(--_state-hover-neutral));
+  background-color: var(--_state-hover-neutral);
 }
 
-.suggestion-pill:focus-visible {
-  outline: 2px solid var(--primary-surface);
-  outline-offset: 2px;
+.suggestion-pill:active {
+  background-color: var(--_state-pressed-neutral);
 }
 
 .suggestion-pill--recommended {
   border-color: var(--success-surface);
   color: var(--success-surface);
-}
-
-.suggestion-pill--recommended:hover {
-  background-color: var(--success-subtle-surface);
-  background-image: none;
 }
 
 /* The layer the open pills float in over the transcript's end (views/SuggestionLayer.ts). It takes no pointer
@@ -968,66 +976,61 @@
  */
 .studio-picker-heading {
   color: var(--content-faint);
-  font-size: 12px;
-  line-height: 1.4;
+  @apply type-caption;
 }
 
 .studio-picker-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: --spacing(1.5);
   max-width: 100%;
-  padding: 4px 10px;
+  padding: --spacing(1) --spacing(2.5);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-raised);
   color: var(--content);
-  font-size: 14px;
-  line-height: 18px;
+  @apply type-body focus-ring-edge;
   text-align: left;
   cursor: pointer;
   transition:
-    background-color var(--duration-base) ease,
-    border-color var(--duration-base) ease;
+    background-color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out);
 }
 
 .studio-picker-pill:hover:not(:disabled) {
   background: var(--_state-hover-neutral);
 }
 
-.studio-picker-pill:focus-visible {
-  outline: 2px solid var(--primary-surface);
-  outline-offset: 2px;
+.studio-picker-pill:active:not(:disabled) {
+  background: var(--_state-pressed-neutral);
 }
 
+/* Toggled on: the selected fill and edge, as a selected button wears. */
 .studio-picker-pill--pressed,
-.studio-picker-pill--pressed:hover:not(:disabled) {
-  border-color: var(--primary-surface);
+.studio-picker-pill--pressed:hover:not(:disabled),
+.studio-picker-pill--pressed:active:not(:disabled) {
+  border-color: var(--border-selected);
   background: var(--fill-selected);
-  color: var(--primary-surface);
+  color: var(--content);
 }
 
 .studio-picker-pill:disabled {
   cursor: default;
-  opacity: 0.6;
+  opacity: var(--opacity-disabled);
 }
 
 .studio-picker-mark {
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
 }
 
 /*
- * The first run's provider page (views/FirstRunProvidersPage.ts): the warm cream ground and brown ink of
- * Imbue Studio's first-run pages, whatever theme the workspace wears, since it continues them.
+ * The first run's provider page (views/FirstRunProvidersPage.ts) covers the desktop until a provider is connected
+ * or skipped. It is drawn from the system's tokens and components like any page; only its headline keeps the face
+ * of Imbue Studio's own first-run pages (mngr apps/minds/frontend/src/style.css), whose welcome it continues:
+ * Besley Medium at the welcome's 40px, bundled for this one line (index.ts).
  */
-:root {
-  --first-run-ground: #fff8e9;
-  --first-run-ink: #492222;
-  --first-run-ink-muted: #7a5a52;
-  --first-run-line: #d9c9b6;
-}
 .first-run-page {
   position: fixed;
   inset: 0;
@@ -1035,171 +1038,34 @@
   align-items: center;
   justify-content: center;
   overflow-y: auto;
-  padding: 48px 24px;
-  background: var(--first-run-ground);
-  color: var(--first-run-ink);
+  padding: --spacing(12) --spacing(6);
+  background: var(--surface-page);
+  color: var(--content);
 }
-/* A dialog's card over the page goes without a border, as Imbue Studio's first-run sign-in does; its white and the
- * cream wash behind it are `.first-run-dialog`'s. */
-.first-run-page .modal-overlay > [role="dialog"] {
-  border-color: transparent;
-}
-/* The first-run sizes match Imbue Studio's own first-run pages (mngr apps/minds/frontend/src/style.css): Besley
- * Medium for the headline at the welcome's 40px, the type ramp's 18px semibold heading for the line under it, and
- * the same button shape, its label at 16px. Fixed rather than themed: this page wears the first run's brand,
- * whatever the workspace's theme. */
 .first-run-headline {
   font-family: "Besley", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   font-size: 40px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  line-height: 1.15;
+  font-weight: var(--weight-medium);
+  --leading: 1.15;
   text-wrap: balance;
-}
-.first-run-lead {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.333;
-}
-.first-run-muted {
-  color: var(--first-run-ink-muted);
-}
-.first-run-tile {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 16px;
-  border: 1px solid var(--first-run-line);
-  border-radius: 10px;
-  background: #ffffff;
-  color: var(--first-run-ink);
-  cursor: pointer;
-  transition:
-    background-color 120ms ease-out,
-    border-color 120ms ease-out;
-}
-.first-run-tile:hover {
-  background: color-mix(in srgb, var(--first-run-ink) 10%, var(--first-run-ground));
-  border-color: color-mix(in srgb, var(--first-run-ink) 35%, var(--first-run-ground));
-}
-.first-run-tile-mark {
-  display: inline-flex;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
 }
 /* A connected account that is not the default: the row, up to its Remove, is the button that makes it one, and
  * says so at its right edge only under the pointer or the keyboard's focus. */
-.first-run-account-choice {
-  border-radius: 10px;
-  cursor: pointer;
-  transition: background-color 120ms ease-out;
-}
-.first-run-account-choice:hover {
-  background: color-mix(in srgb, var(--first-run-ink) 6%, var(--first-run-ground));
-}
 .first-run-account-hint {
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--duration-base) var(--ease-out);
 }
 .first-run-account-choice:hover .first-run-account-hint,
 .first-run-account-choice:focus-visible .first-run-account-hint {
   opacity: 1;
 }
-.first-run-remove {
-  padding: 6px 12px;
-  border-radius: 9999px;
-  color: var(--first-run-ink-muted);
-  font-size: 13px;
-  line-height: 1.375;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease-out,
-    color 120ms ease-out;
-}
-.first-run-remove:hover {
-  background: color-mix(in srgb, var(--first-run-ink) 6%, var(--first-run-ground));
-  color: var(--first-run-ink);
-}
-.first-run-skip {
-  color: var(--first-run-ink-muted);
-  font-size: 14px;
-  line-height: 1.5;
-  cursor: pointer;
-}
-.first-run-skip:hover {
-  color: var(--first-run-ink);
-}
-.first-run-next {
-  padding: 12px 20px;
-  border-radius: 9999px;
-  background: var(--first-run-ink);
-  color: var(--first-run-ground);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.333;
-  cursor: pointer;
-  transition: background-color 120ms ease-out;
-}
-.first-run-next:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--first-run-ink) 80%, var(--first-run-ground));
-}
-.first-run-next:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.first-run-tile:focus-visible,
-.first-run-account-choice:focus-visible,
-.first-run-remove:focus-visible,
-.first-run-skip:focus-visible,
-.first-run-next:focus-visible {
-  outline: 2px solid var(--first-run-ink);
-  outline-offset: 3px;
-}
 /*
- * A dialog the provider page opens (the provider chooser, the confirmation before an account is removed): a white card
- * in the standard look's regular ink over the page's cream wash, as Imbue Studio's own first-run dialogs are, where a
- * dialog anywhere else wears the workspace's look. The class sits on the dialog's root and re-declares the colour
- * tokens for everything under it, so the dialog is built from the same components either way. Fixed like the page,
- * so a token a theme declares on the root never reaches the dialog. A menu the dialog opens is drawn on <body>,
- * outside it, and is named beside it for that.
+ * A dialog the provider page opens (the provider chooser, the confirmation before an account is removed) fades the
+ * page into its own ground behind it, as Imbue Studio's own first-run pages do, where a dialog elsewhere dims what
+ * is behind it.
  */
-.first-run-dialog,
-body:has(.first-run-dialog) [data-part="menu"] {
-  --surface-page: #fafaf8;
-  --surface-sunken: #f3f2ef;
-  --surface-sunken: #f0f0f0;
-  --surface-raised: #ffffff;
-  --surface-sunken: #f3f2ef;
-  --fill-subtle: rgb(0 0 0 / 0.03);
-  /* --c-fill-hover: contract 2 computes hover and pressed states */
-  /* --c-fill-active: contract 2 computes hover and pressed states */
-  --content: #202020;
-  --content-secondary: #666666;
-  --content-faint: #8c8c8c;
-  --primary-content: #ffffff;
-  --border-default: #e4e3df;
-  --border-subtle: #efeeeb;
-  --border-strong: #cfcdc7;
-  --border-default: #e0e0e0;
-  --primary-surface: #2f6b4f;
-  /* --c-accent-hover: contract 2 computes hover and pressed states */
-  --fill-selected: #e9f2ee;
-  --inverse-surface: #202020;
-  /* --c-inverse-surface-hover: contract 2 computes hover and pressed states */
-  --danger-surface: #d83a2c;
-  /* --c-danger-hover: contract 2 computes hover and pressed states */
-  --danger-subtle-surface: #fdecea;
-  --danger-subtle-surface: #f4c7c3;
-  --shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
-  --shadow-overlay: 0 0 2px 0 rgba(0, 0, 0, 0.08), 0 3px 8px 2px rgba(0, 0, 0, 0.08);
-  color: #202020;
-}
-/* The page fades into its cream behind the dialog, as Imbue Studio's own first-run pages do, where the workspace's
- * dialogs dim what is behind them. */
 .first-run-dialog.modal-overlay,
 .first-run-dialog .modal-overlay {
-  background-color: color-mix(in srgb, var(--first-run-ground) 90%, transparent);
+  background-color: color-mix(in oklab, var(--surface-page) 90%, transparent);
 }
+

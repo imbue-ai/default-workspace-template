@@ -14,6 +14,7 @@
  */
 
 import m from "mithril";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { MIC_CAPSULE_PATH, alertDotIcon, iconPaths, spinnerIcon } from "@imbue/workspace-ui/src/components/icons";
@@ -111,27 +112,26 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 // The morph: a grid of one column holding the label, 0fr at rest and 1fr while loading, so the wrapper grows from
 // the mic's 28px to the label's own width with no measuring; the mic sits over its right end and fades.
 const MORPH_CLASS =
-  "dictation-morph relative inline-grid h-[28px] min-w-[28px] shrink-0 transition-[grid-template-columns] " +
-  "duration-[250ms] ease-[ease] motion-reduce:transition-none";
+  "dictation-morph relative inline-grid h-control-sm min-w-control-sm shrink-0 transition-[grid-template-columns] " +
+  "duration-gesture ease-out motion-reduce:transition-none";
 // A button with none of a button's chrome. No padding or border on the label itself: a 0fr column still holds
 // its item's own, and that strip would show the first letter beside the mic at rest, so the padding sits on the
 // text's own box inside the clipped label.
 const LABEL_CLASS =
-  "dictation-morph-label flex h-[28px] min-w-0 cursor-pointer appearance-none flex-col justify-center " +
-  "overflow-hidden rounded-sm border-0 bg-transparent p-0 text-left font-mono type-caption " +
-  "leading-[1.25] tracking-[0.02em] text-content-secondary select-none whitespace-nowrap focus-visible:outline-2 " +
-  "focus-visible:outline-offset-2 focus-visible:outline-selected";
+  "dictation-morph-label flex h-control-sm min-w-0 cursor-pointer appearance-none flex-col justify-center " +
+  "overflow-hidden rounded-sm border-0 bg-transparent p-0 text-left type-caption type-literal leading-tight " +
+  "text-content-secondary select-none whitespace-nowrap focus-ring-gap";
 // The fade is on a span of its own rather than on the button, whose recipe carries a transition utility already;
 // two on one element resolve by their order in the compiled bundle.
 const MIC_CLASS =
-  "dictation-morph-mic absolute top-0 right-0 transition-[opacity,scale] duration-[250ms] ease-[ease] " +
+  "dictation-morph-mic absolute top-0 right-0 transition-[opacity,scale] duration-gesture ease-out " +
   "motion-reduce:transition-none";
-const MIC_HIDDEN_CLASS = "pointer-events-none scale-[0.6] opacity-0";
+const MIC_HIDDEN_CLASS = "pointer-events-none scale-60 opacity-0";
 // Centred on the 16px glyph's bottom-right corner inside the 28px button (the offsets count from inside the
-// button's 1px border), ringed in the composer's background so it separates from the glyph.
+// button's 1px border), ringed in the composer's surface so it separates from the glyph.
 const BADGE_CLASS =
-  "dictation-setup-badge pointer-events-none absolute top-[16px] left-[16px] flex h-2.5 w-2.5 rounded-full " +
-  "bg-surface-raised text-warning-surface shadow-[0_0_0_1.5px_var(--color-composer)]";
+  "dictation-setup-badge pointer-events-none absolute top-4 left-4 flex size-2.5 rounded-full " +
+  "bg-surface-raised text-warning-surface ring-2 ring-surface-raised";
 
 let instanceCounter = 0;
 
@@ -369,9 +369,7 @@ export function dictationNotice(problem: DictationProblem, actions: DictationNot
   return m(
     "div",
     {
-      class:
-        "message-input-dictation-notice mb-2 flex flex-row items-center justify-between gap-3 rounded-[13px] border " +
-        "border-default bg-surface-sunken py-3 pr-3 pl-5 type-body text-content-secondary",
+      class: `${bannerClass("message-input-dictation-notice", "neutral")} mb-2 justify-between`,
       role: "alert",
       "data-dictation-problem": problem.kind,
     },

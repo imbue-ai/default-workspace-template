@@ -9,6 +9,7 @@
  */
 
 import m from "mithril";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { railNodeAttrs } from "./agent-rail";
 
 /**
@@ -29,7 +30,7 @@ export function timelineSpinnerBullet(): m.Vnode {
     "span",
     {
       class:
-        "pv-icon pv-icon--active inline-flex h-4 w-4 shrink-0 items-center justify-center text-primary-surface " +
+        "pv-icon pv-icon--active inline-flex size-icon-lg shrink-0 items-center justify-center text-primary-surface " +
         "[--spinner-width:1.5px]",
     },
     m("span.spinner.spinner--sm.spinner--current"),
@@ -46,20 +47,23 @@ export const TIMELINE_NODE_CLASS = "relative flex items-start gap-3.5";
  * stretch's line meets the bullet from above and below, and stops the same
  * distance short of it on both sides.
  *
- * The height must track {@link TITLE_BASE}'s `leading-[1.4]` at
- * `--font-size-body`; both are written out because Tailwind scans class strings
- * literally and would miss a shared constant.
+ * The height must track {@link TITLE_BASE}'s line: `type-body`, 14px at the
+ * reading leading, 20px.
  */
-const TIMELINE_BULLET_CLASS = "pv-tl-bullet flex h-[calc(14px*1.4)] w-4 shrink-0 items-center";
+const TIMELINE_BULLET_CLASS = "pv-tl-bullet flex h-5 w-4 shrink-0 items-center";
 
 /** A node's bullet in its gutter, marked as a stop on the stretch's line. */
 export function renderTimelineBullet(icon: m.Children): m.Vnode {
   return m("div", { class: TIMELINE_BULLET_CLASS }, m("span", { class: "flex", ...railNodeAttrs("step") }, icon));
 }
 
-/** A run of timeline nodes: in from the column so the bullets' centres sit on the stretch's line, with the 6px
- *  beyond the stretch's spacing that sets the run 18px from its neighbours, as its nodes are from each other. */
-export const TIMELINE_STEPS_CLASS = "my-1.5 pl-[14.5px]";
+/** A run of timeline nodes: in from the column so the bullets' centres sit on the stretch's line, with the 8px
+ *  beyond the stretch's spacing that sets the run 20px from its neighbours, as its nodes are from each other
+ *  (`TIMELINE_NODE_SPACING_CLASS`). */
+export const TIMELINE_STEPS_CLASS = "my-2 pl-[14.5px]";
+
+/** The space under every node of a run but the last. */
+export const TIMELINE_NODE_SPACING_CLASS = "pb-5";
 
 /** Everything right of the bullet: title, caption, and the expanded body. */
 export const TIMELINE_BODY_CLASS = "pv-tl-body min-w-0 flex-1";
@@ -76,8 +80,8 @@ export const TIMELINE_BODY_CLASS = "pv-tl-body min-w-0 flex-1";
  * title and not the whole row.
  */
 const TITLE_BASE =
-  "pv-tl-title flex w-fit cursor-pointer items-center appearance-none border-0 bg-transparent p-0 text-left " +
-  "type-body leading-[1.4] font-medium disabled:cursor-default";
+  "pv-tl-title flex w-fit cursor-pointer items-center appearance-none rounded-xs border-0 bg-transparent p-0 " +
+  "text-left type-body font-medium focus-ring-gap disabled:cursor-default";
 
 /** The title's tone. `pv-tl-title--current` is the hook for the shimmer, which
  *  is a keyframe + background-clip machine and so lives in style.css. */
@@ -94,16 +98,15 @@ export function renderTimelineTitleText(text: string): m.Vnode {
   return m("span", { class: "pv-tl-title-text" }, text);
 }
 
-/** The expand chevron beside the title. text-[18px]: icon glyph, sized
- *  independently of the text scale (and deliberately not text-lg, whose
- *  line-height would reflow the row). `leading-none` for the same reason one
- *  step further: at 18px the glyph's own line box is taller than the title's,
- *  which would make an expandable title sit lower than a plain one. */
-export const TIMELINE_CHEVRON_CLASS =
-  "pv-chev ml-1.5 inline-block text-[18px] font-regular transition-transform duration-(--duration-base) " +
-  "ease-[ease]";
+/** The expand chevron beside the title: the chevron icon at its 14px, turned a quarter while open. */
+const TIMELINE_CHEVRON_CLASS = "pv-chev ml-1 inline-flex transition-transform duration-base ease-out";
 
-/** The chevron's open/closed half, appended to {@link TIMELINE_CHEVRON_CLASS}. */
-export function timelineChevronStateClass(isExpanded: boolean): string {
-  return isExpanded ? "pv-chev--open rotate-90 text-content" : "text-content-secondary";
+export function renderTimelineChevron(isExpanded: boolean): m.Vnode {
+  return m(
+    "span",
+    {
+      class: `${TIMELINE_CHEVRON_CLASS} ${isExpanded ? "pv-chev--open rotate-90 text-content" : "text-content-secondary"}`,
+    },
+    m.trust(icon("chevron-right", { size: 14 })),
+  );
 }

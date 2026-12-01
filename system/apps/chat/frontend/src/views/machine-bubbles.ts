@@ -28,7 +28,7 @@ export const STRETCH_PIECES_CLASS = "flex flex-col gap-3";
 
 /** A prose bubble, as wide as its text and capped a little past a person's: 80% of the column plus its own padding. */
 const AGENT_BUBBLE_CLASS =
-  "machine-bubble w-fit min-w-0 max-w-[calc(80%+2rem)] rounded-[18px] bg-neutral-pressed/75 px-4 py-2.5 " +
+  "machine-bubble w-fit min-w-0 max-w-[calc(80%+2rem)] rounded-xl bg-fill-subtle px-4 py-2.5 " +
   "type-body text-content wrap-break-word";
 
 /** Where the agent's prose sits: a bubble of its own in a stretch, or plain text inside a piece that holds it (a
@@ -83,7 +83,7 @@ export function renderAgentProse(attrs: AgentProseAttrs): m.Vnode | null {
   return m(
     "div",
     {
-      class: `agent-prose ${AGENT_BUBBLE_CLASS}${attrs.isStretchHead ? " rounded-tl-[4px]" : ""}`,
+      class: `agent-prose ${AGENT_BUBBLE_CLASS}${attrs.isStretchHead ? " rounded-tl-xs" : ""}`,
       "data-agent-prose": "",
       "data-machine-bubble": "",
       ...railNodeAttrs("box"),
@@ -103,7 +103,7 @@ export function renderAgentTurn(parts: m.Children[]): m.Children {
       {
         class:
           `machine-bubbles-header mb-1 ${FACE_COLUMN_CLASS} ${STRETCH_TEXT_EDGE_CLASS} ` +
-          "type-caption leading-[1.4] text-content-faint",
+          "type-caption text-content-faint",
         "data-machine-header": "",
       },
       name,
