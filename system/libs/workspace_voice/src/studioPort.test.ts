@@ -141,4 +141,26 @@ describe("a port over the studio voice bridge", () => {
     expect(early.studio.connection().posted).toEqual([]);
     expect(early.studio.connection().isClosedByPage).toBe(true);
   });
+
+  it("closes the connection when the page lets the port go, without an error, even before the app has answered", async () => {
+    const connected = open();
+    await settled();
+    connected.studio.connection().accept();
+    await settled();
+    connected.port.close?.();
+    expect(connected.studio.connection().isClosedByPage).toBe(true);
+    connected.studio.connection().say({ type: "ready", engineId: "moonshine-base" });
+    connected.studio.connection().close("closed_by_page");
+    expect(connected.heard).toEqual([]);
+    expect(connected.errors).toEqual([]);
+
+    const early = open();
+    await settled();
+    early.port.close?.();
+    expect(early.studio.connection().isClosedByPage).toBe(false);
+    early.studio.connection().accept();
+    await settled();
+    expect(early.studio.connection().isClosedByPage).toBe(true);
+    expect(early.errors).toEqual([]);
+  });
 });

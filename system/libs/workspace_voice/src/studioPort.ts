@@ -42,6 +42,7 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
     onmessage: null,
     onmessageerror: null,
     onerror: null,
+    close: () => end(),
   };
 
   const end = (): void => {

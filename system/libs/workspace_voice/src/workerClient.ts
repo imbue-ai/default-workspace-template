@@ -18,6 +18,8 @@ export interface EngineWorkerPort {
   onmessage: ((event: MessageEvent<WorkerMessage>) => void) | null;
   onmessageerror?: ((event: MessageEvent) => void) | null;
   onerror?: ((event: ErrorEvent) => void) | null;
+  /** Let the port go, where something is held open for it at the far end; the page's own workers have none. */
+  close?(): void;
 }
 
 export type PortFactory = (engineId: EngineId) => EngineWorkerPort;
