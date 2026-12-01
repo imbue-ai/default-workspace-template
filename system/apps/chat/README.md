@@ -1549,11 +1549,12 @@ A chat created from outside the workspace with an `auto_open` or `assist` label
 the chat root on the chat in every connected client, allowing no other window to
 be moved to it, so the shell raises a window already showing the chat, else
 points this app's pinned window (the avatar's chat) at it, else opens a chat root
-window. It holds the request until a client is connected if none is, and records
-the delivery under
-`data/.apps/chat/auto_opened_chats.json` so a restart never re-pops a window.
-The open is held for as long as the chat exists, so a chat started while nobody
-was connected still gets its window whenever someone finally connects. The one
+window. It holds the request until a client is connected if none is, and keeps
+both the chats still owed a window and the ones already shown in
+`data/.apps/chat/auto_opened_chats.json`, so a restart neither re-pops a window
+nor loses one still owed. The open is held for as long as the chat exists, so a
+chat started while nobody was connected still gets its window whenever someone
+finally connects. The one
 exception is a workspace with no ledger to read (its chats predate this app
 keeping one, or the file was lost): every labeled chat it already has is adopted
 as shown, since a window for each is worse than missing one.
