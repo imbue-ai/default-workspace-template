@@ -29,9 +29,9 @@ _WORD_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\W_]+")
 _CODE_FENCE_INFO_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\s*```)[^\n]*$", re.MULTILINE)
 # An ordered list item's number, which the terminal draws counting up whatever the reply wrote.
 _LIST_ITEM_NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\s*)\d+[.)](?=\s)", re.MULTILINE)
-# The share of a terminal draft's distinct words a landed reply must hold for the draft to be that reply.
-# Measured on 8,300 real replies: high enough that a new reply's opening words rarely all appear in a
-# recent reply, low enough to absorb the doubled URLs and list numbers a capture adds.
+# The share of a terminal draft's distinct words a landed reply must hold for the draft to be that reply:
+# high enough that a new reply's opening words rarely all appear in a recent reply, low enough to absorb
+# the doubled URLs and list numbers a capture adds.
 _LANDED_WORD_SHARE: Final[float] = 0.9
 
 

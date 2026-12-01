@@ -69,8 +69,8 @@ def test_a_landed_reply_above_its_finished_tool_calls_is_no_draft() -> None:
     )
 
 
-# Captures of Claude Code 2.1.227 on a 200x50 pane, the size of a workspace agent's, taken while it ran
-# scripted turns: a reply with a bare URL, then a turn of tool calls, a list written ``1. 1.``, and so on.
+# Captures of Claude Code 2.1.227 and 2.1.323 on a 200x50 pane, the size of a workspace agent's, taken while
+# it ran scripted turns.
 
 
 def test_the_previous_reply_above_the_current_message_is_no_draft_whatever_the_transcript_holds() -> None:
