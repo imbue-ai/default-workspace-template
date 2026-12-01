@@ -17,23 +17,23 @@ afterEach(() => {
 
 describe("themeValue", () => {
   it("answers null for every token when no theme is worn, whatever the page itself declares", () => {
-    addStyle(":root { --primary-surface: #2f6b4f; /* --c-fill-hover: contract 2 computes hover and pressed states */ }", false);
-    expect(themeValue("c-accent")).toBeNull();
-    expect(themeValue("c-fill-hover")).toBeNull();
+    addStyle(":root { --primary-surface: #2f6b4f; --fill-subtle: #0000000d; }", false);
+    expect(themeValue("primary-surface")).toBeNull();
+    expect(themeValue("fill-subtle")).toBeNull();
   });
 
   it("answers the theme's :root value for a token it sets, and null for one it leaves alone", () => {
     addStyle(":root { --primary-surface: #2f6b4f; --surface-page: #fafaf8; }", false);
     addStyle(':root { --primary-surface: #000080; } [data-part="button"] { --surface-page: #ffffff; }', true);
-    expect(themeValue("c-accent")).toBe("#000080");
+    expect(themeValue("primary-surface")).toBe("#000080");
     // A token a theme sets only inside a part is that part's, not the page's.
-    expect(themeValue("c-bg")).toBeNull();
+    expect(themeValue("surface-page")).toBeNull();
   });
 
   it("follows a change of theme on the same page, the later stylesheet winning", () => {
     addStyle(":root { --primary-surface: #000080; }", true);
-    expect(themeValue("c-accent")).toBe("#000080");
+    expect(themeValue("primary-surface")).toBe("#000080");
     addStyle(":root { --primary-surface: #000000; }", true);
-    expect(themeValue("c-accent")).toBe("#000000");
+    expect(themeValue("primary-surface")).toBe("#000000");
   });
 });
