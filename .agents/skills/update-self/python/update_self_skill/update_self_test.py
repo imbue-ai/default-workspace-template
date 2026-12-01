@@ -24,7 +24,6 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 import pytest
-from bootstrap.agent_upgrade import COVERAGE_RECORD
 from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
@@ -7576,58 +7575,60 @@ def test_an_env_converge_that_cannot_be_spawned_is_a_warning_not_a_traceback(
 
 # the stopped agents' upgrade once an update lands or is rolled back
 
-_UPGRADE_STOPPED_AGENTS = ["uv", "run", "--no-sync", "upgrade-stopped-agents"]
+_UPGRADE_STOPPED_A = [
+    "mngr",
+    "upgrade",
+    "agent-a",
+    "--on-error",
+    "continue",
+    "--format",
+    "jsonl",
+]
 
 
-def _syncs_the_upgrade_command(runner: _RecordingRunner, repo_root: Path) -> None:
-    """Have each venv sync ``runner`` sees install the stopped-agent upgrade's command, as a tree whose bootstrap
-    package declares it does."""
+def _lists_agent_a_stopped(runner: _RecordingRunner) -> None:
+    """Have ``runner``'s ``mngr list`` show chat ``agent-a`` stopped and the services agent running."""
+    runner.respond(
+        ("mngr", "list"),
+        _Result(
+            stdout="agent-services|system-services|RUNNING|true||||\n"
+            "agent-a|a|STOPPED||true|||\n"
+        ),
+    )
+
+
+def _seen_at_upgrade(
+    runner: _RecordingRunner, look: Callable[[], object]
+) -> list[object]:
+    """What ``look`` returns each time ``runner`` runs ``mngr upgrade``, filled in as it runs."""
+    seen: list[object] = []
     observe = runner.on_command
 
     def on_command(argv: list[str]) -> None:
-        if argv[:2] == ["uv", "sync"]:
-            environment = runner.envs[-1] or {}
-            venv = Path(
-                environment.get(
-                    "UV_PROJECT_ENVIRONMENT", repo_root / venv_links.VENV_NAME
-                )
-            )
-            (venv / "bin").mkdir(parents=True, exist_ok=True)
-            (venv / "bin" / _UPGRADE_STOPPED_AGENTS[-1]).touch()
+        if argv[:2] == ["mngr", "upgrade"]:
+            seen.append(look())
         if observe is not None:
             observe(argv)
 
     runner.on_command = on_command
+    return seen
 
 
-def test_update_self_runs_the_command_the_bootstrap_package_declares() -> None:
-    pyproject = tomllib.loads(
-        (_WORKSPACE_ROOT / "system/libs/bootstrap/pyproject.toml").read_text()
-    )
-
-    assert list(update_apply._UPGRADE_STOPPED_AGENTS_ARGV) == _UPGRADE_STOPPED_AGENTS
-    assert (
-        pyproject["project"]["scripts"][_UPGRADE_STOPPED_AGENTS[-1]]
-        == "bootstrap.agent_upgrade:main"
-    )
-
-
-def test_a_landed_apply_upgrades_the_stopped_agents_once_on_the_landed_venv(
+def test_a_landed_apply_upgrades_the_stopped_agents_with_the_mngr_it_installed(
     apply_repo: Path, capsys
 ) -> None:
-    # Past the last rollback point: the forward restart has settled and the marker is down.
     runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
     runner.respond(
-        tuple(_UPGRADE_STOPPED_AGENTS),
-        _Result(stderr="mngr upgrade: upgraded worker-a (stopped)\n"),
+        ("mngr", "upgrade"),
+        _Result(
+            stdout='{"event": "agent_upgraded", "agent_id": "agent-a", "agent_name": "a", '
+            '"plan": "LEAVE_STOPPED"}\n'
+        ),
     )
-    is_marker_up_at_upgrade: list[bool] = []
-    runner.on_command = lambda argv: (
-        is_marker_up_at_upgrade.append(_marker_exists(apply_repo))
-        if argv == _UPGRADE_STOPPED_AGENTS
-        else None
+    is_marker_up_at_upgrade = _seen_at_upgrade(
+        runner, lambda: _marker_exists(apply_repo)
     )
-    _syncs_the_upgrade_command(runner, apply_repo)
 
     code = _apply(
         runner,
@@ -7638,16 +7639,15 @@ def test_a_landed_apply_upgrades_the_stopped_agents_once_on_the_landed_venv(
     )
 
     assert code == 0
-    assert runner.argvs_starting(*_UPGRADE_STOPPED_AGENTS) == [_UPGRADE_STOPPED_AGENTS]
+    assert runner.argvs_starting("mngr", "upgrade") == [_UPGRADE_STOPPED_A]
     assert is_marker_up_at_upgrade == [False]
-    assert runner.calls.index(list(_RESTART)) < runner.calls.index(
-        _UPGRADE_STOPPED_AGENTS
+    upgrade_index = runner.calls.index(_UPGRADE_STOPPED_A)
+    assert runner.calls.index(list(_RESTART)) < upgrade_index
+    assert runner.calls.index(runner.argvs_starting("uv", "tool", "install")[-1]) < (
+        upgrade_index
     )
-    assert runner.cwds_of(*_UPGRADE_STOPPED_AGENTS) == [str(apply_repo)]
-    assert (
-        "agent upgrade: mngr upgrade: upgraded worker-a (stopped)\n"
-        in capsys.readouterr().err
-    )
+    assert runner.cwds_of("mngr", "upgrade") == [str(apply_repo)]
+    assert "agent upgrade: upgraded a (stopped)\n" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -7664,104 +7664,29 @@ def test_only_an_apply_that_re_synced_the_venv_upgrades_the_stopped_agents(
     apply_repo: Path, name_status: str, is_upgraded: bool
 ) -> None:
     runner = _apply_runner(name_status, apply_repo)
-    _syncs_the_upgrade_command(runner, apply_repo)
+    _lists_agent_a_stopped(runner)
 
     assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
 
-    assert runner.ran(*_UPGRADE_STOPPED_AGENTS) is is_upgraded
-
-
-def test_an_apply_landing_a_tree_from_before_the_upgrade_command_runs_no_upgrade(
-    apply_repo: Path, capsys
-) -> None:
-    # A forward revert to an older release lands a venv without the command.
-    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-
-    code = _apply(
-        runner,
-        _FakeHttp(_all_healthy),
-        _FakeSpawner(),
-        apply_repo,
-        target_ref="minds-v0.4.2",
-    )
-
-    assert code == 0
-    assert not runner.ran(*_UPGRADE_STOPPED_AGENTS)
-    err = capsys.readouterr().err
-    assert "agent upgrade:" not in err
-    assert "stopped agents" not in err
-
-
-def _seen_at_upgrade(
-    runner: _RecordingRunner, look: Callable[[], object]
-) -> list[object]:
-    """What ``look`` returns each time ``runner`` runs the stopped-agent upgrade, filled in as it runs."""
-    seen: list[object] = []
-    observe = runner.on_command
-
-    def on_command(argv: list[str]) -> None:
-        if argv == _UPGRADE_STOPPED_AGENTS:
-            seen.append(look())
-        if observe is not None:
-            observe(argv)
-
-    runner.on_command = on_command
-    return seen
-
-
-def test_a_landed_apply_upgrades_the_stopped_agents_whatever_the_agent_upgrade_record_says(
-    apply_repo: Path,
-) -> None:
-    # An older release's apply can have moved the agents and the venv since the record was written.
-    record = _plant_agent_upgrade_record(apply_repo)
-    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-    _syncs_the_upgrade_command(runner, apply_repo)
-    presence = _seen_at_upgrade(runner, record.exists)
-
-    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
-
-    assert presence == [False]
-
-
-def test_an_apply_landing_a_tree_from_before_the_upgrade_command_drops_the_agent_upgrade_record(
-    apply_repo: Path,
-) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
-    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-
-    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
-
-    assert not runner.ran(*_UPGRADE_STOPPED_AGENTS)
-    assert not record.exists()
-
-
-def test_an_apply_that_left_the_venv_alone_keeps_the_agent_upgrade_record(
-    apply_repo: Path,
-) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
-    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
-    _syncs_the_upgrade_command(runner, apply_repo)
-
-    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
-
-    assert record.exists()
+    assert runner.ran("mngr", "upgrade") is is_upgraded
 
 
 @pytest.mark.parametrize(
-    "outcome",
+    ("command", "outcome"),
     [
-        _Result(returncode=1, stderr="Traceback: boom\n"),
-        subprocess.TimeoutExpired(_UPGRADE_STOPPED_AGENTS, 180.0),
-        FileNotFoundError("uv: not found"),
+        (("mngr", "upgrade"), _Result(returncode=1, stderr="Traceback: boom\n")),
+        (("mngr", "upgrade"), subprocess.TimeoutExpired(_UPGRADE_STOPPED_A, 60.0)),
+        (("mngr", "upgrade"), FileNotFoundError("mngr: not found")),
+        (("mngr", "list"), _Result(returncode=1, stderr="Traceback: boom\n")),
     ],
-    ids=["exit-1", "timed-out", "missing-uv"],
+    ids=["upgrade-exit-1", "upgrade-timed-out", "upgrade-missing-mngr", "list-exit-1"],
 )
 def test_a_stopped_agent_upgrade_that_fails_leaves_the_landed_apply_as_it_was(
-    apply_repo: Path, capsys, outcome: object
+    apply_repo: Path, capsys, command: tuple[str, ...], outcome: object
 ) -> None:
     runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-    runner.respond(tuple(_UPGRADE_STOPPED_AGENTS), outcome)
-    _syncs_the_upgrade_command(runner, apply_repo)
+    _lists_agent_a_stopped(runner)
+    runner.respond(command, outcome)
 
     code = _apply(
         runner,
@@ -7778,17 +7703,17 @@ def test_a_stopped_agent_upgrade_that_fails_leaves_the_landed_apply_as_it_was(
     assert (apply_repo / "docs/VERSION_HISTORY.md").exists()
     assert runner.ran("uv", "run", "--no-sync", "env-converge", "upgrade")
     err = capsys.readouterr().err
-    assert "warning:" in err and "upgrad" in err
+    assert "warning: agent upgrade:" in err
     assert err.rstrip().endswith(
         "applied: the update is landed and the live workspace is confirmed healthy."
     )
 
 
-def _apply_rolled_back_after_its_restart(
-    name_status: str, repo_root: Path
-) -> _RecordingRunner:
-    """Run an apply of ``name_status`` whose restart never settles, so its own rollback restores the workspace."""
-    runner = _apply_runner(name_status, repo_root)
+def test_an_apply_that_rolls_back_before_landing_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
     restarts = {"seen": 0}
 
     def responder(url: str) -> int | None:
@@ -7802,45 +7727,10 @@ def _apply_rolled_back_after_its_restart(
 
     runner.on_command = count_restarts
 
-    assert _apply(runner, _FakeHttp(responder), _FakeSpawner(), repo_root) == 2
-    return runner
+    assert _apply(runner, _FakeHttp(responder), _FakeSpawner(), apply_repo) == 2
 
-
-def _plant_agent_upgrade_record(repo_root: Path) -> Path:
-    record = repo_root / update_apply._AGENT_UPGRADE_COVERAGE_RECORD
-    record.parent.mkdir(parents=True)
-    record.write_text(
-        '{"mngr": {"imbue-mngr": "https://github.com/imbue-ai/mngr@0ld"}}\n'
-    )
-    return record
-
-
-def test_the_apply_drops_the_record_the_stopped_agent_pass_keeps() -> None:
-    assert update_apply._AGENT_UPGRADE_COVERAGE_RECORD == COVERAGE_RECORD
-
-
-def test_an_apply_that_rolls_back_before_landing_upgrades_no_agent(
-    apply_repo: Path,
-) -> None:
-    runner = _apply_rolled_back_after_its_restart(_BACKEND_MANIFEST_DIFF, apply_repo)
-
-    assert not runner.ran(*_UPGRADE_STOPPED_AGENTS)
-
-
-@pytest.mark.parametrize(
-    ("name_status", "is_record_kept"),
-    [(_BACKEND_MANIFEST_DIFF, False), (_APP_PYPROJECT_DIFF, False), (_DOCS_DIFF, True)],
-    ids=["backend-manifest", "app-pyproject", "docs"],
-)
-def test_an_apply_that_rolls_back_an_update_that_re_synced_the_venv_drops_the_agent_upgrade_record(
-    apply_repo: Path, name_status: str, is_record_kept: bool
-) -> None:
-    # The merged tree's mngr ran from its refresh until the rollback, and an agent it created has its files.
-    record = _plant_agent_upgrade_record(apply_repo)
-
-    _apply_rolled_back_after_its_restart(name_status, apply_repo)
-
-    assert record.exists() is is_record_kept
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
 
 
 # recover
@@ -7917,43 +7807,6 @@ def test_recover_if_stale_acts_only_on_a_marker_that_is_really_stale(
     else:
         assert runner.calls == []
         assert _marker_exists(apply_repo) is has_marker
-
-
-@pytest.mark.parametrize("no_restart", [True, False], ids=["at-boot", "live"])
-@pytest.mark.parametrize(
-    ("name_status", "is_record_kept"),
-    [(_BACKEND_MANIFEST_DIFF, False), (_FRONTEND_DIFF, True)],
-    ids=["backend-manifest", "frontend"],
-)
-def test_recover_drops_the_agent_upgrade_record_of_an_update_that_re_synced_the_venv(
-    apply_repo: Path, name_status: str, is_record_kept: bool, no_restart: bool
-) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
-    _plant_marker(apply_repo)
-    runner = _apply_runner(name_status, apply_repo)
-
-    _recover(runner, _FakeHttp(_all_healthy), apply_repo, no_restart=no_restart)
-
-    assert record.exists() is is_record_kept
-
-
-def test_recover_that_finds_no_stale_apply_keeps_the_agent_upgrade_record(
-    apply_repo: Path,
-) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
-    _plant_marker(apply_repo)
-    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-
-    code = _recover(
-        runner,
-        _FakeHttp(_all_healthy),
-        apply_repo,
-        if_stale=True,
-        is_pid_live=lambda pid: True,
-    )
-
-    assert code == 0
-    assert record.exists()
 
 
 def test_explicit_recover_refuses_a_live_apply(apply_repo: Path, capsys) -> None:
@@ -10330,11 +10183,9 @@ def test_rollback_last_resyncs_the_venv_an_update_moved(apply_repo: Path) -> Non
     assert syncs == [(["uv", "sync", "--all-packages", "--frozen"], None)]
 
 
-def _venv_moving_rollback_point(
-    repo_root: Path, *, has_upgrade_command: bool = True
-) -> _RecordingRunner:
-    """A kept rollback point of an update that moved the venv, and the runner to roll it back; the venv it restores
-    holds the stopped-agent upgrade's command when ``has_upgrade_command``."""
+def _venv_moving_rollback_point(repo_root: Path) -> _RecordingRunner:
+    """A kept rollback point of an update that moved the venv, and the runner to roll it back with ``agent-a``
+    stopped."""
     _link_live_venv(repo_root)
     update_apply_contract.write_last_good(
         update_apply_contract.LastGoodRecord(
@@ -10357,23 +10208,22 @@ def _venv_moving_rollback_point(
     runner.respond(
         ("uv", "cache", "dir"), _Result(stdout=f"{_uv_cache_dir(repo_root)}\n")
     )
-    if has_upgrade_command:
-        _syncs_the_upgrade_command(runner, repo_root)
+    _lists_agent_a_stopped(runner)
     return runner
 
 
-def test_rollback_last_upgrades_the_stopped_agents_on_the_restored_venv(
+def test_rollback_last_upgrades_the_stopped_agents_once_it_has_re_synced_the_restored_venv(
     apply_repo: Path,
 ) -> None:
     runner = _venv_moving_rollback_point(apply_repo)
 
     assert _rollback(runner, apply_repo) == 0
 
-    assert runner.argvs_starting(*_UPGRADE_STOPPED_AGENTS) == [_UPGRADE_STOPPED_AGENTS]
+    assert runner.argvs_starting("mngr", "upgrade") == [_UPGRADE_STOPPED_A]
     assert runner.calls.index(
         ["uv", "sync", "--all-packages", "--frozen"]
-    ) < runner.calls.index(_UPGRADE_STOPPED_AGENTS)
-    assert runner.cwds_of(*_UPGRADE_STOPPED_AGENTS) == [str(apply_repo)]
+    ) < runner.calls.index(_UPGRADE_STOPPED_A)
+    assert runner.cwds_of("mngr", "upgrade") == [str(apply_repo)]
 
 
 def test_rollback_last_says_on_the_notice_that_it_is_upgrading_the_stopped_agents(
@@ -10394,19 +10244,20 @@ def test_rollback_last_says_on_the_notice_that_it_is_upgrading_the_stopped_agent
 
 
 @pytest.mark.parametrize(
-    "outcome",
+    ("command", "outcome"),
     [
-        _Result(returncode=1, stderr="Traceback: boom\n"),
-        subprocess.TimeoutExpired(_UPGRADE_STOPPED_AGENTS, 180.0),
-        FileNotFoundError("uv: not found"),
+        (("mngr", "upgrade"), _Result(returncode=1, stderr="Traceback: boom\n")),
+        (("mngr", "upgrade"), subprocess.TimeoutExpired(_UPGRADE_STOPPED_A, 60.0)),
+        (("mngr", "upgrade"), FileNotFoundError("mngr: not found")),
+        (("mngr", "list"), _Result(returncode=1, stderr="Traceback: boom\n")),
     ],
-    ids=["exit-1", "timed-out", "missing-uv"],
+    ids=["upgrade-exit-1", "upgrade-timed-out", "upgrade-missing-mngr", "list-exit-1"],
 )
 def test_a_stopped_agent_upgrade_that_fails_leaves_the_rollback_as_it_was(
-    apply_repo: Path, outcome: object
+    apply_repo: Path, command: tuple[str, ...], outcome: object
 ) -> None:
     runner = _venv_moving_rollback_point(apply_repo)
-    runner.respond(tuple(_UPGRADE_STOPPED_AGENTS), outcome)
+    runner.respond(command, outcome)
 
     assert _rollback(runner, apply_repo) == 0
 
@@ -10416,10 +10267,9 @@ def test_a_stopped_agent_upgrade_that_fails_leaves_the_rollback_as_it_was(
     assert not update_apply_contract.emergency_path(apply_repo).exists()
 
 
-def test_rollback_last_whose_venv_re_sync_failed_runs_no_upgrade(
+def test_rollback_last_whose_venv_re_sync_failed_upgrades_no_agent(
     apply_repo: Path,
 ) -> None:
-    # The venv is not the restored tree's, so its mngr is not the one to rewrite agents with.
     runner = _venv_moving_rollback_point(apply_repo)
     runner.respond(
         ("uv", "sync", "--all-packages", "--frozen"),
@@ -10429,41 +10279,8 @@ def test_rollback_last_whose_venv_re_sync_failed_runs_no_upgrade(
     assert _rollback(runner, apply_repo) == 3
 
     assert runner.ran("uv", "sync", "--all-packages", "--frozen")
-    assert not runner.ran(*_UPGRADE_STOPPED_AGENTS)
-
-
-def test_rollback_last_to_a_tree_from_before_the_upgrade_command_runs_no_upgrade(
-    apply_repo: Path, capsys
-) -> None:
-    runner = _venv_moving_rollback_point(apply_repo, has_upgrade_command=False)
-
-    assert _rollback(runner, apply_repo) == 0
-
-    assert not runner.ran(*_UPGRADE_STOPPED_AGENTS)
-    assert "warning:" not in capsys.readouterr().err
-
-
-def test_rollback_last_upgrades_the_stopped_agents_whatever_the_agent_upgrade_record_says(
-    apply_repo: Path,
-) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
-    runner = _venv_moving_rollback_point(apply_repo)
-    presence = _seen_at_upgrade(runner, record.exists)
-
-    assert _rollback(runner, apply_repo) == 0
-
-    assert presence == [False]
-
-
-def test_rollback_last_to_a_tree_from_before_the_upgrade_command_drops_the_agent_upgrade_record(
-    apply_repo: Path,
-) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
-    runner = _venv_moving_rollback_point(apply_repo, has_upgrade_command=False)
-
-    assert _rollback(runner, apply_repo) == 0
-
-    assert not record.exists()
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
 
 
 def test_rollback_last_of_an_update_that_left_the_venv_alone_upgrades_no_agent(
@@ -10478,17 +10295,19 @@ def test_rollback_last_of_an_update_that_left_the_venv_alone_upgrades_no_agent(
         == 0
     )
     runner = _rollback_runner(apply_repo)
+    _lists_agent_a_stopped(runner)
 
     assert _rollback(runner, apply_repo) == 0
 
-    assert not runner.ran(*_UPGRADE_STOPPED_AGENTS)
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
 
 
 def test_a_rollback_or_confirm_started_during_a_kept_points_landing_upgrade_refuses(
     apply_repo: Path, capsys
 ) -> None:
     runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-    _syncs_the_upgrade_command(runner, apply_repo)
+    _lists_agent_a_stopped(runner)
     rollback_runner = _rollback_runner(apply_repo)
     exit_codes = _seen_at_upgrade(
         runner,
@@ -10518,9 +10337,8 @@ def test_a_rollback_or_confirm_started_during_a_kept_points_landing_upgrade_refu
 def test_a_landing_upgrade_runs_beside_a_rollback_or_confirm_only_without_a_kept_point(
     apply_repo: Path, capsys, is_point_kept: bool, is_upgraded: bool
 ) -> None:
-    record = _plant_agent_upgrade_record(apply_repo)
     runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
-    _syncs_the_upgrade_command(runner, apply_repo)
+    _lists_agent_a_stopped(runner)
     lock_path = update_apply_contract.rollback_lock_path(apply_repo)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -10533,9 +10351,10 @@ def test_a_landing_upgrade_runs_beside_a_rollback_or_confirm_only_without_a_kept
         )
 
     assert code == 0
-    assert runner.ran(*_UPGRADE_STOPPED_AGENTS) is is_upgraded
-    assert not record.exists()
-    assert ("the next boot retries" in capsys.readouterr().err) is not is_upgraded
+    assert runner.ran("mngr", "upgrade") is is_upgraded
+    assert (
+        "so the stopped agents were not upgraded" in capsys.readouterr().err
+    ) is not is_upgraded
 
 
 def test_the_preflight_boots_the_entry_points_supervisord_runs() -> None:

@@ -20,17 +20,18 @@ delta in plain language). A warning that the ledger could not be committed, or
 that `env-converge upgrade` failed, is one of the non-fatal warnings that
 section describes: carry out its follow-up or surface it.
 
-An apply that re-synced the workspace venv then runs `upgrade-stopped-agents`
-(`system/libs/bootstrap/README.md`): every chat and background agent stopped at
-that moment, the ones 5b paused included, gets mngr-written files that match the
-new mngr and stays stopped. A running one is never named, but the chat app is up
-by then, so a chat that something starts between the pass's listing and its own
-upgrade (a message to a stopped chat, the main chat's wake) is restarted by
-`mngr upgrade` itself, outside the chat app. Its lines start `agent upgrade:`,
-and such a chat's reads `upgraded <chat> (restarted: ...)`. A line that reports
-a failure or a restart, or a `warning:` about the pass itself (it timed out or
-could not run), changes nothing about the landing and needs nothing from you:
-the update stays applied, and the workspace's next boot tries again.
+An apply that re-synced the workspace venv then runs `mngr upgrade` on every
+chat and background agent stopped at that moment, the ones 5b paused included:
+each gets mngr-written files that match the new mngr and stays stopped. A
+running one is never named, but the chat app is up by then, so a chat that
+something starts between the pass's listing and its upgrade (a message to a
+stopped chat, the main chat's wake) can be restarted by `mngr upgrade` itself,
+outside the chat app. Each outcome is one `agent upgrade:` line: such a chat's
+reads `upgraded <chat> (restarted: ...)`, and one mngr has no upgrade for reads
+`skipped <chat>: ...`. A `warning: agent upgrade:` line (an agent whose upgrade
+failed, or the pass itself timing out or not running) changes nothing about the
+landing and needs nothing from you: the update stays applied, and that agent
+keeps its old files.
 
 ## Exit 2 -- automatically rolled back
 

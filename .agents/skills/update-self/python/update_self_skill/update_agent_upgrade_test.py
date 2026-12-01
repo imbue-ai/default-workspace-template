@@ -1,0 +1,233 @@
+import json
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+
+from update_self_skill import update_agent_upgrade, update_runtime
+from update_self_skill.update_chat_pause import MNGR_LIST_ARGV
+
+
+class _FakeMngr(update_runtime.Runner):
+    """Answers ``mngr list`` and ``mngr upgrade`` with canned results, recording each call."""
+
+    def __init__(self, listing: str, upgrade: object = None) -> None:
+        self.answers: dict[str, object] = {
+            "list": subprocess.CompletedProcess([], 0, listing, ""),
+            "upgrade": upgrade
+            if upgrade is not None
+            else subprocess.CompletedProcess([], 0, "", ""),
+        }
+        self.calls: list[list[str]] = []
+        self.kwargs: list[dict[str, object]] = []
+
+    def run(self, argv: Sequence[str], **kwargs) -> subprocess.CompletedProcess:
+        self.calls.append(list(argv))
+        self.kwargs.append(kwargs)
+        answer = self.answers[argv[1]]
+        if isinstance(answer, BaseException):
+            raise answer
+        assert isinstance(answer, subprocess.CompletedProcess)
+        return answer
+
+    def upgrades(self) -> list[list[str]]:
+        return [argv for argv in self.calls if argv[:2] == ["mngr", "upgrade"]]
+
+
+def _row(agent_id: str, state: str, *, is_primary: bool = False) -> str:
+    return f"{agent_id}|{agent_id.removeprefix('agent-')}|{state}|{'true' if is_primary else ''}|true|||\n"
+
+
+def _outcome(event: str, agent_id: str, **fields: object) -> str:
+    return (
+        json.dumps(
+            {
+                "event": event,
+                "agent_id": agent_id,
+                "agent_name": agent_id.removeprefix("agent-"),
+                **fields,
+            }
+        )
+        + "\n"
+    )
+
+
+def _upgraded(upgrade_stdout: str, returncode: int = 0, stderr: str = "") -> _FakeMngr:
+    return _FakeMngr(
+        _row("agent-a", "STOPPED"),
+        subprocess.CompletedProcess([], returncode, upgrade_stdout, stderr),
+    )
+
+
+def _pass_output(mngr: _FakeMngr, tmp_path: Path, capsys) -> list[str]:
+    update_agent_upgrade.upgrade_stopped_agents(mngr, tmp_path)
+    return capsys.readouterr().err.splitlines()
+
+
+def test_only_the_stopped_agents_are_upgraded_and_none_is_forced(
+    tmp_path: Path, capsys
+) -> None:
+    mngr = _FakeMngr(
+        _row("agent-services", "RUNNING", is_primary=True)
+        + _row("agent-a", "STOPPED")
+        + _row("agent-b", "WAITING")
+        + _row("agent-c", "RUNNING")
+        + _row("agent-d", "STOPPED")
+    )
+
+    _pass_output(mngr, tmp_path, capsys)
+
+    assert mngr.calls[0] == list(MNGR_LIST_ARGV)
+    assert mngr.upgrades() == [
+        [
+            "mngr",
+            "upgrade",
+            "agent-a",
+            "agent-d",
+            "--on-error",
+            "continue",
+            "--format",
+            "jsonl",
+        ]
+    ]
+    assert all(kwargs["cwd"] == str(tmp_path) for kwargs in mngr.kwargs)
+    assert all(
+        kwargs["timeout"] == update_agent_upgrade.MNGR_UPGRADE_TIMEOUT_SECONDS
+        for argv, kwargs in zip(mngr.calls, mngr.kwargs)
+        if argv[1] == "upgrade"
+    )
+
+
+def test_no_stopped_agent_means_no_upgrade(tmp_path: Path, capsys) -> None:
+    mngr = _FakeMngr(_row("agent-a", "WAITING") + _row("agent-b", "RUNNING"))
+
+    assert _pass_output(mngr, tmp_path, capsys) == ["agent upgrade: no stopped agents"]
+    assert mngr.upgrades() == []
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        subprocess.CompletedProcess([], 1, "", "Traceback: boom"),
+        subprocess.CompletedProcess([], 0, "not an agent row\n", ""),
+        FileNotFoundError("mngr: not found"),
+        subprocess.TimeoutExpired(list(MNGR_LIST_ARGV), 60.0),
+    ],
+    ids=["exit-1", "no-row", "missing-mngr", "timed-out"],
+)
+def test_a_listing_that_names_no_agent_upgrades_nothing_and_warns(
+    tmp_path: Path, capsys, listing: object
+) -> None:
+    mngr = _FakeMngr("")
+    mngr.answers["list"] = listing
+
+    output = _pass_output(mngr, tmp_path, capsys)
+
+    assert mngr.upgrades() == []
+    assert len(output) == 1
+    assert output[0].startswith("warning: agent upgrade: could not list the agents: ")
+
+
+def test_each_outcome_is_one_line_and_only_a_failure_is_a_warning(
+    tmp_path: Path, capsys
+) -> None:
+    mngr = _upgraded(
+        _outcome("agent_upgraded", "agent-a", plan="LEAVE_STOPPED")
+        + _outcome("agent_upgraded", "agent-b", plan="RESTART_IDLE")
+        + _outcome("agent_current", "agent-c")
+        + _outcome(
+            "agent_skipped",
+            "agent-d",
+            kind="UNSUPPORTED",
+            detail="agent type 'pi' has no upgrade support; re-create it with "
+            "`mngr create d --reuse --update`",
+        )
+        + _outcome(
+            "agent_skipped",
+            "agent-e",
+            kind="NOT_IDLE",
+            detail="it is mid-turn (--force interrupts it)",
+        )
+        + _outcome("agent_failed", "agent-f", step="SWAP", error_message="disk full")
+        + json.dumps({"event": "upgrade_result", "upgraded_count": 2}),
+        returncode=1,
+    )
+
+    assert _pass_output(mngr, tmp_path, capsys) == [
+        "agent upgrade: upgraded a (stopped)",
+        "agent upgrade: upgraded b (restarted: it started after the listing)",
+        "agent upgrade: current c",
+        "agent upgrade: skipped d: agent type 'pi' has no upgrade support",
+        "agent upgrade: skipped e: it is mid-turn",
+        "warning: agent upgrade: failed f: swap (disk full)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "stderr", "expected"),
+    [
+        (
+            1,
+            "",
+            "Error: host lock held (`mngr start a` starts it)\n",
+            ["warning: agent upgrade: mngr upgrade exited 1: Error: host lock held"],
+        ),
+        (2, "", "", ["warning: agent upgrade: mngr upgrade exited 2"]),
+        (
+            1,
+            json.dumps({"event": "error", "message": "agent-a vanished"}) + "\n",
+            "Error: agent-a vanished\n",
+            ["warning: agent upgrade: agent-a vanished"],
+        ),
+        (
+            0,
+            "Traceback (most recent call last):\n",
+            "",
+            ["warning: agent upgrade: Traceback (most recent call last):"],
+        ),
+        (
+            9,
+            _outcome("agent_skipped", "agent-a", kind="NOT_IDLE", detail="busy"),
+            "",
+            ["agent upgrade: skipped a: busy"],
+        ),
+    ],
+    ids=["exit-1", "exit-2-silent", "error-event", "not-json", "exit-9-skip"],
+)
+def test_a_run_that_fails_without_an_agent_failure_warns_once(
+    tmp_path: Path,
+    capsys,
+    returncode: int,
+    stdout: str,
+    stderr: str,
+    expected: list[str],
+) -> None:
+    assert (
+        _pass_output(_upgraded(stdout, returncode, stderr), tmp_path, capsys)
+        == expected
+    )
+
+
+def test_a_timed_out_upgrade_relays_what_it_printed_and_warns(
+    tmp_path: Path, capsys
+) -> None:
+    timed_out = subprocess.TimeoutExpired(
+        [],
+        update_agent_upgrade.MNGR_UPGRADE_TIMEOUT_SECONDS,
+        output=_outcome("agent_upgraded", "agent-a", plan="LEAVE_STOPPED").encode(),
+    )
+    mngr = _FakeMngr(_row("agent-a", "STOPPED"), timed_out)
+
+    assert _pass_output(mngr, tmp_path, capsys) == [
+        "agent upgrade: upgraded a (stopped)",
+        "warning: agent upgrade: mngr upgrade did not finish within 60 s",
+    ]
+
+
+def test_an_upgrade_that_cannot_run_warns(tmp_path: Path, capsys) -> None:
+    mngr = _FakeMngr(_row("agent-a", "STOPPED"), FileNotFoundError("mngr"))
+
+    assert _pass_output(mngr, tmp_path, capsys) == [
+        "warning: agent upgrade: mngr upgrade could not run (mngr)"
+    ]

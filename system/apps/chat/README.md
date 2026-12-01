@@ -1265,11 +1265,10 @@ the pair replaces it. The state comes from two signals:
   state dir, and `PostCompact` removes it and writes `last_compaction.json`. The
   chat app polls the marker every second. This covers every compaction of a
   Claude chat: the sweep's, a `/compact` typed in the composer or the terminal,
-  and Claude's own. mngr writes these hooks when it creates an agent, and the
-  workspace's stopped-agent upgrade (`system/libs/bootstrap/README.md`) writes
-  them into an older Claude agent that is stopped at a boot or when an update
-  that moves mngr lands; until then an older agent lacks them (a handoff's
-  successor is a new agent; a rebind keeps the old one).
+  and Claude's own. mngr writes these hooks when it creates an agent, and an
+  update that moves mngr writes them into an older Claude agent that is stopped
+  when the update lands (`update-self`); until then an older agent lacks them (a
+  handoff's successor is a new agent; a rebind keeps the old one).
 - The chat app's own requests: the sweep's and a composer `/compact`'s, on every
   harness mngr can compact.
 
