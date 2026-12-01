@@ -17761,6 +17761,30 @@ def test_a_keys_first_recurrence_a_restart_starts_begins_at_the_turn_its_agent_t
     assert settled is not None and (settled.recurrence, settled.started_at) == (1, _OPENING_TAKEN_AT)
 
 
+def test_the_record_a_keys_second_call_writes_after_a_restart_started_recurrence_1_begins_it_at_the_opening_turn(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.3, the last row, and 11.2: the restart started recurrence 1 at the turn the chat's agent took
+    the opening message in, so the record the key's next call writes begins the chat's first agent there too."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _first_call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        agent_events=[{**_OPENING_TURN, "timestamp": _OPENING_TAKEN_AT.isoformat()}],
+    )
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+        _started(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record = _wait_until_settled(FileChatRecordStore(root=tmp_path / "chats"), left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert (record.agents[0].agent_id, record.agents[0].started_at) == (left.chat_id, _OPENING_TAKEN_AT)
+
+
 def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_starts_recurrence_1_and_asks_its_window(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
