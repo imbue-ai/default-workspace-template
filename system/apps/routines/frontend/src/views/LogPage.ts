@@ -4,6 +4,7 @@ import m from "mithril";
 
 import type { RunRecord } from "../models/api";
 import { routinePathOf, runPathOf } from "../models/routing";
+import { CRUMB_LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader } from "@imbue/workspace-ui/src/components/page";
 
 export interface LogPageAttrs {
   run: RunRecord;
@@ -13,24 +14,24 @@ export interface LogPageAttrs {
 
 export const LogPage: m.Component<LogPageAttrs> = {
   view({ attrs: { run, log, routineTitle } }) {
-    return m("div", { class: "mx-auto flex max-w-[1040px] flex-col gap-5 px-4 py-6 sm:px-7" }, [
+    return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
       m("nav", { class: "type-caption" }, [
-        m("a", { href: "/", class: "text-content-secondary hover:underline" }, "All routines"),
+        m("a", { href: "/", class: CRUMB_LINK_CLASS }, "All routines"),
         m("span", { class: "mx-2 text-content-faint" }, "/"),
-        m("a", { href: routinePathOf(run.routine_id), class: "text-content-secondary hover:underline" }, routineTitle),
+        m("a", { href: routinePathOf(run.routine_id), class: CRUMB_LINK_CLASS }, routineTitle),
         m("span", { class: "mx-2 text-content-faint" }, "/"),
         m(
           "a",
-          { href: runPathOf(run.routine_id, run.run_id), class: "text-content-secondary hover:underline" },
+          { href: runPathOf(run.routine_id, run.run_id), class: CRUMB_LINK_CLASS },
           `${run.outcome_text}, ${run.when_text}`,
         ),
       ]),
-      m("header", m("h1", { class: "type-display text-content" }, "Whole log")),
+      pageHeader("Whole log"),
       m(
         "pre",
         {
           class:
-            "rounded-md bg-inverse-surface p-3 font-mono type-caption whitespace-pre-wrap text-primary-content",
+            "rounded-md bg-inverse-surface p-3 type-caption type-literal whitespace-pre-wrap text-inverse-content",
           "data-log": "",
         },
         log === "" ? "Nothing was printed." : log,

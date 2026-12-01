@@ -8,9 +8,11 @@ from flask import send_file
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import Field
+from workspace_themes.contract import WORKSPACE_COLOR_ROUTE
 from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.errors import ThemeFileNotFoundError
 from workspace_themes.flask_routes import register_theme_static_route
+from workspace_themes.flask_routes import serve_workspace_color
 from workspace_themes.primitives import ThemeId
 from workspace_themes.serving import resolve_theme_icon
 from workspace_themes.serving import theme_file_security_headers
@@ -60,6 +62,20 @@ def require_available_theme(catalog: ThemeCatalog, theme: ThemeId | None) -> The
     return theme
 
 
+class WorkspaceColorRefreshRequest(FrozenModel):
+    """The body of the workspace colour reread: the colour Imbue Studio announced, if it named one."""
+
+    hex: str | None = Field(
+        default=None, description="The colour to wait for the label to say, as a #rrggbb hex colour"
+    )
+
+
+class WorkspaceColorRefreshResponse(FrozenModel):
+    """What asking for the workspace colour to be reread answers."""
+
+    is_started: bool = Field(description="Whether the reread was started")
+
+
 class DefaultThemeResponse(FrozenModel):
     """What setting the workspace's default theme answers."""
 
@@ -69,7 +85,9 @@ class DefaultThemeResponse(FrozenModel):
 def list_themes() -> ResponseReturnValue:
     """The workspace's themes, each with what the picker shows and where its icons are, and the default it wears."""
     shell = _shell()
-    return model_response(theme_catalog_wire(shell.themes.load(), shell.desktops.read_theme_choices()))
+    return model_response(
+        theme_catalog_wire(shell.themes.load(), shell.desktops.read_theme_choices(), shell.workspace_color.read())
+    )
 
 
 def set_default_theme() -> ResponseReturnValue:
@@ -94,6 +112,19 @@ def set_app_theming(app_name: str) -> ResponseReturnValue:
     shell.app_theming.set(entry.row.name, body.is_on)
     shell.inventory.broadcast_if_changed()
     return model_response(AppThemingResponse(app=app_name, is_on=body.is_on))
+
+
+def refresh_workspace_color() -> ResponseReturnValue:
+    """Reread the workspace colour label, which Imbue Studio said changed, until it says the colour Studio named; a
+    change reaches every window as ``themes_changed``. Answers at once: the rereads run on a thread of their own."""
+    body = parse_request_body(WorkspaceColorRefreshRequest)
+    _shell().workspace_color.refresh_in_background(body.hex)
+    return model_response(WorkspaceColorRefreshResponse(is_started=True))
+
+
+def serve_shell_workspace_color() -> ResponseReturnValue:
+    """The colour keys the workspace colour stands for, as every app serves them (workspace_themes.flask_routes)."""
+    return serve_workspace_color(_shell().workspace_color.state_path)
 
 
 def serve_theme_icon(theme_id: str, file_name: str) -> ResponseReturnValue:
@@ -121,6 +152,18 @@ def register_theme_routes(application: Flask) -> None:
         endpoint="serve_theme_icon",
     )
     register_theme_static_route(application, lambda: _shell().themes.load())
+    application.add_url_rule(
+        WORKSPACE_COLOR_ROUTE,
+        view_func=serve_shell_workspace_color,
+        methods=["GET"],
+        endpoint="serve_shell_workspace_color",
+    )
+    application.add_url_rule(
+        "/api/workspace-color/refresh",
+        view_func=refresh_workspace_color,
+        methods=["POST"],
+        endpoint="refresh_workspace_color",
+    )
     application.add_url_rule(
         "/api/apps/<app_name>/theming", view_func=set_app_theming, methods=["POST"], endpoint="set_app_theming"
     )

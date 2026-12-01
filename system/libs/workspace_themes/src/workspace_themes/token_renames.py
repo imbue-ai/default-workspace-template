@@ -62,7 +62,7 @@ CSS_TOKEN_RENAMES: Final[Mapping[str, str | None]] = {
     "--c-stop-button-hover": None,
     "--c-fill-hover": None,
     "--c-fill-active": None,
-    "--font-display": "--font-sans",
+    "--font-display": "--font-control",
     "--weight-semibold": "--weight-bold",
     "--dur-fast": "--duration-fast",
     "--dur-base": "--duration-base",

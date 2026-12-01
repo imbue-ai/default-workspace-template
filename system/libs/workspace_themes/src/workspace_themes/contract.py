@@ -1,13 +1,15 @@
 # The interface's side of the theme contract (docs/system/blueprint/workspace-themes/, section 4), as the validator
 # checks a theme against it. The frontend's copy of the parts list is system/libs/workspace_ui/src/themes/parts.ts;
-# the shell's theme_contract_test.py keeps the two, and the color tokens here and in base.css, equal.
+# the shell's theme_contract_test.py keeps the two, and the color tokens here and in tokens.css, equal.
 
 from collections.abc import Mapping
 from typing import Final
 
 from workspace_themes.primitives import ChromeSlot, ThemeId, TitleAlign
 
-CONTRACT_VERSION: Final[int] = 1
+# Contract 2 is the design system's (docs/system/design-system.md): its colour roles, keys, type, radii and shadows
+# replaced contract 1's --c-* tokens (workspace_themes.token_renames holds the table, and migration moves a theme).
+CONTRACT_VERSION: Final[int] = 2
 
 STANDARD_THEME_ID: Final[ThemeId] = ThemeId("standard")
 
@@ -20,6 +22,10 @@ BUILTIN_THEMES_DIRECTORY: Final[str] = "system/themes"
 WORKSPACE_THEMES_DIRECTORY: Final[str] = "themes"
 # Where icons generated in a workspace for a built-in theme are kept, so the built-in folder stays as shipped.
 GENERATED_ICONS_DIRECTORY: Final[str] = "data/.themes"
+# Where the shell keeps the workspace colour it last read from Imbue Studio's label, for every app to serve.
+WORKSPACE_COLOR_STATE_PATH: Final[str] = "data/.state/workspace_color.json"
+# Where every app serves the colour keys that colour stands for, beside the theme bundles.
+WORKSPACE_COLOR_ROUTE: Final[str] = "/_static/workspace_color.css"
 
 # The most themes a base chain holds, counting standard and the theme itself.
 MAX_BASE_CHAIN_DEPTH: Final[int] = 4
@@ -100,85 +106,101 @@ CORE_PARTS: Final[tuple[str, ...]] = (
     "tile",
     "list-row",
     "avatar",
+    "checkbox",
+    "switch",
 )
 
+# Contract 2's colour roles (system/libs/workspace_ui/src/tokens.css, docs/system/design-system.md). A theme sets
+# roles to restyle what they colour; hover and pressed are computed from them and are not a theme's to set.
 COLOR_TOKENS: Final[tuple[str, ...]] = (
-    "--c-accent",
-    "--c-accent-hover",
-    "--c-accent-light",
-    "--c-bg",
-    "--c-bg-chat",
-    "--c-bg-code",
-    "--c-bg-composer",
-    "--c-bg-sidebar",
-    "--c-bg-user-bubble",
-    "--c-border",
-    "--c-border-code",
-    "--c-border-faint",
-    "--c-border-strong",
-    "--c-bubble-other",
-    "--c-danger",
-    "--c-danger-bg",
-    "--c-danger-border",
-    "--c-danger-hover",
-    "--c-fill-active",
-    "--c-fill-faint",
-    "--c-fill-hover",
-    "--c-inverse-surface",
-    "--c-inverse-surface-hover",
-    "--c-shadow-overlay",
-    "--c-shadow-raised",
-    "--c-step-done",
-    "--c-step-pending",
-    "--c-stop-button",
-    "--c-stop-button-hover",
-    "--c-success",
-    "--c-success-bg",
-    "--c-success-border",
-    "--c-surface",
-    "--c-surface-secondary",
-    "--c-text-faint",
-    "--c-text-on-accent",
-    "--c-text-primary",
-    "--c-text-secondary",
-    "--c-warning",
-    "--c-warning-bg",
+    "--primary-surface",
+    "--primary-content",
+    "--accent-surface",
+    "--accent-content",
+    "--accent-tint-surface",
+    "--accent-tint-content",
+    "--success-surface",
+    "--success-content",
+    "--success-subtle-surface",
+    "--success-subtle-content",
+    "--warning-surface",
+    "--warning-content",
+    "--warning-subtle-surface",
+    "--warning-subtle-content",
+    "--danger-surface",
+    "--danger-content",
+    "--danger-subtle-surface",
+    "--danger-subtle-content",
+    "--neutral-subtle-surface",
+    "--neutral-subtle-content",
+    "--surface-page",
+    "--surface-raised",
+    "--surface-sunken",
+    "--surface-overlay",
+    "--content",
+    "--content-secondary",
+    "--content-faint",
+    "--inverse-surface",
+    "--inverse-content",
+    "--inverse-content-secondary",
+    "--border-subtle",
+    "--border-default",
+    "--border-strong",
+    "--border-selected",
+    "--fill-subtle",
+    "--fill-selected",
+    "--scrim",
+)
+
+# The six keys every colour family is derived from. A theme with a palette of its own sets them, so the families
+# and the computed hover and pressed states take its hues; a theme that takes the workspace colour leaves them.
+KEY_NAMES: Final[tuple[str, ...]] = ("neutral", "primary", "accent", "success", "warning", "danger")
+KEY_TOKENS: Final[tuple[str, ...]] = (
+    *(f"--key-{name}" for name in KEY_NAMES),
+    *(f"--key-{name}-c" for name in KEY_NAMES),
+    *(f"--key-{name}-h" for name in KEY_NAMES),
+    "--key-primary-l",
 )
 
 TYPE_TOKENS: Final[tuple[str, ...]] = (
     "--font-sans",
+    "--font-control",
     "--font-mono",
-    "--font-display",
-    "--font-size-heading-lg",
-    "--font-size-heading",
-    "--font-size-body",
-    "--font-size-row",
-    "--font-size-helper",
     "--weight-regular",
-    "--weight-semibold",
+    "--weight-medium",
     "--weight-bold",
 )
 
 SHAPE_TOKENS: Final[tuple[str, ...]] = (
+    "--radius-xs",
     "--radius-sm",
     "--radius-md",
     "--radius-lg",
     "--radius-xl",
+    "--radius-squircle",
 )
 
-MOTION_TOKENS: Final[tuple[str, ...]] = ("--dur-fast", "--dur-base", "--dur-slow")
+ELEVATION_TOKENS: Final[tuple[str, ...]] = ("--shadow-raised", "--shadow-overlay", "--shadow-legible")
 
+# Where a piece's look is a theming decision, it has a hook of its own whose default is a system token (spec, "Theme
+# hooks"). Behaviour and layout constants are not themeable.
 DESKTOP_TOKENS: Final[tuple[str, ...]] = (
     "--desk-window-shadow",
+    "--desk-title-bar-surface",
     "--desk-taskbar-surface",
     "--desk-taskbar-entry-shadow",
+    "--desk-taskbar-entry-radius",
     "--desk-backdrop",
     "--desk-default-wallpaper",
+    "--desk-icon-size",
     "--desk-icon-radius",
     "--desk-icon-shadow",
     "--desk-icon-shadow-lifted",
     "--desk-shortcut-label-shadow",
+    "--desk-shortcut-lift-scale",
+    "--desk-bubble-radius",
     "--desk-toast-radius",
+    "--desk-overview-thumbnail-radius",
     "--desk-phone-sheet-radius",
     "--desk-phone-tile-radius",
     "--desk-avatar-color",
@@ -205,9 +227,10 @@ TERMINAL_TOKENS: Final[tuple[str, ...]] = (
 CONTRACT_TOKENS: Final[frozenset[str]] = frozenset(
     (
         *COLOR_TOKENS,
+        *KEY_TOKENS,
         *TYPE_TOKENS,
         *SHAPE_TOKENS,
-        *MOTION_TOKENS,
+        *ELEVATION_TOKENS,
         *DESKTOP_TOKENS,
         *PIXEL_RANGE_BY_METRIC_TOKEN,
         *TERMINAL_TOKENS,

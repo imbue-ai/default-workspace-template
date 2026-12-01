@@ -5,32 +5,24 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width" />
   <title>Not found</title>
+  <!-- The workspace's page kit, the standard look of a page built as plain HTML, which gives this page the system's
+       tokens, type and links. This page is copied into the build as-is and carries no stylesheet of its own, so it
+       loads the kit from the workspace's files, as it loads the app contract below. -->
+  <link rel="stylesheet"
+    href="/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/workspace_theme.css" />
   <style>
-    /* The workspace's own colours and type (system/libs/workspace_ui/src/base.css), written out: this page is
-       copied into the build as-is and carries no stylesheet. */
-    html {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
-      font-size: 14px;
-      line-height: 1.5;
-      color: #202020;
-      background: #ffffff;
-    }
-
     body {
-      margin: 0;
-      padding: 80px 24px;
+      padding: calc(var(--space-unit) * 20) calc(var(--space-unit) * 6);
       text-align: center;
     }
 
     h1 {
-      font-size: 18px;
-      font-weight: 600;
-      margin: 0 0 8px;
+      margin: 0 0 calc(var(--space-unit) * 2);
     }
 
     p {
-      color: #666666;
-      margin: 0 0 4px;
+      color: var(--content-secondary);
+      margin: 0 0 var(--space-unit);
     }
 
     .asked-path {
@@ -38,7 +30,7 @@
     }
 
     a {
-      color: #2f6b4f;
+      color: var(--accent-surface);
       text-decoration: none;
       word-break: break-all;
     }

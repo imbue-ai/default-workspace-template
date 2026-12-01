@@ -66,6 +66,7 @@ import { isPageCovered } from "../geometry/occlusion";
 import type { FrontWindow } from "../geometry/occlusion";
 import { OVERVIEW_PAGE_Z_INDEX, windowPageZIndex } from "../geometry/stacking";
 import { windowPageUrl } from "../model/pageUrl";
+import { workspaceColorFor } from "../model/themes";
 import { notePageInput } from "../model/Presence";
 import type { AppRecord, Desktop, WindowRecord } from "../model/records";
 import { navigationsToFollow } from "../reducers/following";
@@ -142,12 +143,19 @@ export const WATCHER_RAISE_HOLD_TICKS = 3;
 const PARKED_TRANSFORM = "translateX(-100000px)";
 
 /** The `shell:theme` payload (workspace-themes plan section 5.3): a theme the shell wears without remembering it
- *  is a preview, which the page wears without remembering either. */
+ *  is a preview, which the page wears without remembering either. `workspaceColor` is the revision of the workspace
+ *  colour's keys the theme wears, "" when it takes none, null before the catalog has named one. */
 function themeMessage(
   theme: ThemeRef,
   isRemembered: boolean,
-): { readonly theme: string; readonly revision: string; readonly isPreview: boolean } {
-  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered };
+  workspaceColor: string | null,
+): {
+  readonly theme: string;
+  readonly revision: string;
+  readonly isPreview: boolean;
+  readonly workspaceColor: string | null;
+} {
+  return { theme: theme.id, revision: theme.revision, isPreview: !isRemembered, workspaceColor };
 }
 
 /** Stops the started layer hearing theme changes: the newest layer takes this seat, as it takes the store's
@@ -309,7 +317,20 @@ export class LivePagesLayer implements PageDriver {
     this.host.tabIndex = -1;
     this.store.setPageDriver(this);
     stopFollowingTheme?.();
-    const stopFollowing = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    const stopFollowingPageTheme = onThemeChanged((theme, isRemembered) => this.sendTheme(theme, isRemembered));
+    // The workspace colour can change while the theme stays (a colour picked in Imbue Studio arrives in a new
+    // catalog): every page is told again when the keys it would be sent change.
+    let sentWorkspaceColors = this.workspaceColorsSent();
+    const stopFollowingWorkspaceColor = this.store.onShownThemeChanged(() => {
+      const workspaceColors = this.workspaceColorsSent();
+      if (workspaceColors === sentWorkspaceColors) return;
+      sentWorkspaceColors = workspaceColors;
+      this.sendTheme(currentTheme(), isCurrentThemeRemembered());
+    });
+    const stopFollowing = (): void => {
+      stopFollowingPageTheme();
+      stopFollowingWorkspaceColor();
+    };
     stopFollowingTheme = stopFollowing;
     // The window loses focus when it lands in a frame: for a page that binds no contract, the one sign a person
     // reached its window (the app-usage-signals spec, section 6.4).
@@ -410,10 +431,22 @@ export class LivePagesLayer implements PageDriver {
     }
   }
 
-  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off. */
+  /** The theme a page is sent: the standard one, which puts nothing on the page, for an app whose theming is off;
+   *  and the workspace colour's keys that theme wears. */
   private themeMessageFor(page: LivePage, theme: ThemeRef, isRemembered: boolean): ReturnType<typeof themeMessage> {
     const isThemingOff = appByName(this.store.getState(), page.app)?.theming === "off";
-    return themeMessage(isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme, isRemembered);
+    const sent = isThemingOff ? { id: STANDARD_THEME_ID, revision: "" } : theme;
+    return themeMessage(sent, isRemembered, workspaceColorFor(this.store.getThemeCatalog(), sent.id));
+  }
+
+  /** The workspace colour revisions pages are sent now: for the theme the shell wears, and for the standard one an
+   *  app whose theming is off is sent. */
+  private workspaceColorsSent(): string {
+    const catalog = this.store.getThemeCatalog();
+    return JSON.stringify([
+      workspaceColorFor(catalog, currentTheme().id),
+      workspaceColorFor(catalog, STANDARD_THEME_ID),
+    ]);
   }
 
   /** Reload a page at its window's stored path (the page may have moved since it was first pointed). */

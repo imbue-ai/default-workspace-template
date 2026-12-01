@@ -15,6 +15,7 @@ import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplat
 import { writeUpParagraphs } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
 import { listingCaption, listingMarker } from "./TemplateShelves";
+import { LINK_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 const ART_FALLBACK_GLYPH_SIZE = 20;
 const REQUIREMENT_GLYPH_SIZE = 14;
@@ -170,7 +171,7 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
             requirements.length === 0
               ? null
               : m("section", { class: "mt-5" }, [
-                  m("h4", { class: "type-label m-0 text-content-faint" }, "Needs"),
+                  m("h4", { class: `m-0 ${SECTION_HEADING_CLASS}` }, "Needs"),
                   m(
                     "ul",
                     { class: "m-0 mt-2 list-none p-0" },
@@ -190,7 +191,7 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
             m(
               "a",
               {
-                class: "mt-5 inline-flex items-center gap-1.5 type-caption text-content-secondary hover:text-content",
+                class: `mt-5 inline-flex items-center gap-1.5 type-caption ${LINK_CLASS}`,
                 href: entry.repository_url,
                 target: "_blank",
                 rel: "noopener noreferrer",

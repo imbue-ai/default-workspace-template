@@ -180,7 +180,7 @@ export const FileIcon: m.Component<FileIconAttrs> = {
         "span.file-icon.flex.items-center.justify-center.shrink-0",
         { style: `width:${size}px;height:${size}px` },
         m("img.files-thumbnail", {
-          class: "max-h-full max-w-full rounded-[3px] object-contain shadow-raised",
+          class: "max-h-full max-w-full rounded-xs object-contain shadow-raised",
           src: `${urlOf(entry.path)}?t=${entry.mtime}`,
           alt: "",
           loading: "lazy",

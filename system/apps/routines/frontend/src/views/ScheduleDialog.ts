@@ -140,7 +140,7 @@ export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
                         Button,
                         {
                           sm: true,
-                          variant: form.days.includes(day.value) ? "primary" : "secondary",
+                          selected: form.days.includes(day.value),
                           "data-day": day.value,
                           "aria-pressed": form.days.includes(day.value) ? "true" : "false",
                           onclick: () => toggleDay(day.value),
@@ -153,7 +153,10 @@ export function ScheduleDialog(): m.Component<ScheduleDialogAttrs> {
               ],
           m(
             "p",
-            { class: `type-caption mt-4 ${problem === null ? "text-content-secondary" : "text-danger-surface"}`, "data-reads": "" },
+            {
+              class: `type-caption mt-4 ${problem === null ? "text-content-secondary" : "text-danger-surface"}`,
+              "data-reads": "",
+            },
             problem ?? (sentence === "" ? "" : `${sentence}.`),
           ),
         ],

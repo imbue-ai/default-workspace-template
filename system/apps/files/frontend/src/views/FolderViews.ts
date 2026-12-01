@@ -17,6 +17,7 @@ import { isWithin, parentOf } from "../models/paths";
 import { DROP_FOLDER_ATTR, EntryMenuButton, FOLDER_SURFACE_ATTR, RenameField, entryAttrs } from "./entries";
 import { FileIcon, type IconBadge } from "./FileIcon";
 import type { FilesController } from "./FilesController";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 import { PreviewPane } from "./PreviewPane";
 
 interface ViewAttrs {
@@ -34,8 +35,14 @@ function stateClass(app: FilesController, entry: Entry): string {
   const model = app.model;
   if (model.dropTarget === entry.path) return "bg-fill-selected outline-2 -outline-offset-2 outline-selected";
   if (model.isSelected(entry.path)) return "bg-fill-selected";
-  return "hover:bg-neutral-hover";
+  return "hover:bg-neutral-hover active:bg-neutral-pressed";
 }
+
+/** What every entry wears, whichever view it is in: the row radius, and its colour changes timed alike. */
+const ENTRY_CLASS = "cursor-default rounded-md transition-colors duration-base ease-out";
+
+/** An entry's icon in a list row or a column: the largest step of the icon scale. */
+const ROW_ICON_SIZE = 20;
 
 function sizeText(entry: Entry): string {
   if (entry.isFolder) return entry.size === 1 ? "1 item" : `${entry.size} items`;
@@ -59,7 +66,7 @@ export const IconView: m.Component<ViewAttrs> = {
           "div.files-tile",
           {
             key: entry.path,
-            class: `relative flex cursor-default flex-col items-center gap-1.5 rounded-md px-1.5 pt-2 pb-1.5 ${stateClass(app, entry)}`,
+            class: `relative flex flex-col items-center gap-1.5 px-1.5 pt-2 pb-1.5 ${ENTRY_CLASS} ${stateClass(app, entry)}`,
             title: entry.name,
             ...entryAttrs(app, entry, entries, "icons"),
           },
@@ -78,8 +85,7 @@ export const IconView: m.Component<ViewAttrs> = {
               : m(
                   "div.files-name",
                   {
-                    class:
-                      "line-clamp-2 w-full text-center type-body break-words text-content",
+                    class: "line-clamp-2 w-full text-center type-body break-words text-content",
                   },
                   entry.name,
                 ),
@@ -98,7 +104,8 @@ export const IconView: m.Component<ViewAttrs> = {
 const LIST_COLUMNS = "grid-cols-[minmax(180px,1fr)_minmax(150px,190px)_88px_minmax(110px,160px)]";
 
 const HEADERS: readonly { key: SortKey; label: string; extra: string }[] = [
-  { key: "name", label: "Name", extra: "pl-[26px]" },
+  // Past the row's icon and the gap after it, so the heading sits over the names.
+  { key: "name", label: "Name", extra: "pl-7" },
   { key: "modified", label: "Date Modified", extra: "" },
   { key: "size", label: "Size", extra: "justify-end" },
   { key: "kind", label: "Kind", extra: "" },
@@ -112,7 +119,7 @@ function ListHeader(): m.Component<{ app: FilesController }> {
         "div.files-list-header",
         {
           role: "row",
-          class: `sticky top-0 z-(--layer-content) mx-2 grid ${LIST_COLUMNS} gap-3 border-b border-subtle bg-surface-raised px-3`,
+          class: `sticky top-0 z-content mx-2 grid ${LIST_COLUMNS} gap-3 border-b border-subtle bg-surface-page px-3`,
         },
         HEADERS.map((header) =>
           m(
@@ -121,7 +128,7 @@ function ListHeader(): m.Component<{ app: FilesController }> {
               type: "button",
               "data-sort": header.key,
               "aria-sort": sort.key === header.key ? (sort.descending ? "descending" : "ascending") : "none",
-              class: `flex h-7 min-w-0 cursor-pointer items-center gap-1 type-caption ${sort.key === header.key ? "text-content" : "text-content-secondary hover:text-content"} ${header.extra}`,
+              class: `flex h-7 min-w-0 cursor-pointer items-center gap-1 type-caption transition-colors duration-base ease-out focus-ring-inside ${sort.key === header.key ? "text-content" : "text-content-secondary hover:text-content"} ${header.extra}`,
               onclick: () => app.model.sortBy(header.key),
             },
             [
@@ -150,7 +157,7 @@ export const ListView: m.Component<ViewAttrs> = {
             "div.files-row",
             {
               key: entry.path,
-              class: `mx-2 flex h-14 cursor-default items-center gap-3 rounded-md px-2 ${stateClass(app, entry)}`,
+              class: `mx-2 flex h-14 items-center gap-3 px-2 ${ENTRY_CLASS} ${stateClass(app, entry)}`,
               ...entryAttrs(app, entry, entries, "list"),
             },
             [
@@ -182,12 +189,12 @@ export const ListView: m.Component<ViewAttrs> = {
             "div.files-row",
             {
               key: entry.path,
-              class: `mx-2 grid ${LIST_COLUMNS} h-7 cursor-default items-center gap-3 rounded-sm px-3 type-body ${stateClass(app, entry)}`,
+              class: `mx-2 grid ${LIST_COLUMNS} h-7 items-center gap-3 px-3 type-body ${ENTRY_CLASS} ${stateClass(app, entry)}`,
               ...entryAttrs(app, entry, entries, "list"),
             },
             [
               m("div", { class: "flex min-w-0 items-center gap-2" }, [
-                m(FileIcon, { entry, size: 18, shareBadge: shareBadgeFor(app, entry) }),
+                m(FileIcon, { entry, size: ROW_ICON_SIZE, shareBadge: shareBadgeFor(app, entry) }),
                 isRenaming
                   ? m(RenameField, { app, extraClass: "h-6" })
                   : m("span.files-name", { class: "truncate text-content" }, entry.name),
@@ -231,12 +238,12 @@ function columnBody(
           notice.tone === "warning"
             ? m.trust(alertDotIcon(16, "mx-auto text-warning-surface"))
             : m("span.spinner.spinner--sm", { class: "mx-auto" }),
-          m("div", { class: "font-medium text-content" }, notice.title),
+          m("div", { class: "type-label text-content" }, notice.title),
           m("div", { class: "text-content-secondary" }, notice.detail),
         ],
       );
     }
-    return m("div", { class: "px-3 py-4 text-center type-caption text-content-faint" }, "Empty");
+    return emptyState("px-3 py-4", "Empty");
   }
   const model = app.model;
   return entries.map((entry) => {
@@ -250,18 +257,18 @@ function columnBody(
           ? "bg-fill-selected"
           : isOnPath
             ? "bg-neutral-pressed"
-            : "hover:bg-neutral-hover";
+            : "hover:bg-neutral-hover active:bg-neutral-pressed";
     return m(
       "div.files-row",
       {
         key: entry.path,
-        class: `mx-1 flex h-[22px] shrink-0 cursor-default items-center gap-2 rounded-sm px-2 type-body ${highlight}`,
+        class: `mx-1 flex h-7 shrink-0 items-center gap-2 px-2 type-body ${ENTRY_CLASS} ${highlight}`,
         ...entryAttrs(app, entry, entries, "column"),
       },
       [
-        m(FileIcon, { entry, size: 18, shareBadge: shareBadgeFor(app, entry) }),
+        m(FileIcon, { entry, size: ROW_ICON_SIZE, shareBadge: shareBadgeFor(app, entry) }),
         isRenaming
-          ? m(RenameField, { app, extraClass: "h-5" })
+          ? m(RenameField, { app, extraClass: "h-6" })
           : m("span.files-name", { class: "min-w-0 flex-1 truncate text-content" }, entry.name),
         entry.isFolder ? m.trust(icon("chevron-right", { size: 14, className: "shrink-0 text-content-faint" })) : null,
       ],
@@ -299,7 +306,7 @@ export function ColumnView(): m.Component<{ app: FilesController }> {
               role: "listbox",
               [FOLDER_SURFACE_ATTR]: folder,
               [DROP_FOLDER_ATTR]: folder,
-              class: `flex w-[240px] shrink-0 flex-col gap-px overflow-y-auto border-r border-subtle py-1 ${model.dropTarget === folder ? "bg-fill-selected" : ""}`,
+              class: `flex w-[240px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-subtle py-1 ${model.dropTarget === folder ? "bg-fill-selected" : ""}`,
               onclick: () => {
                 if (model.folder !== folder || model.selection.length > 0) {
                   model.navigate(folder, { history: "replace" });

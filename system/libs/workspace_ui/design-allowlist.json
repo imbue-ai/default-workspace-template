@@ -1,0 +1,40 @@
+{
+  "about": "Raw looks the design system's strict check (system/scripts/workspace_scripts/check_design_system.py) lets through in the template's own apps, each with why it cannot be a token. Keep it short: 'it was like that' is not a reason.",
+  "entries": [
+    {
+      "path": "system/libs/workspace_ui/src/context_menu.ts",
+      "match": "var(--",
+      "reason": "The framework-free right-click menu draws on pages an agent built, which may not load the tokens: each value is a token, with the token's default as its fallback."
+    },
+    {
+      "path": "system/apps/files/frontend/src/style.css",
+      "match": "--files-folder",
+      "reason": "The folder drawing is the Files app icon's own artwork, in the icon's blue."
+    },
+    {
+      "path": "system/apps/files/frontend/src/style.css",
+      "match": "--files-family-",
+      "reason": "File-type colours encode data, one hue per kind of file; the system's families cannot give them (it has no purple, pink, blue or orange, and the accent turns with the workspace colour so it could collide with another type)."
+    },
+    {
+      "path": "system/apps/files/frontend/src/views/FileIcon.ts",
+      "match": "letter-spacing=\"0.3\" fill=\"#fff\"",
+      "reason": "The type tag's letters inside the file-icon drawing are artwork."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/views/startSomething.ts",
+      "match": "hue: \"#",
+      "reason": "Each Start tile's glyph is drawn in one of the brand palette's hues: artwork."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/views/TemplateArt.ts",
+      "match": "p-[12%]",
+      "reason": "An app icon's inset is proportional to its 3:2 frame, not a spacing step."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/views/TemplateShelves.ts",
+      "match": "style: { opacity: isShown",
+      "reason": "The rail's edge fade toggles between 0 and 1 at runtime; the opacity utilities do not apply on that element."
+    }
+  ]
+}

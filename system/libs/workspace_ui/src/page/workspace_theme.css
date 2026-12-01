@@ -1,159 +1,290 @@
-/* The page kit's stylesheet (docs/system/blueprint/workspace-themes/, section 5.3): the standard look for an app page
-   built as plain HTML rather than on the shared library, so it wears every workspace theme. Load it first in
-   <head>, then /_static/workspace_theme.js, which puts the theme the page wears after it.
+/* The page kit's stylesheet (docs/system/blueprint/workspace-themes/, section 5.3; docs/system/design-system.md): the
+   design system for an app page built as plain HTML rather than on the shared library, so it looks like the rest of
+   the workspace and wears every theme. Load it first in <head>, then /_static/workspace_theme.js, which puts the
+   theme the page wears (and the workspace colour) after it.
 
-   The tokens are the standard theme's values, the same as system/libs/workspace_ui/src/base.css declares
-   (a test keeps the two equal). Style your own elements with var(--c-...) and the type tokens, never a literal,
-   and use plain controls (<button>, text <input>, <textarea>, <select>), which a theme dresses as its parts; mark
-   the other elements below with their contract part so a theme can dress them too.
+   The tokens are the shared library's own (tokens.css), so a plain page and a library app read one set of values.
+   Style your own elements with var(--...) tokens and the type-* classes below, never a literal. Use plain controls
+   (<button>, text <input>, <textarea>, <select>, <input type="checkbox">), which this kit draws as the system's
+   components; mark the rest with their contract part (data-part="tile", "list-row", "badge", ...) so a theme can
+   dress them too.
 
-   The element and part rules sit in a layer, as the shared library's look does, so a theme's unlayered rules
-   beat them whatever their specificity: [data-part="button"] in a theme restyles a primary button too. */
+   The element and part rules sit in a layer, as the shared library's look does, so a theme's unlayered rules beat
+   them whatever their specificity. */
 
+@import "../fonts.css";
+@import "../tokens.css";
+
+/* Contract 1's names, for pages written before the design system: each reads its contract-2 value, so such a page
+   keeps working and takes the new look. Write new pages against the names in tokens.css. (Contract 1's --radius-sm
+   and --radius-md are contract 2's names too, so a page reading them gets the new, one-step-larger corner.) */
 :root {
-  --surface-page: #fafaf8;
-  --surface-sunken: #f3f2ef;
-  /* --c-fill-hover: contract 2 computes hover and pressed states */
-  /* --c-fill-active: contract 2 computes hover and pressed states */
-  --fill-subtle: rgb(0 0 0 / 0.03);
-  --accent-tint-surface: rgb(20 174 92 / 0.11);
-  --fill-subtle: rgb(0 0 0 / 0.05);
-  --surface-raised: #ffffff;
-  --surface-page: #ffffff;
-  --surface-sunken: #f0f0f0;
-  --content: #202020;
-  --content-secondary: #666666;
-  --content-faint: #8c8c8c;
-  --border-default: #e4e3df;
-  --border-subtle: #efeeeb;
-  --border-strong: #cfcdc7;
-  --border-default: #e0e0e0;
-  --primary-surface: #2f6b4f;
-  /* --c-accent-hover: contract 2 computes hover and pressed states */
-  --fill-selected: #e9f2ee;
-  --surface-raised: #ffffff;
-  --surface-sunken: #f3f2ef;
-  --inverse-surface: #64748b;
-  /* --c-stop-button-hover: contract 2 computes hover and pressed states */
-  --danger-surface: #d83a2c;
-  /* --c-danger-hover: contract 2 computes hover and pressed states */
-  --danger-subtle-surface: #fdecea;
-  --danger-subtle-surface: #f4c7c3;
-  --warning-surface: #b45309;
-  --warning-subtle-surface: #fde68a;
-  --success-surface: #22a06b;
-  --success-subtle-surface: #e0f2ea;
-  --success-subtle-surface: #b2decb;
-  --success-surface: color-mix(in srgb, var(--c-accent) 55%, var(--c-text-faint));
-  --border-strong: #c2bfb6;
-  --primary-content: #ffffff;
-  --inverse-surface: #202020;
-  /* --c-inverse-surface-hover: contract 2 computes hover and pressed states */
-  --shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
-  --shadow-overlay: 0 0 2px 0 rgba(0, 0, 0, 0.08), 0 3px 8px 2px rgba(0, 0, 0, 0.08);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-mono: "SF Mono", "Cascadia Code", ui-monospace, monospace;
-  --font-sans: var(--font-sans);
-  /* --font-size-heading-lg: contract 2 sets sizes in its type roles */
-  /* --font-size-heading: contract 2 sets sizes in its type roles */
-  /* --font-size-body: contract 2 sets sizes in its type roles */
-  /* --font-size-row: contract 2 sets sizes in its type roles */
-  /* --font-size-helper: contract 2 sets sizes in its type roles */
-  --weight-regular: 400;
-  --weight-bold: 600;
-  --weight-bold: 700;
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-xl: 16px;
-  --duration-fast: 80ms;
-  --duration-base: 120ms;
-  --duration-slow: 200ms;
+  --c-bg: var(--surface-page);
+  --c-bg-chat: var(--surface-page);
+  --c-bg-sidebar: var(--surface-sunken);
+  --c-surface-secondary: var(--surface-sunken);
+  --c-bg-code: var(--surface-sunken);
+  --c-surface: var(--surface-raised);
+  --c-bg-composer: var(--surface-raised);
+  --c-text-primary: var(--content);
+  --c-text-secondary: var(--content-secondary);
+  --c-text-faint: var(--content-faint);
+  --c-border: var(--border-default);
+  --c-border-code: var(--border-default);
+  --c-border-strong: var(--border-strong);
+  --c-border-faint: var(--border-subtle);
+  --c-accent: var(--primary-surface);
+  --c-accent-hover: var(--_state-hover-primary);
+  --c-accent-light: var(--fill-selected);
+  --c-text-on-accent: var(--primary-content);
+  --c-bg-user-bubble: var(--accent-tint-surface);
+  --c-bubble-other: var(--fill-subtle);
+  --c-fill-faint: var(--fill-subtle);
+  --c-fill-hover: var(--_state-hover-neutral);
+  --c-fill-active: var(--_state-pressed-neutral);
+  --c-danger: var(--danger-surface);
+  --c-danger-hover: var(--_state-hover-danger);
+  --c-danger-bg: var(--danger-subtle-surface);
+  --c-danger-border: var(--danger-subtle-surface);
+  --c-warning: var(--warning-surface);
+  --c-warning-bg: var(--warning-subtle-surface);
+  --c-success: var(--success-surface);
+  --c-success-bg: var(--success-subtle-surface);
+  --c-success-border: var(--success-subtle-surface);
+  --c-inverse-surface: var(--inverse-surface);
+  --c-inverse-surface-hover: var(--_state-hover-inverse);
+  --c-stop-button: var(--inverse-surface);
+  --c-stop-button-hover: var(--_state-hover-inverse);
+  --c-step-done: var(--success-surface);
+  --c-step-pending: var(--border-strong);
+  --c-shadow-raised: var(--shadow-raised);
+  --c-shadow-overlay: var(--shadow-overlay);
+  --font-display: var(--font-sans);
+  --font-size-heading-lg: 24px;
+  --font-size-heading: 20px;
+  --font-size-body: 14px;
+  --font-size-row: 14px;
+  --font-size-helper: 12px;
+  --font-size-tag: 10px;
+  --weight-semibold: var(--weight-bold);
+  --dur-fast: var(--duration-fast);
+  --dur-base: var(--duration-base);
+  --dur-slow: var(--duration-slow);
+  --z-content: var(--layer-content);
+  --z-sticky: var(--layer-floating);
+  --z-overlay: var(--layer-overlay);
+  --z-popover: var(--layer-popover);
+  --z-tooltip: var(--layer-tooltip);
 }
 
 @layer workspace-page-kit {
+  /* Line height: a ratio of the element's own size, rounded to whole px. A type role sets --leading. */
+  * {
+    line-height: round(calc(var(--leading) * 1em), 1px);
+  }
   body {
     margin: 0;
     font-family: var(--font-sans);
     font-size: 14px;
-    line-height: 1.5;
+    font-weight: var(--weight-regular);
     color: var(--content);
     background: var(--surface-page);
+    -webkit-font-smoothing: antialiased;
   }
+
+  /* The type roles, as on the shared library. */
   h1,
-  h2,
-  h3 {
+  .type-display {
     font-family: var(--font-sans);
-    font-weight: var(--weight-bold);
-    line-height: 1.3;
-  }
-  h1 {
     font-size: 24px;
+    font-weight: var(--weight-bold);
+    --leading: var(--leading-tight);
   }
-  h2 {
+  h2,
+  .type-heading {
+    font-family: var(--font-sans);
     font-size: 20px;
+    font-weight: var(--weight-bold);
+    --leading: var(--leading-tight);
   }
-  a {
-    color: var(--primary-surface);
+  h3,
+  .type-title {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: var(--weight-bold);
+    --leading: var(--leading-tight);
+  }
+  label,
+  .type-label {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: var(--weight-medium);
+    --leading: var(--leading-tight);
+  }
+  .type-body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: var(--weight-regular);
+    --leading: var(--leading-reading);
+  }
+  .type-control {
+    font-family: var(--font-control);
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    --leading: var(--leading-tight);
+  }
+  small,
+  .type-caption {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: var(--weight-regular);
+    --leading: var(--leading-reading);
+  }
+  .type-micro {
+    font-family: var(--font-sans);
+    font-size: 10px;
+    font-weight: var(--weight-regular);
+    --leading: var(--leading-tight);
   }
   code,
   pre,
-  kbd {
+  kbd,
+  samp,
+  .type-literal {
     font-family: var(--font-mono);
-    background: var(--surface-sunken);
+  }
+  code,
+  kbd {
+    padding: 0 4px;
     border-radius: var(--radius-xs);
+    background: var(--surface-sunken);
+  }
+  pre {
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+    overflow: auto;
+  }
+  a {
+    color: var(--accent-surface);
+  }
+  a:hover {
+    color: var(--_state-hover-accent);
+  }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border-subtle);
   }
 
-  /* A push button: <button>, or <button data-variant="primary|secondary|ghost|destructive"> for emphasis; a button
-     that is only an icon is data-shape="icon". */
+  /* A push button: <button>, or <button data-variant="primary|secondary|ghost|accent|destructive"> for emphasis;
+     data-size="sm" for the small one; a button that is only an icon is data-shape="icon". */
   [data-part="button"],
   button:not([data-part]) {
-    font: inherit;
-    padding: 6px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: var(--control-md);
+    padding: 0 14px;
     border: 1px solid var(--border-default);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-lg);
     background: var(--surface-raised);
     color: var(--content);
+    font-family: var(--font-control);
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    --leading: var(--leading-tight);
+    white-space: nowrap;
     cursor: pointer;
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      border-color var(--duration-base) var(--ease-out);
   }
-  [data-part="button"]:not(:disabled):hover,
-  button:not([data-part]):not(:disabled):hover {
+  :is([data-part="button"], button:not([data-part])):not(:disabled):hover {
     background: var(--_state-hover-neutral);
   }
-  [data-part="button"]:disabled,
-  button:not([data-part]):disabled {
-    opacity: 0.5;
+  :is([data-part="button"], button:not([data-part])):not(:disabled):active {
+    background: var(--_state-pressed-neutral);
+    translate: 0 1px;
+  }
+  :is([data-part="button"], button:not([data-part])):focus-visible {
+    outline: var(--focus-width) solid var(--focus-color);
+    outline-offset: -1px;
+  }
+  :is([data-part="button"], button:not([data-part])):disabled {
+    opacity: var(--opacity-disabled);
     cursor: not-allowed;
   }
-  [data-part="button"][data-variant="primary"],
-  button:not([data-part])[data-variant="primary"] {
-    border-color: var(--primary-surface);
+  :is([data-part="button"], button:not([data-part]))[data-size="sm"] {
+    height: var(--control-sm);
+    padding: 0 12px;
+  }
+  :is([data-part="button"], button:not([data-part]))[data-shape="icon"] {
+    width: var(--control-md);
+    padding: 0;
+  }
+  :is([data-part="button"], button:not([data-part]))[data-shape="icon"][data-size="sm"] {
+    width: var(--control-sm);
+  }
+  /* Filled and bare buttons: no edge, and the focus ring stands 2px clear. */
+  :is([data-part="button"], button:not([data-part])):is(
+      [data-variant="primary"],
+      [data-variant="accent"],
+      [data-variant="destructive"],
+      [data-variant="ghost"]
+    ) {
+    border-color: transparent;
+  }
+  :is([data-part="button"], button:not([data-part])):is(
+      [data-variant="primary"],
+      [data-variant="accent"],
+      [data-variant="destructive"],
+      [data-variant="ghost"]
+    ):focus-visible {
+    outline-offset: 2px;
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="primary"] {
     background: var(--primary-surface);
     color: var(--primary-content);
   }
-  [data-part="button"][data-variant="primary"]:not(:disabled):hover,
-  button:not([data-part])[data-variant="primary"]:not(:disabled):hover {
+  :is([data-part="button"], button:not([data-part]))[data-variant="primary"]:not(:disabled):hover {
     background: var(--_state-hover-primary);
   }
-  [data-part="button"][data-variant="ghost"],
-  button:not([data-part])[data-variant="ghost"] {
-    border-color: transparent;
-    background: transparent;
+  :is([data-part="button"], button:not([data-part]))[data-variant="primary"]:not(:disabled):active {
+    background: var(--_state-pressed-primary);
   }
-  [data-part="button"][data-variant="destructive"],
-  button:not([data-part])[data-variant="destructive"] {
-    border-color: var(--danger-surface);
+  :is([data-part="button"], button:not([data-part]))[data-variant="accent"] {
+    background: var(--accent-surface);
+    color: var(--accent-content);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="accent"]:not(:disabled):hover {
+    background: var(--_state-hover-accent);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="accent"]:not(:disabled):active {
+    background: var(--_state-pressed-accent);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="destructive"] {
     background: var(--danger-surface);
-    color: var(--primary-content);
+    color: var(--danger-content);
   }
-  [data-part="button"][data-variant="destructive"]:not(:disabled):hover,
-  button:not([data-part])[data-variant="destructive"]:not(:disabled):hover {
-    border-color: var(--_state-hover-danger);
+  :is([data-part="button"], button:not([data-part]))[data-variant="destructive"]:not(:disabled):hover {
     background: var(--_state-hover-danger);
   }
+  :is([data-part="button"], button:not([data-part]))[data-variant="destructive"]:not(:disabled):active {
+    background: var(--_state-pressed-danger);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost"] {
+    background: transparent;
+    color: var(--content-secondary);
+  }
+  :is([data-part="button"], button:not([data-part]))[data-variant="ghost"]:not(:disabled):hover {
+    background: var(--_state-hover-neutral);
+    color: var(--content);
+  }
 
-  /* A text field or text area: a text <input>, a <textarea>. */
+  /* A text field, a text area, a select: 34 tall, sides 12, the text centred by the height. */
   [data-part="field"],
+  [data-part="select"],
   input:not([data-part]):is(
       [type="text"],
       [type="search"],
@@ -162,15 +293,58 @@
       [type="password"],
       [type="number"],
       [type="tel"],
+      [type="date"],
+      [type="time"],
       :not([type])
     ),
-  textarea:not([data-part]) {
-    font: inherit;
-    padding: 6px 10px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+  textarea:not([data-part]),
+  select:not([data-part]) {
+    box-sizing: border-box;
+    height: var(--control-md);
+    padding: 0 12px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
     background: var(--surface-raised);
     color: var(--content);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    --leading: var(--leading-reading);
+    transition: border-color var(--duration-base) var(--ease-out);
+  }
+  textarea:not([data-part]),
+  textarea[data-part="field"] {
+    height: auto;
+    min-height: var(--control-md);
+    padding: 6px 12px;
+  }
+  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part])):not(
+      :disabled
+    ):hover {
+    border-color: var(--border-strong);
+  }
+  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part])):focus-visible {
+    outline: var(--focus-width) solid var(--focus-color);
+    outline-offset: -1px;
+  }
+  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part]))[aria-invalid="true"] {
+    border-color: var(--danger-surface);
+    outline-color: var(--focus-color-invalid);
+  }
+  :is([data-part="field"], [data-part="select"], input:not([data-part]), textarea:not([data-part]), select:not([data-part])):disabled {
+    opacity: var(--opacity-disabled);
+    cursor: not-allowed;
+  }
+  ::placeholder {
+    color: var(--content-faint);
+  }
+
+  /* A checkbox: the native one, ticked in the primary. */
+  input[type="checkbox"]:not([data-part]),
+  [data-part="checkbox"] {
+    width: var(--icon-lg);
+    height: var(--icon-lg);
+    margin: 0;
+    accent-color: var(--primary-surface);
   }
 
   /* A card that opens something, and a selectable row (aria-current="true" on the current one). */
@@ -182,17 +356,138 @@
     color: inherit;
     text-align: left;
   }
-  [data-part="list-row"] {
-    padding: 6px 8px;
-    border-radius: var(--radius-sm);
+  :is(a, button)[data-part="tile"] {
+    box-shadow: var(--shadow-raised);
+    cursor: pointer;
   }
+  :is(a, button)[data-part="tile"]:hover {
+    background: var(--_state-hover-neutral);
+  }
+  :is(a, button)[data-part="tile"]:active {
+    background: var(--_state-pressed-neutral);
+  }
+  [data-part="list-row"] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--row);
+    padding: 0 8px;
+    border-radius: var(--radius-lg);
+  }
+  :is(a, button)[data-part="list-row"]:hover {
+    background: var(--_state-hover-neutral);
+  }
+  :is(a, button)[data-part="list-row"]:active,
   [data-part="list-row"][aria-current="true"] {
     background: var(--_state-pressed-neutral);
   }
+
+  /* A badge: data-tone="neutral|success|warning|danger", on its tone's subtle pair. */
   [data-part="badge"] {
-    padding: 1px 6px;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-xs);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    background: var(--neutral-subtle-surface);
+    color: var(--neutral-subtle-content);
     font-size: 12px;
+    --leading: var(--leading-tight);
+    white-space: nowrap;
+  }
+  [data-part="badge"][data-tone="success"] {
+    background: var(--success-subtle-surface);
+    color: var(--success-subtle-content);
+  }
+  [data-part="badge"][data-tone="warning"] {
+    background: var(--warning-subtle-surface);
+    color: var(--warning-subtle-content);
+  }
+  [data-part="badge"][data-tone="danger"] {
+    background: var(--danger-subtle-surface);
+    color: var(--danger-subtle-content);
+  }
+
+  /* A notice: class="banner" sits in the page on its data-tone's subtle pair; class="toast" floats on the inverse
+     surface. */
+  .banner,
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: var(--desk-toast-radius, var(--radius-lg));
+    font-size: 14px;
+  }
+  .banner {
+    background: var(--neutral-subtle-surface);
+    color: var(--neutral-subtle-content);
+  }
+  .banner[data-tone="success"] {
+    background: var(--success-subtle-surface);
+    color: var(--success-subtle-content);
+  }
+  .banner[data-tone="warning"] {
+    background: var(--warning-subtle-surface);
+    color: var(--warning-subtle-content);
+  }
+  .banner[data-tone="danger"] {
+    background: var(--danger-subtle-surface);
+    color: var(--danger-subtle-content);
+  }
+  .toast {
+    background: var(--inverse-surface);
+    color: var(--inverse-content);
+    box-shadow: var(--shadow-overlay);
+  }
+
+  /* A dialog and a menu: the overlay surface, its edge, the xl radius and the overlay shadow. */
+  [data-part="dialog"],
+  dialog:not([data-part]) {
+    padding: 24px;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-xl);
+    background: var(--surface-overlay);
+    color: var(--content);
+    box-shadow: var(--shadow-overlay);
+  }
+  dialog:not([data-part])::backdrop {
+    background: var(--scrim);
+  }
+  [data-part="menu"] {
+    padding: 4px 0;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-xl);
+    background: var(--surface-overlay);
+    box-shadow: var(--shadow-overlay);
+  }
+  [data-part="menu-item"] {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: var(--row);
+    margin: 0 4px;
+    padding: 0 8px;
+    border-radius: var(--radius-lg);
+    cursor: pointer;
+  }
+  [data-part="menu-item"]:hover {
+    background: var(--_state-hover-neutral);
+  }
+  [data-part="menu-item"]:active {
+    background: var(--_state-pressed-neutral);
+  }
+  [data-part="menu-separator"] {
+    margin: 4px 0;
+    border-top: 1px solid var(--border-default);
+  }
+  [data-part="tooltip"] {
+    padding: 4px 8px;
+    border-radius: var(--radius-xs);
+    background: var(--inverse-surface);
+    color: var(--inverse-content);
+    font-size: 12px;
+    box-shadow: var(--shadow-overlay);
   }
 }

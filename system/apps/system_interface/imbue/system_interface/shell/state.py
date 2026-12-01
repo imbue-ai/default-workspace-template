@@ -1,5 +1,6 @@
 """``ShellState``: everything the shell's routes and WebSocket loop share, built in ``main.py`` (or by a test)."""
 
+import os
 import threading
 from collections import Counter
 from collections.abc import Callable
@@ -45,6 +46,7 @@ from workspace_layout.records import Window
 from workspace_layout.records import WindowView
 from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
+from workspace_themes.contract import WORKSPACE_COLOR_STATE_PATH
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
 from imbue.app_sdk.identity import RequestIdentity
@@ -160,6 +162,9 @@ from imbue.system_interface.shell.update_notice import UpdateNoticeWatch
 from imbue.system_interface.shell.users import UserStore
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.shell.window_paths import WindowPathStore
+from imbue.system_interface.shell.workspace_color import WorkspaceColorKeeper
+from imbue.system_interface.shell.workspace_color import host_directory_of
+from imbue.system_interface.shell.workspace_color import read_agent_records
 from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
@@ -243,6 +248,7 @@ class ShellState(MutableModel):
 
     _prune_stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _theme_watch: ThemeCatalogWatch | None = PrivateAttr(default=None)
+    _workspace_color: WorkspaceColorKeeper | None = PrivateAttr(default=None)
     _snapshot_watch: BaseObserver | None = PrivateAttr(default=None)
     _prune_thread: threading.Thread | None = PrivateAttr(default=None)
 
@@ -273,6 +279,7 @@ class ShellState(MutableModel):
         )
         theme_watch.start()
         self._theme_watch = theme_watch
+        self.workspace_color.refresh_in_background()
         # The profile snapshot is written from outside the workspace (the Imbue Studio desktop or
         # the web chrome, over exec), so a change announces itself only through this watch: every
         # page then re-fetches its resolved keybindings. The directory is made first so the watch
@@ -298,6 +305,8 @@ class ShellState(MutableModel):
         if self._theme_watch is not None:
             self._theme_watch.stop()
             self._theme_watch = None
+        if self._workspace_color is not None:
+            self._workspace_color.stop()
         if self._snapshot_watch is not None:
             stop_file_watch(self._snapshot_watch)
             self._snapshot_watch = None
@@ -601,10 +610,25 @@ class ShellState(MutableModel):
     def broadcast_desktops_updated(self) -> None:
         self.broadcaster.broadcast_desktops_updated(self.desktop_views(self.list_desktops()))
 
+    @property
+    def workspace_color(self) -> WorkspaceColorKeeper:
+        """The workspace colour the shell keeps for every app (docs/system/blueprint/design-system-rollout/)."""
+        if self._workspace_color is None:
+            host_directory = host_directory_of(os.environ)
+            self._workspace_color = WorkspaceColorKeeper(
+                state_path=self.repo_root / WORKSPACE_COLOR_STATE_PATH,
+                on_changed=self.broadcast_themes_changed,
+                list_agents=lambda: read_agent_records(host_directory),
+            )
+        return self._workspace_color
+
     def broadcast_themes_changed(self) -> None:
-        """Send every window the theme catalog and the workspace's default, after either changed."""
+        """Send every window the theme catalog, the workspace's default, and the workspace colour, after any
+        changed."""
         self.broadcaster.broadcast_themes_changed(
-            theme_catalog_wire_json(self.themes.load(), self.desktops.read_theme_choices())
+            theme_catalog_wire_json(
+                self.themes.load(), self.desktops.read_theme_choices(), self.workspace_color.read()
+            )
         )
 
     def broadcast_keybindings_changed(self) -> None:

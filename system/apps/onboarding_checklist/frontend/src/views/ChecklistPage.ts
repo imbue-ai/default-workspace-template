@@ -11,6 +11,7 @@ import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ChecklistItem } from "../models/ChecklistItems";
 import { isPointerAvailable } from "../models/pointers";
+import { LIST_ROW_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 /** What the page reports to the shell as its window's title. */
 export const PAGE_TITLE = "Onboarding checklist";
@@ -19,7 +20,7 @@ const PAGE_HEADING = "Click to learn more";
 
 const CHECK_GLYPH_SIZE = 14;
 const ARROW_GLYPH_SIZE = 16;
-const ROW_CLASS = "flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left type-body text-content";
+const ROW_CLASS = "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left type-body text-content";
 
 export interface ChecklistPageAttrs {
   /** The items in order; null until they have been read. */
@@ -38,8 +39,8 @@ function checkMark(isDone: boolean): m.Vnode {
       "aria-hidden": "true",
       "data-checklist-check": "",
       class:
-        "flex size-5 shrink-0 items-center justify-center rounded-full border " +
-        (isDone ? "border-selected bg-primary-surface text-primary-content" : "border-strong"),
+        "flex size-5 shrink-0 items-center justify-center rounded-full " +
+        (isDone ? "bg-primary-surface text-primary-content" : "border border-strong"),
     },
     isDone ? m.trust(icon("check", { size: CHECK_GLYPH_SIZE })) : null,
   );
@@ -68,7 +69,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
       {
         ...marks,
         type: "button",
-        class: `${ROW_CLASS} cursor-pointer hover:bg-neutral-hover`,
+        class: `${ROW_CLASS} ${LIST_ROW_CLASS}`,
         onclick: () => attrs.onPick(item.id),
       },
       [...content, leadsOutArrow()],

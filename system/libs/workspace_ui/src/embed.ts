@@ -73,6 +73,14 @@ export const FIRST_RUN_PROVIDER_STEP: "minds:first-run-provider-step" =
 // The contract's own value where it has one; a chrome that announces `washesFirstRunExit` ships it.
 export const FIRST_RUN_EXIT_COVER_MS: number =
   "FIRST_RUN_EXIT_COVER_MS" in embedContract ? embedContract.FIRST_RUN_EXIT_COVER_MS : 560;
+// Embedder -> workspace: the user picked a new workspace colour (docs/system/blueprint/design-system-rollout/); the
+// shell rereads the primary agent's colour label and every page recolours. Payload: { hex }, worn at once and then
+// confirmed against the label, which has the last word. A contract that predates it drops the message, and the shell
+// still reads the label when it starts.
+export const WORKSPACE_COLOR: "minds:workspace-color" =
+  "WORKSPACE_COLOR" in embedContract ? embedContract.WORKSPACE_COLOR : "minds:workspace-color";
+// Whether the vendored contract lets WORKSPACE_COLOR through: an older one drops it before any handler sees it.
+export const IS_WORKSPACE_COLOR_DELIVERED: boolean = "WORKSPACE_COLOR" in embedContract;
 // The pull-out window set (contract v6, the pull-out-window spec), probed the same way.
 // Workspace -> embedder: show one pulled-out window in a desktop window of the chrome's own, opened
 // if it has none. Payload: { windowId, title, width, height } (the window's rendered size in CSS px).
@@ -174,6 +182,7 @@ const EMBEDDER_TO_WORKSPACE_TYPES: readonly string[] = [
   PROVIDER_SIGN_IN_ACK,
   OPEN_LINK,
   IMMERSIVE_CHANGED,
+  WORKSPACE_COLOR,
 ];
 
 // One replaceable handler per embedder->workspace type, registered by the

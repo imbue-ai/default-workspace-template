@@ -1,5 +1,6 @@
 import m from "mithril";
 import { splitAttrs } from "./attrs";
+import { SWITCH_PART } from "../themes/parts";
 
 /* Switch: an on/off that takes effect at once (a setting), where a checkbox is a choice to submit. 28 by 16, a
  * round track on the strong edge's colour while off and the primary while on, its knob the raised surface.
@@ -30,7 +31,7 @@ export function Switch(): m.Component<SwitchAttrs> {
           type: "button",
           role: "switch",
           "aria-checked": attrs.checked ? "true" : "false",
-          "data-part": "switch",
+          ...SWITCH_PART,
           class: `${TRACK_CLASS} ${attrs.checked ? TRACK_ON_CLASS : TRACK_OFF_CLASS}`,
           onclick: () => attrs.onchange(!attrs.checked),
           ...rest,

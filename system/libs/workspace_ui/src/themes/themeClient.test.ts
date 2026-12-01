@@ -5,7 +5,9 @@ import {
   THEME_LINK_ATTRIBUTE,
   THEME_REVISION_ATTRIBUTE,
   THEME_STORAGE_KEY,
+  WORKSPACE_COLOR_LINK_ATTRIBUTE,
   currentTheme,
+  currentWorkspaceColor,
   isCurrentThemeRemembered,
   isThemeRef,
   mirrorParentTheme,
@@ -15,6 +17,7 @@ import {
   themeBundleUrl,
   wearTheme,
   wearThemeFromMessage,
+  wearWorkspaceColor,
 } from "./themeClient";
 import { themeBoot, themeBootScript } from "./themeBoot";
 
@@ -316,5 +319,74 @@ describe("the boot script", () => {
 
     expect(both.map((link) => link.getAttribute(THEME_LINK_ATTRIBUTE))).toEqual(["mac-classic", "windows-2000"]);
     expect(themeLinks().map((link) => link.getAttribute(THEME_LINK_ATTRIBUTE))).toEqual(["windows-2000"]);
+  });
+});
+
+describe("the workspace colour", () => {
+  function colorLinks(): HTMLLinkElement[] {
+    return Array.from(document.head.querySelectorAll<HTMLLinkElement>(`link[${WORKSPACE_COLOR_LINK_ATTRIBUTE}]`));
+  }
+
+  it("is linked before the theme, so the theme's own declarations still win, and remembered", async () => {
+    const worn = wearTheme({ id: "mac-classic", revision: "1" });
+    settleLink(themeLinks()[0], "load");
+    await worn;
+
+    wearWorkspaceColor("1-0b292b");
+
+    const [color] = colorLinks();
+    expect(color.getAttribute("href")).toBe("/_static/workspace_color.css?v=1-0b292b");
+    expect(color.nextElementSibling).toBe(themeLinks()[0]);
+    expect(currentWorkspaceColor()).toBe("1-0b292b");
+    expect(window.localStorage.getItem("workspace-color")).toBe("1-0b292b");
+  });
+
+  it("keeps the old keys until the new ones load, and is taken off for a theme that takes none", () => {
+    wearWorkspaceColor("1-default");
+    settleLink(colorLinks()[0], "load");
+    wearWorkspaceColor("1-default");
+    wearWorkspaceColor("1-3c3d06");
+    expect(colorLinks()).toHaveLength(2);
+    settleLink(colorLinks()[1], "load");
+    expect(colorLinks().map((link) => link.getAttribute(WORKSPACE_COLOR_LINK_ATTRIBUTE))).toEqual(["1-3c3d06"]);
+
+    wearWorkspaceColor("");
+
+    expect(colorLinks()).toEqual([]);
+    expect(currentWorkspaceColor()).toBe("");
+    expect(window.localStorage.getItem("workspace-color")).toBe("");
+  });
+
+  it("comes with the theme in shell:theme, unremembered in a preview, and an older shell's message leaves it", async () => {
+    await wearThemeFromMessage({ theme: "standard", revision: "", workspaceColor: "1-cecd0c" });
+    expect(currentWorkspaceColor()).toBe("1-cecd0c");
+
+    await wearThemeFromMessage({ theme: "standard", revision: "" });
+    expect(currentWorkspaceColor()).toBe("1-cecd0c");
+
+    await wearThemeFromMessage({ theme: "standard", revision: "", isPreview: true, workspaceColor: "" });
+    expect(currentWorkspaceColor()).toBe("");
+    expect(window.localStorage.getItem("workspace-color")).toBe("1-cecd0c");
+  });
+
+  it("is linked by the boot script before the theme, at the revision this origin remembers", () => {
+    window.localStorage.setItem("workspace-color", "1-0b292b");
+    window.localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({ id: "mac-classic", revision: "1" }));
+
+    new Function(themeBootScript())();
+
+    const [color] = colorLinks();
+    expect(color.getAttribute("href")).toBe("/_static/workspace_color.css?v=1-0b292b");
+    expect(color.getAttribute("blocking")).toBe("render");
+    expect(color.nextElementSibling).toBe(themeLinks()[0]);
+    expect(currentWorkspaceColor()).toBe("1-0b292b");
+  });
+
+  it("is not linked by the boot script when this origin wore none", () => {
+    window.localStorage.setItem("workspace-color", "");
+
+    new Function(themeBootScript())();
+
+    expect(colorLinks()).toEqual([]);
   });
 });

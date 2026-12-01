@@ -62,7 +62,7 @@ def _write_dark_paper(repo_root: Path, manifest_tables: str) -> Path:
     folder = repo_root / WORKSPACE_THEMES_DIRECTORY / "dark-paper"
     folder.mkdir(parents=True)
     (folder / THEME_MANIFEST_FILENAME).write_text(
-        'contract = 1\nid = "dark-paper"\nname = "Dark paper"\ndescription = "Paper at night."\n'
+        'contract = 2\nid = "dark-paper"\nname = "Dark paper"\ndescription = "Paper at night."\n'
         f'base = "paper"\n{manifest_tables}',
         encoding="utf-8",
     )
@@ -79,7 +79,7 @@ def test_a_theme_resolves_through_its_bases_style_files_chrome_and_icons(
         tmp_path,
         '\n[styles]\nfiles = ["dark.css"]\n\n[chrome]\ntrailing = ["minimize", "maximize"]\n',
     )
-    (child / "dark.css").write_text(":root { --c-bg: #000000; }\n", encoding="utf-8")
+    (child / "dark.css").write_text(":root { --surface-page: #000000; }\n", encoding="utf-8")
 
     entry = _catalog(tmp_path).find_available("dark-paper")
 
@@ -486,3 +486,32 @@ def test_a_theme_root_that_cannot_be_listed_leaves_the_other_root_s_themes(
 
     assert catalog.find("mine") is None
     assert catalog.find_available("paper") is not None
+
+
+def test_taking_the_workspace_colour_is_inherited_until_a_theme_says_otherwise(
+    tmp_path: Path,
+) -> None:
+    write_standard_theme(tmp_path)
+    builtin = tmp_path / BUILTIN_THEMES_DIRECTORY
+    write_test_theme(builtin, "paper", _PARTS_CSS)
+    retro = write_test_theme(builtin, "retro", _PARTS_CSS)
+    manifest = retro / THEME_MANIFEST_FILENAME
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace(
+            'description = "A theme for tests."\n',
+            'description = "A theme for tests."\nworkspace_color = false\n',
+        ),
+        encoding="utf-8",
+    )
+    write_test_theme(
+        tmp_path / WORKSPACE_THEMES_DIRECTORY, "retro-child", _PARTS_CSS, base="retro"
+    )
+
+    catalog = _catalog(tmp_path)
+
+    assert {entry.id: entry.takes_workspace_color for entry in catalog.entries} == {
+        "standard": True,
+        "paper": True,
+        "retro": False,
+        "retro-child": False,
+    }

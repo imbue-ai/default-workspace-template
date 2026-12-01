@@ -2,7 +2,8 @@
  * The desktop's side of what the Imbue Studio chrome says it can do and of immersive mode (the Screen
  * integration spec, section 5): the capabilities announcement feeds the store's capability flags, a
  * ``minds:immersive-changed`` lands in the store, and the store's immersive requests go out through the embed
- * module. Kept apart from the page's bootstrap so a test can drive it over a fake embedder.
+ * module; a ``minds:workspace-color`` asks the shell to reread the workspace colour. Kept apart from the page's
+ * bootstrap so a test can drive it over a fake embedder.
  */
 
 import {
@@ -13,7 +14,9 @@ import {
   IMMERSIVE_REQUEST,
   sendToEmbedder,
   setEmbedderMessageHandler,
+  WORKSPACE_COLOR,
 } from "@imbue/workspace-ui/src/embed";
+import { refreshWorkspaceColor } from "../model/api";
 import type { DesktopStore, ImmersiveBridge } from "./DesktopStore";
 import { noteChromeWashesExit } from "../model/firstRunCover";
 import type { FirstRunChrome } from "../model/firstRunCover";
@@ -46,6 +49,11 @@ export function connectEmbedderToStore(store: DesktopStore): void {
     store.setCanImmerse(message.immersive === true);
     store.setEmbedderPresent(true);
     noteChromeWashesExit(message.washesFirstRunExit === true, firstRunChrome);
+  });
+  setEmbedderMessageHandler(WORKSPACE_COLOR, (message) => {
+    void refreshWorkspaceColor(typeof message.hex === "string" ? message.hex : null).catch((error: unknown) => {
+      console.warn("[si] could not refresh the workspace colour", error);
+    });
   });
   setEmbedderMessageHandler(IMMERSIVE_CHANGED, (message) => {
     store.onImmersiveChanged({
