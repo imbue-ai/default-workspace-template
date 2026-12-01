@@ -113,6 +113,10 @@ the same name, so a lease that names a recurrence is decided by it alone:
   earlier attempt: close it the same way and take your own. Any other holder is
   **live** when `mngr list --format "{name}	{state}"` shows that agent
   `RUNNING` or `WAITING`.
+  <!-- CLEANUP: once the oldest release the app updates in place records the
+  holder's recurrence_id on a lease taken in a recurring chat, a lease with none
+  is another run's whenever you have a $MINDS_RECURRENCE_ID, and this match by
+  name stays only for a run outside a recurring chat. -->
 
 A live holder means another update is running, so tell the user that one is
 already under way and end this pass, recording nothing (the run record is that
