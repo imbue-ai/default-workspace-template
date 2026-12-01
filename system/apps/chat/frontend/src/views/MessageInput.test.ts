@@ -3486,6 +3486,32 @@ describe("MessageInput dictation", () => {
       expect(micState(render())).toBe("ready");
     });
 
+    it("draws the mic afresh when what a load costs is learnt only after it stopped waiting", async () => {
+      vi.useFakeTimers();
+      // An embedding app that is slow to say whether it offers its engine: the cost of a load comes late.
+      let answerProbe: (cost: { isDownloaded: boolean; totalBytes: number; isAtHand: boolean }) => void = () =>
+        undefined;
+      mocks.speechModelProbe.mockReturnValue(
+        new Promise((resolve) => {
+          answerProbe = resolve;
+        }),
+      );
+      const { render } = unmountedComposer();
+      putOnPage(render);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(micState(render())).toBe("load-needed");
+      const redraw = vi.spyOn(m, "redraw");
+      try {
+        answerProbe({ isDownloaded: true, totalBytes: 0, isAtHand: true });
+        await vi.advanceTimersByTimeAsync(0);
+        // Nothing else would draw an idle page again, and its mic would go on asking for a load it does not need.
+        expect(redraw).toHaveBeenCalled();
+      } finally {
+        redraw.mockRestore();
+      }
+      expect(micState(render())).toBe("ready");
+    });
+
     it("stops waiting on the model's state when the composer leaves the page", async () => {
       vi.useFakeTimers();
       const { render } = unmountedComposer();
