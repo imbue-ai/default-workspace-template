@@ -131,6 +131,13 @@ class RecurrenceCallInFlight(FrozenModel):
             "in its answer"
         )
     )
+    abandoned_requests: tuple[str, ...] = Field(
+        default=(),
+        description=(
+            "The permission and secret requests pending when the call stopped the previous agent, which its commit "
+            "notes as abandoned, and nothing else; empty before the stop, and for a call that creates the chat"
+        ),
+    )
 
 
 class StartedRecurrenceAnswer(FrozenModel):

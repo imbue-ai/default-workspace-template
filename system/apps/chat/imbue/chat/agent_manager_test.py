@@ -155,6 +155,8 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import FIRST_RUN_KICKOFF_TAG
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
+from imbue.chat.harnesses.message_display import SecretResolutionVerdict
+from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.registry import get_model_state_path
@@ -16648,6 +16650,7 @@ def _call_left_in_flight(
     is_secondary: bool = False,
     taken_up_at_recurrence: int | None = None,
     message_stamps: MessageStampStore | None = None,
+    abandoned_requests: tuple[str, ...] = (),
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -16659,7 +16662,8 @@ def _call_left_in_flight(
     chats' records and agents are there beside them when given. The manager is a secondary chat app when
     ``is_secondary``. When ``taken_up_at_recurrence`` is given, the call took the chat up instead (spec section 5.3):
     a routine's chat whose agent carries that number, entered under the key on it, whose next agent is named after
-    the chat's title. The manager stamps chats as messaged in ``message_stamps`` when it is given."""
+    the chat's title. The manager stamps chats as messaged in ``message_stamps`` when it is given. The call wrote
+    ``abandoned_requests`` down as pending when it stopped the previous agent."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16736,6 +16740,7 @@ def _call_left_in_flight(
             account=None,
             interrupt=is_busy_replaced,
             is_busy_replaced=is_busy_replaced,
+            abandoned_requests=abandoned_requests,
         ),
         abandoned_requests=(),
     )
@@ -17256,27 +17261,47 @@ def test_a_commit_made_at_start_delivers_the_held_sends_to_the_next_agent_and_is
     assert [agent.agent_id for agent in record.agents] == [left.chat_id, left.next_agent_id]
 
 
-def test_a_commit_made_at_start_notes_the_secret_requests_pending_then_and_the_previous_recurrences_permissions(
+def _secret_answer(request_id: str) -> str:
+    """The chat app's notice that the user stored the secret a request asked for."""
+    return format_secret_resolution_notice(
+        SecretResolutionVerdict.STORED, request_id, "data/.secrets/svc.env", ("SVC_TOKEN",), None
+    )
+
+
+def test_a_commit_made_at_start_notes_what_was_pending_at_the_stop_and_a_request_the_next_agent_filed_is_answered(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: for a commit made after a restart, the secret requests noted are
-    those pending when the call is settled, beside the permission requests the previous recurrence left pending."""
+    """Spec section 7.3: what a commit abandons is decided when the previous agent is stopped, and the call in flight
+    keeps it. A commit made after a restart notes that set and nothing pending at the settle, so the secret request
+    the next agent filed before the restart is not abandoned, and its answer is not dropped."""
     mngr = write_scripted_mngr_binary(tmp_path)
-    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, next_agent_events=[_OPENING_TURN])
-    permission_request_id, secret_request_id = f"perm-{uuid4().hex}", f"secret-{uuid4().hex}"
+    permission_at_the_stop, secret_at_the_stop = f"perm-{uuid4().hex}", f"secret-{uuid4().hex}"
+    secret_of_the_next_agent = f"secret-{uuid4().hex}"
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        next_agent_events=[_OPENING_TURN],
+        abandoned_requests=(permission_at_the_stop, secret_at_the_stop),
+    )
     with left.manager._lock:
-        left.manager._pending_permission_ids_by_agent[left.chat_id] = {permission_request_id}
+        left.manager._pending_permission_ids_by_agent[left.chat_id] = {permission_at_the_stop}
     left.manager.set_pending_secret_request_ids_reader(
-        lambda chat_id: (secret_request_id,) if chat_id == left.chat_id else ()
+        lambda chat_id: (secret_at_the_stop, secret_of_the_next_agent) if chat_id == left.chat_id else ()
     )
     try:
         left.manager.start_without_observe()
         settled = _wait_until_no_call_in_flight(left.pointer_store)
+        is_answer_to_the_next_agent_dropped = left.manager.drop_late_answer(
+            left.chat_id, _secret_answer(secret_of_the_next_agent)
+        )
     finally:
         left.manager.stop()
 
     assert settled is not None
-    assert sorted(settled.abandoned_requests) == sorted((permission_request_id, secret_request_id))
+    assert settled.abandoned_requests == (permission_at_the_stop, secret_at_the_stop)
+    assert not is_answer_to_the_next_agent_dropped
 
 
 class _FirstCallLeftInFlight(FrozenModel):

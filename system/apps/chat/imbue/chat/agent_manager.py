@@ -5105,7 +5105,9 @@ class AgentManager:
             is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
         return self._recurrence_runner().commit_left_in_flight(
-            replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
+            replacement,
+            read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc),
+            in_flight.abandoned_requests,
         )
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:

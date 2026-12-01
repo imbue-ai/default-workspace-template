@@ -1030,21 +1030,21 @@ class RecurrenceRunner:
                 ),
             )
 
-    def commit_left_in_flight(self, replacement: RecurrenceReplacement, started_at: datetime) -> bool:
+    def commit_left_in_flight(
+        self, replacement: RecurrenceReplacement, started_at: datetime, abandoned_requests: tuple[str, ...]
+    ) -> bool:
         """Commit a replacement whose recurrence started at ``started_at``, before its call was cut short by a restart
         of the chat app or by its thread's end (spec section 6.3), from wherever its commit stopped: archive the
         previous agent, which one that has its archival name already skips, stamp the chat as messaged, then finish
-        the commit, noting the secret requests pending now. False when the record cannot be written, which keeps the
-        commit for the key's next call to finish."""
+        the commit, noting ``abandoned_requests``, those the call wrote down when it stopped the previous agent. False
+        when the record cannot be written, which keeps the commit for the key's next call to finish."""
         self._archive_or_owe(replacement)
         self._deps.record_message_sent(replacement.chat_id)
         unfinished = UnfinishedCommit(
             replacement=replacement,
             started=_started_of_replacement(replacement),
             started_at=started_at,
-            abandoned_requests=self._abandoned_requests(
-                replacement, self._deps.pending_secret_requests(replacement.chat_id)
-            ),
+            abandoned_requests=abandoned_requests,
         )
         if self.finish_commit(unfinished):
             return True
