@@ -135,7 +135,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         end_runners=lambda chat_id: None,
         remove_agent=lambda agent_id: None,
         deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
-        close_replacement_started=lambda key, request_id, started, abandoned_requests: None,
+        close_replacement_started=lambda key, request_id, started, abandoned_requests, started_at: None,
         pending_permission_requests_before=lambda chat_id, next_agent_id: (),
         pending_secret_requests=lambda chat_id: (),
         keep_commit_unfinished=lambda key, unfinished: None,
@@ -169,7 +169,7 @@ def _runner_recording_its_steps(
             create_chat=create_chat,
             wait_for_chat_creation=lambda chat_id: ChatCreationOutcome(is_created=False, error="mngr said no"),
             record_message_sent=lambda chat_id: steps.append(("record_message_sent", chat_id)),
-            close_started=lambda key, request_id, chat_id, answer: steps.append(
+            close_started=lambda key, request_id, chat_id, answer, started_at: steps.append(
                 ("close_started", key, request_id, chat_id, answer)
             ),
             discard_created_chat=discard_created_chat,
@@ -299,7 +299,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
         "get_autocompact_state": lambda chat_id: ChatAutocompactState(is_enabled=False),
         "now": lambda: _NOW,
         "read_model_pick": lambda agent_id: _PREVIOUS_MODEL,
-        "close_replacement_started": lambda key, request_id, started, abandoned_requests: told.append(
+        "close_replacement_started": lambda key, request_id, started, abandoned_requests, started_at: told.append(
             ("started", started)
         ),
         "close_undone_replacement": lambda key, undo: told.append(("undone", undo.failure)) or _CLOSED,
@@ -308,7 +308,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
         "create_chat": lambda call, chat_id: None,
         "wait_for_chat_creation": lambda chat_id: None,
         "record_message_sent": lambda chat_id: None,
-        "close_started": lambda key, request_id, chat_id, answer: None,
+        "close_started": lambda key, request_id, chat_id, answer, started_at: None,
         "discard_created_chat": lambda chat_id: True,
         "close_undone_first_call": lambda key, ending: None,
         "leave_first_call_in_flight": lambda key, ending: None,
