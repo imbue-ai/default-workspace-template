@@ -74,7 +74,7 @@ def test_a_send_relaunches_an_agent_whose_process_exited_where_the_terminal_star
     monkeypatch.chdir(project_dir)
     for name in [name for name in os.environ if name.startswith("MNGR_AGENT_")]:
         monkeypatch.delenv(name)
-    agent_name = f"exited-{uuid4().hex[:8]}"
+    agent_name = f"exited-{uuid4().hex}"
 
     created = _run_mngr(
         project_dir,
