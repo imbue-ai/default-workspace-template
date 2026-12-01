@@ -514,6 +514,46 @@ describe("a page the app's speech service serves", () => {
     studio.connection().say(READY);
     await expect(requested).resolves.toEqual(LOADED);
   });
+
+  it("is the page's own, for good, when its port is needed before the app has answered", async () => {
+    const { models, studio, pagePorts, offer } = studioHarness();
+    void models.probe(OPTIONS);
+    const client = models.engine(OPTIONS);
+    expect(pagePorts.length).toBe(1);
+    await offer({ isLoaded: true });
+    expect(models.engine(OPTIONS)).toBe(client);
+    const requested = models.request(OPTIONS);
+    await settled();
+    expect(studio.connects).toEqual([]);
+    expect(pagePorts[0].loadsAsked()).toBe(1);
+    pagePorts[0].say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
+  it("tells the workspace's other pages the model is asked for, and connects on hearing one of them ask", async () => {
+    const asking = studioHarness();
+    void asking.models.probe(OPTIONS);
+    await asking.offer();
+    void asking.models.request(OPTIONS);
+    await settled();
+    expect(asking.channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID }]);
+
+    // Someone asked to dictate in this workspace, so the service is starting anyway: a page that hears it
+    // connects, and learns the model came ready as it does from a worker the pages share.
+    const hearing = studioHarness();
+    const probed = hearing.models.probe(OPTIONS);
+    await hearing.offer();
+    await hearing.models.discover(OPTIONS, (await probed).isDownloaded);
+    expect(hearing.studio.connects).toEqual([]);
+    hearing.channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID });
+    await settled();
+    expect(hearing.studio.connects.length).toBe(1);
+    hearing.studio.connection().accept();
+    await settled();
+    expect(hearing.studio.connection().posted).toEqual([]);
+    hearing.studio.connection().say(READY);
+    expect(hearing.loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
 });
 
 describe("falling back from the app's speech service to the page's own worker", () => {
