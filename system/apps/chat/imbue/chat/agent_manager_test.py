@@ -99,6 +99,7 @@ from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import create_command_env
 from imbue.chat.chat_rebinds import RebindCancelledError
+from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
@@ -15959,6 +15960,7 @@ class _CallLeftInFlight(FrozenModel):
     chat_id: ChatId
     next_agent_id: str
     entry: RecurringChatEntry
+    previous_entry: ChatAgentEntry
     call: RecurrenceCall
     sender: _LoggingSender
 
@@ -15972,11 +15974,13 @@ def _call_left_in_flight(
     is_call_on_record: bool = True,
     previous_name: str = _DIGEST_CHAT_NAME,
     next_agent_events: list[dict[str, Any]] | None = None,
+    held_sends: tuple[HeldSend, ...] = (),
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``; the previous agent under
     ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
-    None. The manager is built with mngr listing exactly these agents, and is not started."""
+    None. The record's replacement holds ``held_sends``. The manager is built with mngr listing exactly these agents,
+    and is not started."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -15996,7 +16000,13 @@ def _call_left_in_flight(
     )
     record_store = InMemoryChatRecordStore()
     if is_call_on_record:
-        record_store.write(ChatRecord(chat_id=chat_id, agents=(previous_entry,), handoff=handoff))
+        record_store.write(
+            ChatRecord(
+                chat_id=chat_id,
+                agents=(previous_entry,),
+                handoff=handoff.model_copy_update(to_update(handoff.field_ref().held_sends, held_sends)),
+            )
+        )
     entry = RecurringChatEntry(
         chat_id=chat_id,
         recurrence=1,
@@ -16074,6 +16084,7 @@ def _call_left_in_flight(
         chat_id=chat_id,
         next_agent_id=next_agent_id,
         entry=entry,
+        previous_entry=previous_entry,
         call=call,
         sender=sender,
     )
@@ -16118,3 +16129,28 @@ def test_a_restart_that_finds_a_call_only_the_file_names_clears_it_with_no_mngr_
     assert mngr_lines_of_the_settle == []
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
     assert answer_to_the_repeat.answer.recurrence == 2
+
+
+def _held_send(message_id: str) -> HeldSend:
+    return HeldSend(
+        message_id=message_id, text="Are you there?", origin=HeldSendOrigin.CLIENT, received_at=_LEFT_STARTED_AT
+    )
+
+
+def test_a_restart_that_finds_no_next_agent_clears_the_record_then_the_file_and_hands_the_held_sends_back(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 1, and reading 36: the call is undone. The chat keeps its record, of its one agent, with
+    no replacement in progress, and what the call held goes to the agent the chat stays on."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, held_sends=(_held_send("m-held"),))
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        _wait_until_logged(mngr, "deliver ")
+    finally:
+        left.manager.stop()
+
+    assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+    assert mngr.lines() == [f"deliver {left.chat_id} m-held"]
