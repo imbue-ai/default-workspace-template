@@ -9572,24 +9572,29 @@ def _listed_agent(agent_id: str, tmp_path: Path, labels: Mapping[str, str] | Non
     )
 
 
-@pytest.mark.parametrize("is_still_listed", [False, True])
+@pytest.mark.parametrize("listed", ["no agent of the chat", "another agent of the chat", "the agent the chat runs on"])
 def test_a_key_whose_chat_is_gone_is_answered_404_and_dropped_once_a_fresh_listing_confirms_it(
-    is_still_listed: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    listed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 8.4: a chat whose agents were destroyed with mngr directly is one the chat app no
-    longer lists; a fresh listing that still shows an agent of it says the chat app is behind, not that it is
-    gone."""
+    longer lists. A fresh listing that does not show the agent the chat runs on confirms the chat is gone for the
+    key, whatever other agents of it are listed: a recurring chat keeps no settings of its own. One that shows it
+    says the chat app is behind."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
-    listing = [_listed_agent(chat_id, tmp_path)] if is_still_listed else []
+    listings = {
+        "no agent of the chat": [],
+        "another agent of the chat": [_listed_agent(f"agent-{uuid4().hex}", tmp_path, labels={"chat_id": chat_id})],
+        "the agent the chat runs on": [_listed_agent(chat_id, tmp_path)],
+    }
     client, manager, store = _recurrence_client(
-        tmp_path, monkeypatch, store=_store_pointing_at(chat_id), agent_lister=lambda: listing
+        tmp_path, monkeypatch, store=_store_pointing_at(chat_id), agent_lister=lambda: listings[listed]
     )
     try:
         response = client.get(f"/api/recurring-chats/{_RECURRING_KEY}")
     finally:
         manager.stop()
 
-    if is_still_listed:
+    if listed == "the agent the chat runs on":
         assert response.status_code == 200
         assert RecurringChatKey(_RECURRING_KEY) in store.read().chats
     else:
