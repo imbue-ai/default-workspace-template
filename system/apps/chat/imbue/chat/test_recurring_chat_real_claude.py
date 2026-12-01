@@ -2,18 +2,15 @@
 
 The chat app's own route starts both: ``POST /api/recurring-chats/<key>/recurrences``, with the chat app creating
 and replacing the agents through a real ``mngr`` on a private tmux server, under an isolated host dir. Only the model
-is a stand-in (``StandInAnthropicApi``): it answers the question about the made-up word with the word when the
-request it is sent carries the word anywhere, and with a fixed sentence when it does not. What a model knows is what
-its request carries, so the second agent names the word if and only if something of the first recurrence reached it.
+is a stand-in (``MadeUpWordModel`` behind ``StandInAnthropicApi``), which names the made-up word exactly when the
+request it answers carries it, so the second agent names the word if and only if something of the first recurrence
+reached it.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
-import subprocess
-import tomllib
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,110 +20,41 @@ from uuid import uuid4
 
 import httpx
 import pytest
-import tomlkit
 
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_manager import AgentManager
-from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.server import create_application
+from imbue.chat.testing import MADE_UP_WORD_FIRST_ASK
+from imbue.chat.testing import MADE_UP_WORD_SECOND_ASK
+from imbue.chat.testing import MADE_UP_WORD_UNKNOWN_ANSWER
+from imbue.chat.testing import MadeUpWordModel
 from imbue.chat.testing import ServedApp
 from imbue.chat.testing import StandInAnthropicApi
 from imbue.chat.testing import build_test_state
-from imbue.chat.testing import environment_without_own_agent_identity
-from imbue.chat.testing import make_git_project
+from imbue.chat.testing import destroy_every_listed_agent
+from imbue.chat.testing import keep_isolated_mngr_out_of_the_keychain
+from imbue.chat.testing import make_workspace_checkout
 from imbue.chat.testing import prepare_stand_in_claude_profile
 from imbue.chat.testing import private_tmux_server
 from imbue.chat.testing import serve_app
 from imbue.chat.testing import skip_unless_real_claude_agent_can_start
+from imbue.chat.testing import write_project_config_for_pytest
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.mngr.utils.polling import wait_for
 
 pytestmark = [pytest.mark.real_claude]
 
-_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
-
 _STAND_IN_API_KEY: Final[str] = "sk-ant-api03-stand-in-recurring-chat"
 _KEY: Final[str] = "routine:recurrence-probe"
 _CALL_TIMEOUT_SECONDS: Final[float] = 400.0
 _TURN_TIMEOUT_SECONDS: Final[float] = 120.0
-_FIRST_ASK: Final[str] = "Remember this made-up word"
-_SECOND_ASK: Final[str] = "What made-up word were you asked to remember?"
-_NO_WORD_ANSWER: Final[str] = "Nobody has given me a word to remember."
-
-
-def _last_user_message_text(body: dict[str, Any]) -> str:
-    user_messages = [message for message in body.get("messages") or [] if message.get("role") == "user"]
-    return json.dumps(user_messages[-1]) if user_messages else ""
-
-
-class _WordModel:
-    """The stand-in model: it knows the word exactly when the request it answers carries it."""
-
-    def __init__(self, word: str) -> None:
-        self._word = word
-
-    def __call__(self, body: dict[str, Any]) -> str:
-        # The agent's own turns carry its tools; the side requests Claude Code makes (titles, topics) do not.
-        if not body.get("tools"):
-            return "ok"
-        last_user_message = _last_user_message_text(body)
-        if _SECOND_ASK in last_user_message:
-            return self._word if self._word in json.dumps(body) else _NO_WORD_ANSWER
-        if _FIRST_ASK in last_user_message:
-            return self._word
-        return "ok"
-
-
-def _write_project_config_with_the_create_templates() -> None:
-    """The project config mngr reads, opted into pytest, with the repo's own ``chat`` and ``automation`` templates.
-
-    The local layer is opted in too, before the account store writes its create defaults there: mngr refuses any
-    config a test did not write for testing, and the writer keeps the key.
-    """
-    committed = tomllib.loads((_REPO_ROOT / ".mngr" / "settings.toml").read_text())
-    document = tomlkit.document()
-    document["is_allowed_in_pytest"] = True
-    document["create_templates"] = {name: committed["create_templates"][name] for name in ("chat", "automation")}
-    (Path(os.environ["MNGR_PROJECT_CONFIG_DIR"]) / "settings.toml").write_text(tomlkit.dumps(document))
-    create_defaults_path().write_text("is_allowed_in_pytest = true\n")
-
-
-def _keep_mngr_out_of_the_keychain(host_dir: Path) -> None:
-    """On macOS mngr copies the user's Claude credentials from the login keychain into an entry of each agent's own;
-    the stand-in needs none, so the test's agents get no copy and no hook that syncs one."""
-    settings_path = host_dir / "profiles" / "isolated" / "settings.toml"
-    settings = tomllib.loads(settings_path.read_text())
-    settings["agent_types"]["claude"].update(convert_macos_credentials=False, sync_credentials_on_login=False)
-    settings_path.write_text(tomlkit.dumps(settings))
-
-
-def _make_work_dir_with_the_output_style(work_dir: Path) -> None:
-    """A git project carrying the output style the ``chat`` template names, as the workspace's checkout does."""
-    make_git_project(work_dir)
-    styles = work_dir / ".claude" / "output-styles"
-    styles.mkdir(parents=True)
-    shutil.copy(_REPO_ROOT / ".agents" / "output-styles" / "engineering-subordinate.md", styles)
-    git_env = {**os.environ, "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@test.com"}
-    git_env.update({"GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@test.com"})
-    subprocess.run(["git", "-C", str(work_dir), "add", "."], check=True, timeout=30)
-    subprocess.run(["git", "-C", str(work_dir), "commit", "-q", "-m", "style"], check=True, env=git_env, timeout=30)
-
-
-def _destroy_every_listed_agent() -> None:
-    for agent in discover_agents():
-        subprocess.run(
-            ["mngr", "destroy", agent.id, "--force"],
-            env=environment_without_own_agent_identity(),
-            capture_output=True,
-            timeout=120,
-        )
 
 
 @contextmanager
 def _chat_app_on_real_mngr(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: _WordModel
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: MadeUpWordModel
 ) -> Generator[ServedApp, None, None]:
     """The chat app over a real mngr whose Claude agents talk to the stand-in, with a signed-in account to create on.
 
@@ -134,7 +62,7 @@ def _chat_app_on_real_mngr(
     """
     skip_unless_real_claude_agent_can_start()
     work_dir = tmp_path / "work"
-    _make_work_dir_with_the_output_style(work_dir)
+    make_workspace_checkout(work_dir)
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(work_dir))
     # mngr approves the key it finds in its own environment, so claude asks nothing about it.
     monkeypatch.setenv("ANTHROPIC_API_KEY", _STAND_IN_API_KEY)
@@ -142,8 +70,8 @@ def _chat_app_on_real_mngr(
     with StandInAnthropicApi(reply_for=model) as api, private_tmux_server(monkeypatch):
         host_dir = Path(os.environ["MNGR_HOST_DIR"])
         prepare_stand_in_claude_profile(host_dir, api, _STAND_IN_API_KEY)
-        _keep_mngr_out_of_the_keychain(host_dir)
-        _write_project_config_with_the_create_templates()
+        keep_isolated_mngr_out_of_the_keychain(host_dir)
+        write_project_config_for_pytest(Path(os.environ["MNGR_PROJECT_CONFIG_DIR"]))
         assert discover_agents() == [], "the isolated mngr host lists agents before the test created any"
         account_id, _ = mint_account_dir()
         commit_account(account_id, "anthropic", "Anthropic")
@@ -157,7 +85,7 @@ def _chat_app_on_real_mngr(
                 yield served
         finally:
             state.shutdown()
-            _destroy_every_listed_agent()
+            destroy_every_listed_agent()
 
 
 def _new_recurrence(served: ServedApp, opening_message: str, request_id: str) -> dict[str, Any]:
@@ -210,10 +138,10 @@ def _wait_for_answer_and_idle(served: ServedApp, chat_id: str, agent_id: str) ->
 def test_the_second_recurrences_agent_answers_its_own_opening_message_knowing_nothing_of_the_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    word = f"zorblat{uuid4().hex[:10]}"
-    first_message = f"{_FIRST_ASK}: {word}. Answer with the word alone."
-    second_message = f"{_SECOND_ASK} Answer with the word alone, or say that you were given none."
-    with _chat_app_on_real_mngr(tmp_path, monkeypatch, _WordModel(word)) as served:
+    word = f"zorblat{uuid4().hex}"
+    first_message = f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone."
+    second_message = f"{MADE_UP_WORD_SECOND_ASK} Answer with the word alone, or say that you were given none."
+    with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word)) as served:
         first = _new_recurrence(served, first_message, f"first-{uuid4().hex}")
         assert (first["outcome"], first["recurrence"], first["is_chat_created"]) == ("started", 1, True)
         chat_id = first["chat_id"]
@@ -232,8 +160,9 @@ def test_the_second_recurrences_agent_answers_its_own_opening_message_knowing_no
         assert switch["event_id"] == second["opening_event_id"]
         assert {event.get("agent_id") for event in events} == {first["agent_id"], second["agent_id"]}, transcript
         assert _assistant_texts(events, first["agent_id"]) == [word], transcript
-        assert _assistant_texts(events, second["agent_id"]) == [_NO_WORD_ANSWER], transcript
+        assert _assistant_texts(events, second["agent_id"]) == [MADE_UP_WORD_UNKNOWN_ANSWER], transcript
         after_switch = events[events.index(switch) + 1 :]
         assert word not in json.dumps(after_switch), transcript
+        # The model the chat carries is applied first, by the harness's own commands (spec 5.2, step 6).
         second_user_turns = [event["content"] for event in after_switch if event["type"] == "user_message"]
-        assert second_user_turns == [second_message], transcript
+        assert second_user_turns[-1] == second_message, transcript
