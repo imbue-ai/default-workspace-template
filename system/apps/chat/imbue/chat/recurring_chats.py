@@ -149,7 +149,7 @@ class RecurrenceCallInFlight(FrozenModel):
         default=None,
         description=(
             "The answer of a call answered failed whose undo was left stuck, which the key keeps as its last answer "
-            "once the undo is done, whichever process finishes it; None for a call that has not failed"
+            "once the undo is done, whichever process finishes it; None for every other call"
         ),
     )
 
