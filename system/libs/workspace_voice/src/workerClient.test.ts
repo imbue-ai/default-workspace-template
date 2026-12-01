@@ -220,6 +220,30 @@ describe("the engine worker client", () => {
     expect(onLost).not.toHaveBeenCalled();
   });
 
+  it("closes a port that can be closed once it is done with it, lost or let go, and leaves one that cannot alone", () => {
+    const closable = (): { port: FakePort; close: ReturnType<typeof vi.fn> } => {
+      const port = new FakePort();
+      const close = vi.fn();
+      Object.assign(port, { close });
+      return { port, close };
+    };
+    const lost = closable();
+    connectEngineWorker("moonshine-base", ASSET_BASE, () => lost.port);
+    expect(lost.close).not.toHaveBeenCalled();
+    lost.port.onerror?.({ message: "boom" } as ErrorEvent);
+    lost.port.onerror?.({ message: "boom again" } as ErrorEvent);
+    expect(lost.close).toHaveBeenCalledTimes(1);
+
+    const letGo = closable();
+    const client = connectEngineWorker("moonshine-base", ASSET_BASE, () => letGo.port);
+    client.dispose();
+    client.dispose();
+    expect(letGo.close).toHaveBeenCalledTimes(1);
+
+    // A worker of the page's own has nothing to close.
+    expect(() => connect().client.dispose()).not.toThrow();
+  });
+
   it("finds the worker shared only where the realm has SharedWorker", () => {
     expect(isEngineWorkerShared()).toBe(false);
     vi.stubGlobal("SharedWorker", class {});
