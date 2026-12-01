@@ -91,8 +91,8 @@ Code that serves a pass is one of two kinds, and each has one place:
   workspace wrote, matches that workspace only in the copy that shipped with
   it: `message_chat.py` (the chat app), `create_worker.py` (mngr's settings and
   plugins), `supervisorctl`, the `oom_priority` bands, and the memory tool
-  (mngr's listing, the agent-pid registry, the shell's and the Screen service's
-  answers). A copy staged from the target would meet an older service or an
+  (the chat app's agent listing, the agent-pid registry, the shell's and the
+  Screen service's answers). A copy staged from the target would meet an older service or an
   older file.
 
 What the staged flow asks of a program of the second kind is an interface

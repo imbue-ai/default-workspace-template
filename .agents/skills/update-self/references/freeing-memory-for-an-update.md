@@ -34,10 +34,11 @@ The same line says how much of that free memory is left before the guard starts 
 processes, which it does at a share of the total, not at zero: 1 GiB free on a 6.4 GiB
 workspace is about 400 MiB of room. That room is what a heavy step can use, so judge by it.
 
-Below that are two groups, each largest first: what can be stopped with nothing leaving the screen
-(idle chats and background agents, apps no window shows, browsers no window shows), then the apps a
-window shows. A row has its KIND, the NAME its stop takes, and its memory: roughly what stopping it
-frees. A line starting `unknown:` means rows of that kind may be missing, and a `note:` line says
+Below that are three groups, each largest first: what can be stopped with nothing leaving the screen
+(chats and background agents with nothing in progress, a chat's language servers, apps and browsers
+no window shows), then the apps and browsers a window shows, then what is in use, which stops only
+with `--force` because stopping it interrupts work in progress. A row has its KIND, the NAME its stop
+takes, and its memory: roughly what stopping it frees. A line starting `unknown:` means rows of that kind may be missing, and a `note:` line says
 why. Unknown is not "nothing there", but stop only what is listed. Read the free memory again after
 each round.
 
@@ -52,13 +53,16 @@ stop-chats --agent`); say so in the results message.
 
 **Every run** may stop what the Step 1 licence names: chats and background agents, the browser, and
 the user apps no window is showing. The main chat is not among them: the chat app starts it again as
-soon as it stops, so it is never listed.
+soon as it stops, so it is never listed. Nothing in the listing's in-use group is yours to stop on any
+run, and this pass never passes `--force`: what is in use is someone's work in progress.
 
 **A scheduled run** may stop **any** `app` row of the listing, in either group. The listing is the
 boundary, and it is drawn so that every app in it can be brought back:
 it holds no critical app (the shell, the chat and the terminal are what the workspace is reached and
 talked to through), nothing sharing a critical app's program, nothing internal, and nothing without
-a supervisord program to start again.
+a supervisord program to start again. The one `app` row that is not yours is the Screen's (NAME
+`screen`): stopping it ends the browser and every other program running on the Screen, which nothing
+puts back.
 Nothing outside the listing is yours to stop -- not a service, not the shell, not the user's data.
 
 Tell the two apart by who dispatched the run (before the Step 2a handoff, run the workspace's own

@@ -1,1 +1,1 @@
-The README names `workspace_memory.py`, which the memory candidates command became, among the readers of the chats' markers.
+The README no longer lists the workspace memory command among the readers of the chats' markers: `workspace_memory.py`, which replaces `memory_candidates.py`, takes each chat's busy verdict from the chat app's agent listing instead, and imports this package only to find the main checkout.

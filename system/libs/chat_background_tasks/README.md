@@ -28,8 +28,6 @@ task's completion will start the next one.
 - The chat app -- reads the markers on its state poller, shows the `background`
   status, and removes a Claude marker once the transcript reports the task over.
 - The shell's avatar, which keeps working while a chat is busy.
-- `system/services/oom_priority/bin/workspace_memory.py`, which never offers a
-  busy chat's agent as safe to stop.
 - `.agents/skills/launch-task/scripts/create_worker.py`'s worker idle check.
 
 `system/scripts/workspace_bare_scripts/run_in_background.py` writes its own markers with a copy of the

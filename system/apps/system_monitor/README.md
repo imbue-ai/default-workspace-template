@@ -35,7 +35,9 @@ the view it was on.
 
 **What's using the workspace** (`usage`): chats on any agent type (claude,
 codex, pi), each with whatever it is running, found through oom_priority's
-agent-pid registry; code checkers; the workspace's own programs (chat app,
+agent-pid registry; each chat's language servers, and its tests and code checks
+(`pytest`, `pyright`, `mypy`, `ruff`, `ty`, each with everything under it), as
+rows of their own; the workspace's own programs (chat app,
 desktop, built-in apps, background services, each listed under the Workspace
 row by the name its registry row or `programs.PROGRAM_NAMES` gives it, with
 each browser on the Screen its own item ("Browser", or "Browser (<name>)"
@@ -45,9 +47,9 @@ its command); and the apps the user built.
 Which processes belong to which is `oom_priority.processes`' answer, shared
 with the workspace memory command
 (`system/services/oom_priority/bin/workspace_memory.py`), so a row here and a
-row there are the same processes with the same figure. A row
-with nothing under it (Code checkers, Your apps) is left out until something
-runs there.
+row there are the same processes with the same figure. The Screen's item holds
+its service and the stack its Quit ends. A row with nothing under it (Language
+servers, Tests and checks, Your apps) is left out until something runs there.
 
 - Where the kernel reports each program's own memory
   (`/proc/<pid>/smaps_rollup`, or under gVisor, which has no rollup,
@@ -81,21 +83,26 @@ runs there.
   fall short of the whole (the sampler leaves the smallest shares out of its
   file), so the column adds up to the tile.
 
-**Stopping things**: every chat, worker, code checker, app the workspace may
-quit and browser in the breakdown ends in a Stop button (shown while the pointer
-is over the row, and always on a touch screen) that asks before it acts. Each is
-stopped through `oom_priority.stopping`, the same path the workspace memory
-command's `stop` takes: a chat through the chat app's own stop route (the
-reversible `mngr stop`; the next message starts it again), a worker with
-`create_worker.py stop`, which archives it and the workers under it so their
-lead does not take them for a crash, a chat's code checkers by signal (the chat
-starts them again when it needs them), an app by quitting every app on its
+**Stopping things**: every chat, worker, chat's language servers and tests, app
+the workspace may quit and browser in the breakdown ends in a Stop button (shown
+while the pointer is over the row, and always on a touch screen) that asks
+before it acts. Each is stopped through `oom_priority.stopping`, the same path
+and the same rule the workspace memory command's `stop` takes: a chat through
+the chat app's own stop route (the reversible `mngr stop`; the next message
+starts it again), a worker with `create_worker.py stop`, which archives it and
+the workers under it so their lead does not take them for a crash, a chat's
+language servers or its tests by signal (the chat starts language servers again
+when it needs them; a stopped test fails), an app by quitting every app on its
 program through the shell, which closes its windows (a window left open would
 start it again on its next request; opening the app starts it), and a browser
-through the Screen service, which keeps its tabs. Which apps can be quit is the
-memory command's rule (`oom_priority.app_registry.is_stoppable_app`), so a
-built-in app such as Files has a button too. The workspace's other programs have
-none: nothing here can stop the chat app, the desktop, or a service.
+through the Screen service, which keeps its tabs. Something in use (a busy chat
+or worker, a test, the Screen or its browser while an agent drives it) is
+refused the first time with what it is doing, and the cell asks again ("... Stop
+it anyway?") before it stops it; the main chat is refused outright, since the
+chat app starts it again. Which apps can be quit is the memory command's rule
+(`oom_priority.app_registry.is_stoppable_app`), so a built-in app such as Files,
+and the Screen, have a button too. The workspace's other programs have none:
+nothing here can stop the chat app, the desktop, or a service.
 
 **The resource sampler.** CPU and the graphs come from the `resource_sampler`
 program beside the memory guard (`system/services/oom_priority`), which walks
@@ -136,9 +143,9 @@ lines. Taken in that order they find none, so a later stop's line that reused
 their pid can never mislabel them; they keep a plainer description with no
 command.
 
-One known limit: code checkers are recognised by command-line fragments of the
-common language servers (`oom_priority.processes.CODE_CHECKER_MARKERS`); one not in that list
-counts under the chat or program that started it.
+One known limit: language servers and checks are recognised by their command
+lines (`oom_priority.processes.LANGUAGE_SERVER_MARKERS` and `CHECK_PROGRAMS`); one
+not in those counts under the chat or program that started it.
 
 The app describes its own HTTP API at `GET /api/schema` (the manifest's
 `api_schema_path`), an OpenAPI document built from its routes by
