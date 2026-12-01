@@ -1,1 +1,0 @@
-The Screen's manifest declares the two ports the stack holds beside the service's own, the CDP proxy (8083) and neko (8091), under `[[ports]]` with their numbers. `app-install` reads them from there to keep both from being given to a user app, in place of a list of its own, and a test holds the declared numbers to the constants the code binds.
