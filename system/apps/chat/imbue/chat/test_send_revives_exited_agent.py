@@ -3,6 +3,7 @@ import os
 import shutil
 import signal
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 from uuid import uuid4
@@ -17,7 +18,7 @@ from imbue.chat.testing import prepare_isolated_mngr_host_dir
 from imbue.chat.testing import private_tmux_server
 from imbue.mngr.utils.polling import poll_until
 
-_AGENT_COMMAND: Final[str] = "sleep 846213"
+_AGENT_COMMAND: Final[tuple[str, ...]] = ("sleep", "846213")
 _LIVE_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "WAITING"})
 
 
@@ -39,10 +40,22 @@ def _agent_state(project_dir: Path, agent_name: str) -> str:
     return agent["state"]
 
 
+def _wait_for_agent_state(project_dir: Path, agent_name: str, is_wanted: Callable[[str], bool]) -> str:
+    """Poll the agent's published state until ``is_wanted`` accepts it; return the last state read either way."""
+    states_read: list[str] = []
+
+    def _is_wanted_state_read() -> bool:
+        states_read.append(_agent_state(project_dir, agent_name))
+        return is_wanted(states_read[-1])
+
+    poll_until(_is_wanted_state_read, timeout=60)
+    return states_read[-1]
+
+
 def _kill_the_agent_command() -> None:
     """Send SIGTERM to the agent's own process, as a memory shed does, leaving its tmux session up."""
     listing = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, check=True).stdout
-    (pid,) = [int(line.split()[0]) for line in listing.splitlines() if line.strip().endswith(_AGENT_COMMAND)]
+    (pid,) = [int(line.split()[0]) for line in listing.splitlines() if line.strip().endswith(" ".join(_AGENT_COMMAND))]
     os.kill(pid, signal.SIGTERM)
 
 
@@ -79,13 +92,15 @@ def test_a_send_relaunches_an_agent_whose_process_exited_where_the_terminal_star
             "none",
             "--yes",
             "--",
-            _AGENT_COMMAND,
+            *_AGENT_COMMAND,
         )
         try:
             assert created.returncode == 0, f"mngr create failed:\n{created.stdout}\n{created.stderr}"
-            assert poll_until(lambda: _agent_state(project_dir, agent_name) in _LIVE_STATES, timeout=60)
+            state_after_create = _wait_for_agent_state(project_dir, agent_name, lambda state: state in _LIVE_STATES)
+            assert state_after_create in _LIVE_STATES, state_after_create
             _kill_the_agent_command()
-            assert poll_until(lambda: _agent_state(project_dir, agent_name) == "DONE", timeout=60)
+            state_after_kill = _wait_for_agent_state(project_dir, agent_name, lambda state: state == "DONE")
+            assert state_after_kill == "DONE", state_after_kill
 
             start_agent(agent_name)
             state_after_terminal_start = _agent_state(project_dir, agent_name)
