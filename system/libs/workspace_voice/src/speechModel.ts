@@ -301,7 +301,12 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const key = fallBackProbeQueryKey(options);
     queryClient.setQueryData<EngineLoadProbe | null>(key, null);
     deps.pageWorker.probe(options).then(
-      (probe) => void queryClient.setQueryData<EngineLoadProbe | null>(key, probe),
+      (probe) => {
+        // The page's worker may have downloaded and loaded the model while its store was being asked.
+        const isLoaded = queryClient.getQueryData(loadQueryKey(options)) !== undefined;
+        const answer: EngineLoadProbe = { ...probe, isDownloaded: probe.isDownloaded || isLoaded };
+        queryClient.setQueryData<EngineLoadProbe | null>(key, answer);
+      },
       (error: unknown) =>
         console.warn(`Could not tell what the speech model costs to load in the page: ${describeError(error)}`),
     );
