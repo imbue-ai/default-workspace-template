@@ -18209,7 +18209,19 @@ def _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
     left.manager.start_without_observe()
     settled = _wait_until_no_call_in_flight(left.pointer_store)
     assert settled is not None and settled.recurrence == 2
+    _wait_until_no_call_holds_the_key(left.manager)
     return left, left.record_store.read(chat_id)
+
+
+def _wait_until_no_call_holds_the_key(manager: AgentManager) -> None:
+    """Wait for the settle to let go of the key, which it does after the pointer file is written: until then a GET
+    leaves the key to the settle, and answers from the entry."""
+
+    def is_key_free() -> bool:
+        with manager._lock:
+            return _DIGEST_KEY not in manager._recurrence_calls_by_key
+
+    wait_until_true(is_key_free, 8, "the settle to let go of the key")
 
 
 def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(
