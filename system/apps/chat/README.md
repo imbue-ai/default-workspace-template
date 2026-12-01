@@ -626,14 +626,21 @@ itself says it is recurring. `POST /api/recurring-chats/<key>/recurrences`
 `recipe` (`title`, `template`, `chat` or `automation`, and `labels`, none of
 them one the app sets itself), the `opening_message`, delivered as written, a
 `request_id`, and optionally `interrupt`, `account` and `adopt_chat_id`. A key
-with no chat gets one, created as any chat is but from the recipe, and that is
-recurrence 1. A key with a chat has its agent replaced: the call is written
+with no chat gets one, created as any chat is but from the recipe with the
+opening message as its first message, and that is recurrence 1 once the agent
+has taken the message (below). A key with a chat has its agent replaced: the call is written
 down as in flight on the key and on the chat's record (the chat converges, and
 a send is held, as in a handoff), the previous agent is stopped and, when it
 holds the chat's name, renamed aside, and the next agent is created under the
 chat's name with the recipe's template and labels and the chat's settings,
 given the previous agent's model, effort and fast mode when it runs on the same
-harness, and sent the opening message. Once it has taken it the call commits: the previous
+harness, and sent the opening message. The agent has taken it once its
+transcript shows a user turn carrying it, compared word for word whatever the
+spacing (Claude records a slash command as `/name args`); mngr's report that it
+delivered the message is not enough, since mngr reports a slash command Claude
+rejected as delivered too. The call waits for that turn for
+`OPENING_ACCEPTANCE_SECONDS` (two minutes) after the delivery
+(`chat_recurrences.py`), and once it shows, the call commits: the previous
 agent gets its archival name and labels, the record gains the next agent, and
 the key's count goes up. The call answers `200` `started` then, with
 `chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
@@ -655,9 +662,11 @@ next agent would run on is not signed in (the chat's own, unless the call
 names another, which then becomes the chat's); `not_adoptable`; and
 `unavailable` on a secondary instance or for a pointer file this build cannot
 read or write. A call that fails after that (`502`, `failed`, the reason in
-`detail`) is undone in reverse (the next agent destroyed, the previous one
-renamed back, the call cleared), so the chat stays on its previous recurrence,
-stopped; an undo that fails leaves the call in flight and is tried again by
+`detail`), an agent that has not taken the opening message by the end of the
+wait included, is undone. A key's first call then leaves no chat and no entry
+and keeps no answer, so its repeat creates the chat again; a later call is
+undone in reverse (the next agent destroyed, the previous one renamed back, the
+call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight and is tried again by
 the key's next call, which is refused `converging` while it still fails, as it
 is while the last call's commit cannot be finished. A call on a key whose chat
 this app does not list is `502` `failed` with nothing undone, and so is a
@@ -669,7 +678,9 @@ run one at a time: a repeat of a request id gets the first call's answer,
 waiting for it while it runs, and starts nothing; another request id while one
 runs is refused `converging`. An undo that this app's own stop caused stores no
 answer, so the caller's repeat starts the recurrence, and at its next start the
-app finishes or undoes every call it finds in flight.
+app finishes or undoes every call it finds in flight, a next agent whose
+transcript shows the opening message taken by the same test having started its
+recurrence.
 
 A key with no chat may name an ordinary chat to take up, `adopt_chat_id`, which
 the routines library passes for the chats routines had before they had keys
