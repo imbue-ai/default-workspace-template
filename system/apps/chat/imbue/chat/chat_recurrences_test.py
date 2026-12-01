@@ -1,5 +1,6 @@
 """The call of ``newRecurrence``, its answers, and the runner that orders a call's steps."""
 
+import json
 from collections.abc import Callable
 from datetime import datetime
 from datetime import timezone
@@ -30,10 +31,12 @@ from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
+from imbue.chat.chat_recurrences import is_opening_message_taken
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.errors import ChatAppError
+from imbue.chat.harnesses.claude.session_parser import parse_lines
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.models import AgentCreationError
@@ -526,3 +529,33 @@ def test_a_call_left_in_flight_is_settled_by_the_row_of_spec_6_3_that_what_is_fo
     )
 
     assert settlement_of_call_left_in_flight(findings) is expected
+
+
+# What Claude 2.1.323 wrote to its session file for a skill command whose arguments followed a blank line.
+_RECORDED_SKILL_COMMAND: Final[str] = (
+    "<command-message>word-probe</command-message>\n<command-name>/word-probe</command-name>\n"
+    "<command-args>What made-up word were you asked to remember?\nAnswer with the word alone.</command-args>"
+)
+
+
+def test_a_skill_command_claude_recorded_with_its_arguments_is_the_opening_message_that_carried_them() -> None:
+    """Claude records a slash command as its expansion, which the transcript gives back as ``/name args``, without
+    the blank line an update's opening message puts between the command and its notes. The words are the opening
+    message's, so the agent took it; other arguments are another message."""
+    events = parse_lines(
+        [
+            json.dumps(
+                {
+                    "type": "user",
+                    "uuid": "u-1",
+                    "timestamp": "2026-12-01T02:38:07.641Z",
+                    "message": {"role": "user", "content": _RECORDED_SKILL_COMMAND},
+                }
+            )
+        ]
+    )
+
+    assert is_opening_message_taken(
+        events, "/word-probe\n\nWhat made-up word were you asked to remember?\nAnswer with the word alone."
+    )
+    assert not is_opening_message_taken(events, "/word-probe\n\nWhat made-up word were you asked to forget?")

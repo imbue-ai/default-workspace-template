@@ -216,11 +216,12 @@ def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
 def is_opening_message_taken(events: Sequence[dict[str, Any]], opening_message: str) -> bool:
     """Whether an agent's transcript shows it took the opening message: a genuine user turn carrying it. It is the one
     test of whether a recurrence has started, for a call that waits on its agent and for a call a restart settles
-    (spec sections 5.2, step 7, and 6.3)."""
-    return any(
-        is_genuine_user_turn(event) and str(event.get("content") or "").strip() == opening_message.strip()
-        for event in events
-    )
+    (spec sections 5.2, step 7, and 6.3).
+
+    The words are compared and not the spacing between them: Claude records a slash command as ``/name args``,
+    dropping the blank line an update's opening message puts after the command."""
+    words = opening_message.split()
+    return any(is_genuine_user_turn(event) and str(event.get("content") or "").split() == words for event in events)
 
 
 class ReplacementStep(LowerCaseStrEnum):
