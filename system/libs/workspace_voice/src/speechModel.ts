@@ -17,6 +17,7 @@
  */
 
 import { QueryClient } from "@tanstack/query-core";
+import { describeError } from "./download";
 import { probeEngineDownload } from "./downloadProbe";
 import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
 import type { EngineLoadProbe, EngineTransport } from "./engineTransport";
@@ -299,9 +300,11 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     failed.client.dispose();
     const key = fallBackProbeQueryKey(options);
     queryClient.setQueryData<EngineLoadProbe | null>(key, null);
-    void deps.pageWorker.probe(options).then((probe) => {
-      queryClient.setQueryData<EngineLoadProbe | null>(key, probe);
-    });
+    deps.pageWorker.probe(options).then(
+      (probe) => void queryClient.setQueryData<EngineLoadProbe | null>(key, probe),
+      (error: unknown) =>
+        console.warn(`Could not tell what the speech model costs to load in the page: ${describeError(error)}`),
+    );
   };
 
   /** Load the engine where it runs now. A transport other than the page's own worker that refuses the page, is

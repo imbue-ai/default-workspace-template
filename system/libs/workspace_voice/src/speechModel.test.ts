@@ -689,6 +689,24 @@ describe("falling back from the app's speech service to the page's own worker", 
     await requested;
     expect(probeDownload).toHaveBeenCalledTimes(1);
   });
+
+  it("leaves what a load costs unknown, and says so once, when the page's own store cannot be asked", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { models, queryClient, studio, pagePort, requested, probeDownload } = await requesting();
+      probeDownload.mockRejectedValueOnce(new Error("no storage"));
+      studio.connection().refuse("service_failed");
+      await settled();
+      expect(queryClient.getQueryData(models.fallBackProbeQueryKey(OPTIONS))).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("no storage"));
+      // The load itself is none the worse.
+      pagePort().say(READY);
+      await expect(requested).resolves.toEqual(LOADED);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("an engine the app's speech service lets go of under a dictation", () => {
