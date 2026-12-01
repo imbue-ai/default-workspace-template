@@ -100,7 +100,7 @@ def test_a_send_relaunches_an_agent_whose_process_exited_where_the_terminal_star
         start_agent(agent_name)
         state_after_terminal_start = _agent_state(project_dir, agent_name)
         start_agent_for_send(agent_name)
-        state_after_send_start = _agent_state(project_dir, agent_name)
+        state_after_send_start = _wait_for_agent_state(project_dir, agent_name, lambda state: state in _LIVE_STATES)
     finally:
         _run_mngr(project_dir, "destroy", agent_name, "--force")
 
