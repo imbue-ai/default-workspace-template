@@ -455,6 +455,19 @@ describe("what a load of the model would cost", () => {
   });
 });
 
+describe("a page the app's speech service serves", () => {
+  it("connects to nothing as it opens, when the app says its engine is not loaded", async () => {
+    const { models, studio, pagePorts, offer, loadState } = studioHarness();
+    const probed = models.probe(OPTIONS);
+    await offer({ isLoaded: false });
+    await models.discover(OPTIONS, (await probed).isDownloaded);
+    // Connecting is what starts the app's service, and nobody has asked to dictate.
+    expect(studio.connects).toEqual([]);
+    expect(pagePorts).toEqual([]);
+    expect(loadState()?.data).toBeUndefined();
+  });
+});
+
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
  *  ports and each other over a channel, both delivering as the real ones do: later, and in order. */
 function workspace() {
