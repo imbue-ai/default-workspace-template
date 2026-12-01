@@ -139,6 +139,10 @@ export interface SpeechModels {
   /** What a load of the model would cost, asked of wherever the engine runs: whether it would download, how
    *  much, and whether it needs telling of at all. Loads nothing and connects to nothing. */
   probe(options: PageDictationOptions): Promise<EngineLoadProbe>;
+  /** Where the probe's answer is kept afresh once it has changed under the page, which it does when the engine
+   *  moves to the page's own worker: that worker's answer, or null while it is being asked. Nothing is kept for
+   *  an engine that still runs where it was chosen to. */
+  fallBackProbeQueryKey(options: PageDictationOptions): readonly unknown[];
   /** Find out, without loading anything, what the engine the pages share already holds; resolves once the page
    *  knows. ``isDownloaded`` is the probe's answer. */
   discover(options: PageDictationOptions, isDownloaded: boolean): Promise<void>;
@@ -154,6 +158,10 @@ function loadQueryKey(options: PageDictationOptions): readonly unknown[] {
 
 function progressQueryKey(options: PageDictationOptions): readonly unknown[] {
   return ["speech-model-progress", options.engineId];
+}
+
+function fallBackProbeQueryKey(options: PageDictationOptions): readonly unknown[] {
+  return ["speech-model-fall-back-probe", options.engineId];
 }
 
 // A connection lost under a job is made again, since what holds the engine may only have been restarted. Lost under
@@ -284,10 +292,16 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   };
 
   /** Run the engine in the page's own worker from here on: the transport ``failed`` went by is not tried again
-   *  for as long as the page lives. */
-  const fallBack = (failed: EngineConnection, engineId: EngineId): void => {
-    transports.set(engineId, deps.pageWorker);
+   *  for as long as the page lives. What a load costs is the page's worker's to say from now, and a surface that
+   *  drew from the probe hears so. */
+  const fallBack = (failed: EngineConnection, options: PageDictationOptions): void => {
+    transports.set(options.engineId, deps.pageWorker);
     failed.client.dispose();
+    const key = fallBackProbeQueryKey(options);
+    queryClient.setQueryData<EngineLoadProbe | null>(key, null);
+    void deps.pageWorker.probe(options).then((probe) => {
+      queryClient.setQueryData<EngineLoadProbe | null>(key, probe);
+    });
   };
 
   /** Load the engine where it runs now. A transport other than the page's own worker that refuses the page, is
@@ -301,7 +315,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
         () => ({ engineId: options.engineId }),
         (error: unknown) => {
           if (made.transport === deps.pageWorker) throw error;
-          fallBack(made, options.engineId);
+          fallBack(made, options);
           return load(options);
         },
       );
@@ -349,7 +363,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       if (error instanceof EngineWorkerLostError && made.transport !== deps.pageWorker) {
         const lost = (jobsLostInARow.get(options.engineId) ?? 0) + 1;
         jobsLostInARow.set(options.engineId, lost);
-        if (lost >= JOBS_LOST_BEFORE_FALLING_BACK) fallBack(made, options.engineId);
+        if (lost >= JOBS_LOST_BEFORE_FALLING_BACK) fallBack(made, options);
       }
       throw error;
     }
@@ -385,6 +399,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       });
     },
     probe: (options) => withTransport(options.engineId, (transport) => transport.probe(options)),
+    fallBackProbeQueryKey,
     discover(options, isDownloaded) {
       return withTransport(options.engineId, (transport) => {
         // A worker of the page's own starts empty.
