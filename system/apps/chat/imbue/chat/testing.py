@@ -354,12 +354,17 @@ def skip_unless_pinned_claude() -> None:
         pytest.skip(f"claude on PATH is {installed!r}, not the pinned {pinned!r}; these tests assert the pin")
 
 
-def skip_unless_real_claude_agent_can_start() -> None:
-    """Skip the calling test unless ``real_claude_agent`` can start the pinned ``claude`` (mngr, tmux and git)."""
-    skip_unless_pinned_claude()
+def skip_unless_mngr_agent_can_start() -> None:
+    """Skip the calling test unless a real ``mngr create`` can start an agent here (mngr, tmux and git on PATH)."""
     for binary in ("mngr", "tmux", "git"):
         if shutil.which(binary) is None:
             pytest.skip(f"{binary} not on PATH")
+
+
+def skip_unless_real_claude_agent_can_start() -> None:
+    """Skip the calling test unless ``real_claude_agent`` can start the pinned ``claude``."""
+    skip_unless_pinned_claude()
+    skip_unless_mngr_agent_can_start()
 
 
 def prepare_isolated_mngr_host_dir(host_dir: Path) -> None:
