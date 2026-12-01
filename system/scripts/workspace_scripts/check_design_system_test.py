@@ -15,7 +15,7 @@ def test_raw_looks_in_markup_are_found_and_tokens_and_geometry_pass() -> None:
             'const b = "text-[13px] w-[420px]";',
             'const c = "max-w-[480px] top-[3px] bg-(--border-strong)";',
             'const d = "opacity-55 z-50 duration-250";',
-            'const e = "p-1.75";',
+            'const e = "p-1.75 bg-primary-surface/15";',
             'const f = "color: #fff";',
             "// a comment with #fff and text-[13px]",
             'const g = { style: { left: `${x}px`, color: "red" } };',

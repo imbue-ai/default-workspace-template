@@ -122,6 +122,10 @@ _OFF_SCALE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
         "spacing off the 4px grid and its half-steps",
     ),
     (re.compile(r"(?<![\w-])(?:font|text|leading|tracking|rounded|shadow|ease)-\(\s*(?!--)"), "a raw value"),
+    (
+        re.compile(r"(?<![\w-])(?:bg|text|border|ring|outline|fill|stroke|divide)-[a-z-]+/\d+\b"),
+        "a token colour made translucent: a colour off the system",
+    ),
 )
 # Inline style keys that set a look (geometry keys -- left, top, width, transform -- are fine).
 _STYLE_LOOK_PATTERN: Final = re.compile(
