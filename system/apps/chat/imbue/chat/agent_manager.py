@@ -5434,16 +5434,15 @@ class AgentManager:
                 self._spawn_handoff(chat_id, transition.handoff_id)
 
     def _recurrence_calls_handoff_ids_locked(self) -> frozenset[str]:
-        """The replacements the pointer file names as calls in flight, which only a recurrence may finish. Lock
-        held."""
+        """The replacements the pointer file names as calls in flight, and those of the calls being settled, which
+        stay on the record after the file is closed until their held sends are delivered: only a recurrence may
+        finish them. Lock held."""
         recurring_chats = self._recurring_chats
         if isinstance(recurring_chats, RecurringChatsError):
             return frozenset()
-        return frozenset(
-            entry.in_flight.handoff_id
-            for entry in recurring_chats.chats.values()
-            if entry.in_flight is not None and entry.in_flight.handoff_id is not None
-        )
+        in_flight = [entry.in_flight for entry in recurring_chats.chats.values() if entry.in_flight is not None]
+        settled = [settle.in_flight for settle in self._recurrence_settles_by_key.values()]
+        return frozenset(call.handoff_id for call in (*in_flight, *settled) if call.handoff_id is not None)
 
     def _read_chat_record(self, chat_id: ChatId) -> ChatRecord | None:
         with self._lock:

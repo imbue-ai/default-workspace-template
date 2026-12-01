@@ -16421,3 +16421,37 @@ def test_a_commit_made_at_start_asks_for_the_chats_window_once_and_an_undo_asks_
 
     expected = [(chat_root_path(left.chat_id), "c1")] if settlement == "commit" else []
     assert _windows_shown(shell) == expected
+
+
+def test_a_commit_made_at_start_delivers_the_held_sends_to_the_next_agent_and_is_never_resumed_as_a_handoff(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    """Spec section 6.3 and reading 4: the settle delivers what the call held, itself, and only then clears the
+    replacement off the record; the resume of handoffs at start, which runs while it does, leaves the replacement
+    alone, though the pointer file no longer names it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[_GENUINE_TURN],
+        held_sends=(_held_send("m-held"),),
+    )
+    left.sender.gated_message_ids.add("m-held")
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+        left.manager._resume_handoffs()
+        left.sender.gate.set()
+        record = _wait_until_the_record_carries_no_replacement(left.record_store, left.chat_id)
+    finally:
+        left.sender.gate.set()
+        left.manager.stop()
+
+    assert not any(line.startswith("INFO Resuming the switch of chat") for line in loguru_records)
+    archive, delivery = mngr.lines()
+    assert archive.startswith(f"rename {left.chat_id} archived-1-")
+    assert delivery == f"deliver {left.next_agent_id} m-held"
+    assert [agent.agent_id for agent in record.agents] == [left.chat_id, left.next_agent_id]
