@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design rubric</title>
+<style>
+:root { color-scheme: light dark; --fg: #16181d; --muted: #5c6370; --bg: #ffffff;
+  --panel: #f6f7f9; --line: #e3e6ea; --accent: #1c5fd6; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6e8ec; --muted: #9aa1ad;
+  --bg: #14161a; --panel: #1c1f25; --line: #2b2f37; --accent: #74a4ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 3rem 1.25rem 6rem; background: var(--bg); color: var(--fg);
+  font: 16px/1.65 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 54rem; margin: 0 auto; }
+h1 { font-size: 2.1rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 0.5rem; }
+h2 { font-size: 1.35rem; margin: 3rem 0 0.75rem; padding-top: 1.25rem;
+  border-top: 1px solid var(--line); letter-spacing: -0.01em; }
+h3 { font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+p, li { color: var(--fg); }
+table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line);
+  vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.8rem;
+  text-transform: uppercase; letter-spacing: 0.04em; }
+td:nth-child(n+4), th:nth-child(n+4) { text-align: right; white-space: nowrap; }
+tr:last-child td { border-bottom: none; }
+td strong { font-weight: 600; }
+blockquote { margin: 1.5rem 0; padding: 0.85rem 1.1rem; background: var(--panel);
+  border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; }
+blockquote p { margin: 0.35rem 0; color: var(--muted); }
+code { background: var(--panel); padding: 0.1em 0.35em; border-radius: 4px;
+  font-size: 0.9em; }
+a { color: var(--accent); }
+.lede { font-size: 1.1rem; color: var(--muted); margin: 0 0 2rem; }
+@media (max-width: 40rem) { body { padding: 2rem 1rem 4rem; } table { font-size: 0.85rem; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Design rubric</h1>
+<p>Visual and interaction quality. Does the thing look intentional, hold together
+as one system, and stay legible everywhere a real person will open it?</p>
+<h2>How to run it</h2>
+<p>Review in a real browser at desktop <strong>and</strong> mobile, light <strong>and</strong> dark. The
+highest-value habit is <em>looking</em>: most real defects surface in a render, not in
+a code review.</p>
+<h2>Criteria</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Criterion</th>
+<th>What “5” means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Typographic hierarchy</td>
+<td>Clear display / body / label scale; the eye lands on the most important thing first.</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Colour and contrast (light + dark)</td>
+<td>Legible, calm, WCAG-AA text; correct and intentional in <em>both</em> themes.</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Spacing and rhythm</td>
+<td>Consistent gutters and vertical rhythm; generous but not empty; sections clearly grouped.</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Iconography and components as a system</td>
+<td>Icons, tiles, buttons, and pills read as one language, not assembled parts.</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Signature element</td>
+<td>One memorable, subject-specific element carries the identity; everything else stays quiet.</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Component consistency</td>
+<td>The same control looks and behaves the same everywhere.</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Responsive layout</td>
+<td>Holds from wide desktop down to ~390px with no overflow; primary actions stay reachable.</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>States designed</td>
+<td>Empty, loading, error, and expanded/active states are all deliberately designed.</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>Accessibility</td>
+<td>Visible keyboard focus, aria labels on icon-only controls, reduced motion respected, colour-scheme honoured.</td>
+</tr>
+<tr>
+<td>D10</td>
+<td>Motion restraint</td>
+<td>Motion is subtle, purposeful, and disable-able; no decoration that does not earn its place.</td>
+</tr>
+</tbody>
+</table>
+<h2>Defects this rubric has actually caught</h2>
+<ul>
+<li>A <code>display</code> rule on a class silently overriding the <code>[hidden]</code> attribute, leaving an overlay stuck on screen and eating clicks – caught by the very first screenshot.</li>
+<li>CSS-grid rows syncing height, so one expanded card stretches its neighbours (fix: <code>align-items: start</code>).</li>
+<li>A long unbroken string (URL or domain) overflowing its container on mobile (fix: <code>overflow-wrap: anywhere</code> plus width caps).</li>
+<li>A secondary section’s lead text rendered at hero weight, competing with the real hero (fix: tone size, weight, and colour down for the demoted context).</li>
+</ul>
+</main>
+</body>
+</html>

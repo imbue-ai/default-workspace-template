@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engineering rubric</title>
+<style>
+:root { color-scheme: light dark; --fg: #16181d; --muted: #5c6370; --bg: #ffffff;
+  --panel: #f6f7f9; --line: #e3e6ea; --accent: #1c5fd6; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6e8ec; --muted: #9aa1ad;
+  --bg: #14161a; --panel: #1c1f25; --line: #2b2f37; --accent: #74a4ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 3rem 1.25rem 6rem; background: var(--bg); color: var(--fg);
+  font: 16px/1.65 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 54rem; margin: 0 auto; }
+h1 { font-size: 2.1rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 0.5rem; }
+h2 { font-size: 1.35rem; margin: 3rem 0 0.75rem; padding-top: 1.25rem;
+  border-top: 1px solid var(--line); letter-spacing: -0.01em; }
+h3 { font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+p, li { color: var(--fg); }
+table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line);
+  vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.8rem;
+  text-transform: uppercase; letter-spacing: 0.04em; }
+td:nth-child(n+4), th:nth-child(n+4) { text-align: right; white-space: nowrap; }
+tr:last-child td { border-bottom: none; }
+td strong { font-weight: 600; }
+blockquote { margin: 1.5rem 0; padding: 0.85rem 1.1rem; background: var(--panel);
+  border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; }
+blockquote p { margin: 0.35rem 0; color: var(--muted); }
+code { background: var(--panel); padding: 0.1em 0.35em; border-radius: 4px;
+  font-size: 0.9em; }
+a { color: var(--accent); }
+.lede { font-size: 1.1rem; color: var(--muted); margin: 0 0 2rem; }
+@media (max-width: 40rem) { body { padding: 2rem 1rem 4rem; } table { font-size: 0.85rem; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Engineering rubric</h1>
+<p>Code quality, tests, and safety for the work this round added. Every criterion
+is a pass or a flag – there is no partial credit for a suite that nearly runs.</p>
+<h2>How to run it</h2>
+<p>Iterate with the relevant tests for speed, then run the full suite once at the
+end <strong>without</strong> any coverage-skip flags. Run the <em>real</em> commands and record the
+numbers: the exact command, and the passed/failed counts.</p>
+<h2>Criteria</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Criterion</th>
+<th>What “a pass” means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>EN1</td>
+<td>New logic has unit tests</td>
+<td>Every new pure or business function is covered.</td>
+</tr>
+<tr>
+<td>EN2</td>
+<td>Behaviour verified end to end</td>
+<td>The feature is driven in real usage (browser or CLI), not just unit-tested.</td>
+</tr>
+<tr>
+<td>EN3</td>
+<td>Full suite passes</td>
+<td>The whole project suite is green, <strong>without</strong> coverage-skip flags.</td>
+</tr>
+<tr>
+<td>EN4</td>
+<td>Lint and quality gates clean</td>
+<td>Ratchets and linters pass; no new violations.</td>
+</tr>
+<tr>
+<td>EN5</td>
+<td>Input validation</td>
+<td>Untrusted input is validated; the API returns correct 4xx codes.</td>
+</tr>
+<tr>
+<td>EN6</td>
+<td>Reuse, no duplication</td>
+<td>Shared helpers over copy-paste; new paths mirror existing ones.</td>
+</tr>
+<tr>
+<td>EN7</td>
+<td>Data safety</td>
+<td>Tests and demos never mutate live data; paths are env-overridable so a throwaway instance can run on a copy.</td>
+</tr>
+<tr>
+<td>EN8</td>
+<td>Sibling consistency</td>
+<td>Anything that mirrors this (a preview, a doc, a second app) is updated too.</td>
+</tr>
+<tr>
+<td>EN9</td>
+<td>No evasions</td>
+<td>No flaky tests left, no ratchet dodges, no type-system escape hatches.</td>
+</tr>
+</tbody>
+</table>
+<h2>Defects this rubric has actually caught</h2>
+<ul>
+<li>A new capability (tags, edit) added without tests – add normalize, add, and update-in-place cases including the missing-id and bad-input paths.</li>
+<li>Rendering demo or marketing states by pointing env-overridable file paths at a fixture directory, so the live shared state is never touched (EN7).</li>
+<li>A sibling creation drifting: a preview app’s embedded copy going stale after the real copy changed (EN8).</li>
+</ul>
+</main>
+</body>
+</html>

@@ -1,0 +1,137 @@
+name = "marketing"
+title = "Marketing"
+scale = "score"
+purpose = """
+Two deliverables: a landing page and an email. Does the pitch sell the product the
+user actually needs, in their frame -- and does every claim map to something
+that shipped?
+"""
+method = """
+Review the landing page in a real browser (desktop light and dark, mobile).
+Score the landing page and the email as separate passes; both open with the
+same positioning criterion, because a repositioning is a rewrite of the copy
+**and** the hero screenshot, not a tweak.
+
+Underlying principles drawn from public SaaS landing-page and email-copywriting
+guides (landingi, klientboost, flowout for landing pages; moosend, mailchimp
+for email).
+"""
+catches = [
+  "Both assets still selling the *old* positioning after the product's job changed (M0 = 1); a repositioning is a rewrite of copy **and** the hero screenshot, not a tweak.",
+  "An honest hero screenshot of an empty or degenerate state undercutting the pitch -- fix the *product* (add a one-glance summary line) and/or render a representative, disclosed demo state, rather than faking the image.",
+  "The guides push social proof; for a single-user tool that would be dishonest -- reframe L6 as context-appropriate credibility instead of inventing numbers.",
+]
+
+[[criterion]]
+id = "M0"
+group = "positioning"
+title = "Positioning fit"
+best = "Sells the product the user actually needs, in their frame -- not an adjacent story."
+
+[[criterion]]
+id = "L1"
+group = "landing"
+title = "Single goal, one CTA"
+best = "One job; the same call to action repeats (nav, hero, close)."
+
+[[criterion]]
+id = "L2"
+group = "landing"
+title = "Headline"
+best = "Concise, jargon-free, benefit clear in under five seconds."
+
+[[criterion]]
+id = "L3"
+group = "landing"
+title = "Benefits over features"
+best = "Leads with what the user gets, not how it is built."
+
+[[criterion]]
+id = "L4"
+group = "landing"
+title = "Hero shows the product"
+best = "A real screenshot that *proves* the promise, not just words."
+
+[[criterion]]
+id = "L5"
+group = "landing"
+title = "Value proposition above the fold"
+best = "Unmistakable without scrolling."
+
+[[criterion]]
+id = "L6"
+group = "landing"
+title = "Credibility appropriate to context"
+best = "Real trust signals; **never fabricate social proof**. For an internal or single-user tool, honesty (\"only what's real\", \"you curate it\") is the trust signal."
+
+[[criterion]]
+id = "L7"
+group = "landing"
+title = "Mobile-first"
+best = "Holds at 390px, call to action reachable, no overflow."
+
+[[criterion]]
+id = "L8"
+group = "landing"
+title = "Scannable hierarchy"
+best = "Eyebrows, headings, and whitespace let a skimmer get it."
+
+[[criterion]]
+id = "L9"
+group = "landing"
+title = "Visual craft and light/dark parity"
+best = "Looks intentional and correct in both themes."
+
+[[criterion]]
+id = "L10"
+group = "landing"
+title = "Copy specific, not clever-empty"
+best = "Concrete phrasing beats vague cleverness."
+
+[[criterion]]
+id = "E1"
+group = "email"
+title = "Subject"
+best = "Honest, clear, curiosity-sparking; a few options offered."
+
+[[criterion]]
+id = "E2"
+group = "email"
+title = "Preview text"
+best = "Complements the subject (read the two as one ad)."
+
+[[criterion]]
+id = "E3"
+group = "email"
+title = "Consistency"
+best = "Subject, body, and call to action tell one story."
+
+[[criterion]]
+id = "E4"
+group = "email"
+title = "Opens on the problem"
+best = "Leads with the reader's pain, not the feature list."
+
+[[criterion]]
+id = "E5"
+group = "email"
+title = "One CTA"
+best = "A single benefit-driven action, repeated at most once."
+
+[[criterion]]
+id = "E6"
+group = "email"
+title = "Signals what this is"
+best = "The reader knows why they are getting it."
+
+[[criterion]]
+id = "E7"
+group = "email"
+title = "Scannable"
+best = "Short paragraphs, bolded benefit lead-ins."
+
+[[criterion]]
+id = "E8"
+group = "email"
+title = "Trust"
+best = "The promise matches exactly what the product does."

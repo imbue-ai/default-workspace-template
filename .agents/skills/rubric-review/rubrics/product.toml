@@ -1,0 +1,74 @@
+name = "product"
+title = "Product"
+scale = "score"
+purpose = """
+Are the right features present, do they make sense, and do they add up to a
+coherent product that solves the stated job? State the **job** first, in the
+user's words, then score against it.
+"""
+method = """
+Drive every feature in a real browser (add, edit, filter, remove, open, copy).
+Prefer an isolated data directory or instance so the review never touches live
+data.
+"""
+catches = [
+  "Building the *adjacent* product (an audit / \"who can see my stuff\" tool) when the real job was convenience (\"never lose a link\"). P0 is the criterion that matters most and is the easiest to get wrong -- validate the job before polishing features.",
+  "Counting the owner themselves as a \"recipient\" (present *others* only; mark the owner as \"you\" in raw details).",
+  "No way to re-organize items after creating them (add edit-in-place).",
+  "A search or validation path that the browser's native input validation masks -- test with input that passes native checks but must fail your server logic.",
+]
+
+[[criterion]]
+id = "P0"
+title = "Positioning fit"
+best = "The product matches the user's *actual* job, not an adjacent one you assumed."
+
+[[criterion]]
+id = "P1"
+title = "Primary focus"
+best = "The section or flow that serves the core job is unmistakably the hero."
+
+[[criterion]]
+id = "P2"
+title = "Core action friction"
+best = "The main thing a user does (add / send / find) is fast and obvious."
+
+[[criterion]]
+id = "P3"
+title = "Findability"
+best = "At scale, a user can locate one item fast (search / filter / tags)."
+
+[[criterion]]
+id = "P4"
+title = "Organizing"
+best = "Items can be labelled or grouped, and edited after the fact."
+
+[[criterion]]
+id = "P5"
+title = "Job outcome"
+best = "The product actually delivers the promised outcome, end to end."
+
+[[criterion]]
+id = "P6"
+title = "Honesty of data"
+best = "Real data is shown as real; nothing invented or padded."
+
+[[criterion]]
+id = "P7"
+title = "Raw / source surfacing"
+best = "The user can always reach the underlying record in its native form."
+
+[[criterion]]
+id = "P8"
+title = "Coherent whole"
+best = "The parts reinforce one job rather than sprawling across several."
+
+[[criterion]]
+id = "P9"
+title = "States"
+best = "Empty, no-match, and error states are designed as direction, not mood."
+
+[[criterion]]
+id = "P10"
+title = "Deferrals named"
+best = "Anything cut is flagged (not silently dropped), with a reason."
