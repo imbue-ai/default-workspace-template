@@ -4944,7 +4944,6 @@ class AgentManager:
             or key in self._recurrence_calls_by_key
             or key in self._recurrence_settles_by_key
             or key in self._stuck_recurrence_undos_by_key
-            or key in self._stuck_recurrence_undo_retries
         ):
             return None
         running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
