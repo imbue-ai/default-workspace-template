@@ -4823,9 +4823,7 @@ class AgentManager:
                     detail=f"The last call for the recurring chat {key} is being undone",
                 )
             owed = self._owed_archivals_by_key.pop(key, ())
-            stuck = self._stuck_recurrence_undos_by_key.get(key)
-            if stuck is not None:
-                self._stuck_recurrence_undo_retries.add(key)
+            stuck = self._claim_stuck_undo_locked(key)
         runner = self._recurrence_runner() if owed or stuck is not None else None
         still_owed = tuple(archival for archival in owed if runner is not None and not runner.archive_owed(archival))
         if still_owed:
@@ -4847,6 +4845,22 @@ class AgentManager:
             reason=RecurrenceRefusalReason.CONVERGING,
             detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
         )
+
+    def _claim_stuck_undo_locked(self, key: RecurringChatKey) -> RecurrenceUndo | None:
+        """The key's stuck undo, claimed for a try, while the key's entry still names its call; one whose call the
+        entry no longer names is dropped, with nothing done to the agents. Lock held."""
+        stuck = self._stuck_recurrence_undos_by_key.get(key)
+        if stuck is None:
+            return None
+        recurring_chats = self._recurring_chats
+        entry = recurring_chats.chats.get(key) if not isinstance(recurring_chats, RecurringChatsError) else None
+        in_flight = entry.in_flight if entry is not None else None
+        if in_flight is None or (in_flight.request_id, in_flight.handoff_id) != (stuck.request_id, stuck.handoff_id):
+            _loguru_logger.info("Recurring chat {}: its stuck undo names a call already closed, and is dropped", key)
+            del self._stuck_recurrence_undos_by_key[key]
+            return None
+        self._stuck_recurrence_undo_retries.add(key)
+        return stuck
 
     def _settle_call_left_in_flight_on_arrival(self, key: RecurringChatKey) -> bool:
         """Settle the key's call in flight that no call of this process runs, in the arriving call's thread, after

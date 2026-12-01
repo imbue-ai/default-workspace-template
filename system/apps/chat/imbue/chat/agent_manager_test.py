@@ -14076,6 +14076,35 @@ def test_a_call_arriving_while_a_stuck_undo_is_retried_is_refused_converging_and
     assert answer_to_a_later_repeat == failed
 
 
+def test_a_stuck_undo_whose_call_the_keys_entry_no_longer_names_is_dropped_and_touches_no_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4, one call at a time for each key: a stuck undo is run only for the call the key's entry
+    names. Once something else has closed that call, the key's next call drops the undo, does nothing to the agents,
+    and goes ahead."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat, _call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
+    in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+    assert in_flight is not None
+    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
+    destroy_next = f"destroy {in_flight.next_agent_id} --force"
+    mngr.stop_refusing("back")
+    mngr.stop_refusing("create")
+    chat.manager._close_undone_replacement(_DIGEST_KEY, chat.manager._stuck_recurrence_undos_by_key[_DIGEST_KEY])
+    lines_before = len(mngr.lines())
+    try:
+        arriving = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        lines_of_the_call = mngr.lines()[lines_before:]
+        is_still_stuck = _DIGEST_KEY in chat.manager._stuck_recurrence_undos_by_key
+    finally:
+        chat.manager.stop()
+
+    assert arriving.answer.recurrence == 2
+    assert rename_back not in lines_of_the_call
+    assert destroy_next not in lines_of_the_call
+    assert not is_still_stuck
+
+
 def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_call_archives_that_agent_first(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
