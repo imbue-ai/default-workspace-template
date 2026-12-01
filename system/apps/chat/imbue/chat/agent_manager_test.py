@@ -16289,12 +16289,13 @@ def _call_left_in_flight(
     previous_name: str = _DIGEST_CHAT_NAME,
     next_agent_events: list[dict[str, Any]] | None = None,
     held_sends: tuple[HeldSend, ...] = (),
+    is_busy_replaced: bool = False,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``; the previous agent under
     ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
-    None. The record's replacement holds ``held_sends``. The manager is built with mngr listing exactly these agents,
-    and is not started."""
+    None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
+    manager is built with mngr listing exactly these agents, and is not started."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16343,8 +16344,8 @@ def _call_left_in_flight(
             recipe=call.recipe,
             opening_message=call.opening_message,
             account=None,
-            interrupt=False,
-            is_busy_replaced=False,
+            interrupt=is_busy_replaced,
+            is_busy_replaced=is_busy_replaced,
         ),
         abandoned_requests=(),
     )
@@ -16422,6 +16423,17 @@ def _wait_until_no_call_in_flight(store: RecurringChatsStore) -> RecurringChatEn
         "the call left in flight to be settled",
     )
     return store.read().chats.get(_DIGEST_KEY)
+
+
+def _wait_until_the_record_carries_no_replacement(store: ChatRecordStore, chat_id: ChatId) -> ChatRecord:
+    wait_until_true(
+        lambda: (record := store.read(chat_id)) is not None and record.handoff is None,
+        8,
+        "the record to carry no replacement",
+    )
+    record = store.read(chat_id)
+    assert record is not None
+    return record
 
 
 def test_a_restart_that_finds_a_call_only_the_file_names_clears_it_with_no_mngr_command_and_keeps_no_answer(
@@ -16549,3 +16561,58 @@ def test_a_restart_counts_the_model_and_effort_commands_the_chat_app_sent_first_
         f"rename {left.chat_id} {_DIGEST_CHAT_NAME}",
     ]
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+
+
+def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a_repeat_of_it_gets_started(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.4 and 6.3, row 3: the opening message reached the next agent, so the recurrence has started.
+    The previous agent is archived in the one command a commit archives it with, the record moves onto the next
+    agent, and the key's entry is on the next recurrence with the call's answer kept, which says whether the call
+    stopped a busy recurrence and opens on the switch."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[_GENUINE_TURN],
+        is_busy_replaced=True,
+    )
+    try:
+        left.manager.start_without_observe()
+        record = _wait_until_the_record_carries_no_replacement(left.record_store, left.chat_id)
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        answer_to_the_repeat = _started(left.manager.new_recurrence(_DIGEST_KEY, left.call))
+    finally:
+        left.manager.stop()
+
+    (archive,) = mngr.lines()
+    assert archive.startswith(f"rename {left.chat_id} archived-1-{_DIGEST_CHAT_NAME}-{left.chat_id} ")
+    for label in (f"display_name={_DIGEST_CHAT_TITLE} (archived 1)", f"chat_id={left.chat_id}", "chat_seq=1"):
+        assert f"--label {label}" in archive
+    assert "--label archived_at=" in archive
+    previous, following = record.agents
+    assert previous.archived_name == f"archived-1-{_DIGEST_CHAT_NAME}-{left.chat_id}"
+    assert previous.ended_at is not None and previous.final_event_count == 1
+    assert (following.agent_id, following.seq, following.is_fresh_start) == (left.next_agent_id, 2, True)
+    started = StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id=left.next_agent_id,
+        recurrence=2,
+        is_chat_created=False,
+        is_busy_replaced=True,
+        opening_event_id=f"{left.chat_id}:switch:1",
+    )
+    assert settled is not None and settled.started_at is not None
+    assert settled == RecurringChatEntry(
+        chat_id=left.chat_id,
+        recurrence=2,
+        started_at=settled.started_at,
+        last_request=FinishedRecurrenceRequest(request_id=_LEFT_REQUEST_ID, answer=started),
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    assert answer_to_the_repeat.answer == started
+    assert (answer_to_the_repeat.name, answer_to_the_repeat.display_name) == (_DIGEST_CHAT_NAME, _DIGEST_CHAT_TITLE)
