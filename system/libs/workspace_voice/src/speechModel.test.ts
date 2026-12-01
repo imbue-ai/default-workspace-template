@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/query-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
 import { NO_FILE_STORE } from "./fileStore";
+import { TranscriptionScheduler } from "./scheduler";
 import {
   createSpeechModels,
   createVoiceQueryClient,
@@ -776,6 +777,38 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     const sent = page.pagePort().sent[1] as { id: number };
     page.pagePort().say({ type: "result", id: sent.id, text: "in the page", words: null });
     await expect(job).resolves.toEqual({ text: "in the page", words: null });
+  });
+
+  it("lets a dictation's lane recover by itself: the commit in flight is tried again and lands, with its audio whole", async () => {
+    const { models, studio, pagePorts, sentTypes } = await loaded();
+    // The lane a dictation runs its jobs on, asking for the page's port at every job as a dictation does.
+    const onHeld = vi.fn();
+    const lane = new TranscriptionScheduler((audio) => models.engine(OPTIONS).transcribe(audio), { onHeld });
+    const spoken = new Float32Array([0.25, -0.5, 0.75]);
+    const committed = lane.commit(spoken);
+    const queuedBehind = lane.commit(new Float32Array([0.1]));
+    await settled();
+    studio.connection().close("service_failed");
+    await settled();
+    // The lane's own retry found the service again and is waiting on the model, not on the person.
+    expect(studio.connects.length).toBe(2);
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await settled();
+    expect(sentTypes()).toEqual(["load", "transcribe"]);
+    const retried = studio.connection().posted[1] as { id: number; audio: ArrayBuffer };
+    // The bridge copied the first attempt's audio, so the second sends the same samples.
+    expect(Array.from(new Float32Array(retried.audio))).toEqual([0.25, -0.5, 0.75]);
+    studio.connection().say({ type: "result", id: retried.id, text: "the first words", words: null });
+    await expect(committed).resolves.toEqual({ text: "the first words", words: null });
+    await settled();
+    const next = studio.connection().posted[2] as { id: number };
+    studio.connection().say({ type: "result", id: next.id, text: "and the next", words: null });
+    await expect(queuedBehind).resolves.toEqual({ text: "and the next", words: null });
+    expect(onHeld).not.toHaveBeenCalled();
+    expect(studio.connects.length).toBe(2);
+    expect(pagePorts).toEqual([]);
   });
 
   it("keeps a service however often it goes away while nothing is asked of it", async () => {
