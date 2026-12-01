@@ -79,12 +79,14 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
+from imbue.chat.testing import FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV
 from imbue.chat.testing import FIXTURE_AGENT_ID
 from imbue.chat.testing import FIXTURE_SESSION_ID
 from imbue.chat.testing import HookedSendMngrMessenger
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import RunningWorkspace
+from imbue.chat.testing import SessionWritingMngrMessenger
 from imbue.chat.testing import SummaryWritingMngrMessenger
 from imbue.chat.testing import assistant_record
 from imbue.chat.testing import bash_call_record
@@ -185,6 +187,7 @@ def _running_e2e_server(
     additional_agents: Sequence[tuple[str, str]] = (),
     background_tasks_root: Path | None = None,
     extra_rows: Sequence[str] = (),
+    messenger: MngrMessenger | None = None,
 ) -> AbstractContextManager[RunningWorkspace]:
     """The two-server workspace, the shell and the chat each on a free port of their own."""
     return running_workspace(
@@ -194,6 +197,7 @@ def _running_e2e_server(
         is_account_signed_in=is_account_signed_in,
         background_tasks_root=background_tasks_root,
         extra_rows=extra_rows,
+        messenger=messenger,
     )
 
 
@@ -4593,11 +4597,13 @@ def _start_digest_recurrence(server: RunningWorkspace) -> RecurrenceStarted:
 
 @pytest.mark.timeout(120, func_only=False)
 def test_a_recurrence_that_lands_while_its_chat_is_open_draws_its_divider_at_once_and_after_a_reload(
-    tmp_path: Path, page: Page
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec sections 10.1 and 15.1: the page of a key's first chat draws no divider; when the key's second call
-    lands, the divider numbered 2 appears without a reload, and a reload draws it again from the read."""
-    with _running_e2e_server(tmp_path) as server:
+    lands, the divider numbered 2 appears without a reload, and a reload draws it again from the read. Each agent
+    takes its opening message into a Claude session, as a recurrence needs."""
+    monkeypatch.setenv(FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV, str(tmp_path / "created_claude_config"))
+    with _running_e2e_server(tmp_path, messenger=SessionWritingMngrMessenger()) as server:
         chat_id = _start_digest_recurrence(server).chat_id
         _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(chat_id)}"}))
         chat = _chat(page, chat_id)

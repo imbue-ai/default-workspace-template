@@ -47,6 +47,7 @@ from typing import Any
 from typing import Final
 from typing import Self
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pexpect
@@ -73,6 +74,7 @@ from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import discover_agents
+from imbue.chat.agent_discovery import read_claude_config_dir_from_env_file
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import _account_binding_args
 from imbue.chat.agent_manager import _build_chat_create_command
@@ -2047,6 +2049,84 @@ def _is_serving_api(base_url: str) -> bool:
         return False
 
 
+# The name of the environment variable that has the fake ``mngr`` give each agent it creates a Claude session under
+# that config dir, holding the message the create carried as the agent's first turn, and a reply to it.
+FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV: Final[str] = "FAKE_MNGR_CLAUDE_CONFIG_DIR"
+# The fake ``mngr``'s own program for that: it runs outside the test's process, so it imports nothing of the chat
+# app's, and writes a session where ``_claude_session_file`` finds it.
+_CLAUDE_SESSION_WRITER: Final[str] = f"""
+import json, os, sys, uuid
+from datetime import datetime, timezone
+argv = sys.argv[1:]
+agent_id = argv[argv.index("--id") + 1]
+state_dir = os.path.join(os.environ["MNGR_HOST_DIR"], "agents", agent_id)
+os.makedirs(state_dir, exist_ok=True)
+config_dir = os.environ["{FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV}"]
+with open(os.path.join(state_dir, "claude_session_id_history"), "w") as history:
+    history.write("session-" + agent_id + "\\n")
+with open(os.path.join(state_dir, "env"), "w") as env:
+    env.write("CLAUDE_CONFIG_DIR=" + config_dir + "\\n")
+open(os.path.join(state_dir, "session_started"), "w").close()
+projects_dir = os.path.join(config_dir, "projects", "test-project")
+os.makedirs(projects_dir, exist_ok=True)
+with open(os.path.join(projects_dir, "session-" + agent_id + ".jsonl"), "w") as session:
+    if "--message" in argv:
+        now = datetime.now(timezone.utc).isoformat()
+        message = argv[argv.index("--message") + 1]
+        turn = {{"type": "user", "uuid": uuid.uuid4().hex, "timestamp": now, "message": {{"role": "user", "content": message}}}}
+        reply = {{
+            "type": "assistant",
+            "uuid": uuid.uuid4().hex,
+            "timestamp": now,
+            "message": {{"role": "assistant", "content": [{{"type": "text", "text": "Done."}}], "stop_reason": "end_turn"}},
+        }}
+        session.write(json.dumps(turn) + "\\n" + json.dumps(reply) + "\\n")
+"""
+
+
+def claude_exchange_lines(text: str) -> str:
+    """The lines Claude appends to its session file for a message it took and answered."""
+    now = datetime.now(timezone.utc).isoformat()
+    turn = {"type": "user", "uuid": uuid4().hex, "timestamp": now, "message": {"role": "user", "content": text}}
+    reply = {
+        "type": "assistant",
+        "uuid": uuid4().hex,
+        "timestamp": now,
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn"},
+    }
+    return f"{json.dumps(turn)}\n{json.dumps(reply)}\n"
+
+
+def _claude_session_file(agent_state_dir: Path) -> Path | None:
+    """The session file of a Claude agent the fake ``mngr`` created, or None for an agent it gave none."""
+    history = agent_state_dir / "claude_session_id_history"
+    if not history.exists():
+        return None
+    session_id = history.read_text().split()[0]
+    config_dir = read_claude_config_dir_from_env_file(agent_state_dir)
+    return config_dir / "projects" / "test-project" / f"{session_id}.jsonl"
+
+
+class SessionWritingMngrMessenger(RecordingMngrMessenger):
+    """A recording messenger whose agent takes and answers every message it is sent: one the fake ``mngr`` gave a
+    Claude session finds the message and a reply appended to it, as Claude records them."""
+
+    def send_to_agent(
+        self,
+        agent_id: AgentId,
+        message: str,
+        known_locations: Sequence[AgentMatch],
+        is_resent_when_unsure: bool = True,
+        is_taken_back: Callable[[], bool] = lambda: False,
+    ) -> SendDelivery | SendFailure:
+        delivery = super().send_to_agent(agent_id, message, known_locations, is_resent_when_unsure, is_taken_back)
+        session_file = _claude_session_file(Path(os.environ["MNGR_HOST_DIR"]) / "agents" / str(agent_id))
+        if session_file is not None and session_file.exists():
+            with session_file.open("a") as session:
+                session.write(claude_exchange_lines(message))
+        return delivery
+
+
 def _write_fake_binaries(tmp_path: Path) -> Path:
     """A fake logged-in ``claude`` and a fake ``mngr`` that accepts everything, for the paths that shell out."""
     fake_bin_dir = tmp_path / "fake-bin"
@@ -2059,11 +2139,16 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
     fake_mngr = fake_bin_dir / "mngr"
     # A create takes a beat, so a page opened on a chat being created is seen in that phase;
     # ``FAKE_MNGR_CREATE_RELEASE_FILE`` in the environment holds it until that file exists, and
-    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status.
+    # ``FAKE_MNGR_CREATE_EXIT_CODE`` makes it fail with that status. With ``FAKE_MNGR_CLAUDE_CONFIG_DIR`` set, the
+    # agent a create makes gets a Claude session holding the create's message.
+    session_writer = fake_bin_dir / "write_claude_session.py"
+    session_writer.write_text(_CLAUDE_SESSION_WRITER)
+    writes_session = f'"{sys.executable}" -I "{session_writer}" "$@"'
     fake_mngr.write_text(
         '#!/bin/sh\ncase "$1" in create) sleep 2; '
         'if [ -n "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; then '
         'while [ ! -e "$FAKE_MNGR_CREATE_RELEASE_FILE" ]; do sleep 0.1; done; fi; '
+        f'if [ -n "${FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV}" ]; then {writes_session}; fi; '
         'echo "create failed on purpose" >&2; '
         'exit "${FAKE_MNGR_CREATE_EXIT_CODE:-0}" ;; esac\nexit 0\n'
     )
