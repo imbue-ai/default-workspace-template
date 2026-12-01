@@ -1,11 +1,14 @@
 from datetime import timedelta
 
+from routines.chat_app import HttpChatApp
 from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
 from routines.data_types import WakeOutcome
+from routines.interfaces import ChatAppInterface
 from routines.mock_chat_app_test import RecurrenceCall
 from routines.mock_chat_app_test import ScriptedChatApp
 from routines.mock_clock_test import FakeClock
+from routines.mock_http_server_test import FakeHttpServer
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRefusalReason
 from routines.primitives import RecurrenceRequestId
@@ -25,7 +28,7 @@ REQUEST_ID = RecurrenceRequestId("run-1")
 
 
 def _wake(
-    chat_app: ScriptedChatApp, clock: FakeClock, known_chat_id: str | None, timeout: timedelta = timedelta(hours=1)
+    chat_app: ChatAppInterface, clock: FakeClock, known_chat_id: str | None, timeout: timedelta = timedelta(hours=1)
 ) -> tuple[WakeOutcome, list[bool], list[str]]:
     blocked: list[bool] = []
     known: list[str] = []
@@ -235,6 +238,27 @@ def test_a_chat_app_that_gives_no_answer_until_the_deadline_times_the_run_out_an
     )
     assert clock.now() - TEST_NOW >= timedelta(minutes=2)
     assert chat_app.verbs == []
+    assert known == []
+
+
+def test_a_chat_app_with_no_recurrence_route_until_the_deadline_is_a_failed_run_naming_the_route(
+    http_chat_app: HttpChatApp, http_server: FakeHttpServer, clock: FakeClock
+) -> None:
+    """A 404 is asked again, as a chat app older than the route still running during an update would clear it; one
+    that never clears is a failure in words that name the route, not a bare time-out."""
+    http_server.answer("GET", "/api/chats", (200, {"chats": [{"chat_id": "agent-1", "status": "idle"}]}))
+    http_server.answer("POST", "/api/recurring-chats/routine:digest/recurrences", (404, {"detail": "Not Found"}))
+
+    outcome, _, known = _wake(http_chat_app, clock, "agent-1", timeout=timedelta(minutes=2))
+
+    assert outcome == WakeOutcome(
+        outcome=RunOutcome.FAILED,
+        summary="The chat app has no route for /api/recurring-chats/routine:digest/recurrences.",
+        chat_id="agent-1",
+        warnings=(),
+    )
+    assert clock.now() - TEST_NOW >= timedelta(minutes=2)
+    assert len([request for request in http_server.requests if request.method == "POST"]) > 1
     assert known == []
 
 

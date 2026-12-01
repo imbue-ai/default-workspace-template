@@ -253,6 +253,7 @@ The chat app creates the chat, replaces its agent at each run, and raises its wi
    | No answer: the chat app cannot be reached, says it is not ready for 30 seconds, or has no such route (an older chat app, still running while an update replaces its files) | The wake asks again with the same request id, which gets the first attempt's answer when that one started. |
 
    Asking again stops at the run's deadline, and the run is then `timed_out`, its summary what held the recurrence up.
+   When that was a route the chat app does not have, the run is `failed` instead, and its summary names the route: a route still missing at the deadline was never coming.
 3. **Wait for the turn.** Poll the chat's snapshot (`GET /api/chats`) every second.
    The turn is over when the status is `idle` and the transcript (`GET /api/chats/<id>/events`) holds an agent message after the event that opens the recurrence (the answer's `opening_event_id`; in a chat the call created, anywhere); that is `succeeded`.
    `stopped` or `error`, or a chat the list does not show (a chat the call created gets a minute to appear), is `failed`.

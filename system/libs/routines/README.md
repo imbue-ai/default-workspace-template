@@ -117,7 +117,8 @@ before it had a key (the one its state names, else the chat of an agent that
 carries its label), which the chat app takes up; one the chat app will not
 take up stays as it is, and the routine gets a new chat. A chat in the middle
 of a change is asked again, and a chat app that gives no answer is waited for,
-until the run's timeout; any other refusal or failure fails the run in the
+until the run's timeout; a chat app that still has no such route then fails
+the run, naming the route. Any other refusal or failure fails the run in the
 chat app's words. The run then waits until the chat is idle with an agent
 reply after the recurrence's opening, which becomes the run's summary. A chat
 waiting on the user marks the run blocked and tells the feed; past the timeout

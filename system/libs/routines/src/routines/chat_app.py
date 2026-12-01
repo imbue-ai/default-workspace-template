@@ -20,6 +20,7 @@ from routines.data_types import RecurrenceRefused
 from routines.data_types import RecurrenceStarted
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
+from routines.errors import ChatAppNoRouteError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.primitives import ChatStatusWord
@@ -123,9 +124,10 @@ class HttpChatApp(ChatAppInterface):
     ) -> httpx.Response:
         response = self._request_until_ready(method, path, body, read_timeout)
         # CLEANUP: a 404 is a chat app older than these routes, still running while an update replaces its files;
-        # drop this once the oldest release the desktop app updates in place carries the routes.
+        # drop this, ChatAppNoRouteError and the wake's failure for it once the oldest release the desktop app
+        # updates in place carries the routes.
         if response.status_code == 404:
-            raise ChatAppNoAnswerError(f"The chat app has no route for {path} yet.")
+            raise ChatAppNoRouteError(f"The chat app has no route for {path}.")
         return response
 
     def _detail(self, response: httpx.Response) -> str:
