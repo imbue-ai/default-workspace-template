@@ -4197,6 +4197,7 @@ class AgentManager:
             prune=self._prune_recurrences,
             pending_permission_requests_before=self._pending_permission_requests_before,
             pending_secret_requests=self._pending_secret_request_ids,
+            note_abandoned_requests=self._note_abandoned_requests,
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,
@@ -4404,30 +4405,46 @@ class AgentManager:
                     "Chat {}: worker {} of its previous recurrence was not stopped: {}", chat_id, worker_id, e
                 )
 
+    def _note_abandoned_requests(
+        self, key: RecurringChatKey, handoff_id: str, abandoned_requests: tuple[str, ...]
+    ) -> None:
+        """Write the requests the previous recurrence left pending into the key's call in flight, the one of
+        ``handoff_id``, for its commit to note wherever it runs (spec section 7.3). Raises ``RecurringChatsError`` when
+        the file cannot be written, and ``HandoffCancelledError`` when the key's entry no longer names the call. Lock
+        not held."""
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(key)
+            if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != handoff_id:
+                raise HandoffCancelledError(f"the recurring chat {key} no longer names the call")
+            in_flight = entry.in_flight.model_copy_update(
+                to_update(entry.in_flight.field_ref().abandoned_requests, abandoned_requests)
+            )
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_with_call_in_flight(entry, in_flight))
+            )
+
     def _close_replacement_started(
-        self,
-        key: RecurringChatKey,
-        request_id: str,
-        started: RecurrenceStarted,
-        abandoned_requests: tuple[str, ...],
-        started_at: datetime,
+        self, key: RecurringChatKey, request_id: str, started: RecurrenceStarted, started_at: datetime
     ) -> None:
         """Close a call that replaced its chat's agent as started, the recurrence begun at ``started_at``, noting the
-        requests the previous recurrence left pending, and answer its callers.
+        requests its call in flight holds as abandoned, which it wrote down when it stopped the previous agent, and
+        answer its callers.
 
         The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
         and the record lists it. The entry then stays in flight, for the key's next call or the next start to
         finish, and the call stays the key's running one, so that a repeat of the request gets this answer.
         """
         with self._lock:
-            entry = entry_of_recurrence_started(
-                self._recurring_chats_locked().chats[key],
+            entry = self._recurring_chats_locked().chats[key]
+            closed = entry_of_recurrence_started(
+                entry,
                 request_id,
                 started.answer,
                 started_at,
-                abandoned_requests,
+                entry.in_flight.abandoned_requests if entry.in_flight is not None else (),
             )
-            running = self._close_started_call_locked(key, entry, started)
+            running = self._close_started_call_locked(key, closed, started)
         if not running.answer.done():
             running.answer.set_result(started)
 
@@ -5037,9 +5054,7 @@ class AgentManager:
             is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
         return self._recurrence_runner().commit_left_in_flight(
-            replacement,
-            read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc),
-            in_flight.abandoned_requests,
+            replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
         )
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:

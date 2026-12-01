@@ -13949,6 +13949,11 @@ def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previ
     _started(afresh)
 
 
+# The writes of the pointer file a call that replaces its chat's agent makes before its close: the call written down
+# as in flight, then the requests the previous agent's stop left pending written into it.
+_CALL_WRITES_BEFORE_ITS_CLOSE: Final[int] = 2
+
+
 def _recurring_chat_with_a_stuck_undo(
     broadcaster: WebSocketBroadcaster,
     tmp_path: Path,
@@ -14065,7 +14070,7 @@ def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_star
     flight, a repeat gets the same answer, and another call is refused while the file cannot be written; the key's
     next call once it can be writes it first, and goes ahead."""
     mngr = write_scripted_mngr_binary(tmp_path)
-    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=1)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
     call = _digest_call()
     try:
         answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
@@ -14191,14 +14196,14 @@ def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_is_left_stuck_and
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     pointer_store = chat.pointer_store
-    mngr.refuse("create", "create ")
-    mngr.hold("stop", f"stop {_DIGEST_CHAT_NAME}")
+    mngr.refuse("cause", "create ")
+    mngr.hold("create", "create ")
     call = _digest_call()
     pool, answer = _start_recurrence_in_the_background(chat, call)
     try:
-        _wait_until_logged(mngr, "stop ")
+        _wait_until_logged(mngr, "create ")
         pointer_store.writes_left = 0
-        mngr.release("stop")
+        mngr.release("create")
         failed = _failed(answer.result(timeout=30))
         entry_while_stuck = pointer_store.read().chats[_DIGEST_KEY]
         pointer_store.writes_left = 100
@@ -14584,7 +14589,7 @@ def test_a_call_whose_closing_write_of_the_pointer_file_fails_still_raises_the_c
             tmp_path,
             monkeypatch,
             write_scripted_mngr_binary(tmp_path),
-            pointer_writes_left=1,
+            pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE,
             auto_open=reactor,
         )
         manager, store = chat.manager, chat.pointer_store
@@ -15962,6 +15967,39 @@ def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_
     abandoned = chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests
     assert filed_before.request.request_id in abandoned
     assert filed_after.request.request_id not in abandoned
+
+
+def test_a_recurrence_writes_what_was_pending_at_the_stop_into_its_call_and_its_commit_notes_that_and_nothing_else(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3: what a commit abandons is decided when the previous agent is stopped. The previous
+    recurrence's pending permission requests and the chat's pending secret requests are written into the call in
+    flight then, and the commit notes exactly those: a request the chat app learns of after the stop is not
+    abandoned."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    secret_requests = _read_secret_requests_from(chat)
+    permission_at_the_stop, permission_after = f"perm-{uuid4().hex}", f"perm-{uuid4().hex}"
+    with chat.manager._lock:
+        chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {permission_at_the_stop}
+    secret_at_the_stop = secret_requests.file_request(chat.chat_id, "weather", ["WEATHER_TOKEN"], "to read the news")
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call(interrupt=True))
+    try:
+        _wait_until_logged(mngr, "create ")
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+        secret_requests.file_request(chat.chat_id, "mail", ["MAIL_TOKEN"], "to read the inbox")
+        with chat.manager._lock:
+            chat.manager._pending_permission_ids_by_agent[chat.chat_id] = {permission_at_the_stop, permission_after}
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert in_flight is not None
+    assert in_flight.abandoned_requests == (permission_at_the_stop, secret_at_the_stop.request.request_id)
+    assert chat.pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == in_flight.abandoned_requests
 
 
 def test_the_requests_a_commit_that_could_not_write_the_record_noted_are_written_when_the_next_call_finishes_it(
