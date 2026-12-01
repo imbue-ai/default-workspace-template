@@ -41,7 +41,7 @@ _LITERAL_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     ),
     (
         re.compile(rf"\bfont-family\s*:(?!\s*(?:var\(|(?:{_CSS_WIDE_KEYWORDS})\b))"),
-        "a font family; use the type tokens (font-sans, font-mono)",
+        "a font family; use the type tokens (font-sans, font-control, font-mono)",
     ),
     (
         re.compile(
@@ -55,7 +55,12 @@ _LITERAL_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     ),
     (
         re.compile(r"\bfont-\['"),
-        "a font family in a utility; use font-sans or font-mono",
+        "a font family in a utility; use font-sans, font-control or font-mono",
+    ),
+    (
+        re.compile(r"--(?:c-[a-z][\w-]*|font-display|font-size-[a-z-]+|weight-semibold|dur-[a-z]+|z-[a-z]+)\b"),
+        "a contract-1 token name (the page kit still answers to it, but new code uses contract 2's names); "
+        "rename the file once with `uv run --no-sync workspace-themes rename-tokens <file>`",
     ),
 )
 # A line comment in TypeScript or CSS, a block comment's line, or a Python comment (`# ` with its space: a CSS id
