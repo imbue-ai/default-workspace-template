@@ -1,7 +1,6 @@
 # Routines
 
 Status: agreed design (2026-10-20), implemented on `mngr/add-routines-app`.
-Section 6.4 was revised when a routine's chat became a recurring chat of the chat app (MIND-706).
 Audience: implementers of the routines library (`system/libs/routines`), the Routines app (`system/apps/routines`), the bootstrap, the Caretaker, the `build-app` and `update-app` skills, and the one change in the Imbue Studio desktop app.
 
 A routine is something in a workspace that runs on a schedule.
@@ -66,7 +65,7 @@ Facts this design builds on, as of `main` at `2cf9763de` (2026-10-20).
 - **Run**: one execution of the routine, with a **run id**, a **trigger** (`scheduled` or `manual`), an **outcome**, a log, and optionally a chat.
 - **Command run**: a run that executes a process.
   **Skill run**: a run that starts a new recurrence of the routine's chat with a slash command and waits for the turn.
-- **Recurrence**: one run's part of a routine's chat: a new agent in the same chat, holding none of the earlier runs' context, below a divider that carries its number and the time it began (the chat app's recurring chats, `system/apps/chat/README.md`).
+- **Recurrence**: one run's part of a routine's chat: a new agent in the same chat, holding none of the earlier runs' context; every run after the first begins below a divider that carries its number and the time it began (the chat app's recurring chats, `system/apps/chat/README.md`).
 - **State**: `data/.state/routines/<id>/state.json`, what the runner knows about the routine on this machine.
 - **Ledger**: the run events under `data/.state/routines/events/runs/events.jsonl`.
 - **Health**: the one word the app and the CLI say about a routine, derived from its state and schedule (section 7.4).
@@ -231,11 +230,11 @@ Exit 0 is `succeeded`; anything else is `failed`.
 Inside a run (`ROUTINES_RUN_ID` set) the wake attaches the chat to that run and records an agent that waits on the user on it exactly as a skill run does (`run_blocked`, the state, the notification); outside one it is a plain wake that only keeps the chat, with its own exit code.
 The agent in the chat is handed none of the run's environment, so a skill that behaves differently for a run started by hand reads the trigger from the ledger: the newest record of `routines runs <id> --limit 1 --format json` is the run in flight (`outcome` null, `trigger` `SCHEDULED` or `MANUAL`).
 
-A routine's chat is a recurring chat of the chat app, under the key `routine:<id>`: one chat for the routine's whole life, in which each run is a new recurrence, a new agent that holds none of the earlier runs' context, below a divider, with the earlier runs readable above it.
+A routine's chat is a recurring chat of the chat app, under the key `routine:<id>`: one chat for the routine's whole life, in which each run is a new recurrence, a new agent that holds none of the earlier runs' context; every run after the first begins below a divider, with the earlier runs readable above it.
 The chat app creates the chat, replaces its agent at each run, and raises its window; the wake makes one call and reads the answer.
 
 1. **Start the recurrence.** `POST /api/recurring-chats/routine:<id>/recurrences` on the chat app, with:
-   - the recipe: the routine's title, the `automation` create template, and the labels `routine=<id>` and, when the services agent has one, `workspace=<workspace>`;
+   - the recipe: the routine's title, the `automation` create template, and the labels `routine=<id>` and `workspace=<workspace>`, the services agent's `workspace` label or else the host's name (no `workspace` label when neither is known);
    - `/<skill>` as the opening message;
    - `interrupt` true, so a run that finds the previous one still going replaces it;
    - no account, so the chat stays on the account it is on, and a chat the call creates gets the account any new chat gets;
@@ -265,7 +264,7 @@ The chat app creates the chat, replaces its agent at each run, and raises its wi
 
 **The chat to take up.** A routine that ran before recurring chats has a chat already, and its first call takes that chat up under the key rather than leaving it behind.
 Each call offers the chat the routine's state names, when the chat app lists it, else the chat of an agent that still carries the routine (`mngr list --include 'labels.routine == "<id>" || labels.automation == "<id>"'`, the second being the retired runner's label), else nothing.
-The chat app ignores the offer once the key has a chat, and when it names no chat the chat app knows, and then creates a new chat.
+The chat app ignores the offer once the key has a chat, and the call then starts that chat's next recurrence; it ignores it too when it names no chat the chat app knows, and the call then creates a new chat.
 A chat taken up keeps its title, and its earlier runs, which read as its recurrence 1, stay above the divider of its next run, recurrence 2.
 The lookup is marked `CLEANUP:` for removal once the oldest release the desktop app updates in place carries recurring chats.
 
