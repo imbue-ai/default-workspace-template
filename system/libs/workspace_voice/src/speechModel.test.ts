@@ -967,4 +967,33 @@ describe("the page's own speech models", () => {
     vi.stubGlobal("BroadcastChannel", undefined);
     expect(defaultSpeechModelsDeps().createChannel()).toBeNull();
   });
+
+  it("run every engine in the page's own worker, chosen at once, on a page no app has given a bridge", () => {
+    const deps = defaultSpeechModelsDeps();
+    expect(deps.pageWorker.kind).toBe("page-worker");
+    expect(deps.chooseTransport(ENGINE_ID)).toBe(deps.pageWorker);
+  });
+
+  it("ask an app's bridge on the page's global, naming the engine as the registry pins it", async () => {
+    const studio = fakeStudioBridge();
+    vi.stubGlobal("imbueStudioVoice", studio.bridge);
+    const deps = defaultSpeechModelsDeps();
+    const chosen = deps.chooseTransport(ENGINE_ID);
+    expect(studio.describes.map((asked) => asked.request)).toEqual([
+      {
+        protocol: 1,
+        engine: {
+          id: ENGINE_ID,
+          repo: "onnx-community/moonshine-base-ONNX",
+          commit: "b1e9b6aae3c3c7298f10c3798393fdf38e8fbbad",
+        },
+      },
+    ]);
+    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    expect((await chosen).kind).toBe("studio");
+    // A refusal leaves the page as a browser has it.
+    const refused = deps.chooseTransport(ENGINE_ID);
+    studio.describes[1].answer({ offered: false, reason: "shared_workspace" });
+    expect(await refused).toBe(deps.pageWorker);
+  });
 });
