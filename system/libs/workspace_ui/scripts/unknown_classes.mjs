@@ -1,7 +1,8 @@
 // Lists the classes an app's sources use that its stylesheet generates nothing for: a utility off the design system
 // (text-sm, bg-gray-100, rounded-2xl) or a typo. Tailwind drops such a class silently, so the element just loses the
 // style. Run from system/: node libs/workspace_ui/scripts/unknown_classes.mjs apps/<app>/frontend/src/style.css
-// Prints one "<class>\t<file>:<line>" per use; exits 1 when there are any.
+// Prints one "<class>\t<file>:<line>" per use inside a string literal; exits 1 when there are any. The template's CI
+// runs it over every app (.github/workflows/ci.yml, "Check the design system").
 import fs from "node:fs";
 import path from "node:path";
 import { __unstable__loadDesignSystem } from "@tailwindcss/node";
@@ -27,7 +28,9 @@ async function main() {
   for (const file of files) {
     const lines = fs.readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
-      for (const word of line.split(/[\s"'`]+/)) {
+      if (/^\s*(\/\/|\/?\*)/.test(line)) return;
+      const quoted = [...line.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)].map((m) => m[1] ?? m[2] ?? m[3]).join(" ");
+      for (const word of quoted.split(/\s+/)) {
         if (unknown.has(word)) {
           console.log(`${word}\t${path.relative(process.cwd(), file)}:${i + 1}`);
           count++;

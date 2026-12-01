@@ -183,14 +183,14 @@ export function warningIcon(size = 26): string {
   );
 }
 
-/** A filled disc with a white exclamation, in the current colour: something needs a look. */
+/** A filled disc in the current colour with an exclamation cut out of it, so the mark is whatever surface the disc
+ *  sits on: something needs a look. */
 export function alertDotIcon(size: IconSize = 12, className = ""): string {
   const cls = className === "" ? "" : ` class="${className}"`;
   return (
     `<svg xmlns="${XMLNS}"${cls} width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">` +
-    `<circle cx="12" cy="12" r="11" fill="currentColor"/>` +
-    `<path d="M12 6.8v6" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/>` +
-    `<circle cx="12" cy="17" r="1.6" fill="#fff"/></svg>`
+    `<path fill="currentColor" fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22a11 11 0 1 0 0-22Z` +
+    `M10.6 6.8a1.4 1.4 0 0 1 2.8 0v6a1.4 1.4 0 0 1-2.8 0Z M12 15.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 1 1 0-3.2Z"/></svg>`
   );
 }
 

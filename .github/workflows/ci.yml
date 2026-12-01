@@ -165,6 +165,17 @@ jobs:
           npm run typecheck --workspace=libs/workspace_ui
           npm test
 
+      # The design system's strict rule for the template's own apps (docs/system/design-system.md): no raw look,
+      # and no class the shared stylesheet generates nothing for. Its own step, never a test, so a workspace's test
+      # gate never holds a user's app or edit to it.
+      - name: Check the design system
+        run: |
+          uv run --no-sync system/scripts/workspace_scripts/check_design_system.py --stale
+          cd system
+          for stylesheet in apps/*/frontend/src/style.css; do
+            node libs/workspace_ui/scripts/unknown_classes.mjs "$stylesheet"
+          done
+
       # A workspace container mounts /tmp noexec, where a test's stub
       # executable is skipped and the real tool runs. This runner's /tmp is exec, so
       # without this a pytest root that fails to load pytest-executable-tmp would pass

@@ -1,0 +1,10 @@
+{
+  "about": "Raw looks the design system's strict check (system/scripts/workspace_scripts/check_design_system.py) lets through in the template's own apps, each with why it cannot be a token. Keep it short: 'it was like that' is not a reason.",
+  "entries": [
+    {
+      "path": "system/libs/workspace_ui/src/context_menu.ts",
+      "match": "var(--",
+      "reason": "The framework-free right-click menu draws on pages an agent built, which may not load the tokens: each value is a token, with the token's default as its fallback."
+    }
+  ]
+}
