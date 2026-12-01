@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from mngr_cli_contract.contract import assert_mngr_argv_valid
 
 from update_self_skill import update_agent_upgrade, update_runtime
 from update_self_skill.update_chat_pause import MNGR_LIST_ARGV
@@ -91,6 +92,8 @@ def test_only_the_stopped_agents_are_upgraded_and_none_is_forced(
             "jsonl",
         ]
     ]
+    for argv in mngr.calls:
+        assert_mngr_argv_valid(argv)
     assert all(kwargs["cwd"] == str(tmp_path) for kwargs in mngr.kwargs)
     assert all(
         kwargs["timeout"] == update_agent_upgrade.MNGR_UPGRADE_TIMEOUT_SECONDS
@@ -307,6 +310,8 @@ def test_the_dry_run_names_the_agents_whose_files_would_change_whatever_they_are
             "jsonl",
         ]
     ]
+    [argv] = mngr.upgrades()
+    assert_mngr_argv_valid(argv)
     [kwargs] = mngr.kwargs
     assert kwargs["env"] == {"PATH": "/fake/bin"}
     assert kwargs["cwd"] == str(tmp_path)
