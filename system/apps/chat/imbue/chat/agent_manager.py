@@ -4884,7 +4884,9 @@ class AgentManager:
             previous_agent_id=previous.agent_id,
             chat_name=handoff.chat_name,
             failure=None,
-            next_agent_id=None,
+            next_agent_id=(
+                None if read.findings.next_agent is NextAgentFinding.ABSENT else settle.in_flight.next_agent_id
+            ),
             is_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
         return self._recurrence_runner().retry_undo(settle.key, undo)
