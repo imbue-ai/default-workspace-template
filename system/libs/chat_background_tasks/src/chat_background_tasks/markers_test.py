@@ -1,7 +1,6 @@
 import json
 import os
 import signal
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -260,46 +259,37 @@ def test_ending_a_chats_runners_returns_them_oldest_first(marker_root: Path) -> 
         assert markers.end_runners(marker_root, _CHAT_ID) == [older_task, newer_task]
 
 
+def _put_a_file_where_the_chats_directory_goes(marker_root: Path) -> None:
+    """Listing the chat's directory then fails for any user, root included, which a revoked mode does not do."""
+    marker_root.mkdir(parents=True)
+    markers.chat_dir(marker_root, _CHAT_ID).write_text("")
+
+
 def test_ending_the_runners_of_a_chat_whose_directory_cannot_be_listed_raises(
-    marker_root: Path, exited_pid: int, revoke_access: Callable[[Path], None]
+    marker_root: Path,
 ) -> None:
     """Its runners may still be running, which the caller must hear of rather than read as none."""
-    markers.write_marker(
-        marker_root,
-        _CHAT_ID,
-        runner_task("unseen", "2026-10-08T10:00:00+00:00", pid=exited_pid),
-    )
-    revoke_access(markers.chat_dir(marker_root, _CHAT_ID))
+    _put_a_file_where_the_chats_directory_goes(marker_root)
 
-    with pytest.raises(PermissionError):
+    with pytest.raises(NotADirectoryError):
         markers.end_runners(marker_root, _CHAT_ID)
 
 
 def test_a_chat_whose_directory_cannot_be_listed_reads_as_having_no_live_tasks(
-    marker_root: Path, revoke_access: Callable[[Path], None]
+    marker_root: Path,
 ) -> None:
     """The readers stay quiet where ``end_runners`` raises: their callers take an unreadable chat as not busy."""
-    with stand_in_runner() as runner:
-        markers.write_marker(
-            marker_root,
-            _CHAT_ID,
-            runner_task("unseen", "2026-10-08T10:00:00+00:00", pid=runner.process.pid),
-        )
-        revoke_access(markers.chat_dir(marker_root, _CHAT_ID))
+    _put_a_file_where_the_chats_directory_goes(marker_root)
 
-        assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
+    assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
 
 
 def test_ending_the_runners_of_a_chat_with_a_marker_that_cannot_be_read_raises(
-    marker_root: Path, revoke_access: Callable[[Path], None]
+    marker_root: Path,
 ) -> None:
-    with stand_in_runner() as runner:
-        task = runner_task(
-            "unread", "2026-10-08T10:00:00+00:00", pid=runner.process.pid
-        )
-        markers.write_marker(marker_root, _CHAT_ID, task)
-        revoke_access(markers.chat_dir(marker_root, _CHAT_ID) / task.file_name)
+    # A directory where the marker's file goes fails the read for any user, root included.
+    marker_name = markers.marker_file_name(TaskSource.RUN_IN_BACKGROUND, "unread")
+    (markers.chat_dir(marker_root, _CHAT_ID) / marker_name).mkdir(parents=True)
 
-        with pytest.raises(PermissionError):
-            markers.end_runners(marker_root, _CHAT_ID)
-        assert runner.process.poll() is None
+    with pytest.raises(IsADirectoryError):
+        markers.end_runners(marker_root, _CHAT_ID)
