@@ -5299,8 +5299,8 @@ class AgentManager:
     ) -> _RecurrenceAdmission:
         """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
         of the same request already running, or write its entry and register it as the key's running call.
-        ``sight`` is what a fresh listing showed of the agent the key's chat runs on, when this process tracks none;
-        without one, nothing tells that agent gone."""
+        ``sight`` is what a fresh listing showed of the agent the key's chat runs on, when this process tracks none
+        and the chat is not gone: listed, so that a repeat of a ``started`` call gets the names it was kept with."""
         if self._is_secondary:
             return _answered_at_once(
                 RecurrenceRefused(
@@ -5337,9 +5337,7 @@ class AgentManager:
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request, sight))
         if entry is not None:
-            return self._admit_replacement_locked(
-                key, call, recurring_chats, entry, resolved_for, replacement_account, sight
-            )
+            return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
         if call.adopt_chat_id is not None and not self._names_no_chat_locked(call.adopt_chat_id):
             return self._admit_take_up_locked(
                 key, call, recurring_chats, call.adopt_chat_id, resolved_for, replacement_account
@@ -5393,9 +5391,7 @@ class AgentManager:
         entry = entry_of_chat_taken_up(
             chat_id, self._recurrence_of_chat_taken_up_locked(chat_id), datetime.now(timezone.utc)
         )
-        return self._admit_replacement_locked(
-            key, call, recurring_chats, entry, resolved_for, replacement_account, None
-        )
+        return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
 
     def _admit_replacement_locked(
         self,
@@ -5405,23 +5401,14 @@ class AgentManager:
         entry: RecurringChatEntry,
         resolved_for: AgentStateItem | None,
         replacement_account: Account | RecurrenceRefused | None,
-        sight: ActiveAgentSight | None,
     ) -> _RecurrenceAdmission:
         """Take in a call that replaces its chat's agent: refuse it as section 6.1 says, or write it down as in
-        flight, in the pointer file and then in the chat's record, and register it. Lock held."""
+        flight, in the pointer file and then in the chat's record, and register it. Raises
+        ``RecurrenceNotReadyError`` when this process does not track the chat's active agent. Lock held."""
         chat = self._resolve_chat_locked(entry.chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
-        if (chat is None or agent is None) and sight is not ActiveAgentSight.DESTROYED:
-            raise RecurrenceNotReadyError(entry.chat_id)
         if chat is None or agent is None:
-            return _answered_at_once(
-                RecurrenceFailed(
-                    answer=FailedRecurrenceAnswer(
-                        outcome=RecurrenceOutcome.FAILED,
-                        detail=f"The chat of the recurring chat {key} is not one this chat app lists",
-                    )
-                )
-            )
+            raise RecurrenceNotReadyError(entry.chat_id)
         transition = chat.transition
         status = self._chat_status_locked(chat.chat_id, agent)
         harness = harness_for(replacement_account) if isinstance(replacement_account, Account) else None
@@ -5596,13 +5583,14 @@ class AgentManager:
 
         A chat whose active agent the manager does not track may only be one the observe stream has not reported
         yet, and a wrong "gone" cannot be taken back: the next call would create a second chat. So the chat is gone
-        only when a fresh listing of mngr's agents shows none of it, and never before mngr's agents have been read.
-        An entry with a call in flight, or one a call of this process still holds, is left to that call.
+        only when a fresh listing of mngr's agents does not show its active agent, and never before mngr's agents
+        have been read. Other agents of the chat that mngr lists do not keep it: a recurring chat keeps no settings
+        of its own, and they live on its active agent. An entry with a call in flight, or one a call of this process
+        still holds, is left to that call.
         """
         with self._lock:
             entry = self._entry_of_untracked_chat_locked(key)
             chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
-            member_ids = chat.member_agent_ids if chat is not None else ()
             active_agent_id = chat.active_agent_id if chat is not None else None
         if entry is None:
             return None
@@ -5613,7 +5601,7 @@ class AgentManager:
                 "Recurring chat {}: mngr's agents could not be listed to see if its chat is gone: {}", key, e
             )
             return None
-        sight = sight_of_untracked_active_agent(entry.chat_id, active_agent_id, member_ids, listing)
+        sight = sight_of_untracked_active_agent(active_agent_id, listing)
         if sight is not ActiveAgentSight.CHAT_GONE:
             return sight
         with self._lock:
@@ -5627,7 +5615,7 @@ class AgentManager:
                 )
                 return RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e))
         _loguru_logger.info(
-            "Recurring chat {}: mngr lists no agent of its chat {}, so the key points at nothing now",
+            "Recurring chat {}: mngr does not list the agent its chat {} runs on, so the key points at nothing now",
             key,
             entry.chat_id,
         )
@@ -5698,13 +5686,7 @@ class AgentManager:
                     return named
                 if sight is ActiveAgentSight.LISTED and started.name is not None and started.display_name is not None:
                     return RecurrenceStarted(chat_id=chat_id, answer=started)
-                if sight is not ActiveAgentSight.DESTROYED:
-                    raise RecurrenceNotReadyError(chat_id)
-                return RecurrenceFailed(
-                    answer=FailedRecurrenceAnswer(
-                        outcome=RecurrenceOutcome.FAILED, detail=f"Chat {chat_id} is not one this chat app lists"
-                    )
-                )
+                raise RecurrenceNotReadyError(chat_id)
             case _ as unreachable:
                 assert_never(unreachable)
 
