@@ -1,0 +1,51 @@
+/**
+ * The page patterns Routines shares with the other built-in apps (Files, Getting Started, the Onboarding
+ * checklist), built to one recipe in each until the shared library carries them: a page header, a section heading,
+ * a list row, a stat tile, a link, and the two empty states.
+ */
+
+import m from "mithril";
+
+/** The column a page's content reads in: centred, its own width, the page's margins. Each page adds its gap. */
+export const PAGE_COLUMN_CLASS = "mx-auto flex max-w-[1040px] flex-col px-4 py-6 sm:px-7";
+
+/** A section's heading: label text, sentence case, faint. */
+export const SECTION_HEADING_CLASS = "type-label text-content-faint";
+
+/** A row of a list that opens something: the row radius, the neutral hover and pressed fills, the inside ring. */
+export const LIST_ROW_CLASS =
+  "cursor-pointer rounded-md no-underline transition-colors duration-base ease-out hover:bg-neutral-hover " +
+  "active:bg-neutral-pressed focus-ring-inside";
+
+/** A link in the page's text: the accent, underlined under the pointer. */
+export const LINK_CLASS = "text-accent-surface hover:underline active:text-accent-pressed focus-ring-gap";
+
+/** A link in a breadcrumb trail: quieter than a link in the text, since it only leads back. */
+export const CRUMB_LINK_CLASS = "text-content-secondary hover:text-content hover:underline focus-ring-gap";
+
+/** The top of a page: its one big title, and a line of what it is under it. */
+export function pageHeader(title: m.Children, subtitle: m.Children = null): m.Vnode {
+  return m("header", { class: "flex flex-col gap-1" }, [
+    m("h1", { class: "type-display text-content" }, title),
+    subtitle === null ? null : m("p", { class: "type-body text-content-secondary" }, subtitle),
+  ]);
+}
+
+/** One figure of a summary strip: the number large, what it counts under it. */
+export function statTile(value: string | number, label: string, isBad: boolean): m.Vnode {
+  return m("div", { class: "flex flex-col gap-0.5" }, [
+    m("span", { class: `type-heading ${isBad ? "text-danger-surface" : "text-content"}` }, String(value)),
+    m("span", { class: "type-caption text-content-secondary" }, label),
+  ]);
+}
+
+/** What a whole page or list says when there is nothing in it, centred in the space it would fill. */
+export function emptyState(extra: string, title: string, detail: string = ""): m.Vnode {
+  return m("div", { class: `flex flex-col items-center gap-1 text-center ${extra}` }, [
+    m("div", { class: "type-body text-content-secondary" }, title),
+    detail === "" ? null : m("div", { class: "max-w-[360px] type-caption text-content-faint" }, detail),
+  ]);
+}
+
+/** The line a section of a page shows in place of a list it has nothing for. */
+export const EMPTY_NOTE_CLASS = "type-body text-content-faint";

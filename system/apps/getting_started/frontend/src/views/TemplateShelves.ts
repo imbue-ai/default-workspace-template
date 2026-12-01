@@ -35,8 +35,8 @@ const CARD_WIDTH_CLASS =
 // The three layers a rail row stacks, innermost first: the cards (no z-index of their own, though
 // a hovered one's scale still promotes it), the edge fade over them, and the paging arrows over
 // that. Spelled out because paint order alone cannot express it -- see railFade.
-const RAIL_FADE_LAYER = "z-10";
-const RAIL_ARROW_LAYER = "z-20";
+const RAIL_FADE_LAYER = "z-1";
+const RAIL_ARROW_LAYER = "z-2";
 
 /** What a rail measures about itself, read off the scroll container. */
 export interface RailExtent {
@@ -99,7 +99,7 @@ export function TemplateCard(): m.Component<TemplateCardAttrs> {
           type: "button",
           ...listingMarker(listing),
           class:
-            "new-tab-template-card group shrink-0 snap-start cursor-pointer text-left " +
+            "new-tab-template-card group shrink-0 snap-start cursor-pointer rounded-md text-left focus-ring-gap " +
             (isFill ? "w-full" : CARD_WIDTH_CLASS),
           onclick: () => onPick(listing),
         },
@@ -111,7 +111,7 @@ export function TemplateCard(): m.Component<TemplateCardAttrs> {
             frameClass: `${HOVER_LIFT_GROUP} rounded-md`,
             glyphSize: CARD_FALLBACK_GLYPH_SIZE,
           }),
-          m("span", { class: "mt-2 block truncate type-body text-content" }, caption.title),
+          m("span", { class: "mt-2 block truncate type-title text-content" }, caption.title),
           caption.author === ""
             ? null
             : m("span", { class: "type-caption block truncate text-content-faint" }, `by ${caption.author}`),
@@ -200,7 +200,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         // covers the pointer, the tab order and assistive tech in one go.
         class:
           `new-tab-template-rail-arrow group absolute inset-y-0 ${edge} w-full ` +
-          "transition-opacity duration-(--duration-slow) ease-[ease] focus-visible:outline-none " +
+          "transition-opacity duration-slow ease-out focus-visible:outline-none " +
           (canPage ? "cursor-pointer opacity-100" : "opacity-0"),
         disabled: !canPage,
         "aria-label": isRight ? "Show more templates" : "Show previous templates",
@@ -218,7 +218,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
           class:
             `new-tab-template-rail-arrow-circle absolute ${edge} flex h-6 w-6 -translate-y-1/2 items-center ` +
             "justify-center rounded-full text-content-secondary transition-[background-color,color] " +
-            "duration-(--duration-base) ease-[ease] group-hover:bg-neutral-hover group-hover:text-content " +
+            "duration-base ease-out group-hover:bg-neutral-hover group-hover:text-content " +
             "group-active:bg-neutral-pressed group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +
             "group-focus-visible:outline-selected",
           style: { top: railArrowTop(artCentre) },
@@ -254,7 +254,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
     return m("div", {
       class:
         `new-tab-template-rail-fade-${isEnd ? "end" : "start"} ${RAIL_FADE_LAYER} pointer-events-none ` +
-        `absolute inset-y-0 w-7.5 transition-opacity duration-(--duration-slow) ease-[ease] ` +
+        `absolute inset-y-0 w-7.5 transition-opacity duration-slow ease-out ` +
         (isEnd ? "right-5" : "left-5"),
       // Written as a style rather than an opacity-* utility on purpose: the utilities did not take
       // on this element (the class landed but the computed opacity stayed 0), and an inline style
