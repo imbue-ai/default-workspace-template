@@ -824,39 +824,9 @@ class RecurrenceRunner:
         previous recurrence left pending, and answer; then the work after the commit, which cannot fail the call."""
         handoff = replacement.handoff
         chat_id = replacement.chat_id
-        try:
-            self._replacement.archive_retiring_agent(
-                chat_id, replacement.retiring, handoff.chat_name, handoff.chat_title
-            )
-        except ReplacementStepError as e:
-            logger.warning(
-                "Recurring chat {}: the recurrence started, but its previous agent was not archived: {}",
-                replacement.key,
-                e,
-            )
-            self._deps.note_archival_owed(
-                replacement.key,
-                OwedArchival(
-                    chat_id=chat_id,
-                    retiring=replacement.retiring,
-                    chat_name=handoff.chat_name,
-                    chat_title=handoff.chat_title,
-                ),
-            )
+        self._archive_or_owe(replacement)
         self._deps.record_message_sent(chat_id)
-        started = RecurrenceStarted(
-            chat_id=chat_id,
-            name=handoff.chat_name,
-            display_name=handoff.chat_title,
-            answer=StartedRecurrenceAnswer(
-                outcome=RecurrenceOutcome.STARTED,
-                agent_id=handoff.next_agent_id,
-                recurrence=replacement.recurrence,
-                is_chat_created=False,
-                is_busy_replaced=replacement.is_busy_replaced,
-                opening_event_id=agent_switch_event_id(chat_id, replacement.retiring.seq),
-            ),
-        )
+        started = _started_of_replacement(replacement)
         try:
             self._move_record_onto_next(replacement)
         except HandoffCancelledError as e:
@@ -885,6 +855,48 @@ class RecurrenceRunner:
             self._abandoned_requests(replacement, secret_requests),
         )
         self._after_commit(replacement)
+
+    def _archive_or_owe(self, replacement: RecurrenceReplacement) -> None:
+        """Archive the previous agent; one that cannot be archived is owed, for the key's next call to archive first:
+        the recurrence has started all the same (reading 3)."""
+        handoff = replacement.handoff
+        try:
+            self._replacement.archive_retiring_agent(
+                replacement.chat_id, replacement.retiring, handoff.chat_name, handoff.chat_title
+            )
+        except ReplacementStepError as e:
+            logger.warning(
+                "Recurring chat {}: the recurrence started, but its previous agent was not archived: {}",
+                replacement.key,
+                e,
+            )
+            self._deps.note_archival_owed(
+                replacement.key,
+                OwedArchival(
+                    chat_id=replacement.chat_id,
+                    retiring=replacement.retiring,
+                    chat_name=handoff.chat_name,
+                    chat_title=handoff.chat_title,
+                ),
+            )
+
+    def commit_after_restart(self, replacement: RecurrenceReplacement) -> bool:
+        """Commit a replacement whose recurrence started before the chat app restarted (spec section 6.3), from
+        wherever its commit was cut short: archive the previous agent, which one that has its archival name already
+        skips, then finish the commit, noting the secret requests pending now. False when the record cannot be
+        written, which keeps the commit for the key's next call to finish."""
+        self._archive_or_owe(replacement)
+        unfinished = UnfinishedCommit(
+            replacement=replacement,
+            started=_started_of_replacement(replacement),
+            abandoned_requests=self._abandoned_requests(
+                replacement, self._deps.pending_secret_requests(replacement.chat_id)
+            ),
+        )
+        if self.finish_commit(unfinished):
+            return True
+        self._deps.keep_commit_unfinished(replacement.key, unfinished)
+        return False
 
     def _abandoned_requests(
         self, replacement: RecurrenceReplacement, secret_requests: tuple[str, ...]
@@ -1085,6 +1097,26 @@ class RecurrenceRunner:
             self._deps.close_undone_first_call(key, ending)
         else:
             self._deps.leave_first_call_in_flight(key, ending)
+
+
+@pure
+def _started_of_replacement(replacement: RecurrenceReplacement) -> RecurrenceStarted:
+    """The answer of a replacement whose recurrence started: under the names the next agent was created with, opening
+    on the switch after the previous agent's segment."""
+    handoff = replacement.handoff
+    return RecurrenceStarted(
+        chat_id=replacement.chat_id,
+        name=handoff.chat_name,
+        display_name=handoff.chat_title,
+        answer=StartedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.STARTED,
+            agent_id=handoff.next_agent_id,
+            recurrence=replacement.recurrence,
+            is_chat_created=False,
+            is_busy_replaced=replacement.is_busy_replaced,
+            opening_event_id=agent_switch_event_id(replacement.chat_id, replacement.retiring.seq),
+        ),
+    )
 
 
 @pure

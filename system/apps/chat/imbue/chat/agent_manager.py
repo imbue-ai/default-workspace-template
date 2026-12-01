@@ -1486,6 +1486,7 @@ class _CallLeftInFlightRead(FrozenModel):
 
     findings: LeftInFlightFindings = Field(description="What decides the row")
     chat_id: ChatId = Field(description="The key's chat")
+    recurrence: int = Field(description="The recurrence the key's entry is on")
     handoff: ChatHandoffRecord | None = Field(description="The record's replacement, when it is the call's")
     previous: ChatAgentEntry | None = Field(
         description="The previous agent's entry on the record, when the call is on it"
@@ -4817,6 +4818,8 @@ class AgentManager:
                 return self._clear_call_left_in_flight(settle)
             case LeftInFlightSettlement.UNDO:
                 return self._undo_call_left_in_flight(settle, read)
+            case LeftInFlightSettlement.COMMIT:
+                return self._commit_call_left_in_flight(settle, read)
             case _:
                 return False
 
@@ -4859,6 +4862,7 @@ class AgentManager:
                 is_previous_agent_archived=is_previous_agent_archived,
             ),
             chat_id=entry.chat_id,
+            recurrence=entry.recurrence,
             handoff=handoff,
             previous=previous,
             previous_name=previous_state.name if previous_state is not None else None,
@@ -4871,6 +4875,30 @@ class AgentManager:
             return NextAgentFinding.ABSENT
         events = self._watch_through_switch_capabilities(agent_info).get_all_events()
         return NextAgentFinding.WITH_TURN if has_user_turn(events) else NextAgentFinding.WITHOUT_TURN
+
+    def _commit_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Commit a call whose recurrence started before the restart (spec section 6.3, rows 3 and 4)."""
+        handoff = read.handoff
+        previous = read.previous
+        assert handoff is not None and previous is not None, "a commit is chosen only for a call on the record"
+        in_flight = settle.in_flight
+        replacement = RecurrenceReplacement(
+            key=settle.key,
+            call=RecurrenceCall(
+                recipe=in_flight.recipe,
+                opening_message=in_flight.opening_message,
+                request_id=in_flight.request_id,
+                interrupt=in_flight.interrupt,
+                account=in_flight.account,
+            ),
+            chat_id=read.chat_id,
+            handoff=handoff,
+            retiring=previous,
+            recurrence=read.recurrence + 1,
+            is_busy_replaced=in_flight.is_busy_replaced,
+            is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
+        )
+        return self._recurrence_runner().commit_after_restart(replacement)
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it."""
