@@ -331,7 +331,7 @@ describe("the memory view", () => {
       "Memory is 88% full. Above 90%, the workspace stops programs to free memory. Chats are using the most memory. " +
         "Stopping chats you aren't using frees memory.",
     );
-    expect(root.querySelector(".guard-meter [data-meter-fill]")?.className).toContain("bg-warn-surface");
+    expect(root.querySelector(".guard-meter [data-meter-fill]")?.className).toContain("bg-warning-surface");
     expect(root.querySelector(".guard-line")).not.toBeNull();
   });
 

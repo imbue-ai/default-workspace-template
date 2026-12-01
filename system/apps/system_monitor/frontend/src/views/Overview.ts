@@ -8,6 +8,7 @@
 
 import m from "mithril";
 
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
@@ -23,29 +24,22 @@ export interface OverviewAttrs {
   onStop: (target: StopTarget, name: string) => void;
 }
 
-const TILE_CLASS =
-  "tile block rounded-xl border border-default bg-body-surface-raised px-3 pt-3 pb-2.5 text-body-content no-underline " +
-  "transition-colors duration-(--dur-base) hover:border-default-hover hover:bg-body-surface-raised-hover " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus " +
-  "max-[480px]:grid max-[480px]:grid-cols-[1fr_120px] max-[480px]:items-center max-[480px]:gap-x-3 max-[480px]:py-2.5";
+const TILE_CLASS = cardClass({
+  interactive: true,
+  extra:
+    "tile block px-3 pt-3 pb-2.5 text-content no-underline " +
+    "max-[480px]:grid max-[480px]:grid-cols-[1fr_120px] max-[480px]:items-center max-[480px]:gap-x-3 max-[480px]:py-2.5",
+});
 
 function tile(href: string, label: string, value: string, unit: string, graph: m.Vnode): m.Vnode {
   return m("a", { ...TILE_PART, class: TILE_CLASS, href, "aria-label": `Open the ${label} view` }, [
-    m(
-      "div",
-      { class: "mb-1 flex items-center justify-between type-helper text-body-content-secondary max-[480px]:mb-0.5" },
-      [
-        m("span", label),
-        m(
-          "span",
-          { class: "text-body-content-tertiary", "aria-hidden": "true" },
-          m.trust(icon("chevron-right", { size: 14 })),
-        ),
-      ],
-    ),
+    m("div", { class: "mb-1 flex items-center justify-between type-title text-content max-[480px]:mb-0.5" }, [
+      m("span", label),
+      m("span", { class: "text-content-faint", "aria-hidden": "true" }, m.trust(icon("chevron-right", { size: 14 }))),
+    ]),
     m("div", { class: "type-heading whitespace-nowrap tabular-nums" }, [
       m("span", { "data-tile-value": label }, value),
-      m("small", { class: "ml-1 type-helper text-body-content-secondary" }, unit),
+      m("small", { class: "ml-1 type-caption text-content-secondary" }, unit),
     ]),
     graph,
   ]);

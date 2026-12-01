@@ -8,9 +8,9 @@
 
 import m from "mithril";
 
-import { buttonClass, buttonPartAttrs } from "@imbue/workspace-ui/src/components/Button";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { CRUMB_LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader } from "@imbue/workspace-ui/src/components/page";
 
 import type { StopTarget } from "../models/api";
 import { STOP_WORDS } from "../models/format";
@@ -27,32 +27,27 @@ export interface AppAttrs {
 const StopDialog = makeNoticeDialog();
 
 function header(model: MonitorModel): m.Vnode {
-  const title = "type-title-page m-0 text-body-content";
-  return m("header", { class: "mb-3 flex min-h-7 items-center justify-between gap-3" }, [
-    m(
-      "div",
-      { class: "flex items-center gap-2" },
+  return m("div", { class: "flex items-start justify-between gap-3" }, [
+    m("div", { class: "flex flex-col gap-1" }, [
       model.view === "overview"
-        ? m("h1", { class: title }, APP_TITLE)
-        : [
-            m(
-              "a",
-              {
-                href: "/",
-                "aria-label": "Back to the overview",
-                class: buttonClass("ghost", { sm: true, extra: "-ml-2 no-underline" }),
-                ...buttonPartAttrs("ghost", false),
-              },
-              [m.trust(icon("chevron-left", { size: 14 })), APP_TITLE],
-            ),
-            m("h1", { class: title }, VIEW_TITLES[model.view]),
-          ],
-    ),
+        ? null
+        : m(
+            "a",
+            {
+              href: "/",
+              "aria-label": "Back to the overview",
+              class: `inline-flex w-fit items-center gap-1 type-body ${CRUMB_LINK_CLASS}`,
+            },
+            [m.trust(icon("chevron-left", { size: 14 })), APP_TITLE],
+          ),
+      pageHeader(model.view === "overview" ? APP_TITLE : VIEW_TITLES[model.view]),
+    ]),
     model.isOffline
-      ? m("span", { class: "offline flex items-center gap-1.5 type-helper text-danger-surface", role: "status" }, [
-          dot("bad"),
-          "Can't reach the workspace, retrying",
-        ])
+      ? m(
+          "span",
+          { class: "offline flex items-center gap-1.5 pt-1.5 type-caption text-danger-surface", role: "status" },
+          [dot("bad"), "Can't reach the workspace, retrying"],
+        )
       : null,
   ]);
 }
@@ -112,7 +107,7 @@ export const App: m.Component<AppAttrs> = {
       m(
         "main",
         { class: "h-screen overflow-y-auto" },
-        m("div", { class: "mx-auto max-w-[640px] px-6 pt-5 pb-10 max-[480px]:px-4" }, [header(model), body]),
+        m("div", { class: `${PAGE_COLUMN_CLASS} gap-3` }, [header(model), body]),
       ),
       model.stopQuestion === null ? null : stopDialog(model, model.stopQuestion),
     ];

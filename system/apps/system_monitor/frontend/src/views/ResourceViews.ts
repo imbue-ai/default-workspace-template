@@ -9,7 +9,7 @@
 import m from "mithril";
 
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
-import { noticeClass } from "@imbue/workspace-ui/src/components/notice";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 
 import type { Span, StatsResponse, StopTarget } from "../models/api";
 import {
@@ -26,7 +26,7 @@ import {
 import type { MonitorModel } from "../models/monitor";
 import { Chart } from "./Chart";
 import { EventList, StopList } from "./EventList";
-import { INKS, ROW_CLASS, bigFigure, hint, meter, section, sectionHeading } from "./parts";
+import { INKS, MEMORY_SHORT_BAR, ROW_CLASS, bigFigure, hint, meter, section, sectionHeading } from "./parts";
 import { UsageTable } from "./UsageTable";
 
 export interface ResourceViewAttrs {
@@ -94,16 +94,13 @@ export const CpuView: m.Component<ResourceViewAttrs> = {
 };
 
 function memoryLegend(): m.Vnode {
-  return m("div", { class: "mt-2 flex flex-wrap justify-center gap-3.5 type-helper text-body-content-secondary" }, [
+  return m("div", { class: "mt-2 flex flex-wrap justify-center gap-3.5 type-caption text-content-secondary" }, [
     m("span", { class: "inline-flex items-center gap-1.5" }, [
       m("i", { class: `inline-block h-0.5 w-3.5 ${INKS.memory.bar}` }),
       "In use",
     ]),
     m("span", { class: "inline-flex items-center gap-1.5" }, [
-      m("i", {
-        class:
-          "inline-block h-px w-3.5 bg-[repeating-linear-gradient(90deg,currentColor_0_3px,transparent_3px_6px)] text-danger-surface",
-      }),
+      m("i", { class: "inline-block w-3.5 border-t border-dashed border-danger" }),
       "Programs stopped above this",
     ]),
   ]);
@@ -125,10 +122,10 @@ export const MemoryView: m.Component<ResourceViewAttrs> = {
         ]),
         meter(
           percent,
-          isShort ? "bg-warn-surface" : INKS.memory.bar,
+          isShort ? MEMORY_SHORT_BAR : INKS.memory.bar,
           "guard-meter relative mt-2.5 mb-1.5 h-2",
           m("i", {
-            class: "absolute -top-[3px] -bottom-[3px] w-px bg-danger-surface opacity-70",
+            class: "absolute -top-[3px] -bottom-[3px] w-px bg-danger-surface opacity-dimmed",
             style: { left: `${GUARD_PERCENT}%` },
             ...hoverTooltipAttrs(`Above ${GUARD_PERCENT}% the workspace stops programs to free memory`),
           }),
@@ -155,7 +152,7 @@ export const MemoryView: m.Component<ResourceViewAttrs> = {
           ? null
           : m(
               "div",
-              { class: noticeClass("warn", "memory-note mt-3") },
+              { class: bannerClass("memory-note mt-3", "warning") },
               m("p", [m("strong", note.head), note.rest === "" ? null : ` ${note.rest}`]),
             ),
       ]),

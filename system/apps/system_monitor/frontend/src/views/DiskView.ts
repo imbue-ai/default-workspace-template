@@ -9,6 +9,7 @@
 import m from "mithril";
 
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 import type { DiskResponse, DiskScan } from "../models/api";
 import { backupLines, backupSchedule, clock, pct, size } from "../models/format";
@@ -32,10 +33,10 @@ export interface DiskViewAttrs {
   onScan: () => void;
 }
 
-const TABLE_CLASS = "w-full border-collapse type-body-dense tabular-nums";
+const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
 const CELL_CLASS = "border-b border-subtle py-1.5 text-left align-top";
 const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-[480px]:w-14";
-const ITEM_CLASS = "pl-4 text-body-content-secondary";
+const ITEM_CLASS = "pl-4 text-content-secondary";
 
 const SCAN_BUTTON_LABELS: Partial<Record<DiskScan["state"], string>> = {
   scanning: "Measuring…",
@@ -68,19 +69,19 @@ function scanTable(scan: DiskScan): m.Vnode {
       "tbody",
       scan.rows.flatMap((row) => [
         m("tr", { key: `row:${row.id}`, "data-group": row.id }, [
-          m("td", { class: `${CELL_CLASS} font-medium text-body-content` }, [
+          m("td", { class: `${CELL_CLASS} font-medium text-content` }, [
             m("i", {
-              class: `mr-2 inline-block size-2 rounded-[2px] ${DISK_SHADES[row.id] ?? DISK_SHADE_FALLBACK}`,
+              class: `mr-2 inline-block size-2 rounded-xs ${DISK_SHADES[row.id] ?? DISK_SHADE_FALLBACK}`,
               "aria-hidden": "true",
             }),
             tagged(row.label, row.hint),
           ]),
-          m("td", { class: `${CELL_CLASS} ${NUM_CLASS} font-medium text-body-content` }, size(row.bytes)),
+          m("td", { class: `${CELL_CLASS} ${NUM_CLASS} font-medium text-content` }, size(row.bytes)),
         ]),
         ...row.items.map((item, index) =>
           m("tr", { key: `item:${row.id}:${index}:${item.name}`, "data-item": item.name }, [
             m("td", { class: `${CELL_CLASS} ${ITEM_CLASS}` }, tagged(item.name, item.hint)),
-            m("td", { class: `${CELL_CLASS} ${NUM_CLASS} text-body-content-secondary` }, size(item.bytes)),
+            m("td", { class: `${CELL_CLASS} ${NUM_CLASS} text-content-secondary` }, size(item.bytes)),
           ]),
         ),
       ]),
@@ -93,14 +94,14 @@ function backupSummary(disk: DiskResponse): m.Children {
   const [tone, head, sub] = backupLines(backups);
   return [
     dot(tone, "self-center"),
-    m("span", { class: "type-body text-body-content" }, [m("b", { class: "font-bold" }, head), ` ${sub}`]),
+    m("span", { class: "type-body text-content" }, [m("b", { class: "font-bold" }, head), ` ${sub}`]),
     backups.state === "not_configured"
       ? null
-      : m("p", { class: "col-start-2 type-body-dense text-body-content-secondary" }, backupSchedule(backups)),
+      : m("p", { class: "col-start-2 type-body text-content-secondary" }, backupSchedule(backups)),
     m(
       "a",
       {
-        class: "col-start-2 mt-1.5 type-body-dense text-accent-surface no-underline hover:underline",
+        class: `col-start-2 mt-1.5 w-fit type-body no-underline ${LINK_CLASS}`,
         href: `file://${backups.readme_path}`,
       },
       "Learn more about backups ›",
@@ -135,7 +136,7 @@ export const DiskView: m.Component<DiskViewAttrs> = {
       section({}, [
         sectionHeading("What's using the disk"),
         m("div", { class: "mb-3 flex items-center justify-between gap-3" }, [
-          m("p", { class: "scan-note type-body-dense text-body-content-secondary" }, scanNote(scan)),
+          m("p", { class: "scan-note type-body text-content-secondary" }, scanNote(scan)),
           m(
             Button,
             {

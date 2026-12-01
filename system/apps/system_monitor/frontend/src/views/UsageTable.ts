@@ -13,6 +13,7 @@ import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 import type { StopTarget, UsageItem, UsageRow } from "../models/api";
 import { STOP_WORDS, sharePct, size, usageTag } from "../models/format";
@@ -33,26 +34,26 @@ export const SCRATCH_EXPLANATION =
   "Temporary files are created by programs while they work, such as downloads in progress or screenshots from a " +
   "test run. They are kept in memory, so they count toward memory use. They are cleared when the workspace restarts.";
 
-const TABLE_CLASS = "w-full border-collapse type-body-dense tabular-nums";
+const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
 const CELL_CLASS = "border-b border-subtle py-1.5 text-left align-top";
 const NUM_CLASS = "w-[72px] text-right whitespace-nowrap max-[480px]:w-14";
-const ITEM_CLASS = "pl-4 text-body-content-secondary";
+const ITEM_CLASS = "pl-4 text-content-secondary";
 const ACT_CLASS = "w-7 pl-2 text-right whitespace-nowrap";
 const STOP_BUTTON_EXTRA =
   "stop-button opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 max-[480px]:opacity-100";
 const INFO_CLASS =
-  "ml-1 inline-flex cursor-help rounded-sm align-[-2px] text-body-content-tertiary hover:text-body-content-secondary " +
-  "focus-visible:text-body-content-secondary focus-visible:outline-2 focus-visible:outline-focus";
+  "ml-1 inline-flex cursor-help rounded-xs align-middle text-content-faint transition-colors duration-base ease-out " +
+  "hover:text-content-secondary active:text-content focus-visible:text-content-secondary focus-ring-gap";
 
 function figureCells(figures: UsageRow | UsageItem, columns: readonly UsageColumn[], isItem: boolean): m.Vnode[] {
   return columns.map((column) => {
-    const cellClass = `${CELL_CLASS} ${NUM_CLASS} ${isItem ? "text-body-content-secondary" : "font-medium text-body-content"}`;
+    const cellClass = `${CELL_CLASS} ${NUM_CLASS} ${isItem ? "text-content-secondary" : "font-medium text-content"}`;
     if (column === "mem") return m("td", { class: cellClass, "data-mem": "" }, size(figures.bytes));
     const share = sharePct(figures.cpu);
     return m(
       "td",
       { class: cellClass, "data-cpu": "" },
-      share === null ? m("span", { class: "text-body-content-tertiary" }, "–") : share,
+      share === null ? m("span", { class: "text-content-faint" }, "–") : share,
     );
   });
 }
@@ -95,7 +96,7 @@ function rowHeading(row: UsageRow): m.Children {
             "aria-label": "What are temporary files?",
             ...hoverTooltipAttrs(SCRATCH_EXPLANATION, "below", { maxWidth: 260 }),
           },
-          m.trust(icon("info", { size: 13 })),
+          m.trust(icon("info", { size: 14 })),
         )
       : null,
     tag ? [" ", m("span", { class: `${TAG_CLASS} max-[480px]:hidden` }, tag)] : null,
@@ -109,11 +110,11 @@ export const UsageTable: m.Component<UsageTableAttrs> = {
         ? m(
             "thead",
             m("tr", [
-              m("th", { class: `${CELL_CLASS} type-section text-body-content-tertiary` }),
+              m("th", { class: `${CELL_CLASS} ${SECTION_HEADING_CLASS}` }),
               ...columns.map((column) =>
                 m(
                   "th",
-                  { class: `${CELL_CLASS} ${NUM_CLASS} type-section text-body-content-tertiary` },
+                  { class: `${CELL_CLASS} ${NUM_CLASS} ${SECTION_HEADING_CLASS}` },
                   column === "cpu" ? "CPU" : "Memory",
                 ),
               ),
@@ -125,7 +126,7 @@ export const UsageTable: m.Component<UsageTableAttrs> = {
         "tbody",
         rows.flatMap((row) => [
           m("tr", { key: `row:${row.id}`, class: "group", "data-group": row.id }, [
-            m("td", { class: `${CELL_CLASS} font-medium text-body-content` }, rowHeading(row)),
+            m("td", { class: `${CELL_CLASS} font-medium text-content` }, rowHeading(row)),
             ...figureCells(row, columns, false),
             stopCell(null, onStop),
           ]),

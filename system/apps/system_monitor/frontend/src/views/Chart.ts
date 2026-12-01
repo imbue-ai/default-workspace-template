@@ -85,8 +85,8 @@ export function Chart(): m.Component<ChartAttrs> {
           text: `${clock(new Date(best.t))} · ${attrs.format(best[sampleKey] as number)}`,
         };
       };
-      return m("div", { class: "chart mt-3 rounded-md bg-body-surface-secondary px-3 pt-3 pb-2" }, [
-        m("div", { class: "mb-2 flex items-center justify-between gap-2 type-helper text-body-content-secondary" }, [
+      return m("div", { class: "chart mt-3 rounded-md bg-surface-sunken px-3 pt-3 pb-2" }, [
+        m("div", { class: "mb-2 flex items-center justify-between gap-2 type-caption text-content-secondary" }, [
           m("span", attrs.title),
           m(SegmentedControl<Span>, {
             label: attrs.spanLabel,
@@ -99,17 +99,17 @@ export function Chart(): m.Component<ChartAttrs> {
           m(
             "div",
             {
-              class: "relative h-[110px] w-8 type-helper text-body-content-tertiary tabular-nums",
+              class: "relative h-27.5 w-8 type-caption text-content-faint tabular-nums",
               "aria-hidden": "true",
             },
             AXIS_STEPS.map(([top, label]) =>
-              m("span", { class: "absolute right-0 -translate-y-1/2 leading-none", style: { top } }, label),
+              m("span", { class: "absolute right-0 -translate-y-1/2 leading-tight", style: { top } }, label),
             ),
           ),
           m(
             "svg",
             {
-              class: "spark block h-[110px] w-full overflow-visible",
+              class: "spark block h-27.5 w-full overflow-visible",
               viewBox: `0 0 ${BOX_WIDTH} ${BOX_HEIGHT}`,
               preserveAspectRatio: "none",
               "aria-label": attrs.label,
@@ -119,13 +119,13 @@ export function Chart(): m.Component<ChartAttrs> {
             [
               m("path", {
                 d: `M0 ${BOX_HEIGHT / 2} H${BOX_WIDTH}`,
-                class: "stroke-subtle",
+                class: "stroke-(--border-subtle)",
                 "stroke-width": "1",
                 "vector-effect": "non-scaling-stroke",
               }),
               m("path", {
                 d: `M0 ${BOX_HEIGHT} H${BOX_WIDTH}`,
-                class: "stroke-default",
+                class: "stroke-(--border-default)",
                 "stroke-width": "1",
                 "vector-effect": "non-scaling-stroke",
               }),
@@ -135,14 +135,12 @@ export function Chart(): m.Component<ChartAttrs> {
                     class: "guard-line stroke-danger-surface",
                     "stroke-dasharray": "3 3",
                     "stroke-width": "1",
-                    opacity: ".6",
                     "vector-effect": "non-scaling-stroke",
                   })
                 : null,
               m("path", {
                 d: sparkPath(samples, sampleKey, { ...box, isArea: true }),
                 class: ink.fill,
-                opacity: "0.08",
               }),
               m("path", {
                 d: sparkPath(samples, sampleKey, box),
@@ -151,16 +149,17 @@ export function Chart(): m.Component<ChartAttrs> {
                 "stroke-linejoin": "round",
                 "vector-effect": "non-scaling-stroke",
               }),
-              m("line", {
-                class: "stroke-body-content-tertiary",
-                x1: readout?.cursorX ?? 0,
-                x2: readout?.cursorX ?? 0,
-                y1: 0,
-                y2: BOX_HEIGHT,
-                "stroke-width": "1",
-                "vector-effect": "non-scaling-stroke",
-                opacity: readout === null ? "0" : "1",
-              }),
+              readout === null
+                ? null
+                : m("line", {
+                    class: "stroke-content-faint",
+                    x1: readout.cursorX,
+                    x2: readout.cursorX,
+                    y1: 0,
+                    y2: BOX_HEIGHT,
+                    "stroke-width": "1",
+                    "vector-effect": "non-scaling-stroke",
+                  }),
             ],
           ),
           attrs.isLoaded && samples.length === 0
@@ -168,7 +167,7 @@ export function Chart(): m.Component<ChartAttrs> {
                 "div",
                 {
                   class:
-                    "no-readings absolute inset-0 flex items-center justify-center type-helper text-body-content-tertiary",
+                    "no-readings absolute inset-0 flex items-center justify-center type-caption text-content-faint",
                 },
                 "No readings yet",
               )
@@ -179,7 +178,7 @@ export function Chart(): m.Component<ChartAttrs> {
                 "div",
                 {
                   class:
-                    "spark-readout pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-md bg-inverse-surface px-2 py-1 type-helper whitespace-nowrap text-inverse-content shadow-overlay",
+                    "spark-readout pointer-events-none absolute z-tooltip -translate-x-1/2 -translate-y-[calc(100%+8px)] rounded-xs bg-inverse-surface px-2 py-1 type-caption whitespace-nowrap text-inverse-content shadow-overlay",
                   style: { left: `${readout.left}px`, top: `${readout.top}px` },
                 },
                 readout.text,
@@ -210,7 +209,7 @@ export function miniSpark(samples: readonly HistorySample[], sampleKey: SampleKe
       "aria-label": label,
     },
     [
-      m("path", { d: sparkPath(samples, sampleKey, { ...box, isArea: true }), class: ink.fill, opacity: "0.1" }),
+      m("path", { d: sparkPath(samples, sampleKey, { ...box, isArea: true }), class: ink.fill }),
       m("path", {
         d: sparkPath(samples, sampleKey, box),
         class: `fill-none ${ink.stroke}`,

@@ -10,13 +10,14 @@
 import m from "mithril";
 
 import { Button, buttonClass, buttonPartAttrs } from "@imbue/workspace-ui/src/components/Button";
+import { EMPTY_NOTE_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 import type { EventRecord, StopRecord } from "../models/api";
 import { capitalized, when } from "../models/format";
 
-const LINE_CLASS = "grid grid-cols-[64px_1fr_auto] gap-x-3 border-b border-subtle py-2 type-body-dense";
-const EMPTY_CLASS = "border-b border-subtle py-2 type-body-dense text-body-content-secondary";
-const TIME_CLASS = "text-body-content-secondary tabular-nums";
+const LINE_CLASS = "grid grid-cols-[64px_1fr_auto] gap-x-3 border-b border-subtle py-2 type-body";
+const EMPTY_CLASS = `border-b border-subtle py-2 ${EMPTY_NOTE_CLASS}`;
+const TIME_CLASS = "text-content-secondary tabular-nums";
 
 function time(iso: string): m.Vnode {
   return m("time", { class: TIME_CLASS, datetime: iso }, when(iso));
@@ -39,19 +40,19 @@ export const EventList: m.Component<EventListAttrs> = {
         const causes = event.top?.length
           ? m(
               "small",
-              { class: "block type-helper text-body-content-tertiary" },
+              { class: "block type-caption text-content-faint" },
               event.top.map((cause) => `${cause.name} ${Math.round(cause.share * 100)}%`).join(" · "),
             )
           : null;
         return m("li", { class: LINE_CLASS }, [
           time(event.at),
-          m("span", { class: "text-body-content" }, [event.what, causes]),
+          m("span", { class: "text-content" }, [event.what, causes]),
           hasDetailsLinks
             ? m(
                 "a",
                 {
                   href: event.kind === "stop" ? "/memory" : "/cpu",
-                  class: buttonClass("ghost", { sm: true, extra: "-my-[5px] -mr-2 self-start no-underline" }),
+                  class: buttonClass("ghost", { sm: true, extra: "-my-1 -mr-2 self-start no-underline" }),
                   ...buttonPartAttrs("ghost", false),
                 },
                 "Details",
@@ -83,7 +84,7 @@ export const StopList: m.Component<StopListAttrs> = {
         const panelId = `stop-${index}`;
         return m("li", { class: LINE_CLASS }, [
           time(stop.at),
-          m("span", { class: "text-body-content" }, capitalized(stop.what)),
+          m("span", { class: "text-content" }, capitalized(stop.what)),
           stop.command === null
             ? null
             : [
@@ -92,7 +93,7 @@ export const StopList: m.Component<StopListAttrs> = {
                   {
                     variant: "ghost",
                     sm: true,
-                    extra: "-my-[5px] -mr-2 self-start",
+                    extra: "-my-1 -mr-2 self-start",
                     "aria-expanded": isOpen ? "true" : "false",
                     "aria-controls": panelId,
                     onclick: () => onToggle(stop.at),
@@ -105,11 +106,15 @@ export const StopList: m.Component<StopListAttrs> = {
                     id: panelId,
                     hidden: !isOpen,
                     class:
-                      "stop-details col-[2/-1] mt-2 flex flex-col gap-2.5 rounded-md bg-body-surface-secondary px-3 py-2.5",
+                      "stop-details col-span-2 col-start-2 mt-2 flex flex-col gap-2.5 rounded-md bg-surface-sunken px-3 py-2.5",
                   },
                   m("div", [
-                    m("div", { class: "mb-0.5 type-label text-body-content-secondary" }, "Command"),
-                    m("pre", { class: "m-0 type-code-small whitespace-pre-wrap wrap-anywhere" }, stop.command),
+                    m("div", { class: "mb-0.5 type-label text-content-secondary" }, "Command"),
+                    m(
+                      "pre",
+                      { class: "m-0 type-caption type-literal whitespace-pre-wrap wrap-anywhere text-content" },
+                      stop.command,
+                    ),
                   ]),
                 ),
               ],
