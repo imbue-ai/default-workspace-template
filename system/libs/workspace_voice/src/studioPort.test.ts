@@ -163,4 +163,47 @@ describe("a port over the studio voice bridge", () => {
     expect(early.studio.connection().isClosedByPage).toBe(true);
     expect(early.errors).toEqual([]);
   });
+
+  it("takes a message the bridge cannot carry, such as audio already moved elsewhere, for the port's error and never throws", async () => {
+    /** A bridge whose connection copies what it is handed, as the real one does: a moved buffer cannot be. */
+    const copying = () => {
+      const studio = fakeStudioBridge();
+      const connect = studio.bridge.connect;
+      studio.bridge.connect = async (request, onMessage, onClose) => {
+        const answer = await connect(request, onMessage, onClose);
+        if (!answer.ok) return answer;
+        return { ...answer, post: (message) => answer.post(structuredClone(message)) };
+      };
+      const port = openStudioVoicePort(studio.bridge, REQUEST);
+      const errors: string[] = [];
+      port.onerror = (event) => void errors.push(event.message);
+      return { studio, port, errors };
+    };
+    const moved = (): ArrayBuffer => {
+      const audio = new Float32Array(4).buffer;
+      structuredClone(audio, { transfer: [audio] });
+      return audio;
+    };
+
+    const sentAtOnce = copying();
+    await settled();
+    sentAtOnce.studio.connection().accept();
+    await settled();
+    const first = moved();
+    expect(() => sentAtOnce.port.postMessage({ type: "transcribe", id: 1, audio: first }, [first])).not.toThrow();
+    expect(sentAtOnce.errors.length).toBe(1);
+    expect(sentAtOnce.errors[0]).toMatch(/^The speech service could not be sent a message \(/);
+    expect(sentAtOnce.studio.connection().isClosedByPage).toBe(true);
+
+    const sentOnConnecting = copying();
+    const second = moved();
+    sentOnConnecting.port.postMessage({ type: "transcribe", id: 1, audio: second }, [second]);
+    sentOnConnecting.port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
+    await settled();
+    sentOnConnecting.studio.connection().accept();
+    await settled();
+    expect(sentOnConnecting.errors.length).toBe(1);
+    expect(sentOnConnecting.studio.connection().posted).toEqual([]);
+    expect(sentOnConnecting.studio.connection().isClosedByPage).toBe(true);
+  });
 });

@@ -31,13 +31,23 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
   let waiting: PageMessage[] = [];
   let isOver = false;
 
+  /** Hand ``message`` to the bridge, which copies it; one it cannot copy (audio already moved to a worker, for
+   *  one) ends the port rather than throwing at the page. */
+  const send = (open: StudioVoiceConnection, message: PageMessage): void => {
+    try {
+      open.post(message);
+    } catch (error) {
+      fail(`The speech service could not be sent a message (${describeError(error)})`);
+    }
+  };
+
   const port: EngineWorkerPort = {
     // The transfer list is the page's word that it is done with a buffer. The bridge copies what it is handed
-    // and moves nothing, so the list has nothing to do here.
+    // and moves nothing, so the list has nothing to do here, and the buffer stays whole on the page.
     postMessage: (message) => {
       if (isOver) return;
       if (connection === null) waiting.push(message);
-      else connection.post(message);
+      else send(connection, message);
     },
     onmessage: null,
     onmessageerror: null,
@@ -98,7 +108,10 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
         }
         const posted = waiting;
         waiting = [];
-        for (const message of posted) answer.post(message);
+        for (const message of posted) {
+          if (isOver) return;
+          send(answer, message);
+        }
       },
       (error: unknown) => fail(`The speech service could not be reached (${describeError(error)})`),
     );
