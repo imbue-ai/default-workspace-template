@@ -540,13 +540,20 @@ describe("a page the app's speech service serves", () => {
     expect(pagePorts).toEqual([]);
   });
 
-  it("waits for the app's answer when the model is asked for before it has come", async () => {
-    const { models, studio, pagePorts, offer } = studioHarness();
+  it("waits for the app's answer when the model is asked for before it has come, with the load in flight from the ask", async () => {
+    const { queryClient, models, studio, channel, pagePorts, offer } = studioHarness();
+    const { observer } = observe(queryClient, models);
     const requested = models.request(OPTIONS);
+    // A surface that shows the load a press asked for shows it from the press, and takes a second press for one
+    // on that load, however long the app is about answering.
+    expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
     await settled();
     expect(studio.connects).toEqual([]);
     expect(pagePorts).toEqual([]);
+    // The workspace's other pages are told once it is known which engine was asked.
+    expect(channel.posted).toEqual([]);
     await offer();
+    expect(channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID, transport: "studio" }]);
     expect(studio.connects.length).toBe(1);
     studio.connection().accept();
     await settled();
