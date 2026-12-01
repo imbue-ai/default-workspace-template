@@ -54,6 +54,8 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 - `badgeClass(tone)`, with tones `neutral`, `success`, `warning` and `danger`, each on its subtle pair.
 - `bannerClass` and `toastClass` (`notice.ts`): one component. A banner sits in the page on its tone's subtle
   pair; a toast floats on the inverse surface. `Toasts` stacks toasts.
+- `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `LIST_ROW_CLASS`, `LINK_CLASS`,
+  `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and `EMPTY_NOTE_CLASS`.
 - `cardClass({ interactive })`, `Modal`, `NoticeDialog`, `CoachMark`, `hoverTooltipAttrs`, and `icon(name, { size })`,
   whose size is typed to the icon scale.
 
