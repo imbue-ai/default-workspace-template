@@ -702,7 +702,9 @@ answer, so the caller's repeat starts the recurrence, and at its next start the
 app finishes or undoes every call it finds in flight, a next agent whose
 transcript shows the opening message taken by the same test having started its
 recurrence; an undo finished there stores no answer either, except the failure
-of a call that was answered `failed` before the stop with its undo stuck.
+of a call that was answered `failed` before the stop with its undo stuck. Such
+a call is always undone, even when its next agent took the opening message
+after the call gave up on it: a call answered `failed` never becomes `started`.
 
 A key with no chat may name an ordinary chat to take up, `adopt_chat_id`, which
 the routines library passes for the chats routines had before they had keys
