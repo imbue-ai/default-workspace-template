@@ -1620,17 +1620,22 @@ the words that are not yet final.
 
 Inside Imbue Studio's desktop app the page hands transcription to a speech
 engine the app hosts, when the app offers it: one engine for every workspace,
-with nothing for the page to download. The page asks the app as its composer
-mounts, and connects only when someone dictates or the app's engine is already
-loaded. The mic is then drawn `ready` from the start, with no badge and no
-download in its tooltip, and a press shows the `starting` spinner for the
-moment the engine takes to load. A page the app does not serve (a shared
-workspace, an older app), and one whose app fails it, runs the model itself as
-above: a failure during a load goes on to the page's own load, download
-included, in place of an error, and from then on the mic is drawn as that
-page's own, with the badge and the download it would need. A plain browser and a
-phone are unchanged. The library's README has the bridge and the rules for
-falling back.
+with nothing for the page to download. The page asks the app each time its
+composer mounts, since what the app holds changes with no word to the page, and
+connects only when someone dictates or the app's engine is already loaded. The
+mic is then drawn `ready` from the start, with no badge and no download in its
+tooltip, and a press shows the `starting` spinner for the moment the engine
+takes to load. A press made before the app has answered shows the
+`Loading voice model` label at once, like any load. A page the app does not
+serve (a shared workspace, an older app), and one whose app fails it, runs the
+model itself as above: a failure during a load goes on to the page's own load,
+download included, in place of an error, and from then on the mic is drawn as
+that page's own, with the badge and the download it would need. A failure under
+a dictation leaves the mic the dictation's own, so a notice over the composer
+says the speech model is downloading, with its size and a bar of how far it has
+got, until the model is loaded and the words go on. A plain browser and a phone
+are unchanged. The library's README has the bridge and the rules for falling
+back.
 
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
