@@ -15335,6 +15335,8 @@ def test_when_the_main_chat_is_gone_the_chat_app_does_not_choose_a_recurring_cha
         chat.manager.stop()
 
     assert main_chat_id is None
+
+
 class _RunnerEndingLog(BackgroundTaskReader):
     """A background task reader whose ending of a chat's runners signals nothing: it is logged among the stand-in
     mngr's calls as ``end-runners <chat id>``, and raises ``OSError`` while ``is_refusing`` is set."""

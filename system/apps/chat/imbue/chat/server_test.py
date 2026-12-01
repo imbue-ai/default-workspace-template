@@ -132,8 +132,8 @@ from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
-from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.models import AgentFilesInterruptResponse
 from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentStateItem
@@ -9693,6 +9693,8 @@ def test_make_main_chat_on_a_recurring_chat_is_answered_409_with_the_sentence_an
 
     assert response.status_code == 409
     assert response.get_json() == {"detail": "Only a chat you started can be the main chat"}
+
+
 _ABANDONED_KEY: Final[RecurringChatKey] = RecurringChatKey("routine:inbox-sweep")
 
 
