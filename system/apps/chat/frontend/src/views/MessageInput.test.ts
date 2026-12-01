@@ -3513,6 +3513,28 @@ describe("MessageInput dictation", () => {
       expect(mocks.dictation!.start).toHaveBeenCalledTimes(1);
     });
 
+    it("shows the download when a model that was at hand has to be loaded by the page after all", async () => {
+      const { render } = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
+      pressMic(render);
+      expect(micState(render())).toBe("starting");
+      // What kept the model failed the page, which now downloads it: the same load, told as the page's own.
+      mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, { loadedBytes: 16_727_654, totalBytes: 66_910_619 });
+      const tree = render();
+      expect(isLoadShown(tree)).toBe(true);
+      expect(findByClass(tree, "dictation-morph-bar")?.attrs?.style).toEqual({ width: "24%" });
+      mocks.speechModels.loads[0].resolve(LOADED);
+      await settled();
+      expect(mocks.dictation!.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks for a model that was at hand like any other while a download of it runs unwatched", async () => {
+      const { render } = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
+      mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, { loadedBytes: 1, totalBytes: 66_910_619 });
+      expect(micState(render())).toBe("load-needed");
+      mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, null);
+      expect(micState(render())).toBe("ready");
+    });
+
     it("asks for the load once at a press and shows it on the mic alone, the box left as it is", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
