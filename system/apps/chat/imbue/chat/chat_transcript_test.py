@@ -267,6 +267,29 @@ def test_a_switch_into_another_recurrence_carries_its_number_and_start_time() ->
     assert switch_2[RECURRENCE_START_FIELD] == {"recurrence": 2, "started_at": "2026-09-01T11:03:00+00:00"}
 
 
+def test_a_divider_shows_its_agents_label_number_however_many_recurrences_the_chat_lists() -> None:
+    """The kept recurrences of a pruned chat are numbered 5, 6 and 9: each divider keeps its label's number."""
+    into_6, into_9 = _switches(
+        tuple(
+            _segment(
+                f"agent-{number}",
+                seq,
+                1 if seq < 3 else None,
+                HarnessType.CLAUDE,
+                is_fresh_start=True,
+                recurrence=RecurrenceMembership(
+                    recurrence_id=recurrence_id_of_first_agent(f"agent-{number}"), recurrence_seq=number
+                ),
+                started_at=_started_at(seq),
+            )
+            for seq, number in ((1, 5), (2, 6), (3, 9))
+        )
+    )
+
+    assert into_6[RECURRENCE_START_FIELD] == {"recurrence": 6, "started_at": "2026-09-01T11:02:00+00:00"}
+    assert into_9[RECURRENCE_START_FIELD] == {"recurrence": 9, "started_at": "2026-09-01T11:03:00+00:00"}
+
+
 def test_a_switch_inside_a_recurrence_carries_no_divider_whatever_its_kind() -> None:
     handoff, fresh_start, into_a_room = _switches(
         (
