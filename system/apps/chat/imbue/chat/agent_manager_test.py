@@ -14348,6 +14348,47 @@ def test_a_call_that_finds_a_stuck_undo_it_cannot_run_either_is_refused_convergi
     assert any(line.startswith("destroy ") for line in lines_of_the_retry)
 
 
+def test_a_call_arriving_while_a_stuck_undo_is_retried_is_refused_converging_and_the_undo_runs_once(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4, one call at a time for each key: the repeat of the stuck request that retries its undo
+    holds the key for the whole retry, so a call arriving meanwhile is refused and starts no undo of its own; the
+    stuck request keeps its ``failed``."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.note_agent_list_known()
+    in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+    assert in_flight is not None
+    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
+    destroy_next = f"destroy {in_flight.next_agent_id} --force"
+    mngr.stop_refusing("back")
+    mngr.stop_refusing("create")
+    mngr.hold("retry", rename_back)
+    lines_before = len(mngr.lines())
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        retrying = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, call)
+        try:
+            wait_until_true(lambda: rename_back in mngr.lines()[lines_before:], 4, "the retry's rename back")
+            arriving = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            wait_until_true(arriving.done, 4, "an answer to the call arriving during the retry")
+        finally:
+            mngr.release("retry")
+        refusal = _refused(arriving.result())
+        answer_to_the_retrying_repeat = retrying.result(timeout=30)
+        lines_of_both_calls = mngr.lines()[lines_before:]
+        answer_to_a_later_repeat = chat.manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert lines_of_both_calls.count(rename_back) == 1
+    assert lines_of_both_calls.count(destroy_next) == 1
+    assert answer_to_the_retrying_repeat == failed
+    assert answer_to_a_later_repeat == failed
+
+
 def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_call_archives_that_agent_first(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
