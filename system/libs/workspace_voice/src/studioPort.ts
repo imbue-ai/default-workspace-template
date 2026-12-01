@@ -13,6 +13,7 @@ import type {
   StudioVoiceRequest,
 } from "./studioBridge";
 import type { EngineWorkerPort } from "./workerClient";
+import { isWorkerMessage } from "./workerProtocol";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
 /** What the app answered a ``connect`` with, or null for an answer that is neither a connection nor a refusal. */
@@ -43,15 +44,30 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
     onerror: null,
   };
 
-  const fail = (message: string): void => {
-    if (isOver) return;
+  const end = (): void => {
     isOver = true;
     waiting = [];
+    const open = connection;
+    connection = null;
+    try {
+      open?.close();
+    } catch (error) {
+      console.warn(`The speech service's connection could not be closed: ${describeError(error)}`);
+    }
+  };
+
+  const fail = (message: string): void => {
+    if (isOver) return;
+    end();
     port.onerror?.({ message } as ErrorEvent);
   };
 
   const hear = (message: unknown): void => {
     if (isOver) return;
+    if (!isWorkerMessage(message)) {
+      fail("The speech service sent something unreadable");
+      return;
+    }
     port.onmessage?.({ data: message } as MessageEvent<WorkerMessage>);
   };
 
