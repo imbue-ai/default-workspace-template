@@ -30,6 +30,8 @@ export interface FilePageOptions {
   page: "view" | "edit";
   /** The server's word that the file is small and reads as text. */
   isText: boolean;
+  /** The file's size in bytes, as the server's page data gives it. */
+  size: number | null;
 }
 
 type TextState = { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; error: string };
@@ -40,10 +42,12 @@ export class FilePageModel {
   isSaving = false;
   readonly toasts = new ToastQueue(() => m.redraw());
   isDeleted = false;
-  size: number | null = null;
+  size: number | null;
   readonly dialogs = new Dialogs();
 
-  constructor(readonly options: FilePageOptions) {}
+  constructor(readonly options: FilePageOptions) {
+    this.size = options.size;
+  }
 
   get isDirty(): boolean {
     return this.text.status === "ready" && this.draft !== this.text.saved;
@@ -54,13 +58,6 @@ export class FilePageModel {
   }
 
   async load(): Promise<void> {
-    void fetch(server.urlOf(this.options.path), { method: "HEAD" })
-      .then((response) => {
-        const length = response.headers.get("content-length");
-        this.size = length === null ? null : Number(length);
-        m.redraw();
-      })
-      .catch(() => undefined);
     if (!this.showsText) return;
     try {
       const text = await server.readText(this.options.path);
@@ -220,7 +217,9 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
             m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 20 }),
             m("span.files-file-name", { class: "truncate text-(length:--font-size-row) font-semibold" }, name),
             page.isDirty ? m("span.files-file-dirty", { class: "type-helper text-faint" }, "Edited") : null,
-            page.size === null ? null : m("span", { class: "shrink-0 type-helper text-faint" }, formatSize(page.size)),
+            page.size === null
+              ? null
+              : m("span.files-file-size", { class: "shrink-0 type-helper text-faint" }, formatSize(page.size)),
           ]),
           kind === "edit"
             ? [

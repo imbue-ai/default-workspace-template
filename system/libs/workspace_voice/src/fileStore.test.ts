@@ -1,35 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_FILE_STORE, PINNED_FILE_CACHE_NAME, cacheStorageFileStore, defaultPinnedFileStore } from "./fileStore";
-import type { CacheLike, CacheStorageLike } from "./fileStore";
-
-/** A Cache Storage of one cache, kept in a map; ``failPut`` makes every put fail as a full disk would. */
-function fakeStorage(options: { failPut?: boolean } = {}) {
-  const entries = new Map<string, Uint8Array>();
-  const opened: string[] = [];
-  const cache: CacheLike = {
-    async match(url) {
-      const bytes = entries.get(url);
-      return bytes === undefined ? undefined : new Response(bytes.slice());
-    },
-    async put(url, response) {
-      if (options.failPut) throw Object.assign(new Error("quota"), { name: "QuotaExceededError" });
-      entries.set(url, new Uint8Array(await response.arrayBuffer()));
-    },
-    async delete(url) {
-      return entries.delete(url);
-    },
-    async keys() {
-      return [...entries.keys()].map((url) => ({ url }));
-    },
-  };
-  const storage: CacheStorageLike = {
-    async open(name) {
-      opened.push(name);
-      return cache;
-    },
-  };
-  return { storage, entries, opened };
-}
+import { fakeCacheStorage } from "./testing/cacheStorage";
 
 const REPO = "https://huggingface.co/onnx-community/moonshine-base-ONNX/";
 
@@ -39,7 +10,7 @@ afterEach(() => {
 
 describe("the Cache Storage file store", () => {
   it("keeps bytes under their URL in the library's own cache and reads them back", async () => {
-    const { storage, opened } = fakeStorage();
+    const { storage, opened } = fakeCacheStorage();
     const store = cacheStorageFileStore(storage);
     expect(await store.read(`${REPO}resolve/abc/config.json`)).toBeNull();
     await store.write(`${REPO}resolve/abc/config.json`, new TextEncoder().encode("{}").buffer as ArrayBuffer);
@@ -48,7 +19,7 @@ describe("the Cache Storage file store", () => {
   });
 
   it("says whether a URL is kept, and no for a cache it cannot open", async () => {
-    const { storage } = fakeStorage();
+    const { storage } = fakeCacheStorage();
     const store = cacheStorageFileStore(storage);
     const url = `${REPO}resolve/abc/config.json`;
     expect(await store.has(url)).toBe(false);
@@ -66,7 +37,7 @@ describe("the Cache Storage file store", () => {
   });
 
   it("prunes the engine's other entries and leaves other engines' alone", async () => {
-    const { storage, entries } = fakeStorage();
+    const { storage, entries } = fakeCacheStorage();
     const store = cacheStorageFileStore(storage);
     const keep = `${REPO}resolve/abc/onnx/encoder_model_quantized.onnx`;
     for (const url of [keep, `${REPO}resolve/abc/onnx/encoder_model.onnx`, `${REPO}resolve/old/config.json`]) {
@@ -79,7 +50,7 @@ describe("the Cache Storage file store", () => {
 
   it("goes on when the browser refuses to keep a file, and reads nothing it cannot read", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { storage } = fakeStorage({ failPut: true });
+    const { storage } = fakeCacheStorage({ failPut: true });
     const store = cacheStorageFileStore(storage);
     await expect(store.write(`${REPO}resolve/abc/config.json`, new ArrayBuffer(1))).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
