@@ -312,12 +312,16 @@ signs in whoever the connector's session is, which is the page's account, and
 asks no "Continue as" when that is the account named. A page load whose session
 is the named account's is sent on to the same address without the parameter.
 The parameter never admits anything: the address the page lands on is verified
-like any other, and a request that is not a page load ignores it.
+like any other, and a request that is not a page load ignores it. `/_health`
+answers a browser holding a session whose it is (`user_id`), so the page signs
+a workspace in again only where the session is another account's and the
+gateway is one that reads the parameter.
 
 `share_gateway/web_client.py` holds the paths, the mark's name, the account
 parameter and what the permission check allows.
-`system/test_web_client_routes.py` holds them to what the shell serves and what
-its request guard reads.
+`system/test_web_client_routes.py` holds the paths and the mark's name to what
+the shell serves and what its request guard reads; the account parameter's
+other side is the web client's, in the mngr repo.
 
 ## The machine origin
 

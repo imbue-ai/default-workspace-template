@@ -289,6 +289,9 @@ def build_gateway_app(
             "gateway": "ok",
             "backend": "ok" if is_backend_registered else "starting",
             "owner": identity.is_owner,
+            # Whose session this browser holds, which the web client compares with the account its page shows
+            # before it signs a frame in again as that account (web_client.py).
+            "user_id": identity.user_id,
         }
         if identity.is_owner:
             # The owner's chrome needs the service origins (unguessable labels)

@@ -867,6 +867,18 @@ def test_health_authenticated_reports_backend_detail(tmp_path: Path) -> None:
     assert body["owner"] is True
 
 
+@pytest.mark.parametrize("is_owner", [True, False])
+def test_health_tells_a_session_whose_it_is(tmp_path: Path, is_owner: bool) -> None:
+    harness = _make_harness(tmp_path)
+    harness.client.set_cookie(
+        SESSION_COOKIE_NAME, _session_cookie_for("bob@example.com", is_owner=is_owner, user_id=_ERIN_USER_ID)
+    )
+
+    resp = harness.client.get("/_health", headers={"Origin": _CHROME_ORIGIN})
+
+    assert resp.get_json()["user_id"] == _ERIN_USER_ID
+
+
 def test_health_cors_only_echoes_the_configured_chrome_origin(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
 

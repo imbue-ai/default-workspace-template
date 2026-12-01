@@ -64,7 +64,7 @@ MACHINE_ORIGIN_ALLOWED_HEADERS = (
 MACHINE_ORIGIN_EXPOSED_HEADERS = "Content-Digest, Signature, Signature-Input"
 
 # The query parameter the web client names its account with on an address it loads in a frame
-# (``EXPECTED_USER_ID_PARAMETER`` in the mngr repo's apps/minds/frontend/src/platform/web/workspace/addresses.ts).
+# (``EXPECTED_USER_ID_PARAMETER`` in the mngr repo's apps/minds/frontend/src/platform/web/workspace/expectedUser.ts).
 EXPECTED_USER_ID_PARAMETER = "imbue_expected_user_id"
 
 
