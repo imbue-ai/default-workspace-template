@@ -16176,13 +16176,16 @@ def test_a_repeat_of_a_started_call_whose_agent_mngr_lists_but_the_chat_app_does
     assert create_line.startswith("create ")
 
 
+@pytest.mark.parametrize("listing", list(_ACTIVE_AGENT_GONE_LISTINGS))
 def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_nothing_and_drops_the_entry(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    listing: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 4.4: a repeat starts nothing, and its caller hears
     that the chat its run started in is gone; the next request creates a chat."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store, gone_chat_id = _key_whose_chat_is_gone(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    manager, store, gone_chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_ACTIVE_AGENT_GONE_LISTINGS[listing](tmp_path)
+    )
     try:
         answer = _failed(manager.new_recurrence(_DIGEST_KEY, _digest_call(request_id=_DIGEST_FIRST_REQUEST_ID)))
     finally:
