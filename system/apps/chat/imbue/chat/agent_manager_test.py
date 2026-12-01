@@ -8930,7 +8930,8 @@ def test_a_model_pick_the_successor_cannot_take_fails_the_switch_at_the_model_st
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
         assert _verbs_besides_stops(verbs) == ["rename", "create", "destroy", "create"] and verbs.count("stop") == 3
         assert f"destroy {successor} --force" in argv_log.read_text().splitlines()
-        assert argv_log.read_text().splitlines()[-1].split(" ")[3] == successor
+        last_besides_stops = [line for line in argv_log.read_text().splitlines() if not line.startswith("stop ")][-1]
+        assert last_besides_stops.split(" ")[3] == successor
         retried = store.read(chat_id)
         assert retried is not None and retried.handoff is not None and retried.handoff.model_pick == pick
         # Discarding it forgot it the way a destroy does, trackers and resident transcript included,
