@@ -16488,3 +16488,33 @@ def test_a_restart_that_finds_the_previous_agent_under_its_temporary_name_rename
     assert previous_name is not None and previous_name.name == _DIGEST_CHAT_NAME
     assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+
+
+def test_a_restart_that_finds_a_next_agent_whose_transcript_holds_no_turn_destroys_it_before_renaming_back(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 2, and fact 1: the next agent holds nothing, and holds the chat's name, which the rename
+    back needs; it is destroyed first, and the chat app no longer tracks it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[{"event_id": "n-0", "type": "assistant_message"}],
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        next_agent = left.manager.get_agent_by_id(left.next_agent_id)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == [
+        f"destroy {left.next_agent_id} --force",
+        f"rename {left.chat_id} {_DIGEST_CHAT_NAME}",
+    ]
+    assert next_agent is None
+    assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
