@@ -146,6 +146,7 @@ from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
+from imbue.chat.chat_recurrences import replacement_of_committed_call
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.chat_recurrences import swap_name
@@ -1487,9 +1488,12 @@ class _CallLeftInFlightRead(FrozenModel):
     findings: LeftInFlightFindings = Field(description="What decides the row")
     chat_id: ChatId = Field(description="The key's chat")
     recurrence: int = Field(description="The recurrence the key's entry is on")
-    handoff: ChatHandoffRecord | None = Field(description="The record's replacement, when it is the call's")
+    handoff: ChatHandoffRecord | None = Field(
+        description="The call's replacement: the record's, or, when the record lists the next agent and was cleared "
+        "of it, one rebuilt from the record; None when neither is there"
+    )
     previous: ChatAgentEntry | None = Field(
-        description="The previous agent's entry on the record, when the call is on it"
+        description="The previous agent's entry on the record, with the replacement"
     )
     previous_name: str | None = Field(description="The previous agent's name, when mngr lists it")
 
@@ -4862,12 +4866,18 @@ class AgentManager:
             if entry is None or entry.in_flight != in_flight:
                 return None
             record = self._chat_record_by_id.get(entry.chat_id)
-            handoff = (
+            recorded_handoff = (
                 record.handoff
                 if record is not None
                 and record.handoff is not None
                 and record.handoff.handoff_id == in_flight.handoff_id
                 else None
+            )
+            is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
+            handoff = (
+                self._replacement_of_committed_call_locked(in_flight, record)
+                if recorded_handoff is None and record is not None and is_next_agent_on_record
+                else recorded_handoff
             )
             previous = (
                 next((agent for agent in record.agents if agent.seq == handoff.retiring_seq), None)
@@ -4875,7 +4885,6 @@ class AgentManager:
                 else None
             )
             previous_state = self._agents.get(previous.agent_id) if previous is not None else None
-            is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
         next_agent = self._next_agent_finding(in_flight.next_agent_id)
         is_previous_agent_archived = (
             previous is not None
@@ -4886,7 +4895,7 @@ class AgentManager:
         return _CallLeftInFlightRead(
             findings=LeftInFlightFindings(
                 is_chat_being_created=in_flight.handoff_id is None,
-                is_call_on_record=handoff is not None,
+                is_call_on_record=recorded_handoff is not None,
                 is_next_agent_on_record=is_next_agent_on_record,
                 next_agent=next_agent,
                 is_previous_agent_archived=is_previous_agent_archived,
@@ -4896,6 +4905,26 @@ class AgentManager:
             handoff=handoff,
             previous=previous,
             previous_name=previous_state.name if previous_state is not None else None,
+        )
+
+    def _replacement_of_committed_call_locked(
+        self, in_flight: RecurrenceCallInFlight, record: ChatRecord
+    ) -> ChatHandoffRecord | None:
+        """The replacement of a call whose record lists its next agent and carries the replacement no more, rebuilt;
+        None when mngr no longer lists the next agent, whose names it needs. Lock held."""
+        successor = record.agents[-1]
+        retiring = next((agent for agent in record.agents if agent.seq == successor.seq - 1), None)
+        successor_state = self._agents.get(successor.agent_id)
+        if in_flight.handoff_id is None or retiring is None or successor_state is None:
+            return None
+        return replacement_of_committed_call(
+            handoff_id=in_flight.handoff_id,
+            request_id=in_flight.request_id,
+            retiring=retiring,
+            successor=successor,
+            chat_name=successor_state.name,
+            chat_title=successor_state.labels.get("display_name") or successor_state.name,
+            project_label=successor_state.labels.get("project", ""),
         )
 
     def _next_agent_finding(self, agent_id: str) -> NextAgentFinding:
@@ -4935,7 +4964,13 @@ class AgentManager:
         """Commit a call whose recurrence started before the restart (spec section 6.3, rows 3 and 4)."""
         handoff = read.handoff
         previous = read.previous
-        assert handoff is not None and previous is not None, "a commit is chosen only for a call on the record"
+        if handoff is None or previous is None:
+            _loguru_logger.error(
+                "Recurring chat {}: its record lists the next agent, which mngr no longer lists, so its commit cannot "
+                "be finished",
+                settle.key,
+            )
+            return False
         in_flight = settle.in_flight
         replacement = RecurrenceReplacement(
             key=settle.key,

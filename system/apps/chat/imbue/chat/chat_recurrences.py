@@ -365,6 +365,39 @@ def replacement_handoff_record(
     )
 
 
+@pure
+def replacement_of_committed_call(
+    handoff_id: str,
+    request_id: str,
+    retiring: ChatAgentEntry,
+    successor: ChatAgentEntry,
+    chat_name: str,
+    chat_title: str,
+    project_label: str,
+) -> ChatHandoffRecord:
+    """The record's entry of a call whose commit moved the record onto the next agent and then cleared the entry, once
+    the sends it held were delivered, while the pointer file could not be closed (reading 32): rebuilt from the
+    record's two agents and the names the next agent has, for a restart to finish the commit."""
+    return ChatHandoffRecord(
+        handoff_id=handoff_id,
+        phase=HandoffPhase.SWITCHING,
+        started_at=successor.started_at,
+        target_lane=successor.lane,
+        target_account_id=successor.account_id,
+        target_harness=successor.harness,
+        trigger_message_id=opening_message_id(request_id),
+        trigger_text="",
+        retiring_seq=retiring.seq,
+        next_agent_id=successor.agent_id,
+        next_seq=successor.seq,
+        chat_name=chat_name,
+        chat_title=chat_title,
+        project_label=project_label,
+        summary_outcome=SummaryOutcome.SKIPPED,
+        is_fresh_start=True,
+    )
+
+
 class NextAgentNames(FrozenModel):
     """The names a replacement's next agent is created under, and whether its previous agent makes way first."""
 
