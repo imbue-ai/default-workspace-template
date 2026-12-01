@@ -1945,15 +1945,19 @@ def test_a_successor_untracked_once_created_leaves_the_switch_where_it_is_for_th
     stays, with the retiring entry closed and the successor created, for a resume to adopt."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     _as_left_by_summarizing(workspace)
-    _stop_the_first_agent(workspace, first)
     journal = _SwitchJournal(workspace=workspace, first=first, successor=successor)
 
     def info_of_every_agent_but_the_successor(agent_id: str) -> AgentInfo | None:
         return None if agent_id == successor else workspace.get_agent_info(agent_id)
 
-    _runner(workspace, **{**journal.deps(), "get_agent_info": info_of_every_agent_but_the_successor}).run(
-        workspace.chat_id, "h-1"
-    )
+    _runner(
+        workspace,
+        **{
+            **journal.deps(),
+            "get_agent_info": info_of_every_agent_but_the_successor,
+            "stop_agent": journal.stopping_once_noted("mngr create"),
+        },
+    ).run(workspace.chat_id, "h-1")
 
     assert journal.read() == [
         _ARCHIVE_COMMAND,
@@ -1961,6 +1965,7 @@ def test_a_successor_untracked_once_created_leaves_the_switch_where_it_is_for_th
         "resolved account acct-openai",
         _CREATE_BUILT,
         "mngr create, as built",
+        _STOP_NOTED,
         "opened the transcript of first",
         f"record [{_first_closed_at(1)}] phase=switching held=[] delivered=[] prompted=False",
         _CREATED_SUCCESSOR_TRACKED,
