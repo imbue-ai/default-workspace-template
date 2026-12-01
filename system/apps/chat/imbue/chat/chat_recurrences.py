@@ -526,6 +526,53 @@ def entry_of_replacement_undone(
     )
 
 
+class NextAgentFinding(LowerCaseStrEnum):
+    """What mngr shows of the agent a call left in flight was creating."""
+
+    ABSENT = auto()
+    # Its transcript holds no genuine user turn: the model and effort commands the chat app sends first are none.
+    WITHOUT_TURN = auto()
+    WITH_TURN = auto()
+
+
+class LeftInFlightFindings(FrozenModel):
+    """What the pointer file, the chat's record and mngr show of a call in flight that no call of this process runs."""
+
+    is_chat_being_created: bool = Field(description="Whether the call was creating the key's chat (spec section 5.1)")
+    is_call_on_record: bool = Field(description="Whether the chat's record carries the replacement the file names")
+    is_next_agent_on_record: bool = Field(description="Whether the record lists the next agent as the chat's last")
+    next_agent: NextAgentFinding = Field(description="What mngr shows of the next agent")
+    is_previous_agent_archived: bool = Field(description="Whether the previous agent carries its archival name")
+
+
+class LeftInFlightSettlement(LowerCaseStrEnum):
+    """How a call left in flight is settled (spec section 6.3)."""
+
+    # Only the file names the call: nothing was done that needs undoing.
+    CLEAR_CALL = auto()
+    UNDO = auto()
+    COMMIT = auto()
+    DISCARD_CHAT = auto()
+    START_FIRST_RECURRENCE = auto()
+
+
+@pure
+def settlement_of_call_left_in_flight(findings: LeftInFlightFindings) -> LeftInFlightSettlement:
+    """The row of spec section 6.3 that what is found matches. The recurrence has started once the next agent has
+    taken a turn; a record that lists it, or a previous agent under its archival name, means the commit had begun."""
+    if findings.is_chat_being_created:
+        if findings.next_agent is NextAgentFinding.WITH_TURN:
+            return LeftInFlightSettlement.START_FIRST_RECURRENCE
+        return LeftInFlightSettlement.DISCARD_CHAT
+    if findings.is_next_agent_on_record:
+        return LeftInFlightSettlement.COMMIT
+    if not findings.is_call_on_record:
+        return LeftInFlightSettlement.CLEAR_CALL
+    if findings.is_previous_agent_archived or findings.next_agent is NextAgentFinding.WITH_TURN:
+        return LeftInFlightSettlement.COMMIT
+    return LeftInFlightSettlement.UNDO
+
+
 class RecurrenceReplacement(FrozenModel):
     """A call admitted to replace its chat's agent: what the runner needs to run it."""
 

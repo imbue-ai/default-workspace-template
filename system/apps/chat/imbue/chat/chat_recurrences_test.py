@@ -15,6 +15,9 @@ from imbue.chat.accounts import Account
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatRecord
+from imbue.chat.chat_recurrences import LeftInFlightFindings
+from imbue.chat.chat_recurrences import LeftInFlightSettlement
+from imbue.chat.chat_recurrences import NextAgentFinding
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
@@ -28,6 +31,7 @@ from imbue.chat.chat_recurrences import UndoneReplacementClose
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
+from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.models import AgentCreationError
@@ -453,3 +457,59 @@ def test_a_request_a_later_commit_notes_again_is_listed_once_among_the_newest() 
     started = entry_of_recurrence_started(entry, "run-8", answer, _NOW, (newly_abandoned, still_pending))
 
     assert started.abandoned_requests == (answered_since, newly_abandoned, still_pending)
+
+
+_ABSENT: Final[NextAgentFinding] = NextAgentFinding.ABSENT
+_NO_TURN: Final[NextAgentFinding] = NextAgentFinding.WITHOUT_TURN
+_TURN: Final[NextAgentFinding] = NextAgentFinding.WITH_TURN
+
+
+@pytest.mark.parametrize(
+    ("is_chat_being_created", "is_call_on_record", "is_next_on_record", "next_agent", "is_archived", "expected"),
+    [
+        (True, False, False, _ABSENT, False, LeftInFlightSettlement.DISCARD_CHAT),
+        (True, False, False, _NO_TURN, False, LeftInFlightSettlement.DISCARD_CHAT),
+        (True, False, False, _TURN, False, LeftInFlightSettlement.START_FIRST_RECURRENCE),
+        (False, False, False, _ABSENT, False, LeftInFlightSettlement.CLEAR_CALL),
+        (False, True, False, _ABSENT, False, LeftInFlightSettlement.UNDO),
+        (False, True, False, _NO_TURN, False, LeftInFlightSettlement.UNDO),
+        (False, True, False, _TURN, False, LeftInFlightSettlement.COMMIT),
+        (False, True, False, _ABSENT, True, LeftInFlightSettlement.COMMIT),
+        (False, True, False, _NO_TURN, True, LeftInFlightSettlement.COMMIT),
+        (False, True, True, _NO_TURN, True, LeftInFlightSettlement.COMMIT),
+        (False, False, True, _TURN, True, LeftInFlightSettlement.COMMIT),
+    ],
+    ids=[
+        "first-call-no-agent",
+        "first-call-agent-without-a-turn",
+        "first-call-agent-took-its-opening-message",
+        "only-the-file-names-the-call",
+        "no-next-agent",
+        "next-agent-without-a-turn",
+        "next-agent-took-its-opening-message",
+        "previous-agent-archived-no-next-agent",
+        "previous-agent-archived-next-agent-without-a-turn",
+        "record-lists-the-next-agent",
+        "record-lists-the-next-agent-and-its-held-sends-were-delivered",
+    ],
+)
+def test_a_call_left_in_flight_is_settled_by_the_row_of_spec_6_3_that_what_is_found_matches(
+    is_chat_being_created: bool,
+    is_call_on_record: bool,
+    is_next_on_record: bool,
+    next_agent: NextAgentFinding,
+    is_archived: bool,
+    expected: LeftInFlightSettlement,
+) -> None:
+    """Spec section 6.3, with the two cases its table lacks: only the file names the call (nothing to undo), and the
+    previous agent carries its archival name (the commit had begun, so it is finished whatever the next agent's
+    transcript holds)."""
+    findings = LeftInFlightFindings(
+        is_chat_being_created=is_chat_being_created,
+        is_call_on_record=is_call_on_record,
+        is_next_agent_on_record=is_next_on_record,
+        next_agent=next_agent,
+        is_previous_agent_archived=is_archived,
+    )
+
+    assert settlement_of_call_left_in_flight(findings) is expected
