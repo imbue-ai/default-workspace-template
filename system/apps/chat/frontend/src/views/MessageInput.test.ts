@@ -3493,6 +3493,26 @@ describe("MessageInput dictation", () => {
       expect(mic(tree).attrs!["data-hover-tooltip"]).toMatch(/^Dictate once the speech model has loaded \(/);
     });
 
+    it("draws a model kept at hand outside the page as ready, and its load as the start of dictating", async () => {
+      const { render } = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
+      const tree = render();
+      expect(micState(tree)).toBe("ready");
+      expect(mic(tree).attrs!["aria-label"]).toBe("Dictate");
+      expect(mic(tree).attrs!["data-hover-tooltip"]).toMatch(/^Dictate \(/);
+      expect(findByClass(tree, "dictation-setup-badge")).toBeUndefined();
+      // The press still asks for the model first; what it shows for that is the spinner, with no label.
+      pressMic(render);
+      expect(mocks.speechModels.request).toHaveBeenCalledTimes(1);
+      expect(mocks.dictation).toBeNull();
+      const starting = render();
+      expect(micState(starting)).toBe("starting");
+      expect(findByClass(starting, "dictation-morph-label")?.attrs?.disabled).toBe(true);
+      expect(findByTag(starting, "textarea")?.attrs?.readonly).toBe(false);
+      mocks.speechModels.loads[0].resolve(LOADED);
+      await settled();
+      expect(mocks.dictation!.start).toHaveBeenCalledTimes(1);
+    });
+
     it("asks for the load once at a press and shows it on the mic alone, the box left as it is", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
