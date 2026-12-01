@@ -748,10 +748,7 @@ class RecurrenceUndo(FrozenModel):
     previous_agent_id: str = Field(description="The agent the chat stays on")
     chat_name: str = Field(description="The name the previous agent had, which it is renamed back to")
     failure: FailedRecurrenceAnswer | None = Field(
-        description=(
-            "The answer the key keeps for the call once its undo is done; None when none is kept: the chat app's "
-            "stop caused the undo, or the call was refused"
-        )
+        description="The answer the key keeps for the call once its undo is done; None when none is kept"
     )
     next_agent_id: str | None = Field(description="The next agent, once its create was reached; else None")
     is_renamed_aside: bool = Field(description="Whether the previous agent was renamed aside")
@@ -1232,8 +1229,8 @@ class RecurrenceRunner:
         return closed.is_closed
 
     def retry_undo(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
-        """Run a stuck undo again (spec section 6.2's warning); when it succeeds, keep ``failed`` for its call. False
-        when it failed again, which leaves it stuck."""
+        """Run a stuck undo again (spec section 6.2's warning); when it succeeds, keep its failure, when it has one,
+        for its call. False when it failed again, which leaves it stuck."""
         return self._undo_in_mngr(undo) and self._close_undone(key, undo)
 
     def archive_owed(self, owed: OwedArchival) -> bool:
