@@ -1631,18 +1631,21 @@ def test_a_switch_archives_creates_while_stopping_closes_tracks_adopts_and_deliv
     ]
 
 
-def test_a_fresh_start_switch_off_a_stopped_agent_stops_nothing_and_delivers_the_message_as_a_held_send(
+def test_a_fresh_start_switch_off_an_agent_reading_stopped_stops_it_again_and_delivers_the_message_as_a_held_send(
     tmp_path: Path,
 ) -> None:
     """A fresh start has no prompt: the confirming message stays held and reaches the successor as its first
-    turn. A retiring agent with no process is archived and measured, and never stopped."""
+    turn. A retiring agent that reads as stopped is stopped again, since its tracked state cannot say a process is
+    gone."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     _as_fresh_start(workspace)
     _stop_the_first_agent(workspace, first)
     journal = _SwitchJournal(workspace=workspace, first=first, successor=successor)
     chat_id = workspace.chat_id
 
-    _runner(workspace, **journal.deps()).run(chat_id, "h-1")
+    _runner(workspace, **{**journal.deps(), "stop_agent": journal.stopping_once_noted("mngr create")}).run(
+        chat_id, "h-1"
+    )
 
     adopted = f"{_first_closed_at(1)}, 2:successor active since T+2"
     assert journal.read() == [
@@ -1651,6 +1654,7 @@ def test_a_fresh_start_switch_off_a_stopped_agent_stops_nothing_and_delivers_the
         "resolved account acct-openai",
         _CREATE_BUILT,
         "mngr create, as built",
+        _STOP_NOTED,
         "opened the transcript of first",
         f"record [{_first_closed_at(1)}] phase=switching held=['m-trigger'] delivered=[] prompted=False",
         _CREATED_SUCCESSOR_TRACKED,
