@@ -62,4 +62,14 @@ describe("a port over the studio voice bridge", () => {
     expect(studio.connection().posted.length).toBe(3);
     expect(studio.connection().posted[2]).toEqual({ type: "transcribe", id: 2, audio: next });
   });
+
+  it("tells a connection the app refused as the port's own error, with the app's reason", async () => {
+    const { studio, port, heard, errors } = open();
+    port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
+    await settled();
+    studio.connection().refuse("shared_workspace");
+    await settled();
+    expect(errors).toEqual(["The speech service refused the connection (shared_workspace)"]);
+    expect(heard).toEqual([]);
+  });
 });
