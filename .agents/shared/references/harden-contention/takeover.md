@@ -33,6 +33,11 @@ still there. `lead-proxy.md` below is
    ```bash
    mngr label <worker-name> -l lead_agent=$MNGR_AGENT_ID
    ```
+
+   From here you follow the dispatching skill's steps with the pass's names
+   in place of the ones that skill derives: `<their-ticket-id>` is the ticket
+   it closes (its `$TICKET_ID`), and `<worker-name>` the worker whose branch
+   (`mngr/<worker-name>`) it merges and which it destroys.
 3. Find what the worker last said. A report waiting at the task file's
    `finish_report_path` is unread, and the poll in step 4 hands it to you.
    Otherwise its last report is the newest file in `consumed/` beside it that
@@ -62,17 +67,20 @@ still there. `lead-proxy.md` below is
      says. A `final-creation` gate goes to the user, with a sentence saying
      it comes from an earlier check of this creation that has been waiting on
      them.
-   - A `done` was never merged: run the dispatching skill's merge for it now,
-     its checks before merge first ("Before merge: lease, freshness,
-     conflicts" in `harden-contention.md`). They catch the pass up when your
-     commits moved its base.
+   - A `done` was never merged: take the dispatching skill's step for `done`
+     now, to its end (Step 4 of `update-creation` and `heal-creation`): its
+     checks before merge ("Before merge: lease, freshness, conflicts" in
+     `harden-contention.md`), which catch the pass up when your commits moved
+     its base, then the merge, the go-live, and closing the ticket.
    - For a `no-update-needed` or `stuck`, read `lead-proxy.md` ("Terminal
      status: act and stop polling") and handle it as it says.
 
    A worker that crashed restarts with your reply, or with `continue` when
    there is nothing to answer.
 4. Unless step 3 ended the pass, arm the poll (`lead-proxy.md`, "Polling
-   for the next report") and drive the pass to its end as its lead.
+   for the next report") and drive the pass to its end as its lead,
+   through the dispatching skill's remaining steps, closing the ticket
+   included.
    Your own commits need nothing extra: the freshness check at merge time
    finds them, and the pass is caught up, adding any of your creations it
    does not cover (the note in step 2 names them).
