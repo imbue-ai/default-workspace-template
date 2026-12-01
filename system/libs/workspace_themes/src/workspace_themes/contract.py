@@ -102,6 +102,8 @@ CORE_PARTS: Final[tuple[str, ...]] = (
     "tile",
     "list-row",
     "avatar",
+    "checkbox",
+    "switch",
 )
 
 # Contract 2's colour roles (system/libs/workspace_ui/src/tokens.css, docs/system/design-system.md). A theme sets

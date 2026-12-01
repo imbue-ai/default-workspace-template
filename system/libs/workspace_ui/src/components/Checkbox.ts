@@ -1,6 +1,7 @@
 import m from "mithril";
 import { icon } from "./icons";
 import { splitAttrs } from "./attrs";
+import { CHECKBOX_PART } from "../themes/parts";
 
 /* Checkbox (docs/system/design-system.md): 16 square, radius xs, the strong edge while empty, the primary once
  * ticked, with a 12px tick in the primary's text colour. A real <input type="checkbox"> drawn over, so it keeps
@@ -27,7 +28,7 @@ export function Checkbox(): m.Component<CheckboxAttrs> {
   return {
     view({ attrs }) {
       const rest = splitAttrs(attrs, ["checked", "onchange", "class"] as const);
-      return m("span", { class: BOX_CLASS, "data-part": "checkbox" }, [
+      return m("span", { class: BOX_CLASS, ...CHECKBOX_PART }, [
         m("input", {
           type: "checkbox",
           checked: attrs.checked,
