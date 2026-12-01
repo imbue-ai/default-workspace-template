@@ -8,6 +8,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_LABEL_CLASS, MODAL_MESSAGE_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
@@ -141,14 +142,14 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
   function warningRow(resource: GaugeResource): m.Vnode {
     return m("div", { key: resource, class: "flex items-center gap-2 py-1", "data-gauge-warning": resource }, [
       m("label", { class: "flex flex-1 cursor-pointer items-center gap-2 text-content" }, [
-        m("input", {
-          type: "checkbox",
+        m(Checkbox, {
           "data-gauge-warning-enabled": resource,
           checked: enabled[resource],
           onchange: (event: Event) => {
             enabled = { ...enabled, [resource]: (event.target as HTMLInputElement).checked };
           },
         }),
+
         m("span", WARNING_SENTENCES[resource]),
       ]),
       m("div", { class: "w-16 shrink-0" }, [
@@ -232,7 +233,9 @@ export function ResourceGaugeDialog(): m.Component<ResourceGaugeDialogAttrs> {
             "A disk or memory warning sends one notification to Imbue Studio; every warning tells the agents " +
               "working here. The disk also warns when it is on course to fill within 15 minutes.",
           ),
-          error === null ? null : m("p", { class: "mt-2 mb-0 text-danger-surface type-body", "data-gauge-error": "" }, error),
+          error === null
+            ? null
+            : m("p", { class: "mt-2 mb-0 text-danger-surface type-body", "data-gauge-error": "" }, error),
         ],
       );
     },

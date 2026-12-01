@@ -10,7 +10,6 @@ import m from "mithril";
 import type { AvatarState } from "../../reducers/desktopState";
 import { AvatarImage } from "../AvatarImage";
 
-
 export interface AgentEntryAttrs {
   readonly avatar: AvatarState;
   readonly workspaceName: string;
@@ -43,7 +42,6 @@ export const AgentEntry: m.Component<AgentEntryAttrs> = {
           event.preventDefault();
           attrs.onContextMenu(event.clientX, event.clientY);
         },
-
       },
       m(AvatarImage, {
         design: attrs.avatar.design,

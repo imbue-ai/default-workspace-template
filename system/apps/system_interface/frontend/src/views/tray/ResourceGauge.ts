@@ -122,7 +122,9 @@ function pill(alert: ResourceAlert, extraCount: number, onOpen: (resource: Gauge
     [
       m("span", { "aria-hidden": "true", class: "font-bold" }, "!"),
       m("span", { class: "whitespace-nowrap" }, alert.headline),
-      extraCount > 0 ? m("span", { class: "text-content-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`) : null,
+      extraCount > 0
+        ? m("span", { class: "text-content-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`)
+        : null,
     ],
   );
 }
@@ -147,7 +149,6 @@ export const ResourceGauge: m.Component<ResourceGaugeAttrs> = {
           onContextMenu(event.clientX, event.clientY);
         },
         ...cardTrigger,
-
       },
       [
         alert === null ? null : pill(alert, pillAlerts.length - 1, onOpen),

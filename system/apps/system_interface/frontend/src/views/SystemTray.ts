@@ -63,7 +63,6 @@ export const SystemTray: m.Component<SystemTrayAttrs> = {
             onClick: attrs.onAgentClick,
             onContextMenu: attrs.onAgentContextMenu,
             cardTrigger: attrs.agentCardTrigger,
-
           }),
     ]);
   },

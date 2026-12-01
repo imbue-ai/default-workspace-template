@@ -67,7 +67,7 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
             "data-bubble-mention": bubble.isMention ? "true" : null,
             class:
               "bubble pointer-events-auto absolute flex max-w-(--desk-bubble-width) cursor-pointer items-start gap-1 rounded-(--desk-bubble-radius) " +
-              "border bg-surface-raised px-3 py-2 type-caption text-content shadow-overlay " +
+              "border bg-surface-overlay px-3 py-2 type-caption text-content shadow-overlay " +
               (bubble.isMention ? "border-selected border-2 " : "border-default "),
             style: { right: `${right}px`, bottom, zIndex: String(index + 1) },
             onclick: () => attrs.onOpen(bubble.speaker),
@@ -104,7 +104,7 @@ export const BubbleLayer: m.Component<BubbleLayerAttrs> = {
             ),
             m("span", {
               class:
-                "bubble-arrow pointer-events-none absolute -bottom-1.5 right-4 size-3 rotate-45 border-r border-b bg-surface-raised " +
+                "bubble-arrow pointer-events-none absolute -bottom-1.5 right-4 size-3 rotate-45 border-r border-b bg-surface-overlay " +
                 (bubble.isMention ? "border-selected" : "border-default"),
             }),
           ],

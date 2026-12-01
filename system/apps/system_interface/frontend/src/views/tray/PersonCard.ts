@@ -91,7 +91,6 @@ function statusDotClass(state: ReturnType<typeof presenceStateOf>): string {
   }
 }
 
-
 /** The header's line of what they are looking at, or null when there is nothing to say. */
 function lookingAtLine(looking: LookingAt, isIdle: boolean): m.Vnode {
   return m("div", { class: "mt-2 flex flex-col gap-1", "data-tray-card-looking": looking.window.id }, [
@@ -112,20 +111,33 @@ function lookingAtLine(looking: LookingAt, isIdle: boolean): m.Vnode {
 }
 
 /** A desktop row's marks: "There now" where they are, "Viewing" where the viewer is. */
-function desktopMarks(desktop: Desktop, entry: RosterParticipant, theirDesktopId: string | null, activeDesktopId: string | null): m.Children {
+function desktopMarks(
+  desktop: Desktop,
+  entry: RosterParticipant,
+  theirDesktopId: string | null,
+  activeDesktopId: string | null,
+): m.Children {
   return [
     desktop.id === theirDesktopId
       ? m(
           "span",
-          { class: "flex shrink-0 items-center gap-1 type-caption text-content-faint", "data-tray-card-there": desktop.id },
+          {
+            class: "flex shrink-0 items-center gap-1 type-caption text-content-faint",
+            "data-tray-card-there": desktop.id,
+          },
           [
             // Their own colour, the one their picture and the viewing outline wear.
-            m("span", { class: "inline-block size-1.5 shrink-0 rounded-full", style: { backgroundColor: entry.color } }),
+            m("span", {
+              class: "inline-block size-1.5 shrink-0 rounded-full",
+              style: { backgroundColor: entry.color },
+            }),
             "There now",
           ],
         )
       : null,
-    desktop.id === activeDesktopId ? m("span", { class: "shrink-0 type-caption text-content-faint" }, "Viewing") : null,
+    desktop.id === activeDesktopId
+      ? m("span", { class: "shrink-0 type-caption text-content-faint" }, "Viewing")
+      : null,
   ];
 }
 
@@ -189,7 +201,14 @@ export function personCardRows(attrs: PersonCardAttrs): MenuRow[] {
     });
   }
   if (isOwn) {
-    rows.push({ kind: "action", key: "new-desktop", label: "New desktop", icon: "plus", tone: "quiet", onSelect: attrs.onNewDesktop });
+    rows.push({
+      kind: "action",
+      key: "new-desktop",
+      label: "New desktop",
+      icon: "plus",
+      tone: "quiet",
+      onSelect: attrs.onNewDesktop,
+    });
   }
   return rows;
 }

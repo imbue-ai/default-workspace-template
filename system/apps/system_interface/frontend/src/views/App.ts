@@ -312,8 +312,10 @@ export function App(): m.Component<AppAttrs> {
    *  design, so a shield over the pages would swallow the press that its own dismissal needs. */
   function isShieldingOverlayOpen(): boolean {
     // The size menu and a tray card are opened by the pointer resting on their trigger and lay no sheet.
-    return (openMenu !== null && openMenu.kind !== "size" && openMenu.kind !== "tray-card") ||
-      store?.isLauncherOpen() === true;
+    return (
+      (openMenu !== null && openMenu.kind !== "size" && openMenu.kind !== "tray-card") ||
+      store?.isLauncherOpen() === true
+    );
   }
 
   /** Show ``next``'s menu against ``anchor``. A shortcut's menu selects the shortcut on the way:

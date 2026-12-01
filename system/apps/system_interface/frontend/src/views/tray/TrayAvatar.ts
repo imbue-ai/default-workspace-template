@@ -77,7 +77,6 @@ export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {
         {
           class:
             `${base}${MONOGRAM_CLASS}rounded-full bg-surface-raised ` +
-
             (hasPicture ? "text-content-secondary" : "text-primary-content"),
           style,
           "data-tray-avatar": "person",

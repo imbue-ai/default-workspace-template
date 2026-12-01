@@ -318,8 +318,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           "span",
           {
             ...partAttrs("window-title"),
-            class:
-              `window-title ${margin} min-w-0 truncate type-control ` + (isFocused ? "" : "opacity-dimmed"),
+            class: `window-title ${margin} min-w-0 truncate type-control ` + (isFocused ? "" : "opacity-dimmed"),
           },
           title,
         );
@@ -359,9 +358,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               "span",
               {
                 ...partAttrs("window-title"),
-                class:
-                  "window-title ml-1.5 min-w-0 truncate type-control " + (isFocused ? "" : "opacity-dimmed"),
-
+                class: "window-title ml-1.5 min-w-0 truncate type-control " + (isFocused ? "" : "opacity-dimmed"),
               },
               title,
             ),

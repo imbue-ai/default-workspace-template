@@ -80,8 +80,7 @@ export function textPreview(text: string): string {
 // with the menu's corner, and its focus ring. The height is the launcher field's: its rows carry an app's
 // tile, where a menu row carries a glyph.
 const ROW_CLASS =
-  `launcher-row flex h-control-md items-center gap-2 text-left type-body ` +
-  `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
+  `launcher-row flex h-control-md items-center gap-2 text-left type-body ` + `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
 const SHEET_ROW_CLASS =
   `launcher-row flex h-(--desk-phone-row-height) items-center gap-3 text-left type-body ` +
   `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
@@ -103,7 +102,6 @@ function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs)
     class:
       (attrs.isSheet ? SHEET_ROW_CLASS : ROW_CLASS) +
       (isEnabled ? "cursor-pointer text-content active:bg-neutral-pressed " : "cursor-default text-content-faint ") +
-
       // The highlight is the menu's hover tint: the arrow keys move the same mark the pointer does.
       (isHighlighted ? "bg-neutral-hover" : ""),
     onpointerenter: isEnabled ? () => attrs.onHighlight(index) : undefined,

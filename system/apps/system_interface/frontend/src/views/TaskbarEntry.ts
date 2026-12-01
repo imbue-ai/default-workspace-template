@@ -61,7 +61,9 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
           // The chrome's own two control tints and nothing else: the hover one under the pointer, the
           // pressed one held for the window you are in (and for the entry whose menu is open, which is the
           // same statement about the same chip). No border, no elevation -- a tint is the whole of it.
-          (entry.isFocused || isMenuOpen ? "bg-neutral-pressed " : "hover:bg-neutral-hover active:bg-neutral-pressed ") +
+          (entry.isFocused || isMenuOpen
+            ? "bg-neutral-pressed "
+            : "hover:bg-neutral-hover active:bg-neutral-pressed ") +
           // A window's name is a name whichever window you are in: the tint says which is focused and
           // the text stays out of it. Faint is a different thing -- the window is out of sight, not
           // merely not in front -- and it lifts under the pointer, which is the one moment the entry
@@ -88,9 +90,8 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
               // The bar's own quieter cast, the same in every state, selected included: the tint
               // behind the icon is what says selected, and the icon has no reason to sit
               // differently on it.
-              "justify-center shadow-(--desk-taskbar-entry-shadow) rounded-[32%] [&>svg]:size-full " +
+              "justify-center shadow-(--desk-taskbar-entry-shadow) rounded-squircle [&>svg]:size-full " +
               (isDimmed ? "opacity-dimmed group-hover:opacity-100" : ""),
-
           },
           m.trust(appGlyph(entry.app, ENTRY_GLYPH_MARKUP_SIZE)),
         ),

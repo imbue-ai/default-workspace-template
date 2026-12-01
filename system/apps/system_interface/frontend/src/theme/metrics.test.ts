@@ -95,7 +95,6 @@ describe("the theme file", () => {
   });
 });
 
-
 describe("readThemeMetrics", () => {
   it("reads every metric off the computed tokens", () => {
     expect(readThemeMetrics(styleOf(CONTRACT_TOKENS))).toEqual(themeMetricsRecord());

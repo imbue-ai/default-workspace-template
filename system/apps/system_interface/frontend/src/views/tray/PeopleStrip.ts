@@ -107,7 +107,6 @@ export const PeopleStrip: m.Component<PeopleStripAttrs> = {
             onclick: () => {
               if (isClickable) attrs.onPersonClick(entry);
             },
-
           },
           m(TrayAvatar, { entry, sizePx: PERSON_PICTURE_SIZE_PX, isFaded }),
         );

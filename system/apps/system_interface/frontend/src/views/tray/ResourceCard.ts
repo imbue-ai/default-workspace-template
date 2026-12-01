@@ -90,16 +90,24 @@ export function resourceCardRows(attrs: ResourceCardAttrs): MenuRow[] {
         key: `stop:${stop.at}`,
         // The guard's own words, starting with a capital as a row's label does.
         label: stop.what.charAt(0).toUpperCase() + stop.what.slice(1),
-        trailing: m("span", { class: "shrink-0 type-caption text-content-faint" }, formatAgo(stop.at, attrs.now.getTime())),
+        trailing: m(
+          "span",
+          { class: "shrink-0 type-caption text-content-faint" },
+          formatAgo(stop.at, attrs.now.getTime()),
+        ),
         onSelect: () => attrs.onOpen("memory"),
       });
     }
   }
-  rows.push({ kind: "divider" }, {
-    kind: "custom",
-    key: "hint",
-    render: () => m("div", { class: "px-3 py-1 type-caption text-content-faint" }, "Click a row to see what is using it."),
-  });
+  rows.push(
+    { kind: "divider" },
+    {
+      kind: "custom",
+      key: "hint",
+      render: () =>
+        m("div", { class: "px-3 py-1 type-caption text-content-faint" }, "Click a row to see what is using it."),
+    },
+  );
   if (attrs.canChangeSettings) {
     rows.push({ kind: "action", key: "settings", label: "Warnings and settings...", onSelect: attrs.onOpenSettings });
   }

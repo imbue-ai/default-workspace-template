@@ -36,15 +36,13 @@ function chatRows(
   if (chats.length === 0) return [];
   return [
     { kind: "section", label },
-    ...chats.map(
-      (chat): MenuRow => ({
-        kind: "action",
-        key: `chat:${chat.chat_id}`,
-        label: chat.title,
-        icon: { markup: dot },
-        onSelect: () => onOpenChat(chat.chat_id),
-      }),
-    ),
+    ...chats.map((chat): MenuRow => ({
+      kind: "action",
+      key: `chat:${chat.chat_id}`,
+      label: chat.title,
+      icon: { markup: dot },
+      onSelect: () => onOpenChat(chat.chat_id),
+    })),
   ];
 }
 

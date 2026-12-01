@@ -64,7 +64,6 @@ export const ViewingChip: m.Component<ViewingChipAttrs> = {
           },
           STOP_VIEWING_LABEL,
         ),
-
       ],
     );
   },

@@ -90,9 +90,9 @@ describe("FloatingEntries", () => {
   it("does not dim the avatar when its window is away, the way it dims a plain entry", () => {
     const away = { isMinimized: false, isDetached: true } as const;
     const plain = render({ entries: [pinnedEntry(away)] });
-    expect((plain.querySelector('[data-pinned-entry="buddy"]') as HTMLElement).classList.contains("opacity-dimmed")).toBe(
-      true,
-    );
+    expect(
+      (plain.querySelector('[data-pinned-entry="buddy"]') as HTMLElement).classList.contains("opacity-dimmed"),
+    ).toBe(true);
     unmountViews();
 
     const avatar = render({

@@ -1540,7 +1540,6 @@ describe("a tray entry's card", () => {
 });
 
 describe("a page's word that an agent is working in it", () => {
-
   recordResizeObservers();
   afterEach(resetEmbedderRelayForTesting);
 

@@ -237,7 +237,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
                 : state.place.target
               : undefined,
           class:
-            "tour-card fixed z-popover rounded-md border border-default bg-surface-raised p-4 shadow-overlay " +
+            "tour-card fixed z-popover rounded-xl border border-default bg-surface-overlay p-4 shadow-overlay " +
             (size === null ? "invisible" : ""),
           style: { left: `${placement.left}px`, top: `${placement.top}px`, width: `${width}px` },
         },
@@ -246,7 +246,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
             ? null
             : m("span", {
                 "aria-hidden": "true",
-                class: "tour-arrow absolute rotate-45 border border-default bg-surface-raised",
+                class: "tour-arrow absolute rotate-45 border border-default bg-surface-overlay",
                 style: { ...arrow, width: `${ARROW_SIZE_PX}px`, height: `${ARROW_SIZE_PX}px` },
               }),
           m("div", { class: "flex items-start gap-3" }, [
@@ -269,7 +269,7 @@ export function TourCard(): m.Component<TourCardAttrs> {
           ]),
           image === null
             ? null
-            : m("img", { src: image.url, alt: image.alt, class: "mt-3 w-full rounded-sm bg-neutral-hover" }),
+            : m("img", { src: image.url, alt: image.alt, class: "mt-3 w-full rounded-md bg-surface-sunken" }),
           link === null
             ? null
             : m("div", { class: "mt-3 flex justify-end" }, [

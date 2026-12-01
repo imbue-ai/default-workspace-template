@@ -16,22 +16,28 @@
    Their size and selection ring are utilities and a swatch's image is inline, leaving the grids'
    shared feedback here. */
 .modal-card button[aria-pressed] {
-  transition: transform var(--duration-fast) ease-out;
+  transition: transform var(--duration-fast) var(--ease-out);
 }
 
 .modal-card button[aria-pressed]:hover {
   transform: scale(1.08);
 }
 
+/* Pressed: the tile settles back to its resting size under the press. */
+.modal-card button[aria-pressed]:active {
+  transform: none;
+}
+
 /* Both a ring and an outline: a selected swatch's own ring is a ``box-shadow`` utility this rule
    stands in for, and a selected design cell's is a border, so on either the outline still shows
-   the focus beside the selection. */
+   the focus beside the selection. The focus ring's width and colour, clear of the tile by a gap of the dialog's
+   own surface. */
 .modal-card button[aria-pressed]:focus-visible {
-  outline: 2px solid var(--primary-surface);
-  outline-offset: 2px;
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-width);
   box-shadow:
-    0 0 0 2px var(--surface-raised),
-    0 0 0 4px var(--primary-surface);
+    0 0 0 var(--focus-width) var(--surface-overlay),
+    0 0 0 calc(2 * var(--focus-width)) var(--focus-color);
 }
 
 /* The taskbar's entries scroll sideways with no scrollbar of their own; a cut-off entry is what
@@ -53,7 +59,7 @@
 }
 
 [data-fullscreen-window] .backdrop-area {
-  z-index: 1;
+  z-index: var(--layer-content);
 }
 
 /* The closed hand for as long as a window is being dragged by its title bar. The window follows
@@ -76,8 +82,8 @@
 /* Share with its word, in a title bar: tighter than a small button's 12px sides and 6px gap, as Imbue Studio's own
    Share is. Outside the utilities layer, so it wins over the button's own padding and gap. */
 .window-share--labelled {
-  padding-inline: 8px;
-  gap: 4px;
+  padding-inline: calc(2 * var(--space-unit));
+  gap: var(--space-unit);
 }
 
 /* A window travels to its new rectangle rather than appearing at it, so a move the user did not
@@ -104,10 +110,11 @@
   }
 }
 
-/* The phone's sheets rise from the foot of the screen over a scrim that fades in (views/phone/Sheet.ts). */
+/* The phone's sheets rise from the foot of the screen over a scrim that fades in (views/phone/Sheet.ts): the
+   toast's own rise. */
 @keyframes phone-sheet-rise {
   from {
-    transform: translateY(24px);
+    transform: translateY(calc(6 * var(--space-unit)));
     opacity: 0.6;
   }
 }

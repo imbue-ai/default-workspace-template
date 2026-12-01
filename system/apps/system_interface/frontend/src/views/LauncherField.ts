@@ -102,7 +102,11 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
         },
         [
           // The field's one-row height inside its edge, so the mark stays on the first line as the field grows.
-          m("span", { class: "flex h-8 shrink-0 items-center text-content-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
+          m(
+            "span",
+            { class: "flex h-8 shrink-0 items-center text-content-faint" },
+            m.trust(glyph("plus", FIELD_MARK_SIZE)),
+          ),
           m("textarea", {
             rows: 1,
             "aria-label": LAUNCHER_PLACEHOLDER,

@@ -3,7 +3,6 @@
  * and read the card the rows make. Only after ``testing/dom``, which polyfills what mithril reads.
  */
 
-import m from "mithril";
 import { createMenu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { mountView } from "@imbue/workspace-ui/src/testing/mount";
 

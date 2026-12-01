@@ -541,17 +541,14 @@ export function Overview(): m.Component<OverviewAttrs> {
                   m(
                     "span",
                     {
-                      class: "flex items-center justify-center text-inverse-content-secondary hover:text-inverse-content",
+                      class:
+                        "flex items-center justify-center text-inverse-content-secondary hover:text-inverse-content",
                       style: { width: `${size.width * PLUS_WIDTH_SHARE}px`, height: `${size.height}px` },
                     },
                     m.trust(icon("plus", { size: PLUS_GLYPH_SIZE })),
                   ),
                   // No label, but a label's height, so the plus sits level with the thumbnails.
-                  m(
-                    "span",
-                    { "aria-hidden": "true", class: "invisible py-0.5 type-caption" },
-                    "New",
-                  ),
+                  m("span", { "aria-hidden": "true", class: "invisible py-0.5 type-caption" }, "New"),
                 ],
               ),
               attrs.leftBehind.length === 0
@@ -568,7 +565,6 @@ export function Overview(): m.Component<OverviewAttrs> {
                         {
                           class:
                             "shrink-0 type-caption text-inverse-content-secondary [writing-mode:vertical-rl] rotate-180",
-
                         },
                         "Left behind",
                       ),

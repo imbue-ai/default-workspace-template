@@ -32,15 +32,16 @@ export const StartSheet: m.Component<StartSheetAttrs> = {
       {
         name: "start",
         onDismiss,
-        head: m("h2", { class: "m-0 px-4 pt-1.5 pb-2.5 type-heading font-bold text-content" }, START_SHEET_TITLE),
+        head: m("h2", { class: "m-0 px-4 pt-1.5 pb-2.5 type-heading text-content" }, START_SHEET_TITLE),
       },
       [
         m(
           "div",
           {
             class:
-              "mx-3 mb-1.5 flex min-h-11 shrink-0 items-center rounded-xl border border-strong bg-surface-raised px-3 " +
-              "focus-within:border-selected",
+              // A field at the finger's height: the default edge, darker under the pointer, the focus ring on it.
+              "mx-3 mb-1.5 flex min-h-touch shrink-0 items-center rounded-lg border border-default bg-surface-raised px-3 " +
+              "hover:border-strong focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-selected",
           },
           m("textarea", {
             "data-phone-start-field": "",

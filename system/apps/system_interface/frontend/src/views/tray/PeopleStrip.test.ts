@@ -124,7 +124,6 @@ describe("PeopleStrip", () => {
     expect(onmouseleave).toHaveBeenCalledTimes(1);
   });
 
-
   it("rings an entry whose desktop somebody else is viewing, in its colour past the bar's", () => {
     const root = render({ ringed: new Set([bob.key]) });
     const [first, second] = entries(root);

@@ -122,7 +122,7 @@ export function KeyboardSettingsSection(): m.Component {
   function recorderRow(appView: KeybindingAppView, action: KeybindingActionView): m.Children {
     const isOwner = catalog?.is_owner === true;
     const canEverywhere = catalog?.can_save_everywhere === true;
-    return m("div", { class: "mb-2 rounded-xs border border-default p-2", "data-keybinding-recorder": action.id }, [
+    return m("div", { class: "mb-2 rounded-md border border-default p-2", "data-keybinding-recorder": action.id }, [
       m("input", {
         class: "type-body w-full bg-transparent outline-none",
         readonly: true,
@@ -250,9 +250,14 @@ export function KeyboardSettingsSection(): m.Component {
     },
     view() {
       if (loadError !== null) {
-        return m("p", { class: "type-caption text-danger-surface" }, `The shortcuts could not be loaded: ${loadError}`);
+        return m(
+          "p",
+          { class: "type-caption text-danger-surface" },
+          `The shortcuts could not be loaded: ${loadError}`,
+        );
       }
-      if (catalog === null) return m("p", { class: "type-caption text-content-secondary" }, "Loading the shortcuts...");
+      if (catalog === null)
+        return m("p", { class: "type-caption text-content-secondary" }, "Loading the shortcuts...");
       const loaded = catalog;
       return m("div", { class: "mb-3", "data-keyboard-settings": true }, [
         ...loaded.apps

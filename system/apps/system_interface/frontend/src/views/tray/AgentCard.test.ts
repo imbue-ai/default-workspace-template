@@ -25,8 +25,11 @@ function render(overrides: Partial<AgentCardAttrs> = {}): HTMLElement {
 
 /** The labels of the card's sections and rows, in order. */
 function outline(root: HTMLElement): string[] {
-  return Array.from(root.querySelectorAll<HTMLElement>('[data-menu-part="section"], [data-menu-row]')).map((element) =>
-    element.hasAttribute("data-menu-row") ? `row:${element.getAttribute("data-menu-row")}` : `§${element.textContent}`,
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-menu-part="section"], [data-menu-row]')).map(
+    (element) =>
+      element.hasAttribute("data-menu-row")
+        ? `row:${element.getAttribute("data-menu-row")}`
+        : `§${element.textContent}`,
   );
 }
 
