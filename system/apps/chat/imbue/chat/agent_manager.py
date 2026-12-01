@@ -1757,6 +1757,8 @@ class AgentManager:
     _recurrence_settles_by_key: dict[RecurringChatKey, _RecurrenceSettle]
     # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
     _stuck_recurrence_undos_by_key: dict[RecurringChatKey, RecurrenceUndo]
+    # The keys whose stuck undo a call is trying again now, which that call holds for the whole try.
+    _stuck_recurrence_undo_retries: set[RecurringChatKey]
     # The previous agents whose archival failed at a key's commits, which the key's next call archives first.
     _owed_archivals_by_key: dict[RecurringChatKey, tuple[OwedArchival, ...]]
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
@@ -2065,6 +2067,7 @@ class AgentManager:
         manager._recurrence_settles_by_key = {}
         manager._agent_lister = agent_lister
         manager._stuck_recurrence_undos_by_key = {}
+        manager._stuck_recurrence_undo_retries = set()
         manager._owed_archivals_by_key = {}
         manager._seed_carries_in_flight = set()
         manager._title_override_by_chat = {}
@@ -4796,7 +4799,8 @@ class AgentManager:
         """Before a call is taken in, settle a call in flight on the key that no call of this process runs (spec
         section 6.3), and finish what the key's last call left in this process: a commit that could not write the
         record, the archival of a previous agent that failed at its commit, and a stuck undo (spec section 6.2's
-        warning). The refusal of the call when the settle, the commit or the undo fails again, else None."""
+        warning), which the call holds the key for until its try ends. The refusal of the call when the settle, the
+        commit or the undo fails again, or while another call tries the undo, else None."""
         if not self._settle_call_left_in_flight_on_arrival(key):
             return RecurrenceRefused(
                 reason=RecurrenceRefusalReason.CONVERGING,
@@ -4813,8 +4817,15 @@ class AgentManager:
                 detail=f"The last recurrence of the recurring chat {key} started, and its commit is not finished",
             )
         with self._lock:
+            if key in self._stuck_recurrence_undo_retries:
+                return RecurrenceRefused(
+                    reason=RecurrenceRefusalReason.CONVERGING,
+                    detail=f"The last call for the recurring chat {key} is being undone",
+                )
             owed = self._owed_archivals_by_key.pop(key, ())
-            stuck = self._stuck_recurrence_undos_by_key.pop(key, None)
+            stuck = self._stuck_recurrence_undos_by_key.get(key)
+            if stuck is not None:
+                self._stuck_recurrence_undo_retries.add(key)
         runner = self._recurrence_runner() if owed or stuck is not None else None
         still_owed = tuple(archival for archival in owed if runner is not None and not runner.archive_owed(archival))
         if still_owed:
@@ -4822,10 +4833,16 @@ class AgentManager:
                 self._owed_archivals_by_key[key] = (*still_owed, *self._owed_archivals_by_key.get(key, ()))
         if stuck is None or runner is None:
             return None
-        if runner.retry_undo(key, stuck):
+        is_undone = False
+        try:
+            is_undone = runner.retry_undo(key, stuck)
+        finally:
+            with self._lock:
+                self._stuck_recurrence_undo_retries.discard(key)
+                if is_undone and self._stuck_recurrence_undos_by_key.get(key) is stuck:
+                    del self._stuck_recurrence_undos_by_key[key]
+        if is_undone:
             return None
-        with self._lock:
-            self._stuck_recurrence_undos_by_key.setdefault(key, stuck)
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.CONVERGING,
             detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
@@ -4876,6 +4893,7 @@ class AgentManager:
             or key in self._recurrence_calls_by_key
             or key in self._recurrence_settles_by_key
             or key in self._stuck_recurrence_undos_by_key
+            or key in self._stuck_recurrence_undo_retries
         ):
             return None
         running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
