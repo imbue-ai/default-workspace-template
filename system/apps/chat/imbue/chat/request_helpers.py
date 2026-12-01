@@ -14,10 +14,10 @@ from flask import Response
 from flask import request
 from loguru import logger
 from werkzeug.exceptions import HTTPException
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import is_loopback_address
-from workspace_layout.identity import is_loopback_host
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import is_loopback_address
+from imbue.app_sdk.identity import is_loopback_host
 from imbue.app_sdk.routes import error_response
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.errors import ChatAppError
