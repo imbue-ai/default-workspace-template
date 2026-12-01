@@ -2301,6 +2301,29 @@ def running_workspace(
                 chat_state.shutdown()
 
 
+def genuine_user_turn(text: str, event_id: str) -> dict[str, Any]:
+    """The transcript event a harness writes for a message its agent took: a user turn carrying ``text``."""
+    return {
+        "event_id": event_id,
+        "type": "user_message",
+        "role": "user",
+        "content": text,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def turns_of_first_messages(argv_log: Path, agent_id: str) -> list[dict[str, Any]]:
+    """What an agent a stand-in ``mngr`` created wrote for the message its create carried: a user turn carrying it.
+    The message is the create's last argument, and the stand-ins log each call's arguments on one line in
+    ``argv_log``."""
+    lines = argv_log.read_text().splitlines() if argv_log.exists() else []
+    for line in lines:
+        argv = line.split()
+        if argv[:1] == ["create"] and argv[argv.index("--id") + 1] == agent_id and " --message " in line:
+            return [genuine_user_turn(line.split(" --message ", 1)[1], f"turn-first-{agent_id}")]
+    return []
+
+
 class EventsReader(ListTranscriptReader):
     """A transcript double whose events carry the fields the summary freshness rule reads."""
 

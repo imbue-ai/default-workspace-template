@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from imbue.chat.accounts import Account
+from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatRecord
@@ -34,6 +35,7 @@ from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ChatCreationOutcome
@@ -49,6 +51,7 @@ from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.testing import FakeHandoffWorkspace
+from imbue.chat.testing import genuine_user_turn
 from imbue.chat.testing import write_failing_mngr_binary
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -125,6 +128,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         read_record=workspace.read_record,
         read_model_pick=lambda agent_id: None,
         wait_for_sends_to_land=lambda agent_id: None,
+        monotonic=workspace.monotonic,
         end_runners=lambda chat_id: None,
         remove_agent=lambda agent_id: None,
         deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
@@ -272,11 +276,20 @@ def _replacement_in_flight(tmp_path: Path, account: Account, harness: HarnessTyp
 
 
 def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> RecurrenceRunner:
-    """A runner over the stand-in, whose previous agent recorded ``_PREVIOUS_MODEL``; every close it asks of the
-    manager is written down in ``in_flight.told``."""
+    """A runner over the stand-in, whose previous agent recorded ``_PREVIOUS_MODEL`` and whose agents write every send
+    to their transcripts as a user turn carrying it; every close it asks of the manager is written down in
+    ``in_flight.told``."""
     told = in_flight.told
+    workspace = in_flight.workspace
+
+    def deliver_taken_as_a_turn(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        outcome = workspace.deliver(agent_info, text, message_id)
+        workspace.events_by_agent.setdefault(agent_info.id, []).append(genuine_user_turn(text, f"turn-{message_id}"))
+        return outcome
+
     bound: dict[str, Any] = {
-        **_replacement_deps(in_flight.workspace),
+        **_replacement_deps(workspace),
+        "deliver": deliver_taken_as_a_turn,
         "resolve_account": lambda account_id: _OPENAI_ACCOUNT
         if account_id == _OPENAI_ACCOUNT.id
         else _ANTHROPIC_ACCOUNT,
