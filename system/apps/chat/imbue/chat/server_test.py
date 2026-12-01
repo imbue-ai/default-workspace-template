@@ -5635,11 +5635,10 @@ def test_start_unknown_agent_returns_404(client: FlaskClient) -> None:
 
 
 def test_start_invokes_in_process_start_with_agent_name(client: FlaskClient, app: Flask) -> None:
-    """The endpoint delegates to the in-process ``start_agent`` keyed by name.
+    """The endpoint delegates to the in-process additive ``start_agent`` keyed by name.
 
-    Opening a terminal must go through the same in-process mngr start path that
-    messaging an agent uses, so the two cannot diverge. The endpoint therefore
-    calls ``start_agent(<name>)`` rather than shelling out to ``mngr start``.
+    It calls ``start_agent(<name>)`` in this process, so mngr's config, env and cwd apply as
+    they do to every other in-process mngr call here, rather than shelling out to ``mngr start``.
     """
     _register_agent(app, "agent-running", "running-agent", "RUNNING")
 
