@@ -13726,10 +13726,11 @@ def test_a_recurrence_on_an_account_the_call_names_moves_the_chat_onto_that_acco
     assert snapshot is not None and snapshot.active_agent.account_id == codex_account
 
 
-def test_a_recurrence_of_a_stopped_chat_runs_no_stop(
+def test_a_recurrence_of_a_stopped_chat_is_not_busy_and_stops_its_agent_all_the_same(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a stopped chat is not busy, and has no process to stop."""
+    """Spec section 6.1: a stopped chat is not busy. Its agent is stopped again all the same, since its tracked state
+    cannot say a process is gone."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, agent_state="STOPPED")
     try:
@@ -13738,7 +13739,8 @@ def test_a_recurrence_of_a_stopped_chat_runs_no_stop(
         chat.manager.stop()
 
     assert answer.answer.is_busy_replaced is False
-    assert [line.split()[0] for line in mngr.lines()] == ["rename", "create", "deliver", "rename"]
+    assert [line.split()[0] for line in mngr.lines()] == ["stop", "rename", "create", "deliver", "rename"]
+    assert mngr.lines()[0] == f"stop {_DIGEST_CHAT_NAME}"
 
 
 def test_a_recurrence_that_may_interrupt_replaces_a_working_chat_and_says_so(
