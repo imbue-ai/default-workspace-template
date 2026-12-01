@@ -16692,3 +16692,32 @@ def test_a_call_left_in_flight_is_settled_only_once_mngrs_agents_are_read_which_
     assert entry_before_the_listing == left.entry and mngr_lines_before_the_listing == []
     assert mngr.lines() == [f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"]
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+
+
+# The first call's thread ends on the error by design, which pytest would otherwise report as unhandled.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_call_whose_thread_died_is_settled_by_the_keys_next_call_which_is_then_taken_in(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2 and the ledger's note for piece 3e: a call of this process whose thread died left its entry
+    in flight, which no call of this process runs any more. The key's next call settles it first, here by undoing
+    it, and is then taken in as usual."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.note_agent_list_known()
+    mngr_binary = Path(mngr.binary)
+    mngr_binary.chmod(0o644)
+    try:
+        with pytest.raises(ProcessSetupError):
+            chat.manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        entry_left_in_flight = chat.pointer_store.read().chats[_DIGEST_KEY]
+        mngr_binary.chmod(0o755)
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record = _wait_until_the_record_carries_no_replacement(chat.record_store, chat.chat_id)
+    finally:
+        mngr_binary.chmod(0o755)
+        chat.manager.stop()
+
+    assert entry_left_in_flight.in_flight is not None
+    assert answer.answer.recurrence == 2
+    assert [agent.agent_id for agent in record.agents] == [chat.chat_id, answer.answer.agent_id]
