@@ -35,22 +35,36 @@ export const ENGINE_PROTOCOL_VERSION = 1;
 
 type Fields = Record<string, unknown>;
 
+function isFields(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isTimedWord(value: unknown): boolean {
+  return isFields(value) && typeof value.text === "string" && isCount(value.startSeconds) && isCount(value.endSeconds);
+}
+
 // One check per message, keyed by its type, so a message added above does not compile until it has one here.
 const WORKER_MESSAGE_CHECKS: { readonly [Type in WorkerMessage["type"]]: (fields: Fields) => boolean } = {
-  hello: () => true,
-  progress: () => true,
+  hello: ({ loaded }) => loaded === null || (isFields(loaded) && typeof loaded.engineId === "string"),
+  progress: ({ loadedBytes, totalBytes }) => isCount(loadedBytes) && isCount(totalBytes),
   loading: () => true,
-  ready: () => true,
-  "load-error": () => true,
+  ready: ({ engineId }) => typeof engineId === "string",
+  "load-error": ({ message, filePath }) =>
+    typeof message === "string" && (filePath === null || typeof filePath === "string"),
   unloaded: () => true,
-  result: () => true,
-  "transcribe-error": () => true,
+  result: ({ id, text, words }) =>
+    isCount(id) && typeof text === "string" && (words === null || (Array.isArray(words) && words.every(isTimedWord))),
+  "transcribe-error": ({ id, message }) => isCount(id) && typeof message === "string",
 };
 
 /** Whether ``value`` is one of the worker's messages, whole: for a sender outside the page's own build. */
 export function isWorkerMessage(value: unknown): value is WorkerMessage {
-  if (typeof value !== "object" || value === null) return false;
-  const fields = value as Fields;
+  if (!isFields(value)) return false;
+  const fields = value;
   const { type } = fields;
   if (typeof type !== "string" || !Object.prototype.hasOwnProperty.call(WORKER_MESSAGE_CHECKS, type)) return false;
   return WORKER_MESSAGE_CHECKS[type as WorkerMessage["type"]](fields);
