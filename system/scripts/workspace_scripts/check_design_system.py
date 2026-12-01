@@ -200,6 +200,9 @@ def _find_in_line(code: str, is_css: bool, is_markup: bool) -> str | None:
         return None
     for match in _ARBITRARY_PATTERN.finditer(code):
         prefix, value = match.group(2), match.group(3)
+        # A breakpoint (@max-[620px]:, min-[480px]:) is layout, not a look.
+        if code[match.end() : match.end() + 1] == ":":
+            continue
         if prefix in _GEOMETRY_PREFIXES or value.startswith("var(--") and "," not in value:
             continue
         return f"an arbitrary value ({prefix}-[{value}]); use the token for it"
