@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from oom_priority.processes import chat_agent_id, is_code_checker
+from oom_priority.processes import ProcessRole, chat_agent_id, command_role
 
 from system_monitor.tail import read_tail
 
@@ -100,8 +100,11 @@ def describe_command(command: str, names: dict[str, str]) -> str:
             if agent_id in names
             else "a chat's agent"
         )
-    if is_code_checker(first):
-        return "a code checker"
+    role = command_role(first.split())
+    if role is ProcessRole.LANGUAGE_SERVER:
+        return "a language server"
+    if role is ProcessRole.CHECK:
+        return "a test run or code check"
     if "tilion" in first or "chrom" in first:
         return "a browser"
     return (

@@ -413,17 +413,18 @@
   function usageTag(g) {
     if (g.id === "scratch") return `of ${size(g.limit)} limit`;
     if (g.hint) return g.hint;
-    if (!["chats", "checkers", "apps"].includes(g.id)) return "";
+    if (!["chats", "language_servers", "checks", "apps"].includes(g.id)) return "";
     return g.items.length ? `${g.items.length} running` : "none running";
   }
-  // A row that lists nothing and holds nothing says nothing worth a line: Code checkers and Your
+  // A row that lists nothing and holds nothing says nothing worth a line: Language servers, Tests and checks, and Your
   // apps are left out until something runs under them.
-  const shownRows = (usage) => usage.filter((g) => !(["checkers", "apps"].includes(g.id) && !g.items.length && !g.bytes));
+  const shownRows = (usage) => usage.filter((g) => !(["language_servers", "checks", "apps"].includes(g.id) && !g.items.length && !g.bytes));
   // What each kind of Stop button asks before it acts, and what it is called.
   const STOP_WORDS = {
     chat: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat? Its next message starts it again." },
     worker: { verb: "Stop", busy: "Stopping…", ask: "Stop this background agent? Its work so far is kept." },
-    checkers: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's code checkers? The chat starts them again when it needs them." },
+    "language-servers": { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's language servers? The chat starts them again when it needs them." },
+    checks: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's tests and checks? The chat sees them fail." },
     app: { verb: "Quit", busy: "Quitting…", ask: "Quit this app? Its windows close, and opening it starts it again." },
     browser: { verb: "Stop", busy: "Stopping…", ask: "Stop this browser? Its tabs come back the next time it starts." },
   };
@@ -455,37 +456,48 @@
 
   // The Stop button turns into a question in its own cell; the answer posts the stop and the
   // next refresh shows the row gone (or the refusal, in its place, until the next rebuild).
+  // Something in use (a busy chat, a test run, the Screen an agent drives) is refused until the
+  // user, told what it is doing, confirms again; that second answer posts the stop with force.
   function askToStop(button) {
     const cell = button.parentElement, words = STOP_WORDS[button.dataset.kind];
     const restore = () => { cell.classList.remove("asking"); cell.innerHTML = ""; cell.appendChild(button); };
+    const ask = (question, verb, force) => {
+      cell.innerHTML = `<span class="confirm"><span>${esc(question)}</span><button type="button" class="btn danger">${esc(verb)}</button><button type="button" class="btn">Cancel</button></span>`;
+      const [go, cancel] = cell.querySelectorAll("button");
+      cancel.addEventListener("click", restore);
+      go.addEventListener("click", async () => {
+        go.disabled = cancel.disabled = true;
+        go.textContent = words.busy;
+        let failure = "", inUse = "";
+        try {
+          const res = await fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: button.dataset.kind, id: button.dataset.id, force }) });
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            if (body.needs_force && !force) inUse = body.detail;
+            else failure = body.detail || `Could not ${words.verb.toLowerCase()} it (${res.status})`;
+          }
+        } catch (e) { failure = `Could not ${words.verb.toLowerCase()} it: the workspace did not answer`; }
+        if (inUse) ask(`${inUse}. ${words.verb} it anyway?`, `${words.verb} anyway`, true);
+        else if (failure) { cell.innerHTML = `<span class="confirm"><span class="err">${esc(failure)}</span><button type="button" class="btn">OK</button></span>`; cell.querySelector("button").addEventListener("click", restore); }
+        else { tableShapes[button.closest("table").id] = null; refresh(); }
+      });
+    };
     cell.classList.add("asking");
-    cell.innerHTML = `<span class="confirm"><span>${esc(words.ask)}</span><button type="button" class="btn danger">${words.verb}</button><button type="button" class="btn">Cancel</button></span>`;
-    const [go, cancel] = cell.querySelectorAll("button");
-    cancel.addEventListener("click", restore);
-    go.addEventListener("click", async () => {
-      go.disabled = cancel.disabled = true;
-      go.textContent = words.busy;
-      let failure = "";
-      try {
-        const res = await fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: button.dataset.kind, id: button.dataset.id }) });
-        if (!res.ok) failure = ((await res.json().catch(() => ({}))).detail) || `Could not ${words.verb.toLowerCase()} it (${res.status})`;
-      } catch (e) { failure = `Could not ${words.verb.toLowerCase()} it: the workspace did not answer`; }
-      if (failure) { cell.innerHTML = `<span class="confirm"><span class="err">${esc(failure)}</span><button type="button" class="btn">OK</button></span>`; cell.querySelector("button").addEventListener("click", restore); }
-      else { tableShapes[button.closest("table").id] = null; refresh(); }
-    });
+    ask(words.ask, words.verb, false);
   }
 
   // What the user can do about the largest kind of memory they can free (the memory view's note).
   const ADVICE_MIN_BYTES = 100 * 2 ** 20;
   function freeingAdvice(usage) {
-    const freeable = usage.filter((g) => ["chats", "apps", "checkers", "scratch"].includes(g.id)).map((g) => ({ id: g.id, bytes: g.bytes }));
+    const freeable = usage.filter((g) => ["chats", "apps", "language_servers", "checks", "scratch"].includes(g.id)).map((g) => ({ id: g.id, bytes: g.bytes }));
     if (!freeable.length) return "";
     const top = freeable.reduce((a, b) => (b.bytes > a.bytes ? b : a));
     if (top.bytes < ADVICE_MIN_BYTES) return "";
     return {
       chats: " Chats are using the most memory. Stopping chats you aren't using frees memory.",
       apps: " Your apps are using the most memory. Quitting apps you aren't using frees memory.",
-      checkers: " Code checkers are using the most memory. Asking an agent to stop its code checkers, or stopping its chat, frees memory.",
+      language_servers: " Language servers are using the most memory. Stopping a chat's language servers, or the chat, frees memory.",
+      checks: " Tests and checks are using the most memory. They end on their own when they finish; stopping one ends it sooner.",
       scratch: ` Temporary files are using ${size(top.bytes)}. They're cleared when the workspace restarts.`,
     }[top.id];
   }
@@ -584,7 +596,7 @@
       const byCpu = hasCpu
         ? shownRows(s.usage).filter((g) => g.cpu !== null && g.cpu !== undefined).sort((a, b) => b.cpu - a.cpu)
           .map((g) => ({ ...g, items: [...g.items].sort((a, b) => (b.cpu || 0) - (a.cpu || 0)) }))
-        : shownRows(s.usage).filter((g) => ["chats", "checkers", "workspace", "apps"].includes(g.id));
+        : shownRows(s.usage).filter((g) => ["chats", "language_servers", "checks", "workspace", "apps"].includes(g.id));
       renderUsage("cpu-table", byCpu, ["cpu"]);
       renderEvents("busy", s.events.filter((e) => e.kind === "busy"), "No busy stretches in the last 24 hours.");
       drawChart("cpu");

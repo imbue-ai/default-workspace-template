@@ -1,38 +1,42 @@
-"""Tests for the workspace memory command, against a fake ``/proc``, a fake ``mngr list`` and fake
-Screen-service and shell answers (all injected through ``Sources``)."""
+"""Tests for the workspace memory command, against a fake ``/proc`` and fake chat-app, Screen-service and shell
+answers (all injected through ``Sources``)."""
 
 import json
 import os
 import re
-import string
 import subprocess
 import sys
 import urllib.error
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 import pytest
 import workspace_memory
-from chat_background_tasks import markers
-from chat_background_tasks.testing import runner_task
-from imbue.chat.config import DEFAULT_CHAT_DATA_DIR
-from imbue.chat.main_chat import MAIN_CHAT_FILENAME, MainChatStore
-from imbue.chat.primitives import ChatId
-from imbue.mngr.cli.field_catalog import FieldContext, build_list_field_catalog
-from mngr_cli_contract.contract import assert_mngr_argv_valid
+from oom_priority import owners
 from oom_priority.meminfo import HOST_MEMINFO_MAX_AGE_SECONDS
-from oom_priority.stopping import StopKind, StopRefusedError
-from oom_priority.testing import FAKE_BOOT_ID, write_fake_process
+from oom_priority.stopping import StopKind, StopNeedsForceError, StopRefusedError
+from oom_priority.testing import (
+    FAKE_BOOT_ID,
+    chat_app_agent,
+    fake_stop_routes,
+    screen_state,
+    write_fake_process,
+)
 
 _SCRIPT = Path(__file__).parent / "workspace_memory.py"
 
 _NOW = datetime(2026, 9, 24, 12, 0, tzinfo=timezone.utc)
+_CHAT_URL = "http://chat.test"
 _SCREEN_URL = "http://screen.test"
 _SHELL_URL = "http://shell.test"
+_AGENTS_URL = f"{_CHAT_URL}{owners.AGENTS_ROUTE}"
+_SCREEN_STATE_URL = f"{_SCREEN_URL}{owners.SCREEN_STATE_ROUTE}"
 _PROFILE_ROOT = "/home/user/.mngr/browser-profiles"
+_IN_USE_AGENT = (
+    "mid-turn or waiting on a background task: stopping it interrupts that work"
+)
 
 
 def _fake_process(
@@ -78,45 +82,6 @@ def _write_meminfo(proc_dir: Path, fields: Mapping[str, int]) -> None:
     )
 
 
-def _agent_record(
-    name: str,
-    state: str,
-    labels: Mapping[str, str],
-    last_activity: datetime,
-    pid: int | None = None,
-    provider: str = "local",
-) -> dict[str, Any]:
-    """One agent as mngr holds it (``AgentDetails``' shape, for the fields the template names)."""
-    return {
-        "id": f"agent-{uuid4().hex}",
-        "name": name,
-        "type": "claude",
-        "state": state,
-        "pid": pid,
-        "start_time": last_activity - timedelta(hours=1),
-        "user_activity_time": None,
-        "agent_activity_time": last_activity,
-        "idle_seconds": 1.0,
-        "labels": dict(labels),
-        "host": {"id": "host-1", "name": "localhost", "provider_name": provider},
-    }
-
-
-def _render_like_mngr(template: str, record: Mapping[str, Any]) -> str:
-    """Render one agent through a ``mngr list --format`` template the way the pinned mngr does: a dotted
-    field walks nested fields and label keys, and a null field or an absent label renders empty."""
-    parts: list[str] = []
-    for literal, field, _, _ in string.Formatter().parse(template):
-        parts.append(literal)
-        if field is None:
-            continue
-        value: Any = record
-        for key in field.split("."):
-            value = value.get(key) if isinstance(value, dict) else None
-        parts.append("" if value is None else str(value))
-    return "".join(parts)
-
-
 def _register_pid(runtime_dir: Path, pid: int, agent_id: str) -> None:
     """Register ``pid`` for ``agent_id`` as started at tick ``pid`` in this boot, matching ``_fake_process``."""
     directory = runtime_dir / "agent_pids"
@@ -134,41 +99,12 @@ def _register_pid(runtime_dir: Path, pid: int, agent_id: str) -> None:
     )
 
 
-class _FakeMngr:
-    """Stands in for running ``mngr list``: renders each record through the ``--format`` template it is
-    given, keeping only the ``--provider`` asked for; or raises the given error."""
+def _engaged(ago: timedelta) -> float:
+    return (_NOW - ago).timestamp()
 
-    def __init__(
-        self,
-        records: Sequence[Mapping[str, Any]],
-        returncode: int = 0,
-        stderr: str = "",
-        error: Exception | None = None,
-        extra_lines: Sequence[str] = (),
-    ) -> None:
-        self.records = records
-        self.returncode = returncode
-        self.stderr = stderr
-        self.error = error
-        self.extra_lines = extra_lines
 
-    def __call__(
-        self, argv: Sequence[str], timeout_seconds: float
-    ) -> "subprocess.CompletedProcess[str]":
-        if self.error is not None:
-            raise self.error
-        options = dict(zip(argv[2::2], argv[3::2]))
-        provider = options.get("--provider")
-        listed = [
-            r
-            for r in self.records
-            if provider is None or r["host"]["provider_name"] == provider
-        ]
-        rendered = [_render_like_mngr(options["--format"], record) for record in listed]
-        stdout = "".join(f"{line}\n" for line in [*rendered, *self.extra_lines])
-        return subprocess.CompletedProcess(
-            list(argv), self.returncode, stdout=stdout, stderr=self.stderr
-        )
+def _listing(*agents: Mapping[str, Any]) -> dict[str, object]:
+    return {"agents": list(agents)}
 
 
 class _FakeHttp:
@@ -190,6 +126,13 @@ class _FakeHttp:
         return answer
 
 
+def _http(answers: Mapping[str, object]) -> _FakeHttp:
+    """The answers given, over a chat app that lists no agents and a Screen nobody drives."""
+    return _FakeHttp(
+        {_AGENTS_URL: _listing(), _SCREEN_STATE_URL: screen_state(), **answers}
+    )
+
+
 def _fleet(*browsers: Mapping[str, object]) -> dict[str, object]:
     return {
         "browsers": list(browsers),
@@ -205,7 +148,7 @@ def _browser(
     return {
         "id": name,
         "lifecycle": lifecycle,
-        "controller": None,
+        "controller": "nobody",
         "owner_agent_id": None,
         "owner_name": None,
         "human_pinned": False,
@@ -216,6 +159,21 @@ def _browser(
             for i, (url, active) in enumerate(tabs)
         ],
     }
+
+
+def _browser_process(
+    proc: Path, pid: int, name: str, anonymous_kib: int, ppid: int = 1
+) -> None:
+    _fake_process(
+        proc,
+        pid,
+        anonymous_kib,
+        ppid=ppid,
+        argv=(
+            "tilion",
+            f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-{name}",
+        ),
+    )
 
 
 def _app(
@@ -248,18 +206,11 @@ def _inventory(
     }
 
 
-def _never_busy(chat_id: str) -> bool:
-    return False
-
-
 def _sources(
     proc_dir: Path,
-    mngr: _FakeMngr,
     http: _FakeHttp,
-    is_chat_busy: Callable[[str], bool] = _never_busy,
     supervised_pids: Mapping[str, int] | None = None,
     host_meminfo: Path | None = None,
-    main_chat_file: Path | None = None,
     earlyoom_program_conf: Path | None = None,
     scratch_kib: int | None = None,
 ) -> workspace_memory.Sources:
@@ -269,27 +220,37 @@ def _sources(
         earlyoom_program_conf=earlyoom_program_conf
         if earlyoom_program_conf is not None
         else proc_dir / "absent-earlyoom.conf",
-        run_command=mngr,
         fetch_json=http,
         read_supervised_pids=lambda: dict(supervised_pids or {}),
         read_scratch_kib=lambda: scratch_kib,
+        chat_app_url=_CHAT_URL,
         screen_service_url=_SCREEN_URL,
         shell_url=_SHELL_URL,
         now=_NOW,
-        is_chat_busy=is_chat_busy,
-        main_chat_file=main_chat_file
-        if main_chat_file is not None
-        else proc_dir / "absent-main-chat",
     )
 
 
-def _write_marker(root: Path, chat_id: str, pid: int) -> None:
-    """A ``run_in_background`` marker for ``chat_id``, written by the library that owns the format."""
-    markers.write_marker(
-        root,
-        chat_id,
-        runner_task(f"task-{uuid4().hex[:8]}", "2026-09-24T10:00:00+00:00", pid=pid),
-    )
+def _rows_by_group(printed: str) -> dict[str, list[list[str]]]:
+    """The rows ``list --stoppable`` prints under each of its three headings, by the heading's first words."""
+    groups: dict[str, list[list[str]]] = {}
+    current: list[list[str]] | None = None
+    for line in printed.splitlines():
+        for heading in ("Can be stopped", "On screen now", "In use"):
+            if line.startswith(heading):
+                current = groups.setdefault(heading, [])
+                break
+        else:
+            if (
+                current is not None
+                and line.startswith("  ")
+                and not line.startswith("  KIND")
+            ):
+                cells = re.split(r" {2,}", line.strip())
+                if cells != ["none"]:
+                    current.append(cells)
+            elif not line.strip():
+                current = None
+    return groups
 
 
 @pytest.fixture
@@ -299,7 +260,7 @@ def runtime_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return runtime
 
 
-def test_lists_idle_chats_and_workers_with_last_activity_and_the_memory_of_their_process_trees(
+def test_lists_chats_and_workers_with_their_last_engagement_and_the_memory_of_their_process_trees(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
@@ -311,44 +272,43 @@ def test_lists_idle_chats_and_workers_with_last_activity_and_the_memory_of_their
             "MemAvailable": 300 * 1024,
         },
     )
-    chat_activity = _NOW - timedelta(hours=2, minutes=5)
-    chat = _agent_record(
-        "chat-a",
-        "WAITING",
-        {"user_created": "true", "display_name": "Trip plan"},
-        chat_activity,
-        100,
-    )
-    worker = _agent_record(
-        "fix-login",
-        "WAITING",
-        {"agent_created": "true"},
-        _NOW - timedelta(minutes=30),
-        200,
-    )
-    # The chat's harness runs a second registered process (codex's app-server) mngr does not report.
+    # The chat's harness runs two registered processes (codex and its app-server), one with a child.
     _fake_process(proc, 100, 1000)
     _fake_process(proc, 101, 500, ppid=100)
     _fake_process(proc, 150, 700)
-    _register_pid(runtime_dir, 150, str(chat["id"]))
-    _register_pid(runtime_dir, 151, str(chat["id"]))  # exited: no /proc entry
+    _register_pid(runtime_dir, 100, "agent-chat")
+    _register_pid(runtime_dir, 150, "agent-chat")
+    _register_pid(runtime_dir, 151, "agent-chat")  # exited: no /proc entry
     _fake_process(proc, 200, 300)
+    _register_pid(runtime_dir, 200, "agent-worker")
+    listing = _listing(
+        chat_app_agent(
+            "agent-chat",
+            name="chat-a",
+            title="Trip plan",
+            last_engaged_at=_engaged(timedelta(hours=2, minutes=5)),
+        ),
+        chat_app_agent(
+            "agent-worker",
+            name="fix-login",
+            kind="worker",
+            last_engaged_at=_engaged(timedelta(minutes=30)),
+        ),
+    )
 
     report = workspace_memory.collect_report(
         _sources(
-            proc,
-            _FakeMngr([chat, worker]),
-            _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}),
+            proc, _http({_AGENTS_URL: listing, f"{_SCREEN_URL}/browsers": _fleet()})
         )
     )
 
     agents = report.agents.candidates
     assert agents is not None
-    assert [(a.kind, a.name, a.display_name) for a in agents] == [
+    assert [(a.kind, a.name, a.title) for a in agents] == [
         ("chat", "chat-a", "Trip plan"),
         ("worker", "fix-login", None),
     ]
-    assert agents[0].last_activity == chat_activity
+    assert agents[0].last_engaged_at == _NOW - timedelta(hours=2, minutes=5)
     assert agents[0].pids == (100, 150)
     assert agents[0].anonymous_kib == 2200
     assert agents[1].anonymous_kib == 300
@@ -357,10 +317,13 @@ def test_lists_idle_chats_and_workers_with_last_activity_and_the_memory_of_their
     assert printed.splitlines()[0] == (
         f"Free memory: 300 MiB (MemAvailable from {proc / 'meminfo'}; MemTotal 4096 MiB)"
     )
-    assert ["chat", "chat-a", "Trip plan", "2 MiB", "idle 2h 05m"] in _cells(printed)
+    assert _rows_by_group(printed)["Can be stopped"] == [
+        ["chat", "chat-a", "Trip plan", "2 MiB", "last engaged 2h 05m ago"],
+        ["worker", "fix-login", "-", "0 MiB", "last engaged 30m ago"],
+    ]
 
 
-def test_lists_only_idle_local_chats_and_workers_never_infrastructure_or_active_agents(
+def test_a_busy_agent_is_offered_only_with_force_and_the_main_chat_services_agent_and_a_room_never(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
@@ -374,82 +337,66 @@ def test_lists_only_idle_local_chats_and_workers_never_infrastructure_or_active_
         (5, ("python3", "-m", "imbue.chat.server")),
     ):
         _fake_process(proc, pid, 900_000, argv=argv)
-    old = _NOW - timedelta(days=2)
-    records = [
-        _agent_record("busy-chat", "RUNNING", {"user_created": "true"}, old, 10),
-        _agent_record(
-            "just-answered",
-            "WAITING",
-            {"user_created": "true"},
-            _NOW - timedelta(minutes=5),
-            11,
+    agents = [
+        chat_app_agent("agent-busy", name="busy-chat", is_busy=True),
+        # Engaged a moment ago, yet idle: how recently is shown, and never decides.
+        chat_app_agent(
+            "agent-fresh",
+            name="just-answered",
+            last_engaged_at=_engaged(timedelta(minutes=5)),
         ),
-        _agent_record(
-            "services",
-            "WAITING",
-            {"is_primary": "true", "user_created": "true"},
-            old,
-            12,
-        ),
-        _agent_record("caretaker", "WAITING", {"automation": "caretaker"}, old, 13),
-        _agent_record("stopped-chat", "STOPPED", {"user_created": "true"}, old),
-        _agent_record("done-worker", "DONE", {"agent_created": "true"}, old),
-        _agent_record(
-            "remote-chat",
-            "WAITING",
-            {"user_created": "true"},
-            old,
-            14,
-            provider="modal",
-        ),
-        # No activity time at all, so nothing says it has sat idle.
-        {
-            **_agent_record("no-times", "WAITING", {"user_created": "true"}, old, 15),
-            "start_time": None,
-            "agent_activity_time": None,
-        },
-        _agent_record(
-            "background-chat", "RUNNING_BACKGROUND", {"user_created": "true"}, old, 16
-        ),
-        _agent_record(
-            "unknown-type",
-            "RUNNING_UNKNOWN_AGENT_TYPE",
-            {"agent_created": "true"},
-            old,
-            17,
-        ),
-        _agent_record("replaced-chat", "REPLACED", {"user_created": "true"}, old, 18),
-        _agent_record("unread-chat", "UNKNOWN", {"user_created": "true"}, old, 19),
+        chat_app_agent("agent-services", name="services", kind="primary"),
+        chat_app_agent("agent-room", name="lounge", kind="room"),
+        chat_app_agent("agent-main", name="main", is_main_chat=True),
+        chat_app_agent("agent-stopped", name="stopped-chat", state="STOPPED"),
+        chat_app_agent("agent-done", name="done-worker", kind="worker", state="DONE"),
+        # No process of it runs here (another provider's, or one that never started).
+        chat_app_agent("agent-remote", name="remote-chat"),
+        chat_app_agent("agent-worker", name="fix-login", kind="worker", is_busy=True),
+        chat_app_agent("agent-new", name="never-engaged"),
     ]
+    for pid, agent_id in (
+        (10, "agent-busy"),
+        (11, "agent-fresh"),
+        (12, "agent-services"),
+        (13, "agent-room"),
+        (14, "agent-main"),
+        (15, "agent-stopped"),
+        (16, "agent-worker"),
+        (17, "agent-new"),
+    ):
+        _fake_process(proc, pid, 100 + pid)
+        _register_pid(runtime_dir, pid, agent_id)
 
     report = workspace_memory.collect_report(
         _sources(
-            proc, _FakeMngr(records), _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()})
+            proc,
+            _http(
+                {_AGENTS_URL: _listing(*agents), f"{_SCREEN_URL}/browsers": _fleet()}
+            ),
         )
     )
 
-    assert report.agents.candidates == ()
-    assert report.browsers.candidates == ()
-    # The chats still holding memory are listed with why they are not candidates; infrastructure,
-    # an automation, a stopped or done agent and another provider's agent are not.
-    assert report.agents.others is not None
-    assert [(e.name, e.why) for e in report.agents.others] == [
-        ("busy-chat", "mid-turn"),
-        ("just-answered", "in use: active 5m ago"),
-        ("no-times", "no activity time to judge it by"),
+    assert report.agents.candidates is not None
+    assert [(a.name, a.verdict.allowance.value) for a in report.agents.candidates] == [
+        ("never-engaged", "yes"),
+        ("fix-login", "in use"),
+        ("just-answered", "yes"),
+        ("busy-chat", "in use"),
+    ]
+    assert [(e.kind, e.name, e.why) for e in report.agents.others] == [
         (
-            "background-chat",
-            "waiting on a background task, which will start its next turn",
+            "chat",
+            "stopped-chat",
+            "the chat app reports it STOPPED, yet its processes are running",
         ),
         (
-            "unknown-type",
-            "running, but of an agent type mngr does not know, so whether it is mid-turn is unknown",
+            "chat",
+            "main",
+            "the main chat: the chat app starts it again as soon as it stops",
         ),
-        ("replaced-chat", "another program runs in its window"),
-        (
-            "unread-chat",
-            "its state could not be read, so whether it is mid-turn is unknown",
-        ),
+        ("room", "lounge", "a room's reader, not an agent's chat"),
+        ("services agent", "services", "the workspace's own services agent"),
     ]
     # What nothing above started is counted by its command, so the list still adds up.
     assert {e.name: e.anonymous_kib for e in report.unowned} == {
@@ -457,162 +404,64 @@ def test_lists_only_idle_local_chats_and_workers_never_infrastructure_or_active_
         "Internal system": 1_800_000,
         "Other": 1_800_000,
     }
-    printed = workspace_memory.render_stoppable(report)
-    assert "no window shows):\n  none\n" in printed
-    assert "not enough):\n  none\n" in printed
-
-
-def test_an_agent_whose_chat_waits_on_a_background_task_is_not_a_candidate(
-    tmp_path: Path, runtime_dir: Path
-) -> None:
-    proc = tmp_path / "proc"
-    _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 100 * 1024})
-    old = _NOW - timedelta(hours=2)
-    lead = _agent_record("lead", "WAITING", {"user_created": "true"}, old, 10)
-    # A chat's successor carries the chat's id as a label; its markers are filed under that id, not its own.
-    successor = _agent_record(
-        "successor",
-        "WAITING",
-        {"user_created": "true", "chat_id": "agent-chat-1"},
-        old,
-        11,
-    )
-    worker = _agent_record("fix-login", "WAITING", {"agent_created": "true"}, old, 12)
-    finished = _agent_record("finished", "WAITING", {"agent_created": "true"}, old, 13)
-    for pid in (10, 11, 12, 13):
-        _fake_process(proc, pid, 100)
-    root = tmp_path / "background_tasks"
-    _write_marker(root, str(lead["id"]), os.getpid())
-    _write_marker(root, "agent-chat-1", os.getpid())
-    _write_marker(root, str(worker["id"]), os.getpid())
-    # A marker whose runner has exited is stale: that chat is no longer busy.
-    exited = subprocess.Popen([sys.executable, "-c", "pass"])
-    exited.wait()
-    _write_marker(root, str(finished["id"]), exited.pid)
-    is_chat_busy = workspace_memory.busy_chat_check(
-        {markers.MARKER_ROOT_ENV: str(root)}
-    )
-    mngr = _FakeMngr([lead, successor, worker, finished])
-
-    report = workspace_memory.collect_report(
-        _sources(
-            proc, mngr, _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}), is_chat_busy
-        )
-    )
-
-    assert report.agents.candidates is not None
-    assert [a.name for a in report.agents.candidates] == ["finished"]
-    assert report.agents.others is not None
-    assert {(e.name, e.why, e.anonymous_kib) for e in report.agents.others} == {
-        (name, "waiting on a background task, which will start its next turn", 100)
-        for name in ("lead", "successor", "fix-login")
-    }
-
-
-def test_the_main_chat_is_never_a_candidate_because_the_chat_app_starts_it_again(
-    tmp_path: Path, runtime_dir: Path
-) -> None:
-    proc = tmp_path / "proc"
-    _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 100 * 1024})
-    old = _NOW - timedelta(hours=2)
-    # The main chat has handed off once, so its live agent carries the chat's id as a label.
-    main_chat = _agent_record(
-        "main-successor",
-        "WAITING",
-        {"user_created": "true", "chat_id": "agent-main-chat"},
-        old,
-        10,
-    )
-    other_chat = _agent_record(
-        "trip-plan", "WAITING", {"user_created": "true"}, old, 11
-    )
-    for pid in (10, 11):
-        _fake_process(proc, pid, 100)
-    # Written by the chat app's own store, so the file's place and shape are the ones it keeps.
-    MainChatStore(path=tmp_path / DEFAULT_CHAT_DATA_DIR / MAIN_CHAT_FILENAME).write(
-        ChatId("agent-main-chat")
-    )
-
-    report = workspace_memory.collect_report(
-        _sources(
-            proc,
-            _FakeMngr([main_chat, other_chat]),
-            _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}),
-            main_chat_file=tmp_path / workspace_memory.MAIN_CHAT_FILE,
-        )
-    )
-
-    assert report.agents.candidates is not None
-    assert [a.name for a in report.agents.candidates] == ["trip-plan"]
-    # Still counted, under what holds memory without being a candidate.
-    assert report.agents.others is not None
-    assert [(e.name, e.why, e.anonymous_kib) for e in report.agents.others] == [
-        (
-            "main-successor",
-            "the main chat: the chat app starts it again as soon as it stops",
-            100,
-        )
+    groups = _rows_by_group(workspace_memory.render_stoppable(report))
+    assert groups["Can be stopped"] == [
+        ["chat", "never-engaged", "-", "0 MiB", "never engaged with"],
+        ["chat", "just-answered", "-", "0 MiB", "last engaged 5m ago"],
     ]
+    assert groups["In use"] == [
+        ["worker", "fix-login", "-", "0 MiB", f"{_IN_USE_AGENT}; never engaged with"],
+        ["chat", "busy-chat", "-", "0 MiB", f"{_IN_USE_AGENT}; never engaged with"],
+    ]
+    assert groups.get("On screen now", []) == []
 
 
-def test_an_unreadable_main_chat_file_is_noted_and_the_agents_are_still_listed(
+def test_an_unreadable_chat_app_leaves_agents_unknown_and_still_lists_browsers(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
-    _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 100 * 1024})
-    old = _NOW - timedelta(hours=2)
-    _fake_process(proc, 10, 100)
-    main_chat_file = tmp_path / "main_chat.json"
-    main_chat_file.write_text("{not json", encoding="utf-8")
-
-    report = workspace_memory.collect_report(
-        _sources(
-            proc,
-            _FakeMngr(
-                [
-                    _agent_record(
-                        "trip-plan", "WAITING", {"user_created": "true"}, old, 10
-                    )
-                ]
+    _fake_process(proc, 100, 300)
+    _register_pid(runtime_dir, 100, "agent-chat")
+    http = _http(
+        {
+            _AGENTS_URL: urllib.error.URLError(
+                ConnectionRefusedError(61, "Connection refused")
             ),
-            _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}),
-            main_chat_file=main_chat_file,
-        )
+            f"{_SCREEN_URL}/browsers": _fleet(_browser("browser-1", "running")),
+            f"{_SHELL_URL}/api/inventory": _inventory(),
+        }
     )
 
-    assert report.agents.candidates is not None
-    assert [a.name for a in report.agents.candidates] == ["trip-plan"]
-    assert [
-        note
-        for note in report.agents.notes
-        if note.startswith(f"could not read the main chat from {main_chat_file}")
+    report = workspace_memory.collect_report(_sources(proc, http))
+
+    assert report.agents.candidates is None
+    assert report.agents.notes[0].startswith(
+        f"could not read the chat app's agents at {_AGENTS_URL}:"
+    )
+    assert [(e.name, e.why) for e in report.agents.others] == [
+        (
+            "agent-chat",
+            "the chat app could not be read, so whether it may be stopped is unknown",
+        )
     ]
+    assert report.browsers.candidates is not None
+    assert [b.name for b in report.browsers.candidates] == ["browser-1"]
+    printed = workspace_memory.render_stoppable(report)
+    assert (
+        "unknown: which chats and workers could be stopped (see the note below); unknown is not none\n"
+        "unknown: which apps could be stopped (see the note below); unknown is not none\n"
+        "note: could not read the chat app's agents at " in printed
+    )
 
 
-def test_lists_running_browsers_while_no_window_shows_the_screen_with_their_chromium_memory(
+def test_lists_running_browsers_with_their_chromium_memory_whether_or_not_a_window_shows_the_screen(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
     # browser-1's Chromium (a renderer beneath it); browser-10's must not leak into browser-1's by prefix.
-    _fake_process(
-        proc,
-        300,
-        400,
-        argv=(
-            "tilion",
-            f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-browser-1",
-        ),
-    )
+    _browser_process(proc, 300, "browser-1", 400)
     _fake_process(proc, 301, 600, ppid=300, argv=("tilion", "--type=renderer"))
-    _fake_process(
-        proc,
-        310,
-        900,
-        argv=(
-            "tilion",
-            f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-browser-10",
-        ),
-    )
+    _browser_process(proc, 310, "browser-10", 900)
     fleet = _fleet(
         _browser(
             "browser-1",
@@ -623,119 +472,110 @@ def test_lists_running_browsers_while_no_window_shows_the_screen_with_their_chro
         _browser("browser-2", "stopped"),
         _browser("browser-3", "init"),
     )
-    # A chat window shows nothing of the Screen, so every running browser is a candidate.
-    inventory = _inventory({"app": "chat", "path": "/?chat=chat-a"})
 
-    report = workspace_memory.collect_report(
-        _sources(
-            proc,
-            _FakeMngr([]),
-            _FakeHttp(
-                {
-                    f"{_SCREEN_URL}/browsers": fleet,
-                    f"{_SHELL_URL}/api/inventory": inventory,
-                }
-            ),
+    for windows, is_on_screen in (
+        ((), False),
+        (({"app": "screen", "path": "/"},), True),
+    ):
+        report = workspace_memory.collect_report(
+            _sources(
+                proc,
+                _http(
+                    {
+                        f"{_SCREEN_URL}/browsers": fleet,
+                        f"{_SHELL_URL}/api/inventory": _inventory(
+                            {"app": "chat", "path": "/?chat=chat-a"}, *windows
+                        ),
+                    }
+                ),
+            )
         )
-    )
 
-    browsers = report.browsers.candidates
-    assert browsers is not None
-    assert [(b.name, b.controller, b.tab_count, b.active_url) for b in browsers] == [
-        ("browser-1", "free", 2, "https://b.test/"),
-        ("browser-10", "free", 1, "https://c.test/"),
-    ]
-    assert browsers[0].pids == (300,)
-    assert browsers[0].anonymous_kib == 1000
-    assert browsers[1].pids == (310,)
-    assert browsers[1].anonymous_kib == 900
+        browsers = report.browsers.candidates
+        assert browsers is not None
+        assert [
+            (
+                b.name,
+                b.is_on_screen,
+                b.tab_count,
+                b.active_url,
+                b.verdict.allowance.value,
+            )
+            for b in browsers
+        ] == [
+            ("browser-1", is_on_screen, 2, "https://b.test/", "yes"),
+            ("browser-10", is_on_screen, 1, "https://c.test/", "yes"),
+        ]
+        assert [(b.pids, b.anonymous_kib) for b in browsers] == [
+            ((300,), 1000),
+            ((310,), 900),
+        ]
 
 
-def test_a_running_browser_is_not_a_candidate_while_a_window_shows_the_screen(
+def test_the_screens_row_holds_its_stack_and_with_its_browser_is_in_use_while_an_agent_drives_it(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
-    fleet = _fleet(_browser("browser-1", "running", tabs=[("https://a.test/", True)]))
-    inventory = _inventory(
-        {"app": "screen", "path": "/"},
-        {"app": "chat", "path": "/?chat=chat-a"},
-        apps=[_app("screen", program="screen")],
-    )
-    http = _FakeHttp(
-        {
-            f"{_SCREEN_URL}/browsers": fleet,
-            f"{_SHELL_URL}/api/inventory": inventory,
-        }
-    )
-
-    # The Screen's service launches the browser's Chromium (and an app on the Screen) as children.
-    _fake_process(proc, 200, 30 * 1024)
+    # The Screen's service starts the browser's Chromium as its child; its stack is supervisord's own programs.
+    _fake_process(proc, 200, 30 * 1024, argv=("screen",))
     _fake_process(proc, 210, 10 * 1024, ppid=200)
-    _fake_process(
-        proc,
-        300,
-        500 * 1024,
-        ppid=200,
-        argv=(
-            "tilion",
-            f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-browser-1",
-        ),
-    )
+    _browser_process(proc, 300, "browser-1", 500 * 1024, ppid=200)
     _fake_process(proc, 301, 200 * 1024, ppid=300, argv=("tilion", "--type=renderer"))
-
-    report = workspace_memory.collect_report(
-        _sources(proc, _FakeMngr([]), http, supervised_pids={"screen": 200})
-    )
-
-    assert report.browsers.candidates == ()
-    # Not a candidate, but still the answer to "how much is the browser using".
-    assert report.browsers.others == (
-        workspace_memory.HeldEntry(
-            kind="browser",
-            name="browser-1",
-            title="https://a.test/",
-            why="a window shows the Screen it runs on",
-            pids=(300,),
-            process_pids=(300, 301),
-            anonymous_kib=700 * 1024,
+    _fake_process(proc, 240, 60 * 1024, argv=("Xorg", ":99"))
+    _fake_process(proc, 241, 40 * 1024, ppid=240, argv=("xfce4-session",))
+    answers: dict[str, object] = {
+        f"{_SCREEN_URL}/browsers": _fleet(
+            _browser("browser-1", "running", tabs=[("https://a.test/", True)])
         ),
-    )
-    # The Screen's own row leaves its browser out, so the browser is not counted twice.
-    assert report.apps.others is not None
-    assert [(e.name, e.anonymous_kib) for e in report.apps.others] == [
-        ("screen", 40 * 1024)
-    ]
-    cells = _cells(workspace_memory.render_everything(report))
-    assert [
-        "browser",
-        "browser-1",
-        "https://a.test/",
-        "700 MiB",
-        "no",
-        "a window shows the Screen it runs on",
-    ] in cells
-    assert [
-        "app",
-        "screen",
-        "screen",
-        "40 MiB",
-        "no",
-        "the Screen's service: its browser is listed on its own",
-    ] in cells
-    assert workspace_memory.report_to_json(report)["browsers"] == {
-        "candidates": [],
-        "notes": [],
-        "others": [
-            {
-                "kind": "browser",
-                "name": "browser-1",
-                "title": "https://a.test/",
-                "why": "a window shows the Screen it runs on",
-                "pids": [300],
-                "anonymous_kib": 700 * 1024,
-            }
-        ],
+        f"{_SHELL_URL}/api/inventory": _inventory(
+            {"app": "screen", "path": "/"},
+            apps=[_app("screen", program="screen", display_name="Screen")],
+        ),
     }
+
+    def collect() -> workspace_memory.Report:
+        return workspace_memory.collect_report(
+            _sources(
+                proc,
+                _http(answers),
+                supervised_pids={"screen": 200, "screen-xorg": 240},
+            )
+        )
+
+    report = collect()
+
+    # The Screen's row is what quitting it frees: its service and its stack, not the browser, which is its own row.
+    rows = {(row.kind, row.name): row for row in workspace_memory.report_rows(report)}
+    screen, browser = rows[("app", "screen")], rows[("browser", "browser-1")]
+    assert (screen.anonymous_kib, screen.can_stop.value) == (140 * 1024, "on screen")
+    assert screen.detail == (
+        "1 window shows it; keeps running when none does; quitting it ends the browser and every program on the Screen"
+    )
+    assert (browser.anonymous_kib, browser.can_stop.value) == (700 * 1024, "on screen")
+    assert ("service", "screen-xorg") not in rows
+    assert report.apps.others == ()
+
+    answers[_SCREEN_STATE_URL] = screen_state("agent", "researcher")
+    report = collect()
+
+    groups = _rows_by_group(workspace_memory.render_stoppable(report))
+    assert groups["In use"] == [
+        [
+            "browser",
+            "browser-1",
+            "https://a.test/",
+            "700 MiB",
+            "agent researcher is using the Screen; a window shows the Screen; 1 tab, kept when it stops",
+        ],
+        [
+            "app",
+            "screen",
+            "Screen",
+            "140 MiB",
+            "agent researcher is using the Screen; 1 window shows it; keeps running when none does; "
+            "quitting it ends the browser and every program on the Screen",
+        ],
+    ]
 
 
 def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
@@ -747,6 +587,7 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
     _fake_process(proc, 410, 512)
     _fake_process(proc, 420, 4096)
     _fake_process(proc, 430, 8192)
+    _fake_process(proc, 440, 128)
     _fake_process(proc, 450, 256)
     inventory = _inventory(
         {"app": "daily-digest", "path": "/"},
@@ -755,18 +596,18 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
         apps=[
             _app("daily-digest", program="daily-digest", display_name="Daily Digest"),
             _app("lineup-scout", program="lineup-scout", stop_when_no_windows=True),
+            _app("screen", program="screen"),
             # Never offered: the workspace is reached and talked to through its critical apps, an
-            # internal app has no window to lose and no user who asked for it, an app with no
-            # program cannot be started again, and the Screen's browser has its own section.
+            # internal app has no window to lose and no user who asked for it, and an app with no
+            # program cannot be started again.
             _app("chat", program="chat", critical=True),
             _app("system-monitor", program="system-monitor", internal=True),
             _app("docs", program=""),
-            _app("screen", program="screen"),
             # Registered but not running, so stopping it frees nothing.
             _app("setlist-playlists", program="setlist-playlists"),
         ],
     )
-    http = _FakeHttp(
+    http = _http(
         {
             f"{_SCREEN_URL}/browsers": _fleet(),
             f"{_SHELL_URL}/api/inventory": inventory,
@@ -776,7 +617,6 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
     report = workspace_memory.collect_report(
         _sources(
             proc,
-            _FakeMngr([]),
             http,
             supervised_pids={
                 "daily-digest": 400,
@@ -796,11 +636,11 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
     ] == [
         ("daily-digest", "Daily Digest", 2, 3072),
         ("lineup-scout", "lineup-scout", 0, 512),
+        ("screen", "screen", 0, 128),
     ]
-    assert [a.stops_when_no_windows for a in apps] == [False, True]
-    # The running programs that are not candidates, with why: the critical and internal apps, the
-    # Screen's service, and a workspace service no app names.
-    assert report.apps.others is not None
+    assert [a.stops_when_no_windows for a in apps] == [False, True, False]
+    # The running programs that are not candidates, with why: the critical and internal apps, and a
+    # workspace service no app names.
     assert [(e.kind, e.name, e.title, e.why) for e in report.apps.others] == [
         ("app", "system-monitor", "system-monitor", "an internal app"),
         (
@@ -810,32 +650,27 @@ def test_lists_the_apps_the_workspace_may_stop_with_how_many_windows_show_them(
             "a critical app: the workspace is reached and talked to through it",
         ),
         ("service", "earlyoom", None, "a workspace service, not the user's to stop"),
-        (
-            "app",
-            "screen",
-            "screen",
-            "the Screen's service: its browser is listed on its own",
-        ),
     ]
-    # An app a window shows is offered apart from the rest, and last: stopping it takes something
+    # An app a window shows is offered apart from the rest, and after it: stopping it takes something
     # off the user's screen. Each row says whether the shell stops the app by itself, since one it
     # does not may be doing work between requests.
-    printed = workspace_memory.render_stoppable(report)
-    first_group, on_screen = printed.split("On screen now")
+    groups = _rows_by_group(workspace_memory.render_stoppable(report))
     assert [
         "app",
         "lineup-scout",
         "lineup-scout",
         "0 MiB",
         "no window shows it; stops by itself once none does",
-    ] in _cells(first_group)
-    assert [
-        "app",
-        "daily-digest",
-        "Daily Digest",
-        "3 MiB",
-        "2 windows show it; keeps running when none does",
-    ] in _cells(on_screen)
+    ] in groups["Can be stopped"]
+    assert groups["On screen now"] == [
+        [
+            "app",
+            "daily-digest",
+            "Daily Digest",
+            "3 MiB",
+            "2 windows show it; keeps running when none does",
+        ]
+    ]
     everything = _cells(workspace_memory.render_everything(report))
     assert [row[4] for row in everything if row[:2] == ["app", "daily-digest"]] == [
         "on screen"
@@ -855,7 +690,7 @@ def test_an_app_sharing_a_critical_apps_program_is_never_offered(
             _app("terminal-extras", program="terminal"),
         ],
     )
-    http = _FakeHttp(
+    http = _http(
         {
             f"{_SCREEN_URL}/browsers": _fleet(),
             f"{_SHELL_URL}/api/inventory": inventory,
@@ -863,7 +698,7 @@ def test_an_app_sharing_a_critical_apps_program_is_never_offered(
     )
 
     report = workspace_memory.collect_report(
-        _sources(proc, _FakeMngr([]), http, supervised_pids={"terminal": 500})
+        _sources(proc, http, supervised_pids={"terminal": 500})
     )
 
     assert report.apps.candidates == ()
@@ -876,28 +711,21 @@ def test_a_program_several_apps_share_takes_its_most_binding_reason_whatever_the
     _fake_process(proc, 600, 1024)
     _fake_process(proc, 610, 2048)
     apps = [
-        _app("screen-tools", program="screen", internal=True),
-        _app("screen", program="screen"),
-        _app("terminal-extras", program="terminal", internal=True),
+        _app("notes-tools", program="notes", internal=True),
+        _app("notes", program="notes", critical=True),
         _app("terminal", program="terminal", critical=True),
+        _app("terminal-extras", program="terminal", internal=True),
     ]
 
-    programs = {"screen": 600, "terminal": 610}
+    programs = {"notes": 600, "terminal": 610}
     held = workspace_memory.held_programs(
         apps, (), programs, workspace_memory.read_process_table(proc, {}, programs)
     )
 
+    critical = "a critical app: the workspace is reached and talked to through it"
     assert [(e.name, e.title, e.why) for e in held] == [
-        (
-            "terminal",
-            "terminal-extras, terminal",
-            "a critical app: the workspace is reached and talked to through it",
-        ),
-        (
-            "screen",
-            "screen-tools, screen",
-            "the Screen's service: its browser is listed on its own",
-        ),
+        ("terminal", "terminal, terminal-extras", critical),
+        ("notes", "notes-tools, notes", critical),
     ]
 
 
@@ -905,7 +733,7 @@ def test_apps_are_unknown_rather_than_none_when_supervisord_cannot_be_asked(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
-    http = _FakeHttp(
+    http = _http(
         {
             f"{_SCREEN_URL}/browsers": _fleet(),
             f"{_SHELL_URL}/api/inventory": _inventory(
@@ -914,134 +742,28 @@ def test_apps_are_unknown_rather_than_none_when_supervisord_cannot_be_asked(
         }
     )
 
-    report = workspace_memory.collect_report(
-        _sources(proc, _FakeMngr([]), http, supervised_pids={})
-    )
+    report = workspace_memory.collect_report(_sources(proc, http, supervised_pids={}))
 
     assert report.apps.candidates is None
     assert report.apps.notes[0].startswith("could not ask supervisord")
-
-
-def test_a_failed_mngr_list_reports_agents_as_unknown_and_still_lists_browsers(
-    tmp_path: Path, runtime_dir: Path
-) -> None:
-    proc = tmp_path / "proc"
-    fleet = _fleet(_browser("browser-1", "running"))
-    http = _FakeHttp(
-        {f"{_SCREEN_URL}/browsers": fleet, f"{_SHELL_URL}/api/inventory": _inventory()}
-    )
-
-    report = workspace_memory.collect_report(
-        _sources(
-            proc,
-            _FakeMngr(
-                [], error=FileNotFoundError(2, "No such file or directory", "mngr")
-            ),
-            http,
-        )
-    )
-
-    assert report.agents.candidates is None
-    assert report.agents.others == ()
-    assert len(report.agents.notes) == 1
-    assert report.agents.notes[0].startswith("could not run `mngr list`: ")
-    assert report.browsers.candidates is not None
-    assert [b.name for b in report.browsers.candidates] == ["browser-1"]
-    printed = workspace_memory.render_stoppable(report)
-    assert (
-        "unknown: which chats and workers could be stopped (see the note below); unknown is not none\n"
-        "unknown: which apps could be stopped (see the note below); unknown is not none\n"
-        "note: could not run `mngr list`: " in printed
-    )
-
-
-def test_a_listing_error_keeps_the_agents_mngr_did_list_and_notes_the_error(
-    tmp_path: Path, runtime_dir: Path
-) -> None:
-    proc = tmp_path / "proc"
-    chat = _agent_record(
-        "chat-a", "WAITING", {"user_created": "true"}, _NOW - timedelta(hours=1), 100
-    )
-    mngr = _FakeMngr(
-        [chat], returncode=1, stderr="Errors while listing:\n  host-2: ssh timed out\n"
-    )
-
-    report = workspace_memory.collect_report(
-        _sources(proc, mngr, _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}))
-    )
-
-    assert report.agents.candidates is not None
-    assert [a.name for a in report.agents.candidates] == ["chat-a"]
-    assert report.agents.notes == (
-        "mngr list exited 1: Errors while listing:; host-2: ssh timed out",
-    )
-
-
-def test_a_listing_that_fails_with_no_agents_is_unknown_not_empty(
-    tmp_path: Path, runtime_dir: Path
-) -> None:
-    proc = tmp_path / "proc"
-    mngr = _FakeMngr([], returncode=1, stderr="Error: cannot load the local provider\n")
-
-    report = workspace_memory.collect_report(
-        _sources(proc, mngr, _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}))
-    )
-
-    assert report.agents.candidates is None
-    assert report.agents.notes == (
-        "mngr list exited 1: Error: cannot load the local provider",
-    )
-
-
-def test_a_listing_none_of_whose_lines_parse_is_unknown_not_empty(
-    tmp_path: Path, runtime_dir: Path
-) -> None:
-    proc = tmp_path / "proc"
-    mngr = _FakeMngr(
-        [], extra_lines=["NAME  STATE  (an output shape this command does not read)"]
-    )
-
-    report = workspace_memory.collect_report(
-        _sources(proc, mngr, _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}))
-    )
-
-    assert report.agents.candidates is None
-    assert len(report.agents.notes) == 1
-    assert report.agents.notes[0].startswith(
-        "1 line(s) of `mngr list` output did not parse as an agent"
-    )
-
-
-def test_the_listing_argv_and_every_template_field_exist_in_the_pinned_mngr() -> None:
-    assert_mngr_argv_valid(workspace_memory.MNGR_LIST_ARGV)
-    template_fields = {
-        row.key.replace("$KEY", "")
-        for row in build_list_field_catalog()
-        if FieldContext.TEMPLATE in row.contexts
-    }
-    for field in workspace_memory.MNGR_LIST_FIELDS:
-        label_prefix = "labels."
-        assert (
-            field if not field.startswith(label_prefix) else label_prefix
-        ) in template_fields, field
 
 
 def test_an_unreachable_browser_service_reports_browsers_as_unknown_and_still_lists_agents(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
-    chat = _agent_record(
-        "chat-a", "WAITING", {"user_created": "true"}, _NOW - timedelta(hours=1), 100
-    )
-    http = _FakeHttp(
+    _fake_process(proc, 100, 300)
+    _register_pid(runtime_dir, 100, "agent-chat")
+    http = _http(
         {
+            _AGENTS_URL: _listing(chat_app_agent("agent-chat", name="chat-a")),
             f"{_SCREEN_URL}/browsers": urllib.error.URLError(
                 ConnectionRefusedError(61, "Connection refused")
-            )
+            ),
         }
     )
 
-    report = workspace_memory.collect_report(_sources(proc, _FakeMngr([chat]), http))
+    report = workspace_memory.collect_report(_sources(proc, http))
 
     assert report.browsers.candidates is None
     assert report.browsers.notes[0].startswith(
@@ -1055,29 +777,21 @@ def test_an_unreadable_shell_leaves_browsers_unknown_rather_than_calling_them_un
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     proc = tmp_path / "proc"
-    for pid, name in ((300, "browser-1"), (310, "browser-2")):
-        _fake_process(
-            proc,
-            pid,
-            256,
-            argv=(
-                "tilion",
-                f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-{name}",
-            ),
-        )
+    _browser_process(proc, 300, "browser-1", 256)
+    _browser_process(proc, 310, "browser-2", 256)
     fleet = _fleet(_browser("browser-1", "running"), _browser("browser-2", "stopped"))
     for inventory_answer in (
         urllib.error.URLError("timed out"),
         {"unexpected": "shape"},
     ):
-        http = _FakeHttp(
+        http = _http(
             {
                 f"{_SCREEN_URL}/browsers": fleet,
                 f"{_SHELL_URL}/api/inventory": inventory_answer,
             }
         )
 
-        report = workspace_memory.collect_report(_sources(proc, _FakeMngr([]), http))
+        report = workspace_memory.collect_report(_sources(proc, http))
 
         assert report.apps.candidates is None
         assert (
@@ -1209,25 +923,23 @@ def test_the_guard_threshold_is_read_off_the_workspaces_own_earlyoom_program() -
 def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
     proc = tmp_path / "proc"
     _write_meminfo(proc, {"MemTotal": 4096, "MemAvailable": 1024})
-    chat = _agent_record(
-        "chat-a", "WAITING", {"user_created": "true"}, _NOW - timedelta(hours=1), 100
-    )
     _fake_process(proc, 100, 2048)
-    _fake_process(
-        proc,
-        300,
-        512,
-        argv=(
-            "tilion",
-            f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-browser-1",
-        ),
-    )
-    browser = _browser("browser-1", "running", tabs=[("https://a.test/", True)])
-    browser.update({"controller": "agent", "owner_name": "chat-b"})
+    _register_pid(runtime_dir, 100, "agent-a")
+    _browser_process(proc, 300, "browser-1", 512)
     _fake_process(proc, 400, 256)
-    http = _FakeHttp(
+    http = _http(
         {
-            f"{_SCREEN_URL}/browsers": _fleet(browser),
+            _AGENTS_URL: _listing(
+                chat_app_agent(
+                    "agent-a",
+                    name="chat-a",
+                    last_engaged_at=_engaged(timedelta(hours=1)),
+                )
+            ),
+            _SCREEN_STATE_URL: screen_state("agent", "chat-b"),
+            f"{_SCREEN_URL}/browsers": _fleet(
+                _browser("browser-1", "running", tabs=[("https://a.test/", True)])
+            ),
             f"{_SHELL_URL}/api/inventory": _inventory(
                 {"app": "daily-digest", "path": "/"},
                 apps=[_app("daily-digest", program="daily-digest")],
@@ -1238,7 +950,6 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
     report = workspace_memory.collect_report(
         _sources(
             proc,
-            _FakeMngr([chat]),
             http,
             supervised_pids={"daily-digest": 400},
             earlyoom_program_conf=_write_earlyoom_program(
@@ -1250,7 +961,6 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
 
     assert document == {
         "generated_at": "2026-09-24T12:00:00Z",
-        "idle_after_seconds": 900.0,
         "free_memory": {
             "field": "MemAvailable",
             "free_kib": 1024,
@@ -1263,16 +973,17 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
             "candidates": [
                 {
                     "name": "chat-a",
-                    "id": chat["id"],
-                    "display_name": None,
+                    "id": "agent-a",
+                    "chat_id": "agent-a",
+                    "title": None,
                     "kind": "chat",
-                    "state": "WAITING",
-                    "last_activity": "2026-09-24T11:00:00Z",
-                    "idle_seconds": 3600,
+                    "last_engaged_at": "2026-09-24T11:00:00Z",
+                    "stop": {"allowance": "yes", "reason": None},
                     "pids": [100],
                     "anonymous_kib": 2048,
                 }
             ],
+            "roles": [],
             "notes": [],
             "others": [],
         },
@@ -1284,6 +995,7 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
                     "program": "daily-digest",
                     "window_count": 1,
                     "stop_when_no_windows": False,
+                    "stop": {"allowance": "yes", "reason": None},
                     "pids": [400],
                     "anonymous_kib": 256,
                 }
@@ -1295,9 +1007,13 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
             "candidates": [
                 {
                     "name": "browser-1",
-                    "controller": "agent chat-b",
+                    "is_on_screen": False,
                     "tab_count": 1,
                     "active_url": "https://a.test/",
+                    "stop": {
+                        "allowance": "in use",
+                        "reason": "agent chat-b is using the Screen",
+                    },
                     "pids": [300],
                     "anonymous_kib": 512,
                 }
@@ -1315,48 +1031,38 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
     }
 
 
-def test_the_script_runs_under_a_plain_python3_and_prints_json(tmp_path: Path) -> None:
-    """End to end through the real wiring: a fake ``mngr`` on PATH printing two rendered agents, one of whose chats
-    waits on a background task, and a Screen service nothing listens on."""
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    long_ago = datetime.now(timezone.utc) - timedelta(hours=3)
-    record = _agent_record("chat-a", "WAITING", {"user_created": "true"}, long_ago)
-    waiting_on_a_task = _agent_record(
-        "chat-b", "WAITING", {"user_created": "true"}, long_ago
-    )
-    _write_marker(
-        tmp_path / "background_tasks", str(waiting_on_a_task["id"]), os.getpid()
-    )
-    lines = "\n".join(
-        _render_like_mngr(workspace_memory.MNGR_LIST_ARGV[-1], r)
-        for r in (record, waiting_on_a_task)
-    )
-    fake_mngr = bindir / "mngr"
-    fake_mngr.write_text(f"#!/bin/sh\ncat <<'EOF'\n{lines}\nEOF\n")
-    fake_mngr.chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
-        "OOM_PRIORITY_RUNTIME_DIR": str(tmp_path / "runtime"),
-        "MINDS_SCREEN_SERVICE_URL": "http://127.0.0.1:9",
-        markers.MARKER_ROOT_ENV: str(tmp_path / "background_tasks"),
-    }
+def test_the_script_runs_under_a_plain_python3_and_reads_the_chat_apps_agents(
+    tmp_path: Path,
+) -> None:
+    """End to end through the real wiring: the chat app found through the app registry the env names, and a
+    Screen service and shell nothing listens on."""
+    listing = _listing(chat_app_agent("agent-a", name="chat-a"))
+    with fake_stop_routes(documents={owners.AGENTS_ROUTE: listing}) as chat_app:
+        registry = tmp_path / "apps.toml"
+        registry.write_text(
+            f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{chat_app.url}"\n'
+        )
+        env = {
+            **os.environ,
+            "OOM_PRIORITY_RUNTIME_DIR": str(tmp_path / "runtime"),
+            "MINDS_APPS_FILE": str(registry),
+            "MINDS_SCREEN_SERVICE_URL": "http://127.0.0.1:9",
+            "MINDS_WORKSPACE_SERVER_URL": "http://127.0.0.1:9",
+        }
 
-    result = subprocess.run(
-        # -S keeps site-packages off the path, so a non-stdlib import fails here as it would under python3.
-        [sys.executable, "-S", str(_SCRIPT), "list", "--json"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+        result = subprocess.run(
+            # -S keeps site-packages off the path, so a non-stdlib import fails here as it would under python3.
+            [sys.executable, "-S", str(_SCRIPT), "list", "--json"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
 
     assert result.returncode == 0, result.stderr
     document = json.loads(result.stdout)
-    assert [(a["name"], a["kind"]) for a in document["agents"]["candidates"]] == [
-        ("chat-a", "chat")
-    ]
+    # The chat app was read: no process of its one agent runs here, so it offers nothing, and says nothing failed.
+    assert (document["agents"]["candidates"], document["agents"]["notes"]) == ([], [])
     assert document["browsers"]["candidates"] is None
     assert document["browsers"]["notes"][0].startswith(
         "could not reach the Screen service at http://127.0.0.1:9/browsers"
@@ -1364,7 +1070,7 @@ def test_the_script_runs_under_a_plain_python3_and_prints_json(tmp_path: Path) -
 
 
 def test_the_free_command_prints_only_the_free_memory_line() -> None:
-    # The worker polls this while memory is short, so it must not run mngr or call the services.
+    # The worker polls this while memory is short, so it must not call the services.
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), "free"],
         capture_output=True,
@@ -1381,49 +1087,43 @@ def test_the_free_command_prints_only_the_free_memory_line() -> None:
 def _whole_workspace(
     tmp_path: Path, runtime_dir: Path
 ) -> tuple[Path, workspace_memory.Sources]:
-    """A workspace with one of everything that holds memory: an idle chat running a test, a chat
-    mid-turn, the services agent, an agent mngr does not list, an app a window shows and one none
-    does, the chat app, the Screen's service with a browser nobody is looking at, and an SSH
-    session."""
+    """A workspace with one of everything that holds memory: an idle chat running a test and a language
+    server, a chat mid-turn, the services agent, an agent the chat app does not list, an app a window
+    shows and one none does, the chat app, the Screen's service and its stack with a browser nobody is
+    looking at, and an SSH session."""
     proc = tmp_path / "proc"
     _write_meminfo(
         proc, {"MemTotal": 4000 * 1024, "MemAvailable": 1000 * 1024, "SwapTotal": 0}
-    )
-    old = _NOW - timedelta(hours=3)
-    idle_chat = _agent_record(
-        "trip-plan",
-        "WAITING",
-        {"user_created": "true", "display_name": "Trip plan"},
-        old,
-        100,
-    )
-    busy_chat = _agent_record("budget", "RUNNING", {"user_created": "true"}, old, 110)
-    services = _agent_record(
-        "system-services", "RUNNING", {"is_primary": "true"}, old, 120
     )
     _fake_process(proc, 1, 1 * 1024, ppid=0, argv=("tini",))
     _fake_process(proc, 2, 20 * 1024, argv=("supervisord",))
     _fake_process(proc, 100, 300 * 1024, argv=("claude",), oom_score_adj=560)
     _fake_process(proc, 101, 100 * 1024, ppid=100, argv=("pytest",), oom_score_adj=900)
+    _fake_process(
+        proc,
+        102,
+        30 * 1024,
+        ppid=100,
+        argv=("node", "pyright-langserver", "--stdio"),
+        oom_score_adj=900,
+    )
     _fake_process(proc, 110, 250 * 1024, argv=("claude",), oom_score_adj=300)
     _fake_process(proc, 120, 40 * 1024, argv=("claude",))
     _fake_process(proc, 130, 60 * 1024, argv=("codex",), oom_score_adj=600)
-    _register_pid(runtime_dir, 130, "agent-gone-from-the-listing")
+    for pid, agent_id in (
+        (100, "agent-trip"),
+        (110, "agent-budget"),
+        (120, "agent-services"),
+        (130, "agent-gone-from-the-listing"),
+    ):
+        _register_pid(runtime_dir, pid, agent_id)
     _fake_process(proc, 200, 150 * 1024, ppid=2, argv=("notes-app",), oom_score_adj=200)
     _fake_process(proc, 210, 90 * 1024, ppid=2, argv=("digest-app",), oom_score_adj=200)
     _fake_process(proc, 220, 200 * 1024, ppid=2, argv=("chat",), oom_score_adj=25)
     _fake_process(proc, 230, 10 * 1024, ppid=2, argv=("screen",), oom_score_adj=850)
-    _fake_process(
-        proc,
-        231,
-        400 * 1024,
-        ppid=230,
-        argv=(
-            "tilion",
-            f"--user-data-dir={_PROFILE_ROOT}/browser-use-user-data-dir-browser-1",
-        ),
-        oom_score_adj=910,
-    )
+    _browser_process(proc, 231, "browser-1", 400 * 1024, ppid=230)
+    (proc / "231" / "oom_score_adj").write_text("910\n")
+    _fake_process(proc, 232, 70 * 1024, ppid=2, argv=("Xorg", ":99"), oom_score_adj=850)
     _fake_process(proc, 300, 5 * 1024, argv=("sshd: user@pts/0",), comm="sshd")
     inventory = _inventory(
         {"app": "notes", "path": "/"},
@@ -1435,11 +1135,26 @@ def _whole_workspace(
             _app("screen", program="screen", display_name="Screen"),
         ],
     )
+    three_hours = _engaged(timedelta(hours=3))
+    listing = _listing(
+        chat_app_agent(
+            "agent-trip",
+            name="trip-plan",
+            title="Trip plan",
+            last_engaged_at=three_hours,
+        ),
+        chat_app_agent(
+            "agent-budget", name="budget", is_busy=True, last_engaged_at=three_hours
+        ),
+        chat_app_agent(
+            "agent-services", name="system-services", kind="primary", state="RUNNING"
+        ),
+    )
     return proc, _sources(
         proc,
-        _FakeMngr([idle_chat, busy_chat, services]),
-        _FakeHttp(
+        _http(
             {
+                _AGENTS_URL: listing,
                 f"{_SCREEN_URL}/browsers": _fleet(
                     _browser("browser-1", "running", tabs=[("https://a.test/", True)])
                 ),
@@ -1451,6 +1166,7 @@ def _whole_workspace(
             "digest-app": 210,
             "chat": 220,
             "screen": 230,
+            "screen-xorg": 232,
         },
         scratch_kib=50 * 1024,
         earlyoom_program_conf=_write_earlyoom_program(
@@ -1473,37 +1189,46 @@ def test_the_list_holds_everything_using_memory_and_adds_up_to_what_is_in_use(
         for row in rows
         if row.anonymous_kib is not None
     ] == [
-        ("chat", "trip-plan", 400, "yes"),
         ("browser", "browser-1", 400, "yes"),
-        ("chat", "budget", 250, "no"),
+        ("chat", "trip-plan", 300, "yes"),
+        ("chat", "budget", 250, "with --force"),
         ("app", "chat", 200, "no"),
         ("app", "notes-app", 150, "on screen"),
+        ("checks", "trip-plan", 100, "with --force"),
         ("app", "digest-app", 90, "yes"),
+        ("app", "screen", 80, "yes"),
         ("agent", "agent-gone-from-the-listing", 60, "no"),
         ("services agent", "system-services", 40, "no"),
+        ("language-servers", "trip-plan", 30, "yes"),
         ("unowned", "Internal system", 21, "no"),
-        ("app", "screen", 10, "no"),
         ("unowned", "SSH access", 5, "no"),
     ]
-    by_name = {row.name: row.detail for row in rows}
-    assert by_name["system-services"] == "the workspace's own services agent"
+    by_kind_and_name = {(row.kind, row.name): row.detail for row in rows}
     assert (
-        by_name["agent-gone-from-the-listing"]
-        == "not in mngr's listing of this workspace's agents"
+        by_kind_and_name[("services agent", "system-services")]
+        == "the workspace's own services agent"
     )
-    # 3000 MiB in use: 1626 held by processes, none shared, 50 in /tmp, and the rest the system's.
+    assert (
+        by_kind_and_name[("agent", "agent-gone-from-the-listing")]
+        == "not in the chat app's list of this workspace's agents"
+    )
+    assert by_kind_and_name[("checks", "trip-plan")] == (
+        "a test run or code check in progress: the agent that started it sees it fail; "
+        "test runs and code checks it started"
+    )
+    # 3000 MiB in use: 1726 held by processes, none shared, 50 in /tmp, and the rest the system's.
     assert report.totals == workspace_memory.Totals(
         in_use_kib=3000 * 1024,
         shared_kib=0,
         temporary_files_kib=50 * 1024,
-        system_kib=1324 * 1024,
+        system_kib=1224 * 1024,
     )
     printed = _cells(workspace_memory.render_everything(report))
     assert [
         "-",
         "System",
         "-",
-        "1324 MiB",
+        "1224 MiB",
         "-",
         "the rest of what is in use: the kernel, and what cannot be read",
     ] in printed
@@ -1524,18 +1249,27 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
     proc, sources = _whole_workspace(tmp_path, runtime_dir)
     report = workspace_memory.collect_report(sources)
 
-    by_title, is_found = workspace_memory.render_show(report, "trip plan", proc)
+    by_title, is_found = workspace_memory.render_show(report, "Chat", proc)
 
     assert is_found
     assert by_title.splitlines()[:3] == [
+        "app chat (Chat)",
+        "  Memory: 200 MiB",
+        "  Can stop: no (a critical app: the workspace is reached and talked to through it)",
+    ]
+
+    # A chat's name is its own row and its language servers' and test runs', each printed.
+    by_chat, is_found = workspace_memory.render_show(report, "trip plan", proc)
+
+    assert is_found
+    headed = [line for line in by_chat.splitlines() if not line.startswith(" ")]
+    assert headed == [
         "chat trip-plan (Trip plan)",
-        "  Memory: 400 MiB",
-        "  Can stop: yes (idle 3h 00m)",
+        "checks trip-plan (Trip plan)",
+        "language-servers trip-plan (Trip plan)",
     ]
-    assert _cells(by_title)[-2:] == [
-        ["100", "300 MiB", "claude"],
-        ["101", "100 MiB", "pytest"],
-    ]
+    assert "  Can stop: yes (last engaged 3h 00m ago)" in by_chat
+    assert ["100", "300 MiB", "claude"] in _cells(by_chat)
 
     by_pid, is_found = workspace_memory.render_show(report, "101", proc)
 
@@ -1544,7 +1278,8 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
         "Process 101: pytest",
         "  Memory: 100 MiB (its own anonymous memory; resident size 300 MiB)",
         "  Band: 900 (oom_score_adj; a higher band is stopped sooner)",
-        "  Belongs to: chat trip-plan (Trip plan); can stop: yes (idle 3h 00m)",
+        "  Belongs to: checks trip-plan (Trip plan); can stop: with --force (a test run or code check in progress: "
+        "the agent that started it sees it fail; test runs and code checks it started)",
     ]
 
     # An agent's command line carries its whole prompt, so a command is printed on one line, cut short.
@@ -1553,9 +1288,9 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
         "--append-system-prompt",
         "Line one.\n\nLine two. " * 40,
     ]
-    prompted, _ = workspace_memory.render_show(report, "trip-plan", proc)
-    assert len(prompted.splitlines()) == 7
-    pid, memory, command = _cells(prompted)[5]
+    prompted, _ = workspace_memory.render_show(report, "agent-trip", proc)
+    (claude_line,) = [cells for cells in _cells(prompted) if cells[0] == "100"]
+    pid, memory, command = claude_line
     assert (pid, memory, len(command)) == ("100", "300 MiB", 100)
     assert command.startswith(
         "claude --append-system-prompt Line one. Line two. Line one."
@@ -1569,18 +1304,16 @@ def test_show_asks_for_one_name_when_several_rows_match_and_says_when_none_does(
     proc, sources = _whole_workspace(tmp_path, runtime_dir)
     report = workspace_memory.collect_report(sources)
 
-    # "chat" is the chat app's program and its title, so that one row is meant, not every chat.
-    exact, is_found = workspace_memory.render_show(report, "Chat", proc)
-    assert is_found and exact.splitlines()[0] == "app chat (Chat)"
-
-    # An agent's id finds it whether or not it could be stopped: "budget" is mid-turn.
-    mngr = sources.run_command
-    assert isinstance(mngr, _FakeMngr)
+    # An agent's id finds its rows whether or not it could be stopped: "budget" is mid-turn.
     rows = workspace_memory.report_rows(report)
-    for record in mngr.records:
-        assert [row.name for row in workspace_memory.find_rows(rows, record["id"])] == [
-            record["name"]
-        ]
+    for agent_id, name in (
+        ("agent-trip", "trip-plan"),
+        ("agent-budget", "budget"),
+        ("agent-services", "system-services"),
+    ):
+        assert {row.name for row in workspace_memory.find_rows(rows, agent_id)} == {
+            name
+        }
 
     several, is_found = workspace_memory.render_show(report, "app", proc)
     assert not is_found
@@ -1594,24 +1327,32 @@ def test_show_asks_for_one_name_when_several_rows_match_and_says_when_none_does(
         assert not is_found
 
 
-def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
+def test_stop_stops_only_a_row_the_list_offers_and_one_in_use_only_when_forced(
     tmp_path: Path, runtime_dir: Path
 ) -> None:
     _, sources = _whole_workspace(tmp_path, runtime_dir)
     report = workspace_memory.collect_report(sources)
-    stopped: list[tuple[StopKind, str, Path]] = []
+    stopped: list[tuple[StopKind, str, bool]] = []
 
-    def stop(kind: StopKind, target: str, repo_root: Path) -> None:
+    def stop(kind: StopKind, target: str, repo_root: Path, is_forced: bool) -> None:
+        assert repo_root == tmp_path
         if target == "browser-1":
             raise StopRefusedError(409, "the browser is being driven")
-        stopped.append((kind, target, repo_root))
+        if target == "agent-budget" and not is_forced:
+            raise StopNeedsForceError(f"In use: {_IN_USE_AGENT}")
+        stopped.append((kind, target, is_forced))
 
     outcomes = {
-        (kind, target): workspace_memory.run_stop(report, kind, target, tmp_path, stop)
+        (kind, target): workspace_memory.run_stop(
+            report, kind, target, tmp_path, False, stop
+        )
         for kind, target in (
             (StopKind.CHAT, "Trip plan"),
             (StopKind.APP, "notes-app"),
             (StopKind.APP, "Daily Digest"),
+            (StopKind.APP, "Screen"),
+            (StopKind.CHECKS, "trip-plan"),
+            (StopKind.LANGUAGE_SERVERS, "Trip plan"),
             (StopKind.BROWSER, "browser-1"),
             (StopKind.CHAT, "budget"),
             (StopKind.APP, "chat"),
@@ -1619,15 +1360,19 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
             (StopKind.CHAT, "trip"),
         )
     }
+    forced = workspace_memory.run_stop(
+        report, StopKind.CHAT, "budget", tmp_path, True, stop
+    )
 
-    (trip_plan,) = [
-        agent for agent in report.agents.candidates or () if agent.name == "trip-plan"
-    ]
-    # A chat by its chat id, and an app by its program, whether or not a window shows it.
+    # A chat by its chat id, an agent's test runs and language servers by its agent id, an app by its program.
     assert stopped == [
-        (StopKind.CHAT, trip_plan.chat_id, tmp_path),
-        (StopKind.APP, "notes-app", tmp_path),
-        (StopKind.APP, "digest-app", tmp_path),
+        (StopKind.CHAT, "agent-trip", False),
+        (StopKind.APP, "notes-app", False),
+        (StopKind.APP, "digest-app", False),
+        (StopKind.APP, "screen", False),
+        (StopKind.CHECKS, "agent-trip", False),
+        (StopKind.LANGUAGE_SERVERS, "agent-trip", False),
+        (StopKind.CHAT, "agent-budget", True),
     ]
     assert outcomes[(StopKind.CHAT, "Trip plan")] == (
         "Stopped chat trip-plan (Trip plan).\n",
@@ -1637,11 +1382,13 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
         "Not stopped: the browser is being driven\n",
         False,
     )
-    # What the list does not offer is refused with its reason, and nothing is asked of its owner.
     assert outcomes[(StopKind.CHAT, "budget")] == (
-        "Not stopped: budget cannot be stopped: mid-turn.\n",
+        f"Not stopped: In use: {_IN_USE_AGENT}. `stop --force` stops it anyway, once the user has approved "
+        "interrupting it.\n",
         False,
     )
+    assert forced == ("Stopped chat budget.\n", True)
+    # What the list does not offer is refused with its reason, and nothing is asked of its owner.
     assert outcomes[(StopKind.APP, "chat")][0].startswith(
         "Not stopped: chat cannot be stopped: a critical app"
     )
@@ -1661,7 +1408,7 @@ def test_stop_stops_only_a_row_the_list_offers_and_each_through_its_owner(
         title=None,
         anonymous_kib=None,
         can_stop=workspace_memory.CanStop.YES,
-        detail="idle 1h",
+        detail="never engaged with",
         process_pids=(),
         aliases=(),
     )
@@ -1687,11 +1434,11 @@ def test_a_program_two_apps_share_is_one_stop_by_its_program_rather_than_asking_
     )
     stopped: list[tuple[StopKind, str]] = []
 
-    def stop(kind: StopKind, target: str, _: Path) -> None:
+    def stop(kind: StopKind, target: str, _: Path, is_forced: bool) -> None:
         stopped.append((kind, target))
 
     printed, is_stopped = workspace_memory.run_stop(
-        shared, StopKind.APP, "Notes archive", tmp_path, stop
+        shared, StopKind.APP, "Notes archive", tmp_path, False, stop
     )
 
     assert is_stopped, printed
@@ -1718,6 +1465,8 @@ def test_the_guard_order_is_the_memory_guards_own_score(
     expected = {
         231: 400 * 1024 + 4 + 910 * point_kib,
         101: 100 * 1024 + 4 + 900 * point_kib,
+        102: 30 * 1024 + 4 + 900 * point_kib,
+        232: 70 * 1024 + 4 + 850 * point_kib,
         230: 10 * 1024 + 4 + 850 * point_kib,
         # The idle chat goes before the agent a band above it: its memory outweighs 40 band points.
         100: 300 * 1024 + 4 + 560 * point_kib,
@@ -1741,9 +1490,9 @@ def test_the_guard_order_is_the_memory_guards_own_score(
     )
     assert printed[2:4] == [
         ["231", "tilion", "browser https://a.test/", "910", "400 MiB", "4040 MiB"],
-        ["101", "pytest", "chat Trip plan", "900", "100 MiB", "3700 MiB"],
+        ["101", "pytest", "checks Trip plan", "900", "100 MiB", "3700 MiB"],
     ]
-    assert printed[4] == ["... and 10 more; `guard-order --all` prints every one."]
+    assert printed[4] == ["... and 12 more; `guard-order --all` prints every one."]
 
 
 def test_on_a_linux_kernel_the_guard_counts_resident_size_and_skips_what_it_never_stops(
@@ -1797,11 +1546,10 @@ def test_what_a_source_would_have_decided_is_unknown_while_its_memory_is_still_l
 
     report = workspace_memory.collect_report(
         sources._replace(
-            run_command=_FakeMngr(
-                [], error=FileNotFoundError(2, "No such file", "mngr")
-            ),
             fetch_json=_FakeHttp(
                 {
+                    _AGENTS_URL: unreachable,
+                    _SCREEN_STATE_URL: unreachable,
                     f"{_SCREEN_URL}/browsers": unreachable,
                     f"{_SHELL_URL}/api/inventory": unreachable,
                 }
@@ -1820,13 +1568,18 @@ def test_what_a_source_would_have_decided_is_unknown_while_its_memory_is_still_l
         for row in rows
         if row.kind != "unowned"
     } == {
-        # Without mngr's listing only the registered agent is known to be one; the other chats'
-        # processes are counted with what nothing started.
+        # Without the chat app every registered agent is still known to be one, by its id.
+        ("agent", "agent-trip", "unknown"),
+        ("agent", "agent-budget", "unknown"),
+        ("agent", "agent-services", "unknown"),
         ("agent", "agent-gone-from-the-listing", "unknown"),
+        # Its language servers and test runs are decided by what they are, which no owner is asked.
+        ("checks", "agent-trip", "with --force"),
+        ("language-servers", "agent-trip", "yes"),
         ("service", "notes-app", "unknown"),
         ("service", "digest-app", "unknown"),
         ("service", "chat", "unknown"),
         ("service", "screen", "unknown"),
         ("browser", "browser-1", "unknown"),
     }
-    assert sum(row.anonymous_kib or 0 for row in rows) == 1626 * 1024
+    assert sum(row.anonymous_kib or 0 for row in rows) == 1726 * 1024

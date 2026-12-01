@@ -48,6 +48,7 @@ from system_monitor.data_types import (
     HistoryResponse,
     ScanResponse,
     StatsResponse,
+    StopInUseResponse,
     StopRequest,
     StopResponse,
 )
@@ -125,7 +126,9 @@ ROUTE_TABLE: RouteTable = {
         ),
     ),
     ("POST", "/api/stop"): RouteModels(
-        request_model=StopRequest, response_model=StopResponse
+        request_model=StopRequest,
+        response_model=StopResponse,
+        alternate_responses=(AlternateResponse(status=409, model=StopInUseResponse),),
     ),
     ("GET", "/_static/{basename}"): SchemalessRoute(
         reason="a browser-side module the shell builds"
@@ -233,12 +236,16 @@ def start_disk_scan() -> Response:
 @app.route("/api/stop", methods=["POST"])
 def stop_item() -> Response:
     """Stop what one of the breakdown's Stop buttons names (``oom_priority.stopping``): a chat's agent, a worker, a
-    chat's code checkers, an app's program, or a browser; 400 for a body that names nothing, else the refusal's own
-    status and reason."""
+    chat's language servers or its test runs, an app's program, or a browser; 409 with ``needs_force`` for something
+    in use that was not forced, 400 for a body that names nothing, else the refusal's own status and reason."""
     body = parse_request_body(StopRequest)
     try:
         # supervisord runs the app from the repo root, the main checkout whose app registry is the live one.
-        stopping.stop(body.kind, body.id, Path.cwd())
+        stopping.stop(body.kind, body.id, Path.cwd(), is_forced=body.force)
+    except stopping.StopNeedsForceError as in_use:
+        return model_response(
+            StopInUseResponse(detail=in_use.detail, needs_force=True), in_use.status
+        )
     except stopping.StopRefusedError as refused:
         return model_response(ErrorResponse(detail=refused.detail), refused.status)
     return model_response(StopResponse(status="ok"))

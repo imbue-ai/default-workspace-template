@@ -29,7 +29,7 @@ ENV_APPS_FILE: Final[str] = "MINDS_APPS_FILE"
 # that omitted it) resolves to: the user-service band's key.
 DEFAULT_PRIORITY: Final[str] = "user"
 
-# The Screen's app: its service holds almost no memory, and the browsers it starts are stopped on their own.
+# The Screen's app, whose service starts the browsers and the stack the desktop runs on.
 SCREEN_APP_NAME: Final[str] = "screen"
 
 # Diagnostics go through the stdlib logger: with no handler configured (the
@@ -113,11 +113,11 @@ def is_stoppable_app(app: Mapping[str, Any], apps: Sequence[Mapping[str, Any]]) 
     workspace may stop at all: an app with a program, not critical (the shell, the chat and the
     terminal are what the workspace is reached and talked to through), and not sharing a critical
     app's program, since stopping that program would take the critical app down with it. An internal
-    app the user cannot open is left out as well, and so is the Screen."""
+    app the user cannot open is left out as well."""
     program = app.get("program")
     if not isinstance(program, str) or not program:
         return False
-    if app.get("critical") or app.get("internal") or app.get("name") == SCREEN_APP_NAME:
+    if app.get("critical") or app.get("internal"):
         return False
     return not any(
         other.get("critical") and other.get("program") == program for other in apps

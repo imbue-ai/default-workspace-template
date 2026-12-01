@@ -133,7 +133,9 @@ class AgentListItem(FrozenModel):
     background_tasks: tuple[BackgroundTask, ...] = Field(
         description="The chat's pending background tasks, oldest first; empty unless the agent is the chat's active agent"
     )
-    kind: AgentKind = Field(description="What the agent is: a chat's, a worker, a room's reader, or the services agent")
+    kind: AgentKind = Field(
+        description="What the agent is: a chat's, a worker, a room's reader, or the services agent"
+    )
     title: str = Field(description="The name the user sees: the ``display_name`` label, else the mngr name")
     is_main_chat: bool = Field(description="Whether the agent belongs to the workspace's main chat")
     last_engaged_at: float | None = Field(

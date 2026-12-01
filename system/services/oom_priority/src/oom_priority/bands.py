@@ -95,6 +95,14 @@ AGENT_SUBPROCESS: Final[int] = 900
 # stack is an ordinary service (``SERVICE_BANDS["screen"]``): it holds little
 # memory and brings the stack back with Chromium's tabs.
 SCREEN_STACK: Final[int] = 850
+# The stack's programs: the ``screen-stack`` group in system/supervisord.conf.d/screen.conf, which the Screen
+# service starts and its Quit ends.
+SCREEN_STACK_PROGRAMS: Final[tuple[str, ...]] = (
+    "screen-xorg",
+    "screen-session",
+    "screen-pulse",
+    "screen-neko",
+)
 
 # The chat's dynamic band, as the stages of a chat nobody is engaging with.
 # Every knob of the chat policy lives in this table and the next. A chat
@@ -301,10 +309,7 @@ _NON_SERVICE_PROGRAM_BANDS: Final[dict[str, int]] = {
     # The Screen's stack and its watcher: the group ends together, so every member
     # shares the one band, and it is the stack's own rather than the Screen service's
     # (see SCREEN_STACK). Each program passes its own name to the tagging wrapper.
-    "screen-xorg": SCREEN_STACK,
-    "screen-session": SCREEN_STACK,
-    "screen-pulse": SCREEN_STACK,
-    "screen-neko": SCREEN_STACK,
+    **{program: SCREEN_STACK for program in SCREEN_STACK_PROGRAMS},
     "screen-watch": SCREEN_STACK,
 }
 

@@ -7,21 +7,26 @@ a chat, an app or the browser is the same set of processes, with the same figure
 A process belongs to the nearest of its ancestors that starts an owner's tree: an agent's main
 process (a chat or a worker), a program supervisord runs (an app or a service), or a browser on
 the Screen, found by the Chromium profile on its command line. The Screen's service starts those
-browsers as its children, so a browser's processes are the browser's and not the service's.
+browsers as its children, so a browser's processes are the browser's and not the service's. The
+programs of the Screen's stack belong to the Screen's service, since quitting the Screen ends them.
+
+Under an agent, a process also has a role: a language server the agent started, a test run or
+code check it started (each with everything under it), or the agent's own work.
 
 Stdlib-only (see ``paths``): the workspace memory command runs under a plain ``python3``.
 """
 
 import enum
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from oom_priority.bands import SCREEN_STACK_PROGRAMS
 from oom_priority.meminfo import KIB, PROC, parse_kib_fields, read_smaps_memory
 
-# Command-line fragments of the language servers chats start to check code.
-CODE_CHECKER_MARKERS: Final[tuple[str, ...]] = (
+# Command-line fragments of the language servers agents start.
+LANGUAGE_SERVER_MARKERS: Final[tuple[str, ...]] = (
     "langserver",
     "language-server",
     "language_server",
@@ -30,6 +35,16 @@ CODE_CHECKER_MARKERS: Final[tuple[str, ...]] = (
     "clangd",
     "pylsp",
 )
+# The programs of a test run or a one-off code check, by the name of a command's program; ``ruff server`` and
+# ``ty server`` are those programs' language servers instead.
+CHECK_PROGRAMS: Final[frozenset[str]] = frozenset(
+    {"pytest", "py.test", "pyright", "mypy", "ruff", "ty"}
+)
+_SERVER_SUBCOMMAND: Final[str] = "server"
+# How many leading words of a command line name its program: ``uv run --no-sync pytest`` reaches the fourth.
+_PROGRAM_WORDS: Final[int] = 4
+# The Screen service's program, which the stack's programs belong to.
+SCREEN_SERVICE_PROGRAM: Final[str] = "screen"
 _AGENT_DIR: Final[re.Pattern[str]] = re.compile(r"/\.?mngr/agents/(agent-[^/\s]+)")
 
 # The final component of every Screen browser's Chromium profile dir
@@ -109,6 +124,22 @@ class OwnerKind(enum.Enum):
 class Owner(NamedTuple):
     kind: OwnerKind
     key: str
+
+
+class ProcessRole(enum.Enum):
+    """What a process under an agent is doing for it: a language server, a test run or code check, or the
+    agent's own work. A process under any other owner is that owner's own."""
+
+    OWN = "own"
+    LANGUAGE_SERVER = "language server"
+    CHECK = "check"
+
+
+class Placement(NamedTuple):
+    """Who a process belongs to, and its role there; no owner for a process nothing started."""
+
+    owner: Owner | None
+    role: ProcessRole
 
 
 def read_rollup(entry: Path) -> Rollup | None:
@@ -214,8 +245,15 @@ def anonymous_bytes(process: Process) -> int | None:
     return process.anonymous if process.anonymous is not None else process.private
 
 
-def is_code_checker(command: str) -> bool:
-    return any(marker in command for marker in CODE_CHECKER_MARKERS)
+def command_role(argv: Sequence[str]) -> ProcessRole:
+    """The role a command line has by itself: a language server, a test run or code check, or neither."""
+    if any(marker in " ".join(argv[:3]) for marker in LANGUAGE_SERVER_MARKERS):
+        return ProcessRole.LANGUAGE_SERVER
+    for index, word in enumerate(argv[:_PROGRAM_WORDS]):
+        if Path(word).name in CHECK_PROGRAMS:
+            is_server = argv[index + 1 : index + 2] == [_SERVER_SUBCOMMAND]
+            return ProcessRole.LANGUAGE_SERVER if is_server else ProcessRole.CHECK
+    return ProcessRole.OWN
 
 
 def chat_agent_id(command: str) -> str | None:
@@ -274,7 +312,8 @@ def owner_roots(
     Screen browser's processes, and every agent's main process. Where one pid is several, an agent
     outranks a browser, which outranks a program."""
     roots = {
-        pid: Owner(OwnerKind.PROGRAM, program) for program, pid in supervised.items()
+        pid: Owner(OwnerKind.PROGRAM, owning_program(program))
+        for program, pid in supervised.items()
     }
     roots.update(
         {
@@ -291,35 +330,54 @@ def owner_roots(
     return roots
 
 
+def owning_program(program: str) -> str:
+    """The program whose owner a supervisord program's processes count under: its own, or the Screen service's
+    for the Screen's stack."""
+    return SCREEN_SERVICE_PROGRAM if program in SCREEN_STACK_PROGRAMS else program
+
+
+def place(
+    pid: int, procs: Mapping[int, Process], roots: Mapping[int, Owner]
+) -> Placement:
+    """Who ``pid`` belongs to, walking its parents to the nearest root, and its role there: under an agent, the
+    role of the outermost language server, test run or code check between the agent and it, so a run's own
+    children (pytest's workers) are the run's."""
+    role = ProcessRole.OWN
+    for _ in range(_MAX_ANCESTRY):
+        if pid not in procs or pid <= 1:
+            return Placement(None, ProcessRole.OWN)
+        owner = roots.get(pid)
+        if owner is not None:
+            return Placement(
+                owner, role if owner.kind is OwnerKind.AGENT else ProcessRole.OWN
+            )
+        found = command_role(procs[pid].argv)
+        if found is not ProcessRole.OWN:
+            role = found
+        pid = procs[pid].ppid
+    return Placement(None, ProcessRole.OWN)
+
+
 def find_owner(
     pid: int, procs: Mapping[int, Process], roots: Mapping[int, Owner]
 ) -> Owner | None:
-    """The owner ``pid`` descends from, walking its parents to the nearest root; None when no
-    root claims it."""
-    for _ in range(_MAX_ANCESTRY):
-        if pid not in procs or pid <= 1:
-            return None
-        owner = roots.get(pid)
-        if owner is not None:
-            return owner
-        pid = procs[pid].ppid
-    return None
+    """The owner ``pid`` descends from; None when no root claims it."""
+    return place(pid, procs, roots).owner
 
 
-def checker_pids_of_chat(
-    procs: Mapping[int, Process], agents: Mapping[int, str] | None, agent_id: str
+def role_pids_of_agent(
+    procs: Mapping[int, Process],
+    agents: Mapping[int, str] | None,
+    agent_id: str,
+    role: ProcessRole,
 ) -> list[int]:
-    """The code checkers a chat's agent started, by pid."""
+    """Every process an agent's language servers, or its test runs and code checks, are made of, by pid."""
     roots = {
         pid: Owner(OwnerKind.AGENT, owner_id)
         for pid, owner_id in agent_pids(procs, agents).items()
     }
-    return [
-        pid
-        for pid, p in procs.items()
-        if is_code_checker(" ".join(p.argv[:3]))
-        and find_owner(pid, procs, roots) == Owner(OwnerKind.AGENT, agent_id)
-    ]
+    wanted = Placement(Owner(OwnerKind.AGENT, agent_id), role)
+    return [pid for pid in procs if place(pid, procs, roots) == wanted]
 
 
 def unowned_item(p: Process) -> str:

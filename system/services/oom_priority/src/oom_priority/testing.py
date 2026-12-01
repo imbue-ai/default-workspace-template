@@ -68,9 +68,7 @@ def write_fake_process(
         f"Name:\t{comm}\nTgid:\t{tgid if tgid is not None else pid}\nPid:\t{pid}\n"
     )
     (entry / "environ").write_bytes(
-        b"".join(
-            f"{key}={value}\0".encode() for key, value in (environ or {}).items()
-        )
+        b"".join(f"{key}={value}\0".encode() for key, value in (environ or {}).items())
     )
 
 
@@ -112,33 +110,86 @@ def fake_supervisord(**methods: Callable[..., Any]) -> Generator[Path, None, Non
             server.server_close()
 
 
+def chat_app_agent(
+    agent_id: str,
+    name: str | None = None,
+    state: str = "WAITING",
+    kind: str = "chat",
+    chat_id: str | None = None,
+    title: str | None = None,
+    is_busy: bool = False,
+    is_main_chat: bool = False,
+    last_engaged_at: float | None = None,
+) -> dict[str, Any]:
+    """One agent as the chat app's ``GET /api/agents`` lists it (its ``AgentListItem``)."""
+    return {
+        "id": agent_id,
+        "name": name or agent_id,
+        "state": state,
+        "chat_id": chat_id or agent_id,
+        "is_busy": is_busy,
+        "background_tasks": [],
+        "kind": kind,
+        "title": title or name or agent_id,
+        "is_main_chat": is_main_chat,
+        "last_engaged_at": last_engaged_at,
+    }
+
+
+def screen_state(
+    controller: str = "nobody", agent_name: str | None = None
+) -> dict[str, Any]:
+    """The Screen service's ``GET /api/state``, as far as its control lease goes."""
+    return {
+        "lifecycle": "running",
+        "control": {
+            "controller": controller,
+            "agent_name": agent_name,
+            "agent_id": None if agent_name is None else f"agent-{agent_name}",
+        },
+    }
+
+
 class FakeStopRoutes(NamedTuple):
-    """The stand-in's base URL, and the path of every POST it has answered, in order."""
+    """The stand-in's base URL, the path of every POST it has answered, in order, and the documents it answers
+    GETs with, by path, which a test may change between requests."""
 
     url: str
     asked: list[str]
+    documents: dict[str, Any]
 
 
 @contextmanager
 def fake_stop_routes(
     refusals: Mapping[str, tuple[int, dict[str, Any]]] | None = None,
+    documents: Mapping[str, Any] | None = None,
 ) -> Generator[FakeStopRoutes, None, None]:
     """A stand-in for the chat app, the shell and the Screen service, served on a thread for the duration of
     the block: it records the path of each POST and answers 200, or the status and JSON body ``refusals``
-    gives for that path."""
+    gives for that path, and answers a GET with the JSON ``documents`` holds for its path (query included),
+    else 404."""
     asked: list[str] = []
     answers = dict(refusals or {})
+    served = dict(documents or {})
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            asked.append(self.path)
-            status, body = answers.get(self.path, (200, {"ok": True}))
+        def _answer(self, status: int, body: Any) -> None:
             payload = json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
+
+        def do_POST(self) -> None:
+            asked.append(self.path)
+            self._answer(*answers.get(self.path, (200, {"ok": True})))
+
+        def do_GET(self) -> None:
+            if self.path in served:
+                self._answer(200, served[self.path])
+            else:
+                self._answer(404, {"detail": "not found"})
 
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -149,7 +200,7 @@ def fake_stop_routes(
     )
     serving.start()
     try:
-        yield FakeStopRoutes(f"http://127.0.0.1:{server.server_port}", asked)
+        yield FakeStopRoutes(f"http://127.0.0.1:{server.server_port}", asked, served)
     finally:
         server.shutdown()
         serving.join(timeout=5)

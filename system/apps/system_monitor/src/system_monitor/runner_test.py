@@ -12,7 +12,8 @@ from imbue.app_sdk.app_testing import (
     assert_api_schema_describes_app,
     assert_request_guard_refuses_unknown_provenance,
 )
-from oom_priority.testing import fake_stop_routes
+from oom_priority.owners import AGENTS_ROUTE
+from oom_priority.testing import chat_app_agent, fake_stop_routes
 
 from system_monitor import disk, runner, stats
 
@@ -188,7 +189,13 @@ def test_the_app_describes_its_api_the_way_its_manifest_says(
 def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
     client: FlaskClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with fake_stop_routes() as owners:
+    listing = {
+        "agents": [
+            chat_app_agent("chat-123"),
+            chat_app_agent("chat-busy", is_busy=True),
+        ]
+    }
+    with fake_stop_routes(documents={AGENTS_ROUTE: listing}) as owners:
         registry = tmp_path / "apps.toml"
         registry.write_text(
             f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{owners.url}"\n'
@@ -197,11 +204,24 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
         monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", owners.url)
 
         stopped = client.post("/api/stop", json={"kind": "chat", "id": "chat-123"})
+        in_use = client.post("/api/stop", json={"kind": "chat", "id": "chat-busy"})
+        forced = client.post(
+            "/api/stop", json={"kind": "chat", "id": "chat-busy", "force": True}
+        )
         refused = client.post("/api/stop", json={"kind": "app", "id": "chat"})
         nonsense = client.post("/api/stop", json={"kind": "service", "id": "sshd"})
         empty = client.post("/api/stop")
 
     assert (stopped.status_code, stopped.get_json()) == (200, {"status": "ok"})
+    # A busy chat is refused with what it is doing, which the page asks the user about before it forces the stop.
+    assert (in_use.status_code, in_use.get_json()) == (
+        409,
+        {
+            "detail": "In use: mid-turn or waiting on a background task: stopping it interrupts that work",
+            "needs_force": True,
+        },
+    )
+    assert (forced.status_code, forced.get_json()) == (200, {"status": "ok"})
     assert (refused.status_code, refused.get_json()) == (
         403,
         {"detail": "chat cannot be quit to free memory"},
@@ -209,8 +229,8 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
     assert nonsense.status_code == 400
     assert "kind" in nonsense.get_json()["detail"]
     assert empty.status_code == 400
-    # Only the chat's stop reached an owner.
-    assert owners.asked == ["/api/chats/chat-123/stop"]
+    # Only the stops carried out reached an owner.
+    assert owners.asked == ["/api/chats/chat-123/stop", "/api/chats/chat-busy/stop"]
 
 
 def test_a_page_of_another_origin_and_a_header_less_request_off_loopback_are_refused(

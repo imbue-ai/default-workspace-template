@@ -9,19 +9,23 @@ stopped to free some, and stopping it.
     workspace_memory.py show <pid or name>    one process, or one chat, app, service or browser
     workspace_memory.py guard-order           the processes in the order the guard would stop them
     workspace_memory.py stop <kind> <name>    stop one row ``list`` says could be stopped
+    workspace_memory.py stop --force ...      stop one that is in use, interrupting it
 
 The ``free-workspace-memory`` skill is the flow around it: a lead runs ``list --stoppable`` after one of
 its agents reports a shed, shows the user the list next to the free memory, and stops only what the
 user approves (a scheduled update may go further; see the ``update-self`` skill). Only ``stop`` changes
-anything, and only for a row the listing offers, through ``oom_priority.stopping`` (each kind the one
-way the workspace stops it, which the System Monitor's Stop buttons share). Nothing here kills or
-re-tags a process.
+anything, and only for a row the listing offers, through ``oom_priority.stopping``, whose rule decides
+what may be stopped as asked, what only with ``--force`` because stopping it interrupts work in
+progress, and what never; the System Monitor's Stop buttons go through the same rule. Nothing here
+kills or re-tags a process.
 
 Every figure is anonymous memory, what a process made for itself and roughly what stopping it
 frees, summed over the processes that belong to a chat, an app, a service or a browser. Which
 processes those are is ``oom_priority.processes``' answer, the one the System Monitor app's
-breakdown uses, so the two agree. The rest of the report joins four sources, each read
-independently so one failing leaves the others intact:
+breakdown uses, so the two agree: an agent's language servers, and its test runs and code checks,
+are rows of their own, and the Screen's row holds the stack its Quit ends. The rest of the report
+joins what the workspace's owners say about what they run, each read independently so one failing
+leaves the others intact:
 
 - free memory, read where the memory guard reads it (``oom_priority.meminfo``): the headroom file
   earlyoom runs with while it is fresh, else ``/proc/meminfo``. The output names both the file and
@@ -29,18 +33,15 @@ independently so one failing leaves the others intact:
   and only the guard's own figure says when the next heavy command will be shed. It also says how
   much of that is left before the guard acts, at the share of ``MemTotal`` its program line passes
   as ``-m``: the guard stops processes well before free memory reaches zero;
-- agents, from ``mngr list --provider local`` rendered through a ``--format`` template: a chat
-  (``user_created``) or worker (``agent_created``) can be stopped when its state is ``WAITING``,
-  its chat is not busy, and its latest activity is at least ``IDLE_AFTER_SECONDS`` old. A chat is
-  busy while a background task will wake its agent, which ``chat_background_tasks`` reads from the
-  chats' marker files. The workspace's main chat, named by the chat app's ``main_chat.json``, never
-  can: the chat app starts it again as soon as it stops;
+- agents, from the chat app's listing (``oom_priority.owners.read_agents``): what each is, whether
+  it is busy, whether it is the main chat's, and when its chat was last engaged with, which each
+  row shows so the oldest can be offered first;
 - apps, from the shell's ``GET /api/inventory`` joined to the programs supervisord is running: an
   app the workspace is allowed to stop (with a program of its own that no critical app shares, and
   neither critical nor internal itself), with how many windows show it, since that is what decides
   whether stopping it takes something off the user's screen;
-- browsers, from the Screen service's ``GET /browsers``: a ``running`` browser can be stopped while
-  no desktop window shows the Screen it runs on, per the same inventory document.
+- browsers, from the Screen service's ``GET /browsers``, and who drives the Screen they run on, from
+  its ``GET /api/state``.
 
 Whatever cannot be stopped is listed with why, down to the processes nothing above started, and
 the shared memory, the files in ``/tmp`` and the rest of what is in use close the list. A source
@@ -63,10 +64,7 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,12 +79,6 @@ sys.path.insert(
 )
 
 from chat_background_tasks import markers
-from oom_priority.agent_identity import (
-    CHAT_LABEL,
-    PRIMARY_LABEL,
-    WORKER_LABEL,
-    is_label_true,
-)
 from oom_priority.app_registry import SCREEN_APP_NAME, app_title, is_stoppable_app
 from oom_priority.meminfo import (
     HOST_MEMINFO_PATH,
@@ -94,114 +86,74 @@ from oom_priority.meminfo import (
     is_host_meminfo_fresh,
     is_tmpfs,
 )
+from oom_priority.owners import (
+    AgentFacts,
+    AgentKind,
+    FetchJson,
+    OwnerUnreadableError,
+    get_json,
+    read_agents,
+    read_screen_control,
+    resolve_chat_app_url,
+    resolve_screen_service_url,
+    resolve_shell_url,
+)
 from oom_priority.processes import (
     Owner,
     OwnerKind,
     Process,
+    ProcessRole,
     anonymous_bytes,
-    find_owner,
     has_breakdown,
     owner_roots,
+    owning_program,
+    place,
     read_processes,
     unowned_item,
 )
 from oom_priority.registry import agent_ids_by_pid
 from oom_priority.stopping import (
+    CHECKS_VERDICT,
+    STOPPABLE,
+    UNREAD_SCREEN_VERDICT,
+    StopAllowance,
     StopKind,
+    StopNeedsForceError,
     StopRefusedError,
-    resolve_screen_service_url,
-    resolve_shell_url,
+    StopVerdict,
+    agent_verdict,
+    screen_verdict,
 )
 from oom_priority.stopping import stop as stop_one
 from oom_priority.supervisor_rpc import supervised_pids
 
-# The kinds of row ``list`` offers; a chat's code checkers are stopped from the System Monitor alone.
-LISTED_STOP_KINDS: Final[tuple[StopKind, ...]] = (
-    StopKind.CHAT,
-    StopKind.WORKER,
-    StopKind.APP,
-    StopKind.BROWSER,
-)
-# An agent counts as idle once its turn has ended (``WAITING``) and nothing -- a message to it,
-# its own work, a restart -- has happened for this long. Shorter than this, the user is likely
-# still reading its reply.
-IDLE_AFTER_SECONDS: Final[float] = 15 * 60
-IDLE_AGENT_STATE: Final[str] = "WAITING"
-# No turn is open, but a background task the agent started is still running.
-RUNNING_BACKGROUND_AGENT_STATE: Final[str] = "RUNNING_BACKGROUND"
-MID_TURN_AGENT_STATE: Final[str] = "RUNNING"
-# Something runs in the agent's window, but mngr has no config for its agent type, so it cannot tell
-# whether that is the agent or whether a turn is open.
-UNKNOWN_TYPE_AGENT_STATE: Final[str] = "RUNNING_UNKNOWN_AGENT_TYPE"
-# Another program holds the agent's window.
-REPLACED_AGENT_STATE: Final[str] = "REPLACED"
-# mngr could not read the agent's state in time (a host too loaded to answer), so its processes
-# may still be alive.
-UNOBSERVED_AGENT_STATE: Final[str] = "UNKNOWN"
-# The states in which an agent's processes may be alive: a ``STOPPED`` or ``DONE`` agent holds no
-# memory.
-MEMORY_HOLDING_AGENT_STATES: Final[frozenset[str]] = frozenset(
-    {
-        MID_TURN_AGENT_STATE,
-        UNKNOWN_TYPE_AGENT_STATE,
-        REPLACED_AGENT_STATE,
-        UNOBSERVED_AGENT_STATE,
-        IDLE_AGENT_STATE,
-        RUNNING_BACKGROUND_AGENT_STATE,
-    }
-)
-# The label naming the chat an agent belongs to, which the chat app stamps on a chat's agents once it has handed
-# off; an agent without it is its own chat.
-CHAT_ID_LABEL: Final[str] = "chat_id"
-CHAT_KIND: Final[str] = "chat"
-# The chat app's record of which chat is the workspace's main chat (its ``DEFAULT_CHAT_DATA_DIR`` and
-# ``MAIN_CHAT_FILENAME``), under the main checkout.
-MAIN_CHAT_FILE: Final[Path] = Path("data") / ".apps" / "chat" / "main_chat.json"
-MAIN_CHAT_ID_KEY: Final[str] = "chat_id"
-WORKER_KIND: Final[str] = "worker"
-# What a row is called when it is an agent but neither of those: the workspace's own services
-# agent, and any other.
+# What a row is called when it is an agent but neither a chat nor a worker.
 SERVICES_AGENT_KIND: Final[str] = "services agent"
+ROOM_KIND: Final[str] = "room"
 AGENT_KIND: Final[str] = "agent"
-APP_KIND: Final[str] = "app"
 SERVICE_KIND: Final[str] = "service"
-BROWSER_KIND: Final[str] = "browser"
 # A process no agent, program or browser started.
 UNOWNED_KIND: Final[str] = "unowned"
+ROW_KIND_OF_AGENT: Final[Mapping[AgentKind, str]] = {
+    AgentKind.CHAT: StopKind.CHAT.value,
+    AgentKind.WORKER: StopKind.WORKER.value,
+    AgentKind.ROOM: ROOM_KIND,
+    AgentKind.PRIMARY: SERVICES_AGENT_KIND,
+}
+# The rows an agent's processes split into by their role, and what each says about stopping it.
+ROLE_ROWS: Final[Mapping[ProcessRole, tuple[StopKind, StopVerdict, str]]] = {
+    ProcessRole.LANGUAGE_SERVER: (
+        StopKind.LANGUAGE_SERVERS,
+        STOPPABLE,
+        "language servers it started; it starts them again when it needs them",
+    ),
+    ProcessRole.CHECK: (
+        StopKind.CHECKS,
+        CHECKS_VERDICT,
+        "test runs and code checks it started",
+    ),
+}
 
-# The fields each listed agent is rendered with, in column order. The display name goes last because
-# it is the one free-text value, so a separator inside it cannot shift the other columns.
-MNGR_LIST_FIELDS: Final[tuple[str, ...]] = (
-    "id",
-    "name",
-    "state",
-    "pid",
-    "user_activity_time",
-    "agent_activity_time",
-    "start_time",
-    f"labels.{PRIMARY_LABEL}",
-    f"labels.{CHAT_LABEL}",
-    f"labels.{WORKER_LABEL}",
-    f"labels.{CHAT_ID_LABEL}",
-    "labels.display_name",
-)
-MNGR_LIST_FIELD_SEPARATOR: Final[str] = "|"
-# A template rather than ``--format json``/``jsonl``, and scoped to the local provider, as
-# system/scripts/collect_bug_report_diagnostics.py lists agents: inside a workspace container the
-# template path still answers from local state where the json path has failed outright, and
-# without ``--provider local`` mngr probes every cloud provider in the settings, none of which
-# can answer from in here. Every agent in the workspace is the local provider's.
-MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
-    "mngr",
-    "list",
-    "--provider",
-    "local",
-    "--on-error",
-    "continue",
-    "--format",
-    MNGR_LIST_FIELD_SEPARATOR.join(f"{{{field}}}" for field in MNGR_LIST_FIELDS),
-)
-MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 60.0
 HTTP_TIMEOUT_SECONDS: Final[float] = 10.0
 
 BROWSER_RUNNING_LIFECYCLE: Final[str] = "running"
@@ -238,9 +190,6 @@ README_SECTION: Final[str] = (
 _REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[4]
 _PROC_DIR: Final[Path] = Path("/proc")
 
-RunCommand = Callable[[Sequence[str], float], "subprocess.CompletedProcess[str]"]
-FetchJson = Callable[[str, float], Any]
-IsChatBusy = Callable[[str], bool]
 ReadSupervisedPids = Callable[[], Mapping[str, int]]
 
 
@@ -258,12 +207,21 @@ class ListFormat(enum.Enum):
 
 class CanStop(enum.Enum):
     """Whether a row could be stopped to free memory, as ``list`` prints it. ``ON_SCREEN`` is an
-    app a window shows: stopping it takes something off the user's screen, so it is offered last."""
+    app or a browser a window shows: stopping it takes something off the user's screen, so it is
+    offered after the rest. ``IN_USE`` stops only with ``stop --force``: stopping it interrupts work
+    in progress, so it is offered last."""
 
     YES = "yes"
     ON_SCREEN = "on screen"
+    IN_USE = "with --force"
     NO = "no"
     UNKNOWN = "unknown"
+
+
+def _can_stop(verdict: StopVerdict, is_on_screen: bool) -> CanStop:
+    if verdict.allowance is StopAllowance.IN_USE:
+        return CanStop.IN_USE
+    return CanStop.ON_SCREEN if is_on_screen else CanStop.YES
 
 
 class FreeMemory(NamedTuple):
@@ -289,22 +247,6 @@ class FreeMemory(NamedTuple):
         return None if shed_line_kib is None else max(self.free_kib - shed_line_kib, 0)
 
 
-class ListedAgent(NamedTuple):
-    """One agent as the ``mngr list`` template renders it."""
-
-    agent_id: str
-    name: str
-    state: str
-    pid: int | None
-    last_activity: datetime | None
-    labels: Mapping[str, str]
-    display_name: str | None
-
-    @property
-    def chat_id(self) -> str:
-        return self.labels.get(CHAT_ID_LABEL) or self.agent_id
-
-
 class Holding(NamedTuple):
     """The processes that belong to one owner and the memory they made for themselves."""
 
@@ -322,11 +264,13 @@ _NOTHING_HELD: Final[Holding] = Holding((), (), None)
 class ProcessTable(NamedTuple):
     """One reading of every process and what each owner holds.
 
-    ``unowned`` is what no agent, program or browser started, by the item
-    ``oom_priority.processes.unowned_item`` counts it under."""
+    ``holdings`` is each owner's own processes; ``role_holdings`` an agent's language servers and its
+    test runs and code checks, apart from them. ``unowned`` is what no agent, program or browser
+    started, by the item ``oom_priority.processes.unowned_item`` counts it under."""
 
     processes: Mapping[int, Process]
     holdings: Mapping[Owner, Holding]
+    role_holdings: Mapping[tuple[Owner, ProcessRole], Holding]
     unowned: Mapping[str, Holding]
 
     def held_by(self, kind: OwnerKind, key: str) -> Holding:
@@ -334,17 +278,31 @@ class ProcessTable(NamedTuple):
 
 
 class AgentCandidate(NamedTuple):
-    """An idle chat or worker that stopping would take out of memory."""
+    """A chat or worker that stopping would take out of memory: ``verdict`` says whether only with
+    ``--force``."""
 
     name: str
     agent_id: str
     chat_id: str
-    display_name: str | None
+    title: str | None
     kind: str
-    state: str
-    last_activity: datetime
-    idle_seconds: float
+    last_engaged_at: datetime | None
+    verdict: StopVerdict
     pids: tuple[int, ...]
+    process_pids: tuple[int, ...]
+    anonymous_kib: int | None
+
+
+class RoleCandidate(NamedTuple):
+    """An agent's language servers, or its test runs and code checks, stopped apart from the agent."""
+
+    kind: StopKind
+    agent_id: str
+    # The agent's name and title where the chat app named it, else its id.
+    name: str
+    title: str | None
+    verdict: StopVerdict
+    detail: str
     process_pids: tuple[int, ...]
     anonymous_kib: int | None
 
@@ -371,8 +329,8 @@ class AppCandidate(NamedTuple):
     """A running app the workspace is allowed to stop, and how many windows show it.
 
     ``window_count`` is what a caller weighs: stopping an app no window shows takes nothing off the
-    user's screen, while stopping one with windows leaves them on a page that does not answer until
-    the app is started again.
+    user's screen, while quitting one with windows closes them. ``verdict`` is the Screen's while an
+    agent drives it, else stoppable.
     """
 
     name: str
@@ -380,16 +338,18 @@ class AppCandidate(NamedTuple):
     program: str
     window_count: int
     stops_when_no_windows: bool
+    verdict: StopVerdict
     pids: tuple[int, ...]
     process_pids: tuple[int, ...]
     anonymous_kib: int | None
 
 
 class BrowserCandidate(NamedTuple):
-    """A running browser while no desktop window shows the Screen."""
+    """A running browser, whether a window shows the Screen it runs on, and the Screen's verdict."""
 
     name: str
-    controller: str
+    is_on_screen: bool
+    verdict: StopVerdict
     tab_count: int
     active_url: str | None
     pids: tuple[int, ...]
@@ -413,12 +373,14 @@ class HeldEntry(NamedTuple):
 
 
 class AgentSection(NamedTuple):
-    """The idle agents, or None when the agent list could not be read, plus what went wrong.
-    ``others`` is the other agents holding memory, each with why it is not a candidate."""
+    """The chats and workers that could be stopped, or None when the chat app could not be read,
+    plus what went wrong. ``others`` is the other agents holding memory, each with why it is not a
+    candidate; ``roles`` the language servers and the test runs and code checks agents started."""
 
     candidates: tuple[AgentCandidate, ...] | None
     notes: tuple[str, ...]
     others: tuple[HeldEntry, ...]
+    roles: tuple[RoleCandidate, ...]
 
 
 class AppSection(NamedTuple):
@@ -431,7 +393,7 @@ class AppSection(NamedTuple):
 
 
 class BrowserSection(NamedTuple):
-    """The unviewed browsers, or None when they could not be determined, plus what went wrong.
+    """The running browsers, or None when they could not be determined, plus what went wrong.
     ``others`` is the other browsers holding memory, each with why it is not a candidate."""
 
     candidates: tuple[BrowserCandidate, ...] | None
@@ -458,6 +420,8 @@ class Report(NamedTuple):
     agents: AgentSection
     apps: AppSection
     browsers: BrowserSection
+    # Why who drives the Screen is unknown, when it is.
+    screen_notes: tuple[str, ...]
     # The processes no agent, program or browser started.
     unowned: tuple[HeldEntry, ...]
     totals: Totals
@@ -470,15 +434,13 @@ class Sources(NamedTuple):
     proc_dir: Path
     host_meminfo: Path
     earlyoom_program_conf: Path
-    run_command: RunCommand
     fetch_json: FetchJson
     read_supervised_pids: ReadSupervisedPids
     read_scratch_kib: ReadScratchKib
+    chat_app_url: str | None
     screen_service_url: str
     shell_url: str
     now: datetime
-    is_chat_busy: IsChatBusy
-    main_chat_file: Path
 
 
 # Free memory
@@ -564,24 +526,29 @@ def read_process_table(
     """Read every process once and give each to its owner (``oom_priority.processes``)."""
     procs = read_processes(proc_dir)
     roots = owner_roots(procs, registered_agents, supervised)
-    owners = {pid: find_owner(pid, procs, roots) for pid in procs}
     root_pids: dict[Owner, list[int]] = {}
     for pid, owner in roots.items():
         if pid in procs:
             root_pids.setdefault(owner, []).append(pid)
     owned: dict[Owner, list[int]] = {}
+    in_role: dict[tuple[Owner, ProcessRole], list[int]] = {}
     unowned: dict[str, list[int]] = {}
-    for pid, owner in owners.items():
-        if owner is not None:
-            owned.setdefault(owner, []).append(pid)
-        elif procs[pid].rss:
-            unowned.setdefault(unowned_item(procs[pid]), []).append(pid)
+    for pid in procs:
+        placement = place(pid, procs, roots)
+        if placement.owner is None:
+            if procs[pid].rss:
+                unowned.setdefault(unowned_item(procs[pid]), []).append(pid)
+        elif placement.role is ProcessRole.OWN:
+            owned.setdefault(placement.owner, []).append(pid)
+        else:
+            in_role.setdefault((placement.owner, placement.role), []).append(pid)
     return ProcessTable(
         processes=procs,
         holdings={
             owner: _holding(root_pids.get(owner, ()), pids, procs)
             for owner, pids in owned.items()
         },
+        role_holdings={key: _holding((), pids, procs) for key, pids in in_role.items()},
         unowned={item: _holding((), pids, procs) for item, pids in unowned.items()},
     )
 
@@ -604,150 +571,44 @@ def _holding(
 # Agents
 
 
-def parse_listed_agent(line: str) -> ListedAgent | None:
-    """One rendered ``mngr list`` line, or None when it is not one (the wrong number of columns, or
-    no id or name). mngr renders a null field, and a label the agent does not carry, as empty."""
-    columns = line.split(MNGR_LIST_FIELD_SEPARATOR, len(MNGR_LIST_FIELDS) - 1)
-    if len(columns) != len(MNGR_LIST_FIELDS):
-        return None
-    values = dict(zip(MNGR_LIST_FIELDS, (column.strip() for column in columns)))
-    if not values["id"] or not values["name"]:
-        return None
-    activity_times = [
-        parsed
-        for parsed in (
-            _parse_timestamp(values[field])
-            for field in ("user_activity_time", "agent_activity_time", "start_time")
-        )
-        if parsed is not None
-    ]
-    label_prefix = "labels."
-    return ListedAgent(
-        agent_id=values["id"],
-        name=values["name"],
-        state=values["state"],
-        pid=int(values["pid"]) if values["pid"].isdigit() else None,
-        last_activity=max(activity_times) if activity_times else None,
-        labels={
-            field.removeprefix(label_prefix): value
-            for field, value in values.items()
-            if field.startswith(label_prefix) and value
-        },
-        display_name=values["labels.display_name"] or None,
-    )
+def _agent_title(agent: AgentFacts) -> str | None:
+    return agent.title if agent.title != agent.name else None
 
 
-def run_mngr_list(
-    run_command: RunCommand,
-) -> tuple[list[ListedAgent] | None, list[str]]:
-    """The agents ``mngr list`` rendered, or None when it could not tell, plus notes on what went wrong.
-
-    With ``--on-error continue`` mngr still renders every agent it could list when something fails,
-    reports the failure on stderr, and exits non-zero; those agents are kept with the failure as a
-    note. A non-zero exit with no agents at all is "unknown", not "no agents", and so is output
-    none of whose lines parse as an agent.
-    """
-    try:
-        result = run_command(MNGR_LIST_ARGV, MNGR_LIST_TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return None, [f"could not run `mngr list`: {error}"]
-    lines = [line for line in result.stdout.splitlines() if line.strip()]
-    agents: list[ListedAgent] = []
-    unparsed: list[str] = []
-    for line in lines:
-        agent = parse_listed_agent(line)
-        if agent is None:
-            unparsed.append(line)
-        else:
-            agents.append(agent)
-    notes: list[str] = []
-    if result.returncode != 0:
-        stderr_lines = [
-            line.strip() for line in result.stderr.splitlines() if line.strip()
-        ]
-        notes.append(
-            f"mngr list exited {result.returncode}: {'; '.join(stderr_lines) or 'no output'}"
-        )
-    if unparsed:
-        notes.append(
-            f"{len(unparsed)} line(s) of `mngr list` output did not parse as an agent, first: {unparsed[0]!r}"
-        )
-    is_unknown = not agents and (result.returncode != 0 or bool(unparsed))
-    return (None if is_unknown else agents), notes
-
-
-def agent_kind(labels: Mapping[str, str]) -> str | None:
-    """``chat`` or ``worker`` by the agent's labels, in the launch wrapper's order; None for the
-    primary services agent and for anything carrying neither label (never a candidate)."""
-    if is_label_true(labels, PRIMARY_LABEL):
-        return None
-    if is_label_true(labels, CHAT_LABEL):
-        return CHAT_KIND
-    if is_label_true(labels, WORKER_LABEL):
-        return WORKER_KIND
-    return None
-
-
-def _parse_timestamp(value: str) -> datetime | None:
-    """A timestamp as mngr renders a datetime (``2026-09-24 11:00:00.123456+00:00``); None when empty."""
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+def _row_kind(agent: AgentFacts) -> str:
+    return ROW_KIND_OF_AGENT[agent.kind]
 
 
 def classify_agents(
-    agents: Sequence[ListedAgent],
-    table: ProcessTable,
-    now: datetime,
-    is_chat_busy: IsChatBusy,
-    main_chat_id: str | None,
+    agents: Sequence[AgentFacts], table: ProcessTable
 ) -> tuple[list[AgentCandidate], list[HeldEntry]]:
-    """The idle chats and workers, largest memory first, and every other agent holding memory with
-    why it is not a candidate. An agent whose chat waits on a background task is not idle: the
-    task's completion will start its next turn. The main chat is never a candidate: the chat app
-    starts it again as soon as it stops. An agent that is neither a chat nor a worker (the
-    workspace's own services agent among them), or that mngr did not list at all, is listed for
-    the memory its processes hold."""
+    """The chats and workers whose processes run here, largest memory first, each with whether it
+    stops as asked or only when forced (``oom_priority.stopping.agent_verdict``), and every other
+    agent holding memory with why it is not a candidate: the main chat, the services agent, a room's
+    reader, an agent the chat app reports stopped, and one it does not list at all."""
     candidates: list[AgentCandidate] = []
     others: list[HeldEntry] = []
     listed_ids: set[str] = set()
     for agent in agents:
         listed_ids.add(agent.agent_id)
-        # Its processes: the tree under every pid it registered (codex registers two) and the pid mngr reports.
         holding = table.held_by(OwnerKind.AGENT, agent.agent_id)
-        kind = agent_kind(agent.labels)
-        if kind is None or agent.state not in MEMORY_HOLDING_AGENT_STATES:
-            if holding.process_pids:
-                others.append(
-                    HeldEntry(
-                        kind=kind or _unoffered_agent_kind(agent.labels),
-                        name=agent.name,
-                        title=agent.display_name,
-                        why=_why_agent_is_never_offered(agent, kind),
-                        pids=holding.root_pids,
-                        process_pids=holding.process_pids,
-                        anonymous_kib=holding.anonymous_kib,
-                        aliases=(agent.agent_id, agent.chat_id),
-                    )
-                )
+        if not holding.process_pids:
             continue
-        idle_seconds = (
-            None
-            if agent.last_activity is None
-            else (now - agent.last_activity).total_seconds()
+        verdict = (
+            agent_verdict(agent)
+            if agent.may_hold_memory
+            else StopVerdict(
+                StopAllowance.NEVER,
+                f"the chat app reports it {agent.state}, yet its processes are running",
+            )
         )
-        why = _why_agent_is_held(agent, idle_seconds, main_chat_id, is_chat_busy)
-        if why is not None:
+        if verdict.allowance is StopAllowance.NEVER:
             others.append(
                 HeldEntry(
-                    kind=kind,
+                    kind=_row_kind(agent),
                     name=agent.name,
-                    title=agent.display_name,
-                    why=why,
+                    title=_agent_title(agent),
+                    why=verdict.reason or "",
                     pids=holding.root_pids,
                     process_pids=holding.process_pids,
                     anonymous_kib=holding.anonymous_kib,
@@ -755,30 +616,25 @@ def classify_agents(
                 )
             )
             continue
-        assert agent.last_activity is not None and idle_seconds is not None
         candidates.append(
             AgentCandidate(
                 name=agent.name,
                 agent_id=agent.agent_id,
                 chat_id=agent.chat_id,
-                display_name=agent.display_name,
-                kind=kind,
-                state=agent.state,
-                last_activity=agent.last_activity,
-                idle_seconds=idle_seconds,
+                title=_agent_title(agent),
+                kind=_row_kind(agent),
+                last_engaged_at=agent.last_engaged_at,
+                verdict=verdict,
                 pids=holding.root_pids,
                 process_pids=holding.process_pids,
                 anonymous_kib=holding.anonymous_kib,
             )
         )
     others += unlisted_agents(
-        table, listed_ids, "not in mngr's listing of this workspace's agents"
+        table, listed_ids, "not in the chat app's list of this workspace's agents"
     )
     return (
-        sorted(
-            candidates,
-            key=lambda c: (*_memory_order(c.anonymous_kib), -c.idle_seconds),
-        ),
+        sorted(candidates, key=lambda c: _memory_order(c.anonymous_kib)),
         _largest_first(others),
     )
 
@@ -786,7 +642,7 @@ def classify_agents(
 def unlisted_agents(
     table: ProcessTable, listed_ids: set[str], why: str
 ) -> list[HeldEntry]:
-    """The agents whose processes hold memory although mngr's listing does not name them."""
+    """The agents whose processes hold memory although the chat app's listing does not name them."""
     return [
         HeldEntry(
             kind=AGENT_KIND,
@@ -802,43 +658,31 @@ def unlisted_agents(
     ]
 
 
-def _unoffered_agent_kind(labels: Mapping[str, str]) -> str:
-    return SERVICES_AGENT_KIND if is_label_true(labels, PRIMARY_LABEL) else AGENT_KIND
-
-
-def _why_agent_is_never_offered(agent: ListedAgent, kind: str | None) -> str:
-    """Why an agent holding memory is not a candidate whatever it is doing."""
-    if kind is not None:
-        return f"mngr lists it as {agent.state}, yet its processes are running"
-    if is_label_true(agent.labels, PRIMARY_LABEL):
-        return "the workspace's own services agent"
-    return "neither a chat nor a worker"
-
-
-def _why_agent_is_held(
-    agent: ListedAgent,
-    idle_seconds: float | None,
-    main_chat_id: str | None,
-    is_chat_busy: IsChatBusy,
-) -> str | None:
-    """Why a chat or worker holding memory is not a candidate, or None when it is one."""
-    if main_chat_id is not None and agent.chat_id == main_chat_id:
-        return "the main chat: the chat app starts it again as soon as it stops"
-    if agent.state == MID_TURN_AGENT_STATE:
-        return "mid-turn"
-    if agent.state == REPLACED_AGENT_STATE:
-        return "another program runs in its window"
-    if agent.state == UNKNOWN_TYPE_AGENT_STATE:
-        return "running, but of an agent type mngr does not know, so whether it is mid-turn is unknown"
-    if agent.state == UNOBSERVED_AGENT_STATE:
-        return "its state could not be read, so whether it is mid-turn is unknown"
-    if agent.state == RUNNING_BACKGROUND_AGENT_STATE or is_chat_busy(agent.chat_id):
-        return "waiting on a background task, which will start its next turn"
-    if idle_seconds is None:
-        return "no activity time to judge it by"
-    if idle_seconds < IDLE_AFTER_SECONDS:
-        return f"in use: active {_duration(idle_seconds)} ago"
-    return None
+def role_candidates(
+    table: ProcessTable, agents: Sequence[AgentFacts] | None
+) -> list[RoleCandidate]:
+    """Every agent's language servers, and its test runs and code checks, largest memory first, named
+    by the agent they belong to (its id where the chat app could not name it)."""
+    by_id = {agent.agent_id: agent for agent in agents or ()}
+    candidates: list[RoleCandidate] = []
+    for (owner, role), holding in table.role_holdings.items():
+        if owner.kind is not OwnerKind.AGENT:
+            continue
+        kind, verdict, detail = ROLE_ROWS[role]
+        agent = by_id.get(owner.key)
+        candidates.append(
+            RoleCandidate(
+                kind=kind,
+                agent_id=owner.key,
+                name=owner.key if agent is None else agent.name,
+                title=None if agent is None else agent.title,
+                verdict=verdict,
+                detail=detail,
+                process_pids=holding.process_pids,
+                anonymous_kib=holding.anonymous_kib,
+            )
+        )
+    return sorted(candidates, key=lambda c: _memory_order(c.anonymous_kib))
 
 
 def _largest_first(entries: Iterable[HeldEntry]) -> list[HeldEntry]:
@@ -850,31 +694,20 @@ def _memory_order(anonymous_kib: int | None) -> tuple[bool, int]:
     return anonymous_kib is None, -(anonymous_kib or 0)
 
 
-def read_main_chat_id(path: Path) -> tuple[str | None, list[str]]:
-    """The chat id the chat app's main-chat file names, or None when there is no main chat, plus a note when
-    the file is there but cannot be read, since the main chat may then be listed."""
+def read_chat_app_agents(sources: Sources) -> tuple[list[AgentFacts] | None, list[str]]:
+    """The chat app's agents, or None with a note when it could not be read."""
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None, []
-    except (OSError, ValueError) as error:
-        return None, [
-            f"could not read the main chat from {path}, so it may be listed: {error}"
-        ]
-    chat_id = raw.get(MAIN_CHAT_ID_KEY) if isinstance(raw, dict) else ""
-    if chat_id is None:
-        return None, []
-    if not isinstance(chat_id, str) or not chat_id:
-        return None, [f"{path} does not name a chat, so the main chat may be listed"]
-    return chat_id, []
+        return read_agents(sources.chat_app_url, sources.fetch_json), []
+    except OwnerUnreadableError as error:
+        return None, [str(error)]
 
 
 def collect_agent_section(
-    sources: Sources,
-    agents: Sequence[ListedAgent] | None,
+    agents: Sequence[AgentFacts] | None,
     notes: Sequence[str],
     table: ProcessTable,
 ) -> AgentSection:
+    roles = tuple(role_candidates(table, agents))
     if agents is None:
         return AgentSection(
             candidates=None,
@@ -884,42 +717,22 @@ def collect_agent_section(
                     unlisted_agents(
                         table,
                         set(),
-                        "mngr could not list the agents, so whether it is in use is unknown",
+                        "the chat app could not be read, so whether it may be stopped is unknown",
                     )
                 )
             ),
+            roles=roles,
         )
-    main_chat_id, main_chat_notes = read_main_chat_id(sources.main_chat_file)
-    candidates, others = classify_agents(
-        agents, table, sources.now, sources.is_chat_busy, main_chat_id
-    )
+    candidates, others = classify_agents(agents, table)
     return AgentSection(
         candidates=tuple(candidates),
-        notes=(*notes, *main_chat_notes),
+        notes=tuple(notes),
         others=tuple(others),
+        roles=roles,
     )
-
-
-def registered_agent_pids(
-    agents: Sequence[ListedAgent] | None, proc_dir: Path
-) -> dict[int, str]:
-    """pid -> agent id for every agent main process: the live ones the agent-pid registry holds
-    and the pid mngr reports for each agent whose processes may be alive."""
-    registered = agent_ids_by_pid(proc_dir)
-    for agent in agents or ():
-        if agent.pid is not None and agent.state in MEMORY_HOLDING_AGENT_STATES:
-            registered.setdefault(agent.pid, agent.agent_id)
-    return registered
 
 
 # Browsers
-
-
-def fetch_json_over_http(url: str, timeout_seconds: float) -> Any:
-    """GET ``url`` and parse its JSON body. Raises ``OSError`` (a ``URLError`` for an unreachable
-    server or an error status), ``http.client.HTTPException``, or ``ValueError`` for a non-JSON body."""
-    with urllib.request.urlopen(url, timeout=timeout_seconds) as response:
-        return json.loads(response.read())
 
 
 def read_window_index(inventory: Any) -> WindowIndex | None:
@@ -947,17 +760,11 @@ def read_window_index(inventory: Any) -> WindowIndex | None:
     )
 
 
-def _browser_controller(browser: Mapping[str, Any]) -> str:
-    """Who controls the Screen the browser runs on, in the fleet CLI's ``ls`` words."""
-    if browser.get("controller") == "agent":
-        return (
-            f"agent {browser.get('owner_name') or browser.get('owner_agent_id') or '?'}"
-        )
-    return "human" if browser.get("controller") == "human" else "free"
-
-
 def running_browsers(
-    browsers: Sequence[Mapping[str, Any]], table: ProcessTable
+    browsers: Sequence[Mapping[str, Any]],
+    table: ProcessTable,
+    is_on_screen: bool,
+    verdict: StopVerdict,
 ) -> list[BrowserCandidate]:
     """The running browsers, largest memory first."""
     candidates: list[BrowserCandidate] = []
@@ -980,7 +787,8 @@ def running_browsers(
         candidates.append(
             BrowserCandidate(
                 name=name,
-                controller=_browser_controller(browser),
+                is_on_screen=is_on_screen,
+                verdict=verdict,
                 tab_count=len(tabs),
                 active_url=active_url
                 if isinstance(active_url, str) and active_url
@@ -1000,7 +808,7 @@ def held_browsers(
     skipped = set(except_names)
     return _largest_first(
         HeldEntry(
-            kind=BROWSER_KIND,
+            kind=StopKind.BROWSER.value,
             name=owner.key,
             title=None,
             why=why,
@@ -1011,6 +819,16 @@ def held_browsers(
         for owner, holding in table.holdings.items()
         if owner.kind is OwnerKind.BROWSER and owner.key not in skipped
     )
+
+
+def read_screen_verdict(sources: Sources) -> tuple[StopVerdict, list[str]]:
+    """Whether the Screen, and a browser on it, may be stopped as asked, from who drives it; in use, with
+    a note, when the Screen service cannot say."""
+    try:
+        control = read_screen_control(sources.screen_service_url, sources.fetch_json)
+    except OwnerUnreadableError as error:
+        return UNREAD_SCREEN_VERDICT, [str(error)]
+    return screen_verdict(control), []
 
 
 def _fetch(fetch_json: FetchJson, url: str) -> tuple[Any, str | None]:
@@ -1033,7 +851,7 @@ def read_shell_inventory(sources: Sources) -> ShellAnswer:
 
 
 def collect_browser_section(
-    sources: Sources, shell: ShellAnswer, table: ProcessTable
+    sources: Sources, shell: ShellAnswer, table: ProcessTable, screen: StopVerdict
 ) -> BrowserSection:
     fleet_url = f"{sources.screen_service_url}/browsers"
     fleet, fleet_error = _fetch(sources.fetch_json, fleet_url)
@@ -1053,19 +871,22 @@ def collect_browser_section(
                 )
             ),
         )
-    running = running_browsers(
-        [browser for browser in browsers if isinstance(browser, dict)], table
-    )
+    records = [browser for browser in browsers if isinstance(browser, dict)]
     # A browser the service does not list as running is not its to stop, whatever its processes hold.
+    running_names = {
+        browser.get("id")
+        for browser in records
+        if browser.get("lifecycle") == BROWSER_RUNNING_LIFECYCLE
+    }
     unlisted = held_browsers(
         table,
         "the Screen service does not list it as running",
-        except_names=[browser.name for browser in running],
+        except_names=[name for name in running_names if isinstance(name, str)],
     )
-    if not running:
+    if not running_names:
         return BrowserSection((), (), tuple(unlisted))
 
-    # Only a running browser holds memory, and only the shell knows whether a window shows the Screen.
+    # Only the shell knows whether a window shows the Screen, which decides the group it is offered in.
     windows = shell.windows
     if windows is None:
         reason = shell.error or "not an inventory document"
@@ -1087,31 +908,8 @@ def collect_browser_section(
                 )
             ),
         )
-    if not windows.is_screen_shown:
-        return BrowserSection(tuple(running), (), tuple(unlisted))
-    return BrowserSection(
-        (),
-        (),
-        tuple(
-            _largest_first(
-                [
-                    *unlisted,
-                    *(
-                        HeldEntry(
-                            kind=BROWSER_KIND,
-                            name=browser.name,
-                            title=browser.active_url,
-                            why="a window shows the Screen it runs on",
-                            pids=browser.pids,
-                            process_pids=browser.process_pids,
-                            anonymous_kib=browser.anonymous_kib,
-                        )
-                        for browser in running
-                    ),
-                ]
-            )
-        ),
-    )
+    running = running_browsers(records, table, windows.is_screen_shown, screen)
+    return BrowserSection(tuple(running), (), tuple(unlisted))
 
 
 # Apps
@@ -1122,11 +920,13 @@ def stoppable_app_candidates(
     windows: WindowIndex,
     pids_by_program: Mapping[str, int],
     table: ProcessTable,
+    screen: StopVerdict,
 ) -> list[AppCandidate]:
     """The running apps the workspace is allowed to stop (``app_registry.is_stoppable_app``, the rule the
     System Monitor's Quit and ``stop`` share), largest memory first. Only a program supervisord reports
     running is listed: a stopped one frees nothing, and a registry row naming a program supervisord does
-    not have at all (a stale row outlives the drop-in that ran it) could not be started again.
+    not have at all (a stale row outlives the drop-in that ran it) could not be started again. The Screen
+    carries ``screen``, whether an agent drives it.
     """
     candidates: list[AppCandidate] = []
     for app in apps:
@@ -1147,6 +947,7 @@ def stoppable_app_candidates(
                 program=program,
                 window_count=windows.count_by_app.get(name, 0),
                 stops_when_no_windows=bool(app.get("stop_when_no_windows")),
+                verdict=screen if name == SCREEN_APP_NAME else STOPPABLE,
                 pids=(pid,),
                 process_pids=holding.process_pids,
                 anonymous_kib=holding.anonymous_kib,
@@ -1173,13 +974,9 @@ def held_programs(
 ) -> list[HeldEntry]:
     """Every running program that is not a candidate's, largest memory first, whether an app the
     workspace may not stop (one row per program, since apps can share one) or one of the
-    workspace's own services."""
+    workspace's own services. A program whose processes count under another's (the Screen's stack) is
+    that one's row."""
     critical_programs = _critical_programs(apps)
-    screen_programs = {
-        app["program"]
-        for app in apps
-        if app.get("name") == SCREEN_APP_NAME and isinstance(app.get("program"), str)
-    }
     candidate_programs = {candidate.program for candidate in candidates}
     titles_by_program: dict[str, list[str]] = {}
     for app in apps:
@@ -1192,17 +989,17 @@ def held_programs(
         titles_by_program.setdefault(program, []).append(app_title(app))
     entries: list[HeldEntry] = []
     for program, pid in pids_by_program.items():
-        if program in candidate_programs:
+        if program in candidate_programs or owning_program(program) != program:
             continue
         titles = titles_by_program.get(program)
         holding = table.held_by(OwnerKind.PROGRAM, program)
         entries.append(
             HeldEntry(
-                kind=SERVICE_KIND if titles is None else APP_KIND,
+                kind=SERVICE_KIND if titles is None else StopKind.APP.value,
                 name=program,
                 title=None if titles is None else ", ".join(titles),
                 why=_why_program_is_held(
-                    program, titles is not None, critical_programs, screen_programs
+                    program, titles is not None, critical_programs
                 ),
                 pids=(pid,),
                 process_pids=holding.process_pids,
@@ -1228,6 +1025,7 @@ def unclassified_programs(
             anonymous_kib=table.held_by(OwnerKind.PROGRAM, program).anonymous_kib,
         )
         for program, pid in pids_by_program.items()
+        if owning_program(program) == program
     )
 
 
@@ -1235,20 +1033,20 @@ def _why_program_is_held(
     program: str,
     is_app: bool,
     critical_programs: set[str],
-    screen_programs: set[str],
 ) -> str:
     """Why a running program is not a candidate: the most binding reason any app on it carries."""
     if program in critical_programs:
         return "a critical app: the workspace is reached and talked to through it"
-    if program in screen_programs:
-        return "the Screen's service: its browser is listed on its own"
     if is_app:
         return "an internal app"
     return "a workspace service, not the user's to stop"
 
 
 def collect_app_section(
-    shell: ShellAnswer, pids_by_program: Mapping[str, int], table: ProcessTable
+    shell: ShellAnswer,
+    pids_by_program: Mapping[str, int],
+    table: ProcessTable,
+    screen: StopVerdict,
 ) -> AppSection:
     windows = shell.windows
     apps = shell.document.get("apps") if isinstance(shell.document, dict) else None
@@ -1278,7 +1076,9 @@ def collect_app_section(
             (),
         )
     app_records = [app for app in apps if isinstance(app, dict)]
-    candidates = stoppable_app_candidates(app_records, windows, pids_by_program, table)
+    candidates = stoppable_app_candidates(
+        app_records, windows, pids_by_program, table, screen
+    )
     return AppSection(
         tuple(candidates),
         (),
@@ -1290,14 +1090,13 @@ def collect_app_section(
 
 
 def collect_report(sources: Sources) -> Report:
-    agents, agent_notes = run_mngr_list(sources.run_command)
+    agents, agent_notes = read_chat_app_agents(sources)
     pids_by_program = sources.read_supervised_pids()
     table = read_process_table(
-        sources.proc_dir,
-        registered_agent_pids(agents, sources.proc_dir),
-        pids_by_program,
+        sources.proc_dir, agent_ids_by_pid(sources.proc_dir), pids_by_program
     )
     shell = read_shell_inventory(sources)
+    screen, screen_notes = read_screen_verdict(sources)
     free_memory = read_free_memory(
         sources.proc_dir / "meminfo",
         sources.host_meminfo,
@@ -1307,9 +1106,10 @@ def collect_report(sources: Sources) -> Report:
     return Report(
         generated_at=sources.now,
         free_memory=free_memory,
-        agents=collect_agent_section(sources, agents, agent_notes, table),
-        apps=collect_app_section(shell, pids_by_program, table),
-        browsers=collect_browser_section(sources, shell, table),
+        agents=collect_agent_section(agents, agent_notes, table),
+        apps=collect_app_section(shell, pids_by_program, table, screen),
+        browsers=collect_browser_section(sources, shell, table, screen),
+        screen_notes=tuple(screen_notes),
         unowned=tuple(
             _largest_first(
                 HeldEntry(
@@ -1348,7 +1148,11 @@ def read_totals(
     shared_kib = sum(p.shmem or 0 for p in table.processes.values()) // KIB
     held_kib = sum(
         holding.anonymous_kib or 0
-        for holding in (*table.holdings.values(), *table.unowned.values())
+        for holding in (
+            *table.holdings.values(),
+            *table.role_holdings.values(),
+            *table.unowned.values(),
+        )
     )
     return Totals(
         in_use_kib=in_use_kib,
@@ -1389,6 +1193,10 @@ def _held_to_json(entries: Sequence[HeldEntry]) -> list[dict[str, object]]:
     ]
 
 
+def _verdict_to_json(verdict: StopVerdict) -> dict[str, object]:
+    return {"allowance": verdict.allowance.value, "reason": verdict.reason}
+
+
 def report_to_json(report: Report) -> dict[str, object]:
     """The report as JSON."""
     free = report.free_memory
@@ -1397,7 +1205,6 @@ def report_to_json(report: Report) -> dict[str, object]:
     browsers = report.browsers.candidates
     return {
         "generated_at": _iso(report.generated_at),
-        "idle_after_seconds": IDLE_AFTER_SECONDS,
         "free_memory": None
         if free is None
         else {
@@ -1415,15 +1222,29 @@ def report_to_json(report: Report) -> dict[str, object]:
                 {
                     "name": agent.name,
                     "id": agent.agent_id,
-                    "display_name": agent.display_name,
+                    "chat_id": agent.chat_id,
+                    "title": agent.title,
                     "kind": agent.kind,
-                    "state": agent.state,
-                    "last_activity": _iso(agent.last_activity),
-                    "idle_seconds": round(agent.idle_seconds),
+                    "last_engaged_at": None
+                    if agent.last_engaged_at is None
+                    else _iso(agent.last_engaged_at),
+                    "stop": _verdict_to_json(agent.verdict),
                     "pids": list(agent.pids),
                     "anonymous_kib": agent.anonymous_kib,
                 }
                 for agent in agents
+            ],
+            "roles": [
+                {
+                    "kind": role.kind.value,
+                    "agent_id": role.agent_id,
+                    "name": role.name,
+                    "title": role.title,
+                    "stop": _verdict_to_json(role.verdict),
+                    "pids": list(role.process_pids),
+                    "anonymous_kib": role.anonymous_kib,
+                }
+                for role in report.agents.roles
             ],
             "notes": list(report.agents.notes),
             "others": _held_to_json(report.agents.others),
@@ -1438,6 +1259,7 @@ def report_to_json(report: Report) -> dict[str, object]:
                     "program": app.program,
                     "window_count": app.window_count,
                     "stop_when_no_windows": app.stops_when_no_windows,
+                    "stop": _verdict_to_json(app.verdict),
                     "pids": list(app.pids),
                     "anonymous_kib": app.anonymous_kib,
                 }
@@ -1452,15 +1274,16 @@ def report_to_json(report: Report) -> dict[str, object]:
             else [
                 {
                     "name": browser.name,
-                    "controller": browser.controller,
+                    "is_on_screen": browser.is_on_screen,
                     "tab_count": browser.tab_count,
                     "active_url": browser.active_url,
+                    "stop": _verdict_to_json(browser.verdict),
                     "pids": list(browser.pids),
                     "anonymous_kib": browser.anonymous_kib,
                 }
                 for browser in browsers
             ],
-            "notes": list(report.browsers.notes),
+            "notes": [*report.browsers.notes, *report.screen_notes],
             "others": _held_to_json(report.browsers.others),
         },
         "unowned": _held_to_json(report.unowned),
@@ -1490,6 +1313,19 @@ class Row(NamedTuple):
     aliases: tuple[str, ...]
 
 
+def _engaged(agent: AgentCandidate, now: datetime) -> str:
+    if agent.last_engaged_at is None:
+        return "never engaged with"
+    return (
+        f"last engaged {_duration((now - agent.last_engaged_at).total_seconds())} ago"
+    )
+
+
+def _with_reason(verdict: StopVerdict, detail: str) -> str:
+    """A row's detail, led by why stopping it needs ``--force`` when it does."""
+    return detail if verdict.reason is None else f"{verdict.reason}; {detail}"
+
+
 def report_rows(report: Report) -> list[Row]:
     """Every row of the report, largest memory first."""
     rows: list[Row] = []
@@ -1498,41 +1334,66 @@ def report_rows(report: Report) -> list[Row]:
             Row(
                 kind=agent.kind,
                 name=agent.name,
-                title=agent.display_name,
+                title=agent.title,
                 anonymous_kib=agent.anonymous_kib,
-                can_stop=CanStop.YES,
-                detail=f"idle {_duration(agent.idle_seconds)}",
+                can_stop=_can_stop(agent.verdict, is_on_screen=False),
+                detail=_with_reason(
+                    agent.verdict, _engaged(agent, report.generated_at)
+                ),
                 process_pids=agent.process_pids,
                 aliases=(agent.agent_id, agent.chat_id),
             )
         )
-    for app in report.apps.candidates or ():
+    for role in report.agents.roles:
         rows.append(
             Row(
-                kind=APP_KIND,
+                kind=role.kind.value,
+                name=role.name,
+                title=role.title,
+                anonymous_kib=role.anonymous_kib,
+                can_stop=_can_stop(role.verdict, is_on_screen=False),
+                detail=_with_reason(role.verdict, role.detail),
+                process_pids=role.process_pids,
+                aliases=(role.agent_id,),
+            )
+        )
+    for app in report.apps.candidates or ():
+        detail = f"{_windows_show(app.window_count)}; " + (
+            "stops by itself once none does"
+            if app.stops_when_no_windows
+            else "keeps running when none does"
+        )
+        if app.name == SCREEN_APP_NAME:
+            detail += "; quitting it ends the browser and every program on the Screen"
+        rows.append(
+            Row(
+                kind=StopKind.APP.value,
                 name=app.program,
                 title=app.display_name,
                 anonymous_kib=app.anonymous_kib,
-                can_stop=CanStop.YES if app.window_count == 0 else CanStop.ON_SCREEN,
-                detail=f"{_windows_show(app.window_count)}; "
-                + (
-                    "stops by itself once none does"
-                    if app.stops_when_no_windows
-                    else "keeps running when none does"
-                ),
+                can_stop=_can_stop(app.verdict, is_on_screen=app.window_count > 0),
+                detail=_with_reason(app.verdict, detail),
                 process_pids=app.process_pids,
                 aliases=(app.name,),
             )
         )
     for browser in report.browsers.candidates or ():
+        shown = (
+            "a window shows the Screen"
+            if browser.is_on_screen
+            else "no window shows it"
+        )
         rows.append(
             Row(
-                kind=BROWSER_KIND,
+                kind=StopKind.BROWSER.value,
                 name=browser.name,
                 title=browser.active_url,
                 anonymous_kib=browser.anonymous_kib,
-                can_stop=CanStop.YES,
-                detail=f"no window shows it; {_count(browser.tab_count, 'tab')}, {browser.controller}",
+                can_stop=_can_stop(browser.verdict, browser.is_on_screen),
+                detail=_with_reason(
+                    browser.verdict,
+                    f"{shown}; {_count(browser.tab_count, 'tab')}, kept when it stops",
+                ),
                 process_pids=browser.process_pids,
                 aliases=(),
             )
@@ -1617,11 +1478,12 @@ def _row_cells(row: Row) -> tuple[str, ...]:
 
 
 def _notes(report: Report) -> list[str]:
-    return [
-        f"note: {note}"
+    notes = [
+        note
         for section in (report.agents, report.apps, report.browsers)
         for note in section.notes
     ]
+    return [f"note: {note}" for note in (*notes, *report.screen_notes)]
 
 
 def render_everything(report: Report) -> str:
@@ -1663,8 +1525,9 @@ def render_everything(report: Report) -> str:
 
 
 def render_stoppable(report: Report) -> str:
-    """Only what could be stopped: first what takes nothing off the user's screen, then the apps a
-    window shows.
+    """Only what could be stopped: first what interrupts nothing and takes nothing off the user's
+    screen, then the apps and browsers a window shows, then what is in use, which stops only with
+    ``stop --force``.
 
     ``update-self``'s prose, which comes from a later release, runs ``list --stoppable`` from the
     workspace's own copy of this command and reads what that copy prints. So the arguments keep
@@ -1674,15 +1537,20 @@ def render_stoppable(report: Report) -> str:
     rows = report_rows(report)
     groups = (
         (
-            "Can be stopped (idle chats and workers, apps no window shows, browsers no window shows):",
-            [row for row in rows if row.can_stop is CanStop.YES],
+            "Can be stopped (idle chats and workers, language servers, apps and browsers no window shows):",
+            CanStop.YES,
         ),
         (
-            "On screen now (apps a window shows; offer these only when the list above is not enough):",
-            [row for row in rows if row.can_stop is CanStop.ON_SCREEN],
+            "On screen now (apps and browsers a window shows; offer these only when the list above is not enough):",
+            CanStop.ON_SCREEN,
+        ),
+        (
+            "In use (stopping one interrupts it, so `stop --force` only; offer these last):",
+            CanStop.IN_USE,
         ),
     )
-    for heading, group in groups:
+    for heading, can_stop in groups:
+        group = [row for row in rows if row.can_stop is can_stop]
         lines += ["", heading]
         lines += (
             _table(
@@ -1803,7 +1671,8 @@ def render_process(process: Process, row: Row | None, oom_score_adj: int | None)
 
 
 def render_show(report: Report, target: str, proc_dir: Path) -> tuple[str, bool]:
-    """What ``show <target>`` prints, and whether the target was found (and was only one thing)."""
+    """What ``show <target>`` prints, and whether the target was found (and was only one thing, or one
+    agent's rows)."""
     rows = report_rows(report)
     if target.isdigit():
         pid = int(target)
@@ -1818,6 +1687,9 @@ def render_show(report: Report, target: str, proc_dir: Path) -> tuple[str, bool]
             f"Nothing holding memory is named {target!r}. `list` prints every name.\n",
             False,
         )
+    if len({row.name for row in matches}) == 1:
+        # One agent's rows: its own, its language servers' and its test runs', each printed.
+        return "".join(render_row(row, report.processes) for row in matches), True
     if len(matches) > 1:
         lines = [f"{target!r} names more than one row; ask for one by its NAME:"]
         lines += _table(
@@ -2014,7 +1886,8 @@ def _belongs_to(row: Row | None) -> str:
 
 class StopPlan(NamedTuple):
     """What stopping one row takes: the row, and the target ``oom_priority.stopping`` stops for it (a chat by its
-    chat id, a worker by its name, an app by its program, a browser by its name)."""
+    chat id, a worker by its name, an agent's language servers or its test runs by its agent id, an app by its
+    program, a browser by its name)."""
 
     row: Row
     kind: StopKind
@@ -2025,9 +1898,15 @@ class StopNotOfferedError(Exception):
     """Why a stop names no row ``list`` says could be stopped."""
 
 
+_OFFERED: Final[frozenset[CanStop]] = frozenset(
+    {CanStop.YES, CanStop.ON_SCREEN, CanStop.IN_USE}
+)
+
+
 def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
     """What stopping the row of ``kind`` that ``target`` names exactly (its NAME, TITLE or an alias, case
-    aside) takes. Raises StopNotOfferedError, with why, unless ``list`` says the row could be stopped."""
+    aside) takes. Raises StopNotOfferedError, with why, unless ``list`` offers the row. Whether one in use
+    is stopped is ``oom_priority.stopping``'s to decide when it runs."""
     rows = exact_rows(
         [row for row in report_rows(report) if row.kind == kind.value], target
     )
@@ -2039,10 +1918,7 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
             f"{target!r} names {len(names)} of them ({', '.join(names)}); give its NAME"
         )
     # Rows sharing a NAME are one stop: each app on a program is its own row, NAMEd by the program.
-    row = next(
-        (row for row in rows if row.can_stop in (CanStop.YES, CanStop.ON_SCREEN)),
-        rows[0],
-    )
+    row = next((row for row in rows if row.can_stop in _OFFERED), rows[0])
     if row.can_stop is CanStop.NO:
         raise StopNotOfferedError(f"{row.name} cannot be stopped: {row.detail}")
     if row.can_stop is CanStop.UNKNOWN:
@@ -2057,8 +1933,18 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
                 if agent.name == row.name
             }
             return StopPlan(row, kind, chat_id)
-        case StopKind.WORKER | StopKind.CHECKERS | StopKind.APP | StopKind.BROWSER:
+        case StopKind.LANGUAGE_SERVERS | StopKind.CHECKS:
+            (agent_id,) = {
+                role.agent_id
+                for role in report.agents.roles
+                if role.kind is kind and role.name == row.name
+            }
+            return StopPlan(row, kind, agent_id)
+        case StopKind.WORKER | StopKind.APP | StopKind.BROWSER:
             return StopPlan(row, kind, row.name)
+
+
+StopOne = Callable[[StopKind, str, Path, bool], None]
 
 
 def run_stop(
@@ -2066,34 +1952,27 @@ def run_stop(
     kind: StopKind,
     target: str,
     repo_root: Path,
-    stop: Callable[[StopKind, str, Path], None] = stop_one,
+    is_forced: bool,
+    stop: StopOne = stop_one,
 ) -> tuple[str, bool]:
-    """Stop the row ``target`` names, if ``list`` says it could be stopped; what to print, and whether it was
-    stopped. ``repo_root`` is the main checkout, whose app registry is the live one."""
+    """Stop the row ``target`` names, if ``list`` offers it and, when it is in use, only if forced; what to
+    print, and whether it was stopped. ``repo_root`` is the main checkout, whose app registry is the live one."""
     try:
         plan = plan_stop(report, kind, target)
     except StopNotOfferedError as refusal:
         return f"Not stopped: {refusal}.\n", False
     try:
-        stop(plan.kind, plan.target, repo_root)
+        stop(plan.kind, plan.target, repo_root, is_forced)
+    except StopNeedsForceError as in_use:
+        return (
+            f"Not stopped: {in_use.detail}. `stop --force` stops it anyway, once the user has "
+            "approved interrupting it.\n",
+            False,
+        )
     except StopRefusedError as refused:
         return f"Not stopped: {refused.detail}\n", False
     title = f" ({plan.row.title})" if plan.row.title else ""
     return f"Stopped {kind.value} {plan.row.name}{title}.\n", True
-
-
-def _run_command(
-    argv: Sequence[str], timeout_seconds: float
-) -> "subprocess.CompletedProcess[str]":
-    return subprocess.run(
-        list(argv), capture_output=True, text=True, timeout=timeout_seconds, check=False
-    )
-
-
-def busy_chat_check(environ: Mapping[str, str]) -> IsChatBusy:
-    """Whether a chat has a live background task, from its marker files."""
-    root = markers.marker_root(environ, _REPO_ROOT)
-    return lambda chat_id: markers.is_busy(root, chat_id)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2140,16 +2019,22 @@ def build_parser() -> argparse.ArgumentParser:
     stop_parser = commands.add_parser(
         "stop",
         help="Stop one row `list` says could be stopped: a chat through the chat app, a worker and the "
-        "workers under it, an app by quitting it (which closes its windows), or a browser (which keeps "
-        "its tabs). Only after the user has approved it.",
+        "workers under it, an agent's language servers or its test runs, an app by quitting it (which "
+        "closes its windows), or a browser (which keeps its tabs). Only after the user has approved it.",
     )
     stop_parser.add_argument(
         "kind",
-        choices=[kind.value for kind in LISTED_STOP_KINDS],
+        choices=[kind.value for kind in StopKind],
         help="The row's KIND.",
     )
     stop_parser.add_argument(
         "target", help="The row's NAME, or its TITLE (a chat's title, an app's name)."
+    )
+    stop_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Stop it even while it is in use (a busy chat or worker, a test run, the Screen while an "
+        "agent drives it), interrupting that work. Only once the user has approved interrupting it.",
     )
     guard_parser = commands.add_parser(
         "guard-order",
@@ -2177,7 +2062,11 @@ def run(args: argparse.Namespace, now: datetime) -> tuple[str, bool]:
     if args.command == "stop":
         # A worker runs this from its own worktree, which has no app registry: the main checkout's is the live one.
         return run_stop(
-            report, StopKind(args.kind), args.target, markers.main_checkout(_REPO_ROOT)
+            report,
+            StopKind(args.kind),
+            args.target,
+            markers.main_checkout(_REPO_ROOT),
+            args.force,
         )
     if args.command == "show":
         return render_show(report, args.target, _PROC_DIR)
@@ -2210,15 +2099,13 @@ def _collect_live_report(now: datetime) -> Report:
             proc_dir=_PROC_DIR,
             host_meminfo=HOST_MEMINFO_PATH,
             earlyoom_program_conf=EARLYOOM_PROGRAM_CONF,
-            run_command=_run_command,
-            fetch_json=fetch_json_over_http,
+            fetch_json=get_json,
             read_supervised_pids=supervised_pids,
             read_scratch_kib=read_scratch_kib,
+            chat_app_url=resolve_chat_app_url(main_checkout),
             screen_service_url=resolve_screen_service_url(main_checkout, os.environ),
             shell_url=resolve_shell_url(os.environ),
             now=now,
-            is_chat_busy=busy_chat_check(os.environ),
-            main_chat_file=main_checkout / MAIN_CHAT_FILE,
         )
     )
 

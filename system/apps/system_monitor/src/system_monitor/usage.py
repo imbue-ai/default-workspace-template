@@ -13,7 +13,7 @@ kernel, programs this app cannot inspect) is the System row.
 
 Where no process's own memory can be read, only RSS is available, and ``scaled_usage``
 shrinks every group by one factor until they add up to what is in use. Checked against real
-stops, a 540 MB chat freed about 245 MB and 950 MB of code checkers freed about 630 MB, so these
+stops, a 540 MB chat freed about 245 MB and 950 MB of language servers freed about 630 MB, so these
 rows are a rough guide.
 
 Each row's CPU is the sum of the sampler's per-process shares over its processes; the System row
@@ -25,18 +25,27 @@ from pathlib import Path
 from typing import Any
 
 from oom_priority.processes import (
-    OTHER_ITEM,
     Owner,
     OwnerKind,
     Process,
+    ProcessRole,
     anonymous_bytes,
-    find_owner,
-    is_code_checker,
     owner_roots,
+    place,
     unowned_item,
 )
+from oom_priority.stopping import StopKind
 
 SCRATCH_DIR = Path("/tmp")
+# The rows a chat's processes split into by their role: the row's id, its heading, and the kind its Stop stops.
+_ROLE_ROWS: dict[ProcessRole, tuple[str, str, StopKind]] = {
+    ProcessRole.LANGUAGE_SERVER: (
+        "language_servers",
+        "Language servers",
+        StopKind.LANGUAGE_SERVERS,
+    ),
+    ProcessRole.CHECK: ("checks", "Tests and checks", StopKind.CHECKS),
+}
 # The Workspace item for a browser on the Screen, whose processes the Screen's service starts; each is named
 # beside it when there are several.
 BROWSER_ITEM = "Browser"
@@ -121,21 +130,26 @@ def group_usage(
     the name shown) are the items of the Workspace row, beside each browser on the Screen as its own
     item (``_browser_item``); what none of them started is "SSH access", "Internal system" or "Other" by its
     command (``unowned_item``).
-    Chats, checkers, apps and browsers carry the target their Stop button acts on: the chat's id
-    (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name), the
-    agent whose checkers, the app's program for a program the workspace may quit (``stoppable_programs``, the
-    built-in apps' among the Workspace items included), or the browser's name.
+    A chat's language servers, and its test runs and code checks, are rows of their own
+    (``oom_priority.processes.place``), each with everything they started.
+    Chats, their language servers and checks, apps and browsers carry the target their Stop button acts on: the
+    chat's id (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name),
+    the agent whose language servers or checks, the app's program for a program the workspace may quit
+    (``stoppable_programs``, the built-in apps' among the Workspace items included), or the browser's name.
     """
     chats: dict[str, int] = {}
-    checkers: dict[str, int] = {}
+    # A chat's language servers, and its test runs and code checks, each a row of their own.
+    role_mem: dict[ProcessRole, dict[str, int]] = {role: {} for role in _ROLE_ROWS}
+    role_cpu: dict[ProcessRole, dict[str, float]] = {role: {} for role in _ROLE_ROWS}
+    role_stops: dict[ProcessRole, dict[str, dict[str, str]]] = {
+        role: {} for role in _ROLE_ROWS
+    }
     programs_mem: dict[str, int] = {}
     app_mem: dict[str, int] = {}
     chats_cpu: dict[str, float] = {}
-    checkers_cpu: dict[str, float] = {}
     programs_cpu: dict[str, float] = {}
     app_cpu: dict[str, float] = {}
     chat_stops: dict[str, dict[str, str]] = {}
-    checker_stops: dict[str, dict[str, str]] = {}
     app_stops: dict[str, dict[str, str]] = {}
     browser_mem: dict[str, int] = {}
     browser_cpu: dict[str, float] = {}
@@ -147,18 +161,25 @@ def group_usage(
         share = cpu_by_pid.get(pid, 0.0) if cpu_by_pid is not None else 0.0
         if not amount and not share:
             continue
-        who = find_owner(pid, procs, roots)
+        placement = place(pid, procs, roots)
+        who = placement.owner
         chat = (
             names.get(who.key, who.key)
             if who is not None and who.kind is OwnerKind.AGENT
             else None
         )
-        if is_code_checker(" ".join(p.argv[:3])):
-            key = chat if chat is not None else OTHER_ITEM
-            checkers[key] = checkers.get(key, 0) + amount
-            checkers_cpu[key] = checkers_cpu.get(key, 0.0) + share
-            if who is not None and chat is not None:
-                checker_stops.setdefault(key, {"kind": "checkers", "id": who.key})
+        if (
+            who is not None
+            and chat is not None
+            and placement.role is not ProcessRole.OWN
+        ):
+            mem, cpu = role_mem[placement.role], role_cpu[placement.role]
+            mem[chat] = mem.get(chat, 0) + amount
+            cpu[chat] = cpu.get(chat, 0.0) + share
+            kind = _ROLE_ROWS[placement.role][2]
+            role_stops[placement.role].setdefault(
+                chat, {"kind": kind.value, "id": who.key}
+            )
         elif who is not None and chat is not None:
             # the chat itself and whatever it is running right now (a test run, a browser)
             chats[chat] = chats.get(chat, 0) + amount
@@ -199,16 +220,19 @@ def group_usage(
     has_cpu = cpu_by_pid is not None
     return [
         _group("chats", "Chats", chats, chats_cpu if has_cpu else None, chat_stops),
-        _group(
-            "checkers",
-            "Code checkers",
-            checkers,
-            checkers_cpu if has_cpu else None,
-            checker_stops,
+        *(
+            _group(
+                row_id,
+                label,
+                role_mem[role],
+                role_cpu[role] if has_cpu else None,
+                role_stops[role],
+            )
+            for role, (row_id, label, _) in _ROLE_ROWS.items()
         ),
-        # Everything not a chat, a code checker, or a user-built app: the built-in apps (this
-        # one included) and the background services, each an item, and what none of them
-        # started under SSH access, Internal system or Other.
+        # Everything not a chat's, or a user-built app: the built-in apps (this one included)
+        # and the background services, each an item, and what none of them started under SSH
+        # access, Internal system or Other.
         _group(
             "workspace",
             "Workspace",

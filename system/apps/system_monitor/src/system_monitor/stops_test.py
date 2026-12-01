@@ -184,11 +184,17 @@ def test_stopped_commands_are_described_in_the_users_words() -> None:
     )
     assert (
         stops.describe_command("node pyright-langserver --stdio", names)
-        == "a code checker"
+        == "a language server"
+    )
+    assert (
+        stops.describe_command(
+            "/home/user/workspace/.venv/bin/python3 -m pytest -n 4", names
+        )
+        == "a test run or code check"
     )
     assert (
         stops.describe_command("node typescript-language-server --stdio", names)
-        == "a code checker"
+        == "a language server"
     )
     assert (
         stops.describe_command(

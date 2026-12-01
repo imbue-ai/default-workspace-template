@@ -54,7 +54,9 @@ def test_private_and_proportional_memory_are_read_from_smaps_rollup(
     assert processes.has_breakdown(procs)
 
 
-def test_chats_and_code_checkers_are_recognised_by_their_command_lines() -> None:
+def test_chats_language_servers_and_checks_are_recognised_by_their_command_lines() -> (
+    None
+):
     assert (
         processes.chat_agent_id(
             "claude --settings /home/user/.mngr/agents/agent-abc/x.json"
@@ -71,14 +73,23 @@ def test_chats_and_code_checkers_are_recognised_by_their_command_lines() -> None
         == "agent-abc"
     )
     assert processes.chat_agent_id("claude --print hi") is None
-    for checker in (
-        "node /usr/lib/node_modules/pyright/langserver.index.js --stdio",
-        "node typescript-language-server --stdio",
-        "/home/user/go/bin/gopls serve",
-        "/home/user/.cargo/bin/rust-analyzer",
+    role = processes.ProcessRole
+    for command, expected in (
+        (
+            "node /usr/lib/node_modules/pyright/langserver.index.js --stdio",
+            role.LANGUAGE_SERVER,
+        ),
+        ("node typescript-language-server --stdio", role.LANGUAGE_SERVER),
+        ("/home/user/go/bin/gopls serve", role.LANGUAGE_SERVER),
+        ("/home/user/.cargo/bin/rust-analyzer", role.LANGUAGE_SERVER),
+        ("/home/user/.local/bin/ty server", role.LANGUAGE_SERVER),
+        ("python3 -m pytest -x", role.CHECK),
+        ("npx pyright src", role.CHECK),
+        ("ruff check .", role.CHECK),
+        ("node /opt/app/server.js", role.OWN),
+        ("python3 /home/user/workspace/pytest_helpers/run.py", role.OWN),
     ):
-        assert processes.is_code_checker(checker), checker
-    assert not processes.is_code_checker("node /opt/app/server.js")
+        assert processes.command_role(command.split()) is expected, command
 
 
 def test_anonymous_and_shared_memory_are_read_from_smaps_rollup_when_the_kernel_reports_them(
@@ -205,24 +216,77 @@ def test_a_browser_is_named_by_the_whole_last_component_of_its_profile() -> None
     assert processes.browser_pids(procs) == {1: "browser-1", 2: "browser-10"}
 
 
-def test_a_chats_code_checkers_are_found_by_pid_for_stopping() -> None:
+def test_an_agents_language_servers_and_test_runs_are_its_own_groups_with_everything_under_them() -> (
+    None
+):
     chat_main = ["claude", "--settings", "/home/user/.mngr/agents/agent-abc/x"]
+    venv_python = "/home/user/workspace/.venv/bin/python3"
     procs = {
-        10: Process(10, 1, 0, ["supervisord"]),
-        20: Process(20, 10, 0, chat_main),
+        10: Process(10, 1, 0, ["python3", "/usr/bin/supervisord"]),
+        20: Process(20, 1, 0, chat_main),
         21: Process(21, 20, 0, ["node", "pyright-langserver", "--stdio"]),
-        22: Process(22, 21, 0, ["node", "pyright-langserver", "--worker"]),
-        23: Process(23, 20, 0, ["pytest"]),
-        30: Process(30, 10, 0, ["codex"]),
-        31: Process(31, 30, 0, ["rust-analyzer"]),
-        40: Process(40, 10, 0, ["node", "pyright-langserver"]),
+        22: Process(22, 21, 0, ["node", "/usr/lib/node_modules/pyright/worker.js"]),
+        # A test run through uv: the wrapper, the run, and an xdist worker that names no test program.
+        23: Process(23, 20, 0, ["uv", "run", "--no-sync", "pytest", "-n", "4"]),
+        24: Process(
+            24, 23, 0, [venv_python, "/home/user/workspace/.venv/bin/pytest", "-n", "4"]
+        ),
+        25: Process(
+            25,
+            24,
+            0,
+            [venv_python, "-c", "<xdist worker bootstrap>"],
+        ),
+        # A test that starts a language server is still the test run.
+        26: Process(26, 24, 0, ["node", "pyright-langserver", "--stdio"]),
+        27: Process(27, 20, 0, ["ruff", "server"]),
+        28: Process(28, 20, 0, [venv_python, "-m", "mypy", "src"]),
+        29: Process(29, 20, 0, ["bash", "-c", "cd src && pytest"]),
+        # An app's own test run is the app's: roles are an agent's.
+        30: Process(30, 10, 0, ["notes-app"]),
+        31: Process(31, 30, 0, ["pytest"]),
+        # The Screen's stack belongs to the Screen's service, whose Quit ends it.
+        40: Process(40, 10, 0, ["screen"]),
+        41: Process(41, 10, 0, ["Xorg", ":99"]),
+        42: Process(42, 41, 0, ["xfce4-session"]),
     }
+    roots = processes.owner_roots(
+        procs,
+        {20: "agent-abc"},
+        {"notes": 30, "screen": 40, "screen-xorg": 41},
+    )
 
-    assert processes.checker_pids_of_chat(procs, {30: "agent-codex"}, "agent-abc") == [
-        21,
-        22,
+    placed = {pid: processes.place(pid, procs, roots) for pid in procs}
+
+    chat = Owner(OwnerKind.AGENT, "agent-abc")
+    role = processes.ProcessRole
+    assert {pid: (p.owner, p.role) for pid, p in placed.items() if pid >= 20} == {
+        20: (chat, role.OWN),
+        21: (chat, role.LANGUAGE_SERVER),
+        22: (chat, role.LANGUAGE_SERVER),
+        23: (chat, role.CHECK),
+        24: (chat, role.CHECK),
+        25: (chat, role.CHECK),
+        26: (chat, role.CHECK),
+        27: (chat, role.LANGUAGE_SERVER),
+        28: (chat, role.CHECK),
+        29: (chat, role.OWN),
+        30: (Owner(OwnerKind.PROGRAM, "notes"), role.OWN),
+        31: (Owner(OwnerKind.PROGRAM, "notes"), role.OWN),
+        40: (Owner(OwnerKind.PROGRAM, "screen"), role.OWN),
+        41: (Owner(OwnerKind.PROGRAM, "screen"), role.OWN),
+        42: (Owner(OwnerKind.PROGRAM, "screen"), role.OWN),
+    }
+    assert processes.role_pids_of_agent(
+        procs, {20: "agent-abc"}, "agent-abc", role.CHECK
+    ) == [
+        23,
+        24,
+        25,
+        26,
+        28,
     ]
-    assert processes.checker_pids_of_chat(
-        procs, {30: "agent-codex"}, "agent-codex"
-    ) == [31]
-    assert processes.checker_pids_of_chat(procs, {}, "agent-nobody") == []
+    assert processes.role_pids_of_agent(
+        procs, {20: "agent-abc"}, "agent-abc", role.LANGUAGE_SERVER
+    ) == [21, 22, 27]
+    assert processes.role_pids_of_agent(procs, {}, "agent-nobody", role.CHECK) == []

@@ -1,26 +1,37 @@
-"""Stopping something that holds the workspace's memory, each kind through the one owner that stops it the
-way the rest of the workspace expects:
+"""Whether something holding the workspace's memory may be stopped, and stopping it through the one owner that
+stops it the way the rest of the workspace expects.
 
-- a chat: the chat app's ``POST /api/chats/<chat id>/stop``, the reversible ``mngr stop`` the chat's own Stop
-  runs. The chat app refuses the workspace's services agent and a chat mid-change, and the chat's next message
-  starts it again;
-- a worker: ``create_worker.py stop``, which stops it and every worker under it with ``mngr stop --archive``.
-  The archive label is what tells its lead the worker was stopped on purpose; a plain ``mngr stop`` reads as a
-  crash, and the lead restarts it;
-- a chat's code checkers: SIGTERM to each language server the chat's agent started, which starts them again
-  when it needs them;
+The rule, the same for every caller (``bin/workspace_memory.py``'s listing and ``stop``, and the System Monitor's
+Stop buttons), decided here from the facts its owner reports (``owners``):
+
+- stopped as asked: an idle chat or worker, an agent's language servers, an app, a browser, and the Screen while no
+  agent drives it;
+- stopped only when forced, since stopping interrupts work in progress: a chat or worker the chat app reports busy
+  (mid-turn, or waiting on a background task), a test run or code check, and the Screen or a browser on it while an
+  agent drives the Screen. So is anything whose owner cannot be asked, since then nothing says it is idle;
+- never: the workspace's main chat (the chat app starts it again as soon as it stops), the services agent, and a
+  room's reader.
+
+Each kind is stopped through its owner:
+
+- a chat: the chat app's ``POST /api/chats/<chat id>/stop``, the reversible ``mngr stop`` the chat's own Stop runs.
+  The chat's next message starts it again;
+- a worker: ``create_worker.py stop``, which stops it and every worker under it with ``mngr stop --archive``. The
+  archive label is what tells its lead the worker was stopped on purpose; a plain ``mngr stop`` reads as a crash,
+  and the lead restarts it;
+- an agent's language servers, or its test runs and code checks: SIGTERM to every process of them
+  (``processes.role_pids_of_agent``). A language server is started again when the agent needs it; a stopped test
+  run fails, and the agent sees it fail;
 - an app, by its program: the shell's ``POST /api/apps/<app name>/quit`` for every app the program runs, which
-  closes the app's windows and stops its program. An app stopped with its windows open starts again on the
-  first request one of them makes, so stopping it without closing them frees nothing for long. Opening the app
-  again starts it. Only a program ``app_registry.is_stoppable_app`` allows is quit;
+  closes the app's windows and stops its program. An app stopped with its windows open starts again on the first
+  request one of them makes, so stopping it without closing them frees nothing for long. Opening the app again
+  starts it. Only a program ``app_registry.is_stoppable_app`` allows is quit. Quitting the Screen ends its stack and
+  every program on it, the browser included, whose tabs are kept;
 - a browser: the Screen service's ``POST /browsers/<name>/stop``, which ends its Chromium and keeps its tabs for
   the next time it starts.
 
-Each stop looks up its owner's address when it runs: the shell's from its env override, the chat app's and the
-Screen's from the app registry under ``repo_root`` (the main checkout), the Screen's env override first.
-
-Shared by ``bin/workspace_memory.py stop`` and the System Monitor app's Stop buttons. Stdlib-only (see
-``paths``): the memory command imports it under a plain ``python3``.
+Each stop looks up its owner's address when it runs (``owners``). Stdlib-only (see ``paths``): the memory command
+imports it under a plain ``python3``.
 """
 
 import enum
@@ -31,23 +42,27 @@ import signal
 import subprocess
 import urllib.error
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 from urllib.parse import quote
 
-from oom_priority import app_registry
-from oom_priority.processes import Process, checker_pids_of_chat, read_processes
+from oom_priority import app_registry, owners
+from oom_priority.owners import (
+    AgentFacts,
+    AgentKind,
+    FetchJson,
+    OwnerUnreadableError,
+    ScreenControl,
+)
+from oom_priority.processes import (
+    Process,
+    ProcessRole,
+    read_processes,
+    role_pids_of_agent,
+)
 from oom_priority.registry import agent_ids_by_pid
 
-CHAT_APP_NAME: Final[str] = "chat"
-# The Screen service's address, resolved as its commands (system/apps/screen/src/screen/cli.py) do: the browser
-# runs on the Screen and its fleet API lives in the Screen service.
-ENV_SCREEN_SERVICE_URL: Final[str] = "MINDS_SCREEN_SERVICE_URL"
-DEFAULT_SCREEN_SERVICE_URL: Final[str] = "http://127.0.0.1:8090"
-# The shell's address, as workspace_layout's shell_url reads it.
-ENV_SHELL_URL: Final[str] = "MINDS_WORKSPACE_SERVER_URL"
-DEFAULT_SHELL_URL: Final[str] = "http://127.0.0.1:8000"
 # Run from the repo root, with the worker's name appended.
 # own-process: other-tier -- this module is stdlib-only so workspace_memory.py can import it under a plain python3, and the worker stop is launch_task_skill's, which runs in the root venv
 WORKER_STOP_ARGV: Final[tuple[str, ...]] = (
@@ -65,6 +80,7 @@ _CHAT_STOP_TIMEOUT_SECONDS: Final[float] = 150.0
 _HTTP_TIMEOUT_SECONDS: Final[float] = 30.0
 _FORBIDDEN: Final[int] = 403
 _NOT_FOUND: Final[int] = 404
+_CONFLICT: Final[int] = 409
 _BAD_GATEWAY: Final[int] = 502
 _SERVICE_UNAVAILABLE: Final[int] = 503
 # How much of a failed worker stop's output a refusal carries.
@@ -74,9 +90,47 @@ _OUTPUT_TAIL_CHARACTERS: Final[int] = 2000
 class StopKind(enum.Enum):
     CHAT = "chat"
     WORKER = "worker"
-    CHECKERS = "checkers"
+    LANGUAGE_SERVERS = "language-servers"
+    CHECKS = "checks"
     APP = "app"
     BROWSER = "browser"
+
+
+# The role each kind that stops part of an agent's processes stops.
+ROLE_OF_KIND: Final[Mapping[StopKind, ProcessRole]] = {
+    StopKind.LANGUAGE_SERVERS: ProcessRole.LANGUAGE_SERVER,
+    StopKind.CHECKS: ProcessRole.CHECK,
+}
+
+
+class StopAllowance(enum.Enum):
+    """Whether something may be stopped: as asked, only when forced, or never."""
+
+    YES = "yes"
+    IN_USE = "in use"
+    NEVER = "never"
+
+
+class StopVerdict(NamedTuple):
+    """Whether something may be stopped, and why not when it may not be as asked."""
+
+    allowance: StopAllowance
+    reason: str | None
+
+
+STOPPABLE: Final[StopVerdict] = StopVerdict(StopAllowance.YES, None)
+CHECKS_VERDICT: Final[StopVerdict] = StopVerdict(
+    StopAllowance.IN_USE,
+    "a test run or code check in progress: the agent that started it sees it fail",
+)
+UNREAD_AGENTS_VERDICT: Final[StopVerdict] = StopVerdict(
+    StopAllowance.IN_USE,
+    "the chat app could not be read, so whether it is mid-turn is unknown",
+)
+UNREAD_SCREEN_VERDICT: Final[StopVerdict] = StopVerdict(
+    StopAllowance.IN_USE,
+    "the Screen could not be read, so whether an agent is using it is unknown",
+)
 
 
 class StopRefusedError(Exception):
@@ -89,24 +143,53 @@ class StopRefusedError(Exception):
         self.detail = detail
 
 
-def _registry(repo_root: Path) -> Path:
-    registry = app_registry.registry_path()
-    return registry if registry.is_absolute() else repo_root / registry
+class StopNeedsForceError(StopRefusedError):
+    """A stop of something in use, refused unless the caller forces it."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(_CONFLICT, detail)
 
 
-def resolve_screen_service_url(repo_root: Path, environ: Mapping[str, str]) -> str:
-    """The Screen service's base URL: the env override, the app registry's row, then the default."""
-    override = environ.get(ENV_SCREEN_SERVICE_URL, "")
-    if override:
-        return override.rstrip("/")
-    return (
-        app_registry.read_app_url(_registry(repo_root), app_registry.SCREEN_APP_NAME)
-        or DEFAULT_SCREEN_SERVICE_URL
+def agent_verdict(agent: AgentFacts) -> StopVerdict:
+    """Whether an agent may be stopped, from what the chat app reports about it."""
+    if agent.kind is AgentKind.PRIMARY:
+        return StopVerdict(StopAllowance.NEVER, "the workspace's own services agent")
+    if agent.kind is AgentKind.ROOM:
+        return StopVerdict(StopAllowance.NEVER, "a room's reader, not an agent's chat")
+    if agent.is_main_chat:
+        return StopVerdict(
+            StopAllowance.NEVER,
+            "the main chat: the chat app starts it again as soon as it stops",
+        )
+    if agent.is_busy:
+        return StopVerdict(
+            StopAllowance.IN_USE,
+            "mid-turn or waiting on a background task: stopping it interrupts that work",
+        )
+    return STOPPABLE
+
+
+def screen_verdict(control: ScreenControl) -> StopVerdict:
+    """Whether the Screen, or a browser on it, may be stopped, from who drives it."""
+    if control.is_agent_driving:
+        who = f"agent {control.agent_name}" if control.agent_name else "an agent"
+        return StopVerdict(StopAllowance.IN_USE, f"{who} is using the Screen")
+    return STOPPABLE
+
+
+def strictest(verdicts: Iterable[StopVerdict]) -> StopVerdict:
+    """The most binding of several verdicts (several agents of one chat), or STOPPABLE for none."""
+    order = (StopAllowance.NEVER, StopAllowance.IN_USE, StopAllowance.YES)
+    return min(
+        verdicts, key=lambda verdict: order.index(verdict.allowance), default=STOPPABLE
     )
 
 
-def resolve_shell_url(environ: Mapping[str, str]) -> str:
-    return environ.get(ENV_SHELL_URL, DEFAULT_SHELL_URL).rstrip("/")
+def _enforce(verdict: StopVerdict, is_forced: bool) -> None:
+    if verdict.allowance is StopAllowance.NEVER:
+        raise StopRefusedError(_FORBIDDEN, f"Cannot be stopped: {verdict.reason}")
+    if verdict.allowance is StopAllowance.IN_USE and not is_forced:
+        raise StopNeedsForceError(f"In use: {verdict.reason}")
 
 
 def _detail_of(body: bytes) -> str:
@@ -139,8 +222,33 @@ def _post(url: str, what: str, timeout_seconds: float = _HTTP_TIMEOUT_SECONDS) -
         ) from error
 
 
+def _agents_verdict(
+    repo_root: Path, fetch_json: FetchJson, matches: Callable[[AgentFacts], bool]
+) -> StopVerdict:
+    try:
+        agents = owners.read_agents(owners.resolve_chat_app_url(repo_root), fetch_json)
+    except OwnerUnreadableError:
+        return UNREAD_AGENTS_VERDICT
+    # A chat's earlier agents, stopped when it handed off, run nothing and decide nothing.
+    return strictest(
+        agent_verdict(agent)
+        for agent in agents
+        if matches(agent) and agent.may_hold_memory
+    )
+
+
+def _screen_verdict(repo_root: Path, fetch_json: FetchJson) -> StopVerdict:
+    try:
+        control = owners.read_screen_control(
+            owners.resolve_screen_service_url(repo_root, os.environ), fetch_json
+        )
+    except OwnerUnreadableError:
+        return UNREAD_SCREEN_VERDICT
+    return screen_verdict(control)
+
+
 def stop_chat(chat_id: str, repo_root: Path) -> None:
-    chat_url = app_registry.read_app_url(_registry(repo_root), CHAT_APP_NAME)
+    chat_url = owners.resolve_chat_app_url(repo_root)
     if chat_url is None:
         raise StopRefusedError(
             _SERVICE_UNAVAILABLE,
@@ -182,20 +290,22 @@ def stop_worker(
         )
 
 
-def stop_checkers(
+def stop_agent_role(
     agent_id: str,
+    role: ProcessRole,
     procs: Mapping[int, Process] | None = None,
     agents: Mapping[int, str] | None = None,
 ) -> int:
-    """Stop the code checkers a chat's agent started; how many were told to stop.
+    """Stop every process of an agent's language servers, or of its test runs and code checks; how many were
+    told to stop.
 
-    Raises StopRefusedError when the chat has none running, or one is not ours to stop.
+    Raises StopRefusedError when the agent has none running, or one is not ours to stop.
     """
     live = procs if procs is not None else read_processes()
     registered = agents if agents is not None else agent_ids_by_pid()
-    pids = checker_pids_of_chat(live, registered, agent_id)
+    pids = role_pids_of_agent(live, registered, agent_id, role)
     if not pids:
-        raise StopRefusedError(_NOT_FOUND, "That chat has no code checkers running")
+        raise StopRefusedError(_NOT_FOUND, f"That agent has no {role.value}s running")
     for pid in pids:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -208,19 +318,24 @@ def stop_checkers(
     return len(pids)
 
 
+def apps_on_program(program: str, repo_root: Path) -> tuple[list[dict], list[dict]]:
+    """The registry's apps that ``program`` runs, and every app in it."""
+    apps = app_registry.read_app_rows(owners.registry_file(repo_root))
+    return [
+        app for app in apps if app.get("program") == program and app.get("name")
+    ], apps
+
+
 def quit_program(program: str, repo_root: Path) -> None:
     """Quit every app ``program`` runs, which closes their windows and stops it. Raises StopRefusedError for a
     program no app may be stopped on, and when one of its apps will not quit, naming those already quit."""
-    apps = app_registry.read_app_rows(_registry(repo_root))
-    on_program = [
-        app for app in apps if app.get("program") == program and app.get("name")
-    ]
+    on_program, apps = apps_on_program(program, repo_root)
     if not on_program:
         raise StopRefusedError(_NOT_FOUND, f"No app runs as {program}")
     titles = ", ".join(app_registry.app_title(app) for app in on_program)
     if not any(app_registry.is_stoppable_app(app, apps) for app in on_program):
         raise StopRefusedError(_FORBIDDEN, f"{titles} cannot be quit to free memory")
-    shell_url = resolve_shell_url(os.environ)
+    shell_url = owners.resolve_shell_url(os.environ)
     quit_so_far: list[str] = []
     for app in on_program:
         try:
@@ -239,21 +354,59 @@ def quit_program(program: str, repo_root: Path) -> None:
 
 
 def stop_browser(name: str, repo_root: Path) -> None:
-    screen_url = resolve_screen_service_url(repo_root, os.environ)
+    screen_url = owners.resolve_screen_service_url(repo_root, os.environ)
     _post(f"{screen_url}/browsers/{quote(name, safe='')}/stop", "the Screen")
 
 
-def stop(kind: StopKind, target: str, repo_root: Path) -> None:
-    """Stop one thing of ``kind``: a chat by its chat id, a worker by its agent name, a chat's code checkers by
-    its agent id, an app by its program, a browser by its name. ``repo_root`` is the main checkout, whose app
-    registry is the live one. Raises StopRefusedError when it cannot be."""
+def verdict_for(
+    kind: StopKind,
+    target: str,
+    repo_root: Path,
+    fetch_json: FetchJson = owners.get_json,
+) -> StopVerdict:
+    """Whether the thing of ``kind`` that ``target`` names may be stopped now, from its owner's facts."""
+    match kind:
+        case StopKind.CHAT:
+            return _agents_verdict(
+                repo_root, fetch_json, lambda agent: agent.chat_id == target
+            )
+        case StopKind.WORKER:
+            return _agents_verdict(
+                repo_root, fetch_json, lambda agent: agent.name == target
+            )
+        case StopKind.LANGUAGE_SERVERS:
+            return STOPPABLE
+        case StopKind.CHECKS:
+            return CHECKS_VERDICT
+        case StopKind.APP:
+            on_program, _ = apps_on_program(target, repo_root)
+            is_screen = any(
+                app.get("name") == app_registry.SCREEN_APP_NAME for app in on_program
+            )
+            return _screen_verdict(repo_root, fetch_json) if is_screen else STOPPABLE
+        case StopKind.BROWSER:
+            return _screen_verdict(repo_root, fetch_json)
+
+
+def stop(
+    kind: StopKind,
+    target: str,
+    repo_root: Path,
+    is_forced: bool = False,
+    fetch_json: FetchJson = owners.get_json,
+) -> None:
+    """Stop one thing of ``kind``: a chat by its chat id, a worker by its agent name, an agent's language servers or
+    its test runs and code checks by its agent id, an app by its program, a browser by its name. ``repo_root`` is
+    the main checkout, whose app registry is the live one. Raises StopNeedsForceError for something in use unless
+    ``is_forced``, and StopRefusedError when it cannot be stopped."""
+    _enforce(verdict_for(kind, target, repo_root, fetch_json), is_forced)
     match kind:
         case StopKind.CHAT:
             stop_chat(target, repo_root)
         case StopKind.WORKER:
             stop_worker(target, repo_root)
-        case StopKind.CHECKERS:
-            stop_checkers(target)
+        case StopKind.LANGUAGE_SERVERS | StopKind.CHECKS:
+            stop_agent_role(target, ROLE_OF_KIND[kind])
         case StopKind.APP:
             quit_program(target, repo_root)
         case StopKind.BROWSER:
