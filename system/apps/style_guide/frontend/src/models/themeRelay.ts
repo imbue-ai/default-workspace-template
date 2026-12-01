@@ -10,6 +10,8 @@ export interface ThemeMessage {
   readonly theme: string;
   readonly revision: string;
   readonly isPreview: boolean;
+  /** The workspace colour's revision the theme wears ("" for none), or null when the shell named none. */
+  readonly workspaceColor: string | null;
 }
 
 /** Marks a frame that wants the page's theme. */

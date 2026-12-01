@@ -342,7 +342,7 @@ describe("followShellTheme", () => {
     const onTheme = vi.fn();
     const stop = followShellTheme(onTheme);
 
-    deliver({ type: SHELL_THEME, theme: "windows-2000", revision: "r1" }, parent);
+    deliver({ type: SHELL_THEME, theme: "windows-2000", revision: "r1", workspaceColor: "" }, parent);
     deliver({ type: SHELL_THEME, theme: "mac-classic" }, parent);
     deliver({ type: SHELL_THEME, theme: 7 }, parent);
     deliver({ type: SHELL_THEME, theme: "mac-classic", revision: "r2" }, {});
@@ -351,29 +351,32 @@ describe("followShellTheme", () => {
     deliver({ type: SHELL_THEME, theme: "standard", revision: "r3" }, parent);
 
     expect(onTheme.mock.calls).toEqual([
-      ["windows-2000", "r1", false],
-      ["mac-classic", "", false],
+      ["windows-2000", "r1", false, ""],
+      ["mac-classic", "", false, null],
     ]);
     expect(parent.postMessage).not.toHaveBeenCalled();
   });
 });
 
 describe("connectToShell's theme", () => {
-  it("delivers the parent's theme with its revision, an empty revision when it names none, and a preview flag", () => {
+  it("delivers the parent's theme with its revision, an empty revision when it names none, a preview flag, and the workspace colour", () => {
     const parent = framed();
     const onTheme = vi.fn();
     connection = connectToShell({ onTheme });
 
     deliver({ type: SHELL_THEME, theme: "windows-2000", revision: "r1" }, parent);
     deliver({ type: SHELL_THEME, theme: "mac-classic" }, parent);
-    deliver({ type: SHELL_THEME, theme: "paper", revision: "r2", isPreview: true }, parent);
+    deliver(
+      { type: SHELL_THEME, theme: "paper", revision: "r2", isPreview: true, workspaceColor: "1-0b292b" },
+      parent,
+    );
     deliver({ type: SHELL_THEME, theme: 7, revision: "r3" }, parent);
     deliver({ type: SHELL_THEME, theme: "ink", revision: "r4" }, {});
 
     expect(onTheme.mock.calls).toEqual([
-      ["windows-2000", "r1", false],
-      ["mac-classic", "", false],
-      ["paper", "r2", true],
+      ["windows-2000", "r1", false, null],
+      ["mac-classic", "", false, null],
+      ["paper", "r2", true, "1-0b292b"],
     ]);
   });
 });

@@ -9,6 +9,11 @@
  * The page remembers the last theme in its origin's local storage, and `themeBoot()` (the Vite plugin in
  * `themeBoot.ts`) wears it before the first paint, so a page opens in its theme rather than flashing the
  * standard look first; the shell's `shell:theme` message then says which theme to wear.
+ *
+ * The workspace colour (docs/system/blueprint/design-system-rollout/) rides along: a theme that takes it (the standard
+ * one does) wears the colour keys `/_static/workspace_color.css` sets, linked before the theme's bundle so the theme's
+ * own declarations still win. The shell says in `shell:theme` which revision of the keys to wear, or "" when the theme
+ * takes none, and the page remembers it like the theme.
  */
 
 import {
@@ -19,9 +24,16 @@ import {
   THEME_REVISION_ATTRIBUTE,
   THEME_STATIC_PREFIX,
   THEME_STORAGE_KEY,
+  WORKSPACE_COLOR_ATTRIBUTE,
+  WORKSPACE_COLOR_LINK_ATTRIBUTE,
+  WORKSPACE_COLOR_STORAGE_KEY,
+  WORKSPACE_COLOR_URL,
 } from "./themeBoot";
 
 export {
+  WORKSPACE_COLOR_ATTRIBUTE,
+  WORKSPACE_COLOR_LINK_ATTRIBUTE,
+  WORKSPACE_COLOR_URL,
   STANDARD_THEME_ID,
   THEME_ATTRIBUTE,
   THEME_LINK_ATTRIBUTE,
@@ -221,13 +233,18 @@ export function onThemeChanged(listener: ThemeListener): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Wear the theme a `shell:theme` message names, remembering it unless it is a preview; a malformed message changes
- *  nothing. */
+/** Wear the theme a `shell:theme` message names, and the workspace colour it names, remembering both unless it is a
+ *  preview; a malformed message changes nothing, and a message naming no workspace colour (an older shell's) leaves
+ *  the colour as it is. */
 export function wearThemeFromMessage(message: {
   theme?: unknown;
   revision?: unknown;
   isPreview?: unknown;
+  workspaceColor?: unknown;
 }): Promise<void> {
+  if (typeof message.workspaceColor === "string") {
+    wearWorkspaceColor(message.workspaceColor, document, { isRemembered: message.isPreview !== true });
+  }
   const theme = { id: message.theme, revision: message.revision ?? "" };
   if (!isThemeRef(theme)) return Promise.resolve();
   return wearTheme(theme, document, { isRemembered: message.isPreview !== true });
@@ -253,12 +270,14 @@ export function mirrorParentTheme(): boolean {
       revision: parentRoot.getAttribute(THEME_REVISION_ATTRIBUTE) ?? "",
     };
     if (isThemeRef(theme)) void wearTheme(theme, document, { isRemembered: false });
+    const color = parentRoot.getAttribute(WORKSPACE_COLOR_ATTRIBUTE);
+    if (color !== null) wearWorkspaceColor(color, document, { isRemembered: false });
   };
   follow();
   const observer = new MutationObserver(follow);
   observer.observe(parentRoot, {
     attributes: true,
-    attributeFilter: [THEME_ATTRIBUTE, THEME_REVISION_ATTRIBUTE],
+    attributeFilter: [THEME_ATTRIBUTE, THEME_REVISION_ATTRIBUTE, WORKSPACE_COLOR_ATTRIBUTE],
   });
   // The observer is the parent's to hold, so a page that goes away (a frame the parent removes) lets go of it, or
   // the parent would keep the page alive.
@@ -266,6 +285,85 @@ export function mirrorParentTheme(): boolean {
     if (!event.persisted) observer.disconnect();
   });
   return true;
+}
+
+/** The URL of the workspace colour's keys at a revision, on this page's origin. */
+export function workspaceColorUrl(revision: string): string {
+  return `${WORKSPACE_COLOR_URL}?v=${encodeURIComponent(revision)}`;
+}
+
+function workspaceColorLinks(doc: Document): HTMLLinkElement[] {
+  return Array.from(doc.head.querySelectorAll<HTMLLinkElement>(`link[${WORKSPACE_COLOR_LINK_ATTRIBUTE}]`));
+}
+
+export interface WearWorkspaceColorOptions {
+  /** Hold the page's first frame until the keys have loaded: for keys put on while `<head>` is read. */
+  readonly isRenderBlocking?: boolean;
+  /** Remember the revision for this origin's next load (the default); false while the theme is only a preview. */
+  readonly isRemembered?: boolean;
+}
+
+/**
+ * Wear the workspace colour's keys at `revision`, or none for "" (the theme the page wears takes no workspace colour):
+ * link `/_static/workspace_color.css` before the theme's bundle, so the theme still wins, mark `<html>`, and remember
+ * the revision. The old keys stay until the new ones have loaded, so a change never shows the default keys between.
+ */
+export function wearWorkspaceColor(
+  revision: string,
+  doc: Document = document,
+  options: WearWorkspaceColorOptions = {},
+): void {
+  if (options.isRemembered !== false) rememberWorkspaceColor(revision);
+  const existing = workspaceColorLinks(doc);
+  const isWorn =
+    currentWorkspaceColor(doc) === revision &&
+    existing.length === (revision === "" ? 0 : 1) &&
+    existing.every((link) => link.getAttribute(WORKSPACE_COLOR_LINK_ATTRIBUTE) === revision);
+  if (isWorn) return;
+  doc.documentElement.setAttribute(WORKSPACE_COLOR_ATTRIBUTE, revision);
+  if (revision === "") {
+    for (const link of existing) link.remove();
+    return;
+  }
+  const link = doc.createElement("link");
+  link.rel = "stylesheet";
+  link.href = workspaceColorUrl(revision);
+  link.setAttribute(WORKSPACE_COLOR_LINK_ATTRIBUTE, revision);
+  if (options.isRenderBlocking === true) link.setAttribute("blocking", "render");
+  link.addEventListener(
+    "load",
+    () => {
+      for (const old of existing) old.remove();
+    },
+    { once: true },
+  );
+  // A failed load leaves the keys the page wore before (or the defaults its own build carries).
+  link.addEventListener("error", () => link.remove(), { once: true });
+  const firstTheme = themeLinks(doc)[0];
+  if (firstTheme === undefined) doc.head.appendChild(link);
+  else doc.head.insertBefore(link, firstTheme);
+}
+
+/** The workspace colour revision the page wears: "" for none, null before the boot script or the shell named one. */
+export function currentWorkspaceColor(doc: Document = document): string | null {
+  return doc.documentElement.getAttribute(WORKSPACE_COLOR_ATTRIBUTE);
+}
+
+/** The workspace colour revision this origin wore last; null when none is remembered. */
+export function rememberedWorkspaceColor(): string | null {
+  try {
+    return window.localStorage.getItem(WORKSPACE_COLOR_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberWorkspaceColor(revision: string): void {
+  try {
+    window.localStorage.setItem(WORKSPACE_COLOR_STORAGE_KEY, revision);
+  } catch {
+    // Storage refused: only the next load opens in the default keys until the shell names the colour.
+  }
 }
 
 /** The theme this origin wore last, as the boot script read it; the standard look when none is remembered. */
@@ -283,8 +381,11 @@ export function resetThemeClientForTests(): void {
   document.documentElement.removeAttribute(THEME_ATTRIBUTE);
   document.documentElement.removeAttribute(THEME_REVISION_ATTRIBUTE);
   for (const link of themeLinks(document)) link.remove();
+  for (const link of workspaceColorLinks(document)) link.remove();
+  document.documentElement.removeAttribute(WORKSPACE_COLOR_ATTRIBUTE);
   try {
     window.localStorage.removeItem(THEME_STORAGE_KEY);
+    window.localStorage.removeItem(WORKSPACE_COLOR_STORAGE_KEY);
   } catch {
     // Nothing remembered to forget.
   }
