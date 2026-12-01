@@ -243,19 +243,18 @@ def _naming(uri: str, user_id: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("uri", "uri_without_name"),
+    ("named_uri", "uri_without_name"),
     [
-        ("/x", "/x"),
-        ("/x?solo=w%2F1", "/x?solo=w%2F1"),
+        (_naming("/x", _ERIN_USER_ID), "/x"),
+        (_naming("/x?solo=w%2F1", _ERIN_USER_ID), "/x?solo=w%2F1"),
         (f"/x?{EXPECTED_USER_ID_PARAMETER}={_ERIN_USER_ID}&solo=w%2F1&reopened=1", "/x?solo=w%2F1&reopened=1"),
     ],
 )
 def test_a_page_load_naming_another_account_is_signed_in_again_as_that_account(
-    tmp_path: Path, uri: str, uri_without_name: str
+    tmp_path: Path, named_uri: str, uri_without_name: str
 ) -> None:
     harness = _make_harness(tmp_path)
     _install_session(harness.client, "bob@example.com")
-    named_uri = uri if EXPECTED_USER_ID_PARAMETER in uri else _naming(uri, _ERIN_USER_ID)
 
     resp = harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=named_uri))
 
