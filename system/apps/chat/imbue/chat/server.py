@@ -2980,7 +2980,7 @@ def _start_chat(chat_id: str) -> Response:
 
     mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
     lingering session as it is, so the terminal can still show it. A send relaunches a DONE agent instead,
-    which means the warm-up does nothing for one.
+    which means the warm-up starts nothing for one.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
