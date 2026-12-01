@@ -23,9 +23,12 @@ function readConnectAnswer(answer: unknown): StudioVoiceConnection | StudioVoice
 export interface StudioVoicePortOptions {
   /** How long the app has to answer the connect before it is taken for unreachable. */
   connectTimeoutMs?: number;
+  /** How long the service has, once the app has made the connection, to say its first word on it. */
+  firstMessageTimeoutMs?: number;
 }
 
 export const STUDIO_CONNECT_TIMEOUT_MS = 10_000;
+export const STUDIO_FIRST_MESSAGE_TIMEOUT_MS = 10_000;
 
 export function openStudioVoicePort(
   bridge: StudioVoiceBridge,
@@ -36,15 +39,23 @@ export function openStudioVoicePort(
   // What the page posted before the connection was made, in order.
   let waiting: PageMessage[] = [];
   let isOver = false;
-  // Nothing else ends a port whose connect is never answered when no load is waiting on it.
-  let connectTimer: ReturnType<typeof setTimeout> | null = setTimeout(
-    () => fail("The speech service did not answer the connection"),
-    options.connectTimeoutMs ?? STUDIO_CONNECT_TIMEOUT_MS,
-  );
-  const stopConnectTimer = (): void => {
-    if (connectTimer !== null) clearTimeout(connectTimer);
-    connectTimer = null;
+  let hasServiceSpoken = false;
+  // What ends a port that nothing else would: an app that never answers the connect, and then a service that
+  // never says its first word. The app answers before its service has started, so only that word shows it did,
+  // and a load would otherwise wait out its whole stall on a service that is not there.
+  let startTimer: ReturnType<typeof setTimeout> | null = null;
+  const stopStartTimer = (): void => {
+    if (startTimer !== null) clearTimeout(startTimer);
+    startTimer = null;
   };
+  const failUnlessWithin = (ms: number, failure: string): void => {
+    stopStartTimer();
+    startTimer = setTimeout(() => fail(failure), ms);
+  };
+  failUnlessWithin(
+    options.connectTimeoutMs ?? STUDIO_CONNECT_TIMEOUT_MS,
+    "The speech service did not answer the connection",
+  );
 
   /** Hand ``message`` to the bridge, which copies it; one it cannot copy (audio already moved to a worker, for
    *  one) ends the port rather than throwing at the page. */
@@ -72,7 +83,7 @@ export function openStudioVoicePort(
 
   const end = (): void => {
     isOver = true;
-    stopConnectTimer();
+    stopStartTimer();
     waiting = [];
     const open = connection;
     connection = null;
@@ -95,6 +106,11 @@ export function openStudioVoicePort(
       fail("The speech service sent something unreadable");
       return;
     }
+    if (!hasServiceSpoken) {
+      hasServiceSpoken = true;
+      // A word that outruns the app's answer leaves the answer still to be waited for.
+      if (connection !== null) stopStartTimer();
+    }
     port.onmessage?.({ data: message } as MessageEvent<WorkerMessage>);
   };
 
@@ -107,7 +123,7 @@ export function openStudioVoicePort(
     .then(() => bridge.connect(request, hear, hearClose))
     .then(
       (raw: unknown) => {
-        stopConnectTimer();
+        stopStartTimer();
         const answer = readConnectAnswer(raw);
         if (answer === null) {
           fail("The speech service answered the connection with something unreadable");
@@ -122,6 +138,12 @@ export function openStudioVoicePort(
         if (isOver) {
           end();
           return;
+        }
+        if (!hasServiceSpoken) {
+          failUnlessWithin(
+            options.firstMessageTimeoutMs ?? STUDIO_FIRST_MESSAGE_TIMEOUT_MS,
+            "The speech service said nothing on the connection",
+          );
         }
         const posted = waiting;
         waiting = [];
