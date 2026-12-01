@@ -15578,7 +15578,7 @@ def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_k
 ) -> None:
     """Spec sections 5.3 and 6.2: the routine's agent is stopped under its own name and not archived, the chat stays
     under the key on the recurrence it was entered as with ``failed`` kept, and the next call, which names no chat,
-    replaces it, naming its next agent after the chat's title."""
+    stops that agent again and replaces it, naming its next agent after the chat's title."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(adopt_chat_id=chat.chat_id)
@@ -15604,7 +15604,7 @@ def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_k
     assert record is not None and record.handoff is None and record.member_agent_ids == (chat.chat_id,)
     assert (following.chat_id, following.answer.recurrence) == (chat.chat_id, 2)
     assert (following.name, following.display_name) == ("Daily-news", _ROUTINE_CHAT_TITLE)
-    assert [line.split()[0] for line in lines_of_the_following_call] == ["create", "deliver", "rename"]
+    assert [line.split()[0] for line in lines_of_the_following_call] == ["stop", "create", "deliver", "rename"]
 
 
 def test_a_failed_take_up_that_moved_the_routines_agent_aside_renames_it_back_to_its_own_name(
