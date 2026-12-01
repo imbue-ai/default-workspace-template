@@ -8,9 +8,9 @@ from flask import send_file
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import Field
+from workspace_themes.contract import WORKSPACE_COLOR_ROUTE
 from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.errors import ThemeFileNotFoundError
-from workspace_themes.contract import WORKSPACE_COLOR_ROUTE
 from workspace_themes.flask_routes import register_theme_static_route
 from workspace_themes.flask_routes import serve_workspace_color
 from workspace_themes.primitives import ThemeId

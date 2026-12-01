@@ -80,7 +80,9 @@ class ReadablePrimary(FrozenModel):
     """The primary a picked colour stands for: itself, or moved to the nearer lightness its text reads at."""
 
     primary: MeasuredColor = Field(description="The primary key")
-    is_moved: bool = Field(description="Whether the pick was moved to make its text readable")
+    is_moved: bool = Field(
+        description="Whether the pick was moved to make its text readable"
+    )
 
 
 class WorkspaceKeys(FrozenModel):

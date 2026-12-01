@@ -84,7 +84,9 @@ def test_the_stylesheet_sets_the_keys_only_when_a_colour_is_kept() -> None:
     teal = render_workspace_color_css(WorkspaceColorRecord(hex="#0b292b"))
 
     assert "--key-" not in none_kept
-    assert teal.startswith("/* The keys for the workspace colour #0b292b. */\n:root {\n")
+    assert teal.startswith(
+        "/* The keys for the workspace colour #0b292b. */\n:root {\n"
+    )
     for name, value in _GOLDEN["#0b292b"]["properties"].items():
         assert f"  {name}: {value};\n" in teal
 
