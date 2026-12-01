@@ -842,6 +842,9 @@ class RecurrenceDeps(ReplacementDeps):
     # End a call whose undo failed for its callers, and keep what is left to undo for the key's next call; the
     # key's entry stays in flight.
     leave_undo_stuck: Callable[[RecurringChatKey, RecurrenceUndo, UnstartedRecurrenceEnding], None]
+    # Keep what is left to undo of a call whose undo failed for the key's next call, leaving the call to its thread's
+    # handler; the key's entry stays in flight.
+    keep_undo_stuck: Callable[[RecurringChatKey, RecurrenceUndo], None]
     # End a call whose chat was deleted under it: the key has no entry, and no answer is kept.
     close_call_of_deleted_chat: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
     # The manager's chat create, from the call's recipe and under the id minted for the chat.
@@ -1220,13 +1223,13 @@ class RecurrenceRunner:
     ) -> None:
         """Undo a replacement whose steps ended on an error none of them names, as that error goes on to the thread's
         handler, which gives it to the call's callers. No answer is kept for the call, so a repeat of it starts the
-        call again."""
+        call again. An undo that fails is left stuck, for the key's next call to run again."""
         logger.warning(
             "Recurring chat {}: a step raised an error no step names, and the call is undone", replacement.key
         )
         undo = _undo_of_replacement(replacement, None, next_agent_id, is_renamed_aside)
-        if self._undo_in_mngr(undo):
-            self._close_undone(replacement.key, undo)
+        if not self._undo_in_mngr(undo) or not self._close_undone(replacement.key, undo):
+            self._deps.keep_undo_stuck(replacement.key, undo)
 
     def _close_undone(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
         """Clear the undone call off the record and the key's entry, and hand the sends it held to the agent the chat

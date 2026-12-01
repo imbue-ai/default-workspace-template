@@ -4220,6 +4220,7 @@ class AgentManager:
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,
+            keep_undo_stuck=self._keep_recurrence_undo_stuck,
             close_call_of_deleted_chat=self._close_recurrence_call_of_deleted_chat,
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
@@ -4578,6 +4579,10 @@ class AgentManager:
             if undo.failure is not None:
                 self._write_failure_into_call_locked(key, undo.handoff_id, undo.failure)
         _end_unstarted_recurrence_call(running, ending)
+
+    def _keep_recurrence_undo_stuck(self, key: RecurringChatKey, undo: RecurrenceUndo) -> None:
+        with self._lock:
+            self._stuck_recurrence_undos_by_key[key] = undo
 
     def _write_failure_into_call_locked(
         self, key: RecurringChatKey, handoff_id: str, failure: FailedRecurrenceAnswer
