@@ -13,7 +13,10 @@ changelog gathering, the rollbacks to undo) live in
 flow shipped with the version being updated to (the lead staged it and it was
 synced into this worktree with the runtime dir); reference it by literal each
 time (each bash invocation is a fresh shell) and run it from your worktree
-root. Impact analysis (who depends on a changed file) is deliberately *not*
+root. The lead staged the target release's `.agents/shared/` beside it, and this guide names those files
+by their staged path; when one of them names a further `.agents/...` path, read
+the copy under `data/.tasks/update-self/skill-at-target/` if one is there, else
+your worktree's. Impact analysis (who depends on a changed file) is deliberately *not*
 scripted; Step 4a is your recipe for it.
 
 ## 1. Resolve inputs
@@ -157,7 +160,10 @@ docs class; both 4a and 4b read it.
 **When `has_local_footprint` is true, also resolve the user's creations by
 footprint** before 4a. Every app with an `app.toml` has a footprint the
 manifest library computes -- its directory, the supervisord drop-ins that run
-it, and the paths its manifest claims in `[[references]]` -- and reading it
+it, and the paths it claims as references: in its record
+(`system/config/apps/<name>.toml`) for an app that has one, whose footprint
+also holds the record and the links to the skills it carries, and in its
+manifest's `[[references]]` for any other app -- and reading it
 over two ranges answers by rule what 4a and 4b otherwise judge by hand:
 whether the creation carries the workspace's own content, and whether the
 update reached it.
@@ -278,7 +284,8 @@ command).
 2. **Search for dependents of each changed file**: its path, basename, and
    importable module name; follow each service's code into the shared scripts
    and libs it calls; check skills' `SKILL.md` and scripts, and the paths an
-   app's `app.toml` claims in `[[references]]`. For a manifest app with a
+   app claims as references (in its record when it has one, else in its
+   `app.toml`'s `[[references]]`). For a manifest app with a
    Step 4 scope file that last search is already done: its `.update.json`
    lists the update's changes inside its footprint, references included, and
    a hit there is an impacted consumer. If the update adds reference- or
@@ -342,7 +349,7 @@ in your report.
   never by hand-editing its lock. A user package that is not standalone yet (the
   update that made them standalone; `system/test_user_packages_are_standalone.py`
   names it) is converted with the same command's `migrate`, after its `--dry-run`,
-  whose output goes in your report, per `references/python-packaging-migration.md`
+  whose output goes in your report, per `data/.tasks/update-self/skill-at-target/.agents/shared/references/python-packaging-migration.md`
   ("A user app, service or lib"). Each converted package then gets this step's
   suites, and an app or service its isolated boot, from its own venv. A failure here
   or in the suites below on the workspace's own skills, apps, services or docs
@@ -350,13 +357,65 @@ in your report.
   skill's PEP 723 script that `system/test_entry_point_import_cost.py` cannot
   import, a user service whose program line runs under `uv run`, or a type
   error in a user skill or app) is fixed by following
-  `references/python-packaging-migration.md`.
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/python-packaging-migration.md`.
+  The workspace's own apps are brought to the layout this template expects in
+  the same gate, once the venv is synced (below). These steps run on every
+  update, whether or not a manifest or lockfile is in the merged set: a change
+  to what is generated for an app touches neither. Each command here prints
+  one JSON line whose `result` says what happened:
+  - An app the workspace's agent built before apps had records (a directory
+    under `system/apps/` that holds an `app.toml`, has no
+    `system/config/apps/<name>.toml`, and is absent from the target template's
+    tree: `git cat-file -e "$TARGET_REF:system/apps/<package>/app.toml"` fails)
+    is converted with `uv run --no-sync app-install migrate <package>`, after
+    its `--dry-run`, whose output goes in your report. `migrated` moved the
+    app's routines into its directory and wrote its record, which lists what
+    the app's manifest named under `[[references]]`, skills included;
+    commit what it changed (`update-self: convert the <name> app`).
+    `unconverted` changed nothing and lists why under `problems`; the app keeps
+    running as it was, so report it under the update's follow-ups with those
+    problems for the lead to hand to a repair worker, and do not hold the
+    update for it.
+  - Then `uv run --no-sync app-install regenerate`, so a change this template
+    made to what is generated reaches every app; commit any file it lists under
+    `changed_paths` (`update-self: regenerate the apps' program files`).
+    `reassigned_ports` names each app that was given a new port because two
+    shared one; say so under **Impact analysis**. `collision` wrote nothing
+    and names, under `problems`, a skill an app carries that would take the
+    place of one the workspace or another app holds: that app's follow-up,
+    reported the same way.
+  - Then `uv run --no-sync app-install check`. `inconsistent` names each
+    problem; one in an app's own files is that app's follow-up, reported the
+    same way.
+  - Then, for each app `migrate` converted or `regenerate` listed a file of
+    (and for no other), `uv run --no-sync app-install verify <name> --template <target>`,
+    with the version this update brings in (`minds-v<major>.<minor>.<patch>`).
+    It runs the app's own checks and, on `verified`, writes that version to
+    the app's record and commits it (part of this gate, like the commits
+    above). `tests_failed` wrote nothing: the app's follow-up, reported the
+    same way.
+  These commits are part of the environment gate, like a relock: they are
+  mechanical, they are not edits of your own for the review gates of 4c, and
+  an app they changed gets this step's suites and its isolated boot as any
+  converted package does. A failure in any of these steps, or in the suites
+  of an app they changed, is that app's follow-up and never a reason to hold
+  the update: report it with the command's JSON line, and the lead dispatches
+  a repair worker for the app once the update has landed. Do not run
+  `app-install link` here. It moves the workspace's own branch and is
+  refused in a worktree; the lead runs it after the apply (SKILL.md, 5c).
   Separately, before any suite or boot below runs, sync the venv
   (`uv sync --all-packages --frozen`) whenever the merge changed a
   `pyproject.toml` or `uv.lock` at all, merged or pulled in
   (`git diff --name-only "$MERGE^1" "$MERGE" -- '*pyproject.toml' '*uv.lock'`
   lists one, `$MERGE` as below): everything below runs `uv run --no-sync`,
   which never syncs, so it would otherwise run on the pre-merge environment.
+- **Skill exemptions, on every run**, after the environment gate's sync when that
+  ran: `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp`
+  from the merged tree, then commit what it changed. It records which skill checks
+  each of the workspace's existing skills fails, as an exemption in that skill's
+  frontmatter, and removes one that has gone stale; it changes nothing else. Never
+  restructure a user's skill to clear what it reports. List its output lines under
+  your report's Validation.
 - **Suites, lint, ratchets** for what the merged set, the update's changes to
   your creations, 4a's impacted consumers, and your own edits can reach, and
   for nothing else (with none of them, no suite runs at all). The test
@@ -400,8 +459,8 @@ in your report.
   so a lock that upgraded a package selects the suites that depend on it. Run
   every printed line, in order, plus `uv run --no-sync ruff check` when a Python file is
   in the list, and handle a failing test and a shed command the way
-  `.agents/shared/worker/references/harden-creation.md` ("The test gate")
-  says, naming a flaky test under your report's Validation; the tree before
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/review-gates.md` says, naming a flaky test under
+  your report's Validation; the tree before
   your change, for attributing a failure, is `$MERGE^1` (a test absent there
   arrived with the update). mngr's own suite runs in its repo, not here.
 - **Isolated-service boots** for each service with a file in the merged set,
@@ -423,7 +482,7 @@ in your report.
   system && npm ci && npm run build`: one npm workspace emits the shell's bundle,
   the chat app's, the Getting Started app's, the Files app's, the Routines
   app's, the Screen's, the Style Guide's, and the Onboarding checklist's) and drive it per
-  `.agents/shared/worker/references/web-frontend-testing.md`. Those eight bundles
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/web-frontend-testing.md`. Those eight bundles
   are what the lead's apply installs live (`--worker-bundle`, one per app,
   installed only as a set) -- name all eight locations in your report.
 - **Customization survival** -- for every user creation the update touches
@@ -553,7 +612,7 @@ report. Read a long file in parts.
 ## 6. Report back
 
 Take the frontmatter parse, the report frontmatter, and the body shapes from
-`.agents/shared/references/worker-reporting.md` (`<TASK_FILE>` ->
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/worker-reporting.md` (`<TASK_FILE>` ->
 `data/.tasks/update-self/task.md`).
 
 Deliver the report **by hand**, not with that reference's `report` subcommand:
