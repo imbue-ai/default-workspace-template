@@ -307,6 +307,27 @@ def test_entering_a_running_state_counts_as_engagement() -> None:
     assert bands.CHAT_AGENT_BASE < h.latest_adj_by_pid()[10] < bands.WORKER_AGENT
 
 
+def test_the_engagement_reading_is_the_later_of_a_turns_edge_and_the_process_start_for_any_chat_id() -> None:
+    # A worker is not a managed chat, but its turns are reported with the chats' and its clock reads the same way.
+    h = _Harness(chat_ids=["a"], pids={"a": 10})
+    worker = ChatId("worker")
+    assert h.prioritizer.last_engaged_at(worker) is None
+
+    h.process_started_at[worker] = h.now - 600.0
+    assert h.prioritizer.last_engaged_at(worker) == h.now - 600.0
+
+    h.prioritizer.record_running_chats([worker])
+    h.advance(120.0)
+    h.prioritizer.record_running_chats([])
+    # The turn's end, not its start, is the latest engagement.
+    assert h.prioritizer.last_engaged_at(worker) == h.now
+
+    # A process revived after the turn ended is later still.
+    h.advance(60.0)
+    h.process_started_at[worker] = h.now
+    assert h.prioritizer.last_engaged_at(worker) == h.now
+
+
 def test_process_start_time_keeps_a_revived_chat_fresh() -> None:
     # ``a``'s last recorded message is ancient, but its process started a minute
     # ago (it was revived), so it must not be treated as abandoned.

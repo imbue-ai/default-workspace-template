@@ -24,6 +24,7 @@ from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.primitives import AGENT_ID_PATTERN
+from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
@@ -131,6 +132,14 @@ class AgentListItem(FrozenModel):
     )
     background_tasks: tuple[BackgroundTask, ...] = Field(
         description="The chat's pending background tasks, oldest first; empty unless the agent is the chat's active agent"
+    )
+    kind: AgentKind = Field(description="What the agent is: a chat's, a worker, a room's reader, or the services agent")
+    title: str = Field(description="The name the user sees: the ``display_name`` label, else the mngr name")
+    is_main_chat: bool = Field(description="Whether the agent belongs to the workspace's main chat")
+    last_engaged_at: float | None = Field(
+        description="Epoch seconds of the latest engagement with the agent's chat (a message to it, a turn starting "
+        "or ending, a page bringing it into view) or of its process starting, whichever is later; None when "
+        "neither is known"
     )
 
 

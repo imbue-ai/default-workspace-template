@@ -335,20 +335,28 @@ class ChatOomPrioritizer:
             for pid in pids:
                 set_adj(pid, adj)
 
-    def _idle_seconds(self, chat_id: ChatId, last_engaged_at: dict[ChatId, float], now: float) -> float | None:
-        """How long ``chat_id`` has gone without engagement, or None if unknown.
+    def last_engaged_at(self, chat_id: ChatId) -> float | None:
+        """When ``chat_id`` was last engaged with, the clock its staleness is measured on, or None if unknown.
 
-        The chat's own process-start time floors the answer: a chat revived a
-        minute ago is fresh whatever its message history says, and for a chat we
-        have no recorded engagement for at all it is the only evidence available
-        -- an untouched process that started days ago is genuinely abandoned.
+        Any chat id is answered, a worker's included: its turns' edges are stamped like a chat's."""
+        with self._lock:
+            stamped = self._last_engaged_at.get(chat_id)
+        return self._latest_engagement(chat_id, stamped)
+
+    def _latest_engagement(self, chat_id: ChatId, stamped: float | None) -> float | None:
+        """The later of a chat's engagement stamp and its process's start, or None when neither is known.
+
+        The process-start time floors the answer: a chat revived a minute ago is fresh whatever its
+        message history says, and for a chat we have no recorded engagement for at all it is the only
+        evidence available -- an untouched process that started days ago is genuinely abandoned.
         """
-        candidates = [
-            at for at in (last_engaged_at.get(chat_id), self._resolve_process_started_at(chat_id)) if at is not None
-        ]
-        if not candidates:
-            return None
-        return max(0.0, now - max(candidates))
+        candidates = [at for at in (stamped, self._resolve_process_started_at(chat_id)) if at is not None]
+        return max(candidates) if candidates else None
+
+    def _idle_seconds(self, chat_id: ChatId, last_engaged_at: dict[ChatId, float], now: float) -> float | None:
+        """How long ``chat_id`` has gone without engagement, or None if unknown."""
+        latest = self._latest_engagement(chat_id, last_engaged_at.get(chat_id))
+        return None if latest is None else max(0.0, now - latest)
 
     def _stamp_engagement_locked(self, chat_id: ChatId, at: float) -> None:
         """Record engagement with ``chat_id``, never moving the stamp backwards."""

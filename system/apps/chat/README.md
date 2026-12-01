@@ -122,7 +122,13 @@ observe`, its own supervised service) writes, and serves:
   the transcript's secret card submits, declines, and re-reads it).
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
-  the per-chat routes are gone.
+  the per-chat routes are gone. Beside each agent's chat and busy verdict it
+  says what the agent is (`kind`: `chat`, `worker`, `room` or `primary`), its
+  `title`, whether it is the main chat's (`is_main_chat`), and `last_engaged_at`,
+  the epoch seconds of the latest engagement with its chat or of its process
+  starting: the clock the chat's memory priority ages on, kept for workers too.
+  The workspace memory command (`system/services/oom_priority/bin/workspace_memory.py`)
+  reads its agents from `?tracked=true`.
 - `/api/ws`: the chat pages' socket, carrying `chats_updated` (a `ChatSnapshot`
   per chat, the agent-level facts under `active_agent` and the epoch seconds of
   its last message as `last_messaged_at`, which the chat root's list orders on;

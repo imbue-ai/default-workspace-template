@@ -228,6 +228,7 @@ from imbue.chat.onboarding_markers import set_onboarding_marker
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
 from imbue.chat.presence import PresenceTracker
+from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
@@ -1290,6 +1291,18 @@ def chat_snapshot_for_active_agent(
 @pure
 def is_primary_agent(agent: AgentStateItem) -> bool:
     return agent.labels.get("is_primary") == "true"
+
+
+@pure
+def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
+    """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
+    if labels.get("is_primary") == "true":
+        return AgentKind.PRIMARY
+    if labels.get("agent_created") == "true":
+        return AgentKind.WORKER
+    if harness is HarnessType.ROOM:
+        return AgentKind.ROOM
+    return AgentKind.CHAT
 
 
 class _CreatedAgentAwaitingObserve(FrozenModel):
@@ -6853,6 +6866,10 @@ class AgentManager:
             tasks = () if active_chat_id is None else self._background_tasks_by_chat.get(active_chat_id, ())
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)
         return AgentBusyState(chat_id=chat_id, is_busy=is_turn_running or bool(tasks), background_tasks=tasks)
+
+    def last_engaged_at_of_chat(self, chat_id: ChatId) -> float | None:
+        """Epoch seconds of the latest engagement with a chat, the clock its memory priority ages on."""
+        return self._oom_prioritizer.last_engaged_at(chat_id)
 
     def _list_compacting_marker_paths(self) -> dict[str, Path]:
         with self._lock:

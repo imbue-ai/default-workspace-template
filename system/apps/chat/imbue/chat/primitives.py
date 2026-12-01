@@ -57,6 +57,16 @@ class ChatKind(LowerCaseStrEnum):
     ROOM = auto()
 
 
+class AgentKind(LowerCaseStrEnum):
+    """What an agent is (a wire value on the agent listing): the agent of a chat a person talks to, a worker another
+    agent launched (``agent_created``), the reader of a room, or the workspace's services agent (``is_primary``)."""
+
+    CHAT = auto()
+    WORKER = auto()
+    ROOM = auto()
+    PRIMARY = auto()
+
+
 class ChatId(NonEmptyStr):
     """A chat's id: the id of its first agent, distinct from an agent id in code.
 
