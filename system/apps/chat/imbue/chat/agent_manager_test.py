@@ -15964,6 +15964,7 @@ class _CallLeftInFlight(FrozenModel):
     previous_entry: ChatAgentEntry
     call: RecurrenceCall
     sender: _LoggingSender
+    listing: tuple[AgentInfo, ...]
 
 
 def _call_left_in_flight(
@@ -15980,14 +15981,15 @@ def _call_left_in_flight(
     held_sends: tuple[HeldSend, ...] = (),
     is_busy_replaced: bool = False,
     auto_open: AutoOpenReactor | None = None,
+    is_first_listing_failed: bool = False,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
     the previous one, closed, when ``is_next_agent_on_record``; the previous agent under
     ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
     None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
-    manager is built with mngr listing exactly these agents, raising windows through ``auto_open`` when it is given,
-    and is not started."""
+    manager is built with mngr listing exactly these agents, or failing to list them when
+    ``is_first_listing_failed``, raising windows through ``auto_open`` when it is given, and is not started."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16096,7 +16098,7 @@ def _call_left_in_flight(
         mngr.binary,
         store=pointer_store,
         chat_record_store=record_store,
-        agent_lister=lambda: listing,
+        agent_lister=_failing_listing if is_first_listing_failed else lambda: listing,
         auto_open=auto_open,
     )
     sender = _LoggingSender(mngr=mngr)
@@ -16117,7 +16119,12 @@ def _call_left_in_flight(
         previous_entry=previous_entry,
         call=call,
         sender=sender,
+        listing=tuple(listing),
     )
+
+
+def _failing_listing() -> list[AgentInfo]:
+    raise OSError("mngr did not answer")
 
 
 def _listed_agent(tmp_path: Path, agent_id: str, name: str, labels: dict[str, str]) -> AgentInfo:
@@ -16647,3 +16654,41 @@ def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_
     assert entry_while_stuck.in_flight == left.entry.in_flight
     assert [line for line in mngr.lines() if line == rename_back] == [rename_back] * 3
     assert answer.answer.recurrence == 2
+
+
+def test_a_call_left_in_flight_is_settled_only_once_mngrs_agents_are_read_which_the_observe_stream_may_do_first(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fact 2, qualification 5: an empty listing would read every next agent as absent. While the first listing has
+    failed nothing is settled, and a call for the key is refused ``converging`` with nothing undone; the observe
+    stream's first full listing makes the agent list known, and the key is settled then."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        is_first_listing_failed=True,
+    )
+    try:
+        left.manager.start_without_observe()
+        refusal = _refused(left.manager.new_recurrence(_DIGEST_KEY, left.call))
+        entry_before_the_listing = left.pointer_store.read().chats[_DIGEST_KEY]
+        mngr_lines_before_the_listing = mngr.lines()
+        left.manager._handle_observe_event(
+            make_full_agent_state_event(
+                [
+                    _agent_details(agent.name, agent_id=MngrAgentId(agent.id), labels=agent.labels)
+                    for agent in left.listing
+                ]
+            )
+        )
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert entry_before_the_listing == left.entry and mngr_lines_before_the_listing == []
+    assert mngr.lines() == [f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"]
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))

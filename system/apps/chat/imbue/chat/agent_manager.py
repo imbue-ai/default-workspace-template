@@ -8017,6 +8017,7 @@ class AgentManager:
             if is_full_snapshot:
                 self._is_agent_list_known = True
             opened_main_chat = None if was_agent_list_known else self._open_main_chat_on_upgrade_locked()
+            settles = () if was_agent_list_known else self._claim_calls_left_in_flight_locked()
 
         for agent_id in added_agent_ids:
             added_agent_state = new_agents.get(agent_id)
@@ -8061,6 +8062,7 @@ class AgentManager:
             )
             if opened_main_chat is not None:
                 self._publish_seeded_chat(opened_main_chat)
+            self._start_settles(settles)
         else:
             for agent_id in added_agent_ids:
                 added = details_by_id.get(agent_id)
