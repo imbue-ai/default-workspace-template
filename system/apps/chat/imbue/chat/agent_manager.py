@@ -114,6 +114,7 @@ from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import LeftInFlightFindings
 from imbue.chat.chat_recurrences import LeftInFlightSettlement
 from imbue.chat.chat_recurrences import NextAgentFinding
+from imbue.chat.chat_recurrences import OPENING_ACCEPTANCE_SECONDS
 from imbue.chat.chat_recurrences import OwedArchival
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
@@ -142,6 +143,7 @@ from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import entry_without_abandoned_request
 from imbue.chat.chat_recurrences import is_any_agent_of_chat_listed
 from imbue.chat.chat_recurrences import is_busy_status
+from imbue.chat.chat_recurrences import is_opening_message_taken
 from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
@@ -1743,6 +1745,8 @@ class AgentManager:
     _agent_lister: Callable[[], Sequence[AgentInfo]]
     # How many ended recurrences pruning keeps of each recurring chat; None keeps every one.
     _kept_recurrences: int | None
+    # How long a call of ``new_recurrence`` waits for its agent's transcript to show the opening message taken.
+    _opening_acceptance_seconds: float
     # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
     # The settles of calls left in flight now running, by key; a call for the key waits for its settle.
@@ -1989,6 +1993,7 @@ class AgentManager:
         recurring_chats_store: RecurringChatsStore | None = None,
         agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
         kept_recurrences: int | None = KEPT_RECURRENCES,
+        opening_acceptance_seconds: float = OPENING_ACCEPTANCE_SECONDS,
     ) -> Self:
         """Build an AgentManager with the given broadcaster.
 
@@ -2024,7 +2029,8 @@ class AgentManager:
         ``agent_lister`` lists mngr's agents afresh, to confirm that a recurring chat the manager no longer tracks is
         gone; a test passes one that lists what it says.
         ``kept_recurrences`` is how many ended recurrences pruning keeps of each recurring chat; the default keeps
-        every one, and a test gives a finite one (spec section 9.1).
+        every one, and a test gives a finite one (spec section 9.1). ``opening_acceptance_seconds`` is how long a
+        call of ``new_recurrence`` waits for its agent to take the opening message; a test gives a short one.
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -2050,6 +2056,7 @@ class AgentManager:
             _loguru_logger.error("Recurring chats are unavailable until the chat app restarts: {}", e)
             manager._recurring_chats = e
         manager._kept_recurrences = kept_recurrences
+        manager._opening_acceptance_seconds = opening_acceptance_seconds
         manager._recurrence_calls_by_key = {}
         manager._recurrence_settles_by_key = {}
         manager._agent_lister = agent_lister
@@ -4173,6 +4180,8 @@ class AgentManager:
             read_record=self._read_chat_record,
             read_model_pick=self._recorded_model_pick,
             wait_for_sends_to_land=self._wait_for_sends_to_land,
+            monotonic=time.monotonic,
+            opening_acceptance_seconds=self._opening_acceptance_seconds,
             end_runners=self._end_runners_of_chat,
             remove_agent=self.remove_agent,
             deliver_to_agent=self._deliver_held_sends,
@@ -4896,7 +4905,7 @@ class AgentManager:
                 else None
             )
             previous_state = self._agents.get(previous.agent_id) if previous is not None else None
-        next_agent = self._next_agent_finding(in_flight.next_agent_id)
+        next_agent = self._next_agent_finding(in_flight.next_agent_id, in_flight.opening_message)
         is_previous_agent_archived = (
             previous is not None
             and handoff is not None
@@ -4938,13 +4947,17 @@ class AgentManager:
             project_label=successor_state.labels.get("project", ""),
         )
 
-    def _next_agent_finding(self, agent_id: str) -> NextAgentFinding:
-        """Whether mngr lists the agent, and whether its transcript holds a genuine user turn."""
+    def _next_agent_finding(self, agent_id: str, opening_message: str) -> NextAgentFinding:
+        """Whether mngr lists the agent, and whether its transcript shows it took the opening message."""
         agent_info = self.get_agent_info_by_id(agent_id)
         if agent_info is None:
             return NextAgentFinding.ABSENT
         events = self._watch_through_switch_capabilities(agent_info).get_all_events()
-        return NextAgentFinding.WITH_TURN if has_user_turn(events) else NextAgentFinding.WITHOUT_TURN
+        return (
+            NextAgentFinding.WITH_TURN
+            if is_opening_message_taken(events, opening_message)
+            else NextAgentFinding.WITHOUT_TURN
+        )
 
     def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last

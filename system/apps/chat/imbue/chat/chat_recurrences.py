@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from enum import auto
 from functools import cached_property
+from typing import Any
 from typing import Final
 from typing import assert_never
 
@@ -28,6 +29,7 @@ from imbue.chat.chat_handoffs import SuccessorCreation
 from imbue.chat.chat_handoffs import SuccessorModelError
 from imbue.chat.chat_handoffs import SuccessorUntrackedError
 from imbue.chat.chat_handoffs import deliver_held_send
+from imbue.chat.chat_handoffs import is_genuine_user_turn
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
@@ -76,6 +78,10 @@ logger = _loguru_logger
 _NO_REASON_GIVEN_DETAIL: Final[str] = "The chat could not be created."
 _OPENING_MESSAGE_NOT_TAKEN_DETAIL: Final[str] = "The chat's agent did not take the opening message."
 _CHAT_DELETED_DETAIL: Final[str] = "The chat was deleted while its recurrence was starting."
+# How long a call waits, once mngr reports its opening message delivered, for the agent's transcript to show the
+# message taken as a user turn: the agent has accepted it then, and not before (spec section 5.2, step 7).
+OPENING_ACCEPTANCE_SECONDS: Final[float] = 120.0
+_OPENING_ACCEPTANCE_POLL_SECONDS: Final[float] = 0.25
 # The name the previous agent is moved aside to while the next one is created under the chat's name.
 _SWAP_NAME_PREFIX: Final[str] = "recurrence-swap-"
 _SWAP_NAME_HANDOFF_ID_LENGTH: Final[int] = 8
@@ -191,6 +197,12 @@ def entry_of_first_recurrence_started(
 
 
 @pure
+def _first_agent_not_accepting_detail(reason: str) -> str:
+    """Why a key's first call failed when its agent did not accept the opening message."""
+    return f"The chat's agent did not accept the opening message: {reason}"
+
+
+@pure
 def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
     """Why a call that would have created its key's chat failed, as its answer says it."""
     if outcome is None:
@@ -198,6 +210,17 @@ def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
     if outcome.is_created:
         return _OPENING_MESSAGE_NOT_TAKEN_DETAIL
     return outcome.error or _NO_REASON_GIVEN_DETAIL
+
+
+@pure
+def is_opening_message_taken(events: Sequence[dict[str, Any]], opening_message: str) -> bool:
+    """Whether an agent's transcript shows it took the opening message: a genuine user turn carrying it. It is the one
+    test of whether a recurrence has started, for a call that waits on its agent and for a call a restart settles
+    (spec sections 5.2, step 7, and 6.3)."""
+    return any(
+        is_genuine_user_turn(event) and str(event.get("content") or "").strip() == opening_message.strip()
+        for event in events
+    )
 
 
 class ReplacementStep(LowerCaseStrEnum):
@@ -211,6 +234,7 @@ class ReplacementStep(LowerCaseStrEnum):
     TRACK = auto()
     MODEL = auto()
     OPENING_MESSAGE = auto()
+    OPENING_ACCEPTANCE = auto()
 
 
 @pure
@@ -240,6 +264,8 @@ def replacement_failure_detail(step: ReplacementStep, reason: str, model_pick: M
             return f"The chat's next agent refused {setting}: {reason}"
         case ReplacementStep.OPENING_MESSAGE:
             return f"The chat's next agent did not take the opening message: {reason}"
+        case ReplacementStep.OPENING_ACCEPTANCE:
+            return f"The chat's next agent did not accept the opening message: {reason}"
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -563,7 +589,8 @@ class NextAgentFinding(LowerCaseStrEnum):
     """What mngr shows of the agent a call left in flight was creating."""
 
     ABSENT = auto()
-    # Its transcript holds no genuine user turn: the model and effort commands the chat app sends first are none.
+    # Its transcript holds no user turn carrying the opening message: the model and effort commands the chat app
+    # sends first, and any other turn, are not one.
     WITHOUT_TURN = auto()
     WITH_TURN = auto()
 
@@ -592,7 +619,8 @@ class LeftInFlightSettlement(LowerCaseStrEnum):
 @pure
 def settlement_of_call_left_in_flight(findings: LeftInFlightFindings) -> LeftInFlightSettlement:
     """The row of spec section 6.3 that what is found matches. The recurrence has started once the next agent has
-    taken a turn; a record that lists it, or a previous agent under its archival name, means the commit had begun."""
+    taken its opening message; a record that lists it, or a previous agent under its archival name, means the commit
+    had begun."""
     if findings.is_chat_being_created:
         if findings.next_agent is NextAgentFinding.WITH_TURN:
             return LeftInFlightSettlement.START_FIRST_RECURRENCE
@@ -677,6 +705,9 @@ class RecurrenceDeps(ReplacementDeps):
     read_model_pick: Callable[[str], ModelPick | None]
     # Wait, bounded, while a send is on its way to the agent.
     wait_for_sends_to_land: Callable[[str], None]
+    monotonic: Callable[[], float]
+    # How long a call waits, once its opening message is delivered, for the agent to take it.
+    opening_acceptance_seconds: float = OPENING_ACCEPTANCE_SECONDS
     # End the chat's ``run_in_background.py`` runners and remove their markers; raises ``OSError`` when they may
     # still run.
     end_runners: Callable[[ChatId], None]
@@ -779,6 +810,13 @@ class RecurrenceRunner:
             self._raise_unless_current(replacement)
             step = ReplacementStep.OPENING_MESSAGE
             self._deliver_opening_message(replacement)
+            step = ReplacementStep.OPENING_ACCEPTANCE
+            if not self._is_opening_message_taken_in_time(
+                handoff.next_agent_id,
+                replacement.call.opening_message,
+                lambda: self._raise_unless_current(replacement),
+            ):
+                raise ReplacementStepError(self._opening_not_taken_reason())
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
             self._end_call_of_deleted_chat(replacement, next_agent_id)
@@ -851,6 +889,37 @@ class RecurrenceRunner:
         )
         if not deliver_held_send(delivery, next_info, opening, replacement.chat_id):
             raise ReplacementStepError(f"agent {next_id} did not take it")
+
+    def _is_opening_message_taken_in_time(
+        self, agent_id: str, opening_message: str, raise_unless_current: Callable[[], None]
+    ) -> bool:
+        """Whether the agent's transcript shows it took its opening message before the bound runs out: mngr's
+        delivery is no proof, since an agent can reject a message mngr typed into it. False once the agent is gone.
+        ``raise_unless_current`` runs before every look."""
+        delivered_at = self._deps.monotonic()
+        while True:
+            raise_unless_current()
+            if self._deps.shutdown_event.is_set():
+                return False
+            agent_info = self._deps.get_agent_info(agent_id)
+            if agent_info is None:
+                return False
+            if is_opening_message_taken(self._deps.ensure_watcher(agent_info).get_all_events(), opening_message):
+                logger.info(
+                    "Agent {} took its opening message {:.2f}s after its delivery",
+                    agent_id,
+                    self._deps.monotonic() - delivered_at,
+                )
+                return True
+            if self._deps.monotonic() - delivered_at >= self._deps.opening_acceptance_seconds:
+                return False
+            self._deps.sleep(_OPENING_ACCEPTANCE_POLL_SECONDS)
+
+    def _opening_not_taken_reason(self) -> str:
+        return (
+            f"no turn carrying it reached its transcript within {self._deps.opening_acceptance_seconds:g}s of its "
+            "delivery"
+        )
 
     def _commit(self, replacement: RecurrenceReplacement, secret_requests: tuple[str, ...]) -> None:
         """Archive the previous agent, move the record onto the next, close the key's entry noting the requests the
@@ -1108,6 +1177,9 @@ class RecurrenceRunner:
         if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
             self._undo_first_call(key, chat_id, _failed_first_call_detail(outcome))
             return
+        if not self._is_opening_message_taken_in_time(str(chat_id), call.opening_message, _nothing_to_check):
+            self._undo_first_call(key, chat_id, _first_agent_not_accepting_detail(self._opening_not_taken_reason()))
+            return
         answer = StartedRecurrenceAnswer(
             outcome=RecurrenceOutcome.STARTED,
             agent_id=str(chat_id),
@@ -1160,6 +1232,10 @@ def _started_of_replacement(replacement: RecurrenceReplacement) -> RecurrenceSta
 @pure
 def _failed(detail: str) -> RecurrenceFailed:
     return RecurrenceFailed(answer=FailedRecurrenceAnswer(outcome=RecurrenceOutcome.FAILED, detail=detail))
+
+
+def _nothing_to_check() -> None:
+    """A first call has no record to lose: only the chat app's stop ends its wait early."""
 
 
 def _tell_no_page(chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:

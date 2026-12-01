@@ -181,6 +181,7 @@ from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.suggestions import write_chat_suggestions
+from imbue.chat.testing import EventsReader
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
@@ -202,6 +203,7 @@ from imbue.chat.testing import open_ws
 from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_failed_chat
 from imbue.chat.testing import serve_app
+from imbue.chat.testing import turns_of_first_messages
 from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import wait_until_true
 from imbue.chat.testing import write_background_task_marker
@@ -9060,7 +9062,8 @@ def _recurrence_client(
     **build_arguments: Any,
 ) -> tuple[FlaskClient, AgentManager, RecurringChatsStore]:
     """The chat app over a manager that runs the stand-in ``mngr`` given and keeps the pointer file in memory, with
-    mngr's agents read unless ``is_agent_list_known`` is off; with it, the manager and the store."""
+    mngr's agents read unless ``is_agent_list_known`` is off; with it, the manager and the store. An agent the
+    stand-in creates with a first message takes it, as its transcript shows."""
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     recurring_chats_store = store if store is not None else InMemoryRecurringChatsStore()
     manager = AgentManager.build(
@@ -9073,6 +9076,16 @@ def _recurrence_client(
     if is_agent_list_known:
         manager.note_agent_list_known()
     client = create_application(build_test_state(agent_manager=manager)).test_client()
+    capabilities = manager._handoff_capabilities
+    assert capabilities is not None
+    argv_log = tmp_path / "mngr-argv.log"
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: EventsReader(turns_of_first_messages(argv_log, agent_info.id)),
+            drain_to_composer=capabilities.drain_to_composer,
+            deliver=capabilities.deliver,
+        )
+    )
     return client, manager, recurring_chats_store
 
 
