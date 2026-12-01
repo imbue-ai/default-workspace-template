@@ -12,11 +12,13 @@ from enum import auto
 from functools import cached_property
 from typing import Any
 from typing import Final
+from typing import Self
 from typing import assert_never
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import computed_field
+from pydantic import model_validator
 
 from imbue.chat.accounts import Account
 from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
@@ -133,13 +135,35 @@ class RecurrenceCall(FrozenModel):
     )
 
 
+class UnnamedStartedAnswerError(ChatAppError, ValueError):
+    """A ``started`` answer given under no name of the chat's."""
+
+
 class RecurrenceStarted(FrozenModel):
     """The call started a recurrence, whose agent has accepted the opening message."""
 
     chat_id: ChatId = Field(description="The recurring chat")
-    name: str = Field(description="The chat's true (canonical) name")
-    display_name: str = Field(description="The chat's human-readable name")
-    answer: StartedRecurrenceAnswer = Field(description="What the pointer file keeps of the answer")
+    answer: StartedRecurrenceAnswer = Field(
+        description="What the pointer file keeps of the answer, the chat's names it is given under included"
+    )
+
+    @model_validator(mode="after")
+    def _check_the_answer_carries_the_chats_names(self) -> Self:
+        if self.answer.name is None or self.answer.display_name is None:
+            raise UnnamedStartedAnswerError(f"the started answer for chat {self.chat_id} carries no name")
+        return self
+
+    @property
+    def name(self) -> str:
+        """The chat's true (canonical) name."""
+        assert self.answer.name is not None, "checked at construction"
+        return self.answer.name
+
+    @property
+    def display_name(self) -> str:
+        """The chat's human-readable name."""
+        assert self.answer.display_name is not None, "checked at construction"
+        return self.answer.display_name
 
     @computed_field
     @cached_property
@@ -1285,16 +1309,18 @@ def _started_of_replacement(replacement: RecurrenceReplacement) -> RecurrenceSta
     """The answer of a replacement whose recurrence started: under the names the next agent was created with, opening
     on the switch after the previous agent's segment."""
     handoff = replacement.handoff
+    answer = replacement_started_answer(
+        replacement.chat_id,
+        handoff.next_agent_id,
+        replacement.recurrence,
+        replacement.retiring.seq,
+        replacement.is_busy_replaced,
+    )
     return RecurrenceStarted(
         chat_id=replacement.chat_id,
-        name=handoff.chat_name,
-        display_name=handoff.chat_title,
-        answer=replacement_started_answer(
-            replacement.chat_id,
-            handoff.next_agent_id,
-            replacement.recurrence,
-            replacement.retiring.seq,
-            replacement.is_busy_replaced,
+        answer=answer.model_copy_update(
+            to_update(answer.field_ref().name, handoff.chat_name),
+            to_update(answer.field_ref().display_name, handoff.chat_title),
         ),
     )
 

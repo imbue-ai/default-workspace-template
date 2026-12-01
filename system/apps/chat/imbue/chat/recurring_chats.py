@@ -165,6 +165,17 @@ class StartedRecurrenceAnswer(FrozenModel):
     opening_event_id: str | None = Field(
         description="The id of the event that opens the recurrence; None when the call created the chat"
     )
+    name: str | None = Field(
+        default=None,
+        description=(
+            "The chat's true (canonical) name the answer was given under, so that a repeat can be answered while the "
+            "chat app does not track the chat's agent; None in an answer kept with no agent to read it from"
+        ),
+    )
+    display_name: str | None = Field(
+        default=None,
+        description="The chat's human-readable name the answer was given under; None where the name is",
+    )
 
     @model_validator(mode="after")
     def _check_a_created_chat_agrees_with_the_rest_of_the_answer(self) -> Self:
