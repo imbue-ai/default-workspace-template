@@ -17239,12 +17239,20 @@ def _restarted_over(
     monkeypatch: pytest.MonkeyPatch,
     mngr: ScriptedMngr,
     previous_name: str,
+    next_agent_events: list[dict[str, Any]] | None = None,
 ) -> AgentManager:
     """A new manager over the chat's pointer file and records, as the chat app's next start builds it, with mngr
-    listing the chat's previous agent alone, under ``previous_name``; not started."""
+    listing the chat's previous agent, under ``previous_name``, and, when ``next_agent_events`` is given, the next
+    agent of the call the pointer file has in flight, under the chat's name, with those events as its transcript;
+    not started."""
     previous = chat.manager.get_agent_by_id(chat.chat_id)
     assert previous is not None
     listing = [_listed_agent(tmp_path, chat.chat_id, previous_name, dict(previous.labels))]
+    in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+    if next_agent_events is not None:
+        assert in_flight is not None
+        next_labels = {**previous.labels, "chat_id": chat.chat_id, "chat_seq": "2"}
+        listing.append(_listed_agent(tmp_path, in_flight.next_agent_id, _DIGEST_CHAT_NAME, next_labels))
     restarted, _store = _recurrence_manager(
         broadcaster,
         tmp_path,
@@ -17254,6 +17262,16 @@ def _restarted_over(
         chat_record_store=chat.record_store,
         agent_lister=lambda: listing,
     )
+    if next_agent_events is not None:
+        assert in_flight is not None
+        transcripts = {in_flight.next_agent_id: next_agent_events}
+        restarted.set_handoff_capabilities(
+            HandoffCapabilities(
+                ensure_watcher=lambda agent_info: chat.sender.reader(agent_info, transcripts.get(agent_info.id, [])),
+                drain_to_composer=lambda agent_info: "",
+                deliver=chat.sender.deliver,
+            )
+        )
     return restarted
 
 
@@ -17294,6 +17312,62 @@ def test_a_failed_call_whose_undo_was_stuck_keeps_its_failure_across_a_restart_a
     assert settled is not None and settled.last_request == FinishedRecurrenceRequest(
         request_id=call.request_id, answer=failed.answer
     )
+    assert answer_to_the_repeat == failed
+    assert lines_of_the_repeat == []
+
+
+def test_a_failed_call_whose_stuck_undo_left_its_next_agent_is_undone_at_start_though_that_agent_took_the_opening(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 4.4 and 6.2: a call answered ``failed`` stays failed. Its next agent did not take the opening
+    message in time, and the undo could not destroy it; the agent took the message later. The settle at the next start
+    undoes the call all the same: it destroys the next agent, renames the previous one back, stores the failure, and
+    commits nothing, so a repeat of the request gets the same ``failed`` and starts nothing."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
+    )
+    call = _digest_call()
+    chat.sender.written_instead[f"recurrence-{call.request_id}"] = []
+    mngr.refuse("destroy", "destroy ")
+    try:
+        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+    finally:
+        chat.manager.stop()
+    assert in_flight is not None and in_flight.handoff_id is not None
+    mngr.stop_refusing("destroy")
+    restarted = _restarted_over(
+        chat,
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        swap_name(in_flight.handoff_id),
+        next_agent_events=[_OPENING_TURN],
+    )
+    lines_before_the_restart = mngr.lines()
+    try:
+        restarted.start_without_observe()
+        settled = _wait_until_no_call_in_flight(chat.pointer_store)
+        lines_of_the_settle = mngr.lines()[len(lines_before_the_restart) :]
+        previous = restarted.get_agent_by_id(chat.chat_id)
+        is_next_tracked = restarted.get_agent_by_id(in_flight.next_agent_id) is not None
+        answer_to_the_repeat = restarted.new_recurrence(_DIGEST_KEY, call)
+        lines_of_the_repeat = mngr.lines()[len(lines_before_the_restart) + len(lines_of_the_settle) :]
+    finally:
+        restarted.stop()
+
+    assert failed.answer.detail.startswith("The chat's next agent did not accept the opening message: ")
+    assert lines_of_the_settle == [
+        f"destroy {in_flight.next_agent_id} --force",
+        f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}",
+    ]
+    assert previous is not None and previous.name == _DIGEST_CHAT_NAME and not is_next_tracked
+    record = chat.record_store.read(chat.chat_id)
+    assert record is not None and record.handoff is None and record.member_agent_ids == (chat.chat_id,)
+    assert settled is not None and settled.recurrence == 1
+    assert settled.last_request == FinishedRecurrenceRequest(request_id=call.request_id, answer=failed.answer)
     assert answer_to_the_repeat == failed
     assert lines_of_the_repeat == []
 

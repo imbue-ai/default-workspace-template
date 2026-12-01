@@ -639,6 +639,9 @@ class LeftInFlightFindings(FrozenModel):
     is_next_agent_on_record: bool = Field(description="Whether the record lists the next agent as the chat's last")
     next_agent: NextAgentFinding = Field(description="What mngr shows of the next agent")
     is_previous_agent_archived: bool = Field(description="Whether the previous agent carries its archival name")
+    is_answered_failed: bool = Field(
+        description="Whether the call was answered failed before the restart, its undo left stuck"
+    )
 
 
 class LeftInFlightSettlement(LowerCaseStrEnum):
@@ -656,11 +659,14 @@ class LeftInFlightSettlement(LowerCaseStrEnum):
 def settlement_of_call_left_in_flight(findings: LeftInFlightFindings) -> LeftInFlightSettlement:
     """The row of spec section 6.3 that what is found matches. The recurrence has started once the next agent has
     taken its opening message; a record that lists it, or a previous agent under its archival name, means the commit
-    had begun."""
+    had begun. A call answered ``failed`` is undone whatever its next agent has taken since, since its callers were
+    told it failed (spec sections 4.4 and 6.2)."""
     if findings.is_chat_being_created:
         if findings.next_agent is NextAgentFinding.WITH_TURN:
             return LeftInFlightSettlement.START_FIRST_RECURRENCE
         return LeftInFlightSettlement.DISCARD_CHAT
+    if findings.is_answered_failed:
+        return LeftInFlightSettlement.UNDO if findings.is_call_on_record else LeftInFlightSettlement.CLEAR_CALL
     if findings.is_next_agent_on_record:
         return LeftInFlightSettlement.COMMIT
     if not findings.is_call_on_record:
