@@ -580,3 +580,89 @@ def test_a_profile_change_is_announced_on_the_events_socket(
                 seen.append(json.loads(socket_client.recv(timeout=5)))
             profile = next(document for document in seen if document["type"] == "profile")
             assert profile["video_id"] == "idle"
+
+
+def test_dense_controller_reports_set_physical_resolution_and_browser_dpi(
+    client: FlaskClient,
+    service: ScreenService,
+    fake_neko: FakeNeko,
+    fake_display_modes: FakeDisplayModes,
+) -> None:
+    start_service_stack(service)
+    session = _controlling_session(client, service)
+    body = {"width": 1280, "height": 720, "pixel_ratio": 2, "session_id": session["session_id"]}
+    answer = client.post("/api/screen-size", json=body)
+    assert answer.status_code == 200
+    assert answer.get_json()["screen_size"] == {"width": 2560, "height": 1440, "rate": 60}
+    assert fake_display_modes.densities == [2]
+    assert "size:2560x1440" in fake_neko.calls
+    client.post("/api/screen-size", json=body)
+    assert fake_display_modes.densities == [2]
+    body.update(width=2560, height=1440, pixel_ratio=1)
+    client.post("/api/screen-size", json=body)
+    assert fake_display_modes.densities == [2, 1]
+
+
+def test_viewer_without_control_cannot_change_density(
+    client: FlaskClient,
+    service: ScreenService,
+    fake_display_modes: FakeDisplayModes,
+) -> None:
+    start_service_stack(service)
+    _controlling_session(client, service)
+    watcher = _session(client, _VISITOR)
+    answer = client.post(
+        "/api/screen-size",
+        json={
+            "width": 1280,
+            "height": 720,
+            "pixel_ratio": 2,
+            "session_id": watcher["session_id"],
+        },
+    )
+    assert answer.get_json()["applied"] is False
+    assert fake_display_modes.densities == []
+
+
+def test_viewer_resize_fits_the_main_browser_without_raising_other_windows(
+    client: FlaskClient,
+    service: ScreenService,
+) -> None:
+    start_service_stack(service)
+    fake_window_tools = service.window_tools
+    assert isinstance(fake_window_tools, FakeWindowTools)
+    fake_window_tools.windows = [
+        XWindow(
+            id=XWindowId("0x001"),
+            desktop=0,
+            pid=1,
+            x=0,
+            y=0,
+            width=1280,
+            height=720,
+            window_class="chromium-browser",
+            title="Browser",
+        ),
+        XWindow(
+            id=XWindowId("0x002"),
+            desktop=0,
+            pid=2,
+            x=50,
+            y=50,
+            width=400,
+            height=300,
+            window_class="xfce4-panel",
+            title="Preferences",
+        ),
+    ]
+    session = _controlling_session(client, service)
+    body = {"width": 1280, "height": 720, "pixel_ratio": 2, "session_id": session["session_id"]}
+    assert client.post("/api/screen-size", json=body).status_code == 200
+    assert fake_window_tools.maximized == ["0x001"]
+    assert fake_window_tools.activated == []
+    # A same-size report also restores a browser that was manually made smaller.
+    assert client.post("/api/screen-size", json=body).status_code == 200
+    assert fake_window_tools.maximized == ["0x001", "0x001"]
+    # A manual desktop-size command does not impose browser window layout.
+    assert client.post("/api/screen-size", json={"width": 1280, "height": 720}).status_code == 200
+    assert fake_window_tools.maximized == ["0x001", "0x001"]

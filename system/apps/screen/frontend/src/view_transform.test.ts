@@ -3,6 +3,7 @@ import {
   IDENTITY_TRANSFORM,
   clampTransform,
   fittedVideoRect,
+  isFrameCurrent,
   panBy,
   screenPointFromClient,
   screenPointFromStagePoint,
@@ -66,5 +67,25 @@ describe("the view transform", () => {
     expect(zoomed.pan).toEqual({ x: -200, y: -150 });
     const back = zoomAbout(zoomed, 0.5, { x: 200, y: 150 }, stage);
     expect(back).toEqual(IDENTITY_TRANSFORM);
+  });
+});
+
+describe("density and resized video frames", () => {
+  it("waits for the picture to match the resized desktop before accepting input", () => {
+    expect(isFrameCurrent({ width: 1920, height: 1080 }, { width: 3840, height: 2160 })).toBe(false);
+    expect(isFrameCurrent({ width: 3840, height: 2160 }, { width: 3840, height: 2160 })).toBe(true);
+    expect(isFrameCurrent({ width: 0, height: 0 }, { width: 0, height: 0 })).toBe(false);
+  });
+  it("maps the same visible button to the same physical location at double density", () => {
+    const rect = { left: 10, top: 20, width: 1224, height: 648 };
+    expect(screenPointFromClient(10 + 612, 20 + 324, rect, { width: 2448, height: 1296 })).toEqual({
+      x: 1224,
+      y: 648,
+    });
+    const wider = { left: 10, top: 20, width: 1920, height: 1080 };
+    expect(screenPointFromClient(10 + 960, 20 + 540, wider, { width: 3840, height: 2160 })).toEqual({
+      x: 1920,
+      y: 1080,
+    });
   });
 });

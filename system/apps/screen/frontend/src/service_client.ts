@@ -82,11 +82,12 @@ export async function postScreenSize(
   width: number,
   height: number,
   sessionId: string,
+  pixelRatio: number = 1,
 ): Promise<ScreenSizeAnswer | null> {
   const response = await fetch("/api/screen-size", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ width, height, session_id: sessionId }),
+    body: JSON.stringify({ width, height, pixel_ratio: pixelRatio, session_id: sessionId }),
   });
   if (!response.ok) return null;
   return (await response.json()) as ScreenSizeAnswer;

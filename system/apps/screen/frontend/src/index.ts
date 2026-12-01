@@ -49,7 +49,7 @@ import type { NekoSessionAnswer, ScreenStateDocument, ServiceEvent } from "./sta
 import { EMPTY_CONNECT_INFO, isOpenToFirstInput, isOwnSessionController } from "./state";
 import { DetailsPanel, describePath, entriesOf, summarizeStats } from "./stream_details";
 import { Strip } from "./strip";
-import { fittedVideoRect } from "./view_transform";
+import { fittedVideoRect, isFrameCurrent } from "./view_transform";
 import type { Size } from "./view_transform";
 import { REEVALUATE_INTERVAL_MS, ViewerVisibility } from "./visibility";
 import { NekoStream, type StreamStatus } from "./webrtc";
@@ -132,6 +132,8 @@ class Viewer {
     this.video.autoplay = true;
     this.video.playsInline = true;
     this.video.muted = true;
+    this.video.addEventListener("resize", () => this.render());
+    this.cast.addEventListener("load", () => this.render());
     this.cast.className = "screen-cast";
     this.cast.alt = "";
     this.cast.hidden = true;
@@ -146,7 +148,10 @@ class Viewer {
       { onRelease: () => this.releaseMedia(), onRequest: () => this.requestMedia() },
       windowScheduler,
     );
-    this.resizeReporter = new ResizeReporter((size) => this.sendScreenSize(size.width, size.height), windowScheduler);
+    this.resizeReporter = new ResizeReporter(
+      (size) => this.sendScreenSize(size.width, size.height, size.pixelRatio),
+      windowScheduler,
+    );
     this.remoteCursor = new RemoteCursor(this.stage);
     this.clipboard = new ClipboardBridge(
       serviceClipboardTransport(
@@ -291,9 +296,11 @@ class Viewer {
 
   /** The Screen's mode: where input lands, and how small the stage draws it (the cursor shrinks with it). */
   private setScreenSize(size: Size): void {
+    if (!Number.isFinite(size.width) || !Number.isFinite(size.height) || size.width <= 0 || size.height <= 0) return;
     this.screenSize = { width: size.width, height: size.height };
     if (this.input) this.input.screen = this.screenSize;
     this.syncCursorScale();
+    this.render();
   }
 
   private syncCursorScale(): void {
@@ -309,7 +316,12 @@ class Viewer {
     // first input is then neko's control/request, which it grants with no host, and the service records this
     // human (spec section 6.2). A hidden viewer keeps its lease but sends nothing (spec section 8.2).
     const mayControl = (isController || isOpenToFirstInput(this.state.control)) && this.state.lifecycle === "running";
-    const canSend = mayControl && this.visibility.isVisible;
+    const frame =
+      this.streamStatus === "screencast"
+        ? { width: this.cast.naturalWidth, height: this.cast.naturalHeight }
+        : { width: this.video.videoWidth, height: this.video.videoHeight };
+    const isPictureCurrent = isFrameCurrent(frame, this.screenSize);
+    const canSend = mayControl && this.visibility.isVisible && isPictureCurrent;
     this.strip.update(
       this.state.control,
       ownSessionId,
@@ -317,7 +329,7 @@ class Viewer {
       this.streamStatus,
       this.notice,
     );
-    this.pointerLock.setAvailable(isController);
+    this.pointerLock.setAvailable(isController && isPictureCurrent);
     this.overlays.update(this.state, this.streamStatus, this.session, this.signInError);
     this.input?.setEnabled(canSend);
     this.mobile?.setEnabled(canSend);
@@ -460,6 +472,8 @@ class Viewer {
       this.visibility.setLaidOut(rect.width > 4 && rect.height > 4);
       this.visibility.setDocumentHidden(document.hidden);
       this.visibility.evaluate();
+      // Monitor changes can alter pixel density without changing the CSS size.
+      this.resizeReporter.observe(rect.width, rect.height, window.devicePixelRatio);
       this.render();
     }, REEVALUATE_INTERVAL_MS);
   }
@@ -469,7 +483,7 @@ class Viewer {
     new ResizeObserver((entries) => {
       const rect = entries[entries.length - 1]?.contentRect;
       if (!rect) return;
-      this.resizeReporter.observe(rect.width, rect.height);
+      this.resizeReporter.observe(rect.width, rect.height, window.devicePixelRatio);
       this.stageSize = { width: rect.width, height: rect.height };
       this.syncCursorScale();
     }).observe(this.stage);
@@ -480,9 +494,9 @@ class Viewer {
     this.socket?.send("keyboard/map", { layout: choice.layout, variant: choice.variant });
   }
 
-  private sendScreenSize(width: number, height: number): void {
+  private sendScreenSize(width: number, height: number, pixelRatio: number): void {
     if (this.session === null) return;
-    postScreenSize(width, height, this.session.session_id).catch((error) =>
+    postScreenSize(width, height, this.session.session_id, pixelRatio).catch((error) =>
       console.error("[screen] screen-size failed", error),
     );
   }

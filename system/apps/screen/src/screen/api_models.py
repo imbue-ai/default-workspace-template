@@ -170,6 +170,13 @@ class ScreenSizeRequest(RequestModel):
 
     width: int = Field(gt=0, description="The stage's width in CSS pixels")
     height: int = Field(gt=0, description="The stage's height in CSS pixels")
+    pixel_ratio: float | None = Field(
+        default=None,
+        ge=1,
+        le=2,
+        allow_inf_nan=False,
+        description="Physical pixels per CSS pixel, capped at two; absent for legacy pixel-sized requests",
+    )
     session_id: str | None = Field(
         default=None, description="The viewer's session; absent for the ``screen size`` command, the controller's"
     )

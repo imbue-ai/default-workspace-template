@@ -15,6 +15,7 @@ const MIN_REPORTABLE_PX = 64;
 export interface StageSize {
   width: number;
   height: number;
+  pixelRatio: number;
 }
 
 export class ResizeReporter {
@@ -42,8 +43,12 @@ export class ResizeReporter {
   }
 
   /** A new stage measurement; the send waits for the debounce window to pass without another. */
-  observe(width: number, height: number): void {
-    const size = { width: Math.round(width), height: Math.round(height) };
+  observe(width: number, height: number, pixelRatio: number = 1): void {
+    const size = {
+      width: Math.round(width),
+      height: Math.round(height),
+      pixelRatio: Number.isFinite(pixelRatio) ? Math.max(1, Math.min(2, pixelRatio)) : 1,
+    };
     if (size.width < MIN_REPORTABLE_PX || size.height < MIN_REPORTABLE_PX) return;
     this.latest = size;
     if (this.isEnabled) this.schedule();
@@ -72,7 +77,13 @@ export class ResizeReporter {
   private flush(): void {
     const size = this.latest;
     if (size === null || !this.isEnabled) return;
-    if (this.lastSent !== null && this.lastSent.width === size.width && this.lastSent.height === size.height) return;
+    if (
+      this.lastSent !== null &&
+      this.lastSent.width === size.width &&
+      this.lastSent.height === size.height &&
+      this.lastSent.pixelRatio === size.pixelRatio
+    )
+      return;
     this.lastSent = size;
     this.send(size);
   }

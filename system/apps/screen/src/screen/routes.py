@@ -434,7 +434,7 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
                 )
             )
         try:
-            applied = service.set_screen_size(width, height)
+            applied = service.set_screen_size(width, height, body.pixel_ratio)
         except ScreenNotRunningError as e:
             return _error(str(e), HTTP_CONFLICT)
         except DisplayModeError as e:

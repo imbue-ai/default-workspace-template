@@ -71,6 +71,7 @@ from screen.profiles import choose_video_id
 from screen.sizing import MODES_RECORD_FILENAME
 from screen.sizing import ModesLedger
 from screen.sizing import decide_mode_addition
+from screen.sizing import dense_screen_size
 from screen.sizing import quantize_screen_size
 from screen.stack import ScreenStack
 from screen.windows import find_file_manager_window
@@ -198,6 +199,9 @@ class ScreenService(MutableModel):
     video_id: str = Field(default=VIDEO_ID_WATCH, description="The profile every viewer selects")
     screen_size: ScreenSize | None = Field(default=None, description="The display's mode, while running")
 
+    _is_browser_fit_pending: bool = PrivateAttr(default=False)
+    _resize_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _pixel_ratio: float | None = PrivateAttr(default=None)
     _stack: ScreenStack | None = PrivateAttr(default=None)
     _control: ScreenControl | None = PrivateAttr(default=None)
     _fleet: BrowserFleet | None = PrivateAttr(default=None)
@@ -334,6 +338,7 @@ class ScreenService(MutableModel):
             self._projected_host_id = None
             self._last_input_at = None
             self.screen_size = None
+            self._pixel_ratio = None
             self.title = DEFAULT_TITLE
         # The X server is gone, and with it every mode added to it and every program that ran on it.
         self.modes_ledger.clear()
@@ -659,6 +664,8 @@ class ScreenService(MutableModel):
         while not self._stop.wait(_TICK_SECONDS):
             self.control.sweep()
             if self.stack.lifecycle == Lifecycle.RUNNING:
+                if self._is_browser_fit_pending and self._fit_browser_window():
+                    self._is_browser_fit_pending = False
                 self.poll_title()
                 self.refresh_profile()
                 if self._fleet is not None:
@@ -724,14 +731,40 @@ class ScreenService(MutableModel):
             return
         self.launcher.launch((FILE_MANAGER_COMMAND, str(self.desktop_dir)))
 
-    def set_screen_size(self, width: int, height: int) -> ScreenSize:
+    def set_screen_size(self, width: int, height: int, pixel_ratio: float | None = None) -> ScreenSize:
         """Resize the display (spec section 7.2): quantize and clamp, add the RANDR mode when the server lacks it,
         then have neko select it. Answers the size that stands afterwards."""
+        with self._resize_lock:
+            return self._apply_screen_size(width, height, pixel_ratio)
+
+    def _fit_browser_window(self) -> bool:
+        try:
+            windows = [
+                window for window in self.window_tools.list_windows() if is_chromium_window_class(window.window_class)
+            ]
+            if not windows:
+                return False
+            browser = max(windows, key=lambda window: window.width * window.height)
+            self.window_tools.maximize_window(browser.id)
+            return True
+        except WindowToolError as e:
+            logger.warning("Could not fit the browser to the resized display: {}", e)
+            return False
+
+    def _apply_screen_size(self, width: int, height: int, pixel_ratio: float | None) -> ScreenSize:
         self._require_running()
         requested = quantize_screen_size(width, height)
+        density: float | None = None
+        if pixel_ratio is not None:
+            requested, density = dense_screen_size(width, height, pixel_ratio)
         with self._lock:
             current = self.screen_size
         if current is not None and (current.width, current.height) == (requested.width, requested.height):
+            if density is not None and density != self._pixel_ratio:
+                self.display_modes.set_pixel_ratio(density)
+                self._pixel_ratio = density
+            if pixel_ratio is not None:
+                self._fit_browser_window()
             return current
         addition = decide_mode_addition(self.display_modes.query(), requested)
         if addition is not None:
@@ -745,6 +778,11 @@ class ScreenService(MutableModel):
             raise DisplayModeError(f"neko refused the size {requested.width}x{requested.height}: {e}") from e
         with self._lock:
             self.screen_size = applied
+        if density is not None and density != self._pixel_ratio:
+            self.display_modes.set_pixel_ratio(density)
+            self._pixel_ratio = density
+        if pixel_ratio is not None:
+            self._fit_browser_window()
         self.broadcast_state()
         return applied
 
@@ -817,7 +855,8 @@ class ScreenService(MutableModel):
 
     def on_browser_running(self, name: BrowserName) -> None:
         """A browser came up (the fleet's launch thread): its window comes to the front."""
-        logger.debug("Browser {} is running; raising its window", name)
+        logger.debug("Browser {} is running; fitting and raising its window", name)
+        self._is_browser_fit_pending = not self._fit_browser_window()
         self.raise_browser_window()
 
     def wait_until_running(self, timeout_seconds: float) -> bool:

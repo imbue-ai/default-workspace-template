@@ -117,3 +117,8 @@ export function panBy(transform: ViewTransform, delta: Point, stage: Size): View
 export function transformToCss(transform: ViewTransform): string {
   return `translate(${transform.pan.x}px, ${transform.pan.y}px) scale(${transform.zoom})`;
 }
+
+/** Input must wait for the picture to catch up with a resized remote desktop. */
+export function isFrameCurrent(frame: Size, screen: Size): boolean {
+  return screen.width > 0 && screen.height > 0 && frame.width === screen.width && frame.height === screen.height;
+}

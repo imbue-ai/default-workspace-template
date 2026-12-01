@@ -10,9 +10,12 @@ from screen.data_types import ScreenSize
 from screen.errors import DisplayModeError
 from screen.sizing import ModesLedger
 from screen.sizing import decide_mode_addition
+from screen.sizing import dense_screen_size
+from screen.sizing import desktop_session_environment
 from screen.sizing import modeline_arguments
 from screen.sizing import parse_xrandr_query
 from screen.sizing import quantize_screen_size
+from screen.sizing import scaled_window_arguments
 from screen.xorg_config import cvt_modeline
 from screen.xorg_config import mode_name
 
@@ -105,3 +108,51 @@ def test_an_unreadable_ledger_reads_as_empty(tmp_path: Path) -> None:
     path = tmp_path / "modes.json"
     path.write_text("{not json")
     assert ModesLedger(path=path).read().modes == ()
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "ratio", "pixels", "density"),
+    [
+        (1280, 720, 2, (2560, 1440), 2),
+        (1920, 1080, 2, (3840, 2160), 2),
+        (2560, 1440, 2, (3840, 2160), 1.5),
+        (1280, 720, 1, (1280, 720), 1),
+    ],
+)
+def test_dense_size_preserves_logical_size_and_fits_within_four_k(
+    width: int,
+    height: int,
+    ratio: float,
+    pixels: tuple[int, int],
+    density: float,
+) -> None:
+    size, scale = dense_screen_size(width, height, ratio)
+    assert (size.width, size.height) == pixels
+    assert scale == density
+    assert size.width / scale == width
+    assert size.height / scale == height
+
+
+def test_density_preserves_application_geometry_and_leaves_panels_alone() -> None:
+    windows = "0x001 -1 0 0 1920 27 host panel\n0x002 0 10 30 1280 720 host browser\n"
+    assert scaled_window_arguments(windows, 2) == [["wmctrl", "-ir", "0x002", "-e", "0,20,60,2560,1440"]]
+    assert scaled_window_arguments("0x002 0 20 60 2560 1440 host browser", 0.5) == [
+        ["wmctrl", "-ir", "0x002", "-e", "0,10,30,1280,720"]
+    ]
+
+
+def test_density_uses_the_running_displays_settings_bus(tmp_path: Path) -> None:
+    wrong = tmp_path / "10"
+    wrong.mkdir()
+    (wrong / "comm").write_text("xfsettingsd\n")
+    (wrong / "environ").write_bytes(b"DISPLAY=:1\0DBUS_SESSION_BUS_ADDRESS=wrong\0")
+    desktop = tmp_path / "20"
+    desktop.mkdir()
+    (desktop / "comm").write_text("xfsettingsd\n")
+    (desktop / "environ").write_bytes(b"DISPLAY=:99\0DBUS_SESSION_BUS_ADDRESS=right\0UNRELATED_VALUE=private\0")
+    environment = desktop_session_environment(":99", tmp_path)
+    assert environment["DBUS_SESSION_BUS_ADDRESS"] == "right"
+    assert environment["DISPLAY"] == ":99"
+    assert "UNRELATED_VALUE" not in environment
+    with pytest.raises(DisplayModeError, match="settings session"):
+        desktop_session_environment(":2", tmp_path)

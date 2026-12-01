@@ -49,10 +49,14 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
 - `GET /api/ws`: the service's own events to viewers: `state` (the document above, on
   connect and on every change), `profile` when the chosen video id changes, `stopped`
   with a reason, `handoff_request` when an agent hands the Screen to the human.
-- `POST /api/screen-size`, body `{"width", "height", "session_id"?}`: the controller's
-  stage size in CSS pixels. The service rounds each dimension down to a multiple of 16
-  (a dimension at or past the cap is the cap itself, since 1080 is not one), clamps to
-  640x480 through 1920x1080, and when that differs from the current mode adds the RANDR
+- `POST /api/screen-size`, body `{"width", "height", "pixel_ratio"?, "session_id"?}`: the controller's
+  stage size in CSS pixels. Viewers report device pixel density (bounded to 1–2); the service
+  renders up to 3840×2160 physical pixels and adjusts GTK scaling and application window
+  geometry to preserve logical text size and placement. Density changes when moving between
+  displays are reported even when the window keeps the same CSS size. Without `pixel_ratio`,
+  legacy commands clamp to 640×480 through 1920×1080 and leave density untouched.
+  The service rounds dimensions down to a multiple of 16, keeping the maximum at the cap,
+  and when the size differs from the current mode adds the RANDR
   mode `<w>x<h>_60` with `xrandr --newmode <cvt modeline> --addmode <output>` unless
   the output already advertises it, then has neko select it (`POST /api/room/screen`),
   which restarts the capture and broadcasts `screen/updated`. A report whose
