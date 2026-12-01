@@ -150,6 +150,7 @@ from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
+from imbue.chat.chat_recurrences import swap_name
 from imbue.chat.chat_recurrences import take_up_refusal
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
@@ -4952,7 +4953,7 @@ class AgentManager:
             chat_name=handoff.chat_name,
             failure=None,
             next_agent_id=None,
-            is_renamed_aside=False,
+            is_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
         return self._recurrence_runner().retry_undo(settle.key, undo)
 
