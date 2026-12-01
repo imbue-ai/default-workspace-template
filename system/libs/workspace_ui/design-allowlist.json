@@ -1,5 +1,5 @@
 {
-  "about": "Raw looks the design system's strict check (system/scripts/workspace_scripts/check_design_system.py) lets through in the template's own apps, each with why it cannot be a token. Keep it short: 'it was like that' is not a reason.",
+  "about": "Raw looks the design system's strict check (system/scripts/workspace_scripts/check_design_system.py) lets through in the template's own apps, each with why it cannot be a token. Keep it short: 'it was like that' is not a reason. An empty match covers a whole file: only for a page that cannot load the shared stylesheet.",
   "entries": [
     {
       "path": "system/libs/workspace_ui/src/context_menu.ts",
@@ -40,6 +40,46 @@
       "path": "system/apps/terminal/src/terminal_app/pages.py",
       "match": "var(--term-background, #2b2b2b)",
       "reason": "The terminal's surround is the terminal palette (the --term-* tokens, outside the design system), falling back to ttyd's own background so the moment before it draws reads as the terminal; the other two fallbacks are token defaults for a page served before the shell's build."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/theme/default.css",
+      "match": "--desk-avatar-",
+      "reason": "The workspace character's body and the ink of its ground shadow are its artwork (a theme hook: themes recolour the character)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/character/ImbueCharacter.ts",
+      "match": "SHADOW_INK",
+      "reason": "The workspace character's ground-shadow ink is its artwork."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/character/stillFrame.ts",
+      "match": "CHARACTER_COLOR",
+      "reason": "The workspace character's body colour is its artwork."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/components/appIcon.ts",
+      "match": "FALLBACK_TILE_",
+      "reason": "The fallback app tile is icon artwork, from the app-icon palette (docs/system/app-icons.md)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "tray-hop 420ms",
+      "reason": "The tray's hop is a one-off flourish, which keeps its own timing (spec: Motion)."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
+      "match": "zIndex: String(index + 1)",
+      "reason": "Bubbles stack by their order, a local number computed at runtime."
+    },
+    {
+      "path": "system/apps/system_interface/imbue/system_interface/server.py",
+      "match": "",
+      "reason": "The 'interface not built' recovery page is served exactly when the frontend build (and so the shared stylesheet) is missing, so it carries its own look."
+    },
+    {
+      "path": "system/apps/system_interface/imbue/system_interface/shell/port_parking.py",
+      "match": "",
+      "reason": "The port parker's standalone page runs under a hash-only content policy and cannot load the shared stylesheet."
     }
   ]
 }

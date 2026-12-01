@@ -41,6 +41,8 @@ SOURCE_GLOBS: Final[tuple[str, ...]] = (
     "system/apps/*/src/**/*.html",
     "system/apps/*/src/**/*.css",
     "system/apps/*/src/**/*.py",
+    "system/apps/*/imbue/**/*.py",
+    "system/apps/*/imbue/**/*.html",
 )
 # A Python file is checked only when it carries a page (an HTML template in a string).
 _PAGE_IN_PYTHON: Final = re.compile(r"<!doctype html|<html", re.IGNORECASE)
@@ -135,7 +137,7 @@ _CSS_LITERAL_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (re.compile(r"\bline-height\s*:\s*+(?!var\(|inherit|round\()[\d.]"), "a literal line height"),
     (re.compile(r"\bletter-spacing\s*:\s*+(?!0\b|normal|inherit)"), "letter spacing (the system has none)"),
     (re.compile(r"\bborder-radius\s*:\s*+(?!var\(|0\b|inherit|50%)"), "a literal radius"),
-    (re.compile(r"\bbox-shadow\s*:\s*+(?!var\(|none|inherit)"), "a literal shadow"),
+    (re.compile(r"\bbox-shadow\s*:\s*+(?!var\(|none|inherit|$)"), "a literal shadow"),
     (re.compile(r"\bz-index\s*:\s*+(?!var\(|[0-3]\b|auto|inherit)"), "a raw layer"),
     (re.compile(r"\b(?:transition|animation)(?:-duration)?\s*:[^;]*\b\d+m?s\b(?![^;]*infinite)"), "a raw duration"),
 )
@@ -206,7 +208,7 @@ def _find_in_line(code: str, is_css: bool, is_markup: bool) -> str | None:
         # A breakpoint (@max-[620px]:, min-[480px]:) is layout, not a look.
         if code[match.end() : match.end() + 1] == ":":
             continue
-        if prefix in _GEOMETRY_PREFIXES or value.startswith("var(--") and "," not in value:
+        if prefix in _GEOMETRY_PREFIXES or value.startswith(("env(", "var(--")) and "," not in value:
             continue
         return f"an arbitrary value ({prefix}-[{value}]); use the token for it"
     for pattern, what in _OFF_SCALE_PATTERNS:

@@ -56,7 +56,7 @@ export const TaskbarEntry: m.Component<TaskbarEntryAttrs> = {
           "taskbar-entry group relative flex h-(--desk-taskbar-entry-size) min-w-(--desk-touch-target) max-w-48 " +
           // 4px all round, but 8 on the right: the name ends where the chip does otherwise, and a
           // title cut off mid-word wants somewhere to stop.
-          "shrink-0 items-center gap-1.5 rounded-lg p-1 pr-2 type-control " +
+          "shrink-0 items-center gap-1.5 rounded-(--desk-taskbar-entry-radius) p-1 pr-2 type-control " +
           "select-none touch-pan-x focus-ring-gap " +
           // The chrome's own two control tints and nothing else: the hover one under the pointer, the
           // pressed one held for the window you are in (and for the entry whose menu is open, which is the

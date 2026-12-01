@@ -10,6 +10,8 @@
 import m from "mithril";
 import { Button, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
+import { Switch } from "@imbue/workspace-ui/src/components/Switch";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import {
@@ -285,6 +287,12 @@ function tilesAndRows(): m.Children {
           { ...partAttrs("tooltip"), class: "rounded-xs bg-inverse-surface px-2 py-1 type-caption text-inverse-content" },
           "A tooltip",
         ),
+      ]),
+      m("div", { class: "mt-2 flex items-center gap-3" }, [
+        m(Checkbox, { checked: true, onchange: () => undefined, "aria-label": "A ticked box" }),
+        m(Checkbox, { checked: false, onchange: () => undefined, "aria-label": "An empty box" }),
+        m(Switch, { checked: true, onchange: () => undefined, "aria-label": "A switch, on" }),
+        m(Switch, { checked: false, onchange: () => undefined, "aria-label": "A switch, off" }),
       ]),
     ]),
   ]);

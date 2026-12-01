@@ -17,9 +17,8 @@
      chip top to bottom rather than floating in it. One value drives both, here and in touch mode, where the entry
      grows to the finger's target. */
   --desk-taskbar-entry-icon: calc(var(--desk-taskbar-entry-size) - 6px);
-  /* The cast an entry's icon makes, quieter than the one a shortcut makes on the wallpaper: a row of
-     these sits an inch apart on a plain surface, where the desktop's is one tile on a photograph. */
-  --desk-taskbar-entry-shadow: 0 1px 4px 0 #00000026, 0 1px 1px 0 #00000014;
+  /* The cast an entry's icon makes: a thing you press, raised. A theme hook; a theme may cast its own. */
+  --desk-taskbar-entry-shadow: var(--shadow-raised);
   /* The workspace character's body, and the ink of the pool it casts (the avatar part). */
   --desk-avatar-color: #f50d00;
   --desk-avatar-shadow-color: #20100a;
@@ -42,21 +41,22 @@
   --desk-window-shadow: var(--shadow-overlay);
   /* Solid, not a pane you can see the desktop through: the bar is a surface the entries sit on. */
   --desk-taskbar-surface: var(--surface-page);
+  /* A focused window's title bar, and a taskbar entry's corner: theme hooks on the system's tokens. */
+  --desk-title-bar-surface: var(--surface-raised);
+  --desk-taskbar-entry-radius: var(--radius-lg);
   --desk-backdrop: var(--surface-page);
   --desk-default-wallpaper: url(/wallpapers/bundled/arcs);
   --desk-icon-size: 48px;
   /* The icon tile's corner, a fraction of the tile: an icon shown larger or smaller keeps the same silhouette. */
   --desk-icon-radius: var(--radius-squircle);
-  /* The icon tile's own elevation: a soft cast under a tight one. Tighter and darker than a shadow
-     for a photograph needs to be -- a tile sits on the bar's own white as often as on the wallpaper,
-     and a wide pale cast disappears there. */
-  --desk-icon-shadow: 0 2px 6px 0 rgb(0 0 0 / 0.2), 0 1px 2px 0 rgb(0 0 0 / 0.16);
+  /* The icon tile's own elevation: raised, like anything you press. A theme hook. */
+  --desk-icon-shadow: var(--shadow-raised);
   /* Drop shadows rather than a text-shadow: the name is clamped to two lines, so its own box
      clips anything painted inside it, and a filter draws the same silhouette from outside. */
   --desk-shortcut-label-shadow: var(--shadow-legible);
-  /* The tile's elevation while a drag holds it: the same pair, deeper and further spread, so the icon in
-     the hand reads as lifted off the desktop rather than as a bigger icon. */
-  --desk-icon-shadow-lifted: 0 8px 20px 0 rgb(0 0 0 / 0.28), 0 3px 4px 0 rgb(0 0 0 / 0.18);
+  /* The tile's elevation while a drag holds it: the overlay's, so the icon in the hand reads as lifted off the
+     desktop rather than as a bigger icon. */
+  --desk-icon-shadow-lifted: var(--shadow-overlay);
   /* How much a shortcut grows while it is in the hand: enough to read as picked up, not so much that it
      covers the cells it is being carried over. */
   --desk-shortcut-lift-scale: 1.12;
