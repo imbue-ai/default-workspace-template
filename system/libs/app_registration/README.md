@@ -5,11 +5,16 @@ its URL, icon and the static fields of its `app.toml`. `forward_port` upserts or
 removes a row under the registry's lock and validates what it copies (the name
 rule, the icon markup, the value types); its module docstring describes the rules.
 
+One row is no app: the machine origin, named `machine`, which the workspace's boot
+writes with `register_machine_origin` and removes with `remove_machine_origin`. The
+name is reserved, so the command and `register` refuse it for every app.
+
 ## Consumers
 
 - `system/scripts/forward_port.py` -- the command app program lines run before
   their app starts, and that update-self and agents run by path to remove an app.
 - `app_manifest.registry.register_app` -- an app's entry point registering itself.
+- `bootstrap.manager` -- the workspace's boot, writing the machine origin's row.
 - `system/apps/datalib/launch_datalib_http.py` -- Datalib's launcher.
 - The isolated-instance, preview and scaffold code under `.agents/`.
 

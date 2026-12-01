@@ -6,22 +6,21 @@ analysis). This script owns the parts that are *deterministic* and therefore
 belong in tested code rather than agent prose:
 
 ``resolve-target``
-    Resolve the ref to update to. Default is the release the Imbue Studio app driving
-    this workspace was built against -- the ``minds-v*`` tag it names, and only
-    that one; an explicit override may name a specific tag, an upstream branch
-    (qualified to ``upstream/<branch>``), or any other ref, and is reported back
-    as exceeding the ceiling when it cannot be proven to sit at or below it.
+    Resolve the ref to update to. Default is the release the workspace's release
+    channel is on -- the ``minds-v*`` tag it names, and only that one; an explicit
+    override may name a specific tag, an upstream branch (qualified to
+    ``upstream/<branch>``), or any other ref, and is reported back as exceeding
+    the ceiling when it cannot be proven to sit at or below it.
 
-    The ceiling exists because a workspace's template ships the code the outer
-    app talks to (the system interface, ``mngr``), so updating past
-    the app's own release would leave the workspace speaking a protocol its app
-    does not know. It is read from the app itself (``GET /api/v1/app/version``,
-    baseline-allowed through the latchkey gateway, no grant needed); when it
-    cannot be read, or names a release the upstream does not carry, the command
-    **fails** rather than choosing some other release: that pairing was never
-    verified, and which way out is right is the skill's call. Releases above the
-    app's are treated as absent: only an ``--override`` naming one puts it in
-    the output.
+    The ceiling is the newest release the workspace may take. The workspace reads
+    it itself: its update dispatcher asks the release feed for its channel's
+    version at most once an hour, and this command reads what it last read, so no
+    Imbue Studio app has to be running. A pass the workspace or Imbue Studio
+    started names the ceiling in its first message instead (``--ceiling``). When
+    there is none, or it names a release the upstream does not carry, the command
+    **fails** rather than choosing some other release: which way out is right is
+    the skill's call. Releases above the ceiling are treated as absent: only an
+    ``--override`` naming one puts it in the output.
 
     A default target the workspace is **already on** is a refusal too: the command
     asks git whether the chosen ref is already an ancestor of ``HEAD``, rather
@@ -121,6 +120,21 @@ belong in tested code rather than agent prose:
     that drops the graft once a merge has landed. ``--drop`` removes the
     recorded graft whatever the histories: the pass's teardown.
 
+``update-machine``
+    Ask the workspace's machine for the doorway the release names, before the
+    update changes anything in the workspace. A release names the version of the
+    machine's doorway it was released with in ``system/config/doorway.toml``, and
+    this reads the target ref's copy of that file, not the checkout's. It asks
+    nothing when the release names no version, when the environment names no
+    gateway, when the gateway does not serve the machine's update (it answers
+    403 or 404), when the gateway is the Imbue Studio app's and does not
+    answer, and when the machine runs that version already. Otherwise it asks the machine to update
+    to exactly that version on the workspace's release channel and waits for
+    the run to end. A machine that updated, or that runs a later version, lets
+    the update go on. Any other answer ends the run: the command records the
+    ``STUCK`` verdict with the reason (the version asked for, what the machine
+    answered, and the end of its log) and exits non-zero with the same reason.
+
 ``apply``
     Land a prepared merge and make the live workspace consistent with it, as
     one atomic, idempotent, rollback-on-failure motion inside a single
@@ -134,7 +148,10 @@ belong in tested code rather than agent prose:
     ``mngr``. A full-information marker under ``data/.state/update-apply/``
     makes an interruption detectable: written before the merge, updated per
     phase, cleared on every exit path. Exit codes: 0 applied / 2 rolled back /
-    3 emergency / 1 precondition (nothing changed).
+    3 emergency / 1 precondition (nothing changed). An update's landing
+    (``--target-ref``) first asks the machine as ``update-machine`` does, so no
+    release lands on a machine that did not take its doorway; that stop is a
+    precondition too.
 
 ``recover``
     Roll an interrupted apply back from its marker. ``--if-stale`` is the
@@ -164,7 +181,8 @@ verdict and record the Imbue Studio app, bootstrap and the system interface read
 ``update_layout``, ``update_banding``, ``update_runtime``,
 ``update_environment``, ``update_probes``, ``update_ledger``,
 ``update_history_bridge``, ``update_whats_new`` (what ``changelog-entries``
-lists), ``update_apply`` (the apply and recover
+lists), ``update_machine`` (asking the machine for the doorway a release
+names), ``update_apply`` (the apply and recover
 orchestration), ``update_chat_pause`` (``run-status stop-chats`` /
 ``resume-chats``), ``update_app_pause`` (``run-status stop-apps`` /
 ``resume-apps``), ``update_resume_note`` (the note a resumed chat is
@@ -217,6 +235,7 @@ from update_self_skill.update_apply import (
 from update_self_skill.update_apply_contract import (
     DEFAULT_RECOVER_GRACE_SECONDS,
     ENV_DRI_AGENT,
+    RUN_VERDICT_STUCK,
     RUN_VERDICTS,
     STARTED_BY_VALUES,
     RunStatus,
@@ -257,6 +276,13 @@ from update_self_skill.update_history_bridge import (
     drop_history_bridge,
 )
 from update_self_skill.update_layout import FRONTEND_BUNDLES, PROVISIONER_SCRIPT
+from update_self_skill.update_machine import (
+    DOORWAY_CONFIG_PATH,
+    MachineGateway,
+    MachineUpdateStoppedError,
+    stop_detail,
+    update_machine_for_release,
+)
 from update_self_skill.update_runtime import (
     ApplyPreconditionError,
     HttpClient,
@@ -264,11 +290,15 @@ from update_self_skill.update_runtime import (
     Spawner,
 )
 from update_self_skill.update_target import (
-    AppVersionNotReleasedError,
-    AppVersionUnavailableError,
+    CeilingNotReleasedError,
+    ChannelVersionUnavailableError,
+    DesktopVersionUnavailableError,
     NoUpdateTargetError,
     already_current_message,
-    fetch_app_template_ref,
+    fetch_desktop_template_ref,
+    is_workspace_without_update_settings,
+    read_channel_template_ref,
+    read_release_channel,
     resolve_target,
 )
 from update_self_skill.update_whats_new import list_whats_new
@@ -352,6 +382,40 @@ def _repo_root(args: argparse.Namespace) -> Path:
     return getattr(args, "repo_root", Path.cwd())
 
 
+def _ceiling(args: argparse.Namespace, repo_root: Path) -> str | None:
+    """The newest release the workspace may take: the one named on the command line, else the one its release
+    channel is on. None only for an override in a workspace that has read no channel: the user named the
+    version, so there being nothing to compare it against is not a fault."""
+    if args.ceiling is not None:
+        return args.ceiling
+    try:
+        return read_channel_template_ref(repo_root)
+    except ChannelVersionUnavailableError as channel_error:
+        try:
+            desktop_ref = _desktop_template_ref(repo_root)
+        except DesktopVersionUnavailableError as desktop_error:
+            if args.override is None:
+                # Opening the workspace in an app that writes no update settings changes nothing, so what
+                # that app answered is the part the user can act on.
+                raise ChannelVersionUnavailableError(
+                    f"{channel_error} The Imbue Studio app was asked instead: {desktop_error}"
+                ) from desktop_error
+            return None
+        if desktop_ref is not None:
+            return desktop_ref
+        if args.override is None:
+            raise
+        return None
+
+
+def _desktop_template_ref(repo_root: Path) -> str | None:
+    """The release a desktop app from before the update settings supports, for a workspace that holds none;
+    None for a workspace that holds settings. ``DesktopVersionUnavailableError`` when no such app answers."""
+    if not is_workspace_without_update_settings(repo_root):
+        return None
+    return fetch_desktop_template_ref()
+
+
 def _cmd_resolve_target(args: argparse.Namespace) -> int:
     repo_root = _repo_root(args)
     tags = _list_names(
@@ -362,9 +426,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
     if not args.local_tags:
         # ``ls-remote`` lines are ``<sha>\trefs/tags/<tag>``; take the tag.
         tags = [line.rsplit("/", 1)[-1] for line in tags]
-    app_version = (
-        args.app_version if args.app_version is not None else fetch_app_template_ref()
-    )
+    ceiling = _ceiling(args, repo_root)
     # A symref (``<remote>/HEAD``) prints as an empty line and drops out: it is
     # not a branch, and qualifying an override of ``HEAD`` would retarget it.
     remote_branches = _list_names(
@@ -381,7 +443,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
         args.override,
         tags,
         remote=args.remote,
-        app_version=app_version,
+        ceiling=ceiling,
         remote_branches=remote_branches,
     )
     # Only the default path: an override was asked for by name, and the rule that
@@ -393,7 +455,7 @@ def _cmd_resolve_target(args: argparse.Namespace) -> int:
             {
                 "ref": target.ref,
                 "kind": target.kind,
-                "ceiling": target.app_version,
+                "ceiling": target.ceiling,
                 "exceeds_ceiling": target.exceeds_ceiling,
             }
         )
@@ -936,6 +998,52 @@ def _cmd_bridge_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _update_machine_or_stop(ref: str, repo_root: Path) -> str:
+    """Ask this workspace's machine for the doorway ``ref`` names, and say what that came to.
+
+    Asked before the update changes anything in the workspace. A machine that does not take
+    the doorway ends the run: the ``STUCK`` verdict is recorded with the reason, which is
+    where the owner reads it, and the same reason is raised for the agent running the update.
+    """
+    result = update_machine_for_release(
+        _file_at(ref, DOORWAY_CONFIG_PATH, repo_root),
+        read_release_channel(repo_root),
+        MachineGateway.from_environ(os.environ),
+    )
+    if not result.is_stopped:
+        return result.summary
+    reason = f"{result.summary} Nothing in this workspace was changed."
+    _record_run_verdict(
+        repo_root,
+        os.environ.get(ENV_DRI_AGENT, ""),
+        RUN_VERDICT_STUCK,
+        detail=stop_detail(reason, result.log_tail),
+    )
+    log_tail = result.log_tail.strip()
+    raise MachineUpdateStoppedError(
+        f"{reason}\n"
+        "The update stops here, and its STUCK verdict is recorded with this reason: record "
+        "no other, and do not ask the machine again in this pass. What the machine has done "
+        "by itself, and what you and the user decide next, is in this skill's "
+        'references/apply-outcomes.md, "The machine did not take its update".'
+        + (f"\n--- the end of the machine's log ---\n{log_tail}" if log_tail else "")
+    )
+
+
+def _cmd_update_machine(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    if not _names_commit(args.ref, repo_root):
+        print(
+            f"error: {args.ref} does not name a commit in this workspace, so there is no "
+            "release to read the machine's version from. The machine was asked for nothing, "
+            "and no verdict was recorded.",
+            file=sys.stderr,
+        )
+        return 1
+    print(_update_machine_or_stop(args.ref, repo_root))
+    return 0
+
+
 def _parse_worker_bundles(values: list[str] | None) -> dict[str, str] | None:
     """``--worker-bundle APP=PATH`` occurrences as a mapping; None when none were given."""
     if not values:
@@ -988,9 +1096,14 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         )
     except ValueError as exc:
         raise SystemExit(f"error: --pass-scope: {exc}") from exc
+    repo_root = _repo_root(args).resolve()
+
+    def require_machine(target_ref: str) -> None:
+        sys.stderr.write(f"{_update_machine_or_stop(target_ref, repo_root)}\n")
+
     return apply_update(
         args.merge_ref,
-        _repo_root(args).resolve(),
+        repo_root,
         ff_only=args.ff_only,
         worker_bundles=_parse_worker_bundles(args.worker_bundle),
         target_ref=args.target_ref,
@@ -1000,6 +1113,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         sweep_homes=default_sweep_homes(),
         keep_rollback_point=args.keep_rollback_point,
         pass_scope=pass_scope,
+        require_machine=require_machine,
     )
 
 
@@ -1069,17 +1183,24 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
-    repo_root = _repo_root(args).resolve()
+def _record_run_verdict(
+    repo_root: Path,
+    recorder: str,
+    verdict: str,
+    *,
+    detail: str = "",
+    resulting_ref: str = "",
+    in_place_compatible_ref: str = "",
+) -> None:
+    """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
-    recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
     status = _run_status_for_recorder(repo_root, recorder, now)
-    status.verdict = args.verdict
-    status.detail = args.detail
-    status.resulting_ref = args.resulting_ref
-    status.in_place_compatible_ref = args.in_place_compatible_ref
+    status.verdict = verdict
+    status.detail = detail
+    status.resulting_ref = resulting_ref
+    status.in_place_compatible_ref = in_place_compatible_ref
     status.verdict_at = now()
     # A verdict ends the run, so a hold it was recorded under ends with it,
     # and so does the worker it had delegated to.
@@ -1087,6 +1208,17 @@ def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
     status.hold_detail = ""
     status.worker_agent_name = None
     write_run_status(status, repo_root, now)
+
+
+def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    _record_run_verdict(
+        _repo_root(args).resolve(),
+        args.chat or os.environ.get(ENV_DRI_AGENT, ""),
+        args.verdict,
+        detail=args.detail,
+        resulting_ref=args.resulting_ref,
+        in_place_compatible_ref=args.in_place_compatible_ref,
+    )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
@@ -1323,7 +1455,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--override",
         default=None,
         help="A tag, a branch of --remote (qualified to <remote>/<branch>), or "
-        "any other ref to update to (default: the release the Imbue Studio app names).",
+        "any other ref to update to (default: the release the workspace's release "
+        "channel is on).",
     )
     resolve_parser.add_argument(
         "--remote", default="upstream", help="Remote to read tags and branches from."
@@ -1336,11 +1469,12 @@ def build_parser() -> argparse.ArgumentParser:
     resolve_parser.add_argument(
         "--app-version",
         "--ceiling",
-        dest="app_version",
+        dest="ceiling",
         default=None,
-        help="The release to update to, standing in for the running Imbue Studio app's "
-        "own (default: ask the app). A ref that is not a release tag is a fault: "
-        "pass --override to say what to take instead.",
+        help="The newest release the workspace may take, and the one it updates to "
+        "(default: the release its release channel is on, as the workspace last "
+        "read it). A ref that is not a release tag is a fault: pass --override to "
+        "say what to take instead.",
     )
     resolve_parser.set_defaults(func=_cmd_resolve_target)
 
@@ -1525,6 +1659,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     bridge_parser.set_defaults(func=_cmd_bridge_history)
 
+    machine_parser = sub.add_parser(
+        "update-machine",
+        help="Ask the workspace's machine for the doorway the release names, before "
+        "the update changes anything in the workspace; a machine that does not take "
+        "it ends the run, with the reason recorded and printed.",
+        parents=[common],
+    )
+    machine_parser.add_argument(
+        "--ref",
+        required=True,
+        help="The resolved target ref, whose system/config/doorway.toml names the version.",
+    )
+    machine_parser.set_defaults(func=_cmd_update_machine)
+
     apply_parser = sub.add_parser(
         "apply",
         help="Land a prepared merge and make the live workspace consistent with "
@@ -1562,8 +1710,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="The release this update lands (update-self mode, which requires "
         "--ff-only): enables the VERSION_HISTORY.md ledger entry and the post-success "
-        "`env-converge upgrade`, and refuses a merge ref that still carries a "
-        "rollback of an earlier update it has not reverted.",
+        "`env-converge upgrade`, refuses a merge ref that still carries a "
+        "rollback of an earlier update it has not reverted, and first asks the "
+        "workspace's machine for the doorway the release names, as update-machine does.",
     )
     apply_parser.add_argument(
         "--keep-rollback-point",
@@ -1832,8 +1981,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return args.func(args)
     except (
-        AppVersionNotReleasedError,
-        AppVersionUnavailableError,
+        CeilingNotReleasedError,
+        ChannelVersionUnavailableError,
         NoUpdateTargetError,
         ApplyPreconditionError,
         HistoryBridgeError,

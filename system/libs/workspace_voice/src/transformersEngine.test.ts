@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { engineSpec, engineVariant } from "./engines";
+import { engineSpec } from "./engines";
 
 const h = vi.hoisted(() => ({
   pipelineMock: vi.fn(),
@@ -20,7 +20,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@huggingface/transformers", () => ({ pipeline: h.pipelineMock, env: h.env }));
 
 const SPEC = engineSpec("moonshine-base");
-const VARIANT = engineVariant(SPEC, "wasm")!;
 const ASSET_BASE = "https://chat.test/assets/voice/";
 
 let loadTransformersEngine: typeof import("./transformersEngine").loadTransformersEngine;
@@ -62,9 +61,9 @@ describe("installPinnedFileServer", () => {
 });
 
 describe("loadTransformersEngine", () => {
-  it("loads the variant with the runtime's caches off and its WebAssembly served by the page", async () => {
+  it("loads the engine's 8-bit weights on WebAssembly, with the runtime's caches off and its WebAssembly served by the page", async () => {
     const files = new Map([["config.json", new ArrayBuffer(2)]]);
-    await loadTransformersEngine(SPEC, VARIANT, files, { assetBase: ASSET_BASE });
+    await loadTransformersEngine(SPEC, files, { assetBase: ASSET_BASE });
     expect(h.pipelineMock).toHaveBeenCalledWith("automatic-speech-recognition", SPEC.repo, {
       dtype: "q8",
       device: "wasm",
@@ -82,6 +81,14 @@ describe("loadTransformersEngine", () => {
     expect(globalThis.fetch).toBe(baseFetch);
   });
 
+  it("loads every engine on WebAssembly, at the precision its registry entry names", async () => {
+    await loadTransformersEngine({ ...SPEC, dtype: "int8" }, new Map(), { assetBase: ASSET_BASE });
+    expect(h.pipelineMock).toHaveBeenCalledWith("automatic-speech-recognition", SPEC.repo, {
+      dtype: "int8",
+      device: "wasm",
+    });
+  });
+
   it("serves the runtime the checked bytes while it loads", async () => {
     const files = new Map([["config.json", new TextEncoder().encode('{"ok":1}').buffer as ArrayBuffer]]);
     h.pipelineMock.mockImplementation(async () => {
@@ -89,12 +96,12 @@ describe("loadTransformersEngine", () => {
       expect(await response.text()).toBe('{"ok":1}');
       return Object.assign(h.transcribeMock, { dispose: h.disposeMock });
     });
-    await loadTransformersEngine(SPEC, VARIANT, files, { assetBase: ASSET_BASE });
+    await loadTransformersEngine(SPEC, files, { assetBase: ASSET_BASE });
     expect(baseFetch).not.toHaveBeenCalled();
   });
 
   it("caps the decoder for the audio's length and trims the text", async () => {
-    const engine = await loadTransformersEngine(SPEC, VARIANT, new Map(), { assetBase: ASSET_BASE });
+    const engine = await loadTransformersEngine(SPEC, new Map(), { assetBase: ASSET_BASE });
     const samples = new Float32Array(16000 * 2);
     await expect(engine.transcribe(samples)).resolves.toEqual({ text: "hello there", words: null });
     expect(h.transcribeMock).toHaveBeenCalledWith(samples, { max_new_tokens: 23 });
@@ -104,7 +111,7 @@ describe("loadTransformersEngine", () => {
 
   it("takes the first output when the runtime answers a list", async () => {
     h.transcribeMock.mockResolvedValue([{ text: "first" }, { text: "second" }]);
-    const engine = await loadTransformersEngine(SPEC, VARIANT, new Map(), { assetBase: ASSET_BASE });
+    const engine = await loadTransformersEngine(SPEC, new Map(), { assetBase: ASSET_BASE });
     await expect(engine.transcribe(new Float32Array(160))).resolves.toEqual({ text: "first", words: null });
   });
 });

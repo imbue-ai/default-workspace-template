@@ -19,10 +19,12 @@ from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.signed_in import SignedIn
+from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.server import create_application
 from imbue.chat.state import ChatAppState
 from imbue.chat.testing import FakePexpectProcess
@@ -294,7 +296,7 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
         is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
     )
     with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=service)) as client:
-        assert client.post("/api/chats/seed", json={"turns": [], "is_first_run": True}).status_code == 201
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
 
         first = _paste_key(client, "anthropic", "sk-ant-xyz")
         second = _paste_key(client, "openai", "sk-openai-123")
