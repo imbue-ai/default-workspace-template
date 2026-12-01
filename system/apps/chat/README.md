@@ -1619,6 +1619,18 @@ in place, and only final words reach the saved draft. The box is read-only while
 listening; Enter or Send finishes the words first and then sends; Escape drops
 the words that are not yet final.
 
+Inside Imbue Studio's desktop app the page hands transcription to a speech
+engine the app hosts, when the app offers it: one engine for every workspace,
+with nothing for the page to download. The page asks the app as its composer
+mounts, and connects only when someone dictates or the app's engine is already
+loaded. The mic is then drawn `ready` from the start, with no badge and no
+download in its tooltip, and a press shows the `starting` spinner for the
+moment the engine takes to load. A page the app does not serve (a shared
+workspace, an older app), and one whose app fails it, runs the model itself as
+above: a failure during a load goes on to the page's own load, download
+included, in place of an error. A plain browser and a phone are unchanged. The
+library's README has the bridge and the rules for falling back.
+
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
 holds the model. Dictation is the composer's, needs the model loaded, and loads
@@ -1627,8 +1639,9 @@ nothing itself. The mic shows one of six states, named by its
 
 - `load-needed`: the model is not loaded. The glyph sits faint with a warning
   badge on its corner, and the tooltip says what a press has to do before it
-  dictates: the one-time download with its size, when the page's own Cache
-  Storage does not hold the model's files, or the load of files already here.
+  dictates: the one-time download with its size, when the model's files are not
+  where the engine runs (the page's own Cache Storage, for a page that runs the
+  model itself), or the load of files already here.
   A press means the whole of it: it asks for the model, shows its load, and
   goes on to dictate when the load ends.
 - `loading`: the load is shown. The mic eases into a `Loading voice model` label

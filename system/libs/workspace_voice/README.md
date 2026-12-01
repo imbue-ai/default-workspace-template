@@ -2,7 +2,9 @@
 
 Dictation for the workspace's pages (the workspace-voice-input spec in the
 mngr repository): speech recognized on the user's own device, in a worker the
-page starts, so a workspace pays no memory for voice. Source only, like
+page starts, or in an engine an app that embeds the page hosts and offers it
+(see [Where the engine runs](#where-the-engine-runs)), so a workspace pays no
+memory for voice. Source only, like
 `workspace_ui`: there is no build here, each app's vite build compiles the
 modules it imports (`@imbue/workspace-voice/src/<module>`), and the package is a
 member of the npm workspace rooted at `system/package.json`. The chat's composer
@@ -34,18 +36,22 @@ is the one surface that uses it.
   what it already holds as the page connects, and every page each step of a
   load, whichever page asked for it.
 - `src/downloadProbe.ts`: whether the speech model is already on this device,
-  asked by a page as its composer mounts: the engine's pinned files, looked for
-  in the page's own Cache Storage, with the size the download would be.
-  Presence alone; the load checks every file again.
+  for a page that runs the engine in its own worker: the engine's pinned files,
+  looked for in the page's own Cache Storage, with the size the download would
+  be. Presence alone; the load checks every file again.
+- `src/engineTransport.ts`, `src/studioBridge.ts`, `src/studioPort.ts`: where
+  the engine protocol goes, and the one other place it can go than the page's
+  own worker; see [Where the engine runs](#where-the-engine-runs).
 - `src/speechModel.ts`: the page's speech models, one managed load per engine
   held in a TanStack Query cache (`@tanstack/query-core`). A surface observes
   an engine's load, asks for it (one load runs however many ask, and a load in
-  flight is joined), reads the download's progress, finds out what the
-  workspace's worker already holds, and gets the page's port to transcribe
-  on, all from one place. The worker is the authority: what it tells the
-  page's port is mirrored into the cache, so a page learns a model came ready
-  whichever page asked, and a page that hears another ask for a model connects
-  to hear the worker load it.
+  flight is joined), reads the download's progress, asks what a load would cost
+  (`probe`), finds out what the engine the workspace's pages share already
+  holds, and gets the page's port to transcribe on, all from one place. The
+  worker is the authority: what it tells the page's port is mirrored into the
+  cache, so a page learns a model came ready whichever page asked, and a page
+  that hears another ask for a model connects to hear the worker load it. It
+  chooses each engine's transport, and falls back from one that fails.
 - `src/transformersEngine.ts`: the transformers.js adapter the worker loads an
   engine with, its caches off; imported by the worker alone, since it carries
   the speech runtime.
@@ -80,6 +86,91 @@ is the one surface that uses it.
 - `src/runtimeAssets.ts`: the vite plugin that ships the runtime's own
   WebAssembly, the detector's worklet, and the detector's model with an app's
   build under `assets/voice/`, so no code loads from a third-party host.
+
+## Where the engine runs
+
+A transport (`src/engineTransport.ts`) is where the engine protocol
+(`src/workerProtocol.ts`) goes. It says whether the workspace's pages share the
+engine, what a load would cost, whether the engine is loaded already, and how to
+open a port. Everything above the port (the worker's client, the speech models,
+the scheduler, a composer) is the same on either of the two:
+
+| Transport | The engine | A load costs | Shared by |
+|---|---|---|---|
+| `page-worker` | The page's own worker, on WebAssembly | A download from Hugging Face unless the page's Cache Storage keeps the files | The workspace's pages, where the browser has SharedWorker |
+| `studio` | An engine hosted by the app that embeds the page | What the app says: nothing, when it ships the files | Every page the app serves |
+
+A page in a plain browser, or on a phone, has only the first, and behaves
+exactly as it did before the second existed.
+
+### The bridge
+
+An embedding app (Imbue Studio's desktop app; the studio voice service design in
+the mngr repository) offers its engine by putting an object on the page's
+global, `window.imbueStudioVoice`. `src/studioBridge.ts` has its shape and the
+reader, which takes nothing on trust: it accepts only an object whose `version`
+is `1` and whose `describe` and `connect` are functions.
+
+```ts
+interface StudioVoiceBridge {
+  readonly version: 1;
+  describe(request: StudioVoiceRequest): Promise<StudioVoiceOffer>;
+  connect(
+    request: StudioVoiceRequest,
+    onMessage: (message: unknown) => void,
+    onClose: (reason: string) => void,
+  ): Promise<StudioVoiceConnection | StudioVoiceRefusal>;
+}
+```
+
+- `describe` starts nothing. The page sends the version of the engine protocol
+  it speaks (`ENGINE_PROTOCOL_VERSION` in `workerProtocol.ts`, now `1`) and the
+  engine as its own registry pins it (`id`, `repo`, `commit`), and the app
+  answers with an offer (`offered: true`, the protocol, `isLoaded`,
+  `downloadBytes`) or a refusal with a reason.
+- `connect` is what starts the app's engine. Its connection carries the worker's
+  own messages in both directions: `post` takes a `PageMessage`, and `onMessage`
+  is handed each `WorkerMessage`.
+- `src/studioPort.ts` makes that connection a port the worker's client already
+  speaks to. What the page posts waits until the connection is made. A message
+  from the app is checked, whole, against the protocol (`isWorkerMessage`)
+  before anything sees it. A refusal, a failed `connect`, a message that is not
+  the protocol's, a message the bridge cannot carry, and the app closing the
+  connection all reach the client as the port's error, which it takes for a lost
+  worker. The bridge copies audio rather than moving it, so a job's samples are
+  still the page's after it is sent, and can be sent again.
+- A change to a message in `workerProtocol.ts` that an app built for the version
+  before could not serve must raise `ENGINE_PROTOCOL_VERSION`; such an app then
+  refuses the page, which runs its own worker.
+
+### Choosing, and falling back
+
+- **Choosing.** A page with no bridge is on its own worker at once. A page with
+  one asks `describe` as its composer mounts, and is on the app's engine only
+  when the answer is a whole offer of the protocol it speaks. A refusal, an
+  error, an answer of any other shape, another protocol, and no answer within
+  1.5 seconds each select the page's own worker.
+- **No early start.** A page on the app's engine connects when the model is
+  asked for, when the app said its engine is loaded already, or when it hears
+  another page of the workspace ask. A page that only opened connects to
+  nothing.
+- **Falling back.** A connection the app refuses, one lost before or during a
+  load, and a load the app's engine reports as failed each put the page on its
+  own worker for the rest of its life. The load that was running goes on there,
+  inside the same request, so the person sees the page's own load, its download
+  included, and no error.
+- **After a load.** The app's engine can be let go under a page: the app
+  releases an engine nobody has used for a while, and its process can be
+  restarted. A dictation's job then waits for the model: the page asks for the
+  load again, on a new connection when the old one was lost, and sends the job
+  once the model is loaded. A connection lost while nothing was asked of it
+  costs nothing. One lost under two jobs running, with none answered between,
+  puts the page on its own worker.
+- **The mic.** `probe` on the page's speech models answers from wherever the
+  engine runs: `isDownloaded` and `totalBytes` as the download probe gives
+  them, and `isAtHand`, true only for an engine an app keeps with nothing to
+  download. A composer draws such a model as ready, and its load as the start
+  of dictating.
 
 ```bash
 cd system && npm ci                                    # every frontend's dependencies

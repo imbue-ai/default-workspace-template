@@ -745,12 +745,13 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   // Whether the page has found out, since the composer mounted, what state the model is in, or has stopped
   // waiting to. Until then the mic is drawn as ready, so a model that is loaded never flashes the badge.
   let isSpeechModelStateKnown = false;
-  // Whether the model's files are on this device: what the probe at mount said (null until it answers), and true
-  // once the model has been seen loaded. While false a load is a download, sized by the probe.
+  // Whether the model's files are where the engine runs, so a load downloads nothing: what the page's speech
+  // models said at mount (null until they answer), and true once the model has been seen loaded. While false a
+  // load is a download, of the size they gave.
   let isSpeechModelDownloaded: boolean | null = null;
   let speechModelDownloadBytes: number | null = null;
-  // Whether the probe at mount said the model is kept at hand outside the page (by an app that embeds it), with
-  // nothing to download: its load is then a moment of starting to dictate, and the mic never asks for it first.
+  // Whether they also said the model is kept at hand outside the page (by an app that embeds it), with nothing to
+  // download: its load is then a moment of starting to dictate, and the mic never asks for it first.
   let isSpeechModelAtHand = false;
 
   /** Write the dictation's words into the box: the live span, with the caret at its end so the words stay in
@@ -849,7 +850,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
   }
 
   /** Follow the page's speech model from mount: observe its load and the load's progress in the page's cache,
-   *  and find out what state it is in, on this device (the probe) and in the workspace's worker. */
+   *  and find out what state it is in: what a load would cost (the probe), and what the engine the workspace's
+   *  pages share already holds. */
   function observeSpeechModel(): void {
     const options = dictationPageOptions();
     const models = getSpeechModels();
@@ -866,7 +868,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
     });
     const stopObservingLoad = speechModelLoad.subscribe((result) => {
       if (result.status === "success") {
-        // A loaded model's files are on this device, whatever the probe said at mount.
+        // A loaded model's files are where its engine runs, whatever the probe said at mount.
         isSpeechModelDownloaded = true;
         // A failed load's notice has nothing left to ask for again: its Retry is the mic pressed, which dictates
         // once the model is loaded.
