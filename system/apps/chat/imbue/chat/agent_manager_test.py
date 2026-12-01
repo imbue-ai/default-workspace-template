@@ -18236,6 +18236,27 @@ def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_list
     assert [line.split()[0] for line in mngr.lines()] == ["create"]
 
 
+def test_a_get_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.3, row 4, and 8.4: asked for the key's chat after the settle, the chat app answers there is
+    none, and drops the entry; the old chat is left as it is."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left, record_after_the_settle = _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
+        broadcaster, tmp_path, monkeypatch, mngr
+    )
+    try:
+        current = left.manager.current_recurrence(_DIGEST_KEY)
+        entries = left.pointer_store.read().chats
+        record = left.record_store.read(left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert current is None and entries == {}
+    assert record == record_after_the_settle
+    assert mngr.lines() == []
+
+
 @pytest.mark.parametrize("call", ["replacement", "first call"])
 def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_messaged(
     call: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
