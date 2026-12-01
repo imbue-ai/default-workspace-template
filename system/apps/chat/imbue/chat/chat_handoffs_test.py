@@ -1690,11 +1690,12 @@ def test_a_fresh_start_switch_off_an_agent_reading_stopped_stops_it_again_and_de
     )
 
 
-def test_a_switch_that_finds_its_successor_made_runs_no_command_and_closes_tracks_and_adopts_it(
+def test_a_switch_that_finds_its_successor_made_runs_only_the_stop_and_closes_tracks_and_adopts_it(
     tmp_path: Path,
 ) -> None:
-    """A resume after the archive, the stop and the create: mngr is asked for nothing, the agent already under
-    the successor's id is tracked as it was found, and the rest of the switch runs."""
+    """A resume after the archive, the stop and the create: mngr is asked only to stop the retiring agent again,
+    since its tracked state cannot say whether the stop landed; the agent already under the successor's id is
+    tracked as it was found, and the rest of the switch runs."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     _track_archived_retiring_and_running_successor(workspace, first, successor)
     _as_left_by_summarizing(workspace)
@@ -1704,6 +1705,7 @@ def test_a_switch_that_finds_its_successor_made_runs_no_command_and_closes_track
 
     adopted = f"{_first_closed_at(0)}, 2:successor active since T+1"
     assert journal.read() == [
+        _STOP_NOTED,
         "opened the transcript of first",
         f"record [{_first_closed_at(0)}] phase=switching held=[] delivered=[] prompted=False",
         _EARLIER_SUCCESSOR_TRACKED,
