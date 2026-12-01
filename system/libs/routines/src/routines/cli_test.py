@@ -49,6 +49,7 @@ def _commit_subjects(paths: RoutinesPaths) -> list[str]:
     )
     return log.stdout.splitlines()
 
+
 DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
 STARTED_ON_C1: dict[str, object] = {
     "outcome": "started",
