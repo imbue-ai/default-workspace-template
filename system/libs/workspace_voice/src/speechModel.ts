@@ -145,6 +145,8 @@ function progressQueryKey(options: PageDictationOptions): readonly unknown[] {
 
 interface EngineConnection {
   readonly client: EngineWorkerClient;
+  /** Where the connection goes. */
+  readonly transport: EngineTransport;
   /** Settles once the worker has said what it holds, or is lost before it could. */
   readonly greeted: Promise<void>;
 }
@@ -246,9 +248,33 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const transport = settledTransport(options.engineId);
     const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
     mirror(client, options);
-    const made: EngineConnection = { client, greeted: greeting(client) };
+    const made: EngineConnection = { client, transport, greeted: greeting(client) };
     connections.set(options.engineId, made);
     return made;
+  };
+
+  /** Run the engine in the page's own worker from here on: the transport ``failed`` went by is not tried again
+   *  for as long as the page lives. */
+  const fallBack = (failed: EngineConnection, engineId: EngineId): void => {
+    transports.set(engineId, deps.pageWorker);
+    failed.client.dispose();
+  };
+
+  /** Load the engine where it runs now. A transport other than the page's own worker that refuses the page, is
+   *  lost, or cannot load is fallen back from, and the same load goes on in the page's worker, so whoever asked
+   *  sees a load and not a failure of something they never chose. */
+  const load = (options: PageDictationOptions): Promise<SpeechModel> => {
+    const made = connection(options);
+    return made.client
+      .load(() => undefined)
+      .then(
+        () => ({ engineId: options.engineId }),
+        (error: unknown) => {
+          if (made.transport === deps.pageWorker) throw error;
+          fallBack(made, options.engineId);
+          return load(options);
+        },
+      );
   };
 
   /** The page's channel, opened on first use and heard from then on; null where the realm has none. */
@@ -271,12 +297,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const loadQueryOptions = (options: PageDictationOptions) => ({
     queryKey: loadQueryKey(options),
     // The download's progress reaches the cache as the worker tells it (``mirror``), whichever page asked.
-    queryFn: (): Promise<SpeechModel> =>
-      withTransport(options.engineId, () =>
-        connection(options)
-          .client.load(() => undefined)
-          .then(() => ({ engineId: options.engineId })),
-      ),
+    queryFn: (): Promise<SpeechModel> => withTransport(options.engineId, () => load(options)),
   });
 
   return {
