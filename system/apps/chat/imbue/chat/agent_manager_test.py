@@ -17282,6 +17282,39 @@ def test_a_commit_a_restart_finishes_begins_the_recurrence_at_the_turn_the_next_
     assert settled is not None and settled.started_at == _OPENING_TAKEN_AT
 
 
+def test_a_commit_a_restart_finishes_dates_an_opening_turn_with_no_time_by_the_settles_read_of_the_transcript(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 3: for a turn carrying the opening message with no time the harness wrote, the
+    recurrence begins when the settle read the next agent's transcript and found the turn: after the restart, and
+    before the commit archives the previous agent."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[{key: value for key, value in _OPENING_TURN.items() if key != "timestamp"}],
+    )
+    archival = f"rename {left.chat_id} archived-"
+    mngr.hold("archive", archival)
+    try:
+        restarted_at = datetime.now(timezone.utc)
+        left.manager.start_without_observe()
+        _wait_until_logged(mngr, archival)
+        archived_from = datetime.now(timezone.utc)
+        mngr.release("archive")
+        record = _wait_until_the_record_carries_no_replacement(left.record_store, left.chat_id)
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    begun_at = record.agents[-1].started_at
+    assert restarted_at <= begun_at <= archived_from
+    assert settled is not None and settled.started_at == begun_at
+
+
 def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a_repeat_of_it_gets_started(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
