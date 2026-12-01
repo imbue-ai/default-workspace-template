@@ -16559,3 +16559,24 @@ def test_a_restart_that_finds_a_keys_first_call_made_no_agent_removes_its_entry_
 
     assert settled is None
     assert not left.chat_folder.exists()
+
+
+def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and_removes_the_entry(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, the last row: the agent never took its opening message, so it holds nothing; it is
+    destroyed, the chat app no longer tracks it, and the key has no entry again."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _first_call_left_in_flight(
+        broadcaster, tmp_path, monkeypatch, mngr, agent_events=[{"event_id": "n-0", "type": "assistant_message"}]
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        agent = left.manager.get_agent_by_id(left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == [f"destroy {left.chat_id} --force"]
+    assert settled is None and agent is None
+    assert not left.chat_folder.exists()
