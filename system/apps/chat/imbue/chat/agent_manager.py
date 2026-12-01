@@ -5383,10 +5383,7 @@ class AgentManager:
         chat = self._resolve_chat_locked(entry.chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
         if (chat is None or agent is None) and sight is ActiveAgentSight.LISTED:
-            raise RecurrenceNotReadyError(
-                f"The chat app does not track yet the agent the recurring chat {key} runs on, which mngr lists; try "
-                "again shortly."
-            )
+            raise RecurrenceNotReadyError(entry.chat_id)
         if chat is None or agent is None:
             return _answered_at_once(
                 RecurrenceFailed(
@@ -5672,6 +5669,8 @@ class AgentManager:
                     return named
                 if sight is ActiveAgentSight.LISTED and started.name is not None and started.display_name is not None:
                     return RecurrenceStarted(chat_id=chat_id, answer=started)
+                if sight is ActiveAgentSight.LISTED:
+                    raise RecurrenceNotReadyError(chat_id)
                 return RecurrenceFailed(
                     answer=FailedRecurrenceAnswer(
                         outcome=RecurrenceOutcome.FAILED, detail=f"Chat {chat_id} is not one this chat app lists"

@@ -15632,34 +15632,23 @@ def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_n
     assert store.read().chats == {} and not argv_log.exists()
 
 
-def test_a_repeat_of_the_last_request_whose_chat_a_fresh_listing_still_shows_fails_and_keeps_the_entry(
+def test_a_repeat_whose_kept_answer_has_no_names_while_the_chat_app_does_not_track_its_listed_agent_is_told_to_ask_again(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: a chat that is not gone keeps its key; its stored answer cannot be given again under names no
-    agent the chat app tracks has, so the repeat is answered as a call whose chat this chat app does not list."""
+    """Spec section 8.4: a chat that is not gone keeps its key. A started answer kept with no names has none to be
+    given under while the chat app does not track the agent mngr lists, so the caller asks again, and is not told
+    the call failed."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-
-    def listing_of(chat_id: ChatId) -> Sequence[AgentInfo]:
-        return (
-            AgentInfo(
-                id=str(chat_id),
-                name="Morning-digest",
-                state="STOPPED",
-                agent_state_dir=tmp_path / "agents" / chat_id,
-                claude_config_dir=tmp_path / "claude_config",
-            ),
-        )
-
-    manager, store, gone_chat_id = _key_whose_chat_is_gone(
-        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=listing_of
+    manager, store, _chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_listing_of_the_chats_own_agent(tmp_path)
     )
     entry_before = store.read().chats[_DIGEST_KEY]
     try:
-        answer = _failed(manager.new_recurrence(_DIGEST_KEY, _digest_call(request_id=_DIGEST_FIRST_REQUEST_ID)))
+        with pytest.raises(RecurrenceNotReadyError):
+            manager.new_recurrence(_DIGEST_KEY, _digest_call(request_id=_DIGEST_FIRST_REQUEST_ID))
     finally:
         manager.stop()
 
-    assert answer.answer.detail == f"Chat {gone_chat_id} is not one this chat app lists"
     assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
 
 
