@@ -546,6 +546,57 @@ describe("falling back from the app's speech service to the page's own worker", 
     expect(models.engine(OPTIONS).isDead).toBe(false);
     expect(pagePorts.length).toBe(1);
   });
+
+  it("does the same when the app's connection is lost while the service loads", async () => {
+    const { studio, pagePort, observer, requested, progress } = await requesting();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say({ type: "progress", loadedBytes: 5, totalBytes: 50 });
+    expect(progress()).toEqual({ loadedBytes: 5, totalBytes: 50 });
+    studio.connection().close("service_failed");
+    await settled();
+    expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    // The service's progress is not the page's own download's.
+    expect(progress()).toBeNull();
+    expect(pagePort().loadsAsked()).toBe(1);
+    pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
+  it("does the same when the service says it could not load, and lets the app's connection go", async () => {
+    const { studio, pagePort, observer, requested } = await requesting();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say({ type: "load-error", message: "the speech runtime would not start", filePath: null });
+    await settled();
+    expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    expect(studio.connection().isClosedByPage).toBe(true);
+    expect(pagePort().loadsAsked()).toBe(1);
+    pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
+  it("tells a load that fails in the page's worker too as that failure, and asks the page's worker alone from then on", async () => {
+    const { models, studio, pagePorts, pagePort, requested, loadState, probeDownload } = await requesting();
+    studio.connection().refuse("service_failed");
+    await settled();
+    const failure = requested.catch((error: unknown) => error);
+    pagePort().say({ type: "load-error", message: "config.json could not be downloaded", filePath: "config.json" });
+    const error = await failure;
+    expect(error).toBeInstanceOf(EngineLoadError);
+    expect((error as EngineLoadError).filePath).toBe("config.json");
+    expect(loadState()).toMatchObject({ status: "error", fetchStatus: "idle" });
+    const retried = models.request(OPTIONS);
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    expect(pagePorts.length).toBe(1);
+    expect(pagePort().loadsAsked()).toBe(2);
+    pagePort().say(READY);
+    await expect(retried).resolves.toEqual(LOADED);
+    // What a load costs is now what the page's own store lacks.
+    expect(await models.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+    expect(probeDownload).toHaveBeenCalledTimes(1);
+  });
 });
 
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
