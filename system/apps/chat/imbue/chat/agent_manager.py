@@ -4408,10 +4408,9 @@ class AgentManager:
 
     def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
         """Stop every worker whose ``lead_agent`` chain reaches an agent of the chat's record other than its active
-        one, each after the workers it launched. Run after a commit, when those are the agents of the chat's ended
-        recurrences, it holds that no worker of an ended recurrence of the chat runs (spec section 7.3). A stop that
-        fails is logged, a stop mngr could not even be started included, and the next is still tried. Lock not
-        held."""
+        one, each after the workers it launched. Run after a commit, so that no worker of the chat's ended recurrences
+        runs on (spec section 7.3). A stop that fails is logged, a stop mngr could not even be started included, and
+        the next is still tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
@@ -4570,9 +4569,9 @@ class AgentManager:
         self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
     ) -> None:
         """End a call whose undo failed for its callers, and keep what is left to undo for the key's next call. The
-        key's entry and the record stay as the call wrote them, so the chat stays converging, but for the failure the
-        call is answered with, which its call in flight takes, so that an undo finished after a restart keeps it too
-        (spec section 4.4)."""
+        key's entry and the record stay as the call wrote them, so the chat stays converging; the call in flight also
+        takes the failure the call is answered with, so that an undo finished after a restart keeps that failure (spec
+        section 4.4)."""
         with self._lock:
             running = self._recurrence_calls_by_key.pop(key)
             self._stuck_recurrence_undos_by_key[key] = undo

@@ -1410,10 +1410,9 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     (flask-sock needs a real listener). The server runs in a daemon thread and
     is shut down on exit.
 
-    The listener binds port 0 and keeps the port it is given. Probing a free
-    port and binding it afterwards fails when anything holds the port in
-    between, such as a child another thread forked while the probe was open.
-    It listens once constructed, so a client may connect before the thread runs.
+    The listener binds port 0, so nothing else can take its port before it
+    binds, and listens once constructed, so a client may connect before the
+    thread runs.
     """
     host = "127.0.0.1"
     # Bound to port 0 by the server itself: a port picked first and given back could be taken before the bind.
