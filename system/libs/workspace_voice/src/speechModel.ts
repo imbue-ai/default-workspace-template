@@ -3,7 +3,8 @@
  * page asks for a model in one place and draws the load's state from one place. The worker that holds the model
  * (``workerHost.ts``) is the authority: what it tells the page's port is mirrored into the cache, so a page
  * learns a model came ready whichever page asked for it. The workspace's pages stay in step by each hearing the
- * one worker; all they say to one another is that a model was asked for, so a page not yet connected connects.
+ * one worker; all they say to one another is that a model was asked for, and of which engine, so a page on that
+ * engine that is not yet connected connects.
  *
  * A load is a query a surface observes without fetching (a ``QueryObserver`` given ``enabled: false``) and asks
  * for with ``request``; its progress sits under a key of its own. Nothing here cancels a load or knows of any
@@ -13,7 +14,7 @@
  * embedding app hosts, chosen once per engine. The app's engine is used for as long as it works. When it refuses
  * the page, is lost, or fails while loading, the page runs the engine in its own worker for the rest of its life,
  * and the load that was running goes on there. A page on the app's engine connects only when the model is asked
- * for or the app says it is loaded, since connecting is what starts the app's engine.
+ * for or the app, asked afresh, says it is loaded, since connecting is what starts the app's engine.
  */
 
 import { QueryClient } from "@tanstack/query-core";
