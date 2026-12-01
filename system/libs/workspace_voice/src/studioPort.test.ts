@@ -90,7 +90,15 @@ describe("a port over the studio voice bridge", () => {
     await settled();
     expect(thrownErrors).toEqual(["The speech service could not be reached (no such channel)"]);
 
-    const answers: unknown[] = [undefined, null, "ok", {}, { ok: true }, { ok: true, post: () => undefined }, { ok: 1 }];
+    const answers: unknown[] = [
+      undefined,
+      null,
+      "ok",
+      {},
+      { ok: true },
+      { ok: true, post: () => undefined },
+      { ok: 1 },
+    ];
     for (const answer of answers) {
       const malformed = open();
       await settled();

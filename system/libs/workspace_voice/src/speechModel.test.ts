@@ -377,6 +377,30 @@ describe("discovering what the workspace's worker holds", () => {
     expect(lost.loadState()?.data).toBeUndefined();
   });
 
+  it("fails as a promise, not at the caller, when the worker cannot be connected to", async () => {
+    const queryClient = createVoiceQueryClient();
+    const pageWorker = pageWorkerTransport({
+      isShared: true,
+      probeDownload: async () => ({ isDownloaded: true, totalBytes: 66_910_619 }),
+      openPort: () => {
+        throw new Error("workers are blocked here");
+      },
+    });
+    const models = createSpeechModels({
+      queryClient,
+      chooseTransport: () => pageWorker,
+      pageWorker,
+      connect: connectEngineWorker,
+      createChannel: () => null,
+    });
+    let discovered: Promise<void> | null = null;
+    expect(() => {
+      discovered = models.discover(OPTIONS, true);
+    }).not.toThrow();
+    await expect(discovered).rejects.toThrow("workers are blocked here");
+    await expect(models.request(OPTIONS)).rejects.toThrow("workers are blocked here");
+  });
+
   it("connects when another page asks for a model this page asked after, and so hears the worker load it", async () => {
     const { queryClient, models, ports, port, channel, progress } = harness();
     const { observer } = observe(queryClient, models);
