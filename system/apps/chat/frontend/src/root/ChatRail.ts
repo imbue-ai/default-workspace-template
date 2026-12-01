@@ -570,7 +570,7 @@ function renamePencil(row: ChatRow): m.Vnode {
         "group-hover:opacity-100 focus-visible:ml-0 focus-visible:w-auto focus-visible:p-0.5 focus-visible:opacity-100",
       ...innerButtonAttrs("Rename chat", () => beginRename(row)),
     },
-    m.trust(icon("edit", { size: 13 })),
+    m.trust(icon("edit", { size: 14 })),
   );
 }
 

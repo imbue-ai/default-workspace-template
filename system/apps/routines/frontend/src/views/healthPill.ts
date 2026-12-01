@@ -24,7 +24,7 @@ export function toneOf(health: Health): BadgeTone {
 /** The one word about a routine, as a chip; a run in flight shows as such, whatever the health. */
 export function healthPill(row: RoutineRow): m.Vnode {
   if (row.is_running && row.health !== "NEEDS_USER") {
-    return m("span", { class: badgeClass("accent", { extra: "health-pill" }), "data-health": "RUNNING" }, [
+    return m("span", { class: badgeClass("neutral", { extra: "health-pill" }), "data-health": "RUNNING" }, [
       m("span", { class: "inline-block size-1.5 animate-pulse rounded-full bg-current" }),
       "Running",
     ]);

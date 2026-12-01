@@ -435,7 +435,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           // where one would be -- the row simply sits shorter than its neighbours.
           candidate.subtitle === "" ? null : m("span", { class: css.CHOOSER_ROW_BODY }, candidate.subtitle),
         ]),
-        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
       ],
     );
   }
@@ -602,7 +602,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirmingDelete = account.id;
           },
         },
-        m.trust(icon("trash", { size: 15 })),
+        m.trust(icon("trash", { size: 14 })),
       ),
     ];
   }
@@ -623,7 +623,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             activeStep = 2;
           },
         },
-        [m("span", label), m.trust(icon("external-link", { size: 15 }))],
+        [m("span", label), m.trust(icon("external-link", { size: 14 }))],
       ),
       m("p", { class: css.HINT }, [
         "Didn't open? ",
@@ -866,7 +866,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       m("span", { class: css.OPTION_ROW_NAME }, candidate.label),
                       m("span", { class: css.OPTION_ROW_DESC }, candidate.description),
                     ]),
-                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
                   ],
                 ),
               ),

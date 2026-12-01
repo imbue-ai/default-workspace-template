@@ -75,7 +75,7 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
                   "text-content-faint",
               },
               [
-                m.trust(icon("search", { size: ACTION_GLYPH_SIZE + 2 })),
+                m.trust(icon("search", { size: 20 })),
                 m("input", {
                   "data-phone-window-search": "",
                   type: "search",

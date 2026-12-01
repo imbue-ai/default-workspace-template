@@ -22,14 +22,14 @@ const COACH_MARK_MARGIN = 8;
 const ARROW_INSET = 14;
 
 const BUBBLE_CLASS =
-  "coach-mark type-body pointer-events-auto fixed z-(--layer-popover) flex max-w-[280px] flex-col items-start gap-2 rounded-md border border-default bg-surface-raised px-3 py-2.5 text-content shadow-overlay";
+  "coach-mark type-body pointer-events-auto fixed z-popover flex max-w-[280px] flex-col items-start gap-2 rounded-xl border border-default bg-surface-overlay px-3 py-2.5 text-content shadow-overlay";
 
 // The arrow is a square turned on its corner, half out of the bubble's edge, bordered on the two sides that show.
 const ARROW_CLASS_BY_SIDE: Record<CoachMarkSide, string> = {
-  below: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-raised border-t border-l",
-  above: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-raised border-b border-r",
-  right: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-raised border-b border-l",
-  left: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-raised border-t border-r",
+  below: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-overlay border-t border-l",
+  above: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-overlay border-b border-r",
+  right: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-overlay border-b border-l",
+  left: "coach-mark-arrow absolute size-2.5 rotate-45 border-default bg-surface-overlay border-t border-r",
 };
 /** Half the arrow's box, which is how far it sticks out of the bubble. */
 const ARROW_HALF = 5;

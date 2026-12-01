@@ -9,13 +9,13 @@
 import m from "mithril";
 import type { CatalogListing } from "../models/TemplateCatalog";
 import { listingKey } from "../models/TemplateCatalog";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { icon, type IconSize } from "@imbue/workspace-ui/src/components/icons";
 
 export interface TemplateArtAttrs {
   listing: CatalogListing;
   // The frame's own look on top of the shared aspect, clipping, and tint: its radius, any hover lift.
   frameClass: string;
-  glyphSize: number;
+  glyphSize: IconSize;
 }
 
 /** Where a listing's picture is: a template's drawing or an app's icon; "" when it has none. */

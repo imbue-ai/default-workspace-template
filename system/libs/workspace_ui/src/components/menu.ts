@@ -36,6 +36,7 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "./Checkbox";
 
 import { hoverTooltipAttrs } from "./hoverTooltip";
 import { icon, type IconName } from "./icons";
@@ -57,7 +58,7 @@ import { MENU_ITEM_PART, MENU_PART, MENU_SEPARATOR_PART } from "../themes/parts"
 /** The floating card. Positioning is the caller's -- `fixed` here, `absolute` for a card that
  *  lives in its parent -- along with min-width and text size. */
 export function menuCardClass(extra = ""): string {
-  const parts = ["z-(--layer-popover) rounded-xl border border-default bg-surface-raised py-1 shadow-overlay"];
+  const parts = ["z-popover rounded-xl border border-default bg-surface-overlay py-1 shadow-overlay"];
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }
@@ -73,7 +74,7 @@ export interface MenuRowOptions {
 
 /** The keyboard-focus treatment for a focusable row (a real <button>). Inset so the ring stays
  *  inside the card instead of overhanging it. */
-export const MENU_ROW_FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-selected";
+export const MENU_ROW_FOCUS = "focus-ring-inside";
 
 /** The row's highlight: a slab inset 4px from the card's edges, with the 12px radius the
  *  card's own 16px corner leaves 4px in, so the highlight looks concentric with the card. The
@@ -88,13 +89,18 @@ function rowGapClass(tightGap: boolean | undefined): string {
 
 export function menuRowClass(options: MenuRowOptions = {}): string {
   const parts = [
-    `flex h-8 items-center ${MENU_ROW_SLAB} text-left hover:bg-neutral-hover ${MENU_ROW_FOCUS}`,
+    `flex h-row items-center ${MENU_ROW_SLAB} text-left hover:bg-neutral-hover active:bg-neutral-pressed ${MENU_ROW_FOCUS}`,
     options.inert === true ? "cursor-default" : "cursor-pointer",
     rowGapClass(options.tightGap),
   ];
   if (options.extra !== undefined && options.extra !== "") parts.push(options.extra);
   return parts.join(" ");
 }
+
+/** A section label row: label type, the secondary content colour, set on the rows' text line. */
+const MENU_SECTION_CLASS = "flex h-row items-end px-3 pb-1.5 type-label text-content-secondary";
+/** The header slot: the card's own padding around content that lays itself out, ruled off from the rows. */
+const MENU_HEADER_CLASS = "mb-1 border-b border-subtle px-3 pt-2 pb-3";
 
 /** The rule between two row groups. Full-bleed, since the card pads only vertically. */
 export function menuDividerClass(): string {
@@ -208,6 +214,20 @@ export interface DividerRow {
   kind: "divider";
 }
 
+/** A section's label over the rows it heads (sentence case, the label type role). Not a row you can pick. */
+export interface SectionRow {
+  kind: "section";
+  label: string;
+}
+
+/** The menu's header slot: content above the rows that is the menu's subject rather than something to pick (a
+ *  person's name and picture over their actions). No hover, no row slab; the content lays itself out. */
+export interface HeaderRow {
+  kind: "header";
+  key: string;
+  render: () => m.Children;
+}
+
 /** Anything that is not a plain row. The menu wraps it in a row slot that takes the hover like
  *  every other row, and otherwise leaves it alone -- closing the menu from inside it is the
  *  content's own call. */
@@ -218,8 +238,8 @@ export interface CustomRow {
 }
 
 /** What a submenu may hold: every row but another submenu. */
-export type SubmenuChildRow = ActionRow | ValueRow | CheckRow | DividerRow | CustomRow;
-export type MenuRow = SubmenuChildRow | SubmenuRow;
+export type SubmenuChildRow = ActionRow | ValueRow | CheckRow | DividerRow | SectionRow | CustomRow;
+export type MenuRow = SubmenuChildRow | SubmenuRow | HeaderRow;
 
 // The menu
 
@@ -260,7 +280,7 @@ const SUBMENU_DEFAULT_MAX_HEIGHT = 2 * SUBMENU_PADDING + 10 * MENU_ROW_HEIGHT;
 
 /** The invisible sheet under an open menu. Same layer as the menu, which stays on top of it by
  *  rendering after it as a sibling. `menu-sheet` is a bare marker with no CSS attached. */
-const SHEET_CLASS = "menu-sheet fixed inset-0 z-(--layer-popover)";
+const SHEET_CLASS = "menu-sheet fixed inset-0 z-popover";
 
 const CARD_TEXT = "type-body";
 
@@ -272,7 +292,7 @@ const MENU_CARD_CLASS = menuCardClass(
 /** The flex column caps the scroll region beneath a pinned head (a search field). */
 const SUBMENU_CARD_CLASS = menuCardClass(`fixed flex flex-col overflow-hidden ${CARD_TEXT}`);
 
-const ICON_BOX_CLASS = "flex w-4 shrink-0 items-center justify-center";
+const ICON_BOX_CLASS = "flex w-icon-lg shrink-0 items-center justify-center";
 const ROW_LABEL_CLASS = "min-w-0 flex-1 truncate";
 /** A submenu row's or value row's label sits one colour step back from its value. */
 const KEY_LABEL_CLASS = "text-content-secondary";
@@ -285,7 +305,7 @@ const TONE_CLASS: Record<MenuRowTone, string> = {
   danger: "text-danger-surface",
   quiet: "text-content-faint hover:text-content",
 };
-const DISABLED_CLASS = "text-content-faint cursor-default hover:bg-transparent";
+const DISABLED_CLASS = "text-content-faint cursor-default hover:bg-transparent active:bg-transparent";
 
 /** The button inside a row that carries `trailing`: the slab, the hover and the tone live on
  *  the row's wrapper, so this is only the label's own line and its focus ring. */
@@ -650,7 +670,7 @@ export function createMenu(options: MenuOptions): Menu {
 
   function iconBox(rowIcon: MenuRowIcon | undefined, boxClass: string): m.Children {
     if (rowIcon === undefined) return null;
-    const markup = typeof rowIcon === "string" ? icon(rowIcon, { size: 14 }) : rowIcon.markup;
+    const markup = typeof rowIcon === "string" ? icon(rowIcon, { size: 16 }) : rowIcon.markup;
     return m("span", { class: boxClass }, m.trust(markup));
   }
 
@@ -751,7 +771,7 @@ export function createMenu(options: MenuOptions): Menu {
         m("span", { class: KEY_VALUE_CLASS }, [
           valueText(row.value, row.truncateValue),
           row.sub === undefined ? null : m("span", { class: KEY_SUB_CLASS }, `(${row.sub})`),
-          m("span", { class: KEY_CHEVRON_CLASS }, m.trust(icon("chevron-right", { size: 13 }))),
+          m("span", { class: KEY_CHEVRON_CLASS }, m.trust(icon("chevron-right", { size: 14 }))),
         ]),
       ],
     );
@@ -790,23 +810,7 @@ export function createMenu(options: MenuOptions): Menu {
         ...hover,
       },
       [
-        m("span", { class: "relative flex h-4 w-4 shrink-0 items-center justify-center" }, [
-          m("input", {
-            type: "checkbox",
-            checked: row.isChecked,
-            onchange: () => row.onToggle(),
-            class:
-              "absolute inset-0 m-0 h-4 w-4 cursor-pointer appearance-none rounded-xs border " +
-              (row.isChecked ? "border-selected bg-primary-surface" : "border-default bg-surface-raised"),
-          }),
-          row.isChecked
-            ? m(
-                "span",
-                { class: "pointer-events-none relative text-white" },
-                m.trust(icon("check", { size: 11, strokeWidth: 3 })),
-              )
-            : null,
-        ]),
+        m(Checkbox, { checked: row.isChecked, onchange: () => row.onToggle() }),
         iconBox(row.icon, "text-content-faint flex w-5 shrink-0 items-center justify-center"),
         row.label,
       ],
@@ -828,6 +832,10 @@ export function createMenu(options: MenuOptions): Menu {
         return checkRow(row, hover);
       case "divider":
         return m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART });
+      case "section":
+        return m("div", { class: MENU_SECTION_CLASS, [MENU_PART_ATTR]: "section" }, row.label);
+      case "header":
+        return m("div", { class: MENU_HEADER_CLASS, ...rowKeyAttr(row.key), [MENU_PART_ATTR]: "header" }, row.render());
       case "custom":
         return m("div", { ...rowKeyAttr(row.key), ...hover }, row.render());
     }

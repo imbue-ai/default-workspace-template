@@ -142,7 +142,6 @@ function control(
       variant: "ghost",
       icon: options.text === undefined,
       sm: true,
-      quiet: options.text !== undefined,
       extra,
       "data-window-control": name,
       ...partAttrs("window-control"),

@@ -1211,7 +1211,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               ...hoverTooltipAttrs("Paste as text", "above"),
               onclick: () => putPastedTextBack(attachment.localId),
             },
-            m.trust(icon("edit", { size: 11, strokeWidth: 2.5 })),
+            m.trust(icon("edit", { size: 12, strokeWidth: 2.5 })),
           );
     // The status modifier is an interpolated marker; the one status the look distinguishes (a
     // failed upload's red border) rides beside it.
@@ -2577,7 +2577,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                       ? m(
                           Button,
                           {
-                            variant: "stop",
+                            variant: "inverse",
                             icon: true,
                             sm: true,
                             extra: "message-input-stop-button shrink-0",

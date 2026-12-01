@@ -42,11 +42,11 @@ const BUTTON_VARIANTS: readonly ButtonVariant[] = [
   "primary",
   "secondary",
   "ghost",
+  "accent",
   "destructive",
   "ghost-destructive",
   "inverse",
   "ghost-inverse",
-  "stop",
 ];
 /** Variants drawn for a dark overlay (the image viewer's), shown on one so they can be seen. */
 const ON_DARK_VARIANTS: ReadonlySet<ButtonVariant> = new Set(["ghost-inverse"]);
@@ -153,7 +153,7 @@ function fields(): m.Children {
   return m("div", { class: "flex w-80 flex-col gap-2" }, [
     m("input", { class: inputClass(), ...FIELD_PART, type: "text", value: "A field" }),
     m("input", { class: inputClass(), ...FIELD_PART, type: "text", placeholder: "A placeholder" }),
-    m("textarea", { class: inputClass(), ...FIELD_PART, rows: 2 }, "A text area"),
+    m("textarea", { class: inputClass({ multiline: true }), ...FIELD_PART, rows: 2 }, "A text area"),
     m("label", { class: "flex items-center gap-2 type-body" }, [
       m("input", { type: "checkbox", checked: true }),
       "A checkbox",
@@ -279,10 +279,10 @@ function tilesAndRows(): m.Children {
       m("div", { ...LIST_ROW_PART, class: "rounded-sm px-2 py-1.5 type-body hover:bg-neutral-hover" }, "Another row"),
       m("div", { class: "mt-2 flex gap-2" }, [
         m("span", { class: badgeClass("neutral"), ...BADGE_PART }, "badge"),
-        m("span", { class: badgeClass("accent"), ...BADGE_PART }, "accent"),
+        m("span", { class: badgeClass("success"), ...BADGE_PART }, "success"),
         m(
           "span",
-          { ...partAttrs("tooltip"), class: "rounded-sm bg-inverse-surface px-2 py-1 type-caption text-primary-content" },
+          { ...partAttrs("tooltip"), class: "rounded-xs bg-inverse-surface px-2 py-1 type-caption text-inverse-content" },
           "A tooltip",
         ),
       ]),

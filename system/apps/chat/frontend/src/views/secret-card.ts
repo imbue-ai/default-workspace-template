@@ -229,7 +229,7 @@ function renderEyebrow(): m.Vnode {
   return m(
     "div",
     { class: "secret-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" },
-    [m.trust(icon("key", { size: 13, className: "secret-request-icon shrink-0" })), m("span", "Secret request")],
+    [m.trust(icon("key", { size: 14, className: "secret-request-icon shrink-0" })), m("span", "Secret request")],
   );
 }
 
@@ -244,7 +244,7 @@ function renderVerdict(resolution: SecretResolution): m.Vnode {
         VERDICT_COLOR[resolution],
     },
     [
-      m.trust(icon(name, { size: 13, className: "secret-request-verdict-icon shrink-0" })),
+      m.trust(icon(name, { size: 14, className: "secret-request-verdict-icon shrink-0" })),
       m("span", verdictLabel(resolution)),
     ],
   );

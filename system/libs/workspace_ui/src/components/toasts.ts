@@ -10,7 +10,9 @@
 import m from "mithril";
 
 import type { Toast } from "../models/toasts";
+import { Button } from "./Button";
 import { icon } from "./icons";
+import { toastClass } from "./notice";
 
 export interface ToastsAttrs {
   readonly toasts: readonly Toast[];
@@ -29,7 +31,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
         role: "status",
         "aria-live": "polite",
         class:
-          `toasts pointer-events-none inset-x-0 z-(--layer-overlay) flex flex-col items-center gap-2 px-4 ` +
+          `toasts pointer-events-none inset-x-0 z-overlay flex flex-col items-center gap-2 px-4 ` +
           placementClass,
       },
       toasts.map((toast) =>
@@ -38,23 +40,22 @@ export const Toasts: m.Component<ToastsAttrs> = {
           {
             key: toast.id,
             "data-toast": "",
-            // A pill on one line, and still a card once a longer note wraps.
             class:
-              "toast flex max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_ease-out] items-start gap-3 " +
-              "rounded-[20px] bg-inverse-surface px-4 py-2.5 type-body whitespace-pre-line " +
-              `text-primary-content shadow-overlay ${onDismiss === undefined ? "" : "pointer-events-auto"}`,
+              `${toastClass("toast")} max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_var(--ease-out)] ` +
+              `whitespace-pre-line ${onDismiss === undefined ? "" : "pointer-events-auto"}`,
           },
           [
             m("span", { class: "min-w-0 flex-1" }, toast.message),
             onDismiss === undefined
               ? null
               : m(
-                  "button",
+                  Button,
                   {
-                    type: "button",
+                    variant: "ghost-inverse",
+                    icon: true,
+                    xs: true,
                     "aria-label": "Dismiss",
                     "data-toast-dismiss": "",
-                    class: "flex h-5 shrink-0 cursor-pointer items-center text-white/70 hover:text-white",
                     onclick: () => onDismiss(toast.id),
                   },
                   m.trust(icon("close", { size: 14 })),

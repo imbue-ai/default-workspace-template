@@ -122,7 +122,7 @@ export function createSlidingMenuTrack(options: SlidingMenuTrackOptions = {}): S
             m("span", { class: KEY_VALUE_CLASS }, [
               valueText(row.value, row.truncateValue),
               row.sub === undefined ? null : m("span", { class: KEY_SUB_CLASS }, `(${row.sub})`),
-              m("span", { class: "shrink-0 text-content-faint" }, m.trust(icon("chevron-right", { size: 13 }))),
+              m("span", { class: "shrink-0 text-content-faint" }, m.trust(icon("chevron-right", { size: 14 }))),
             ]),
           ],
         );

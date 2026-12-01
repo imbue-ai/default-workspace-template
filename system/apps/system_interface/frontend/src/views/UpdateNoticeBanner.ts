@@ -9,7 +9,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { bannerClass } from "@imbue/workspace-ui/src/components/banner";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
 import {
   SHELL_APP_NAME,
@@ -176,7 +176,7 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       const marker = UPDATE_NOTICE_BANNER_MARKER;
       const tone = isNoticeSettled(notice) || isRollbackRunning(notice) ? "neutral" : "warning";
       return [
-        m("div", { class: bannerClass(marker, tone) }, [
+        m("div", { class: `${bannerClass(marker, tone)} m-2 flex-none justify-between` }, [
           m("span", { class: `${marker}-text min-w-0` }, [
             text(state, notice),
             error === null ? null : m("span", { class: `${marker}-error ml-2 text-danger-surface` }, error),

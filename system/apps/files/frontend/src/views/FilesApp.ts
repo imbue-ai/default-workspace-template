@@ -255,7 +255,7 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
                     class: "flex shrink-0 cursor-help text-content-faint hover:text-content-secondary",
                     ...hoverTooltipAttrs(CONNECTED_INFO, "right", { maxWidth: 220 }),
                   },
-                  m.trust(icon("info", { size: 13 })),
+                  m.trust(icon("info", { size: 14 })),
                 ),
               ]),
               connectedBody,
@@ -578,7 +578,7 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
                     item.status === "uploading"
                       ? `${Math.round((item.loaded / Math.max(item.file.size, 1)) * 100)}%`
                       : item.status === "done"
-                        ? m.trust(icon("check", { size: 13, className: "text-success-surface" }))
+                        ? m.trust(icon("check", { size: 14, className: "text-success-surface" }))
                         : item.status === "failed"
                           ? "Failed"
                           : item.status === "canceled"

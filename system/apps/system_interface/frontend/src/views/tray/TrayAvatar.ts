@@ -21,7 +21,7 @@ export interface TrayAvatarAttrs {
 }
 
 const ENVELOPE_GLYPH_SIZE = 14;
-const SILHOUETTE_GLYPH_SIZE = 18;
+const SILHOUETTE_GLYPH_SIZE = 20;
 const BASE_CLASS = "tray-avatar flex shrink-0 items-center justify-center overflow-hidden select-none ";
 
 export const TrayAvatar: m.ClosureComponent<TrayAvatarAttrs> = () => {

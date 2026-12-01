@@ -508,7 +508,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, opts.label),
         m("span", { class: css.ROW_VALUE_STATIC }, [
           m("span", { class: "truncate" }, opts.value),
-          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 13 }))),
+          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 14 }))),
         ]),
       ],
     );
@@ -579,7 +579,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                 m("span", { class: css.FAST_ROW_DETAIL }, fastModeDetail(mode, limit)),
               ]),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -721,7 +721,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             [
               m("span", { class: css.SUBMENU_ROW_NAME }, autocompactLabel(isEnabled)),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -974,7 +974,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // it stays put while the list scrolls beneath it.
       hasSearchField
         ? m("div", { class: css.SEARCH_WRAP }, [
-            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 13 }))),
+            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 14 }))),
             m("input", {
               class: inputClass({ extra: css.SEARCH_INPUT_EXTRA }),
               ...FIELD_PART,
@@ -1020,7 +1020,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                     // Front-truncated: an openrouter id is a path whose tail tells rows apart.
                     startTruncated(option.label),
                     isCurrent
-                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
                       : null,
                   ],
                 );

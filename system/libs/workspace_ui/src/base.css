@@ -95,6 +95,7 @@
   --color-inverse-content-secondary: var(--inverse-content-secondary);
   --color-fill-subtle: var(--fill-subtle);
   --color-fill-selected: var(--fill-selected);
+  --color-scrim: var(--scrim);
   /* computed states, never tokens of their own: hover:bg-neutral-hover active:bg-neutral-pressed, ... */
   --color-neutral-hover: var(--_state-hover-neutral);
   --color-neutral-pressed: var(--_state-pressed-neutral);
@@ -200,6 +201,13 @@
   font-size: 10px;
   font-weight: var(--weight-regular);
   --leading: var(--leading-tight);
+}
+/* A role's leading, set apart from its size: a badge's caption at 12/14 is type-caption leading-tight. */
+@utility leading-tight {
+  --leading: var(--leading-tight);
+}
+@utility leading-reading {
+  --leading: var(--leading-reading);
 }
 /* Keys, paths, URLs, IDs, code: the mono face at the size and leading of the text it sits in. */
 @utility type-literal {

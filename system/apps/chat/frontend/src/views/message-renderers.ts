@@ -417,7 +417,7 @@ export function renderSubagentCard(
           description,
         ),
         agentType
-          ? m("span", { class: badgeClass("accent", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
+          ? m("span", { class: badgeClass("neutral", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
           : null,
       ]),
       // The click-through needs the subagent session_id, which only arrives once the call is

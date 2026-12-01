@@ -227,7 +227,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
     );
   };
 
-  const badge = (): m.Vnode => m("span", { class: BADGE_CLASS, "aria-hidden": "true" }, m.trust(alertDotIcon(10)));
+  const badge = (): m.Vnode => m("span", { class: BADGE_CLASS, "aria-hidden": "true" }, m.trust(alertDotIcon(12)));
 
   /** The label the mic eases into while the model's load is shown, which dismisses the load when pressed. At
    *  rest it is collapsed to nothing, and so kept out of reach of the pointer, the keyboard and a screen reader. */

@@ -58,15 +58,13 @@ const TOOLTIP_MARGIN = 6;
  * marker for tests and devtools, with no CSS attached). One literal string so
  * Tailwind's source scan sees every class. `hidden` is the resting state --
  * ``showBubble`` toggles `display` inline -- and there is deliberately no
- * transition. The colour tokens don't flip with the scheme, so dark mode is
- * spelled out as `dark:` variants off `prefers-color-scheme`. `z-(--layer-tooltip)`
- * clears the modal overlays. */
+ * transition. `z-tooltip` clears the modal overlays. */
 const TOOLTIP_CLASS =
-  "hover-tooltip type-caption pointer-events-none fixed z-(--layer-tooltip) hidden max-w-[480px] items-center gap-1.5 rounded-sm bg-inverse-surface px-2 py-1 text-center whitespace-normal text-primary-content shadow-overlay dark:bg-surface-raised dark:text-content";
+  "hover-tooltip type-caption pointer-events-none fixed z-tooltip hidden max-w-[480px] items-center gap-1.5 rounded-xs bg-inverse-surface px-2 py-1 text-center whitespace-normal text-inverse-content shadow-overlay";
 
 /** The second line: the bubble's own text, quieter, and cut off after two lines with an ellipsis -- a glance, not the
  * place to read a long error in full. */
-const DETAIL_CLASS = "hover-tooltip-detail line-clamp-2 opacity-70";
+const DETAIL_CLASS = "hover-tooltip-detail line-clamp-2 text-inverse-content-secondary";
 
 /** The part of a ``DOMRect`` the placement needs. */
 export interface TooltipAnchor {

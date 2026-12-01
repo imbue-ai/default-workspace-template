@@ -16,7 +16,7 @@ import { writeUpParagraphs } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
 import { listingCaption, listingMarker } from "./TemplateShelves";
 
-const ART_FALLBACK_GLYPH_SIZE = 32;
+const ART_FALLBACK_GLYPH_SIZE = 20;
 const REQUIREMENT_GLYPH_SIZE = 14;
 const BACK_GLYPH_SIZE = 16;
 

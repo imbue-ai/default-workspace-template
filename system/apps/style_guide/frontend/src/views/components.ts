@@ -9,7 +9,7 @@ import m from "mithril";
 import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { badgeClass, type BadgeTone } from "@imbue/workspace-ui/src/components/Badge";
-import { bannerClass } from "@imbue/workspace-ui/src/components/banner";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { Button, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
 import { showCoachMark } from "@imbue/workspace-ui/src/components/CoachMark";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
@@ -30,13 +30,13 @@ export const BUTTON_VARIANTS: readonly ButtonVariant[] = [
   "primary",
   "secondary",
   "ghost",
+  "accent",
   "destructive",
   "ghost-destructive",
   "inverse",
-  "stop",
 ];
 
-export const BADGE_TONES: readonly BadgeTone[] = ["neutral", "accent", "danger", "warning", "success"];
+export const BADGE_TONES: readonly BadgeTone[] = ["neutral", "success", "warning", "danger"];
 
 type Density = "comfortable" | "compact" | "dense";
 type ViewMode = "grid" | "list" | "columns";
@@ -193,7 +193,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
           { variant: "primary", readonly: true, ...hoverTooltipAttrs("Read-only keeps its look and explains itself") },
           "Read-only",
         ),
-        m(Button, { variant: "ghost", quiet: true }, "Quiet"),
+
       ]),
       demoRow("Busy", [
         m(Button, { variant: "primary", disabled: true }, [
@@ -272,7 +272,7 @@ function fieldsSection(demos: ComponentDemos): CatalogSection {
           m("span", { class: MODAL_LABEL_CLASS }, "Textarea"),
           m(
             "textarea",
-            { ...FIELD_PART, id: "field-textarea", class: inputClass({ extra: "resize-y" }), rows: 3 },
+            { ...FIELD_PART, id: "field-textarea", class: inputClass({ multiline: true, extra: "resize-y" }), rows: 3 },
             "Some text",
           ),
         ]),
@@ -423,7 +423,7 @@ function badgesSection(): CatalogSection {
     id: "badges",
     toc: "Badges",
     title: "Badges",
-    desc: [code("badgeClass(tone, { mono })"), " on a span: a small label chip, outlined or tinted by tone."],
+    desc: [code("badgeClass(tone, { mono })"), " on a span: a small label chip on its tone's subtle pair."],
     body: () => [
       demoRow(
         "Tones",
@@ -431,7 +431,6 @@ function badgesSection(): CatalogSection {
       ),
       demoRow("Mono, for an id", [
         m("span", { ...BADGE_PART, class: badgeClass("neutral", { mono: true }) }, "claude-sonnet-5-5"),
-        m("span", { ...BADGE_PART, class: badgeClass("accent", { mono: true }) }, "agent-7f3a"),
       ]),
       demoRow("With a glyph", [
         m("span", { ...BADGE_PART, class: badgeClass("success") }, [
@@ -451,7 +450,7 @@ function statusSection(): CatalogSection {
     title: "Banners, activity dots and spinners",
     desc: [
       code("bannerClass(marker, tone)"),
-      " is the full-width strip above a pane's content; ",
+      " is a notice that sits in the page, on its tone's subtle pair (toastClass is the floating one); ",
       code("activityDotClass"),
       " the pulsing working dot; ",
       code(".spinner"),
@@ -461,11 +460,11 @@ function statusSection(): CatalogSection {
       demoRow(
         "Banners",
         m("div", { class: "flex w-full max-w-[560px] flex-col gap-2" }, [
-          m("div", { id: "banner-neutral", class: `${bannerClass("demo-banner", "neutral")} rounded-sm border` }, [
+          m("div", { id: "banner-neutral", class: `${bannerClass("demo-banner", "neutral")} justify-between` }, [
             m("span", "This chat is read-only."),
             m(Button, { sm: true, variant: "ghost" }, "Dismiss"),
           ]),
-          m("div", { id: "banner-warning", class: `${bannerClass("demo-banner", "warning")} rounded-sm border` }, [
+          m("div", { id: "banner-warning", class: `${bannerClass("demo-banner", "warning")} justify-between` }, [
             m("span", "The workspace is running low on memory."),
             m(Button, { sm: true }, "See what is using it"),
           ]),

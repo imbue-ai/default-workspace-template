@@ -45,7 +45,7 @@ const THUMBNAIL_ROW_MIN_COUNT = 4;
 const TILE_GLYPH_SIZE = 20;
 const CAPTION_GLYPH_SIZE = 14;
 const MINI_WINDOW_GLYPH_SIZE = 6;
-const PLUS_GLYPH_SIZE = 22;
+const PLUS_GLYPH_SIZE = 20;
 /** The fraction of a thumbnail's width the plus takes. */
 const PLUS_WIDTH_SHARE = 0.6;
 

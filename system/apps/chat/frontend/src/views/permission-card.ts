@@ -22,7 +22,7 @@ import { getScopeInfo } from "./latchkey-scope-info";
 import type { PermissionResolution } from "./message-classification";
 import { isPermissionRequestCall } from "./message-classification";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
-import type { IconName } from "@imbue/workspace-ui/src/components/icons";
+import type { IconName, IconSize } from "@imbue/workspace-ui/src/components/icons";
 import { serviceMarkUrl } from "./service-marks";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 
@@ -238,7 +238,7 @@ const VERDICT_COLOR: Record<PermissionResolution, string> = {
 /** The key that heads every card state's eyebrow. 13px is the size of the
  *  verdict glyphs it sits level with on the receipt row. */
 function renderKeyIcon(): m.Vnode {
-  return m.trust(icon("key", { size: 13, className: "permission-request-icon shrink-0" }));
+  return m.trust(icon("key", { size: 14, className: "permission-request-icon shrink-0" }));
 }
 
 /**
@@ -251,7 +251,7 @@ function renderKeyIcon(): m.Vnode {
  * several marks pair a white path with a deliberately unfilled one, so a
  * `fill: currentColor` ancestor would repaint them.
  */
-function renderSubjectMark(details: PermissionRequestDetails | null, size: number): m.Vnode {
+function renderSubjectMark(details: PermissionRequestDetails | null, size: IconSize): m.Vnode {
   const markUrl = details?.scope ? serviceMarkUrl(details.scope) : null;
   if (markUrl === null) {
     return m.trust(icon("box", { size, className: "permission-request-icon shrink-0" }));
@@ -291,7 +291,7 @@ function permissionTitle(details: PermissionRequestDetails | null, scopeInfo: Sc
  *  (denied), or an exclamation (error / couldn't complete). */
 function renderVerdictIcon(resolution: PermissionResolution): m.Vnode {
   const name: IconName = resolution === "granted" ? "check" : resolution === "denied" ? "close" : "alert";
-  return m.trust(icon(name, { size: 13, className: "permission-request-verdict-icon shrink-0" }));
+  return m.trust(icon(name, { size: 14, className: "permission-request-verdict-icon shrink-0" }));
 }
 
 /** The label shown beside the verdict icon. "error" reads as "Couldn't

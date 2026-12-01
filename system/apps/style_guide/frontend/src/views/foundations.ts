@@ -452,7 +452,7 @@ function iconsSection(): CatalogSection {
         { class: "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-3" },
         ICON_NAMES.map((name) =>
           m("div", { id: `icon-${name}`, class: "icon-tile flex items-center gap-2.5 text-content" }, [
-            m.trust(icon(name, { size: 18 })),
+            m.trust(icon(name, { size: 20 })),
             caption(name),
           ]),
         ),

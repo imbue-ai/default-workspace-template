@@ -12,7 +12,7 @@ import {
 } from "./WindowMenu";
 
 function keysOf(rows: MenuRow[]): string[] {
-  return rows.map((row) => (row.kind === "divider" ? "|" : (row.key ?? "")));
+  return rows.map((row) => (row.kind === "divider" ? "|" : row.kind === "section" ? `§${row.label}` : (row.key ?? "")));
 }
 
 /** The action row `key` names, for a test that means to run it or read its label. */

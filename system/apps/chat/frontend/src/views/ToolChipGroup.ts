@@ -386,7 +386,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       // `mt-[3px]` centres a 13px glyph on the first line of a ~19px line box, which
       // matters only once the title wraps and `items-start` stops doing it.
       icon(entryIcon(entry), {
-        size: 13,
+        size: 14,
         strokeWidth: 1.75,
         className: "tool-chip-icon mt-[3px] shrink-0",
       }),
@@ -587,7 +587,7 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
               : [
                   m.trust(
                     icon(entryIcon(chip), {
-                      size: 13,
+                      size: 14,
                       strokeWidth: 1.75,
                       className: "tool-chip-icon shrink-0",
                     }),

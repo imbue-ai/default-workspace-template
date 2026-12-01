@@ -145,6 +145,8 @@
   /* fills */
   --fill-subtle: color-mix(in oklab, var(--neutral-12) 5%, transparent);
   --fill-selected: var(--primary-3);
+  /* the dim layer behind a dialog or the lightbox: the ink at 40% */
+  --scrim: color-mix(in oklab, var(--neutral-12) 40%, transparent);
 
   /* ---- States: hover and pressed move along the colour's own family line by an even contrast step
      (Y = L^3, flare 0.15, ratio 1.1 per state; lighter only at or below L 0.316). Computed, never stored. */

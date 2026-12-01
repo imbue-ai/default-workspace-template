@@ -189,7 +189,7 @@ export function renderNotice(label: string, body: string): m.Vnode {
     m(
       "span",
       { class: "mt-px shrink-0 text-primary-surface", ...railNodeAttrs("point") },
-      m.trust(icon("check", { size: 13, strokeWidth: 2.5 })),
+      m.trust(icon("check", { size: 14, strokeWidth: 2.5 })),
     ),
     m("span", { class: "min-w-0 text-content-secondary" }, [
       m("span", { class: "font-medium text-content" }, `${label}:`),
