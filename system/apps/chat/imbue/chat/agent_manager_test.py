@@ -12622,6 +12622,42 @@ def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_
     assert manager.get_agent_by_id(chat_id) is None
 
 
+# The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_keys_first_call_whose_chat_cannot_be_discarded_after_an_error_no_step_names_stays_in_flight(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2's warning: the chat's agent could not be destroyed, so the key's entry stays in flight,
+    naming the agent that lives on, for the key's next call to settle. The callers get the error no step names, not
+    the discard's failure."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("destroy", "destroy ")
+    manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr.binary)
+
+    def ensure_watcher(agent_info: AgentInfo) -> EventsReader:
+        raise OSError("the agent's transcript cannot be opened")
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=ensure_watcher,
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: SendOutcome.OK,
+        )
+    )
+    call = _digest_call()
+    try:
+        with pytest.raises(OSError, match="the agent's transcript cannot be opened"):
+            manager.new_recurrence(_DIGEST_KEY, call)
+        (entry,) = store.read().chats.values()
+        agent = manager.get_agent_by_id(entry.chat_id)
+    finally:
+        manager.stop()
+
+    assert entry == entry_of_first_call_in_flight(call, entry.chat_id)
+    assert agent is not None
+    assert [line.split()[0] for line in mngr.lines()] == ["create", "destroy"]
+
+
 def test_a_keys_first_call_whose_agent_never_shows_the_opening_as_a_turn_fails_and_leaves_no_chat(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
