@@ -101,4 +101,72 @@ describe("choosing a transport", () => {
       expect(await chosen, JSON.stringify(answer)).toBe(own);
     }
   });
+
+  it("is the page's own worker when asking the app fails, or the engine cannot be named to it", async () => {
+    const rejecting = fakeStudioBridge();
+    const own = pageWorker();
+    const rejected = chooseEngineTransport("moonshine-base", {
+      bridge: rejecting.bridge,
+      pageWorker: own,
+      engineIdentity: () => IDENTITY,
+    });
+    rejecting.describes[0].reject(new Error("the app went away"));
+    expect(await rejected).toBe(own);
+
+    const throwing = fakeStudioBridge();
+    throwing.bridge.describe = () => {
+      throw new Error("no such channel");
+    };
+    const deps = { bridge: throwing.bridge, pageWorker: own, engineIdentity: () => IDENTITY };
+    expect(await chooseEngineTransport("moonshine-base", deps)).toBe(own);
+
+    const unnamed = fakeStudioBridge();
+    const unnameable = chooseEngineTransport("an-engine-no-registry-has", {
+      bridge: unnamed.bridge,
+      pageWorker: own,
+      engineIdentity: () => {
+        throw new Error("no engine is registered");
+      },
+    });
+    expect(await unnameable).toBe(own);
+    expect(unnamed.describes).toEqual([]);
+  });
+
+  it("stops waiting for the app's answer after a second and a half, and a late answer changes nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const studio = fakeStudioBridge();
+      const own = pageWorker();
+      let chosen: EngineTransport | null = null;
+      void Promise.resolve(
+        chooseEngineTransport("moonshine-base", {
+          bridge: studio.bridge,
+          pageWorker: own,
+          engineIdentity: () => IDENTITY,
+        }),
+      ).then((transport) => {
+        chosen = transport;
+      });
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(chosen).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(chosen).toBe(own);
+      studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: true, downloadBytes: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(chosen).toBe(own);
+
+      // An answer in time leaves no timer behind.
+      const prompt = fakeStudioBridge();
+      const answered = chooseEngineTransport("moonshine-base", {
+        bridge: prompt.bridge,
+        pageWorker: own,
+        engineIdentity: () => IDENTITY,
+      });
+      prompt.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+      expect((await answered).kind).toBe("studio");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
