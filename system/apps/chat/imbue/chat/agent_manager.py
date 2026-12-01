@@ -5306,7 +5306,7 @@ class AgentManager:
                 )
             )
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
-            return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
+            return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request, sight))
         if entry is not None:
             return self._admit_replacement_locked(
                 key, call, recurring_chats, entry, resolved_for, replacement_account, sight
@@ -5658,9 +5658,11 @@ class AgentManager:
         )
 
     def _stored_recurrence_answer_locked(
-        self, chat_id: ChatId, finished: FinishedRecurrenceRequest
+        self, chat_id: ChatId, finished: FinishedRecurrenceRequest, sight: ActiveAgentSight | None
     ) -> RecurrenceAnswer:
-        """The answer the key's last finished call got, for a repeat of that call. Lock held."""
+        """The answer the key's last finished call got, for a repeat of that call: a ``started`` one under the names
+        the chat has now, or, while only this process's view lags mngr, which lists the chat's agent, under the names
+        it was given under. Lock held."""
         match finished.answer:
             case FailedRecurrenceAnswer() as failed:
                 return RecurrenceFailed(answer=failed)
@@ -5668,6 +5670,8 @@ class AgentManager:
                 named = self._started_recurrence_locked(chat_id, started)
                 if named is not None:
                     return named
+                if sight is ActiveAgentSight.LISTED and started.name is not None and started.display_name is not None:
+                    return RecurrenceStarted(chat_id=chat_id, answer=started)
                 return RecurrenceFailed(
                     answer=FailedRecurrenceAnswer(
                         outcome=RecurrenceOutcome.FAILED, detail=f"Chat {chat_id} is not one this chat app lists"
@@ -5686,9 +5690,10 @@ class AgentManager:
             return None
         return RecurrenceStarted(
             chat_id=chat_id,
-            name=agent.name,
-            display_name=agent.labels.get("display_name") or agent.name,
-            answer=answer,
+            answer=answer.model_copy_update(
+                to_update(answer.field_ref().name, agent.name),
+                to_update(answer.field_ref().display_name, agent.labels.get("display_name") or agent.name),
+            ),
         )
 
     def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:

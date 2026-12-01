@@ -11651,8 +11651,6 @@ def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_create
 
     assert answer == RecurrenceStarted(
         chat_id=chat.chat_id,
-        name="Morning-digest",
-        display_name="Morning digest",
         answer=StartedRecurrenceAnswer(
             outcome=RecurrenceOutcome.STARTED,
             agent_id=chat.chat_id,
@@ -11660,6 +11658,8 @@ def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_create
             is_chat_created=True,
             is_busy_replaced=False,
             opening_event_id=None,
+            name="Morning-digest",
+            display_name="Morning digest",
         ),
     )
 
@@ -13308,8 +13308,6 @@ def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_
     next_id = started.answer.agent_id
     assert started == RecurrenceStarted(
         chat_id=chat.chat_id,
-        name=_DIGEST_CHAT_NAME,
-        display_name=_DIGEST_CHAT_TITLE,
         answer=StartedRecurrenceAnswer(
             outcome=RecurrenceOutcome.STARTED,
             agent_id=next_id,
@@ -13317,6 +13315,8 @@ def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_
             is_chat_created=False,
             is_busy_replaced=False,
             opening_event_id=f"{chat.chat_id}:switch:1",
+            name=_DIGEST_CHAT_NAME,
+            display_name=_DIGEST_CHAT_TITLE,
         ),
     )
     assert next_id != chat.chat_id and started.recurrence_id == f"recurrence-{next_id}"
@@ -14463,7 +14463,7 @@ def _admit_against(
     """Admit ``call`` as if its account had been resolved, outside the lock, as ``account`` for ``resolved_for``; the
     window between the two holds is where a lane can go or a rebind can land."""
     with chat.manager._lock:
-        admission = chat.manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, resolved_for, account)
+        admission = chat.manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, resolved_for, account, None)
     if not admission.answer.done():
         raise AssertionError("the call was admitted")
     return admission.answer.result()
@@ -15587,6 +15587,35 @@ def test_a_call_whose_chats_active_agent_mngr_lists_but_the_chat_app_does_not_tr
     assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
 
 
+def test_a_repeat_of_a_started_call_whose_agent_mngr_lists_but_the_chat_app_does_not_track_gets_the_answer_it_got(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4: only the chat app's view lags mngr, which lists the agent the call started, so a repeat gets
+    the answer the call got, from what the key keeps of it, names included, and starts nothing."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    listing: list[AgentInfo] = []
+    manager, store = _recurrence_manager(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, agent_lister=lambda: list(listing)
+    )
+    call = _digest_call()
+    try:
+        answer = _started(manager.new_recurrence(_DIGEST_KEY, call))
+        agent_info = manager.get_agent_info_by_id(answer.answer.agent_id)
+        assert agent_info is not None
+        listing.append(agent_info)
+        manager.remove_agent(answer.answer.agent_id)
+        manager.note_agent_list_known()
+        file_after_the_call = store.read()
+        answer_to_the_repeat = manager.new_recurrence(_DIGEST_KEY, call)
+    finally:
+        manager.stop()
+
+    assert answer_to_the_repeat == answer
+    assert store.read() == file_after_the_call
+    (create_line,) = argv_log.read_text().splitlines()
+    assert create_line.startswith("create ")
+
+
 def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_nothing_and_drops_the_entry(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -15644,7 +15673,7 @@ def test_a_keys_first_call_whose_chat_was_deleted_once_its_agent_took_the_openin
     call = _digest_call()
     try:
         with manager._lock:
-            admission = manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, None, None)
+            admission = manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, None, None, None)
         chat_id = admission.chat_id_to_create
         assert chat_id is not None
         manager._close_started_recurrence(
@@ -16965,6 +16994,8 @@ def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a
         is_chat_created=False,
         is_busy_replaced=True,
         opening_event_id=f"{left.chat_id}:switch:1",
+        name=_DIGEST_CHAT_NAME,
+        display_name=_DIGEST_CHAT_TITLE,
     )
     assert settled is not None and settled.started_at is not None
     assert settled == RecurringChatEntry(
@@ -16976,7 +17007,6 @@ def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a
         abandoned_requests=(),
     )
     assert answer_to_the_repeat.answer == started
-    assert (answer_to_the_repeat.name, answer_to_the_repeat.display_name) == (_DIGEST_CHAT_NAME, _DIGEST_CHAT_TITLE)
 
 
 def test_a_restart_that_finds_the_previous_agent_under_its_archival_name_finishes_the_commit_whatever_the_next_holds(
@@ -17323,6 +17353,8 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_sta
         is_chat_created=True,
         is_busy_replaced=False,
         opening_event_id=None,
+        name=_DIGEST_CHAT_NAME,
+        display_name=_DIGEST_CHAT_TITLE,
     )
     assert settled is not None and settled.started_at is not None
     assert settled == RecurringChatEntry(
@@ -17799,6 +17831,8 @@ def test_a_restart_that_finds_the_next_agent_on_a_record_already_cleared_of_the_
         is_chat_created=False,
         is_busy_replaced=True,
         opening_event_id=f"{left.chat_id}:switch:1",
+        name=_DIGEST_CHAT_NAME,
+        display_name=_DIGEST_CHAT_TITLE,
     )
 
 
