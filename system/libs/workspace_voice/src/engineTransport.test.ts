@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { pageWorkerTransport } from "./engineTransport";
+import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
+import type { EngineTransport } from "./engineTransport";
 import type { PageDictationOptions } from "./support";
 import type { EngineWorkerPort } from "./workerClient";
 
@@ -25,5 +26,24 @@ describe("the page's own worker as a transport", () => {
     expect(await transport.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
     expect(probeDownload).toHaveBeenCalledWith(OPTIONS);
     expect(pageWorkerTransport({ isShared: false, probeDownload, openPort }).isShared).toBe(false);
+  });
+});
+
+const IDENTITY = { id: "moonshine-base", repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" };
+
+function pageWorker(): EngineTransport {
+  return pageWorkerTransport({
+    isShared: true,
+    probeDownload: async () => ({ isDownloaded: false, totalBytes: 66_910_619 }),
+    openPort: fakePort,
+  });
+}
+
+describe("choosing a transport", () => {
+  it("is the page's own worker at once where no app offers a bridge", () => {
+    const own = pageWorker();
+    const engineIdentity = vi.fn(() => IDENTITY);
+    expect(chooseEngineTransport("moonshine-base", { bridge: null, pageWorker: own, engineIdentity })).toBe(own);
+    expect(engineIdentity).not.toHaveBeenCalled();
   });
 });

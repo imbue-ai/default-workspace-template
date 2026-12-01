@@ -7,6 +7,8 @@
  */
 
 import type { EngineDownloadProbe } from "./downloadProbe";
+import type { EngineId } from "./engines";
+import type { StudioVoiceBridge, StudioVoiceRequest } from "./studioBridge";
 import type { PageDictationOptions } from "./support";
 import type { PortFactory } from "./workerClient";
 
@@ -43,4 +45,17 @@ export function pageWorkerTransport(deps: PageWorkerTransportDeps): EngineTransp
     probe: async (options) => ({ ...(await deps.probeDownload(options)), isAtHand: false }),
     openPort: deps.openPort,
   };
+}
+
+export interface ChooseEngineTransportDeps {
+  /** The bridge an embedding app put on the page, or null for a page nothing embeds that way. */
+  bridge: StudioVoiceBridge | null;
+  pageWorker: EngineTransport;
+  /** The engine as the page's own registry pins it, which the app must hold the same to serve it. */
+  engineIdentity(engineId: EngineId): StudioVoiceRequest["engine"];
+}
+
+/** The transport an engine starts on: the page's own worker, given at once, where no app offers a bridge. */
+export function chooseEngineTransport(engineId: EngineId, deps: ChooseEngineTransportDeps): EngineTransport {
+  return deps.pageWorker;
 }
