@@ -22,14 +22,19 @@ async function main() {
   });
   const candidates = scanner.scan().filter((c) => UTILITY_PREFIX.test(c));
   const results = ds.candidatesToCss(candidates);
-  const unknown = new Set(candidates.filter((_, i) => results[i] === null));
+  const allowlist = JSON.parse(fs.readFileSync(path.resolve("libs/workspace_ui/design-allowlist.json"), "utf8"));
+  const notClasses = new Set(allowlist.notClasses?.words ?? []);
+  const unknown = new Set(candidates.filter((c, i) => results[i] === null && !notClasses.has(c)));
   const files = scanner.files.filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
   let count = 0;
   for (const file of files) {
     const lines = fs.readFileSync(file, "utf8").split("\n");
     lines.forEach((line, i) => {
       if (/^\s*(\/\/|\/?\*)/.test(line)) return;
-      const quoted = [...line.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)].map((m) => m[1] ?? m[2] ?? m[3]).join(" ");
+      // A quoted object key ("stroke-width": 2) is an attribute name, not a class.
+      const quoted = [...line.matchAll(/(?:"([^"]*)"|'([^']*)'|`([^`]*)`)(?!\s*:)/g)]
+        .map((m) => m[1] ?? m[2] ?? m[3])
+        .join(" ");
       for (const word of quoted.split(/\s+/)) {
         if (unknown.has(word)) {
           console.log(`${word}\t${path.relative(process.cwd(), file)}:${i + 1}`);

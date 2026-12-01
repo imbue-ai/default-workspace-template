@@ -80,6 +80,96 @@
       "path": "system/apps/system_interface/imbue/system_interface/shell/port_parking.py",
       "match": "",
       "reason": "The port parker's standalone page runs under a hash-only content policy and cannot load the shared stylesheet."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "box-shadow: 0 0 0 0 color-mix(in oklab, var(--border-selected)",
+      "reason": "The coach mark's pulse ring is a looping flourish, drawn from the selection colour."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "box-shadow: 0 0 0 --spacing(2) transparent",
+      "reason": "The coach mark's pulse ring is a looping flourish."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "600ms cubic-bezier(0.45, 0, 0.25, 1)",
+      "reason": "A card's turn-over is a one-off flourish, which keeps its own timing (spec: Motion)."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "#2b2b2b",
+      "reason": "The terminal placeholder mimics ttyd's own terminal (the terminal palette, outside the system)."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "#d2d2d2",
+      "reason": "The terminal placeholder mimics ttyd's own terminal."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "Consolas, \"Liberation Mono\"",
+      "reason": "The terminal placeholder mimics ttyd's own terminal face."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "font-size: 13px;",
+      "reason": "The terminal placeholder mimics ttyd's own terminal size."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "line-height: 1.2;",
+      "reason": "The terminal placeholder mimics ttyd's own terminal leading."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "\"Besley\", \"Iowan Old Style\"",
+      "reason": "The first-run welcome headline continues Imbue Studio's own welcome, in its face."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "font-size: 40px;",
+      "reason": "The first-run welcome headline continues Imbue Studio's own welcome, at its size."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/models/participantFixture.ts",
+      "match": "color: \"#000\"",
+      "reason": "Fixture data for a participant's own colour."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/participant-picture.ts",
+      "match": "background-color: ${colo",
+      "reason": "A person's picture size is the caller's geometry and its colour is the person's own (data)."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/providerMarks.ts",
+      "match": "<svg width=\"{S}\"",
+      "reason": "Provider logos are their brands' artwork."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/providerSignInStyles.ts",
+      "match": "min-h-[min(380px,45vh)]",
+      "reason": "The provider chooser's height floor is a viewport-relative layout bound."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/views/timeline-node.ts",
+      "match": "pl-[14.5px]",
+      "reason": "Puts the 16px bullets' centres on the agent rail's line: geometry."
     }
-  ]
+  ],
+  "notClasses": {
+    "about": "Words in the apps' strings that look like utilities but are not classes, so the unknown-class finder (scripts/unknown_classes.mjs) skips them.",
+    "words": [
+      "left-half",
+      "right-half",
+      "top-half",
+      "bottom-half",
+      "top-left-quarter",
+      "top-right-quarter",
+      "bottom-left-quarter",
+      "bottom-right-quarter",
+      "top-intent-pin",
+      "pt-BR"
+    ]
+  }
 }

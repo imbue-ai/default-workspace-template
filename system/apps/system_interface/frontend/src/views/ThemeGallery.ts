@@ -129,7 +129,7 @@ function windowSpecimen(state: GalleryState, isFocused: boolean, title: string):
 function buttons(): m.Children {
   return m("div", { class: "flex flex-col gap-2" }, [
     ...BUTTON_VARIANTS.map((variant) =>
-      m("div", { class: `flex items-center gap-2${ON_DARK_VARIANTS.has(variant) ? " w-fit bg-black/85 p-2" : ""}` }, [
+      m("div", { class: `flex items-center gap-2${ON_DARK_VARIANTS.has(variant) ? " w-fit rounded-md bg-inverse-surface p-2" : ""}` }, [
         m(Button, { variant }, variant),
         m(Button, { variant, disabled: true }, "disabled"),
         m(Button, { variant, icon: true, sm: true, "aria-label": variant }, m.trust("&#9733;")),
