@@ -112,6 +112,10 @@ class RecurrenceNotReadyError(ChatAppError, RuntimeError):
     """The chat app's view of mngr's agents is not ready for the call: it does not track the agent the key's chat runs
     on. Nothing was touched, and the caller asks again, as it does before mngr's agents are read."""
 
+    def __init__(self, chat_id: ChatId) -> None:
+        self.chat_id = chat_id
+        super().__init__(f"The chat app does not track yet the agent chat {chat_id} runs on; try again shortly.")
+
 
 class RunnersNotEndedError(ChatAppError, RuntimeError):
     """The chat's background tasks could not be ended, so one may still run and report into the next recurrence."""
