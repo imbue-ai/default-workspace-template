@@ -659,8 +659,9 @@ describe("falling back from the app's speech service to the page's own worker", 
     expect(pagePort().loadsAsked()).toBe(2);
     pagePort().say(READY);
     await expect(retried).resolves.toEqual(LOADED);
-    // What a load costs is now what the page's own store lacks.
+    // What a load costs is now what the page's own store lacks: asked once as the page fell back, and now.
     expect(await models.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+    expect(probeDownload).toHaveBeenCalledTimes(2);
   });
 
   it("tells whoever drew from the probe that a load now costs what the page's own worker says", async () => {
@@ -706,6 +707,29 @@ describe("falling back from the app's speech service to the page's own worker", 
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it("takes the page's store for holding the files once the page's worker has loaded the model, whatever it said before", async () => {
+    const { models, queryClient, studio, pagePort, requested, probeDownload } = await requesting();
+    let answerProbe: (probe: { isDownloaded: boolean; totalBytes: number }) => void = () => undefined;
+    probeDownload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerProbe = resolve;
+        }),
+    );
+    studio.connection().refuse("service_failed");
+    await settled();
+    pagePort().say(READY);
+    await requested;
+    // The store was asked before the download that has since finished.
+    answerProbe({ isDownloaded: false, totalBytes: 66_910_619 });
+    await settled();
+    expect(queryClient.getQueryData(models.fallBackProbeQueryKey(OPTIONS))).toEqual({
+      isDownloaded: true,
+      totalBytes: 66_910_619,
+      isAtHand: false,
+    });
   });
 });
 
