@@ -203,6 +203,15 @@ def _requested_url(host: str, forwarded_uri: str) -> str:
     return f"https://{host}{uri}"
 
 
+def _requester_of(identity: RequesterIdentity | None) -> tuple[str, str]:
+    """The requester kind and id a request holding ``identity``'s session is counted under."""
+    if identity is None:
+        return REQUESTER_KIND_NONE, ""
+    if identity.is_owner:
+        return REQUESTER_KIND_OWNER, ""
+    return REQUESTER_KIND_USER, identity.user_id
+
+
 def build_gateway_app(
     materials: ShareMaterials,
     grants_path: Path,
@@ -415,31 +424,26 @@ def build_gateway_app(
         identity = verify_session_from_cookies(signing_secret, request.cookies, workspace_domain)
         accept_header = request.headers.get("Accept", "")
         is_html_navigation = _is_html_navigation(method, accept_header, is_websocket_upgrade)
+        requester_kind, requester_id = _requester_of(identity)
 
         # A page load the web client named its account on is signed in again as that account when the session is
         # anyone else's (web_client.py says why), and is otherwise sent on without the name.
         expected_user_id, uri_without_expected_user_id = split_expected_user_id(forwarded_uri)
         if expected_user_id is not None and is_html_navigation:
             requested_url = _requested_url(host, uri_without_expected_user_id)
-            if identity is None:
-                named_requester_kind, named_requester_id = REQUESTER_KIND_NONE, ""
-            elif identity.is_owner:
-                named_requester_kind, named_requester_id = REQUESTER_KIND_OWNER, ""
-            else:
-                named_requester_kind, named_requester_id = REQUESTER_KIND_USER, identity.user_id
             if identity is not None and identity.user_id == expected_user_id:
                 return _counted(
                     Response(status=302, headers={"Location": requested_url}),
-                    named_requester_kind,
-                    named_requester_id,
+                    requester_kind,
+                    requester_id,
                     OUTCOME_ALLOWED,
                 )
             return _counted(
                 _redirect_to_broker(
                     requested_url, is_confirmed=False, is_retry=False, expected_user_id=expected_user_id
                 ),
-                named_requester_kind,
-                named_requester_id,
+                requester_kind,
+                requester_id,
                 DENIED_NO_SESSION,
             )
 
@@ -461,8 +465,6 @@ def build_gateway_app(
                 DENIED_NO_SESSION,
             )
 
-        requester_kind = REQUESTER_KIND_OWNER if identity.is_owner else REQUESTER_KIND_USER
-        requester_id = "" if identity.is_owner else identity.user_id
         # The owner reaches every origin of their own workspace regardless of
         # the grants file (the broker vouched for ownership by user id). A
         # non-owner is re-checked against the grants file on every request so
