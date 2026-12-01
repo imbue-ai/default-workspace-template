@@ -110,6 +110,13 @@ class RecurrenceRecipe(FrozenModel):
     labels: dict[str, str] = Field(description="The labels the agent carries beside the ones the chat app sets")
 
 
+class FailedRecurrenceAnswer(FrozenModel):
+    """The answer to a call that failed."""
+
+    outcome: Literal[RecurrenceOutcome.FAILED] = Field(description="Always failed")
+    detail: str = Field(description="Why the call failed")
+
+
 class RecurrenceCallInFlight(FrozenModel):
     """The call now running on a key: what a restart needs to finish or undo it (spec section 6.3)."""
 
@@ -136,6 +143,13 @@ class RecurrenceCallInFlight(FrozenModel):
         description=(
             "The permission and secret requests pending when the call stopped the previous agent, which its commit "
             "notes as abandoned, and nothing else; empty before the stop, and for a call that creates the chat"
+        ),
+    )
+    failure: FailedRecurrenceAnswer | None = Field(
+        default=None,
+        description=(
+            "The answer of a call answered failed whose undo was left stuck, which the key keeps as its last answer "
+            "once the undo is done, whichever process finishes it; None for a call that has not failed"
         ),
     )
 
@@ -166,13 +180,6 @@ class StartedRecurrenceAnswer(FrozenModel):
         if self.is_chat_created and self.is_busy_replaced:
             raise InvalidRecurringChatsError("a started answer that created the chat has is_busy_replaced true")
         return self
-
-
-class FailedRecurrenceAnswer(FrozenModel):
-    """The answer to a call that failed."""
-
-    outcome: Literal[RecurrenceOutcome.FAILED] = Field(description="Always failed")
-    detail: str = Field(description="Why the call failed")
 
 
 class FinishedRecurrenceRequest(FrozenModel):

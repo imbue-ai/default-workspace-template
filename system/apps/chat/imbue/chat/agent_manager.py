@@ -4547,11 +4547,38 @@ class AgentManager:
         self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
     ) -> None:
         """End a call whose undo failed for its callers, and keep what is left to undo for the key's next call. The
-        key's entry and the record stay as the call wrote them, so the chat stays converging."""
+        key's entry and the record stay as the call wrote them, so the chat stays converging, but for the failure the
+        call is answered with, which its call in flight takes, so that an undo finished after a restart keeps it too
+        (spec section 4.4)."""
         with self._lock:
             running = self._recurrence_calls_by_key.pop(key)
             self._stuck_recurrence_undos_by_key[key] = undo
+            if undo.failure is not None:
+                self._write_failure_into_call_locked(key, undo.handoff_id, undo.failure)
         _end_unstarted_recurrence_call(running, ending)
+
+    def _write_failure_into_call_locked(
+        self, key: RecurringChatKey, handoff_id: str, failure: FailedRecurrenceAnswer
+    ) -> None:
+        """Write the failure of a call whose undo is stuck into the key's call in flight, the one of ``handoff_id``.
+        A write that fails is logged: the undo this process keeps still holds the failure, until it stops. Lock
+        held."""
+        recurring_chats = self._recurring_chats_locked()
+        entry = recurring_chats.chats.get(key)
+        if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != handoff_id:
+            return
+        in_flight = entry.in_flight.model_copy_update(to_update(entry.in_flight.field_ref().failure, failure))
+        try:
+            self._write_recurring_chats_locked(
+                recurring_chats.with_entry(key, entry_with_call_in_flight(entry, in_flight))
+            )
+        except RecurringChatsError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the failure of its call, whose undo is stuck, was not written into the file, so a "
+                "restart before the undo is done keeps no answer for it: {}",
+                key,
+                e,
+            )
 
     def _close_recurrence_call_of_deleted_chat(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
         """End a call whose chat was deleted under it: the key has no entry, so that its next call creates a chat,
@@ -5058,7 +5085,8 @@ class AgentManager:
         )
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it."""
+        """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it unless it was
+        answered ``failed`` before the restart, with its undo stuck, which keeps that failure (spec section 4.4)."""
         handoff = read.handoff
         previous = read.previous
         assert handoff is not None and previous is not None, "an undo is chosen only for a call on the record"
@@ -5068,7 +5096,7 @@ class AgentManager:
             request_id=settle.in_flight.request_id,
             previous_agent_id=previous.agent_id,
             chat_name=handoff.chat_name,
-            failure=None,
+            failure=settle.in_flight.failure,
             next_agent_id=(
                 None if read.findings.next_agent is NextAgentFinding.ABSENT else settle.in_flight.next_agent_id
             ),
