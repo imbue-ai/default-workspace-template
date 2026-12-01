@@ -154,6 +154,20 @@ describe("MobileControls", () => {
     down?.click();
     expect(actions.log.length).toBe(2);
   });
+
+  it("shows a latched modifier as selected until it is released", () => {
+    const { controls } = build();
+    controls.setEnabled(true);
+    const ctrl = controls.bar.querySelector<HTMLButtonElement>('[data-screen-modifier="ctrl"]');
+    if (!ctrl) throw new Error("the bar has no Ctrl key");
+    expect(ctrl.classList.contains("bg-fill-selected")).toBe(false);
+    ctrl.click();
+    expect(ctrl.getAttribute("aria-pressed")).toBe("true");
+    expect(ctrl.classList.contains("bg-fill-selected")).toBe(true);
+    controls.setEnabled(false);
+    expect(ctrl.getAttribute("aria-pressed")).toBe("false");
+    expect(ctrl.classList.contains("bg-fill-selected")).toBe(false);
+  });
 });
 
 function matching(...queries: string[]): (query: string) => boolean {

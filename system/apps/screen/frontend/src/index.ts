@@ -63,6 +63,11 @@ const NOTICE_MS = 4000;
 const INPUT_SEEN_THROTTLE_MS = 2000;
 const CLIPBOARD_STATUS_MS = 2200;
 
+// The stage is the dark ground the picture is letterboxed on; the video and the screencast fill it. The
+// `screen-*` classes are bare markers (`screen-stage--dropping` is the one style.css draws).
+const STAGE_CLASS = "screen-stage relative min-h-0 flex-1 bg-inverse-surface outline-none";
+const PICTURE_CLASS = "absolute inset-0 size-full bg-inverse-surface object-contain";
+
 class Viewer {
   private readonly root = document.createElement("div");
   private readonly stage = document.createElement("div");
@@ -99,7 +104,7 @@ class Viewer {
   private reportLocation: ((title: string) => void) | null = null;
 
   constructor(mount: HTMLElement) {
-    this.root.className = "screen-root";
+    this.root.className = "screen-root fixed inset-0 flex flex-col";
     // The deltas have no neko event to go to yet (pointer_lock.ts): the control stays hidden and they are dropped.
     this.pointerLock = new PointerLockControl({ stage: this.stage, onRelativeMove: () => undefined });
     this.strip = new Strip({
@@ -126,13 +131,14 @@ class Viewer {
       () => this.takeControl(),
       () => this.cancelPendingUrl(),
     );
-    this.stage.className = "screen-stage screen-stage--not-controlling";
+    this.stage.className = `${STAGE_CLASS} screen-stage--not-controlling cursor-default`;
     this.stage.tabIndex = 0;
     this.stage.dataset.screenStage = "true";
+    this.video.className = PICTURE_CLASS;
     this.video.autoplay = true;
     this.video.playsInline = true;
     this.video.muted = true;
-    this.cast.className = "screen-cast";
+    this.cast.className = `screen-cast ${PICTURE_CLASS}`;
     this.cast.alt = "";
     this.cast.hidden = true;
     this.cast.dataset.screenScreencast = "true";
@@ -325,6 +331,7 @@ class Viewer {
     this.clipboard.isActive = isController && this.state.lifecycle === "running";
     this.resizeReporter.setEnabled(isController && this.state.lifecycle === "running" && !this.isPhone);
     this.stage.classList.toggle("screen-stage--not-controlling", !mayControl);
+    this.stage.classList.toggle("cursor-default", !mayControl);
     this.stage.dataset.screenController = isController ? "you" : this.state.control.controller;
     this.stage.dataset.screenVisible = String(this.visibility.isVisible);
   }
