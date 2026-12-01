@@ -306,7 +306,7 @@ def build_gateway_app(
             # The owner's chrome needs the service origins (unguessable labels)
             # to reach individual services -- most importantly the shell, which
             # serves the workspace routes. Only the owner gets the map; a
-            # visitor sees just liveness + backend.
+            # visitor sees just liveness, backend and whose session it is.
             detail["services"] = {name: label for label, name in label_to_name.items()}
             # The gateway's own agent routes answer only at its auth address, which the owner's
             # page of another origin has no other way to learn.
