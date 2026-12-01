@@ -9,6 +9,7 @@ import httpx2
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from imbue.mngr_latchkey.github_app import GithubAppInstallationOutcome
 from werkzeug.test import TestResponse
 
 from auth_sandbox.errors import ServiceConfigurationError
@@ -29,10 +30,12 @@ from auth_sandbox.service import (
 from auth_sandbox.serving import serve_in_background
 from auth_sandbox.session import SessionSettings, read_session_settings
 from auth_sandbox.sign_in import SignInRequest
+from auth_sandbox.sign_in_program import SIGN_IN_ENDING_SECONDS, SIGN_IN_SESSION_SECONDS
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
 from auth_sandbox.testing import (
     CHROME_ORIGIN,
     CONTROL_TOKEN,
+    GITHUB_APP_LISTING,
     LATCHKEY_KEY,
     SLACK_LISTING,
     FakeSignInFiles,
@@ -73,6 +76,19 @@ def _plan(files: FakeSignInFiles, **overrides: object) -> FakeSignInPlan:
     }
     fields.update(overrides)
     return FakeSignInPlan.model_validate(fields)
+
+
+def _github_plan(files: FakeSignInFiles, **overrides: object) -> FakeSignInPlan:
+    """A sign-in to GitHub whose browser closes at once, having authorized the GitHub app as one account, and
+    which then waits for that app's installation until the test ends the wait."""
+    fields: dict[str, object] = {
+        "release_path": None,
+        "listing": GITHUB_APP_LISTING,
+        "installation_record_path": files.installation_record_path,
+        "installation_release_path": files.installation_release_path,
+    }
+    fields.update(overrides)
+    return _plan(files, **fields)
 
 
 def _start(client: FlaskClient, **overrides: object) -> None:
@@ -439,6 +455,117 @@ def test_a_sign_in_runs_while_its_browser_is_open_and_succeeds_with_the_one_acco
         "account": "me@example.com",
         "detail": None,
     }
+
+
+def test_a_github_sign_in_keeps_running_until_its_app_is_installed(
+    client: FlaskClient, sandbox_session: SandboxSession, fake_sign_in: FakeSignInFiles
+) -> None:
+    put_session(client)
+    fake_sign_in.plan(_github_plan(fake_sign_in))
+
+    _start(client, service="github")
+    waiting = fake_sign_in.wait_for_the_installation_wait()
+
+    assert waiting.account == "octocat"
+    # The wait fits what is left of the session, which the sign-in counts from its own start.
+    assert (
+        0 < waiting.timeout_seconds <= SIGN_IN_SESSION_SECONDS - SIGN_IN_ENDING_SECONDS
+    )
+    assert _status(client) == {"state": "RUNNING", "account": None, "detail": None}
+    # The account is stored, and is not handed out while its app reaches nothing.
+    assert sandbox_session.paths.latchkey_credentials_store_path.read_text() == _STORE
+    assert _refusal_code(client.get("/result", headers=bearer(CONTROL_TOKEN))) == (
+        409,
+        "NOT_SIGNED_IN",
+    )
+
+    fake_sign_in.end_the_installation_wait()
+
+    assert wait_for_sign_in_to_end(sandbox_session) == SignInState.SUCCEEDED
+    assert _status(client) == {
+        "state": "SUCCEEDED",
+        "account": "octocat",
+        "detail": None,
+    }
+    result = client.get("/result", headers=bearer(CONTROL_TOKEN))
+    assert result.status_code == 200
+    assert result.get_json()["account"] == "octocat"
+
+
+def test_a_github_sign_in_whose_app_is_not_installed_in_time_fails_and_hands_out_no_account(
+    client: FlaskClient, sandbox_session: SandboxSession, fake_sign_in: FakeSignInFiles
+) -> None:
+    put_session(client)
+
+    failed = _sign_in_to_the_end(
+        client,
+        sandbox_session,
+        fake_sign_in,
+        _github_plan(
+            fake_sign_in,
+            installation_release_path=None,
+            installation_outcome=GithubAppInstallationOutcome.NOT_INSTALLED,
+        ),
+        service="github",
+    )
+
+    assert failed == SignInState.FAILED
+    assert _status(client) == {
+        "state": "FAILED",
+        "account": None,
+        "detail": (
+            "The Imbue Studio GitHub app was not installed for 'octocat' in time. Install it at"
+            " https://github.com/apps/imbue-studio and sign in again."
+        ),
+    }
+    for route in ("/result", "/browser-state"):
+        assert _refusal_code(client.get(route, headers=bearer(CONTROL_TOKEN))) == (
+            409,
+            "NOT_SIGNED_IN",
+        )
+
+    # The owner installs the app and tries again in the same sandbox.
+    put_session(client)
+    retried = _sign_in_to_the_end(
+        client,
+        sandbox_session,
+        fake_sign_in,
+        _github_plan(fake_sign_in, installation_release_path=None),
+        service="github",
+    )
+
+    assert retried == SignInState.SUCCEEDED
+    assert _status(client)["account"] == "octocat"
+
+
+def test_cancelling_a_sign_in_that_waits_for_its_github_app_ends_it_as_cancelled(
+    client: FlaskClient, sandbox_session: SandboxSession, fake_sign_in: FakeSignInFiles
+) -> None:
+    put_session(client)
+    fake_sign_in.plan(_github_plan(fake_sign_in))
+    _start(client, service="github")
+    waiting = fake_sign_in.wait_for_the_installation_wait()
+    assert not is_process_gone(waiting.program_pid)
+
+    response = client.post("/sign-in/cancel", json={}, headers=bearer(CONTROL_TOKEN))
+
+    assert response.status_code == 200
+    assert is_process_gone(waiting.program_pid)
+    assert _status(client) == {"state": "CANCELLED", "account": None, "detail": None}
+    assert _refusal_code(client.get("/result", headers=bearer(CONTROL_TOKEN))) == (
+        409,
+        "NOT_SIGNED_IN",
+    )
+
+    # The owner may start over in the same sandbox.
+    retried = _sign_in_to_the_end(
+        client,
+        sandbox_session,
+        fake_sign_in,
+        _github_plan(fake_sign_in, installation_release_path=None),
+        service="github",
+    )
+    assert retried == SignInState.SUCCEEDED
 
 
 def test_a_second_sign_in_is_refused_while_one_runs_and_after_one_succeeded(

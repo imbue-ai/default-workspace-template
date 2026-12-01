@@ -7,7 +7,7 @@ It runs the Screen (the streamed Linux desktop) and latchkey's browser sign-in, 
 The web client frames the Screen, the owner completes the login there, and the tab carries the credential from the sandbox to the workspace's machine.
 The sandbox then ends.
 
-This library holds the sandbox's service (the routes the web client drives a sign-in through), the sign-in program the service starts, the claim watcher, the boot script and supervisord configuration, and the steps that build the image.
+This library holds the sandbox's service (the routes the web client drives a sign-in through), the sign-in program the service starts, the script that shows a page on the Screen after a sign-in, the claim watcher, the boot script and supervisord configuration, and the steps that build the image.
 Nothing in a sandbox runs a command a caller names.
 
 It is its own uv project, with its own `uv.lock` and venv, and not a member of the root workspace (the root `pyproject.toml` names it under `[tool.uv.workspace] exclude`).
@@ -160,14 +160,14 @@ After a sign-in that failed or was cancelled it is taken, so a retry may send it
 | `state` | Meaning |
 |---|---|
 | `IDLE` | No sign-in has been started |
-| `RUNNING` | The browser is open and the owner is signing in |
+| `RUNNING` | The browser is open and the owner is signing in, or a GitHub sign-in is waiting for its app to be installed |
 | `SUCCEEDED` | The sandbox's store holds exactly one account of the service, which `account` names |
 | `FAILED` | The sign-in ended without that; `detail` is latchkey's reason where it gave one |
 | `CANCELLED` | The sign-in was ended by `POST /sign-in/cancel` |
 
 `account` is the account's name as latchkey lists it, and the default account of a service that names none is the empty string.
 
-These fail a sign-in: latchkey storing no credential (a login the owner closed, a permission left unticked), a store that then holds no account of the service or more than one, a registration that is refused, a service that takes typed credentials (the web client sends those to the machine itself and never asks a sandbox), a program that could not be started or that ended without saying how.
+These fail a sign-in: latchkey storing no credential (a login the owner closed, a permission left unticked), a store that then holds no account of the service or more than one, a registration that is refused, a service that takes typed credentials (the web client sends those to the machine itself and never asks a sandbox), a GitHub app that is not installed in time (below), a program that could not be started or that ended without saying how.
 
 A second `POST /sign-in` is taken after `FAILED` or `CANCELLED`, so the owner may try again in the same sandbox, and refused while one runs (`SIGN_IN_RUNNING`) or after one succeeded (`SIGNED_IN`).
 Without a session it is refused with `NO_SESSION`.
@@ -175,6 +175,32 @@ Without a session it is refused with `NO_SESSION`.
 `POST /sign-in/cancel` ends a running sign-in: the program, its process group, and every process it started, the browser included (Playwright puts the browser in a process group of its own, so each descendant is signalled itself as well).
 Each gets a SIGTERM and three seconds, and what is left is killed.
 In any other state it changes nothing, so it may be sent twice, and a sign-in that succeeded a moment earlier stays succeeded.
+
+### A GitHub sign-in waits for its app
+
+A sign-in to GitHub authorizes the GitHub app Imbue Studio provides, in the browser latchkey drives on the Screen like any other sign-in (`imbue.mngr_latchkey` registers the app with latchkey before every GitHub sign-in).
+The app's tokens reach only the users and organizations the app is installed on, and authorizing it installs it nowhere.
+So once such a sign-in has stored its one account (credential type `oauth`), the program reads the account's installations from GitHub (`GET /user/installations`, through `latchkey curl`).
+
+- With one or more, the sign-in succeeds at once.
+- With none, the app's page, `https://github.com/apps/imbue-studio`, is opened on the Screen, and the installations are read again every three seconds until one is there. The sign-in stays `RUNNING` meanwhile.
+- When GitHub does not answer the first read, the sign-in succeeds without waiting: the app may well be installed.
+- When the app is not installed in time, the sign-in is `FAILED` with a `detail` that names the account and the app's page, and the account is removed from the sandbox's store. `GET /result` never hands it out, and a retry in the same sandbox finds a store with no account of GitHub.
+- `POST /sign-in/cancel` ends the wait as it ends the browser's: the sign-in is `CANCELLED`. The program takes the signal as the wait's end, closes the page and removes the account in the seconds it is given.
+
+Only a GitHub account of that credential type is waited for.
+An account that holds a token latchkey created, and every other service, is untouched.
+
+**How long.**
+The sandbox is told when its claim ends and never when its session does, which the connector counts as ten minutes from the click that starts the sign-in.
+So the program counts those ten minutes from its own start, which follows the click by two requests, takes the claim's end where that comes first, and keeps thirty seconds for ending: the wait for the app gets what is left of that once the browser has closed.
+A second sign-in of the same session starts later than its session did, so its wait may outlast the session by as much; the web client then ends it as it ends any session that expires.
+
+**The page.**
+Latchkey has closed its browser by then and has no command that opens a page.
+The page is shown by `open_screen_page.mjs`, a node script beside the library's modules, which calls the function latchkey's own sign-ins open their browser with (`withTempBrowserContext` in its `playwrightUtils.js`, loaded from beside the `latchkey` executable).
+It launches the browser the sandbox's `config.json` names (the sign-in browser script) and restores the cookies of the `browser_state.json.enc` the sign-in just wrote, under `K`, so the owner is still signed in to GitHub as the account that authorized the app.
+The script is ended when the wait ends, and never writes the browser state: what `GET /browser-state` answers is what the sign-in left.
 
 ### The result
 
@@ -214,10 +240,12 @@ If supervisord restarts the service, the session's files are still in place but 
 
 ## The sign-in program
 
-`auth-sandbox-sign-in <service> [--account A] [--fresh] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
+`auth-sandbox-sign-in <service> [--account A] [--fresh] [--registration-file PATH] --outcome-file PATH [--runtime-dir DIR] [--claim-file PATH] [--latchkey-binary PATH]` is what the service starts; nothing else needs to.
 
 It reads `K` and the fingerprint settings the service wrote, and runs latchkey's browser sign-in on the Screen as the desktop's Approve does (`imbue.mngr_latchkey.core.Latchkey`): minds' part of the config merged in, keeping the template's browser entry, then `auth_browser` with Imbue's Google OAuth client, the MCP redirect pin and the `browser-prepare` fallback.
 It runs under `K` (`LATCHKEY_ENCRYPTION_KEY`) with `TILION_NO_ACTIVATE=1`, `DISPLAY=:99`, the Screen's `XDG_RUNTIME_DIR` and `PULSE_SERVER`, `LATCHKEY_DISABLE_COUNTING=1`, the launcher's three pins, and no `LATCHKEY_GATEWAY`.
+A GitHub sign-in then waits for its app to be installed ("A GitHub sign-in waits for its app", above), with the app's page shown under the same environment.
+It reads the claim file (`--claim-file`, `/run/auth-sandbox-claim.json`) only for the claim's end.
 
 Its last act is to write how the sign-in ended to the outcome file (`/run/auth-sandbox/sign_in_outcome.json`, through a rename): `{"is_signed_in", "account", "detail"}`.
 The service decides from that file and not from what the program prints, so a program that ends without one has failed.
@@ -304,7 +332,7 @@ The steps are:
 
 1. The first-boot seed and the Screen's env.d unit (the stack and Fortress), as the CI image does them.
 2. A check that the image carries the latchkey version `system/scripts/setup_system.sh` pins.
-3. This library installed from its own lock into `/opt/auth-sandbox/venv`, on the workspace venv's Python, and a check that its packages import and accept that latchkey.
+3. This library installed from its own lock into `/opt/auth-sandbox/venv`, on the workspace venv's Python, a check that its packages import and accept that latchkey, and a check that the image's latchkey has the two modules `open_screen_page.mjs` loads (`node open_screen_page.mjs --check <latchkey>`), so a latchkey release that moves them fails the build and not a sign-in.
 4. The boot script, the sign-in browser script and the supervisord config installed at `/opt/auth-sandbox/`, and a check that the service, the sign-in program and the claim watcher are in the library's environment.
 5. The template `config.json` rendered with the sign-in browser script as its browser, and verified with `latchkey ensure-browser --source existing-config`.
 6. The latchkey plugins fetched into `/opt/auth-sandbox/plugins/`, and a check that latchkey describes each service they add (`latchkey services info <service> --offline`) from a directory laid out as the boot script lays one out.
@@ -361,4 +389,5 @@ uv run --no-sync pytest
 - The unit tests run over fakes (`mock_latchkey_test.py`).
 - The service's tests run the sign-in as a real process, `mock_sign_in_program_test.py`: the sign-in program over the fake latchkey, with the same arguments, outcome file and exit codes as the real one.
 - `cli_test.py` runs the real sign-in program against a stand-in `latchkey` executable.
+- `screen_browser_test.py` runs `open_screen_page.mjs` under node against stand-ins for the two latchkey modules it loads; it skips when there is no `node`.
 - `test_sandbox_with_latchkey.py`, at the library's root with the ratchets, runs the session, the queries and a whole sign-in (all but the browser) against the real `latchkey` on `PATH`, the version `setup_system.sh` pins. It skips when there is none.

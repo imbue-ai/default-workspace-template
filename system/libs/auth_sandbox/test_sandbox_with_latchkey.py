@@ -1,7 +1,8 @@
 """The sandbox against the real latchkey CLI (the one setup_system.sh installs in the image): the session lands the
 machine's browser state under the session's key K, latchkey describes services as the sign-in reads them, the image's
-plugins add their services to a sandbox they are linked into, and what a sign-in leaves is a store K opens, which is
-what the web client carries to the workspace's machine."""
+plugins add their services to a sandbox they are linked into, the script a page is shown with finds what opens a
+sign-in's browser, and what a sign-in leaves is a store K opens, which is what the web client carries to the
+workspace's machine."""
 
 import base64
 import json
@@ -14,9 +15,14 @@ from auth_sandbox.environment import sandbox_identity, sign_in_environment
 from auth_sandbox.image_build import ImageBuildSettings, build_steps
 from auth_sandbox.image_plugins import install_image_plugins
 from auth_sandbox.latchkey_adapter import LatchkeyAdapter, SubprocessLatchkeyRunner
-from auth_sandbox.mock_latchkey_test import FakePluginHost, example_plugin
+from auth_sandbox.mock_latchkey_test import (
+    FakePluginHost,
+    FakeScreenBrowser,
+    example_plugin,
+)
 from auth_sandbox.primitives import LATCHKEY_GATEWAY_ENV_VAR, TEMPLATE_CONFIG_PATH
 from auth_sandbox.runtime_files import SandboxPaths, write_private_file
+from auth_sandbox.screen_browser import CHECK_OPTION, OPEN_SCREEN_PAGE_SCRIPT
 from auth_sandbox.session import SessionSettings
 from auth_sandbox.sign_in import offers_browser_sign_in
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
@@ -101,7 +107,8 @@ def test_latchkey_describes_services_and_lists_accounts_as_the_sign_in_reads_the
         latchkey=Latchkey(
             latchkey_binary=latchkey_binary,
             latchkey_directory=booted_sandbox.latchkey_directory,
-        )
+        ),
+        screen_browser=FakeScreenBrowser(),
     ).register_service(
         name,
         {
@@ -196,6 +203,20 @@ def test_the_builds_plugin_check_passes_only_once_the_image_holds_the_plugins(
     assert with_the_plugins.returncode == 0, with_the_plugins.stderr
     # Removing the check's own directory removed its link, not the plugins the link named.
     assert (image_plugins / plugin.name / "index.js").is_file()
+
+
+def test_the_script_a_page_is_shown_with_finds_what_opens_a_browser_in_latchkey(
+    latchkey_binary: str, node_binary: str
+) -> None:
+    # What the image build runs, so a latchkey release that moves the two modules fails here first.
+    checked = subprocess.run(
+        [node_binary, str(OPEN_SCREEN_PAGE_SCRIPT), CHECK_OPTION, latchkey_binary],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert checked.returncode == 0, checked.stderr
 
 
 def test_what_a_sign_in_leaves_is_a_store_the_sessions_key_opens(

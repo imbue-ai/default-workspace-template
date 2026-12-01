@@ -31,6 +31,7 @@ from auth_sandbox.primitives import (
     VENV_DIRNAME,
     WORKSPACE_ROOT,
 )
+from auth_sandbox.screen_browser import CHECK_OPTION, NODE_BINARY
 from auth_sandbox.sign_in_session import SIGN_IN_COMMAND_NAME
 
 # What the sandbox runs from this library's environment, by its path there, so none is linked onto PATH: the
@@ -63,6 +64,11 @@ SIGN_IN_PACKAGES_CHECK: Final[str] = (
     "import sys, auth_sandbox.cli; from imbue.mngr_latchkey.core import LATCHKEY_MIN_VERSION; "
     "parse = lambda version: tuple(int(part) for part in version.split('.')); "
     "sys.exit(0 if parse(LATCHKEY_MIN_VERSION) <= parse(sys.argv[1]) else 1)"
+)
+# Run by the library environment's python: where the installed library keeps the script a page is shown with.
+SCREEN_PAGE_SCRIPT_LOCATION: Final[str] = (
+    "from auth_sandbox.screen_browser import OPEN_SCREEN_PAGE_SCRIPT; "
+    "print(OPEN_SCREEN_PAGE_SCRIPT)"
 )
 # The environment a latchkey invocation needs to run at all in the image: the CLI refuses to start
 # without an encryption key (there is no system keychain in a sandbox), and the usage ping stays off.
@@ -220,6 +226,17 @@ def build_steps(settings: ImageBuildSettings) -> tuple[BuildStep, ...]:
             command=(
                 f"{venv_bin}/python -c {shlex.quote(SIGN_IN_PACKAGES_CHECK)}"
                 f" {shlex.quote(settings.latchkey_version)}"
+            ),
+            timeout_seconds=_QUICK_STEP_TIMEOUT_SECONDS,
+        ),
+        BuildStep(
+            description=(
+                "check the image's latchkey has what the script a page is shown with opens a sign-in's browser"
+                " through"
+            ),
+            command=(
+                f's="$({venv_bin}/python -c {shlex.quote(SCREEN_PAGE_SCRIPT_LOCATION)})"'
+                f' && {NODE_BINARY} "$s" {CHECK_OPTION} "$(command -v latchkey)"'
             ),
             timeout_seconds=_QUICK_STEP_TIMEOUT_SECONDS,
         ),

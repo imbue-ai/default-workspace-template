@@ -2,14 +2,16 @@ import json
 from pathlib import Path
 
 import pytest
+from imbue.mngr_latchkey.github_app import GithubAppInstallationOutcome
 
 from auth_sandbox.errors import SignInRequestError
 from auth_sandbox.interfaces import FinishedCommand
-from auth_sandbox.mock_latchkey_test import FakeLatchkey, FakeLatchkeyRunner
+from auth_sandbox.mock_latchkey_test import FakeClock, FakeLatchkey, FakeLatchkeyRunner
 from auth_sandbox.sign_in import (
     SignInOutcome,
     SignInRequest,
     account_for_browser_sign_in,
+    is_signed_in_through_github_app,
     offers_browser_sign_in,
     outcome_for_stored_accounts,
     parse_sign_in_request,
@@ -17,9 +19,15 @@ from auth_sandbox.sign_in import (
     run_sign_in,
     write_outcome,
 )
-from auth_sandbox.testing import SLACK_LISTING, SLACK_SERVICE_INFO
+from auth_sandbox.testing import (
+    GITHUB_APP_LISTING,
+    SLACK_LISTING,
+    SLACK_SERVICE_INFO,
+)
 
 _REGISTRATION = {"origin": "https://api.example.com", "login": None}
+# How long a sign-in in these tests has left once its browser has closed.
+_SECONDS_LEFT = 240.0
 
 
 def _request(**overrides: object) -> SignInRequest:
@@ -53,7 +61,9 @@ def _run(
     latchkey: FakeLatchkey,
     runner: FakeLatchkeyRunner,
     tmp_path: Path,
+    seconds_left: float = _SECONDS_LEFT,
 ) -> SignInOutcome:
+    clock = FakeClock()
     return run_sign_in(
         request,
         latchkey,
@@ -61,6 +71,8 @@ def _run(
         "/opt/latchkey",
         {"LATCHKEY_DIRECTORY": str(tmp_path)},
         tmp_path / "browser_state.json.enc",
+        clock,
+        clock.now() + seconds_left,
     )
 
 
@@ -88,6 +100,9 @@ def test_a_sign_in_describes_the_service_signs_in_and_names_the_one_account_stor
         run.environment == {"LATCHKEY_DIRECTORY": str(tmp_path)} for run in runner.runs
     )
     assert (tmp_path / "browser_state.json.enc").read_bytes() == b"machine session"
+    # Slack is not signed in to through the GitHub app, so nothing is waited for and nothing removed.
+    assert latchkey.installation_waits == []
+    assert latchkey.cleared_accounts == []
 
 
 def test_a_new_accounts_sign_in_removes_the_browser_state_before_the_browser_starts(
@@ -203,6 +218,190 @@ def test_a_failed_listing_after_a_stored_credential_fails_the_sign_in_with_its_r
     assert outcome.is_signed_in is False
     assert outcome.detail is not None
     assert "listing the stored accounts printed no JSON" in outcome.detail
+
+
+@pytest.mark.parametrize(
+    "installation",
+    [
+        GithubAppInstallationOutcome.INSTALLED,
+        # GitHub did not say what the account's installations are: the sign-in itself went through.
+        GithubAppInstallationOutcome.NOT_CHECKED,
+    ],
+)
+def test_a_github_account_of_the_apps_tokens_is_held_until_its_app_is_installed(
+    tmp_path: Path, installation: GithubAppInstallationOutcome
+) -> None:
+    latchkey = FakeLatchkey(installation_outcome=installation)
+
+    outcome = _run(
+        _request(service="github"),
+        latchkey,
+        _runner(listing=json.dumps(GITHUB_APP_LISTING)),
+        tmp_path,
+    )
+
+    assert outcome == SignInOutcome(is_signed_in=True, account="octocat", detail=None)
+    # The wait is given what is left of the sign-in's time.
+    assert latchkey.installation_waits == [("octocat", _SECONDS_LEFT)]
+    assert latchkey.cleared_accounts == []
+
+
+def test_a_github_account_whose_app_is_not_installed_in_time_fails_the_sign_in_and_is_removed(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey(
+        installation_outcome=GithubAppInstallationOutcome.NOT_INSTALLED
+    )
+
+    outcome = _run(
+        _request(service="github"),
+        latchkey,
+        _runner(listing=json.dumps(GITHUB_APP_LISTING)),
+        tmp_path,
+    )
+
+    assert outcome == SignInOutcome(
+        is_signed_in=False,
+        account=None,
+        detail=(
+            "The Imbue Studio GitHub app was not installed for 'octocat' in time. Install it at"
+            " https://github.com/apps/imbue-studio and sign in again."
+        ),
+    )
+    # A later sign-in in the same sandbox has to find a store with no account of the service.
+    assert latchkey.cleared_accounts == [("github", "octocat")]
+
+
+def test_a_github_sign_in_that_is_ended_while_it_waits_for_its_app_removes_the_account(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey(installation_outcome=GithubAppInstallationOutcome.CANCELLED)
+
+    outcome = _run(
+        _request(service="github"),
+        latchkey,
+        _runner(listing=json.dumps(GITHUB_APP_LISTING)),
+        tmp_path,
+    )
+
+    assert outcome == SignInOutcome(
+        is_signed_in=False,
+        account=None,
+        detail="The sign-in was ended before the Imbue Studio GitHub app was installed.",
+    )
+    assert latchkey.cleared_accounts == [("github", "octocat")]
+
+
+def test_an_account_that_cannot_be_removed_still_fails_the_sign_in_and_is_logged(
+    tmp_path: Path, logged_messages: list[str]
+) -> None:
+    latchkey = FakeLatchkey(
+        installation_outcome=GithubAppInstallationOutcome.NOT_INSTALLED,
+        clear_refusal="Error: the store is locked",
+    )
+
+    outcome = _run(
+        _request(service="github"),
+        latchkey,
+        _runner(listing=json.dumps(GITHUB_APP_LISTING)),
+        tmp_path,
+    )
+
+    assert outcome.is_signed_in is False
+    assert outcome.detail is not None
+    assert "was not installed for 'octocat' in time" in outcome.detail
+    assert any(
+        "'octocat' of github could not be removed: Error: the store is locked"
+        in message
+        for message in logged_messages
+    )
+
+
+def test_a_sign_in_whose_time_is_already_up_waits_for_the_github_app_no_time_at_all(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+
+    _run(
+        _request(service="github"),
+        latchkey,
+        _runner(listing=json.dumps(GITHUB_APP_LISTING)),
+        tmp_path,
+        seconds_left=-90.0,
+    )
+
+    assert latchkey.installation_waits == [("octocat", 0.0)]
+
+
+@pytest.mark.parametrize(
+    ("service", "listing"),
+    [
+        # A GitHub account that holds a token latchkey created has no installations to wait on.
+        ("github", {"github": {"octocat": {"credentialType": "githubTokenBasicAuth"}}}),
+        # Another service's OAuth account is not the GitHub app's.
+        ("linear", {"linear": {"me@example.com": {"credentialType": "oauth"}}}),
+    ],
+)
+def test_only_a_github_account_of_the_apps_tokens_is_waited_for(
+    tmp_path: Path, service: str, listing: dict[str, object]
+) -> None:
+    latchkey = FakeLatchkey(
+        installation_outcome=GithubAppInstallationOutcome.NOT_INSTALLED
+    )
+
+    outcome = _run(
+        _request(service=service),
+        latchkey,
+        _runner(listing=json.dumps(listing)),
+        tmp_path,
+    )
+
+    assert outcome.is_signed_in is True
+    assert latchkey.installation_waits == []
+    assert latchkey.cleared_accounts == []
+
+
+def test_a_store_that_holds_two_github_accounts_fails_the_sign_in_without_waiting_for_the_app(
+    tmp_path: Path,
+) -> None:
+    latchkey = FakeLatchkey()
+    listing = {
+        "github": {
+            "octocat": {"credentialType": "oauth"},
+            "hubot": {"credentialType": "oauth"},
+        }
+    }
+
+    outcome = _run(
+        _request(service="github"),
+        latchkey,
+        _runner(listing=json.dumps(listing)),
+        tmp_path,
+    )
+
+    assert outcome.is_signed_in is False
+    assert outcome.detail is not None
+    assert "holds 2 accounts of github" in outcome.detail
+    assert latchkey.installation_waits == []
+
+
+def test_only_a_github_account_whose_credential_is_the_apps_is_signed_in_through_it() -> (
+    None
+):
+    assert (
+        is_signed_in_through_github_app("github", {"credentialType": "oauth"}) is True
+    )
+    assert (
+        is_signed_in_through_github_app(
+            "github", {"credentialType": "githubTokenBasicAuth"}
+        )
+        is False
+    )
+    assert is_signed_in_through_github_app("github", {}) is False
+    assert is_signed_in_through_github_app("github", None) is False
+    assert (
+        is_signed_in_through_github_app("gitlab", {"credentialType": "oauth"}) is False
+    )
 
 
 def test_only_exactly_one_stored_account_of_the_service_is_a_sign_in() -> None:

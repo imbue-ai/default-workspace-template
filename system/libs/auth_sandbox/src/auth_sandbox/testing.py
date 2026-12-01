@@ -22,8 +22,10 @@ from pydantic import Field, SecretStr
 from auth_sandbox.errors import LatchkeyCommandError
 from auth_sandbox.interfaces import ScreenProbeInterface
 from auth_sandbox.mock_sign_in_program_test import (
+    FakeInstallationWaitRecord,
     FakeSignInPlan,
     FakeSignInRecord,
+    read_installation_wait_record,
     read_record,
 )
 from auth_sandbox.runtime_files import SandboxPaths, write_private_file
@@ -50,6 +52,10 @@ SLACK_LISTING: Final[dict[str, object]] = {
     "slack": {"me@example.com": {"credentialType": "browser"}},
     "linear": {"": {"credentialType": "rawCurl"}},
 }
+# Latchkey's listing of a store that holds one GitHub account, signed in to by authorizing the GitHub app.
+GITHUB_APP_LISTING: Final[dict[str, object]] = {
+    "github": {"octocat": {"credentialType": "oauth", "credentialStatus": "unknown"}}
+}
 # How long a test waits on a sign-in program, which is a Python process that has to start first.
 SIGN_IN_WAIT_SECONDS: Final[float] = 30.0
 _POLL_SECONDS: Final[float] = 0.02
@@ -65,11 +71,22 @@ class FakeSignInFiles(FrozenModel):
     release_path: Path = Field(
         description="The file whose appearance closes the browser"
     )
+    installation_record_path: Path = Field(
+        description="What a wait for the GitHub app was asked, once the program waits"
+    )
+    installation_release_path: Path = Field(
+        description="The file whose appearance ends a wait for the GitHub app"
+    )
 
     def plan(self, plan: FakeSignInPlan) -> None:
         """Give the next sign-in its plan, and forget what the last one recorded."""
-        self.record_path.unlink(missing_ok=True)
-        self.release_path.unlink(missing_ok=True)
+        for left_behind in (
+            self.record_path,
+            self.release_path,
+            self.installation_record_path,
+            self.installation_release_path,
+        ):
+            left_behind.unlink(missing_ok=True)
         self.plan_path.write_text(plan.model_dump_json())
 
     def wait_for_the_browser(self) -> FakeSignInRecord:
@@ -86,6 +103,22 @@ class FakeSignInFiles(FrozenModel):
 
     def close_the_browser(self) -> None:
         self.release_path.write_text("")
+
+    def wait_for_the_installation_wait(self) -> FakeInstallationWaitRecord:
+        """Wait until the sign-in waits for the GitHub app, and answer what that wait was asked."""
+        wait_for(
+            lambda: read_installation_wait_record(self.installation_record_path)
+            is not None,
+            timeout=SIGN_IN_WAIT_SECONDS,
+            poll_interval=_POLL_SECONDS,
+            error_message="the sign-in program never waited for the GitHub app",
+        )
+        record = read_installation_wait_record(self.installation_record_path)
+        assert record is not None
+        return record
+
+    def end_the_installation_wait(self) -> None:
+        self.installation_release_path.write_text("")
 
 
 def claim(paths: SandboxPaths, control_token: str) -> None:
@@ -173,6 +206,98 @@ const args = process.argv.slice(process.argv.findIndex((arg) => arg.endsWith("en
 const { EncryptedStorage } = await import(args[0]);
 process.stdout.write(new EncryptedStorage(args[1]).readFile(args[2]));
 """
+
+
+# What stands in for the two latchkey modules ``open_screen_page.mjs`` loads: a browser that appends what it was
+# asked to a file, one JSON object a line, in place of launching one.
+_FAKE_PLAYWRIGHT_UTILS_MODULE = """
+import { appendFileSync } from "node:fs";
+
+const RECORD_PATH = %s;
+const IS_WINDOW_CLOSED_AT_ONCE = %s;
+const IS_PAGE_LOADED = %s;
+const record = (entry) => appendFileSync(RECORD_PATH, JSON.stringify(entry) + "\\n");
+
+export async function withTempBrowserContext(encryptedStorage, options, callback) {
+  record({
+    event: "launched",
+    pid: process.pid,
+    key: encryptedStorage.key,
+    options,
+    display: process.env.DISPLAY ?? null,
+  });
+  const listeners = {};
+  const page = {
+    on: (name, listener) => {
+      listeners[name] = listener;
+    },
+    goto: async (url, gotoOptions) => {
+      record({ event: "shown", url, options: gotoOptions });
+      if (IS_WINDOW_CLOSED_AT_ONCE) {
+        setTimeout(() => listeners.close(), 0);
+      }
+      if (!IS_PAGE_LOADED) {
+        throw new Error("page.goto: Timeout 30000ms exceeded.");
+      }
+    },
+  };
+  const result = await callback({ browser: { on: () => {} }, context: { newPage: async () => page } });
+  record({ event: "state written back" });
+  return result;
+}
+"""
+_FAKE_ENCRYPTED_STORAGE_MODULE = """
+export class EncryptedStorage {
+  constructor(key) {
+    this.key = key;
+  }
+}
+"""
+
+
+def write_fake_latchkey_browser_modules(
+    directory: Path,
+    record_path: Path,
+    is_window_closed_at_once: bool = False,
+    is_page_loaded: bool = True,
+) -> None:
+    """Put stand-ins for latchkey's browser modules in ``directory``, where a ``latchkey`` executable there has
+    ``open_screen_page.mjs`` look for them: nothing is launched, and what would have been is recorded."""
+    (directory / "playwrightUtils.js").write_text(
+        _FAKE_PLAYWRIGHT_UTILS_MODULE
+        % (
+            json.dumps(str(record_path)),
+            json.dumps(is_window_closed_at_once),
+            json.dumps(is_page_loaded),
+        )
+    )
+    (directory / "encryptedStorage.js").write_text(_FAKE_ENCRYPTED_STORAGE_MODULE)
+
+
+def read_screen_page_record(record_path: Path) -> list[dict[str, object]]:
+    """What the stand-in browser modules were asked so far, in order."""
+    try:
+        return [json.loads(line) for line in record_path.read_text().splitlines()]
+    except FileNotFoundError:
+        return []
+
+
+def wait_for_a_shown_page(record_path: Path) -> list[dict[str, object]]:
+    """Wait until the stand-in browser has been sent to a page, and answer what it was asked up to then."""
+    wait_for(
+        lambda: any(
+            entry["event"] == "shown" for entry in read_screen_page_record(record_path)
+        ),
+        timeout=SIGN_IN_WAIT_SECONDS,
+        poll_interval=_POLL_SECONDS,
+        error_message="no page was ever shown",
+    )
+    return read_screen_page_record(record_path)
+
+
+def node_on_path() -> str | None:
+    """The ``node`` the environment offers, or None when there is none to run a script with."""
+    return shutil.which("node")
 
 
 def latchkey_on_path() -> str | None:

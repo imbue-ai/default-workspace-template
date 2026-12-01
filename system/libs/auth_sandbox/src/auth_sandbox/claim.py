@@ -130,7 +130,7 @@ def _stamp(path: Path) -> _FileStamp | None:
     )
 
 
-def _read_claim(path: Path) -> Claim | None:
+def read_claim(path: Path) -> Claim | None:
     """The claim at ``path``, or None (logged) when it cannot be read or does not validate."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -156,7 +156,7 @@ def await_claim(
     while claim is None:
         stamp = _stamp(claim_path)
         if stamp is not None and stamp != refused_stamp:
-            claim = _read_claim(claim_path)
+            claim = read_claim(claim_path)
             refused_stamp = stamp
         if claim is None:
             clock.pause(poll_interval_seconds)

@@ -1,13 +1,17 @@
 import json
+import os
+import signal
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from imbue.mngr_latchkey.core import Latchkey
+from imbue.mngr_latchkey.github_app import GithubAppInstallationOutcome
 from pydantic import JsonValue
 
 from auth_sandbox.errors import MissingMaterialError, RegistrationRefusedError
 from auth_sandbox.latchkey_adapter import LatchkeyAdapter, SubprocessLatchkeyRunner
+from auth_sandbox.mock_latchkey_test import FakeScreenBrowser
 from auth_sandbox.template_config import render_template_config
 
 _API_NAME = "custom_https_api_example_com"
@@ -51,6 +55,7 @@ def _adapter(
     )
     return LatchkeyAdapter(
         latchkey=Latchkey(latchkey_directory=directory),
+        screen_browser=FakeScreenBrowser(),
         fetch_json=(published or {}).get,
     )
 
@@ -188,7 +193,8 @@ def test_initialize_merges_minds_config_without_running_latchkey(
     adapter = LatchkeyAdapter(
         latchkey=Latchkey(
             latchkey_binary="/nonexistent/latchkey", latchkey_directory=tmp_path
-        )
+        ),
+        screen_browser=FakeScreenBrowser(),
     )
 
     adapter.initialize()
@@ -196,6 +202,162 @@ def test_initialize_merges_minds_config_without_running_latchkey(
     config = _config(tmp_path)
     assert config["browser"] == {"executablePath": "/x"}
     assert "registeredServices" in config
+
+
+_INSTALLATIONS_READ = (
+    "--account octocat curl --silent --show-error"
+    " https://api.github.com/user/installations?per_page=1"
+)
+_NOT_INSTALLED = '{"total_count": 0, "installations": []}'
+_INSTALLED = '{"total_count": 1, "installations": [{"id": 7}]}'
+
+
+def _github_adapter(
+    tmp_path: Path, installations: list[str], screen_browser: FakeScreenBrowser
+) -> LatchkeyAdapter:
+    """An adapter over a stand-in ``latchkey`` that logs each invocation and answers the reads of a GitHub
+    account's installations with ``installations`` in turn, the last one from then on; ``fail`` is a read GitHub
+    does not answer."""
+    answers = tmp_path / "installations"
+    answers.write_text("".join(f"{answer}\n" for answer in installations))
+    executable = tmp_path / "bin" / "latchkey"
+    executable.parent.mkdir()
+    executable.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s\\n" "$*" >> "{tmp_path / "argv.log"}"\n'
+        'case "$1 $2" in\n'
+        "  '--account octocat')\n"
+        f'    reads=$(grep -c " curl " "{tmp_path / "argv.log"}")\n'
+        f'    answer=$(sed -n "${{reads}}p" "{answers}")\n'
+        f'    [ -n "$answer" ] || answer=$(tail -n 1 "{answers}")\n'
+        '    [ "$answer" = fail ] && { echo "curl: (6) Could not resolve host" >&2; exit 6; }\n'
+        '    echo "$answer" ;;\n'
+        "  'auth clear')\n"
+        '    [ ! -e "$LATCHKEY_DIRECTORY/locked" ] || { echo "Error: the store is locked" >&2; exit 1; } ;;\n'
+        "esac\n"
+    )
+    executable.chmod(0o755)
+    directory = tmp_path / "latchkey"
+    directory.mkdir()
+    return LatchkeyAdapter(
+        latchkey=Latchkey(
+            latchkey_binary=str(executable), latchkey_directory=directory
+        ),
+        screen_browser=screen_browser,
+        installation_poll_interval_seconds=0.01,
+    )
+
+
+def _invocations(tmp_path: Path) -> list[str]:
+    return (tmp_path / "argv.log").read_text().splitlines()
+
+
+def test_an_account_whose_app_is_installed_already_is_not_waited_for_and_opens_no_page(
+    tmp_path: Path,
+) -> None:
+    screen_browser = FakeScreenBrowser()
+    adapter = _github_adapter(tmp_path, [_INSTALLED], screen_browser)
+
+    outcome = adapter.wait_for_github_app_installation("octocat", 60.0)
+
+    assert outcome == GithubAppInstallationOutcome.INSTALLED
+    # The installations are read as the account, through latchkey.
+    assert _invocations(tmp_path) == [_INSTALLATIONS_READ]
+    assert screen_browser.opened_urls == []
+
+
+def test_the_apps_page_is_shown_on_the_screen_until_the_app_is_installed(
+    tmp_path: Path,
+) -> None:
+    screen_browser = FakeScreenBrowser()
+    adapter = _github_adapter(
+        tmp_path, [_NOT_INSTALLED, _NOT_INSTALLED, _INSTALLED], screen_browser
+    )
+
+    outcome = adapter.wait_for_github_app_installation("octocat", 60.0)
+
+    assert outcome == GithubAppInstallationOutcome.INSTALLED
+    assert _invocations(tmp_path) == [_INSTALLATIONS_READ] * 3
+    assert screen_browser.opened_urls == ["https://github.com/apps/imbue-studio"]
+    # The page's browser is closed once the wait is over.
+    assert screen_browser.close_count == 1
+    assert screen_browser.is_open is False
+
+
+def test_an_app_that_is_not_installed_in_time_ends_the_wait_and_closes_its_page(
+    tmp_path: Path,
+) -> None:
+    screen_browser = FakeScreenBrowser()
+    adapter = _github_adapter(tmp_path, [_NOT_INSTALLED], screen_browser)
+
+    outcome = adapter.wait_for_github_app_installation("octocat", 0.05)
+
+    assert outcome == GithubAppInstallationOutcome.NOT_INSTALLED
+    assert screen_browser.opened_urls == ["https://github.com/apps/imbue-studio"]
+    assert screen_browser.is_open is False
+
+
+def test_an_app_is_waited_for_even_when_no_browser_takes_its_page(
+    tmp_path: Path,
+) -> None:
+    screen_browser = FakeScreenBrowser(is_browser_started=False)
+    adapter = _github_adapter(tmp_path, [_NOT_INSTALLED, _INSTALLED], screen_browser)
+
+    outcome = adapter.wait_for_github_app_installation("octocat", 60.0)
+
+    assert outcome == GithubAppInstallationOutcome.INSTALLED
+
+
+def test_installations_github_does_not_answer_are_not_waited_for(
+    tmp_path: Path,
+) -> None:
+    screen_browser = FakeScreenBrowser()
+    adapter = _github_adapter(tmp_path, ["fail"], screen_browser)
+
+    outcome = adapter.wait_for_github_app_installation("octocat", 60.0)
+
+    assert outcome == GithubAppInstallationOutcome.NOT_CHECKED
+    assert screen_browser.opened_urls == []
+
+
+def test_a_sigterm_ends_the_wait_for_the_app_and_not_the_program(
+    tmp_path: Path,
+) -> None:
+    handler_before = signal.getsignal(signal.SIGTERM)
+    # The service's cancel arrives while the app's page is on the Screen.
+    screen_browser = FakeScreenBrowser(
+        on_open_page=lambda: os.kill(os.getpid(), signal.SIGTERM)
+    )
+    adapter = _github_adapter(tmp_path, [_NOT_INSTALLED], screen_browser)
+
+    outcome = adapter.wait_for_github_app_installation("octocat", 60.0)
+
+    assert outcome == GithubAppInstallationOutcome.CANCELLED
+    assert screen_browser.is_open is False
+    # Outside the wait a SIGTERM ends the program as before.
+    assert signal.getsignal(signal.SIGTERM) == handler_before
+
+
+def test_clearing_an_account_removes_that_one_account_from_the_store(
+    tmp_path: Path,
+) -> None:
+    adapter = _github_adapter(tmp_path, [_INSTALLED], FakeScreenBrowser())
+
+    assert adapter.clear_account("github", "octocat") == (True, "")
+
+    assert _invocations(tmp_path) == ["auth clear -y github --account octocat"]
+
+
+def test_an_account_latchkey_cannot_clear_is_answered_with_its_reason(
+    tmp_path: Path,
+) -> None:
+    adapter = _github_adapter(tmp_path, [_INSTALLED], FakeScreenBrowser())
+    (tmp_path / "latchkey" / "locked").write_text("")
+
+    is_cleared, detail = adapter.clear_account("github", "octocat")
+
+    assert is_cleared is False
+    assert detail == "Error: the store is locked"
 
 
 def test_the_runner_answers_what_the_command_printed_and_how_it_exited(

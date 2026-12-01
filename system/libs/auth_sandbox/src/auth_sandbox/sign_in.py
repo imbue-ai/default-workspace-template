@@ -4,16 +4,27 @@ service that it ended.
 The service starts one sign-in as a program of its own and reads its outcome from a file the program writes as its
 last act. A sign-in has succeeded only when the sandbox's store then holds exactly one account of the service: that
 account is the one the web client carries to the workspace's machine.
+
+A GitHub sign-in authorizes the GitHub app Imbue Studio provides, whose tokens reach only the users and
+organizations the app is installed on. So an account it stored is held until the app is installed for it, with the
+app's page on the Screen meanwhile, and an account whose app is not installed in time is removed again: it could do
+nothing on the machine, and would read as connected there.
 """
 
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
+from typing import Final, assert_never
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
-from imbue.mngr_latchkey.core import LATCHKEY_AUTH_OPTION_BROWSER
+from imbue.mngr_latchkey.core import (
+    GITHUB_SERVICE_NAME,
+    LATCHKEY_AUTH_OPTION_BROWSER,
+    LATCHKEY_CREDENTIAL_TYPE_OAUTH,
+    STUDIO_GITHUB_APP_INSTALL_URL,
+)
+from imbue.mngr_latchkey.github_app import GithubAppInstallationOutcome
 from loguru import logger
 from pydantic import Field, JsonValue, ValidationError
 
@@ -22,7 +33,11 @@ from auth_sandbox.errors import (
     RegistrationRefusedError,
     SignInRequestError,
 )
-from auth_sandbox.interfaces import LatchkeyRunnerInterface, SignInLatchkeyInterface
+from auth_sandbox.interfaces import (
+    ClockInterface,
+    LatchkeyRunnerInterface,
+    SignInLatchkeyInterface,
+)
 from auth_sandbox.runtime_files import write_private_file
 from auth_sandbox.store_queries import describe_service, stored_accounts
 
@@ -32,6 +47,8 @@ _SERVICE_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9_-]*
 _MAX_SERVICE_NAME_LENGTH: Final[int] = 300
 _MAX_ACCOUNT_LENGTH: Final[int] = 300
 _NO_CREDENTIAL_STORED: Final[str] = "latchkey stored no credential"
+# How latchkey's listing of the stored accounts names the kind of credential an account holds.
+_CREDENTIAL_TYPE_FIELD: Final[str] = "credentialType"
 
 
 class SignInRequest(FrozenModel):
@@ -149,8 +166,73 @@ def outcome_for_stored_accounts(
     return SignInOutcome(is_signed_in=True, account=account, detail=None)
 
 
+@pure
+def is_signed_in_through_github_app(
+    service_name: str,
+    # One account of the service, as latchkey lists it.
+    stored_account: JsonValue,
+) -> bool:
+    """Whether a stored account holds the tokens of the GitHub app, which reach nothing until the app is installed.
+
+    A GitHub account that holds a token latchkey created is of another credential type and has no installations to
+    wait on, and no other service signs in through an app of this kind.
+    """
+    return (
+        service_name == GITHUB_SERVICE_NAME
+        and isinstance(stored_account, Mapping)
+        and stored_account.get(_CREDENTIAL_TYPE_FIELD) == LATCHKEY_CREDENTIAL_TYPE_OAUTH
+    )
+
+
 def _failed(detail: str) -> SignInOutcome:
     return SignInOutcome(is_signed_in=False, account=None, detail=detail)
+
+
+def _hold_until_github_app_is_installed(
+    latchkey: SignInLatchkeyInterface,
+    account: str,
+    clock: ClockInterface,
+    # When the sign-in has to have ended, in unix seconds.
+    deadline: float,
+) -> SignInOutcome:
+    """Have the owner install the GitHub app the account authorized, and say how the sign-in ended with that.
+
+    An account whose sign-in is given up on is removed from the store, so that a later sign-in in the same sandbox
+    again leaves exactly one account there.
+    """
+    installation = latchkey.wait_for_github_app_installation(
+        account, max(deadline - clock.now(), 0.0)
+    )
+    match installation:
+        case (
+            GithubAppInstallationOutcome.INSTALLED
+            | GithubAppInstallationOutcome.NOT_CHECKED
+        ):
+            return SignInOutcome(is_signed_in=True, account=account, detail=None)
+        case (
+            GithubAppInstallationOutcome.NOT_INSTALLED
+            | GithubAppInstallationOutcome.CANCELLED
+        ):
+            is_cleared, clear_detail = latchkey.clear_account(
+                GITHUB_SERVICE_NAME, account
+            )
+            if not is_cleared:
+                logger.error(
+                    "The account {!r} of {} could not be removed: {}",
+                    account,
+                    GITHUB_SERVICE_NAME,
+                    clear_detail,
+                )
+            if installation == GithubAppInstallationOutcome.CANCELLED:
+                return _failed(
+                    "The sign-in was ended before the Imbue Studio GitHub app was installed."
+                )
+            return _failed(
+                f"The Imbue Studio GitHub app was not installed for '{account}' in time. Install it at"
+                f" {STUDIO_GITHUB_APP_INSTALL_URL} and sign in again."
+            )
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _describe_for_sign_in(
@@ -175,12 +257,16 @@ def run_sign_in(
     latchkey_binary: str,
     environment: Mapping[str, str],
     browser_state_path: Path,
+    clock: ClockInterface,
+    # When the sign-in has to have ended, in unix seconds: what bounds a wait on the owner after the browser's.
+    deadline: float,
 ) -> SignInOutcome:
     """Run one browser sign-in against the sandbox's store and say how it ended.
 
     The config merge keeps the template's browser entry. A service the machine registered itself is written into
     the config first, so latchkey can describe it and sign in to it. A new account's sign-in removes the browser
-    state the session installed before the browser starts.
+    state the session installed before the browser starts. A GitHub account that was signed in to through the
+    GitHub app is then held until that app is installed for it.
 
     Raises:
         MissingMaterialError: when ``latchkey`` itself cannot be run.
@@ -213,7 +299,14 @@ def run_sign_in(
         )
     except LatchkeyCommandError as e:
         return _failed(str(e))
-    return outcome_for_stored_accounts(request.service, accounts)
+    outcome = outcome_for_stored_accounts(request.service, accounts)
+    if outcome.account is None or not is_signed_in_through_github_app(
+        request.service, accounts[outcome.account]
+    ):
+        return outcome
+    return _hold_until_github_app_is_installed(
+        latchkey, outcome.account, clock, deadline
+    )
 
 
 def write_outcome(path: Path, outcome: SignInOutcome) -> None:

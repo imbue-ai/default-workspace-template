@@ -20,6 +20,7 @@ from auth_sandbox.testing import (
     build_service_app,
     claim,
     latchkey_on_path,
+    node_on_path,
 )
 from flask import Flask
 from flask.testing import FlaskClient
@@ -40,6 +41,8 @@ def fake_sign_in(tmp_path: Path) -> FakeSignInFiles:
         plan_path=tmp_path / "sign-in-plan.json",
         record_path=tmp_path / "sign-in-record.json",
         release_path=tmp_path / "sign-in-release",
+        installation_record_path=tmp_path / "installation-wait-record.json",
+        installation_release_path=tmp_path / "installation-wait-release",
     )
 
 
@@ -105,6 +108,16 @@ def latchkey_binary() -> str:
     binary = latchkey_on_path()
     if binary is None:
         pytest.skip("no latchkey on PATH")
+    return binary
+
+
+@pytest.fixture
+def node_binary() -> str:
+    """The ``node`` on PATH, for the tests that run the script a page is shown with; they are skipped where there
+    is none."""
+    binary = node_on_path()
+    if binary is None:
+        pytest.skip("no node on PATH")
     return binary
 
 

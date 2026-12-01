@@ -1,4 +1,5 @@
 import re
+import shlex
 import subprocess
 import sys
 import tomllib
@@ -18,6 +19,7 @@ from auth_sandbox.image_build import (
     LIBRARY_SOURCE_DIR,
     RENDER_CONFIG_COMMAND,
     SANDBOX_COMMANDS,
+    SCREEN_PAGE_SCRIPT_LOCATION,
     SERVICE_COMMAND,
     SIGN_IN_BROWSER_SOURCE,
     SIGN_IN_PACKAGES_CHECK,
@@ -68,7 +70,12 @@ def test_build_steps_seed_then_screen_then_the_sign_in_pieces_each_checked() -> 
     )
     assert commands[5].startswith("/opt/auth-sandbox/venv/bin/python -c ")
     assert commands[5].endswith(" 3.27.0")
-    install = commands[6]
+    # The script a page is shown with is the installed library's own, checked against the latchkey on PATH.
+    assert commands[6] == (
+        f's="$(/opt/auth-sandbox/venv/bin/python -c {shlex.quote(SCREEN_PAGE_SCRIPT_LOCATION)})"'
+        ' && node "$s" --check "$(command -v latchkey)"'
+    )
+    install = commands[7]
     assert (
         f"install -m 0755 /home/user/workspace/{BOOT_SCRIPT_SOURCE} /opt/auth-sandbox/boot.sh"
         in install
@@ -88,17 +95,17 @@ def test_build_steps_seed_then_screen_then_the_sign_in_pieces_each_checked() -> 
     # Nothing is linked onto PATH: no caller names a command for a sandbox to run.
     assert "ln -s" not in install
     assert "/usr/local/bin" not in install
-    assert commands[7] == (
+    assert commands[8] == (
         "/opt/auth-sandbox/venv/bin/auth-sandbox-render-config"
         " --browser-executable /opt/auth-sandbox/sign-in-browser.sh /opt/auth-sandbox/config.json"
     )
-    assert "latchkey ensure-browser --source existing-config" in commands[8]
-    assert "LATCHKEY_ENCRYPTION_KEY=" in commands[8]
+    assert "latchkey ensure-browser --source existing-config" in commands[9]
+    assert "LATCHKEY_ENCRYPTION_KEY=" in commands[9]
     # The plugins land beside the template config, under the name latchkey reads them by.
-    assert commands[9] == (
+    assert commands[10] == (
         "/opt/auth-sandbox/venv/bin/auth-sandbox-install-plugins /opt/auth-sandbox"
     )
-    assert len(commands) == 11
+    assert len(commands) == 12
 
 
 def test_build_steps_check_every_plugin_service_from_a_directory_laid_out_as_the_boot_lays_one_out() -> (
@@ -191,6 +198,25 @@ def test_run_build_stops_at_the_first_failing_step_and_never_snapshots() -> None
         run_build(sandbox, _SETTINGS)
     assert len(sandbox.commands) == 4
     assert sandbox.snapshot_count == 0
+
+
+def test_the_build_finds_the_script_a_page_is_shown_with_in_the_installed_library() -> (
+    None
+):
+    located = subprocess.run(
+        [sys.executable, "-c", SCREEN_PAGE_SCRIPT_LOCATION],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert located.returncode == 0, located.stderr
+    script = Path(located.stdout.strip())
+    assert script.is_file()
+    assert (
+        script == _REPO_ROOT / LIBRARY_SOURCE_DIR / "src" / "auth_sandbox" / script.name
+    )
+    # A file of the package, so the wheel the image installs carries it.
+    assert script.suffix == ".mjs"
 
 
 def test_the_sign_in_packages_check_refuses_a_latchkey_below_the_floor_the_venv_enforces() -> (

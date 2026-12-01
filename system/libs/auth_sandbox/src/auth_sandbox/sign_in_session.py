@@ -7,14 +7,11 @@ memory and learns that the program ended when it is next asked, from the outcome
 """
 
 import json
-import os
-import signal
 import subprocess
 import threading
 from collections.abc import Mapping
 from typing import Final
 
-import psutil
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -22,6 +19,7 @@ from loguru import logger
 from pydantic import Field, PrivateAttr
 
 from auth_sandbox.errors import AuthSandboxError
+from auth_sandbox.process_tree import terminate_process_tree
 from auth_sandbox.runtime_files import SandboxPaths, write_private_file
 from auth_sandbox.session import (
     SessionMaterial,
@@ -91,43 +89,6 @@ class SignInResult(FrozenModel):
     account: str = Field(description="The one account the sign-in stored")
     store: bytes = Field(description="The store's credentials.json.enc")
     data_format_version: bytes = Field(description="The store's data-format-version")
-
-
-def _terminate_process_tree(
-    process: subprocess.Popen[bytes], grace_seconds: float
-) -> None:
-    """End a sign-in program, its process group, and everything it started.
-
-    Playwright starts the browser in a process group of its own, so the program's group alone would leave the
-    browser running: every descendant is signalled itself as well. Each gets a SIGTERM and ``grace_seconds`` to close,
-    and what is left then is killed.
-    """
-    try:
-        leader = psutil.Process(process.pid)
-        processes = [leader, *leader.children(recursive=True)]
-    except psutil.NoSuchProcess:
-        processes = []
-    _signal_group(process.pid, signal.SIGTERM)
-    for descendant in processes:
-        try:
-            descendant.terminate()
-        except psutil.NoSuchProcess:
-            pass
-    _, alive = psutil.wait_procs(processes, timeout=grace_seconds)
-    for survivor in alive:
-        try:
-            survivor.kill()
-        except psutil.NoSuchProcess:
-            pass
-    _signal_group(process.pid, signal.SIGKILL)
-    process.wait()
-
-
-def _signal_group(group_id: int, signal_number: signal.Signals) -> None:
-    try:
-        os.killpg(group_id, signal_number)
-    except ProcessLookupError:
-        pass
 
 
 class SandboxSession(MutableModel):
@@ -211,7 +172,7 @@ class SandboxSession(MutableModel):
             self._refresh_locked()
             if self._state != SignInState.RUNNING or self._process is None:
                 return
-            _terminate_process_tree(self._process, self.stop_grace_seconds)
+            terminate_process_tree(self._process, self.stop_grace_seconds)
             self._process = None
             self._state = SignInState.CANCELLED
             self._detail = None

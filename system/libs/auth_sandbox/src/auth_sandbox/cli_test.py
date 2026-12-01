@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 from contextlib import ExitStack
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx2
@@ -13,6 +14,7 @@ from click.testing import CliRunner
 from flask import Flask
 from flask.testing import FlaskClient
 from imbue.mngr.utils.polling import wait_for
+from imbue.mngr_latchkey.core import STUDIO_GITHUB_APP_CLIENT_ID
 from pydantic import SecretStr
 
 from auth_sandbox.cli import (
@@ -30,9 +32,11 @@ from auth_sandbox.session import SessionSettings
 from auth_sandbox.sign_in import SignInOutcome, read_outcome
 from auth_sandbox.sign_in_program import EXIT_FAILED, EXIT_MISSING_MATERIAL
 from auth_sandbox.sign_in_session import SandboxSession, SignInState
+from auth_sandbox.template_config import render_template_config
 from auth_sandbox.testing import (
     CHROME_ORIGIN,
     CONTROL_TOKEN,
+    GITHUB_APP_LISTING,
     LATCHKEY_KEY,
     REAL_SIGN_IN_COMMAND,
     SIGN_IN_WAIT_SECONDS,
@@ -44,7 +48,9 @@ from auth_sandbox.testing import (
     is_process_gone,
     put_session,
     sign_in_body,
+    wait_for_a_shown_page,
     wait_for_sign_in_to_end,
+    write_fake_latchkey_browser_modules,
 )
 
 _NO_SETTINGS = '{"fingerprint_seed": null, "timezone": null}'
@@ -53,6 +59,16 @@ _NO_SETTINGS = '{"fingerprint_seed": null, "timezone": null}'
 # by its digits and not by where the line ends.
 _SERVING_LINE = re.compile(r"Serving at 127\.0\.0\.1:(\d+)")
 _AWS_INFO = {"type": "built-in", "authOptions": ["set"], "credentials": {}}
+_GITHUB_INFO = {
+    "type": "built-in",
+    "authOptions": ["browser", "set"],
+    "credentials": {},
+}
+_INSTALLATIONS_READ = (
+    "--account octocat curl --silent --show-error"
+    " https://api.github.com/user/installations?per_page=1"
+)
+_SIGN_IN_BROWSER = Path("/opt/auth-sandbox/sign-in-browser.sh")
 _REAL_SERVICE_COMMAND = (
     sys.executable,
     "-c",
@@ -71,9 +87,11 @@ def _stub_latchkey(
     services_info: str,
     auth_list: str = json.dumps(SLACK_LISTING),
     auth_browser: str = "exit 0",
+    installations: str = "exit 0",
 ) -> Path:
     """A stand-in ``latchkey`` that logs each invocation (and whether the store held a browser state then) and
-    answers ``services info``, ``auth list`` and ``auth browser`` as told."""
+    answers ``services info``, ``auth list``, ``auth browser`` and a read of the account octocat's GitHub app
+    installations as told."""
     executable = tmp_path / "bin" / "latchkey"
     executable.parent.mkdir()
     log = tmp_path / "argv.log"
@@ -85,6 +103,7 @@ def _stub_latchkey(
         f"  'services info') {services_info} ;;\n"
         f"  'auth list') echo '{auth_list}' ;;\n"
         f"  'auth browser') {auth_browser} ;;\n"
+        f"  '--account octocat') {installations} ;;\n"
         "esac\n"
     )
     executable.chmod(0o755)
@@ -316,6 +335,99 @@ def test_a_registration_that_is_not_its_origins_fails_the_sign_in_and_launches_n
     assert "custom_https_api_example_com" not in config["registeredServices"]
 
 
+def _github_stub_latchkey(tmp_path: Path, installation_count: int) -> Path:
+    """A stand-in ``latchkey`` whose GitHub sign-in stores the account octocat with the GitHub app's tokens, and
+    which answers that account's installations with ``installation_count``. Stand-ins for the modules a page is
+    shown with are beside it, recording to ``screen-page.jsonl``."""
+    latchkey = _stub_latchkey(
+        tmp_path,
+        f"echo '{json.dumps(_GITHUB_INFO)}'",
+        auth_list=json.dumps(GITHUB_APP_LISTING),
+        installations=f"echo '{json.dumps({'total_count': installation_count})}'",
+    )
+    write_fake_latchkey_browser_modules(latchkey.parent, tmp_path / "screen-page.jsonl")
+    return latchkey
+
+
+def _booted(paths: SandboxPaths) -> None:
+    """The template config the boot script copies into the sandbox's latchkey directory."""
+    (paths.latchkey_directory / "config.json").write_text(
+        render_template_config(_SIGN_IN_BROWSER, datetime.now(timezone.utc))
+    )
+
+
+def test_a_github_sign_in_authorizes_the_app_in_latchkeys_own_browser_and_reads_its_installations(
+    tmp_path: Path, sandbox_paths: SandboxPaths
+) -> None:
+    _installed_session(sandbox_paths)
+    latchkey = _github_stub_latchkey(tmp_path, installation_count=1)
+
+    exit_code, outcome, _ = _sign_in(sandbox_paths, latchkey, "github")
+
+    assert exit_code == 0
+    assert outcome == SignInOutcome(is_signed_in=True, account="octocat", detail=None)
+    described, prepared, signed_in, listed, installations = _invocations(tmp_path)
+    assert described == "services info github --offline [absent]"
+    # The GitHub app Imbue Studio provides is registered first, so the sign-in authorizes it.
+    assert prepared.startswith("auth prepare github {")
+    preparation = json.loads(
+        prepared.removeprefix("auth prepare github ").removesuffix(" [absent]")
+    )
+    assert preparation["clientId"] == STUDIO_GITHUB_APP_CLIENT_ID
+    # The browser latchkey drives on the Screen: a sandbox has no system browser, and none is asked for.
+    assert signed_in == "auth browser github --strict [absent]"
+    assert listed == "auth list --offline [absent]"
+    assert installations == f"{_INSTALLATIONS_READ} [absent]"
+    # The app is installed, so its page is never shown.
+    assert not (tmp_path / "screen-page.jsonl").exists()
+
+
+def test_a_github_sign_in_whose_time_is_up_fails_without_its_app_and_removes_the_account(
+    tmp_path: Path, sandbox_paths: SandboxPaths, node_binary: str
+) -> None:
+    _installed_session(sandbox_paths)
+    _booted(sandbox_paths)
+    latchkey = _github_stub_latchkey(tmp_path, installation_count=0)
+    # A claim that is over leaves the sign-in no time to wait for the app.
+    claim_file = tmp_path / "auth-sandbox-claim.json"
+    claim_file.write_text(
+        json.dumps(
+            {
+                "control_token_sha256": "fedcba9876543210" * 4,
+                "screen_token_sha256": "0123456789abcdef" * 4,
+                "expires_at": 1,
+            }
+        )
+    )
+
+    exit_code, outcome, _ = _sign_in(
+        sandbox_paths, latchkey, "github", "--claim-file", str(claim_file)
+    )
+
+    assert exit_code == EXIT_FAILED
+    assert outcome == SignInOutcome(
+        is_signed_in=False,
+        account=None,
+        detail=(
+            "The Imbue Studio GitHub app was not installed for 'octocat' in time. Install it at"
+            " https://github.com/apps/imbue-studio and sign in again."
+        ),
+    )
+    # The app's page was shown in the sandbox's sign-in browser, and its browser is gone with the wait.
+    launched, shown = wait_for_a_shown_page(tmp_path / "screen-page.jsonl")
+    assert launched["options"] == {
+        "browserStatePath": str(sandbox_paths.latchkey_browser_state_path),
+        "executablePath": str(_SIGN_IN_BROWSER),
+    }
+    assert shown["url"] == "https://github.com/apps/imbue-studio"
+    script_pid = launched["pid"]
+    assert isinstance(script_pid, int)
+    assert is_process_gone(script_pid)
+    assert (
+        _invocations(tmp_path)[-1] == "auth clear -y github --account octocat [absent]"
+    )
+
+
 def _real_session(paths: SandboxPaths, latchkey: Path) -> SandboxSession:
     return SandboxSession(
         paths=paths,
@@ -389,6 +501,47 @@ def test_cancelling_ends_the_real_sign_in_program_and_the_latchkey_it_runs(
         assert cancelled.status_code == 200
         assert is_process_gone(latchkey_pid)
         assert session.sign_in_status().state == SignInState.CANCELLED
+    finally:
+        session.shut_down()
+
+
+def test_cancelling_a_github_sign_in_that_waits_for_its_app_closes_the_apps_page_and_removes_the_account(
+    tmp_path: Path, sandbox_paths: SandboxPaths, node_binary: str
+) -> None:
+    _booted(sandbox_paths)
+    latchkey = _github_stub_latchkey(tmp_path, installation_count=0)
+    # The program ends by itself once it is told to stop, well within the time it is given here.
+    session = SandboxSession(
+        paths=sandbox_paths,
+        sign_in_command=REAL_SIGN_IN_COMMAND,
+        base_environment={**os.environ, LATCHKEY_BINARY_ENV_VAR: str(latchkey)},
+        stop_grace_seconds=SIGN_IN_WAIT_SECONDS,
+    )
+    client = _client(session, sandbox_paths)
+    put_session(client)
+    try:
+        client.post(
+            "/sign-in",
+            json=sign_in_body(service="github"),
+            headers=bearer(CONTROL_TOKEN),
+        )
+        launched, shown = wait_for_a_shown_page(tmp_path / "screen-page.jsonl")
+        assert shown["url"] == "https://github.com/apps/imbue-studio"
+        assert launched["key"] == LATCHKEY_KEY
+        script_pid = launched["pid"]
+        assert isinstance(script_pid, int)
+        assert not is_process_gone(script_pid)
+        assert session.sign_in_status().state == SignInState.RUNNING
+
+        cancelled = client.post("/sign-in/cancel", headers=bearer(CONTROL_TOKEN))
+
+        assert cancelled.status_code == 200
+        assert session.sign_in_status().state == SignInState.CANCELLED
+        assert is_process_gone(script_pid)
+        # The program removed the account before it went, so the owner may sign in as another one here.
+        assert _invocations(tmp_path)[-1].startswith(
+            "auth clear -y github --account octocat "
+        )
     finally:
         session.shut_down()
 

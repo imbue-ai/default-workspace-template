@@ -1,13 +1,16 @@
 """The real implementations: ``imbue.mngr_latchkey`` behind the sign-in interface, a subprocess behind the latchkey
 runner, and the machine's clock."""
 
+import signal
 import subprocess
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from typing import Final
 
 import httpx2
+from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.mngr_latchkey.catalog_registrations import (
     hold_mcp_sign_in_to_what_its_server_publishes,
     registered_service_entry_from_catalog_registration,
@@ -20,6 +23,11 @@ from imbue.mngr_latchkey.core import (
 from imbue.mngr_latchkey.custom_services import (
     CustomServiceError,
     is_mcp_login_registration,
+)
+from imbue.mngr_latchkey.github_app import (
+    GithubAppInstallationOutcome,
+    GithubAppInstallationWait,
+    wait_for_github_app_installation,
 )
 from imbue.mngr_latchkey.mcp_metadata import FetchJson
 from loguru import logger
@@ -34,6 +42,7 @@ from auth_sandbox.interfaces import (
     ClockInterface,
     FinishedCommand,
     LatchkeyRunnerInterface,
+    ScreenBrowserInterface,
     SignInLatchkeyInterface,
 )
 from auth_sandbox.template_config import merge_minds_config
@@ -42,6 +51,8 @@ from auth_sandbox.template_config import merge_minds_config
 _QUERY_TIMEOUT_SECONDS: Final[float] = 60.0
 # How long one well-known document may take, as on the desktop. Two or three are read for one registration.
 _WELL_KNOWN_TIMEOUT_SECONDS: Final[float] = 5.0
+# How long to leave between two reads of a GitHub account's app installations, as on the desktop.
+GITHUB_APP_INSTALLATION_POLL_SECONDS: Final[float] = 3.0
 
 
 def fetch_well_known_json(url: str) -> JsonValue:
@@ -66,6 +77,22 @@ def fetch_well_known_json(url: str) -> JsonValue:
         return None
 
 
+@contextmanager
+def _set_by_sigterm(shutdown_event: ShutdownEvent) -> Generator[None, None, None]:
+    """Have a SIGTERM set the event instead of ending the process, for the block.
+
+    The service ends a sign-in by sending its program a SIGTERM and killing what is left a few seconds later. A wait
+    that ends on the signal leaves the program those seconds to undo what the sign-in stored.
+    """
+    previous_handler = signal.signal(
+        signal.SIGTERM, lambda _signal_number, _frame: shutdown_event.set()
+    )
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
+
+
 class LatchkeyAdapter(SignInLatchkeyInterface):
     """The desktop's ``Latchkey`` wrapper, pointed at the sandbox's directory.
 
@@ -78,10 +105,19 @@ class LatchkeyAdapter(SignInLatchkeyInterface):
         frozen=True,
         description="The wrapper, built with the sandbox's directory and binary",
     )
+    screen_browser: ScreenBrowserInterface = Field(
+        frozen=True,
+        description="What shows a page on the Screen once latchkey's own browser has closed",
+    )
     fetch_json: FetchJson = Field(
         default=fetch_well_known_json,
         frozen=True,
         description="What reads the documents an MCP server publishes its sign-in in",
+    )
+    installation_poll_interval_seconds: float = Field(
+        default=GITHUB_APP_INSTALLATION_POLL_SECONDS,
+        frozen=True,
+        description="How long to leave between two reads of a GitHub account's app installations",
     )
 
     def initialize(self) -> None:
@@ -109,6 +145,23 @@ class LatchkeyAdapter(SignInLatchkeyInterface):
 
     def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
         return self.latchkey.auth_browser(service_name, account=account)
+
+    def wait_for_github_app_installation(
+        self, account: str, timeout_seconds: float
+    ) -> GithubAppInstallationOutcome:
+        shutdown_event = ShutdownEvent.build_root()
+        wait = GithubAppInstallationWait(
+            open_url_in_browser=self.screen_browser.open_page,
+            timeout_seconds=timeout_seconds,
+            poll_interval_seconds=self.installation_poll_interval_seconds,
+        )
+        with _set_by_sigterm(shutdown_event), closing(self.screen_browser):
+            return wait_for_github_app_installation(
+                self.latchkey, account, shutdown_event, wait
+            )
+
+    def clear_account(self, service_name: str, account: str) -> tuple[bool, str]:
+        return self.latchkey.auth_clear(service_name, account=account)
 
 
 class SubprocessLatchkeyRunner(LatchkeyRunnerInterface):

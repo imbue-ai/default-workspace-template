@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.mngr_latchkey.github_app import GithubAppInstallationOutcome
 from imbue.mngr_latchkey.service_plugins import (
     PluginService,
     ServicePlugin,
@@ -23,6 +24,7 @@ from auth_sandbox.interfaces import (
     ClockInterface,
     FinishedCommand,
     LatchkeyRunnerInterface,
+    ScreenBrowserInterface,
     ScreenProbeInterface,
     SignInLatchkeyInterface,
 )
@@ -78,6 +80,23 @@ class FakeLatchkey(SignInLatchkeyInterface):
     browser_calls: list[tuple[str, str | None]] = Field(
         default_factory=list, description="(service, account) per call"
     )
+    installation_outcome: GithubAppInstallationOutcome = Field(
+        default=GithubAppInstallationOutcome.INSTALLED,
+        description="How wait_for_github_app_installation ends",
+    )
+    on_installation_wait: Callable[[], None] | None = Field(
+        default=None,
+        description="What stands for the owner at the app's page: run while the wait is in progress",
+    )
+    installation_waits: list[tuple[str, float]] = Field(
+        default_factory=list, description="(account, timeout in seconds) per wait"
+    )
+    clear_refusal: str | None = Field(
+        default=None, description="Why clear_account fails, when it does"
+    )
+    cleared_accounts: list[tuple[str, str]] = Field(
+        default_factory=list, description="(service, account) per clear"
+    )
 
     def initialize(self) -> None:
         self.initialized_count += 1
@@ -94,6 +113,45 @@ class FakeLatchkey(SignInLatchkeyInterface):
         if self.on_auth_browser is not None:
             self.on_auth_browser()
         return self.is_sign_in_stored, self.sign_in_detail
+
+    def wait_for_github_app_installation(
+        self, account: str, timeout_seconds: float
+    ) -> GithubAppInstallationOutcome:
+        self.installation_waits.append((account, timeout_seconds))
+        if self.on_installation_wait is not None:
+            self.on_installation_wait()
+        return self.installation_outcome
+
+    def clear_account(self, service_name: str, account: str) -> tuple[bool, str]:
+        self.cleared_accounts.append((service_name, account))
+        return self.clear_refusal is None, self.clear_refusal or ""
+
+
+class FakeScreenBrowser(ScreenBrowserInterface):
+    """A Screen whose browser takes a page or not as the test says, and records what it was asked to show."""
+
+    is_browser_started: bool = Field(
+        default=True, description="Whether a browser starts for a page"
+    )
+    on_open_page: Callable[[], None] | None = Field(
+        default=None, description="What happens as a page is opened"
+    )
+    opened_urls: list[str] = Field(
+        default_factory=list, description="Every page asked for, in order"
+    )
+    is_open: bool = Field(default=False, description="Whether a page is being shown")
+    close_count: int = Field(default=0, description="How many times close ran")
+
+    def open_page(self, url: str) -> bool:
+        self.opened_urls.append(url)
+        self.is_open = self.is_browser_started
+        if self.on_open_page is not None:
+            self.on_open_page()
+        return self.is_browser_started
+
+    def close(self) -> None:
+        self.close_count += 1
+        self.is_open = False
 
 
 class RecordedRun(FrozenModel):

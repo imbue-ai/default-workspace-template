@@ -15,9 +15,11 @@ from pathlib import Path
 from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_latchkey.github_app import GithubAppInstallationOutcome
 from pydantic import Field, JsonValue
 
 from auth_sandbox.interfaces import FinishedCommand
+from auth_sandbox.latchkey_adapter import SystemClock
 from auth_sandbox.mock_latchkey_test import FakeLatchkey, FakeLatchkeyRunner
 from auth_sandbox.primitives import (
     TILION_COUNTRY_ENV_VAR,
@@ -74,6 +76,18 @@ class FakeSignInPlan(FrozenModel):
         default_factory=dict,
         description="Files the sign-in leaves in the latchkey directory, by name",
     )
+    installation_record_path: Path | None = Field(
+        default=None,
+        description="Where the program writes what a wait for the GitHub app was asked, once it waits",
+    )
+    installation_release_path: Path | None = Field(
+        default=None,
+        description="The wait for the GitHub app lasts until this file exists; None ends it at once",
+    )
+    installation_outcome: GithubAppInstallationOutcome = Field(
+        default=GithubAppInstallationOutcome.INSTALLED,
+        description="How the wait for the GitHub app ends",
+    )
 
 
 class FakeSignInRecord(FrozenModel):
@@ -98,10 +112,26 @@ class FakeSignInRecord(FrozenModel):
     )
 
 
+class FakeInstallationWaitRecord(FrozenModel):
+    """What one wait for the GitHub app asked of the stand-in, written while it waited."""
+
+    program_pid: int = Field(description="The sign-in program's process")
+    account: str = Field(description="The account whose app is waited for")
+    timeout_seconds: float = Field(description="How long the wait may last")
+
+
 def read_record(path: Path) -> FakeSignInRecord | None:
     """The record a sign-in left, or None while its browser has not opened."""
     try:
         return FakeSignInRecord.model_validate_json(path.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def read_installation_wait_record(path: Path) -> FakeInstallationWaitRecord | None:
+    """The record a wait for the GitHub app left, or None while no such wait has begun."""
+    try:
+        return FakeInstallationWaitRecord.model_validate_json(path.read_text())
     except FileNotFoundError:
         return None
 
@@ -116,6 +146,7 @@ def _build_fake_dependencies(
         is_sign_in_stored=plan.is_stored,
         sign_in_detail=plan.detail,
         registration_refusal=plan.registration_refusal,
+        installation_outcome=plan.installation_outcome,
     )
 
     def stand_for_the_browser() -> None:
@@ -148,7 +179,25 @@ def _build_fake_dependencies(
         for name, content in plan.store_files.items():
             (paths.latchkey_directory / name).write_text(content)
 
+    def stand_for_the_owner_at_the_apps_page() -> None:
+        account, timeout_seconds = latchkey.installation_waits[-1]
+        if plan.installation_record_path is not None:
+            record = FakeInstallationWaitRecord(
+                program_pid=os.getpid(),
+                account=account,
+                timeout_seconds=timeout_seconds,
+            )
+            write_private_file(
+                plan.installation_record_path, record.model_dump_json().encode("utf-8")
+            )
+        while (
+            plan.installation_release_path is not None
+            and not plan.installation_release_path.exists()
+        ):
+            threading.Event().wait(_RELEASE_POLL_SECONDS)
+
     latchkey.on_auth_browser = stand_for_the_browser
+    latchkey.on_installation_wait = stand_for_the_owner_at_the_apps_page
     runner = FakeLatchkeyRunner(
         answer_by_subcommand={
             "services info": FinishedCommand(
@@ -159,7 +208,9 @@ def _build_fake_dependencies(
             ),
         }
     )
-    return SignInDependencies(latchkey=latchkey, runner=runner, environment=environment)
+    return SignInDependencies(
+        latchkey=latchkey, runner=runner, environment=environment, clock=SystemClock()
+    )
 
 
 fake_sign_in_command = build_sign_in_command(_build_fake_dependencies)

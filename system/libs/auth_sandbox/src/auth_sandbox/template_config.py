@@ -21,10 +21,12 @@ from imbue.mngr_latchkey.core import (
     LatchkeyError,
     merge_minds_latchkey_config,
 )
+from loguru import logger
 
 from auth_sandbox.runtime_files import write_private_file
 
 BROWSER_CONFIG_KEY = "browser"
+_BROWSER_EXECUTABLE_KEY = "executablePath"
 _SYSTEM_BROWSER_SOURCE = "system"
 
 
@@ -33,11 +35,26 @@ def render_template_config(browser_executable: Path, discovered_at: datetime) ->
     """The config text with minds' blocks and a browser entry naming ``browser_executable``."""
     config = json.loads(merge_minds_latchkey_config(None))
     config[BROWSER_CONFIG_KEY] = {
-        "executablePath": str(browser_executable),
+        _BROWSER_EXECUTABLE_KEY: str(browser_executable),
         "source": _SYSTEM_BROWSER_SOURCE,
         "discoveredAt": discovered_at.isoformat().replace("+00:00", "Z"),
     }
     return json.dumps(config, indent=2) + "\n"
+
+
+def configured_browser_executable(latchkey_directory: Path) -> Path | None:
+    """The browser the directory's config has latchkey launch for a sign-in, or None when it names none."""
+    config_path = latchkey_directory / CONFIG_FILENAME
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        logger.error("The latchkey config at {} cannot be read: {}", config_path, e)
+        return None
+    browser = config.get(BROWSER_CONFIG_KEY) if isinstance(config, dict) else None
+    executable = (
+        browser.get(_BROWSER_EXECUTABLE_KEY) if isinstance(browser, dict) else None
+    )
+    return Path(executable) if isinstance(executable, str) and executable else None
 
 
 def merge_minds_config(latchkey_directory: Path) -> None:

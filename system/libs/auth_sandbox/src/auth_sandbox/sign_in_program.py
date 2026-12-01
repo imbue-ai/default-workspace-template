@@ -6,6 +6,12 @@ session the service installed (the key and the fingerprint settings under the ru
 writes how it ended to the outcome file as its last act. The service decides from that file, not from what the
 program prints: a program that ends without one has failed.
 
+A sign-in has an end it must not run past: its session's, and the claim's, at which the sandbox ends itself. The
+sandbox is told only the claim's end (the claim file), never its session's, which the connector counts from the
+click that starts the sign-in. So the program counts the session's length from its own start, which follows that
+click by two requests, and keeps a margin for ending. Only a wait that follows the browser's is held to it: the
+browser's own wait is ended by the web client, which knows the session's end.
+
 Exit codes: 0 when the sign-in succeeded; 1 when it failed (latchkey's reason is the outcome's detail); 3 when the
 sandbox itself could not run it (a missing key or settings, no ``latchkey`` binary, a config or a directory that
 cannot be read or written). Nothing here prints a key, and no key is ever in an argument.
@@ -20,14 +26,21 @@ from typing import Final
 
 import click
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.pure import pure
 from imbue.mngr_latchkey.core import LatchkeyError
 from loguru import logger
 from pydantic import Field, JsonValue
 
+from auth_sandbox.claim import read_claim
 from auth_sandbox.environment import sandbox_identity, sign_in_environment
 from auth_sandbox.errors import MissingMaterialError, SessionError, SignInRequestError
-from auth_sandbox.interfaces import LatchkeyRunnerInterface, SignInLatchkeyInterface
+from auth_sandbox.interfaces import (
+    ClockInterface,
+    LatchkeyRunnerInterface,
+    SignInLatchkeyInterface,
+)
 from auth_sandbox.primitives import (
+    CLAIM_PATH,
     DEFAULT_LATCHKEY_BINARY,
     LATCHKEY_BINARY_ENV_VAR,
     RUNTIME_DIR,
@@ -52,6 +65,12 @@ REGISTRATION_FILE_OPTION: Final[str] = "--registration-file"
 OUTCOME_FILE_OPTION: Final[str] = "--outcome-file"
 RUNTIME_DIR_OPTION: Final[str] = "--runtime-dir"
 
+# How long the connector gives a session from the click that starts its sign-in.
+SIGN_IN_SESSION_SECONDS: Final[float] = 600.0
+# What a sign-in keeps of its time for ending: the read of the GitHub app's installations its end falls in, closing
+# the browser, removing the account, and the web client's next question.
+SIGN_IN_ENDING_SECONDS: Final[float] = 30.0
+
 
 class SignInDependencies(FrozenModel):
     """What a sign-in runs latchkey through."""
@@ -64,6 +83,9 @@ class SignInDependencies(FrozenModel):
     )
     environment: Mapping[str, str] = Field(
         description="The environment the queries run under"
+    )
+    clock: ClockInterface = Field(
+        description="The clock a sign-in's time is counted on"
     )
 
 
@@ -89,9 +111,28 @@ def _read_registration(path: Path | None) -> dict[str, JsonValue] | None:
     return registration
 
 
+@pure
+def sign_in_deadline(
+    # When the sign-in started, in unix seconds.
+    started_at: float,
+    # When the claim ends, in unix seconds, where the sandbox holds a claim.
+    claim_expires_at: float | None,
+) -> float:
+    """When a sign-in has to have ended, in unix seconds: a margin before its session's end, or before the claim's
+    where that comes first."""
+    session_ends_at = started_at + SIGN_IN_SESSION_SECONDS
+    ends_at = (
+        session_ends_at
+        if claim_expires_at is None
+        else min(session_ends_at, claim_expires_at)
+    )
+    return ends_at - SIGN_IN_ENDING_SECONDS
+
+
 def _sign_in(
     request: SignInRequest,
     paths: SandboxPaths,
+    claim_path: Path,
     latchkey_binary: str,
     build_dependencies: SignInDependenciesBuilder,
 ) -> SignInOutcome:
@@ -105,6 +146,7 @@ def _sign_in(
         key,
     )
     dependencies = build_dependencies(paths, latchkey_binary, environment)
+    claim = read_claim(claim_path)
     return run_sign_in(
         request,
         dependencies.latchkey,
@@ -112,6 +154,10 @@ def _sign_in(
         latchkey_binary,
         dependencies.environment,
         paths.latchkey_browser_state_path,
+        dependencies.clock,
+        sign_in_deadline(
+            dependencies.clock.now(), None if claim is None else claim.expires_at
+        ),
     )
 
 
@@ -160,6 +206,13 @@ def build_sign_in_command(
         help="The sandbox's tmpfs: the session's key and settings and the latchkey directory.",
     )
     @click.option(
+        "--claim-file",
+        type=click.Path(path_type=Path),
+        default=CLAIM_PATH,
+        show_default=True,
+        help="The claim the connector wrote, whose end the sign-in must not run past.",
+    )
+    @click.option(
         "--latchkey-binary",
         default=lambda: os.environ.get(
             LATCHKEY_BINARY_ENV_VAR, DEFAULT_LATCHKEY_BINARY
@@ -173,6 +226,7 @@ def build_sign_in_command(
         registration_file: Path | None,
         outcome_file: Path,
         runtime_dir: Path,
+        claim_file: Path,
         latchkey_binary: str,
     ) -> None:
         """Run latchkey's browser sign-in for SERVICE on the Screen, storing the credential in the sandbox, and
@@ -189,7 +243,9 @@ def build_sign_in_command(
                     "registration": _read_registration(registration_file),
                 }
             )
-            outcome = _sign_in(request, paths, latchkey_binary, build_dependencies)
+            outcome = _sign_in(
+                request, paths, claim_file, latchkey_binary, build_dependencies
+            )
             exit_code = EXIT_SIGNED_IN if outcome.is_signed_in else EXIT_FAILED
         except (
             MissingMaterialError,
