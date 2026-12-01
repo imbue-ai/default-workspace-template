@@ -40,6 +40,7 @@ you, and the handful of ways this goes wrong in practice.
 - Ownership rules
 - When something fails, run `ls` -- do not read the error
 - Crashes, stops, and the Screen going away
+- From a script
 - Long lists: "not found" is not the same as "not there"
 - Scrolling the thing you meant
 - Snapshots are cheap, screenshots are not
