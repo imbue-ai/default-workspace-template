@@ -13,6 +13,8 @@ import json
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
+from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from typing import Final
@@ -210,7 +212,8 @@ def test_a_skill_opening_message_with_lines_of_arguments_is_accepted_and_starts_
 ) -> None:
     """Spec section 5.2, step 7: a slash command for a skill the agent has, with arguments over several lines, as an
     update's opening message is, reaches the next agent's transcript as a user turn carrying it, which Claude records
-    in its own form. The chat app reads that turn as the agent accepting the opening, and the recurrence starts."""
+    in its own form. The chat app reads that turn as the agent accepting the opening, and the recurrence starts, its
+    divider timed at that turn."""
     word = f"zorblat{uuid4().hex}"
     with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word), (_SKILL_FILE,)) as served:
         first = _new_recurrence(served, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.", uuid4().hex)
@@ -228,3 +231,13 @@ def test_a_skill_opening_message_with_lines_of_arguments_is_accepted_and_starts_
 
     transcript = json.dumps(events, indent=1)
     assert _assistant_texts(events, second["agent_id"]) == [MADE_UP_WORD_UNKNOWN_ANSWER], transcript
+    (switch,) = [event for event in events if event["type"] == "agent_switch"]
+    opening_turn = next(
+        event
+        for event in events
+        if event["type"] == "user_message"
+        and event.get("agent_id") == second["agent_id"]
+        and event["content"].startswith(f"/{_SKILL}")
+    )
+    began_at = datetime.fromisoformat(switch["recurrence_start"]["started_at"])
+    assert abs(began_at - datetime.fromisoformat(opening_turn["timestamp"])) < timedelta(milliseconds=1), transcript
