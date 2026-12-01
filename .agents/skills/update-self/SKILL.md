@@ -104,6 +104,11 @@ one with none by its holder's name:
   none, `mngr list --format "{name}	{state}"` shows the holder `RUNNING` or
   `WAITING`. Another pass is live. Tell the user an update is already under
   way and end, recording nothing.
+  <!-- CLEANUP: once the oldest release the app updates in place records the
+  holder's recurrence_id on a lease taken in a recurring chat, a lease with none
+  is another run's whenever you have a $MINDS_RECURRENCE_ID, and the matches by
+  name in this bullet and the one above stay only for a run outside a recurring
+  chat. -->
 - **Any other holder** is gone: read
   `.agents/shared/references/harden-contention.md`, then take its pass over,
   or supersede it once its worker is gone too. In a takeover the ticket you

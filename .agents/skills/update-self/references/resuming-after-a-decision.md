@@ -15,6 +15,10 @@ SKILL.md Step 4 cycle, not a new pass.
    `recurrence_id` is not your `$MINDS_RECURRENCE_ID`, or, when either is
    absent, when it names another chat: every update in the Updates chat has
    the same name, so there only the recurrence tells one from the next.
+   <!-- CLEANUP: once the oldest release the app updates in place writes
+   recurrence_id in the run record, an id on one side alone means another
+   run's record, and the chat's name decides only when neither side has one
+   (a run outside a recurring chat). -->
 2. If they choose to skip the update, record `run-status verdict REFUSED
    --detail "<what the update could not keep, and that they chose to keep
    it>"` with the staged script and end; the worker stays stopped, and the
