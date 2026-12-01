@@ -65,8 +65,7 @@ def test_a_send_relaunches_an_agent_whose_process_exited_where_the_terminal_star
 ) -> None:
     """An agent whose process exited in its session (DONE) comes back when a message is sent to it.
 
-    The terminal's start is additive and leaves the exited agent as it is, so only the send's start
-    revives it; before the send's own start existed, a codex chat in this state answered every send 503.
+    The terminal's start is additive and leaves the exited agent as it is, so only the send's start revives it.
     """
     for binary in ("mngr", "tmux", "git"):
         if shutil.which(binary) is None:
