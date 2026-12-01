@@ -5045,6 +5045,7 @@ class AgentManager:
                 is_next_agent_on_record=is_next_agent_on_record,
                 next_agent=next_agent,
                 is_previous_agent_archived=is_previous_agent_archived,
+                is_answered_failed=in_flight.failure is not None,
             ),
             chat_id=entry.chat_id,
             recurrence=entry.recurrence,
