@@ -940,7 +940,9 @@ app the report's follow-ups name (below):
   restarts nothing. This chat and the update's worker are left out (this
   chat restarts last, in §6), and so is every chat and background agent 5b
   paused and brought back after the update landed, which started on what it
-  installed, and every chat room, whose agent runs no harness:
+  installed, and every chat room, whose agent runs no harness. It restarts the
+  chats one at a time and waits for each to come back, up to about a minute
+  per chat, so run it with a 10-minute timeout:
 
   ```bash
   # §4d verdict `needed`:
