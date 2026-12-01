@@ -135,9 +135,10 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         end_runners=lambda chat_id: None,
         remove_agent=lambda agent_id: None,
         deliver_to_agent=lambda chat_id, agent_id, held_sends: None,
-        close_replacement_started=lambda key, request_id, started, abandoned_requests, started_at: None,
+        close_replacement_started=lambda key, request_id, started, started_at: None,
         pending_permission_requests_before=lambda chat_id, next_agent_id: (),
         pending_secret_requests=lambda chat_id: (),
+        note_abandoned_requests=lambda key, handoff_id, abandoned_requests: None,
         keep_commit_unfinished=lambda key, unfinished: None,
         note_archival_owed=lambda key, owed: None,
         request_window=lambda chat_id: None,
@@ -299,9 +300,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
         "get_autocompact_state": lambda chat_id: ChatAutocompactState(is_enabled=False),
         "now": lambda: _NOW,
         "read_model_pick": lambda agent_id: _PREVIOUS_MODEL,
-        "close_replacement_started": lambda key, request_id, started, abandoned_requests, started_at: told.append(
-            ("started", started)
-        ),
+        "close_replacement_started": lambda key, request_id, started, started_at: told.append(("started", started)),
         "close_undone_replacement": lambda key, undo: told.append(("undone", undo.failure)) or _CLOSED,
         "end_call": lambda key, ending: told.append(("ended", ending)),
         "shutdown_event": ShutdownEvent.build_root(),
