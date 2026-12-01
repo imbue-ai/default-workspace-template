@@ -504,7 +504,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             onclick: () => pickRoom(),
           },
           [
-            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-secondary" }, peopleGlyph(20)),
+            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-content-secondary" }, peopleGlyph(20)),
             m("span", { class: `${css.OPTION_ROW_NAME} min-w-0 flex-1 truncate` }, "Chat room (no provider)"),
           ],
         ),
@@ -1068,7 +1068,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
 
       return m(
         "div",
-        // The standard modal scrim, stacked at --z-overlay like every other dialog.
+        // The standard modal scrim, stacked at --layer-overlay like every other dialog.
         // Dismissal keys off mouse DOWN, via the shared helper, because a click fires
         // wherever the press ENDED: selecting the device code or the several-hundred
         // character sign-in URL and releasing past the dialog's edge would otherwise read

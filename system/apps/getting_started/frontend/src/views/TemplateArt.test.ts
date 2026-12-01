@@ -24,7 +24,7 @@ describe("TemplateArt", () => {
   });
 
   function mountListingArt(listing: CatalogListing): void {
-    m.mount(root, { view: () => m(TemplateArt, { listing, frameClass: "rounded-lg", glyphSize: 20 }) });
+    m.mount(root, { view: () => m(TemplateArt, { listing, frameClass: "rounded-md", glyphSize: 20 }) });
   }
 
   function mountArt(template: CatalogTemplate): void {

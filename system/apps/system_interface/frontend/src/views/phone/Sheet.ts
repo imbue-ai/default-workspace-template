@@ -71,10 +71,10 @@ export function Sheet(): m.Component<SheetAttrs> {
           place(0);
         },
       };
-      return m("div", { class: "phone-sheet-layer absolute inset-0 z-(--z-sticky)" }, [
+      return m("div", { class: "phone-sheet-layer absolute inset-0 z-(--layer-floating)" }, [
         m("div", {
           "data-phone-sheet-scrim": name,
-          class: "phone-sheet-scrim absolute inset-0 animate-[phone-fade_var(--dur-slow)_ease-out] bg-black/30",
+          class: "phone-sheet-scrim absolute inset-0 animate-[phone-fade_var(--duration-slow)_ease-out] bg-black/30",
           onclick: onDismiss,
         }),
         m(
@@ -84,7 +84,7 @@ export function Sheet(): m.Component<SheetAttrs> {
             role: "dialog",
             class:
               "phone-sheet absolute inset-x-0 top-(--desk-phone-sheet-top) bottom-0 flex flex-col " +
-              "animate-[phone-sheet-rise_var(--dur-slow)_ease-out] rounded-t-(--desk-phone-sheet-radius) bg-page " +
+              "animate-[phone-sheet-rise_var(--duration-slow)_ease-out] rounded-t-(--desk-phone-sheet-radius) bg-surface-page " +
               "shadow-overlay",
             oncreate: (created: m.VnodeDOM) => {
               panel = created.dom as HTMLElement;
@@ -98,7 +98,7 @@ export function Sheet(): m.Component<SheetAttrs> {
               m("div", {
                 class:
                   "phone-sheet-grab mx-auto mt-2 mb-1 h-(--desk-phone-grab-height) w-(--desk-phone-grab-width) " +
-                  "rounded-full bg-strong",
+                  "rounded-full bg-(--border-strong)",
               }),
               head,
             ]),

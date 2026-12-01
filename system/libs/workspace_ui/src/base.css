@@ -1,310 +1,269 @@
-/* DESIGN SYSTEM (optional) — how the DEFAULT UI stays coherent.
+/* The shared library's stylesheet: the design system (docs/system/design-system.md) as Tailwind utilities.
  *
- * Styling lives in the MARKUP as Tailwind utilities; this
- * file is the token layer plus a small set of escape hatches, not a stylesheet
- * of component classes. When you extend or maintain the default look:
- *   - Style in the view: utility class strings on the m(...) markup, colours
- *     via the semantic utility layer (text-primary, bg-fill-hover, ...), text
- *     via the type-* roles, shared recipes via the component builders in
- *     this library's components/.
- *   - Hand-written CSS here is only for what utilities cannot reach: vendor
- *     DOM (xterm), markdown-rendered content, keyframes and
- *     pseudo-element machines (the spinner), contextual rules over
- *     shared markup, and cascade-critical overrides. In those, `@apply` the
- *     semantic utilities where they cover the declarations; reference the
- *     --c-* value tokens where no utility fits, never a raw hex.
+ * The values live in tokens.css; this file only names them for the markup. Style in the view, with utility class
+ * strings on the m(...) markup:
+ *   - colour: bg-surface-page, text-content-secondary, border-default, bg-primary-surface text-primary-content, ...
+ *     (the token names exactly), and hover/active:bg-neutral-hover / -pressed for the computed states
+ *   - text: the type roles, type-display ... type-micro, and type-literal for keys, paths and code
+ *   - size: h-control-md, h-row, size-icon-lg, min-h-touch; spacing on the 4px grid (p-3) or a half-step (p-1.5)
+ *   - shape, depth, motion, layers: rounded-lg, shadow-overlay, duration-base ease-out, z-popover
+ *   - focus: focus-ring-edge, focus-ring-gap or focus-ring-inside, by what the thing is (see below)
+ *   - disabled and dimmed: opacity-disabled, opacity-dimmed
+ * Tailwind's own palettes and scales are switched off, so a class off the system (text-sm, bg-gray-100,
+ * rounded-2xl) generates nothing. Hand-written CSS is only for what utilities cannot reach (vendor DOM, rendered
+ * markdown, keyframes); it reads the tokens with var(), never a literal.
  *
- * This is a convention for the default UI, not an enforced rule. If the user
- * wants their interface restyled to their own taste, build exactly that and
- * ignore these tokens freely — nothing enforces them. Background:
- * system/apps/system_interface/frontend/style_guide.md. */
-/* The library's own sources: the class names its components use live in their
-   TS class strings. Each app's stylesheet imports this file after
-   `@import "tailwindcss" source(none)` and adds its own `@source`; a class name
-   assembled by string concatenation is NOT detected -- safelist any such case
-   with `@source inline("...")`. */
+ * Each app's stylesheet imports this file after `@import "tailwindcss" source(none)` and adds its own `@source`;
+ * a class name assembled by string concatenation is NOT detected -- safelist any such case with
+ * `@source inline("...")`. */
 @source "./**/*.ts";
 
-/* Colour tokens — two layers.
- * 1. VALUE LAYER (--c-*, on :root below): the raw colour for each token. The
- *    ONLY place a value lives, so a future theme swap (or dark mode) edits one
- *    table. Hand-written CSS in this file references these directly.
- * 2. UTILITY LAYER (@theme inline, below): registers each --c-* under a clean
- *    semantic name, generating the colour utilities the views use
- *    (text-primary, bg-fill-hover, border-default, ...). `inline` makes the
- *    generated utility resolve THROUGH var(--c-*) at runtime, so re-declaring
- *    a --c-* value on a subtree reskins it live.
- * The palette itself is the system interface's own (warm neutrals + green
- * accent). */
-:root {
-  --c-bg: #fafaf8;
-  --c-bg-sidebar: #f3f2ef;
-  /* State fills are translucent rather than opaque hexes so they
-     stack: a control's hover tint over an already-tinted row reads one step
-     deeper, which is what keeps a hover-revealed control's own hover visible.
-     Warmth comes from the surface underneath, not the tint. */
-  --c-fill-hover: rgb(0 0 0 / 0.07);
-  --c-fill-active: rgb(0 0 0 / 0.11);
-  /* One step fainter than hover, for a hover that has to read lighter than a selection drawn with
-     --c-bubble-other (the chat list's rows). */
-  --c-fill-faint: rgb(0 0 0 / 0.03);
-  /* The viewer's own chat bubble: a green tint, so your own words read apart from everyone else's. */
-  --c-bg-user-bubble: rgb(20 174 92 / 0.11);
-  /* A bubble that is not yours (another person's or the agent's), and the chat list's selected row:
-     one grey for everything said by someone else and for where you are. */
-  --c-bubble-other: rgb(0 0 0 / 0.05);
-  --c-bg-composer: #ffffff;
-  --c-bg-chat: #ffffff;
-  --c-bg-code: #f0f0f0;
-  --c-text-primary: #202020;
-  --c-text-secondary: #666666;
-  --c-text-faint: #8c8c8c;
-  --c-border: #e4e3df;
-  --c-border-faint: #efeeeb;
-  /* A step up from the default edge, for a control that has to read as one you type into rather than
-     as a panel seam: still lighter than the faintest text, so it draws a box without drawing a rule. */
-  --c-border-strong: #cfcdc7;
-  --c-border-code: #e0e0e0;
-  --c-accent: #2f6b4f;
-  --c-accent-hover: #24573f;
-  --c-accent-light: #e9f2ee;
-  --c-surface: #ffffff;
-  --c-surface-secondary: #f3f2ef;
-  --c-stop-button: #64748b;
-  --c-stop-button-hover: #475569;
-  /* Semantic status colours. */
-  --c-danger: #d83a2c;
-  --c-danger-hover: #b62d22;
-  --c-danger-bg: #fdecea;
-  --c-danger-border: #f4c7c3;
-  --c-warning: #b45309;
-  --c-warning-bg: #fde68a;
-  --c-success: #22a06b;
-  --c-success-bg: #e0f2ea;
-  --c-success-border: #b2decb;
-  /* Progress-timeline bullets. A finished step's check reads green without
-     shouting -- the accent pulled most of the way toward the faint grey, so it
-     carries the same weight as the greyed-out title beside it. A step not
-     started yet sits a shade lighter still, below faint, so the not-yet reads
-     as absence rather than as text. */
-  --c-step-done: color-mix(in srgb, var(--c-accent) 55%, var(--c-text-faint));
-  --c-step-pending: #c2bfb6;
-  /* Foreground on accent/coloured surfaces (e.g. white button text). */
-  --c-text-on-accent: #ffffff;
-  /* Inverse surface — dark ("black") bg with on-accent text. */
-  --c-inverse-surface: #202020;
-  --c-inverse-surface-hover: #383838;
-  /* Typography scale — role-based; backs the type-* utilities below. Unit: px.
-     (Not --text-*: overriding Tailwind's --text-sm/lg would silently resize its
-     text-sm/text-lg utilities, which the views use at their stock values.) */
-  --font-size-heading-lg: 24px;
-  --font-size-heading: 18px;
-  --font-size-body: 14px;
-  /* Row text: the dense-chrome step between body and helper. */
-  --font-size-row: 13px;
-  --font-size-helper: 12px;
-  /* A word badge set beside other text ("Read-only"): the smallest step. */
-  --font-size-tag: 10px;
-  /* (No --weight-medium: 500 in markup is Tailwind's font-medium, and no type
-     role uses it -- see the type-roles note below.) */
-  --weight-regular: 400;
-  --weight-semibold: 600;
-  --weight-bold: 700;
-  /* Motion scale — one unit (ms). Durations back the common UI transitions;
-     off-scale durations and the long looping animation timings stay raw. */
-  --dur-fast: 80ms;
-  --dur-base: 120ms;
-  --dur-slow: 200ms;
-  /* Z-index scale — names the workspace's stacking layers.
-     Modal backdrops + the image lightbox sit at --z-overlay. Menus and dropdowns
-     (components/menu.ts, components/dropdown.ts) sit at --z-popover, ABOVE the
-     overlays: a popover is always the most recently opened thing on screen, and
-     one opened from inside a modal has to paint over that modal. The JS
-     hover-tooltip clears them all at --z-tooltip. */
-  --z-content: 1;
-  --z-sticky: 100;
-  --z-overlay: 10000;
-  --z-popover: 10001;
-  --z-tooltip: 10002;
-  --width-message-column: 672px;
-  /* Elevation values, behind --shadow-raised / --shadow-overlay (see @theme below). */
-  --c-shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
-  --c-shadow-overlay: 0 0 2px 0 rgba(0, 0, 0, 0.08), 0 3px 8px 2px rgba(0, 0, 0, 0.08);
-}
+@import "./fonts.css";
+@import "./tokens.css";
 
-/* The colour-utility layer: clean semantic names over the --c-* values,
- * grouped by role below. Utilities generate on demand: text-primary, bg-page,
- * bg-fill-hover, border-default, bg-danger-surface, ... */
-@theme inline {
-  /* text: text-primary / -secondary / -faint / -on-accent */
-  --color-primary: var(--c-text-primary);
-  --color-secondary: var(--c-text-secondary);
-  --color-faint: var(--c-text-faint);
-  --color-on-accent: var(--c-text-on-accent);
-  /* borders: border-default / border-subtle / border-strong */
-  --color-default: var(--c-border);
-  --color-subtle: var(--c-border-faint);
-  --color-strong: var(--c-border-strong);
-  /* surfaces: bg-page / -sidebar / -chat / -composer / -code / -user-bubble /
-     -surface / -surface-secondary / -inverse / -inverse-hover */
-  --color-page: var(--c-bg);
-  --color-sidebar: var(--c-bg-sidebar);
-  --color-chat: var(--c-bg-chat);
-  --color-composer: var(--c-bg-composer);
-  --color-code: var(--c-bg-code);
-  --color-user-bubble: var(--c-bg-user-bubble);
-  --color-bubble-other: var(--c-bubble-other);
-  --color-surface: var(--c-surface);
-  --color-surface-secondary: var(--c-surface-secondary);
-  --color-inverse: var(--c-inverse-surface);
-  --color-inverse-hover: var(--c-inverse-surface-hover);
-  /* fills: bg-fill-hover / bg-fill-active / bg-fill-faint (control state tints) */
-  --color-fill-hover: var(--c-fill-hover);
-  --color-fill-active: var(--c-fill-active);
-  --color-fill-faint: var(--c-fill-faint);
-  /* progress-timeline bullets: text-step-done / text-step-pending */
-  --color-step-done: var(--c-step-done);
-  --color-step-pending: var(--c-step-pending);
-  /* accent / interactive */
-  --color-accent: var(--c-accent);
-  --color-accent-hover: var(--c-accent-hover);
-  --color-accent-light: var(--c-accent-light);
-  --color-stop: var(--c-stop-button);
-  --color-stop-hover: var(--c-stop-button-hover);
-  /* status */
-  --color-danger: var(--c-danger);
-  --color-danger-hover: var(--c-danger-hover);
-  --color-danger-surface: var(--c-danger-bg);
-  --color-danger-border: var(--c-danger-border);
-  --color-warning: var(--c-warning);
-  --color-warning-surface: var(--c-warning-bg);
-  --color-success: var(--c-success);
-  --color-success-surface: var(--c-success-bg);
-  --color-success-border: var(--c-success-border);
-}
-
+/* Tailwind's stock scales off: only the system's values generate utilities. */
 @theme {
-  /* Font stacks on Tailwind's own namespace: --font-sans re-bases the preflight
-     default (so body text needs no explicit font-family) and backs font-sans;
-     --font-mono re-bases the font-mono utility onto the workspace's mono stack. */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-mono: "SF Mono", "Cascadia Code", ui-monospace, monospace;
-  /* The display face: headings, section labels, and the type a theme gives its titles, buttons, and
-     menus (a theme's token, docs/system/blueprint/workspace-themes/). The standard look sets it in the body face. */
-  --font-display: var(--font-sans);
-  /* Spacing — one knob: Tailwind's stock 0.25rem `--spacing` base. The
-     `p-N`/`m-N`/`gap-N`/`w-N` utilities generate from it, and hand-written CSS
-     references the same scale via the `--spacing(N)` function (e.g.
-     `padding: --spacing(3)` compiles to `calc(var(--spacing) * 3)`) -- so markup
-     and CSS share one source with no per-step token to define or keep in sync.
-     Off-grid strays stay raw as design-system-exceptions. */
-  --spacing: 0.25rem;
-  /* Radius scale. sm/md/lg equal Tailwind's own defaults, so overriding them
-     leaves the rounded-* utilities in the views at their stock values (only xl
-     differs from Tailwind's). md is the default control radius; lg carries
-     inputs, cards and modals; xl is for the largest surfaces and for the
-     floating menus (components/menu.ts); pills and circles are Tailwind's
-     stock rounded-full. The 12px pane/chrome frame
-     keeps its own --si-pane-radius (defined in the shell's stylesheet). */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 16px;
-  /* Elevation -- two box-shadow steps. --shadow-raised is the subtle resting
-     lift on interactive cards; --shadow-overlay is the one soft floating
-     shadow shared by everything above the page -- menus, pickers, modals,
-     tooltips, the lightbox. Tailwind copies a shadow token's value into its
-     utility, so the values live in --c-shadow-* (the value layer) and these
-     point at them, which lets a workspace theme (docs/system/blueprint/workspace-themes/) redeclare them at runtime. */
-  --shadow-raised: var(--c-shadow-raised);
-  --shadow-overlay: var(--c-shadow-overlay);
+  --color-*: initial;
+  --text-*: initial;
+  --font-weight-*: initial;
+  --leading-*: initial;
+  --tracking-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --blur-*: initial;
+  --ease-*: initial;
+  --animate-*: initial;
+  --spacing: var(--space-unit);
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 700;
 }
 
-/* Font family comes from the preflight default (re-based onto --font-sans above). */
-body {
-  font-size: var(--font-size-body);
-  color: var(--c-text-primary);
-  background-color: var(--c-bg);
-  margin: 0;
-  height: 100vh;
-  overflow: hidden;
-  -webkit-font-smoothing: antialiased;
+/* Names that are both a token and a Tailwind variable: the utilities read the token (tokens.css) directly, and
+ * `reference` keeps Tailwind from declaring them a second time. */
+@theme reference {
+  --font-sans: var(--font-sans);
+  --font-control: var(--font-control);
+  --font-mono: var(--font-mono);
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+  --radius-full: var(--radius-full);
+  --radius-squircle: var(--radius-squircle);
+  --shadow-raised: var(--shadow-raised);
+  --shadow-overlay: var(--shadow-overlay);
+  --ease-out: var(--ease-out);
+  --ease-emphasized: var(--ease-emphasized);
+  --ease-in-out: ease-in-out;
 }
 
-/* Typography roles.
- * The role-based type system, declared as Tailwind utilities so they
- * compose with variants, sort under the prettier plugin,
- * and work inside @apply. Each bundles font-size + weight + line-height; COLOR
- * is orthogonal — compose with text-primary / text-secondary / text-faint.
- * Prefer these (or the --font-size-* / --weight-* tokens) over hand-set
- * font-size/weight. `medium` (500) is a valid weight but is intentionally NOT
- * used on interactive controls (buttons/tabs) — that treatment comes with the
- * Button/Tab primitive. */
-@utility type-heading-lg {
-  font-family: var(--font-display);
-  font-size: var(--font-size-heading-lg);
+@theme inline {
+  /* colour tokens: bg-*, text-*, fill-*, stroke-* */
+  --color-primary-surface: var(--primary-surface);
+  --color-primary-content: var(--primary-content);
+  --color-accent-surface: var(--accent-surface);
+  --color-accent-content: var(--accent-content);
+  --color-accent-tint-surface: var(--accent-tint-surface);
+  --color-accent-tint-content: var(--accent-tint-content);
+  --color-success-surface: var(--success-surface);
+  --color-success-content: var(--success-content);
+  --color-success-subtle-surface: var(--success-subtle-surface);
+  --color-success-subtle-content: var(--success-subtle-content);
+  --color-warning-surface: var(--warning-surface);
+  --color-warning-content: var(--warning-content);
+  --color-warning-subtle-surface: var(--warning-subtle-surface);
+  --color-warning-subtle-content: var(--warning-subtle-content);
+  --color-danger-surface: var(--danger-surface);
+  --color-danger-content: var(--danger-content);
+  --color-danger-subtle-surface: var(--danger-subtle-surface);
+  --color-danger-subtle-content: var(--danger-subtle-content);
+  --color-neutral-subtle-surface: var(--neutral-subtle-surface);
+  --color-neutral-subtle-content: var(--neutral-subtle-content);
+  --color-surface-page: var(--surface-page);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-content: var(--content);
+  --color-content-secondary: var(--content-secondary);
+  --color-content-faint: var(--content-faint);
+  --color-inverse-surface: var(--inverse-surface);
+  --color-inverse-content: var(--inverse-content);
+  --color-inverse-content-secondary: var(--inverse-content-secondary);
+  --color-fill-subtle: var(--fill-subtle);
+  --color-fill-selected: var(--fill-selected);
+  /* computed states, never tokens of their own: hover:bg-neutral-hover active:bg-neutral-pressed, ... */
+  --color-neutral-hover: var(--_state-hover-neutral);
+  --color-neutral-pressed: var(--_state-pressed-neutral);
+  --color-primary-hover: var(--_state-hover-primary);
+  --color-primary-pressed: var(--_state-pressed-primary);
+  --color-accent-hover: var(--_state-hover-accent);
+  --color-accent-pressed: var(--_state-pressed-accent);
+  --color-success-hover: var(--_state-hover-success);
+  --color-success-pressed: var(--_state-pressed-success);
+  --color-warning-hover: var(--_state-hover-warning);
+  --color-warning-pressed: var(--_state-pressed-warning);
+  --color-danger-hover: var(--_state-hover-danger);
+  --color-danger-pressed: var(--_state-pressed-danger);
+  --color-inverse-hover: var(--_state-hover-inverse);
+  --color-inverse-pressed: var(--_state-pressed-inverse);
+  /* edges: border-default / -subtle / -strong / -selected, and the same names for dividers, outlines and rings */
+  --border-color-default: var(--border-default);
+  --border-color-subtle: var(--border-subtle);
+  --border-color-strong: var(--border-strong);
+  --border-color-selected: var(--border-selected);
+  --border-color-danger: var(--danger-surface);
+  --divide-color-default: var(--border-default);
+  --divide-color-subtle: var(--border-subtle);
+  --outline-color-selected: var(--focus-color);
+  --outline-color-invalid: var(--focus-color-invalid);
+  --ring-color-selected: var(--border-selected);
+  /* sizes: h-control-md, size-icon-lg, min-h-touch, max-w-message-column */
+  --spacing-control-xs: var(--control-xs);
+  --spacing-control-sm: var(--control-sm);
+  --spacing-control-md: var(--control-md);
+  --spacing-row: var(--row);
+  --spacing-touch: var(--touch);
+  --spacing-icon-sm: var(--icon-sm);
+  --spacing-icon-md: var(--icon-md);
+  --spacing-icon-lg: var(--icon-lg);
+  --spacing-icon-xl: var(--icon-xl);
+  --container-message-column: var(--width-message-column);
+  /* depth, motion, layers, states */
+  --drop-shadow-legible: var(--shadow-legible);
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-base: var(--duration-base);
+  --transition-duration-slow: var(--duration-slow);
+  --transition-duration-gesture: var(--duration-gesture);
+  --default-transition-duration: var(--duration-base);
+  --default-transition-timing-function: var(--ease-out);
+  --z-index-content: var(--layer-content);
+  --z-index-floating: var(--layer-floating);
+  --z-index-overlay: var(--layer-overlay);
+  --z-index-popover: var(--layer-popover);
+  --z-index-tooltip: var(--layer-tooltip);
+  --opacity-disabled: var(--opacity-disabled);
+  --opacity-dimmed: var(--opacity-dimmed);
+  --default-font-family: var(--font-sans);
+  --default-mono-font-family: var(--font-mono);
+}
+
+/* Type roles: size, weight, face and leading together; colour is separate (text-content, ...). Line height is the
+ * role's ratio times its size, rounded to whole px (the rule in @layer base below). */
+@utility type-display {
+  font-family: var(--font-sans);
+  font-size: 24px;
   font-weight: var(--weight-bold);
-  line-height: 1.25;
+  --leading: var(--leading-tight);
 }
 @utility type-heading {
-  font-family: var(--font-display);
-  font-size: var(--font-size-heading);
-  font-weight: var(--weight-semibold);
-  line-height: 1.3;
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: var(--weight-bold);
+  --leading: var(--leading-tight);
+}
+@utility type-title {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: var(--weight-bold);
+  --leading: var(--leading-tight);
 }
 @utility type-label {
-  font-size: var(--font-size-body);
-  font-weight: var(--weight-semibold);
-  line-height: 1.4;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+  --leading: var(--leading-tight);
 }
 @utility type-body {
-  font-size: var(--font-size-body);
+  font-family: var(--font-sans);
+  font-size: 14px;
   font-weight: var(--weight-regular);
-  line-height: 1.5;
+  --leading: var(--leading-reading);
 }
-@utility type-helper {
-  font-size: var(--font-size-helper);
+@utility type-control {
+  font-family: var(--font-control);
+  font-size: 13px;
+  font-weight: var(--weight-medium);
+  --leading: var(--leading-tight);
+}
+@utility type-caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
   font-weight: var(--weight-regular);
-  line-height: 1.4;
+  --leading: var(--leading-reading);
 }
-@utility type-tag {
-  font-size: var(--font-size-tag);
+@utility type-micro {
+  font-family: var(--font-sans);
+  font-size: 10px;
   font-weight: var(--weight-regular);
-  line-height: 1;
+  --leading: var(--leading-tight);
 }
-@utility type-section {
-  font-family: var(--font-display);
-  font-size: var(--font-size-helper);
-  font-weight: var(--weight-semibold);
-  line-height: 1.3;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+/* Keys, paths, URLs, IDs, code: the mono face at the size and leading of the text it sits in. */
+@utility type-literal {
+  font-family: var(--font-mono);
 }
 
-/* Default border color. Tailwind v4 defaults un-colored
-   borders/dividers to `currentColor`; default them to the standard border token
-   instead so a bare `border` / `border-t` utility is legible without each call
-   site naming a color. */
+/* Focus: 2px in the selection colour, never flush against another colour. Pick by what the thing is:
+ *   focus-ring-edge    anything with its own visible border (secondary buttons, fields, dropdowns): replaces it
+ *   focus-ring-gap     anything filled or bare (primary buttons, ghost icons, taskbar entries): 2px clear
+ *   focus-ring-inside  rows and segments
+ * An invalid field's ring is red (aria-invalid). */
+@utility focus-ring-edge {
+  &:focus-visible {
+    outline: var(--focus-width) solid var(--focus-color);
+    outline-offset: -1px;
+  }
+  &[aria-invalid="true"]:focus-visible {
+    outline-color: var(--focus-color-invalid);
+  }
+}
+@utility focus-ring-gap {
+  &:focus-visible {
+    outline: var(--focus-width) solid var(--focus-color);
+    outline-offset: 2px;
+  }
+}
+@utility focus-ring-inside {
+  &:focus-visible {
+    outline: var(--focus-width) solid var(--focus-color);
+    outline-offset: calc(-1 * var(--focus-width));
+  }
+}
+
 @layer base {
+  /* Line height: a ratio of the element's own size, rounded to whole px. A type role sets --leading. */
+  * {
+    line-height: round(calc(var(--leading) * 1em), 1px);
+  }
+  /* A bare border or divider is the default edge, not currentColor. */
   *,
   ::after,
   ::before,
   ::backdrop,
   ::file-selector-button {
-    border-color: var(--c-border);
+    border-color: var(--border-default);
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    color: var(--content);
+    background-color: var(--surface-page);
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
   }
 }
 
 /* Spinner primitive.
- * One CSS ring spinner (+ one @keyframes spin).
- * Size via --spinner-size (or .spinner--sm; add a size
- * step when a use exists) and ring weight via --spinner-width; the two-tone
- * track/arc default to --c-border / --c-accent, overridable via
- * --spinner-track / --spinner-arc.
- * .spinner--current makes it monochrome (currentColor ring with a transparent
- * gap) for use on coloured contexts. (The fancier SVG arc that sign-in and an
- * attachment's upload show is its own svg drawing -- see spinnerIcon in
- * components/icons.ts -- but shares this @keyframes.) */
+ * One CSS ring spinner (+ one @keyframes spin). Size via --spinner-size (or .spinner--sm), ring weight via
+ * --spinner-width; the two-tone track/arc default to the default edge and the primary, overridable via
+ * --spinner-track / --spinner-arc. .spinner--current makes it monochrome (currentColor ring with a transparent gap)
+ * for use on coloured surfaces. (The SVG arc that sign-in and an attachment's upload show is its own drawing --
+ * spinnerIcon in components/icons.ts -- but shares this @keyframes.) */
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -312,26 +271,24 @@ body {
 }
 .spinner {
   display: block;
-  width: var(--spinner-size, 16px);
-  height: var(--spinner-size, 16px);
-  border: var(--spinner-width, 2px) solid var(--spinner-track, var(--c-border));
-  border-top-color: var(--spinner-arc, var(--c-accent));
-  border-radius: 50%;
+  width: var(--spinner-size, var(--icon-lg));
+  height: var(--spinner-size, var(--icon-lg));
+  border: var(--spinner-width, 2px) solid var(--spinner-track, var(--border-default));
+  border-top-color: var(--spinner-arc, var(--primary-surface));
+  border-radius: var(--radius-full);
   animation: spin 0.7s linear infinite;
   flex-shrink: 0;
 }
 .spinner--sm {
-  --spinner-size: 12px;
+  --spinner-size: var(--icon-sm);
 }
 .spinner--current {
   --spinner-track: currentColor;
   --spinner-arc: transparent;
 }
 
-/* Modal enter animations.
- * The modal shell itself (overlay + card + header/title + body copy + actions)
- * lives as utility class strings in components/Modal.ts. Only its @keyframes live
- * here (Tailwind's animate-[...] utilities reference them by name). */
+/* Modal enter animations. The modal shell itself lives as utility class strings in components/Modal.ts; only its
+ * @keyframes live here (the animate-[...] utilities reference them by name). */
 @keyframes modal-overlay-in {
   from {
     opacity: 0;
@@ -360,8 +317,7 @@ body {
   }
 }
 
-/* The activity dot's pulse (components/activityDot.ts); like the modal's, only the
- * @keyframes live here, the utility references them by name. */
+/* The activity dot's pulse (components/activityDot.ts); only the @keyframes live here. */
 @keyframes agent-activity-pulse {
   0%,
   100% {

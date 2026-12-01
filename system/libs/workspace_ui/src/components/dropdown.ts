@@ -5,7 +5,7 @@
  *
  * It opens on a click and closes on a pick, a press outside, or Escape, behind an invisible
  * sheet so a press that closes it never also lands on the field underneath. It portals to
- * <body> on `--z-popover`, above the modal overlays, so one opened inside a modal paints over
+ * <body> on `--layer-popover`, above the modal overlays, so one opened inside a modal paints over
  * it.
  *
  * The Tailwind scanner reads utility names from the literals in this file: keep every utility
@@ -45,28 +45,28 @@ export const DROPDOWN_OPTION_ATTR = "data-dropdown-option";
 /** The field-shaped trigger. Sized and framed like a text input (see `inputClass`), so a
  *  dropdown and the field beside it read as one form. */
 const TRIGGER_CLASS =
-  "flex w-full items-center justify-between gap-2 rounded-md border border-default bg-surface " +
-  "px-3 py-2 text-left type-body transition-[border-color] duration-(--dur-base) " +
-  "hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 " +
-  "focus-visible:outline-accent cursor-pointer";
+  "flex w-full items-center justify-between gap-2 rounded-sm border border-default bg-surface-raised " +
+  "px-3 py-2 text-left type-body transition-[border-color] duration-(--duration-base) " +
+  "hover:border-selected focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "focus-visible:outline-selected cursor-pointer";
 const TRIGGER_VALUE_CLASS = "flex min-w-0 items-baseline gap-2";
-const TRIGGER_LABEL_CLASS = "truncate text-primary";
-const TRIGGER_DETAIL_CLASS = "shrink-0 font-mono type-helper text-faint";
-const TRIGGER_EMPTY_CLASS = "text-faint";
-const CARET_CLASS = "shrink-0 text-faint transition-transform";
+const TRIGGER_LABEL_CLASS = "truncate text-content";
+const TRIGGER_DETAIL_CLASS = "shrink-0 font-mono type-caption text-content-faint";
+const TRIGGER_EMPTY_CLASS = "text-content-faint";
+const CARET_CLASS = "shrink-0 text-content-faint transition-transform";
 const CARET_OPEN_CLASS = "rotate-180";
 
 /** The sheet under the open list. `dropdown-sheet` is a bare marker with no CSS attached. */
-const SHEET_CLASS = "dropdown-sheet fixed inset-0 z-(--z-popover) cursor-default";
+const SHEET_CLASS = "dropdown-sheet fixed inset-0 z-(--layer-popover) cursor-default";
 /** The list wears the shared floating-card chrome, and scrolls once it outgrows its cap. */
 const LIST_CLASS = menuCardClass("fixed max-h-[280px] overflow-y-auto overscroll-contain");
 /** The shared menu row shape -- the menu's own slab and focus ring -- minus its hover: the
  *  picked row keeps its steady accent fill, so only the idle variant hovers. */
 const OPTION_CLASS = `flex h-8 cursor-pointer items-center justify-between gap-3 ${MENU_ROW_SLAB} text-left ${MENU_ROW_FOCUS}`;
-const OPTION_IDLE_CLASS = "hover:bg-fill-hover";
-const OPTION_PICKED_CLASS = "bg-accent-light";
+const OPTION_IDLE_CLASS = "hover:bg-neutral-hover";
+const OPTION_PICKED_CLASS = "bg-fill-selected";
 const OPTION_LABEL_CLASS = "truncate type-body";
-const OPTION_LABEL_PICKED_CLASS = "truncate type-body text-accent";
+const OPTION_LABEL_PICKED_CLASS = "truncate type-body text-primary-surface";
 
 export function Dropdown<V extends string>(): m.Component<DropdownAttrs<V>> {
   // Open iff non-null: where the trigger was when it was pressed, which the list hangs under.

@@ -9,80 +9,80 @@
      system/libs/workspace_ui/src/base.css (this page is plain HTML with no build step, so it
      cannot import that file). Keep the two in step; everything below references only these. */
   :root {
-    --c-bg: #fafaf8;
-    --c-surface: #ffffff;
-    --c-surface-secondary: #f3f2ef;
-    --c-text-primary: #202020;
-    --c-text-secondary: #666666;
-    --c-text-faint: #8c8c8c;
-    --c-text-on-accent: #ffffff;
-    --c-inverse-surface: #202020;
+    --surface-page: #fafaf8;
+    --surface-raised: #ffffff;
+    --surface-sunken: #f3f2ef;
+    --content: #202020;
+    --content-secondary: #666666;
+    --content-faint: #8c8c8c;
+    --primary-content: #ffffff;
+    --inverse-surface: #202020;
     --shadow-overlay: 0 0 2px 0 rgba(0, 0, 0, 0.08), 0 3px 8px 2px rgba(0, 0, 0, 0.08);
-    --c-border: #e4e3df;
-    --c-border-faint: #efeeeb;
-    --c-border-strong: #cfcdc7;
-    --c-accent: #2f6b4f;
-    --c-accent-light: #e9f2ee;
-    --c-danger: #d83a2c;
-    --c-danger-hover: #b62d22;
-    --c-warning: #b45309;
-    --c-success: #22a06b;
-    --c-success-bg: #e0f2ea;
-    --c-fill-hover: rgb(0 0 0 / 0.07);
-    --c-fill-active: rgb(0 0 0 / 0.11);
-    --font-size-heading: 18px;
-    --font-size-body: 14px;
-    --font-size-row: 13px;
-    --font-size-helper: 12px;
+    --border-default: #e4e3df;
+    --border-subtle: #efeeeb;
+    --border-strong: #cfcdc7;
+    --primary-surface: #2f6b4f;
+    --fill-selected: #e9f2ee;
+    --danger-surface: #d83a2c;
+    /* --c-danger-hover: contract 2 computes hover and pressed states */
+    --warning-surface: #b45309;
+    --success-surface: #22a06b;
+    --success-subtle-surface: #e0f2ea;
+    /* --c-fill-hover: contract 2 computes hover and pressed states */
+    /* --c-fill-active: contract 2 computes hover and pressed states */
+    /* --font-size-heading: contract 2 sets sizes in its type roles */
+    /* --font-size-body: contract 2 sets sizes in its type roles */
+    /* --font-size-row: contract 2 sets sizes in its type roles */
+    /* --font-size-helper: contract 2 sets sizes in its type roles */
     --weight-regular: 400;
-    --weight-semibold: 600;
+    --weight-bold: 600;
     --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     --font-mono: "SF Mono", "Cascadia Code", ui-monospace, monospace;
-    --radius-sm: 4px;
-    --radius-md: 6px;
-    --radius-lg: 8px;
-    --dur-base: 120ms;
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --duration-base: 120ms;
     /* The inks of the two graphs. */
-    --ink-cpu: var(--c-accent);
-    --ink-mem: var(--c-text-primary);
+    --ink-cpu: var(--primary-surface);
+    --ink-mem: var(--content);
     --ink-disk: #7096b7;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: var(--font-sans); color: var(--c-text-primary); background: var(--c-bg); font-size: var(--font-size-body); line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  body { margin: 0; font-family: var(--font-sans); color: var(--content); background: var(--surface-page); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
   main { max-width: 640px; margin: 0 auto; padding: 20px 24px 40px; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 28px; }
-  h1 { font-size: var(--font-size-heading); font-weight: var(--weight-semibold); line-height: 1.3; margin: 0; }
-  h2 { font-size: var(--font-size-helper); font-weight: var(--weight-semibold); line-height: 1.3; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-secondary); margin: 0 0 12px; }
+  h1 { font-size: 20px; font-weight: var(--weight-bold); line-height: 1.3; margin: 0; }
+  h2 { font-size: 12px; font-weight: var(--weight-bold); line-height: 1.3; text-transform: uppercase; letter-spacing: 0.05em; color: var(--content-secondary); margin: 0 0 12px; }
   p { margin: 0; }
-  a { color: var(--c-accent); }
+  a { color: var(--primary-surface); }
   .crumb { display: flex; align-items: center; gap: 8px; }
-  .back { display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: var(--radius-sm); color: var(--c-text-secondary); font-size: var(--font-size-row); text-decoration: none; }
-  .back:hover { background: var(--c-fill-hover); color: var(--c-text-primary); }
-  .offline { color: var(--c-danger-hover); font-size: var(--font-size-helper); display: flex; align-items: center; gap: 6px; }
+  .back { display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 2px 6px; border-radius: var(--radius-xs); color: var(--content-secondary); font-size: 14px; text-decoration: none; }
+  .back:hover { background: var(--_state-hover-neutral); color: var(--content); }
+  .offline { color: var(--_state-hover-danger); font-size: 12px; display: flex; align-items: center; gap: 6px; }
   .offline[hidden] { display: none; }
-  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c-text-faint); flex: none; }
-  .dot.live { background: var(--c-success); }
-  .dot.warn { background: var(--c-warning); }
-  .dot.bad { background: var(--c-danger); }
-  section { padding: 16px 0; border-top: 1px solid var(--c-border); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--content-faint); flex: none; }
+  .dot.live { background: var(--success-surface); }
+  .dot.warn { background: var(--warning-surface); }
+  .dot.bad { background: var(--danger-surface); }
+  section { padding: 16px 0; border-top: 1px solid var(--border-default); }
   section:first-of-type { border-top: 0; }
   .view[hidden] { display: none; }
-  .tag { font-size: var(--font-size-helper); color: var(--c-text-faint); font-weight: var(--weight-regular); margin-left: 6px; text-transform: none; letter-spacing: 0; }
-  .secondary { color: var(--c-text-secondary); }
-  .faint { color: var(--c-text-faint); }
+  .tag { font-size: 12px; color: var(--content-faint); font-weight: var(--weight-regular); margin-left: 6px; text-transform: none; letter-spacing: 0; }
+  .secondary { color: var(--content-secondary); }
+  .faint { color: var(--content-faint); }
   .num { font-variant-numeric: tabular-nums; }
-  .empty { color: var(--c-text-secondary); }
-  .hint { color: var(--c-text-faint); font-size: var(--font-size-helper); margin: -4px 0 8px; }
+  .empty { color: var(--content-secondary); }
+  .hint { color: var(--content-faint); font-size: 12px; margin: -4px 0 8px; }
 
   /* The tiles: one per resource, each a link to its view. */
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .tile { display: block; padding: 12px 12px 10px; border: 1px solid var(--c-border); border-radius: var(--radius-lg); background: var(--c-surface); color: inherit; text-decoration: none; transition: border-color var(--dur-base), background-color var(--dur-base); }
-  .tile:hover { border-color: var(--c-border-strong); background: color-mix(in srgb, var(--c-fill-hover) 50%, var(--c-surface)); }
-  .tile:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
-  .tile .label { display: flex; justify-content: space-between; align-items: center; color: var(--c-text-secondary); font-size: var(--font-size-helper); margin-bottom: 4px; }
-  .tile .label .chev { color: var(--c-text-faint); }
-  .tile .value { font-size: 22px; font-weight: var(--weight-semibold); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .tile .value small { font-size: var(--font-size-helper); font-weight: var(--weight-regular); color: var(--c-text-secondary); margin-left: 4px; }
+  .tile { display: block; padding: 12px 12px 10px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--surface-raised); color: inherit; text-decoration: none; transition: border-color var(--duration-base), background-color var(--duration-base); }
+  .tile:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--_state-hover-neutral) 50%, var(--surface-raised)); }
+  .tile:focus-visible { outline: 2px solid var(--primary-surface); outline-offset: 2px; }
+  .tile .label { display: flex; justify-content: space-between; align-items: center; color: var(--content-secondary); font-size: 12px; margin-bottom: 4px; }
+  .tile .label .chev { color: var(--content-faint); }
+  .tile .value { font-size: 22px; font-weight: var(--weight-bold); line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tile .value small { font-size: 12px; font-weight: var(--weight-regular); color: var(--content-secondary); margin-left: 4px; }
   .tile svg { width: 100%; height: 36px; margin-top: 10px; display: block; }
   .tile .bar { margin: 24px 0 0; }
   @media (max-width: 480px) {
@@ -98,52 +98,52 @@
   }
 
   /* Meters and bars. */
-  .big { font-size: 24px; font-weight: var(--weight-semibold); line-height: 1.25; font-variant-numeric: tabular-nums; }
-  .big small { font-size: var(--font-size-body); font-weight: var(--weight-regular); color: var(--c-text-secondary); }
-  .bar { height: 8px; border-radius: var(--radius-sm); background: var(--c-border); overflow: hidden; margin: 10px 0 6px; display: flex; }
+  .big { font-size: 24px; font-weight: var(--weight-bold); line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 14px; font-weight: var(--weight-regular); color: var(--content-secondary); }
+  .bar { height: 8px; border-radius: var(--radius-xs); background: var(--border-default); overflow: hidden; margin: 10px 0 6px; display: flex; }
   .bar.thin { height: 4px; margin: 6px 0 4px; }
-  .bar > span { display: block; height: 100%; transition: width var(--dur-base); }
+  .bar > span { display: block; height: 100%; transition: width var(--duration-base); }
   .bar > span + span { margin-left: 2px; }
-  .bar .ok { background: var(--c-accent); }
-  .bar .warn { background: var(--c-warning); }
-  .bar .bad { background: var(--c-danger); }
+  .bar .ok { background: var(--primary-surface); }
+  .bar .warn { background: var(--warning-surface); }
+  .bar .bad { background: var(--danger-surface); }
   .bar .cpu { background: var(--ink-cpu); }
   .bar .mem { background: var(--ink-mem); }
   .bar .disk { background: var(--ink-disk); }
   .guard-bar { position: relative; overflow: visible; }
-  .guard-bar .mark { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--c-danger); opacity: 0.7; }
-  .row { display: flex; justify-content: space-between; gap: 12px; color: var(--c-text-secondary); font-size: var(--font-size-helper); font-variant-numeric: tabular-nums; }
-  .note { margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-md); font-size: var(--font-size-row); background: var(--c-surface-secondary); }
-  .note.warn { background: color-mix(in srgb, var(--c-warning) 10%, var(--c-surface)); color: var(--c-warning); }
+  .guard-bar .mark { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--danger-surface); opacity: 0.7; }
+  .row { display: flex; justify-content: space-between; gap: 12px; color: var(--content-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .note { margin-top: 12px; padding: 8px 12px; border-radius: var(--radius-sm); font-size: 14px; background: var(--surface-sunken); }
+  .note.warn { background: color-mix(in srgb, var(--warning-surface) 10%, var(--surface-raised)); color: var(--warning-surface); }
   .note[hidden] { display: none; }
 
   /* The graphs: a shaded panel with the scale on the left and the line beside it. */
-  .chart { margin-top: 12px; padding: 12px 12px 8px; border-radius: var(--radius-md); background: var(--c-surface-secondary); }
-  .chart-title { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--c-text-secondary); font-size: var(--font-size-helper); }
+  .chart { margin-top: 12px; padding: 12px 12px 8px; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+  .chart-title { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--content-secondary); font-size: 12px; }
   .plot { display: grid; grid-template-columns: auto 1fr; gap: 8px; padding: 4px 0; position: relative; }
-  .axis { position: relative; height: 110px; width: 32px; color: var(--c-text-faint); font-size: var(--font-size-helper); font-variant-numeric: tabular-nums; }
+  .axis { position: relative; height: 110px; width: 32px; color: var(--content-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
   .axis span { position: absolute; right: 0; line-height: 1; transform: translateY(-50%); }
   svg.spark { width: 100%; height: 110px; display: block; overflow: visible; }
-  .legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; margin-top: 8px; color: var(--c-text-secondary); font-size: var(--font-size-helper); }
+  .legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; margin-top: 8px; color: var(--content-secondary); font-size: 12px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend i { display: inline-block; width: 14px; height: 2px; }
   .legend i.dash { background: repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 6px); height: 1px; }
   .legend i.sw { width: 8px; height: 8px; border-radius: 2px; }
-  .spark-tip { position: absolute; pointer-events: none; padding: 4px 8px; border-radius: var(--radius-md); background: var(--c-inverse-surface); color: var(--c-text-on-accent); font-size: var(--font-size-helper); white-space: nowrap; box-shadow: var(--shadow-overlay); transform: translate(-50%, calc(-100% - 8px)); z-index: 10; }
+  .spark-tip { position: absolute; pointer-events: none; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--inverse-surface); color: var(--primary-content); font-size: 12px; white-space: nowrap; box-shadow: var(--shadow-overlay); transform: translate(-50%, calc(-100% - 8px)); z-index: 10; }
   .spark-tip[hidden] { display: none; }
-  .no-readings { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--c-text-faint); font-size: var(--font-size-helper); }
+  .no-readings { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--content-faint); font-size: 12px; }
   .no-readings[hidden] { display: none; }
   .range { display: inline-flex; gap: 2px; }
-  .range button { height: 20px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--c-text-faint); font: inherit; font-size: var(--font-size-helper); cursor: pointer; }
-  .range button[aria-pressed="true"] { background: var(--c-fill-active); color: var(--c-text-primary); }
+  .range button { height: 20px; padding: 0 6px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--content-faint); font: inherit; font-size: 12px; cursor: pointer; }
+  .range button[aria-pressed="true"] { background: var(--_state-pressed-neutral); color: var(--content); }
 
   /* Tables. */
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  td, th { padding: 6px 0; border-bottom: 1px solid var(--c-border-faint); vertical-align: top; text-align: left; }
-  th { font-size: var(--font-size-helper); font-weight: var(--weight-regular); color: var(--c-text-faint); }
+  td, th { padding: 6px 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; text-align: left; }
+  th { font-size: 12px; font-weight: var(--weight-regular); color: var(--content-faint); }
   td.num, th.num { text-align: right; white-space: nowrap; width: 72px; }
-  td.sub { color: var(--c-text-secondary); font-size: var(--font-size-row); padding-left: 16px; }
-  tr.group td { font-weight: var(--weight-semibold); }
+  td.sub { color: var(--content-secondary); font-size: 14px; padding-left: 16px; }
+  tr.group td { font-weight: var(--weight-bold); }
   td .dot { margin-right: 6px; vertical-align: 1px; }
   td .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 8px; }
 
@@ -151,53 +151,53 @@
      there is no pointer to hover with), and replaced by a question before anything stops. */
   td.act, th.act { width: 28px; padding-left: 8px; text-align: right; white-space: nowrap; }
   td.act.asking { width: auto; }
-  .stop { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--c-text-faint); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: background-color var(--dur-base), opacity var(--dur-base); }
+  .stop { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--content-faint); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: background-color var(--duration-base), opacity var(--duration-base); }
   tr:hover .stop, .stop:focus-visible { opacity: 1; }
-  .stop:hover, .stop:focus-visible { background: var(--c-fill-hover); color: var(--c-danger); outline: none; }
+  .stop:hover, .stop:focus-visible { background: var(--_state-hover-neutral); color: var(--danger-surface); outline: none; }
   @media (hover: none), (max-width: 480px) { .stop { opacity: 1; } }
-  .confirm { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-helper); color: var(--c-text-secondary); white-space: nowrap; }
-  .confirm .btn { height: 22px; padding: 0 8px; font-size: var(--font-size-helper); }
-  .confirm .btn.danger { color: var(--c-danger); }
-  .confirm .btn.danger:hover { background: color-mix(in srgb, var(--c-danger) 10%, var(--c-surface)); }
-  .confirm .err { color: var(--c-danger-hover); }
+  .confirm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--content-secondary); white-space: nowrap; }
+  .confirm .btn { height: 22px; padding: 0 8px; font-size: 12px; }
+  .confirm .btn.danger { color: var(--danger-surface); }
+  .confirm .btn.danger:hover { background: color-mix(in srgb, var(--danger-surface) 10%, var(--surface-raised)); }
+  .confirm .err { color: var(--_state-hover-danger); }
 
   /* An info icon whose explanation pops up on hover or keyboard focus, in the dark style of the
      workspace's own tooltips (workspace_ui's hoverTooltip). */
-  .info { position: relative; display: inline-flex; vertical-align: -2px; margin-left: 4px; padding: 0; border: 0; background: none; color: var(--c-text-faint); cursor: help; }
+  .info { position: relative; display: inline-flex; vertical-align: -2px; margin-left: 4px; padding: 0; border: 0; background: none; color: var(--content-faint); cursor: help; }
   .info svg { width: 13px; height: 13px; }
-  .info:hover, .info:focus-visible { color: var(--c-text-secondary); outline: none; }
-  .info .tip { display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 10; width: 260px; padding: 6px 10px; border-radius: var(--radius-md); background: var(--c-inverse-surface); color: var(--c-text-on-accent); box-shadow: var(--shadow-overlay); font-size: var(--font-size-helper); font-weight: var(--weight-regular); line-height: 1.4; text-align: left; }
+  .info:hover, .info:focus-visible { color: var(--content-secondary); outline: none; }
+  .info .tip { display: none; position: absolute; top: calc(100% + 6px); left: -8px; z-index: 10; width: 260px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--inverse-surface); color: var(--primary-content); box-shadow: var(--shadow-overlay); font-size: 12px; font-weight: var(--weight-regular); line-height: 1.4; text-align: left; }
   .info:hover .tip, .info:focus-visible .tip { display: block; }
 
   /* Events and stops: time | what happened | an action. */
   .events { list-style: none; margin: 0; padding: 0; }
-  .events li { display: grid; grid-template-columns: 64px 1fr auto; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--c-border-faint); }
+  .events li { display: grid; grid-template-columns: 64px 1fr auto; column-gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
   .events li.empty { display: block; }
-  .events time { color: var(--c-text-secondary); font-variant-numeric: tabular-nums; }
-  .events .what small { display: block; color: var(--c-text-faint); font-size: var(--font-size-helper); }
-  .events a.more { font-size: var(--font-size-helper); text-decoration: none; align-self: start; padding: 2px 6px; margin-right: -6px; border-radius: var(--radius-sm); }
-  .events a.more:hover { background: var(--c-fill-hover); }
-  .toggle { align-self: start; border: 0; border-radius: var(--radius-sm); background: none; color: var(--c-text-secondary); font: inherit; font-size: var(--font-size-helper); padding: 2px 6px; cursor: pointer; transition: background-color var(--dur-base); }
-  .toggle:hover, .toggle:focus-visible { background: var(--c-fill-hover); color: var(--c-text-primary); outline: none; }
-  .stop-details { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--c-surface-secondary); }
+  .events time { color: var(--content-secondary); font-variant-numeric: tabular-nums; }
+  .events .what small { display: block; color: var(--content-faint); font-size: 12px; }
+  .events a.more { font-size: 12px; text-decoration: none; align-self: start; padding: 2px 6px; margin-right: -6px; border-radius: var(--radius-xs); }
+  .events a.more:hover { background: var(--_state-hover-neutral); }
+  .toggle { align-self: start; border: 0; border-radius: var(--radius-xs); background: none; color: var(--content-secondary); font: inherit; font-size: 12px; padding: 2px 6px; cursor: pointer; transition: background-color var(--duration-base); }
+  .toggle:hover, .toggle:focus-visible { background: var(--_state-hover-neutral); color: var(--content); outline: none; }
+  .stop-details { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-sunken); }
   .stop-details[hidden] { display: none; }
-  .stop-details .label { margin-bottom: 2px; color: var(--c-text-secondary); font-size: var(--font-size-helper); font-weight: var(--weight-semibold); }
-  .stop-details pre { margin: 0; font-family: var(--font-mono); font-size: var(--font-size-helper); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .stop-details .label { margin-bottom: 2px; color: var(--content-secondary); font-size: 12px; font-weight: var(--weight-bold); }
+  .stop-details pre { margin: 0; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* Buttons (the secondary and ghost recipes of workspace_ui's Button). */
-  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-md); border: 1px solid var(--c-border); background: var(--c-surface); color: inherit; font: inherit; font-size: var(--font-size-body); font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-base); }
-  .btn:hover { background: var(--c-fill-hover); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-default); background: var(--surface-raised); color: inherit; font: inherit; font-size: 14px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color var(--duration-base); }
+  .btn:hover { background: var(--_state-hover-neutral); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .btn:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+  .btn:focus-visible { outline: 2px solid var(--primary-surface); outline-offset: 2px; }
   .scan-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-  .scan-head p { color: var(--c-text-secondary); font-size: var(--font-size-row); }
+  .scan-head p { color: var(--content-secondary); font-size: 14px; }
 
   /* The backups summary. */
   .backup { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; }
   .backup .dot { align-self: center; }
-  .backup b { font-weight: var(--weight-semibold); }
-  .backup p { grid-column: 2; color: var(--c-text-secondary); font-size: var(--font-size-row); }
-  .backup a { grid-column: 2; margin-top: 6px; font-size: var(--font-size-row); text-decoration: none; }
+  .backup b { font-weight: var(--weight-bold); }
+  .backup p { grid-column: 2; color: var(--content-secondary); font-size: 14px; }
+  .backup a { grid-column: 2; margin-top: 6px; font-size: 14px; text-decoration: none; }
   .backup a:hover { text-decoration: underline; }
 </style>
 </head>
@@ -276,7 +276,7 @@
           <svg class="spark" id="mem-spark" aria-label="memory in use over time"></svg>
           <div class="no-readings" id="mem-none" hidden>No readings yet</div>
         </div>
-        <div class="legend"><span><i style="background:var(--ink-mem)"></i>In use</span><span><i class="dash" style="color:var(--c-danger)"></i>Programs stopped above this</span></div>
+        <div class="legend"><span><i style="background:var(--ink-mem)"></i>In use</span><span><i class="dash" style="color:var(--danger-surface)"></i>Programs stopped above this</span></div>
       </div>
       <div class="note" id="mem-note" hidden></div>
     </section>
@@ -367,12 +367,12 @@
     const w = 300, h = 100, end = samples.length ? samples[samples.length - 1].t : Date.now();
     svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
     svg.setAttribute("preserveAspectRatio", "none");
-    let inner = `<path d="M0 50 H${w}" stroke="var(--c-border)" stroke-width="1" vector-effect="non-scaling-stroke"/>`
-      + `<path d="M0 ${h} H${w}" stroke="var(--c-border-strong)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-    if (guard) inner += `<path d="M0 ${h - GUARD_PERCENT} H${w}" stroke="var(--c-danger)" stroke-dasharray="3 3" stroke-width="1" opacity=".6" vector-effect="non-scaling-stroke"/>`;
+    let inner = `<path d="M0 50 H${w}" stroke="var(--border-default)" stroke-width="1" vector-effect="non-scaling-stroke"/>`
+      + `<path d="M0 ${h} H${w}" stroke="var(--border-strong)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+    if (guard) inner += `<path d="M0 ${h - GUARD_PERCENT} H${w}" stroke="var(--danger-surface)" stroke-dasharray="3 3" stroke-width="1" opacity=".6" vector-effect="non-scaling-stroke"/>`;
     inner += `<path d="${sparkPath(samples, key, { w, h, spanMs, gapMs, area: true, end })}" fill="${color}" opacity="0.08"/>`
       + `<path d="${sparkPath(samples, key, { w, h, spanMs, gapMs, end })}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`
-      + `<line class="cursor" x1="0" x2="0" y1="0" y2="${h}" stroke="var(--c-text-faint)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/>`;
+      + `<line class="cursor" x1="0" x2="0" y1="0" y2="${h}" stroke="var(--content-faint)" stroke-width="1" vector-effect="non-scaling-stroke" opacity="0"/>`;
     svg.innerHTML = inner;
     attachReadout(svg, samples, key, spanMs, end, format);
   }
@@ -590,7 +590,7 @@
       $("mem-used").textContent = size(m.used); $("mem-total").textContent = size(m.total);
       $("mem-free").textContent = `${size(m.available)} free`; $("mem-pct").textContent = `${mp}% used`;
       $("mem-bar").style.width = `${mp}%`;
-      $("mem-bar").style.background = ml === "ok" ? "var(--ink-mem)" : "var(--c-warning)";
+      $("mem-bar").style.background = ml === "ok" ? "var(--ink-mem)" : "var(--warning-surface)";
       const stopsToday = s.stops.length, note = $("mem-note");
       if (ml !== "ok" || stopsToday) {
         // How full memory is and what happens when it fills; what the guard already stopped; and,

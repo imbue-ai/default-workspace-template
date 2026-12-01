@@ -34,8 +34,8 @@ function actionRow(label: string, dataAttr: string, onclick: () => void): m.Vnod
       type: "button",
       [dataAttr]: "",
       class:
-        "flex w-full cursor-pointer items-center rounded-md border-0 bg-transparent px-1 py-0.5 text-left " +
-        "text-primary hover:bg-fill-hover",
+        "flex w-full cursor-pointer items-center rounded-sm border-0 bg-transparent px-1 py-0.5 text-left " +
+        "text-content hover:bg-neutral-hover",
       onclick,
     },
     label,
@@ -50,7 +50,7 @@ function chatRows(
 ): m.Children {
   if (chats.length === 0) return null;
   return m("div", { class: "flex flex-col gap-0.5", "data-tray-card-chats": label }, [
-    m("div", { class: "text-(length:--font-size-helper) text-faint" }, label),
+    m("div", { class: "type-caption text-content-faint" }, label),
     chats.map((chat) =>
       m(
         "button",
@@ -59,7 +59,7 @@ function chatRows(
           type: "button",
           "data-tray-card-chat": chat.chat_id,
           class:
-            "flex cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent px-1 py-0.5 text-left text-primary hover:bg-fill-hover",
+            "flex cursor-pointer items-center gap-1.5 rounded-sm border-0 bg-transparent px-1 py-0.5 text-left text-content hover:bg-neutral-hover",
           onclick: () => onOpenChat(chat.chat_id),
         },
         [
@@ -92,15 +92,15 @@ export const AgentCard: m.Component<AgentCardAttrs> = {
           }),
         ),
         m("div", { class: "flex min-w-0 flex-col" }, [
-          m("span", { class: "truncate font-semibold", "data-tray-card-name": "" }, name),
-          m("div", { class: "flex items-center gap-1.5 text-(length:--font-size-helper) text-secondary" }, [
-            m("span", { class: `inline-block size-2 shrink-0 rounded-full ${isWorking ? "bg-accent" : "bg-faint"}` }),
+          m("span", { class: "truncate font-bold", "data-tray-card-name": "" }, name),
+          m("div", { class: "flex items-center gap-1.5 type-caption text-content-secondary" }, [
+            m("span", { class: `inline-block size-2 shrink-0 rounded-full ${isWorking ? "bg-primary-surface" : "bg-content-faint"}` }),
             m("span", { "data-tray-card-status": "" }, isWorking ? "Working" : "Idle"),
           ]),
         ]),
       ]),
-      chatRows("Working on", attrs.workingOn, "bg-accent", attrs.onOpenChat),
-      chatRows("Needs you", attrs.needsYou, "bg-warning", attrs.onOpenChat),
+      chatRows("Working on", attrs.workingOn, "bg-primary-surface", attrs.onOpenChat),
+      chatRows("Needs you", attrs.needsYou, "bg-warning-surface", attrs.onOpenChat),
       m("div", { class: "flex flex-col gap-0.5 border-t border-subtle pt-1.5", "data-tray-card-actions": "" }, [
         actionRow("Change avatar...", "data-tray-card-change-avatar", attrs.onChangeAvatar),
         actionRow("Float", "data-tray-card-float", attrs.onFloat),

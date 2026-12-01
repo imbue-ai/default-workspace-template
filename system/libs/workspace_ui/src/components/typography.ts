@@ -3,5 +3,5 @@
 // steps, so the type scale stays the single source of truth. For an off-role
 // size at an ordinary call site, prefer a type-* role utility first (see the
 // style guide).
-export const TEXT_BODY_SIZE = "text-(length:--font-size-body)";
-export const TEXT_HELPER_SIZE = "text-(length:--font-size-helper)";
+export const TEXT_BODY_SIZE = "type-body";
+export const TEXT_HELPER_SIZE = "type-caption";

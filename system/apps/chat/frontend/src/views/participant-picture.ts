@@ -58,7 +58,7 @@ const ParticipantPicture: m.ClosureComponent<ParticipantPictureAttrs> = () => {
         {
           class:
             "participant-picture flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full " +
-            (isColored ? "font-semibold text-on-accent " : "bg-fill-hover font-medium text-secondary ") +
+            (isColored ? "font-bold text-primary-content " : "bg-neutral-hover font-medium text-content-secondary ") +
             (attrs.extra ?? ""),
           style,
           title: attrs.name,

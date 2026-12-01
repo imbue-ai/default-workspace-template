@@ -145,7 +145,7 @@ export function renderHandoffNode(
             "div",
             // Flush under the title, no indent or left rule -- see the same
             // panel in ProgressBlock.
-            { class: "pv-tl-expanded pv-expanded markdown-content mt-2.5 text-(length:--font-size-body)" },
+            { class: "pv-tl-expanded pv-expanded markdown-content mt-2.5 type-body" },
             [
               node.request === null
                 ? null
@@ -209,7 +209,7 @@ export function renderFramedHandoffNode(
       key: frame.key,
       class:
         (frame.extraClass === undefined ? "" : `${frame.extraClass} `) +
-        "progress-block text-(length:--font-size-body) leading-normal",
+        "progress-block type-body",
     },
     m(
       "div",

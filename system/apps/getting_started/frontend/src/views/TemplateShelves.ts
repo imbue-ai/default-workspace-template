@@ -108,13 +108,13 @@ export function TemplateCard(): m.Component<TemplateCardAttrs> {
             listing,
             // The whole card is the target, so the title and byline lift the drawing too; the
             // "Start something" tiles wear the same lift.
-            frameClass: `${HOVER_LIFT_GROUP} rounded-lg`,
+            frameClass: `${HOVER_LIFT_GROUP} rounded-md`,
             glyphSize: CARD_FALLBACK_GLYPH_SIZE,
           }),
-          m("span", { class: "mt-2 block truncate text-(length:--font-size-body) text-primary" }, caption.title),
+          m("span", { class: "mt-2 block truncate type-body text-content" }, caption.title),
           caption.author === ""
             ? null
-            : m("span", { class: "type-helper block truncate text-faint" }, `by ${caption.author}`),
+            : m("span", { class: "type-caption block truncate text-content-faint" }, `by ${caption.author}`),
         ],
       );
     },
@@ -200,7 +200,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         // covers the pointer, the tab order and assistive tech in one go.
         class:
           `new-tab-template-rail-arrow group absolute inset-y-0 ${edge} w-full ` +
-          "transition-opacity duration-(--dur-slow) ease-[ease] focus-visible:outline-none " +
+          "transition-opacity duration-(--duration-slow) ease-[ease] focus-visible:outline-none " +
           (canPage ? "cursor-pointer opacity-100" : "opacity-0"),
         disabled: !canPage,
         "aria-label": isRight ? "Show more templates" : "Show previous templates",
@@ -217,10 +217,10 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         {
           class:
             `new-tab-template-rail-arrow-circle absolute ${edge} flex h-6 w-6 -translate-y-1/2 items-center ` +
-            "justify-center rounded-full text-secondary transition-[background-color,color] " +
-            "duration-(--dur-base) ease-[ease] group-hover:bg-fill-hover group-hover:text-primary " +
-            "group-active:bg-fill-active group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +
-            "group-focus-visible:outline-accent",
+            "justify-center rounded-full text-content-secondary transition-[background-color,color] " +
+            "duration-(--duration-base) ease-[ease] group-hover:bg-neutral-hover group-hover:text-content " +
+            "group-active:bg-neutral-pressed group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +
+            "group-focus-visible:outline-selected",
           style: { top: railArrowTop(artCentre) },
         },
         m.trust(icon(isRight ? "chevron-right" : "chevron-left", { size: RAIL_ARROW_GLYPH_SIZE })),
@@ -254,7 +254,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
     return m("div", {
       class:
         `new-tab-template-rail-fade-${isEnd ? "end" : "start"} ${RAIL_FADE_LAYER} pointer-events-none ` +
-        `absolute inset-y-0 w-7.5 transition-opacity duration-(--dur-slow) ease-[ease] ` +
+        `absolute inset-y-0 w-7.5 transition-opacity duration-(--duration-slow) ease-[ease] ` +
         (isEnd ? "right-5" : "left-5"),
       // Written as a style rather than an opacity-* utility on purpose: the utilities did not take
       // on this element (the class landed but the computed opacity stayed 0), and an inline style
@@ -268,7 +268,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
   function shelfView(shelf: ResolvedShelf, onPick: (listing: CatalogListing) => void): m.Vnode {
     const paging = railPaging(railExtentByShelf.get(shelf.key) ?? { scrollLeft: 0, clientWidth: 0, scrollWidth: 0 });
     return m("section", { key: shelf.key, class: "new-tab-template-shelf mt-4 first:mt-0", "data-shelf": shelf.key }, [
-      m("h3", { class: "type-label px-2 text-primary" }, shelf.title),
+      m("h3", { class: "type-label px-2 text-content" }, shelf.title),
       // The row hangs its slivers out past the page column so the arrows sit in the page's margin:
       // -mx-6 back, w-5 slivers and the scroller's px-3 forward leave the cards at the heading's
       // own px-2. -mx-6 is the most the page can give, being exactly the page's padding; past

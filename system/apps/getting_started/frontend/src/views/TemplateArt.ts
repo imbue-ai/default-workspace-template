@@ -35,7 +35,7 @@ export function TemplateArt(): m.Component<TemplateArtAttrs> {
       const hasArt = artUrl !== "" && brokenKey !== key;
       return m(
         "span",
-        { class: `new-tab-template-art block aspect-[3/2] overflow-hidden bg-page ${frameClass}` },
+        { class: `new-tab-template-art block aspect-[3/2] overflow-hidden bg-surface-page ${frameClass}` },
         hasArt
           ? m("img", {
               src: artUrl,
@@ -49,7 +49,7 @@ export function TemplateArt(): m.Component<TemplateArtAttrs> {
             })
           : m(
               "span",
-              { class: "flex h-full w-full items-center justify-center text-faint" },
+              { class: "flex h-full w-full items-center justify-center text-content-faint" },
               m.trust(icon("box", { size: glyphSize })),
             ),
       );

@@ -52,9 +52,9 @@ export interface ButtonOptions {
 // option). Each property is emitted exactly once, resolved in the builder.
 const BTN_BASE =
   "btn inline-flex items-center justify-center gap-1.5 " +
-  `${TEXT_BODY_SIZE} leading-none whitespace-nowrap border ` +
-  "transition-[color,background-color,border-color] duration-(--dur-base) ease-[ease] " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
+  `${TEXT_BODY_SIZE}  whitespace-nowrap border ` +
+  "transition-[color,background-color,border-color] duration-(--duration-base) ease-[ease] " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selected " +
   "disabled:opacity-40 disabled:cursor-not-allowed " +
   "not-disabled:not-aria-disabled:active:translate-y-px";
 
@@ -69,26 +69,26 @@ const BTN_READONLY = "cursor-default";
 
 const BTN_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-accent text-on-accent border-accent not-disabled:not-aria-disabled:hover:bg-accent-hover not-disabled:not-aria-disabled:hover:border-accent-hover",
+    "bg-primary-surface text-primary-content border-selected not-disabled:not-aria-disabled:hover:bg-primary-hover not-disabled:not-aria-disabled:hover:border-selected",
   // The fill-tinted variants pair hover with the one-step-deeper pressed tint;
   // the solid variants keep their own hover colours and the shared translate-y
   // press cue instead.
   secondary:
-    "bg-surface text-primary border-default not-disabled:not-aria-disabled:hover:bg-fill-hover not-disabled:not-aria-disabled:active:bg-fill-active",
+    "bg-surface-raised text-content border-default not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   ghost:
-    "bg-transparent text-secondary border-transparent not-disabled:not-aria-disabled:hover:bg-fill-hover not-disabled:not-aria-disabled:hover:text-primary not-disabled:not-aria-disabled:active:bg-fill-active",
+    "bg-transparent text-content-secondary border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:hover:text-content not-disabled:not-aria-disabled:active:bg-neutral-pressed",
   destructive:
-    "bg-danger text-on-accent border-danger not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:hover:border-danger-hover",
+    "bg-danger-surface text-primary-content border-danger not-disabled:not-aria-disabled:hover:bg-danger-hover not-disabled:not-aria-disabled:hover:border-transparent",
   "ghost-destructive":
-    "bg-transparent text-danger border-transparent not-disabled:not-aria-disabled:hover:bg-danger-surface",
+    "bg-transparent text-danger-surface border-transparent not-disabled:not-aria-disabled:hover:bg-danger-subtle-surface",
   inverse:
-    "bg-inverse text-on-accent border-inverse not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:border-inverse-hover",
+    "bg-inverse-surface text-primary-content border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:border-transparent",
   // For controls sitting on a dark overlay (the lightbox). The whites are raw
   // (white/85, white/15) like the overlay's own black scrim -- there is no
   // dark-surface tint token, and on-accent covers only the full-strength hover.
   "ghost-inverse":
-    "bg-transparent text-white/85 border-transparent not-disabled:not-aria-disabled:hover:bg-white/15 not-disabled:not-aria-disabled:hover:text-on-accent",
-  stop: "bg-stop text-on-accent border-stop not-disabled:not-aria-disabled:hover:bg-stop-hover not-disabled:not-aria-disabled:hover:border-stop-hover",
+    "bg-transparent text-white/85 border-transparent not-disabled:not-aria-disabled:hover:bg-white/15 not-disabled:not-aria-disabled:hover:text-primary-content",
+  stop: "bg-inverse-surface text-primary-content border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:hover:border-transparent",
 };
 
 // The selected (accent-tint) palette replaces the variant's colors outright --
@@ -98,9 +98,9 @@ const BTN_VARIANTS: Record<ButtonVariant, string> = {
 // border-transparent, not border-accent: the tint alone says "on" -- an
 // outline reads as a frame around the control (most visibly on the modal's
 // inline illustration), and ghost <-> selected keeps identical geometry.
-export const BTN_SELECTED = "bg-accent-light text-accent border-transparent";
+export const BTN_SELECTED = "bg-fill-selected text-primary-surface border-transparent";
 // The neutral counterpart: the ghost variant's own pressed tint, held.
-export const BTN_PRESSED = "bg-fill-active text-primary border-transparent";
+export const BTN_PRESSED = "bg-neutral-pressed text-content border-transparent";
 
 export function buttonClass(variant: ButtonVariant = "secondary", options: ButtonOptions = {}): string {
   const {
@@ -135,8 +135,8 @@ export function buttonClass(variant: ButtonVariant = "secondary", options: Butto
     readonly ? BTN_READONLY : BTN_INTERACTIVE,
     `btn--${variant}`,
     size,
-    quiet ? "font-normal" : "font-medium",
-    round ? "rounded-full" : "rounded-md",
+    quiet ? "font-regular" : "font-medium",
+    round ? "rounded-full" : "rounded-sm",
     pressed ? BTN_PRESSED : selected ? BTN_SELECTED : BTN_VARIANTS[variant],
   ];
   if (block) parts.push("w-full");

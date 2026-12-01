@@ -19,7 +19,7 @@ const PAGE_HEADING = "Click to learn more";
 
 const CHECK_GLYPH_SIZE = 14;
 const ARROW_GLYPH_SIZE = 16;
-const ROW_CLASS = "flex w-full items-center gap-3 rounded-md px-2 py-2 text-left type-body text-primary";
+const ROW_CLASS = "flex w-full items-center gap-3 rounded-sm px-2 py-2 text-left type-body text-content";
 
 export interface ChecklistPageAttrs {
   /** The items in order; null until they have been read. */
@@ -39,7 +39,7 @@ function checkMark(isDone: boolean): m.Vnode {
       "data-checklist-check": "",
       class:
         "flex size-5 shrink-0 items-center justify-center rounded-full border " +
-        (isDone ? "border-accent bg-accent text-on-accent" : "border-strong"),
+        (isDone ? "border-selected bg-primary-surface text-primary-content" : "border-strong"),
     },
     isDone ? m.trust(icon("check", { size: CHECK_GLYPH_SIZE })) : null,
   );
@@ -49,7 +49,7 @@ function checkMark(isDone: boolean): m.Vnode {
 function leadsOutArrow(): m.Vnode {
   return m(
     "span",
-    { "aria-hidden": "true", "data-checklist-arrow": "", class: "flex shrink-0 items-center text-secondary" },
+    { "aria-hidden": "true", "data-checklist-arrow": "", class: "flex shrink-0 items-center text-content-secondary" },
     m.trust(icon("arrow-up-right", { size: ARROW_GLYPH_SIZE })),
   );
 }
@@ -68,7 +68,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
       {
         ...marks,
         type: "button",
-        class: `${ROW_CLASS} cursor-pointer hover:bg-fill-hover`,
+        class: `${ROW_CLASS} cursor-pointer hover:bg-neutral-hover`,
         onclick: () => attrs.onPick(item.id),
       },
       [...content, leadsOutArrow()],
@@ -79,8 +79,8 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
 export const ChecklistPage: m.Component<ChecklistPageAttrs> = {
   view(vnode) {
     const { items } = vnode.attrs;
-    return m("div", { class: "onboarding-checklist-page h-screen w-full overflow-y-auto bg-page px-4 py-5" }, [
-      m("h1", { "data-checklist-title": "", class: "m-0 px-2 type-heading text-primary" }, PAGE_HEADING),
+    return m("div", { class: "onboarding-checklist-page h-screen w-full overflow-y-auto bg-surface-page px-4 py-5" }, [
+      m("h1", { "data-checklist-title": "", class: "m-0 px-2 type-heading text-content" }, PAGE_HEADING),
       items === null
         ? null
         : m(

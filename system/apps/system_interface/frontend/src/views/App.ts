@@ -1097,7 +1097,7 @@ export function App(): m.Component<AppAttrs> {
     return {
       desktop: viewed,
       owner,
-      color: owner?.color ?? "var(--c-text-faint)",
+      color: owner?.color ?? "var(--content-faint)",
       onStopViewing: () => void current.stopViewing(),
     };
   }
@@ -1444,7 +1444,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-dvh flex-col bg-page" }, [
+        return m("div", { class: "app-layout flex h-dvh flex-col bg-surface-page" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1528,7 +1528,7 @@ export function App(): m.Component<AppAttrs> {
               desktop === null
                 ? m(
                     "div",
-                    { class: "flex h-full items-center justify-center text-(length:--font-size-row) text-faint" },
+                    { class: "flex h-full items-center justify-center type-body text-content-faint" },
                     state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
                   )
                 : m(Backdrop, {
@@ -1694,7 +1694,7 @@ export function App(): m.Component<AppAttrs> {
             ? null
             : m("div", {
                 "data-viewing-outline": viewed.id,
-                class: "pointer-events-none absolute inset-0 z-(--z-sticky) border-(length:--desk-viewing-outline)",
+                class: "pointer-events-none absolute inset-0 z-(--layer-floating) border-(length:--desk-viewing-outline)",
                 style: { borderColor: viewing.color },
               }),
         ],

@@ -21,12 +21,12 @@ export function renderDismissibleNotice(opts: {
     "div",
     {
       class:
-        `${opts.extraClass} flex max-w-[360px] items-start gap-2 rounded-lg border border-default bg-surface ` +
-        "px-3 py-2 text-(length:--font-size-helper) text-secondary shadow-md",
+        `${opts.extraClass} flex max-w-[360px] items-start gap-2 rounded-md border border-default bg-surface-raised ` +
+        "px-3 py-2 type-caption text-content-secondary shadow-overlay",
       role: "status",
     },
     [
-      m("span", { class: "mt-0.5 shrink-0 text-accent" }, m.trust(opts.iconHtml)),
+      m("span", { class: "mt-0.5 shrink-0 text-primary-surface" }, m.trust(opts.iconHtml)),
       m("span", { class: "min-w-0" }, opts.text),
       m(
         Button,

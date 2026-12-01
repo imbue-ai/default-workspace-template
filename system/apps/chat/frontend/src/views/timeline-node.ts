@@ -29,7 +29,7 @@ export function timelineSpinnerBullet(): m.Vnode {
     "span",
     {
       class:
-        "pv-icon pv-icon--active inline-flex h-4 w-4 shrink-0 items-center justify-center text-accent " +
+        "pv-icon pv-icon--active inline-flex h-4 w-4 shrink-0 items-center justify-center text-primary-surface " +
         "[--spinner-width:1.5px]",
     },
     m("span.spinner.spinner--sm.spinner--current"),
@@ -50,7 +50,7 @@ export const TIMELINE_NODE_CLASS = "relative flex items-start gap-3.5";
  * `--font-size-body`; both are written out because Tailwind scans class strings
  * literally and would miss a shared constant.
  */
-const TIMELINE_BULLET_CLASS = "pv-tl-bullet flex h-[calc(var(--font-size-body)*1.4)] w-4 shrink-0 items-center";
+const TIMELINE_BULLET_CLASS = "pv-tl-bullet flex h-[calc(14px*1.4)] w-4 shrink-0 items-center";
 
 /** A node's bullet in its gutter, marked as a stop on the stretch's line. */
 export function renderTimelineBullet(icon: m.Children): m.Vnode {
@@ -77,14 +77,14 @@ export const TIMELINE_BODY_CLASS = "pv-tl-body min-w-0 flex-1";
  */
 const TITLE_BASE =
   "pv-tl-title flex w-fit cursor-pointer items-center appearance-none border-0 bg-transparent p-0 text-left " +
-  "text-(length:--font-size-body) leading-[1.4] font-medium disabled:cursor-default";
+  "type-body leading-[1.4] font-medium disabled:cursor-default";
 
 /** The title's tone. `pv-tl-title--current` is the hook for the shimmer, which
  *  is a keyframe + background-clip machine and so lives in style.css. */
 export function timelineTitleClass(tone: TimelineTone): string {
-  if (tone === "done") return `${TITLE_BASE} text-faint`;
-  if (tone === "current") return `${TITLE_BASE} pv-tl-title--current text-primary`;
-  return `${TITLE_BASE} text-primary`;
+  if (tone === "done") return `${TITLE_BASE} text-content-faint`;
+  if (tone === "current") return `${TITLE_BASE} pv-tl-title--current text-content`;
+  return `${TITLE_BASE} text-content`;
 }
 
 /** The title's words, apart from the chevron beside them. The shimmer is clipped to the text of the element that
@@ -100,10 +100,10 @@ export function renderTimelineTitleText(text: string): m.Vnode {
  *  step further: at 18px the glyph's own line box is taller than the title's,
  *  which would make an expandable title sit lower than a plain one. */
 export const TIMELINE_CHEVRON_CLASS =
-  "pv-chev ml-1.5 inline-block text-[18px] leading-none font-normal transition-transform duration-(--dur-base) " +
+  "pv-chev ml-1.5 inline-block text-[18px] font-regular transition-transform duration-(--duration-base) " +
   "ease-[ease]";
 
 /** The chevron's open/closed half, appended to {@link TIMELINE_CHEVRON_CLASS}. */
 export function timelineChevronStateClass(isExpanded: boolean): string {
-  return isExpanded ? "pv-chev--open rotate-90 text-primary" : "text-secondary";
+  return isExpanded ? "pv-chev--open rotate-90 text-content" : "text-content-secondary";
 }

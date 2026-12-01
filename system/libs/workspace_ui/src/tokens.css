@@ -1,0 +1,230 @@
+/* ==========================================================================
+   The workspace design system's tokens (docs/system/design-system.md). Every value the system has, as CSS custom
+   properties; components and apps use these and nothing else. Plain CSS, so the shared library (base.css, through
+   Tailwind) and the page kit for plain-HTML apps (page/workspace_theme.css) read the same definitions.
+
+   Colour: six keys (--key-*) come from the workspace colour (served as /_static/workspace_color.css over these
+   defaults, which are the keys for Imbue's own primary, Courage #492222); everything else is derived here.
+   A theme sets these tokens; the keys only where it takes a palette of its own.
+   ========================================================================== */
+
+:root {
+  /* ---- Colour keys (set by color.js; Courage by default) ---------------------------------------------- */
+  --key-neutral: #aca79d; --key-neutral-c: 0.0153; --key-neutral-h: 84.59;
+  --key-primary: #492222; --key-primary-c: 0.0595; --key-primary-h: 21.14; --key-primary-l: 0.3062;
+  --key-accent: #007f6a; --key-accent-c: 0.0999; --key-accent-h: 175.7;
+  --key-success: #31802f; --key-success-c: 0.14; --key-success-h: 142.91;
+  --key-warning: #876800; --key-warning-c: 0.2; --key-warning-h: 88.03;
+  --key-danger: #c2272f; --key-danger-c: 0.1899; --key-danger-h: 24.39;
+
+  /* ---- Colour families: twelve steps on one shared lightness ladder (1 lightest), at the key's hue, their
+     chroma the key's times a curve. Hue and chroma are passed as numbers, never read back from a colour. */
+  --neutral-1: oklch(0.995 calc(var(--key-neutral-c) * 0.28) var(--key-neutral-h));
+  --neutral-2: oklch(0.9798 calc(var(--key-neutral-c) * 0.69) var(--key-neutral-h));
+  --neutral-3: oklch(0.9556 calc(var(--key-neutral-c) * 0.88) var(--key-neutral-h));
+  --neutral-4: oklch(0.92 calc(var(--key-neutral-c) * 0.98) var(--key-neutral-h));
+  --neutral-5: oklch(0.8767 calc(var(--key-neutral-c) * 1.05) var(--key-neutral-h));
+  --neutral-6: oklch(0.815 calc(var(--key-neutral-c) * 1.1) var(--key-neutral-h));
+  --neutral-7: oklch(0.73 calc(var(--key-neutral-c) * 1.1) var(--key-neutral-h));
+  --neutral-8: oklch(0.6304 calc(var(--key-neutral-c) * 1.0) var(--key-neutral-h));
+  --neutral-9: oklch(0.532 calc(var(--key-neutral-c) * 0.9) var(--key-neutral-h));
+  --neutral-10: oklch(0.4266 calc(var(--key-neutral-c) * 0.9) var(--key-neutral-h));
+  --neutral-11: oklch(0.3266 calc(var(--key-neutral-c) * 0.85) var(--key-neutral-h));
+  --neutral-12: oklch(0.2512 calc(var(--key-neutral-c) * 0.9) var(--key-neutral-h));
+  --primary-1: oklch(0.995 calc(var(--key-primary-c) * 0.039) var(--key-primary-h));
+  --primary-2: oklch(0.9798 calc(var(--key-primary-c) * 0.149) var(--key-primary-h));
+  --primary-3: oklch(0.9556 calc(var(--key-primary-c) * 0.268) var(--key-primary-h));
+  --primary-4: oklch(0.92 calc(var(--key-primary-c) * 0.416) var(--key-primary-h));
+  --primary-5: oklch(0.8767 calc(var(--key-primary-c) * 0.585) var(--key-primary-h));
+  --primary-6: oklch(0.815 calc(var(--key-primary-c) * 0.788) var(--key-primary-h));
+  --primary-7: oklch(0.73 calc(var(--key-primary-c) * 0.892) var(--key-primary-h));
+  --primary-8: oklch(0.6304 calc(var(--key-primary-c) * 1) var(--key-primary-h));
+  --primary-9: oklch(0.532 calc(var(--key-primary-c) * 0.872) var(--key-primary-h));
+  --primary-10: oklch(0.4266 calc(var(--key-primary-c) * 0.702) var(--key-primary-h));
+  --primary-11: oklch(0.3266 calc(var(--key-primary-c) * 0.536) var(--key-primary-h));
+  --primary-12: oklch(0.2512 calc(var(--key-primary-c) * 0.393) var(--key-primary-h));
+  --accent-1: oklch(0.995 calc(var(--key-accent-c) * 0.039) var(--key-accent-h));
+  --accent-2: oklch(0.9798 calc(var(--key-accent-c) * 0.149) var(--key-accent-h));
+  --accent-3: oklch(0.9556 calc(var(--key-accent-c) * 0.268) var(--key-accent-h));
+  --accent-4: oklch(0.92 calc(var(--key-accent-c) * 0.416) var(--key-accent-h));
+  --accent-5: oklch(0.8767 calc(var(--key-accent-c) * 0.585) var(--key-accent-h));
+  --accent-6: oklch(0.815 calc(var(--key-accent-c) * 0.788) var(--key-accent-h));
+  --accent-7: oklch(0.73 calc(var(--key-accent-c) * 0.892) var(--key-accent-h));
+  --accent-8: oklch(0.6304 calc(var(--key-accent-c) * 1) var(--key-accent-h));
+  --accent-9: oklch(0.532 calc(var(--key-accent-c) * 0.872) var(--key-accent-h));
+  --accent-10: oklch(0.4266 calc(var(--key-accent-c) * 0.702) var(--key-accent-h));
+  --accent-11: oklch(0.3266 calc(var(--key-accent-c) * 0.536) var(--key-accent-h));
+  --accent-12: oklch(0.2512 calc(var(--key-accent-c) * 0.393) var(--key-accent-h));
+  --success-1: oklch(0.995 calc(var(--key-success-c) * 0.039) var(--key-success-h));
+  --success-2: oklch(0.9798 calc(var(--key-success-c) * 0.149) var(--key-success-h));
+  --success-3: oklch(0.9556 calc(var(--key-success-c) * 0.268) var(--key-success-h));
+  --success-4: oklch(0.92 calc(var(--key-success-c) * 0.416) var(--key-success-h));
+  --success-5: oklch(0.8767 calc(var(--key-success-c) * 0.585) var(--key-success-h));
+  --success-6: oklch(0.815 calc(var(--key-success-c) * 0.788) var(--key-success-h));
+  --success-7: oklch(0.73 calc(var(--key-success-c) * 0.892) var(--key-success-h));
+  --success-8: oklch(0.6304 calc(var(--key-success-c) * 1) var(--key-success-h));
+  --success-9: oklch(0.532 calc(var(--key-success-c) * 0.872) var(--key-success-h));
+  --success-10: oklch(0.4266 calc(var(--key-success-c) * 0.702) var(--key-success-h));
+  --success-11: oklch(0.3266 calc(var(--key-success-c) * 0.536) var(--key-success-h));
+  --success-12: oklch(0.2512 calc(var(--key-success-c) * 0.393) var(--key-success-h));
+  --warning-1: oklch(0.995 calc(var(--key-warning-c) * 0.039) var(--key-warning-h));
+  --warning-2: oklch(0.9798 calc(var(--key-warning-c) * 0.149) var(--key-warning-h));
+  --warning-3: oklch(0.9556 calc(var(--key-warning-c) * 0.268) var(--key-warning-h));
+  --warning-4: oklch(0.92 calc(var(--key-warning-c) * 0.416) var(--key-warning-h));
+  --warning-5: oklch(0.8767 calc(var(--key-warning-c) * 0.585) var(--key-warning-h));
+  --warning-6: oklch(0.815 calc(var(--key-warning-c) * 0.788) var(--key-warning-h));
+  --warning-7: oklch(0.73 calc(var(--key-warning-c) * 0.892) var(--key-warning-h));
+  --warning-8: oklch(0.6304 calc(var(--key-warning-c) * 1) var(--key-warning-h));
+  --warning-9: oklch(0.532 calc(var(--key-warning-c) * 0.872) var(--key-warning-h));
+  --warning-10: oklch(0.4266 calc(var(--key-warning-c) * 0.702) var(--key-warning-h));
+  --warning-11: oklch(0.3266 calc(var(--key-warning-c) * 0.536) var(--key-warning-h));
+  --warning-12: oklch(0.2512 calc(var(--key-warning-c) * 0.393) var(--key-warning-h));
+  --danger-1: oklch(0.995 calc(var(--key-danger-c) * 0.039) var(--key-danger-h));
+  --danger-2: oklch(0.9798 calc(var(--key-danger-c) * 0.149) var(--key-danger-h));
+  --danger-3: oklch(0.9556 calc(var(--key-danger-c) * 0.268) var(--key-danger-h));
+  --danger-4: oklch(0.92 calc(var(--key-danger-c) * 0.416) var(--key-danger-h));
+  --danger-5: oklch(0.8767 calc(var(--key-danger-c) * 0.585) var(--key-danger-h));
+  --danger-6: oklch(0.815 calc(var(--key-danger-c) * 0.788) var(--key-danger-h));
+  --danger-7: oklch(0.73 calc(var(--key-danger-c) * 0.892) var(--key-danger-h));
+  --danger-8: oklch(0.6304 calc(var(--key-danger-c) * 1) var(--key-danger-h));
+  --danger-9: oklch(0.532 calc(var(--key-danger-c) * 0.872) var(--key-danger-h));
+  --danger-10: oklch(0.4266 calc(var(--key-danger-c) * 0.702) var(--key-danger-h));
+  --danger-11: oklch(0.3266 calc(var(--key-danger-c) * 0.536) var(--key-danger-h));
+  --danger-12: oklch(0.2512 calc(var(--key-danger-c) * 0.393) var(--key-danger-h));
+
+  /* ---- Colour tokens (36). Any X-surface + X-content pair reads. --------------------------------------- */
+  /* primary: the user's colour, exactly; main actions */
+  --primary-surface: var(--key-primary);
+  /* text on the primary: black or white by its lightness (CIE L* 67, which matches APCA's choice on 99.8% of
+     sRGB and never puts black where APCA says white), with a touch of the primary's hue */
+  --_on-primary: lch(from var(--key-primary) calc((67 - l) * infinity) 0 0);
+  --primary-content: color-mix(in oklab, var(--_on-primary) 96%, var(--key-primary));
+
+  /* accent */
+  --accent-surface: var(--key-accent);
+  --accent-content: #ffffff;
+  --accent-tint-surface: var(--accent-3);   /* your chat bubble */
+  --accent-tint-content: var(--accent-12);
+  /* success */
+  --success-surface: var(--key-success);
+  --success-content: #ffffff;
+  --success-subtle-surface: var(--success-4);   /* badges, banners, pills */
+  --success-subtle-content: var(--success-12);
+  /* warning */
+  --warning-surface: var(--key-warning);
+  --warning-content: #ffffff;
+  --warning-subtle-surface: var(--warning-4);   /* badges, banners, pills */
+  --warning-subtle-content: var(--warning-12);
+  /* danger */
+  --danger-surface: var(--key-danger);
+  --danger-content: #ffffff;
+  --danger-subtle-surface: var(--danger-4);   /* badges, banners, pills */
+  --danger-subtle-content: var(--danger-12);
+  /* neutral */
+  --neutral-subtle-surface: var(--neutral-4);
+  --neutral-subtle-content: var(--neutral-12);
+  /* body surfaces (share the content steps) */
+  --surface-page: var(--neutral-1);
+  --surface-raised: #ffffff;
+  --surface-sunken: var(--neutral-2);
+  --surface-overlay: #ffffff;
+  /* body content */
+  --content: var(--neutral-12);
+  --content-secondary: var(--neutral-10);
+  --content-faint: var(--neutral-9);
+  /* inverse */
+  --inverse-surface: var(--neutral-12);
+  --inverse-content: var(--neutral-1);
+  --inverse-content-secondary: var(--neutral-6);
+  /* borders */
+  --border-subtle: var(--neutral-3);
+  --border-default: var(--neutral-4);
+  --border-strong: var(--neutral-6);
+  /* selection and the focus ring: the primary, never lighter than L 0.6 (so a pale primary still reaches 3:1) */
+  --border-selected: oklch(min(var(--key-primary-l), 0.6) var(--key-primary-c) var(--key-primary-h));
+  /* fills */
+  --fill-subtle: color-mix(in oklab, var(--neutral-12) 5%, transparent);
+  --fill-selected: var(--primary-3);
+
+  /* ---- States: hover and pressed move along the colour's own family line by an even contrast step
+     (Y = L^3, flare 0.15, ratio 1.1 per state; lighter only at or below L 0.316). Computed, never stored. */
+  --_state-hover-neutral: oklch(0.9590 calc(var(--key-neutral-c) * 0.8536) var(--key-neutral-h));   /* on the page: about neutral 3 */
+  --_state-pressed-neutral: oklch(0.9237 calc(var(--key-neutral-c) * 0.9697) var(--key-neutral-h));   /* about neutral 4 */
+  --_state-hover-accent: oklch(0.4976 calc(var(--key-accent-c) * 0.9365) var(--key-accent-h));
+  --_state-pressed-accent: oklch(0.4617 calc(var(--key-accent-c) * 0.8699) var(--key-accent-h));
+  --_state-hover-success: oklch(0.4976 calc(var(--key-success-c) * 0.9365) var(--key-success-h));
+  --_state-pressed-success: oklch(0.4617 calc(var(--key-success-c) * 0.8699) var(--key-success-h));
+  --_state-hover-warning: oklch(0.4976 calc(var(--key-warning-c) * 0.9365) var(--key-warning-h));
+  --_state-pressed-warning: oklch(0.4617 calc(var(--key-warning-c) * 0.8699) var(--key-warning-h));
+  --_state-hover-danger: oklch(0.4976 calc(var(--key-danger-c) * 0.9365) var(--key-danger-h));
+  --_state-pressed-danger: oklch(0.4617 calc(var(--key-danger-c) * 0.8699) var(--key-danger-h));
+  --_state-hover-inverse: oklch(0.3189 calc(var(--key-neutral-c) * 0.8551) var(--key-neutral-h));
+  --_state-pressed-inverse: oklch(0.3701 calc(var(--key-neutral-c) * 0.8717) var(--key-neutral-h));
+  --_state-hover-primary: oklch(calc(pow(max(0, (pow(var(--key-primary-l), 3) + 0.15) * pow(1.1, 1 * clamp(-1, (0.3158 - var(--key-primary-l)) * 1e6 + 1, 1)) - 0.15), 1 / 3)) var(--key-primary-c) var(--key-primary-h));
+  --_state-pressed-primary: oklch(calc(pow(max(0, (pow(var(--key-primary-l), 3) + 0.15) * pow(1.1, 2 * clamp(-1, (0.3158 - var(--key-primary-l)) * 1e6 + 1, 1)) - 0.15), 1 / 3)) var(--key-primary-c) var(--key-primary-h));
+
+  /* ---- Type: 8 roles + literal. Reading text 1.4, tight 1.2, both rounded to whole px (pure CSS). -------- */
+  /* The bundled faces (fonts.css). Diatype takes the first place in each stack once it is bundled. */
+  --font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-control: "Atkinson Hyperlegible Mono", "SF Mono", ui-monospace, monospace;
+  --font-mono: "Atkinson Hyperlegible Mono", "SF Mono", "Cascadia Code", ui-monospace, monospace;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 700;   /* each font maps its own bold; Diatype has no 600 */
+  --leading-reading: 1.4;
+  --leading-tight: 1.2;
+  --leading: var(--leading-reading);   /* a type role sets it; line height is it times the size, in whole px */
+
+  /* ---- Spacing: any value on the 4px grid, or a half-step (2px) where alignment needs it ------------- */
+  --space-unit: 4px;
+
+  /* ---- Sizes: heights and icons ------------------------------------------------------------------------ */
+  --control-xs: 20px;   /* tiny icon buttons */
+  --control-sm: 28px;   /* small buttons, window controls */
+  --control-md: 34px;   /* buttons, fields, dropdowns, the launcher field and its rows, taskbar entries, title bars */
+  --row: 32px;          /* menu rows, dropdown options */
+  --touch: 44px;        /* every target in touch mode */
+  --icon-sm: 12px;
+  --icon-md: 14px;
+  --icon-lg: 16px;
+  --icon-xl: 20px;
+  --width-message-column: 672px;
+
+  /* ---- Shape: radii by size ---------------------------------------------------------------------------- */
+  --radius-xs: 4px;    /* checkbox, tooltips */
+  --radius-sm: 6px;    /* badges, segments */
+  --radius-md: 8px;    /* rows, thumbnails */
+  --radius-lg: 12px;   /* controls, windows, menu rows, the bubble, toasts and banners */
+  --radius-xl: 16px;   /* cards, menus, dialogs */
+  --radius-full: 9999px;
+  --radius-squircle: 32%;   /* app icons */
+
+  /* ---- Elevation: three shadows, the contract for every theme ------------------------------------------ */
+  --shadow-raised: 0 1px 2px 0 rgb(38 33 26 / 0.06), 0 1px 3px 0 rgb(38 33 26 / 0.08);
+  --shadow-overlay: 0 2px 6px -1px rgb(38 33 26 / 0.1), 0 8px 24px -4px rgb(38 33 26 / 0.12);
+  --shadow-legible: drop-shadow(0 2px 4px rgb(0 0 0 / 0.45)) drop-shadow(0 1px 0.5px rgb(0 0 0 / 0.4));
+
+  /* ---- Focus: 2px in the (clamped) primary; red on an invalid field ------------------------------------ */
+  --focus-width: 2px;
+  --focus-color: var(--border-selected);
+  --focus-color-invalid: var(--danger-surface);
+
+  /* ---- States ----------------------------------------------------------------------------------------- */
+  --opacity-disabled: 0.4;
+  --opacity-dimmed: 0.7;
+
+  /* ---- Motion ------------------------------------------------------------------------------------------ */
+  --duration-fast: 80ms;      /* a press */
+  --duration-base: 120ms;     /* hover and colour changes */
+  --duration-slow: 200ms;     /* appearing, leaving, moving */
+  --duration-gesture: 300ms;  /* a deliberate, softer gesture */
+  --ease-out: ease-out;
+  --ease-emphasized: cubic-bezier(0.2, 0, 0, 1);   /* things that travel across the screen */
+
+  /* ---- Layers ------------------------------------------------------------------------------------------ */
+  --layer-content: 1;
+  --layer-floating: 100;    /* above the windows: bubbles, drawers, sheets */
+  --layer-overlay: 10000;   /* modals, lightbox, toasts */
+  --layer-popover: 10001;   /* menus, dropdowns, cards from the tray */
+  --layer-tooltip: 10002;
+}

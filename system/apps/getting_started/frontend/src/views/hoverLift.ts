@@ -6,13 +6,13 @@
  * ``scale`` property, so a transition over ``transform`` matches nothing and the growth lands in
  * one frame. A unit test pins the pairing.
  *
- * 300ms is this gesture's own timing and deliberately not ``--dur-slow`` (200ms), which is for
+ * 300ms is this gesture's own timing and deliberately not ``--duration-slow`` (200ms), which is for
  * state changes that keep up with the pointer. Only scale and shadow animate, so nothing here can
  * reflow the rail or grid. The ``group-*`` variants need their hover target to carry Tailwind's
  * ``group``.
  */
 
-export const HOVER_LIFT_TRANSITION = "transition-[scale,box-shadow] duration-300 ease-out";
+export const HOVER_LIFT_TRANSITION = "transition-[scale,box-shadow] duration-gesture ease-out";
 
 /** A template card's drawing: it grows a touch and floats, driven by the card around it. */
 export const HOVER_LIFT_GROUP = `${HOVER_LIFT_TRANSITION} group-hover:scale-[1.02] group-hover:shadow-overlay`;

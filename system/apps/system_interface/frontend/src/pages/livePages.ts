@@ -902,7 +902,7 @@ export class LivePagesLayer implements PageDriver {
     const wrapper = document.createElement("div");
     // A surface while the page loads, under the chrome (whose content box is transparent) and over the
     // wallpaper; the bottom corners follow the chrome's rounding.
-    wrapper.className = `live-page absolute overflow-hidden ${PAGE_CORNERS_CLASS} bg-page`;
+    wrapper.className = `live-page absolute overflow-hidden ${PAGE_CORNERS_CLASS} bg-surface-page`;
     const frame = document.createElement("iframe");
     frame.setAttribute(LIVE_PAGE_ATTRIBUTE, window.id);
     frame.setAttribute("sandbox", PAGE_FRAME_SANDBOX);

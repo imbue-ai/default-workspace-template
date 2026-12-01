@@ -223,8 +223,8 @@ export function Overview(): m.Component<OverviewAttrs> {
             // The window's chrome as the live-page layer knows it: the page is laid over the content box below.
             "data-window-id": tile.window.id,
             class:
-              "overview-tile-frame relative flex flex-col overflow-hidden rounded-lg bg-surface shadow-overlay " +
-              "ring-white/0 transition-[box-shadow,transform] duration-(--dur-fast) " +
+              "overview-tile-frame relative flex flex-col overflow-hidden rounded-md bg-surface-raised shadow-overlay " +
+              "ring-white/0 transition-[box-shadow,transform] duration-(--duration-fast) " +
               "group-hover:scale-[1.02] group-hover:ring-4 group-hover:ring-white/70",
             style: { width: `${width}px`, opacity: tile.isMinimized ? String(MINIMIZED_TILE_OPACITY) : "" },
           },
@@ -233,8 +233,8 @@ export function Overview(): m.Component<OverviewAttrs> {
               "div",
               {
                 class:
-                  "flex shrink-0 items-center gap-2 border-b border-default px-2 text-(length:--font-size-row) " +
-                  "font-semibold text-primary",
+                  "flex shrink-0 items-center gap-2 border-b border-default px-2 type-body " +
+                  "font-bold text-content",
                 style: { height: `${metrics.overviewTileTitle}px` },
               },
               [
@@ -253,7 +253,7 @@ export function Overview(): m.Component<OverviewAttrs> {
           "span",
           {
             class:
-              "flex max-w-full items-center gap-1.5 rounded-full bg-black/30 px-2.5 py-0.5 text-(length:--font-size-helper) text-white",
+              "flex max-w-full items-center gap-1.5 rounded-full bg-black/30 px-2.5 py-0.5 type-caption text-white",
           },
           [
             m(
@@ -383,7 +383,7 @@ export function Overview(): m.Component<OverviewAttrs> {
             class:
               "overview-thumbnail group relative cursor-pointer overflow-hidden rounded-(--desk-overview-thumbnail-radius) " +
               "border-0 bg-cover bg-center bg-(image:--desk-default-wallpaper) p-0 shadow-raised outline-offset-2 " +
-              "transition-[transform,opacity] duration-(--dur-fast) hover:scale-[1.04] " +
+              "transition-[transform,opacity] duration-(--duration-fast) hover:scale-[1.04] " +
               (isActive ? "outline-3 outline-white " : "outline-0 ") +
               (drag?.desktopId === desktop.id ? "opacity-40" : ""),
             style: {
@@ -406,7 +406,7 @@ export function Overview(): m.Component<OverviewAttrs> {
               type: "text",
               value: renameDraft?.text ?? desktop.name,
               class:
-                "w-36 rounded-md border-0 bg-white/90 px-1.5 py-0.5 text-center text-(length:--font-size-helper) " +
+                "w-36 rounded-sm border-0 bg-white/90 px-1.5 py-0.5 text-center type-caption " +
                 "text-black outline-none",
               oncreate: (created: m.VnodeDOM) => {
                 const input = created.dom as HTMLInputElement;
@@ -434,10 +434,10 @@ export function Overview(): m.Component<OverviewAttrs> {
                 type: "button",
                 "data-overview-desktop-name": desktop.id,
                 class:
-                  "max-w-40 truncate rounded-md border-0 bg-transparent px-1.5 py-0.5 text-(length:--font-size-helper) " +
+                  "max-w-40 truncate rounded-sm border-0 bg-transparent px-1.5 py-0.5 type-caption " +
                   "hover:bg-white/10 " +
                   (isReorderable ? "cursor-text " : "cursor-default ") +
-                  (isActive ? "font-semibold text-white" : "text-white/80"),
+                  (isActive ? "font-bold text-white" : "text-white/80"),
                 ...hoverTooltipAttrs(isReorderable ? "Double-click to rename" : null, "above"),
                 ondblclick: () => {
                   if (isReorderable) attrs.onBeginRename(desktop.id);
@@ -453,8 +453,8 @@ export function Overview(): m.Component<OverviewAttrs> {
                 // Above the thumbnail: the desktops row sits against the bottom of the screen, so a confirmation
                 // hung below it would clip past the viewport, buttons first.
                 class:
-                  "absolute bottom-full left-1/2 z-(--z-popover) mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-xl " +
-                  "border border-default bg-surface p-3 text-(length:--font-size-row) text-primary shadow-overlay",
+                  "absolute bottom-full left-1/2 z-(--layer-popover) mb-1 flex w-56 -translate-x-1/2 flex-col gap-2 rounded-xl " +
+                  "border border-default bg-surface-raised p-3 type-body text-content shadow-overlay",
               },
               [
                 m("div", ["Delete ", m("strong", desktop.name), "? Its windows close for everyone."]),
@@ -512,7 +512,7 @@ export function Overview(): m.Component<OverviewAttrs> {
             attrs.tiles.length === 0
               ? m(
                   "span",
-                  { "data-overview-no-windows": "", class: "text-(length:--font-size-body) text-white/80" },
+                  { "data-overview-no-windows": "", class: "type-body text-white/80" },
                   `No windows open on ${attrs.desktop.name}`,
                 )
               : attrs.tiles.map((tile) => windowTile(attrs, tile)),
@@ -548,7 +548,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                   // No label, but a label's height, so the plus sits level with the thumbnails.
                   m(
                     "span",
-                    { "aria-hidden": "true", class: "invisible py-0.5 text-(length:--font-size-helper)" },
+                    { "aria-hidden": "true", class: "invisible py-0.5 type-caption" },
                     "New",
                   ),
                 ],
@@ -566,7 +566,7 @@ export function Overview(): m.Component<OverviewAttrs> {
                         "span",
                         {
                           class:
-                            "shrink-0 text-(length:--font-size-helper) tracking-wide text-white/60 uppercase [writing-mode:vertical-rl] rotate-180",
+                            "shrink-0 type-caption text-white/60 uppercase [writing-mode:vertical-rl] rotate-180",
                         },
                         "Left behind",
                       ),

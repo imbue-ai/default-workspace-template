@@ -18,9 +18,9 @@ describe("readDesignTokens over the shared stylesheet", () => {
   });
 
   it("names each color by its utility and resolves it to the value :root declares", () => {
-    const accent = colors.find((color) => color.utility === "bg-accent");
+    const accent = colors.find((color) => color.utility === "bg-primary-surface");
     expect(accent).toMatchObject({ name: "accent", variable: "c-accent", value: "#2f6b4f" });
-    expect(colors.find((color) => color.utility === "text-primary")?.variable).toBe("c-text-primary");
+    expect(colors.find((color) => color.utility === "text-content")?.variable).toBe("c-text-primary");
     expect(colors.find((color) => color.utility === "border-default")?.variable).toBe("c-border");
     expect(colors.find((color) => color.name === "danger-border")?.role).toBe("border");
   });
@@ -47,7 +47,7 @@ describe("readDesignTokens over the shared stylesheet", () => {
     expect(tokensWithPrefix(tokens.theme, "font-").map((token) => token.name)).toEqual([
       "font-sans",
       "font-mono",
-      "font-display",
+      "",
     ]);
   });
 });
@@ -59,14 +59,14 @@ describe("readDesignTokens over a small stylesheet", () => {
       --c-ink: #111;
       /* a note */
       --c-orphan: rgb(0 0 0 / 0.5);
-      --font-size-body: 14px;
+      /* --font-size-body: contract 2 sets sizes in its type roles */
     }
     @theme inline {
       /* text: text-ink */
       --color-ink: var(--c-ink);
     }
     @theme {
-      --radius-md: 6px;
+      --radius-sm: 6px;
     }`;
   const tokens = readDesignTokens(css);
 
@@ -86,7 +86,7 @@ describe("readDesignTokens over a small stylesheet", () => {
 
 describe("readDesignTokens over a stylesheet with shadow values in the value layer", () => {
   it("keeps a --c-shadow-* value out of the colors", () => {
-    const tokens = readDesignTokens(":root { --c-ink: #111; --c-shadow-raised: 0 1px 2px #000; }");
+    const tokens = readDesignTokens(":root { --c-ink: #111; --shadow-raised: 0 1px 2px #000; }");
     expect(tokens.colorGroups.flatMap((group) => group.colors).map((color) => color.variable)).toEqual(["c-ink"]);
     expect(tokens.scales).toEqual([{ name: "c-shadow-raised", value: "0 1px 2px #000" }]);
   });

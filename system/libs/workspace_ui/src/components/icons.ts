@@ -218,7 +218,7 @@ export function statusDoneIcon(): string {
 /** Active-but-settled step: a static partial ring. */
 export function statusRingIcon(): string {
   return (
-    `<svg xmlns="${XMLNS}" class="pv-icon pv-icon--in-flight ${PV_ICON_BASE} h-4 w-4 text-accent" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">` +
+    `<svg xmlns="${XMLNS}" class="pv-icon pv-icon--in-flight ${PV_ICON_BASE} size-icon-lg text-primary-surface" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">` +
     `<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>` +
     `<path d="M8 2 A6 6 0 0 1 14 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`
   );

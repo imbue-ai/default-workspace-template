@@ -29,7 +29,7 @@ export const Toasts: m.Component<ToastsAttrs> = {
         role: "status",
         "aria-live": "polite",
         class:
-          `toasts pointer-events-none inset-x-0 z-(--z-overlay) flex flex-col items-center gap-2 px-4 ` +
+          `toasts pointer-events-none inset-x-0 z-(--layer-overlay) flex flex-col items-center gap-2 px-4 ` +
           placementClass,
       },
       toasts.map((toast) =>
@@ -40,9 +40,9 @@ export const Toasts: m.Component<ToastsAttrs> = {
             "data-toast": "",
             // A pill on one line, and still a card once a longer note wraps.
             class:
-              "toast flex max-w-[min(480px,100%)] animate-[toast-rise_var(--dur-slow)_ease-out] items-start gap-3 " +
-              "rounded-[20px] bg-inverse px-4 py-2.5 text-(length:--font-size-body) whitespace-pre-line " +
-              `text-on-accent shadow-overlay ${onDismiss === undefined ? "" : "pointer-events-auto"}`,
+              "toast flex max-w-[min(480px,100%)] animate-[toast-rise_var(--duration-slow)_ease-out] items-start gap-3 " +
+              "rounded-[20px] bg-inverse-surface px-4 py-2.5 type-body whitespace-pre-line " +
+              `text-primary-content shadow-overlay ${onDismiss === undefined ? "" : "pointer-events-auto"}`,
           },
           [
             m("span", { class: "min-w-0 flex-1" }, toast.message),

@@ -24,15 +24,15 @@ export interface BadgeOptions {
 // one-utility-per-property rule as the button builder in Button.ts.
 const BADGE_BASE =
   "badge inline-flex items-center gap-1 px-2 py-0.5 " +
-  `${TEXT_HELPER_SIZE} font-normal leading-[1.4] whitespace-nowrap ` +
-  "border rounded-lg";
+  `${TEXT_HELPER_SIZE} font-regular leading-[1.4] whitespace-nowrap ` +
+  "border rounded-md";
 
 const BADGE_TONES: Record<BadgeTone, string> = {
-  neutral: "bg-surface text-secondary border-default",
-  accent: "bg-surface text-accent border-accent",
-  danger: "bg-danger-surface text-danger border-danger-border",
-  warning: "bg-warning-surface text-warning border-transparent",
-  success: "bg-success-surface text-success border-success-border",
+  neutral: "bg-surface-raised text-content-secondary border-default",
+  accent: "bg-surface-raised text-primary-surface border-selected",
+  danger: "bg-danger-subtle-surface text-danger-surface border-transparent",
+  warning: "bg-warning-subtle-surface text-warning-surface border-transparent",
+  success: "bg-success-subtle-surface text-success-surface border-transparent",
 };
 
 export function badgeClass(tone: BadgeTone, options: BadgeOptions = {}): string {

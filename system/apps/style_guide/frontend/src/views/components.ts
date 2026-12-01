@@ -141,7 +141,7 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
       ),
       demoRow(
         "On a dark surface",
-        m("div", { class: "flex items-center gap-2 rounded-lg bg-inverse p-3" }, [
+        m("div", { class: "flex items-center gap-2 rounded-md bg-inverse-surface p-3" }, [
           m(Button, { variant: "ghost-inverse", id: "button-ghost-inverse" }, "ghost-inverse"),
           m(
             Button,
@@ -345,7 +345,7 @@ function menuSection(demos: ComponentDemos): CatalogSection {
           "Open the menu",
           m.trust(icon("chevron-down", { size: 14 })),
         ]),
-        m("span", { class: "type-helper text-secondary" }, ["Last pick: ", m("strong", demos.lastMenuPick)]),
+        m("span", { class: "type-caption text-content-secondary" }, ["Last pick: ", m("strong", demos.lastMenuPick)]),
         demos.menu.view(demos.menuRows()),
       ]),
   };
@@ -461,22 +461,22 @@ function statusSection(): CatalogSection {
       demoRow(
         "Banners",
         m("div", { class: "flex w-full max-w-[560px] flex-col gap-2" }, [
-          m("div", { id: "banner-neutral", class: `${bannerClass("demo-banner", "neutral")} rounded-md border` }, [
+          m("div", { id: "banner-neutral", class: `${bannerClass("demo-banner", "neutral")} rounded-sm border` }, [
             m("span", "This chat is read-only."),
             m(Button, { sm: true, variant: "ghost" }, "Dismiss"),
           ]),
-          m("div", { id: "banner-warning", class: `${bannerClass("demo-banner", "warning")} rounded-md border` }, [
+          m("div", { id: "banner-warning", class: `${bannerClass("demo-banner", "warning")} rounded-sm border` }, [
             m("span", "The workspace is running low on memory."),
             m(Button, { sm: true }, "See what is using it"),
           ]),
         ]),
       ),
       demoRow("Activity dots", [
-        m("span", { class: "flex items-center gap-2 type-body text-secondary" }, [
+        m("span", { class: "flex items-center gap-2 type-body text-content-secondary" }, [
           m("span", { class: activityDotClass("h-2 w-2") }),
           "Working",
         ]),
-        m("span", { class: "flex items-center gap-2 type-body text-secondary" }, [
+        m("span", { class: "flex items-center gap-2 type-body text-content-secondary" }, [
           m("span", { class: activityDotClass("h-2 w-2", "warning") }),
           "Waiting to come up",
         ]),
@@ -484,8 +484,8 @@ function statusSection(): CatalogSection {
       demoRow("Spinners", [
         m("span", { class: "spinner" }),
         m("span", { class: "spinner spinner--sm" }),
-        m("span", { class: "text-accent" }, m.trust(spinnerIcon(24))),
-        m("span", { class: "flex items-center gap-2 rounded-md bg-inverse px-3 py-2 text-on-accent type-body" }, [
+        m("span", { class: "text-primary-surface" }, m.trust(spinnerIcon(24))),
+        m("span", { class: "flex items-center gap-2 rounded-sm bg-inverse-surface px-3 py-2 text-primary-content type-body" }, [
           m("span", { class: "spinner spinner--sm spinner--current" }),
           "On a colored surface",
         ]),
@@ -578,37 +578,37 @@ function surfacesSection(): CatalogSection {
       "How the surface tokens stack: the page, a sidebar beside it, a card on the page, and the hover and pressed fills, which are translucent so they deepen over a tinted row.",
     ],
     body: () =>
-      m("div", { class: "flex h-56 overflow-hidden rounded-lg border border-default" }, [
-        m("div", { id: "surface-sidebar", class: "flex w-48 flex-col gap-0.5 bg-sidebar p-2" }, [
+      m("div", { class: "flex h-56 overflow-hidden rounded-md border border-default" }, [
+        m("div", { id: "surface-sidebar", class: "flex w-48 flex-col gap-0.5 bg-surface-sunken p-2" }, [
           m(
             "div",
-            { class: "rounded-md px-2 py-1.5 text-(length:--font-size-row) text-primary hover:bg-fill-hover" },
+            { class: "rounded-sm px-2 py-1.5 type-body text-content hover:bg-neutral-hover" },
             "A row (hover me)",
           ),
           m(
             "div",
-            { class: "rounded-md bg-fill-active px-2 py-1.5 text-(length:--font-size-row) text-primary" },
+            { class: "rounded-sm bg-neutral-pressed px-2 py-1.5 type-body text-content" },
             "The current row",
           ),
           m(
             "div",
-            { class: "rounded-md px-2 py-1.5 text-(length:--font-size-row) text-secondary hover:bg-fill-hover" },
+            { class: "rounded-sm px-2 py-1.5 type-body text-content-secondary hover:bg-neutral-hover" },
             "Another row",
           ),
-          caption("bg-sidebar", "mt-auto"),
+          caption("bg-surface-sunken", "mt-auto"),
         ]),
-        m("div", { id: "surface-page", class: "flex flex-1 flex-col gap-3 border-l border-default bg-page p-4" }, [
-          m("div", { class: "rounded-lg border border-default bg-surface p-4 shadow-raised" }, [
-            m("p", { class: "type-label text-primary" }, "A card"),
-            m("p", { class: "type-helper text-secondary" }, "bg-surface, border-default, shadow-raised"),
+        m("div", { id: "surface-page", class: "flex flex-1 flex-col gap-3 border-l border-default bg-surface-page p-4" }, [
+          m("div", { class: "rounded-md border border-default bg-surface-raised p-4 shadow-raised" }, [
+            m("p", { class: "type-label text-content" }, "A card"),
+            m("p", { class: "type-caption text-content-secondary" }, "bg-surface, border-default, shadow-raised"),
           ]),
           m(
             "div",
-            { class: "rounded-lg bg-surface-secondary p-3 type-helper text-secondary" },
-            "bg-surface-secondary",
+            { class: "rounded-md bg-surface-sunken p-3 type-caption text-content-secondary" },
+            "bg-surface-sunken",
           ),
-          m("div", { class: "rounded-lg bg-code p-3 font-mono type-helper text-primary" }, "bg-code: const x = 1;"),
-          caption("bg-page", "mt-auto"),
+          m("div", { class: "rounded-md bg-surface-sunken p-3 font-mono type-caption text-content" }, "bg-code: const x = 1;"),
+          caption("bg-surface-page", "mt-auto"),
         ]),
       ]),
   };

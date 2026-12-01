@@ -220,19 +220,19 @@ export function initShellPermissionResolutions(): void {
  * and the two raw-toggle placements can't drift. */
 
 /** The card shell every state shares. */
-const CARD_CLASS = "permission-request max-w-[560px] rounded-lg border bg-composer px-3.5 py-3";
+const CARD_CLASS = "permission-request max-w-[560px] rounded-md border bg-surface-raised px-3.5 py-3";
 
 /** The rounded subject badge; the pending body uses the 32px form, the
  *  resolved receipt the 24px one. Size + radius are resolved per call site so
  *  no two utilities fight over one property. */
-const BADGE_BASE = "flex shrink-0 items-center justify-center bg-fill-hover text-secondary";
+const BADGE_BASE = "flex shrink-0 items-center justify-center bg-neutral-hover text-content-secondary";
 
 /** The verdict's color says the outcome: approved reads in the accent green;
  *  denied reads neutral (a decision, not an error); couldn't-complete warns. */
 const VERDICT_COLOR: Record<PermissionResolution, string> = {
-  granted: "text-accent",
-  denied: "text-secondary",
-  error: "text-warning",
+  granted: "text-primary-surface",
+  denied: "text-content-secondary",
+  error: "text-warning-surface",
 };
 
 /** The key that heads every card state's eyebrow. 13px is the size of the
@@ -312,7 +312,7 @@ function renderPermissionVerdict(resolution: PermissionResolution): m.Vnode {
       // Tailwind scanner); the color utility comes from the literal map above.
       class:
         `permission-request-verdict permission-request-verdict--${resolution} ` +
-        `inline-flex shrink-0 items-center gap-[5px] text-(length:--font-size-helper) font-semibold ` +
+        `inline-flex shrink-0 items-center gap-[5px] type-caption font-bold ` +
         VERDICT_COLOR[resolution],
     },
     [renderVerdictIcon(resolution), m("span", verdictLabel(resolution))],
@@ -323,7 +323,7 @@ function renderPermissionVerdict(resolution: PermissionResolution): m.Vnode {
 function renderEyebrow(): m.Vnode {
   return m(
     "div",
-    { class: "permission-request-eyebrow flex items-center gap-1.5 text-(length:--font-size-helper) text-secondary" },
+    { class: "permission-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" },
     [renderKeyIcon(), m("span", "Permission request")],
   );
 }
@@ -337,7 +337,7 @@ function renderRawToggle(rawText: string, rawOpen: boolean, onToggleRaw: () => v
     {
       class:
         "permission-request-raw-toggle cursor-pointer border-none bg-transparent p-0 " +
-        "text-(length:--font-size-helper) text-faint transition-[color] duration-(--dur-base) hover:text-secondary",
+        "type-caption text-content-faint transition-[color] duration-(--duration-base) hover:text-content-secondary",
       type: "button",
       onclick(e: Event) {
         e.preventDefault();
@@ -359,7 +359,7 @@ function renderRawBlock(rawText: string, rawOpen: boolean): m.Vnode | null {
       "pre",
       {
         class:
-          "overflow-auto rounded-md bg-sidebar p-2 font-mono text-(length:--font-size-helper) whitespace-pre-wrap text-secondary",
+          "overflow-auto rounded-sm bg-surface-sunken p-2 font-mono type-caption whitespace-pre-wrap text-content-secondary",
       },
       m("code", rawText),
     ),
@@ -407,13 +407,13 @@ export function renderPermissionCard(
       m("div", { class: "permission-request-receipt mt-2.5 flex items-center gap-2" }, [
         m(
           "div",
-          { class: `permission-request-badge permission-request-badge--sm h-6 w-6 rounded-md ${BADGE_BASE}` },
+          { class: `permission-request-badge permission-request-badge--sm h-6 w-6 rounded-sm ${BADGE_BASE}` },
           renderSubjectMark(details, 14),
         ),
         m(
           "div",
           {
-            class: "permission-request-receipt-title min-w-0 truncate type-label text-primary",
+            class: "permission-request-receipt-title min-w-0 truncate type-label text-content",
           },
           title ?? GENERIC_PERMISSION_TITLE,
         ),
@@ -429,7 +429,7 @@ export function renderPermissionCard(
       renderEyebrow(),
       m(
         "div",
-        { class: "permission-request-status mt-[9px] text-(length:--font-size-body) text-secondary" },
+        { class: "permission-request-status mt-[9px] type-body text-content-secondary" },
         hasResult ? "Couldn't read this request — see the Permissions tab." : "Waiting for the request to register…",
       ),
       rawToggle ? m("div", { class: "permission-request-toggle-row mt-2 flex justify-end" }, rawToggle) : null,
@@ -444,13 +444,13 @@ export function renderPermissionCard(
   return m("div", { class: CARD_CLASS }, [
     renderEyebrow(),
     m("div", { class: "permission-request-body mt-2.5 flex items-start gap-2.5" }, [
-      m("div", { class: `permission-request-badge h-8 w-8 rounded-lg ${BADGE_BASE}` }, renderSubjectMark(details, 16)),
+      m("div", { class: `permission-request-badge h-8 w-8 rounded-md ${BADGE_BASE}` }, renderSubjectMark(details, 16)),
       m("div", { class: "permission-request-info min-w-0 flex-1" }, [
-        bodyTitle !== null ? m("div", { class: "permission-request-title type-label text-primary" }, bodyTitle) : null,
+        bodyTitle !== null ? m("div", { class: "permission-request-title type-label text-content" }, bodyTitle) : null,
         details.rationale
           ? m(
               "div",
-              { class: "permission-request-reason text-(length:--font-size-helper) leading-[1.45] text-secondary" },
+              { class: "permission-request-reason type-caption leading-[1.45] text-content-secondary" },
               details.rationale,
             )
           : null,

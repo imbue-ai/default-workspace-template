@@ -75,9 +75,9 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
       ...TILE_PART,
       "aria-pressed": isSelected ? "true" : "false",
       class:
-        "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-md border p-2 text-center type-helper " +
-        "hover:bg-fill-hover focus-visible:outline-accent " +
-        (isSelected ? "border-accent bg-fill-active text-primary" : "border-transparent text-secondary"),
+        "flex min-w-0 cursor-pointer flex-col items-center gap-1 rounded-sm border p-2 text-center type-caption " +
+        "hover:bg-neutral-hover focus-visible:outline-selected " +
+        (isSelected ? "border-selected bg-neutral-pressed text-content" : "border-transparent text-content-secondary"),
       onclick: () => attrs.onSelect(design.id),
     },
     [designPicture(design), m("span", { class: "w-full truncate" }, design.label)],
@@ -86,9 +86,9 @@ function designCell(design: AvatarDesign, attrs: AvatarChooserDialogAttrs): m.Vn
 
 function designGrid(attrs: AvatarChooserDialogAttrs): m.Children {
   if (attrs.loadError !== null) {
-    return m("p", { class: "type-helper text-danger", role: "alert" }, attrs.loadError);
+    return m("p", { class: "type-caption text-danger-surface", role: "alert" }, attrs.loadError);
   }
-  if (attrs.designs === null) return m("p", { class: "type-helper text-faint", role: "status" }, "Loading designs…");
+  if (attrs.designs === null) return m("p", { class: "type-caption text-content-faint", role: "status" }, "Loading designs…");
   return m(
     "div",
     { class: "grid grid-cols-4 gap-1" },
@@ -114,7 +114,7 @@ function designOwnRow(attrs: AvatarChooserDialogAttrs): m.Children {
     ),
     m(
       "p",
-      { class: "type-helper mt-1 text-secondary" },
+      { class: "type-caption mt-1 text-content-secondary" },
       "Puts a request to draw your avatar into your chat, for you to edit and send.",
     ),
   ]);
@@ -152,7 +152,7 @@ export const AvatarChooserDialog: m.Component<AvatarChooserDialogAttrs> = {
           : m(
               "a",
               {
-                class: "type-helper mt-2 inline-block text-secondary underline",
+                class: "type-caption mt-2 inline-block text-content-secondary underline",
                 "data-avatar-source": "",
                 href: avatarSourceUrl(selected.id),
                 ...hoverTooltipAttrs(selected.source_path),

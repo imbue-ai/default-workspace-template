@@ -75,7 +75,7 @@ export function openImageLightbox(imageUrl: string, altText: string): void {
   const filename = filenameFromUrl(imageUrl);
 
   const overlay = document.createElement("div");
-  overlay.className = "image-lightbox-overlay fixed inset-0 z-(--z-overlay) flex flex-col bg-black/85";
+  overlay.className = "image-lightbox-overlay fixed inset-0 z-(--layer-overlay) flex flex-col bg-black/85";
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
   overlay.addEventListener("click", onBackdropClick);
@@ -87,7 +87,7 @@ export function openImageLightbox(imageUrl: string, altText: string): void {
   const titleText = altText || filename;
   const title = document.createElement("div");
   title.className =
-    "image-lightbox-title max-w-[60%] truncate text-center text-(length:--font-size-body) font-medium text-white/90";
+    "image-lightbox-title max-w-[60%] truncate text-center type-body font-medium text-white/90";
   title.textContent = titleText;
 
   const actions = document.createElement("div");
@@ -139,7 +139,7 @@ export function openImageLightbox(imageUrl: string, altText: string): void {
   body.addEventListener("click", onBackdropClick);
 
   const image = document.createElement("img");
-  image.className = "image-lightbox-img max-h-full max-w-full cursor-default rounded-md object-contain shadow-overlay";
+  image.className = "image-lightbox-img max-h-full max-w-full cursor-default rounded-sm object-contain shadow-overlay";
   image.src = imageUrl;
   image.alt = altText;
   body.appendChild(image);

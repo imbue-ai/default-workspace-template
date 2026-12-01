@@ -28,7 +28,7 @@ export interface ChatHeaderAttrs {
 
 /** The bar's buttons under a mouse, smaller than the touchscreen's ``BAR_ICON_BUTTON_CLASS``. */
 const DENSE_BAR_ICON_BUTTON_CLASS =
-  "flex size-7 flex-none items-center justify-center rounded-md text-primary hover:bg-fill-hover";
+  "flex size-7 flex-none items-center justify-center rounded-sm text-content hover:bg-neutral-hover";
 
 export function ChatHeader(): m.Component<ChatHeaderAttrs> {
   const menu = createMenu({
@@ -53,7 +53,7 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
         "header",
         {
           class: [
-            "chat-header flex flex-none items-center gap-1 border-b border-default bg-page",
+            "chat-header flex flex-none items-center gap-1 border-b border-default bg-surface-page",
             attrs.isTouch ? "h-11 pr-2 pl-1.5" : "h-9 pr-1 pl-1",
           ].join(" "),
         },
@@ -75,8 +75,8 @@ export function ChatHeader(): m.Component<ChatHeaderAttrs> {
                 "span",
                 {
                   class:
-                    "chat-header-title ml-1 min-w-0 flex-1 truncate font-semibold text-primary " +
-                    (attrs.isTouch ? "text-(length:--font-size-body)" : "text-(length:--font-size-row)"),
+                    "chat-header-title ml-1 min-w-0 flex-1 truncate font-bold text-content " +
+                    (attrs.isTouch ? "type-body" : "type-body"),
                 },
                 row?.title ?? "Chats",
               ),

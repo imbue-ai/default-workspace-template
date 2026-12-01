@@ -58,8 +58,8 @@ export interface SuggestionStripAttrs {
 const PILLS_CLASS = "suggestion-strip-pills ml-auto flex w-fit max-w-full flex-col items-stretch gap-1.5";
 
 const QUIET_LINK_CLASS =
-  "cursor-pointer text-(length:--font-size-helper) text-faint hover:text-secondary hover:underline " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "cursor-pointer type-caption text-content-faint hover:text-content-secondary hover:underline " +
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selected";
 
 // One height whatever it holds, so a set that arrives moves nothing. What it holds sits at its right end.
 const LINE_CLASS = "suggestion-line flex h-5 w-full items-center justify-end";
@@ -197,7 +197,7 @@ export function suggestionsOffNotice(placement: SuggestionPlacement, onUndo: () 
   return m(
     "div",
     {
-      class: "suggestions-off-notice flex items-center gap-1 text-(length:--font-size-helper) text-secondary",
+      class: "suggestions-off-notice flex items-center gap-1 type-caption text-content-secondary",
       "data-placement": placement,
       role: "status",
     },

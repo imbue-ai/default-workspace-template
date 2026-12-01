@@ -64,7 +64,7 @@
    the accent colour that spreads and fades. Reduced motion holds the ring steady. */
 @keyframes coach-pulse {
   from {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-accent) 55%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-surface) 55%, transparent);
   }
   to {
     box-shadow: 0 0 0 8px transparent;
@@ -72,7 +72,7 @@
 }
 
 .coach-pulse {
-  outline: 2px solid var(--c-accent);
+  outline: 2px solid var(--primary-surface);
   outline-offset: 1px;
   animation: coach-pulse 1.4s ease-out infinite;
 }
@@ -118,8 +118,8 @@
 
 .markdown-content {
   line-height: 1.4;
-  font-size: var(--font-size-body);
-  color: var(--c-text-primary);
+  font-size: 14px;
+  color: var(--content);
   /* A URL or key with nowhere to break wraps rather than running past the edge, wherever markdown is drawn. */
   overflow-wrap: break-word;
 }
@@ -199,8 +199,8 @@
 .markdown-content code {
   font-family: var(--font-mono);
   font-size: 0.85em;
-  background-color: var(--c-bg-code);
-  border: 1px solid var(--c-border-code);
+  background-color: var(--surface-sunken);
+  border: 1px solid var(--border-default);
   border-radius: 0.25em;
   padding: 0.08em 0.2em;
 }
@@ -209,9 +209,9 @@
   margin-top: 0.75em;
   margin-bottom: 0.75em;
   padding: 14px 16px;
-  background-color: var(--c-bg-sidebar);
-  border: 1px solid var(--c-border);
-  border-radius: var(--radius-md);
+  background-color: var(--surface-sunken);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
   overflow-x: auto;
 }
 
@@ -225,7 +225,7 @@
      prose stays inline.) */
   border: none;
   border-radius: 0;
-  font-size: var(--font-size-helper);
+  font-size: 12px;
   line-height: 1.55;
 }
 
@@ -233,8 +233,8 @@
   margin-top: 0.75em;
   margin-bottom: 0.75em;
   padding-left: 1em;
-  border-left: 3px solid var(--c-border);
-  color: var(--c-text-secondary);
+  border-left: 3px solid var(--border-default);
+  color: var(--content-secondary);
 }
 
 /* Inline chat images fit the message column and invite a click to enlarge
@@ -257,8 +257,8 @@
    takes the image's own width and height when the image carries them (markdown.ts sets them for an
    upload), and it fades in over the box once loaded. */
 .markdown-content img.is-loading {
-  border-radius: var(--radius-lg, 12px);
-  background-color: var(--c-fill-hover);
+  border-radius: var(--radius-md, 12px);
+  background-color: var(--_state-hover-neutral);
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cg opacity='0.45' fill='none' stroke='%23808080' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2.5'/%3E%3Ccircle cx='8.5' cy='9.5' r='1.6'/%3E%3Cpath d='M21 16l-5-5-9 9'/%3E%3C/g%3E%3C/svg%3E"),
     linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.6) 50%, transparent 70%);
@@ -293,7 +293,7 @@
 
 /* The box's shade stays behind the image while it fades in, so nothing flashes empty. */
 .markdown-content img.is-arriving {
-  background-color: var(--c-fill-hover);
+  background-color: var(--_state-hover-neutral);
   animation: image-arrive 320ms ease-out;
 }
 
@@ -333,9 +333,9 @@
   font-family: var(--font-mono);
   /* Same size and leading as the code it points at, so the two line boxes start
      together and the glyph sits on the first line rather than under it. */
-  font-size: var(--font-size-helper);
+  font-size: 12px;
   line-height: 1.55;
-  color: var(--c-text-faint);
+  color: var(--content-faint);
   transition: transform 150ms;
   pointer-events: none;
 }
@@ -359,16 +359,16 @@
   margin-top: 1.25em;
   margin-bottom: 1.25em;
   border: none;
-  border-top: 1px solid var(--c-border);
+  border-top: 1px solid var(--border-default);
 }
 
 .markdown-content a {
-  color: var(--c-accent);
+  color: var(--primary-surface);
   text-decoration: underline;
 }
 
 .markdown-content a:hover {
-  color: var(--c-accent-hover);
+  color: var(--_state-hover-primary);
 }
 
 /* A table scrolls sideways inside its own box (markdown.ts wraps it in one) when its columns need more than the
@@ -389,7 +389,7 @@
 
 .markdown-content th,
 .markdown-content td {
-  border: 1px solid var(--c-border);
+  border: 1px solid var(--border-default);
   padding: 0.5em 0.75em;
   text-align: left;
 }
@@ -404,7 +404,7 @@
 
 .markdown-content th {
   font-weight: 600;
-  background-color: var(--c-surface-secondary);
+  background-color: var(--surface-sunken);
 }
 
 .app-content::-webkit-scrollbar {
@@ -416,19 +416,19 @@
 }
 
 .app-content::-webkit-scrollbar-thumb {
-  background: var(--c-border);
-  border-radius: var(--radius-sm);
+  background: var(--border-default);
+  border-radius: var(--radius-xs);
 }
 
 .app-content::-webkit-scrollbar-thumb:hover {
-  background: var(--c-text-faint);
+  background: var(--content-faint);
 }
 
 /* Chat panel: the chat document's front face */
 .chat-panel {
   /* The pane card's own surface: a chat fills its pane edge to edge, so anything
      else here would read as a second surface inside the card. */
-  background: var(--c-surface);
+  background: var(--surface-raised);
 }
 
 .chat-panel .app-footer {
@@ -469,7 +469,7 @@
   isolation: isolate;
   /* Each face paints the surface, so the card reads as one solid object mid-turn rather than
      as a hole with two pictures behind it. */
-  background: var(--c-surface);
+  background: var(--surface-raised);
   border-radius: inherit;
   /* No `overflow: hidden` here: every child that needs clipping does its own, so a clip at the
      face's edge would only ever trim what a child casts past it. */
@@ -488,7 +488,7 @@
   width: 100%;
   height: 100%;
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
 }
 /* The frame's loading line sits under it for good, and the frame stays hidden (at its full size)
    until it has loaded, so any moment the frame paints nothing shows the terminal's surface rather
@@ -516,7 +516,7 @@
   width: 100%;
   height: 100%;
   padding: 5px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: #2b2b2b;
   color: #d2d2d2;
   font-family: Consolas, "Liberation Mono", Menlo, Courier, monospace;
@@ -543,21 +543,21 @@
   padding: 2px 8px;
   border: none;
   background: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   /* Faint, like the model chip beside it: a view setting under the composer is not something to
      draw the eye down there. */
-  color: var(--c-text-faint);
+  color: var(--content-faint);
   /* The model selector's size, so the two ends of the bar read as one line of text. */
-  font-size: var(--font-size-helper);
-  transition: color var(--dur-base);
+  font-size: 12px;
+  transition: color var(--duration-base);
 }
 .terminal-view-toggle:hover {
-  color: var(--c-text-secondary);
+  color: var(--content-secondary);
 }
 /* Switched ON is a state rather than a hover, and says so at full strength. */
 .terminal-view-toggle[aria-checked="true"] {
-  color: var(--c-text-primary);
+  color: var(--content);
 }
 
 /* The model flyout's scroll region. A slim, always-visible track: the list is anchored at its
@@ -565,7 +565,7 @@
    and an overlay scrollbar that only appears mid-scroll says nothing until it is too late. */
 .model-submenu-scroll {
   scrollbar-width: thin;
-  scrollbar-color: var(--c-border) transparent;
+  scrollbar-color: var(--border-default) transparent;
 }
 .model-submenu-scroll::-webkit-scrollbar {
   width: 8px;
@@ -576,11 +576,11 @@
 .model-submenu-scroll::-webkit-scrollbar-thumb {
   background-clip: content-box;
   border: 2px solid transparent;
-  border-radius: var(--radius-sm);
-  background-color: var(--c-border);
+  border-radius: var(--radius-xs);
+  background-color: var(--border-default);
 }
 .model-submenu-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: var(--c-text-faint);
+  background-color: var(--content-faint);
 }
 
 /* The tiny muted thinking disclosure atop an assistant message
@@ -596,8 +596,8 @@
   border: none;
   background: transparent;
   padding: 0;
-  font-size: var(--font-size-helper);
-  color: var(--c-text-secondary);
+  font-size: 12px;
+  color: var(--content-secondary);
   opacity: 0.7;
   cursor: pointer;
 }
@@ -616,9 +616,9 @@
   display: none;
   margin: 2px 0 6px;
   padding: 6px 10px;
-  border-left: 2px solid var(--c-border);
-  font-size: var(--font-size-row);
-  color: var(--c-text-secondary);
+  border-left: 2px solid var(--border-default);
+  font-size: 14px;
+  color: var(--content-secondary);
   white-space: pre-wrap;
 }
 
@@ -661,9 +661,9 @@
      as a caption under it (the settled one below keeps the gap). */
   margin-top: 0;
   padding-left: --spacing(0.5);
-  font-size: var(--font-size-helper);
+  font-size: 12px;
   font-style: italic;
-  color: var(--c-text-primary);
+  color: var(--content);
   line-height: 1.5;
 }
 
@@ -673,10 +673,10 @@
    utility is the fallback where background-clip:text is unsupported. */
 .pv-tl-title--current > .pv-tl-title-text,
 .pv-tl-narration {
-  /* #bcbcbc: the highlight, deliberately lighter than --c-text-faint. A
+  /* #bcbcbc: the highlight, deliberately lighter than --content-faint. A
      design-system-exception -- it is one end of a moving gradient, not a text
      role, and at faint the sweep barely reads against the text it crosses. */
-  background: linear-gradient(90deg, var(--c-text-primary) 0%, #bcbcbc 40%, var(--c-text-primary) 80%);
+  background: linear-gradient(90deg, var(--content) 0%, #bcbcbc 40%, var(--content) 80%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -697,9 +697,9 @@
 .pv-tl-narration--static {
   margin-top: 3px;
   padding-left: --spacing(0.5);
-  font-size: var(--font-size-helper);
+  font-size: 12px;
   font-style: italic;
-  color: var(--c-text-secondary);
+  color: var(--content-secondary);
   line-height: 1.5;
 }
 .pv-tl-narration p,
@@ -714,10 +714,10 @@
 .pv-tl-narration--static code {
   font-size: 0.9em;
   padding: 0.1em 0.35em;
-  background: var(--c-border-faint);
-  border-radius: var(--radius-sm);
+  background: var(--border-subtle);
+  border-radius: var(--radius-xs);
   font-style: normal;
-  -webkit-text-fill-color: var(--c-text-secondary);
+  -webkit-text-fill-color: var(--content-secondary);
   -webkit-background-clip: padding-box;
   background-clip: padding-box;
 }
@@ -730,12 +730,12 @@
 .pv-tl-narration--static pre {
   margin: 0.4em 0;
   padding: 0.5em 0.7em;
-  background: var(--c-border-faint);
-  border-radius: var(--radius-sm);
+  background: var(--border-subtle);
+  border-radius: var(--radius-xs);
   overflow-x: auto;
   font-size: 0.9em;
   font-style: normal;
-  -webkit-text-fill-color: var(--c-text-secondary);
+  -webkit-text-fill-color: var(--content-secondary);
   -webkit-background-clip: padding-box;
   background-clip: padding-box;
 }
@@ -747,11 +747,11 @@
 /* A table in the live narration paints its own text, as a block of code does: the shimmer's gradient-clipped text
    does not reach into the table's scroller in WebKit, and its header cells' fill covers it everywhere. */
 .pv-tl-narration .markdown-table-scroll {
-  -webkit-text-fill-color: var(--c-text-secondary);
+  -webkit-text-fill-color: var(--content-secondary);
 }
 .pv-tl-narration a,
 .pv-tl-narration--static a {
-  color: var(--c-text-secondary);
+  color: var(--content-secondary);
   text-decoration: underline;
 }
 .pv-tl-narration ul,
@@ -772,7 +772,7 @@
 .pv-expanded p {
   margin: 0 0 0.6em;
   line-height: 1.5;
-  color: var(--c-text-primary);
+  color: var(--content);
 }
 .pv-expanded p:last-child {
   margin-bottom: 0;
@@ -808,9 +808,9 @@
   bottom: 4px;
   right: 2px;
   width: 12px;
-  z-index: var(--z-content);
+  z-index: var(--layer-content);
   opacity: 0;
-  transition: opacity var(--dur-slow) ease;
+  transition: opacity var(--duration-slow) ease;
   touch-action: none;
 }
 
@@ -824,13 +824,13 @@
   left: 2px;
   right: 2px;
   border-radius: 5px;
-  background: var(--c-border);
+  background: var(--border-default);
   pointer-events: none;
 }
 
 .transcript-scrollbar:hover .transcript-scrollbar-thumb,
 .transcript-scrollbar-shown .transcript-scrollbar-thumb {
-  background: color-mix(in srgb, var(--c-text-secondary) 55%, transparent);
+  background: color-mix(in srgb, var(--content-secondary) 55%, transparent);
 }
 
 /* The shape of a conversation whose transcript is loading (views/ChatPanel.ts). It fades in only
@@ -856,15 +856,15 @@
   height: --spacing(3);
   width: 70%;
   border-radius: var(--radius-full, 9999px);
-  background: var(--c-fill-hover);
+  background: var(--_state-hover-neutral);
 }
 
 .message-list-skeleton-bar--user {
   align-self: flex-end;
   width: 35%;
   height: --spacing(8);
-  border-radius: var(--radius-lg, 12px);
-  background: var(--c-bg-user-bubble);
+  border-radius: var(--radius-md, 12px);
+  background: var(--accent-tint-surface);
 }
 
 .message-list-skeleton-bar--short {
@@ -899,39 +899,39 @@
   /* 15px and the 1px border set the label in 16px, as a bubble's px-4 sets its text: the pills' text ends where the
      bubbles' does. */
   padding: 4px 15px;
-  border: 1px dashed var(--c-border-strong);
-  border-radius: var(--radius-md);
-  background-color: var(--c-bg-chat);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-page);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.045),
     0 1px 1px rgba(0, 0, 0, 0.03);
-  color: var(--c-text-primary);
-  font-size: var(--font-size-body);
+  color: var(--content);
+  font-size: 14px;
   line-height: 18px;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
   transition:
-    background-color var(--dur-base) ease,
-    border-color var(--dur-base) ease;
+    background-color var(--duration-base) ease,
+    border-color var(--duration-base) ease;
 }
 
 .suggestion-pill:hover {
-  background-image: linear-gradient(var(--c-fill-hover), var(--c-fill-hover));
+  background-image: linear-gradient(var(--_state-hover-neutral), var(--_state-hover-neutral));
 }
 
 .suggestion-pill:focus-visible {
-  outline: 2px solid var(--c-accent);
+  outline: 2px solid var(--primary-surface);
   outline-offset: 2px;
 }
 
 .suggestion-pill--recommended {
-  border-color: var(--c-success);
-  color: var(--c-success);
+  border-color: var(--success-surface);
+  color: var(--success-surface);
 }
 
 .suggestion-pill--recommended:hover {
-  background-color: var(--c-success-bg);
+  background-color: var(--success-subtle-surface);
   background-image: none;
 }
 
@@ -967,8 +967,8 @@
  * that toggle their label in the composer's draft, filled while the draft holds it.
  */
 .studio-picker-heading {
-  color: var(--c-text-faint);
-  font-size: var(--font-size-helper);
+  color: var(--content-faint);
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -978,33 +978,33 @@
   gap: 6px;
   max-width: 100%;
   padding: 4px 10px;
-  border: 1px solid var(--c-border-strong);
-  border-radius: var(--radius-md);
-  background: var(--c-surface);
-  color: var(--c-text-primary);
-  font-size: var(--font-size-body);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--content);
+  font-size: 14px;
   line-height: 18px;
   text-align: left;
   cursor: pointer;
   transition:
-    background-color var(--dur-base) ease,
-    border-color var(--dur-base) ease;
+    background-color var(--duration-base) ease,
+    border-color var(--duration-base) ease;
 }
 
 .studio-picker-pill:hover:not(:disabled) {
-  background: var(--c-fill-hover);
+  background: var(--_state-hover-neutral);
 }
 
 .studio-picker-pill:focus-visible {
-  outline: 2px solid var(--c-accent);
+  outline: 2px solid var(--primary-surface);
   outline-offset: 2px;
 }
 
 .studio-picker-pill--pressed,
 .studio-picker-pill--pressed:hover:not(:disabled) {
-  border-color: var(--c-accent);
-  background: var(--c-accent-light);
-  color: var(--c-accent);
+  border-color: var(--primary-surface);
+  background: var(--fill-selected);
+  color: var(--primary-surface);
 }
 
 .studio-picker-pill:disabled {
@@ -1168,33 +1168,33 @@
  */
 .first-run-dialog,
 body:has(.first-run-dialog) [data-part="menu"] {
-  --c-bg: #fafaf8;
-  --c-bg-sidebar: #f3f2ef;
-  --c-bg-code: #f0f0f0;
-  --c-surface: #ffffff;
-  --c-surface-secondary: #f3f2ef;
-  --c-fill-faint: rgb(0 0 0 / 0.03);
-  --c-fill-hover: rgb(0 0 0 / 0.07);
-  --c-fill-active: rgb(0 0 0 / 0.11);
-  --c-text-primary: #202020;
-  --c-text-secondary: #666666;
-  --c-text-faint: #8c8c8c;
-  --c-text-on-accent: #ffffff;
-  --c-border: #e4e3df;
-  --c-border-faint: #efeeeb;
-  --c-border-strong: #cfcdc7;
-  --c-border-code: #e0e0e0;
-  --c-accent: #2f6b4f;
-  --c-accent-hover: #24573f;
-  --c-accent-light: #e9f2ee;
-  --c-inverse-surface: #202020;
-  --c-inverse-surface-hover: #383838;
-  --c-danger: #d83a2c;
-  --c-danger-hover: #b62d22;
-  --c-danger-bg: #fdecea;
-  --c-danger-border: #f4c7c3;
-  --c-shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
-  --c-shadow-overlay: 0 0 2px 0 rgba(0, 0, 0, 0.08), 0 3px 8px 2px rgba(0, 0, 0, 0.08);
+  --surface-page: #fafaf8;
+  --surface-sunken: #f3f2ef;
+  --surface-sunken: #f0f0f0;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f3f2ef;
+  --fill-subtle: rgb(0 0 0 / 0.03);
+  /* --c-fill-hover: contract 2 computes hover and pressed states */
+  /* --c-fill-active: contract 2 computes hover and pressed states */
+  --content: #202020;
+  --content-secondary: #666666;
+  --content-faint: #8c8c8c;
+  --primary-content: #ffffff;
+  --border-default: #e4e3df;
+  --border-subtle: #efeeeb;
+  --border-strong: #cfcdc7;
+  --border-default: #e0e0e0;
+  --primary-surface: #2f6b4f;
+  /* --c-accent-hover: contract 2 computes hover and pressed states */
+  --fill-selected: #e9f2ee;
+  --inverse-surface: #202020;
+  /* --c-inverse-surface-hover: contract 2 computes hover and pressed states */
+  --danger-surface: #d83a2c;
+  /* --c-danger-hover: contract 2 computes hover and pressed states */
+  --danger-subtle-surface: #fdecea;
+  --danger-subtle-surface: #f4c7c3;
+  --shadow-raised: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1);
+  --shadow-overlay: 0 0 2px 0 rgba(0, 0, 0, 0.08), 0 3px 8px 2px rgba(0, 0, 0, 0.08);
   color: #202020;
 }
 /* The page fades into its cream behind the dialog, as Imbue Studio's own first-run pages do, where the workspace's

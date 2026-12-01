@@ -105,7 +105,7 @@ function shortcutContent(app: AppRecord | undefined, label: string, isLifted: bo
       m(
         "span",
         {
-          class: "line-clamp-2 rounded text-(length:--font-size-body) leading-tight font-bold text-on-accent",
+          class: "line-clamp-2 rounded-xs type-body font-bold text-primary-content",
         },
         label,
       ),
@@ -127,7 +127,7 @@ export function liftStyle(lift: PixelPoint | null): LiftStyle {
   return {
     transform: `translate(${lift.x}px, ${lift.y}px) scale(var(--desk-shortcut-lift-scale))`,
     transition: "none",
-    zIndex: "var(--z-sticky)",
+    zIndex: "var(--layer-floating)",
   };
 }
 
@@ -182,7 +182,7 @@ export function ShortcutIcon(): m.Component<ShortcutIconAttrs> {
             (isSliding && lift === null
               ? "motion-safe:transition-[left,top] duration-(--desk-shortcut-slide) ease-out "
               : "") +
-            (isStopped || isConnecting ? "text-faint" : "text-primary"),
+            (isStopped || isConnecting ? "text-content-faint" : "text-content"),
           style: { ...rectStyle(rect), ...liftStyle(lift) },
           ...hoverTooltipAttrs(shortcutTooltip(label, isStopped, isConnecting)),
           onclick: isRunOnClick ? onRun : onSelect,
@@ -209,9 +209,9 @@ export function ShortcutIcon(): m.Component<ShortcutIconAttrs> {
           "span",
           {
             class:
-              "shortcut-highlight flex w-full flex-col items-center gap-3 rounded-lg p-1 " +
-              "group-focus-visible:outline-2 group-focus-visible:outline-accent " +
-              (isSelected ? "bg-accent/15 outline-1 outline-accent" : ""),
+              "shortcut-highlight flex w-full flex-col items-center gap-3 rounded-md p-1 " +
+              "group-focus-visible:outline-2 group-focus-visible:outline-selected " +
+              (isSelected ? "bg-primary-surface/15 outline-1 outline-selected" : ""),
           },
           shortcutContent(app, label, lift !== null),
         ),

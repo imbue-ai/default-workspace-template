@@ -99,7 +99,7 @@ function renderStepCaption(step: StepNode, isExpanded: boolean, draft: Assistant
       ? m(
           "div",
           // Faint, matching the greyed-out title of the closed step it belongs to.
-          { class: "pv-tl-summary mt-[3px] pl-0.5 text-(length:--font-size-helper) leading-normal text-faint" },
+          { class: "pv-tl-summary mt-[3px] pl-0.5 type-caption text-content-faint" },
           step.summary,
         )
       : null;
@@ -127,7 +127,7 @@ function renderExpandedStepBody(
   // The stretch's line already runs down the left of every node, so a second
   // vertical line inside an opened step would read as a nested timeline that is
   // not one. Its p and tool-block child rules stay in style.css.
-  return m("div", { class: "pv-expanded markdown-content mt-2.5 text-(length:--font-size-body)" }, children);
+  return m("div", { class: "pv-expanded markdown-content mt-2.5 type-body" }, children);
 }
 
 export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
@@ -280,7 +280,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       return m(
         "div",
         {
-          class: `progress-block ${STRETCH_PIECES_CLASS} text-(length:--font-size-body) leading-normal text-primary`,
+          class: `progress-block ${STRETCH_PIECES_CLASS} type-body text-content`,
           id,
         },
         [

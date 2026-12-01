@@ -67,7 +67,7 @@ const MARK_SIZE = 26;
 const ACCOUNT_ROW_CLASS = "flex items-center gap-1";
 /** The row's account: its mark and name, and what it is to the default. A button in a row that can become it. */
 const ACCOUNT_IDENTITY_CLASS = "flex min-w-0 flex-1 items-center gap-3 px-4 py-2";
-const ACCOUNT_TAG_CLASS = "first-run-muted ml-auto shrink-0 pl-3 text-[13px] leading-snug";
+const ACCOUNT_TAG_CLASS = "first-run-muted ml-auto shrink-0 pl-3 text-[13px]";
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */
@@ -161,10 +161,10 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       [
         m("span", { class: "first-run-tile-mark", "aria-hidden": "true" }, m.trust(providerMark(lane.id, MARK_SIZE))),
         m("span", { class: "flex min-w-0 flex-col text-left" }, [
-          m("span", { class: "text-[16px] font-semibold leading-tight" }, lane.provider_name),
+          m("span", { class: "text-[16px] font-bold" }, lane.provider_name),
           m(
             "span",
-            { class: "first-run-muted text-[13px] leading-snug" },
+            { class: "first-run-muted text-[13px]" },
             TILE_LINE_BY_LANE[lane.id] ?? lane.subtitle,
           ),
         ]),
@@ -182,8 +182,8 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
         m.trust(providerMark(account.lane, MARK_SIZE)),
       ),
       m("span", { class: "flex min-w-0 flex-col" }, [
-        m("span", { class: "text-[16px] font-semibold leading-tight" }, account.provider),
-        m("span", { class: "first-run-muted text-[13px] leading-snug" }, account.harness_label),
+        m("span", { class: "text-[16px] font-bold" }, account.provider),
+        m("span", { class: "first-run-muted text-[13px]" }, account.harness_label),
       ]),
     ];
     const isDefault = account.id === defaultAccountId;
@@ -236,14 +236,14 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
           m("p", { class: "first-run-lead mt-3 text-center" }, FIRST_RUN_PROVIDERS_LINE),
           hasAccount
             ? m("div", { class: "mt-10 flex flex-col" }, [
-                m("h2", { class: "px-4 text-[15px] font-semibold" }, FIRST_RUN_CONNECTED_HEADING),
+                m("h2", { class: "px-4 text-[15px] font-bold" }, FIRST_RUN_CONNECTED_HEADING),
                 m(
                   "div",
                   { class: "mt-2 flex flex-col" },
                   accounts.map((account) => accountRow(account, defaultAccountId)),
                 ),
-                m("h2", { class: "mt-6 px-4 text-[15px] font-semibold" }, FIRST_RUN_ADD_ANOTHER_HEADING),
-                m("p", { class: "first-run-muted mt-1 px-4 text-[15px] leading-relaxed" }, FIRST_RUN_ADD_ANOTHER_LINE),
+                m("h2", { class: "mt-6 px-4 text-[15px] font-bold" }, FIRST_RUN_ADD_ANOTHER_HEADING),
+                m("p", { class: "first-run-muted mt-1 px-4 text-[15px]" }, FIRST_RUN_ADD_ANOTHER_LINE),
               ])
             : null,
           m(

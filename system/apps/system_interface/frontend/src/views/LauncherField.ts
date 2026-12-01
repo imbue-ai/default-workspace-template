@@ -97,11 +97,11 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
             // A heavier edge than a panel seam: this is a control you type into, and it has to read
             // as one against a bar of the same colour. Open is a ring OUTSIDE that edge rather than
             // a recolouring of it, so the box does not change weight as it opens.
-            "border border-strong bg-surface pr-2.5 pl-3.5 " +
-            (isOpen ? "ring-2 ring-accent" : ""),
+            "border border-strong bg-surface-raised pr-2.5 pl-3.5 " +
+            (isOpen ? "ring-2 ring-selected" : ""),
         },
         [
-          m("span", { class: "flex h-8.5 shrink-0 items-center text-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
+          m("span", { class: "flex h-8.5 shrink-0 items-center text-content-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
           m("textarea", {
             rows: 1,
             "aria-label": LAUNCHER_PLACEHOLDER,
@@ -109,8 +109,8 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
             value: query,
             class:
               // Body text rather than a row's: this is a line being written, not an entry in a list.
-              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.75 leading-5 " +
-              "text-(length:--font-size-body) text-primary outline-none placeholder:text-secondary",
+              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.75  " +
+              "type-body text-content outline-none placeholder:text-content-secondary",
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
             // A row that ran closed the menu under a focused field: the focus goes with it, so the next keys do not
             // land in the field, and a click on the field (already focused, so no focus event) opens the menu again.

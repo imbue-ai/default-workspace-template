@@ -62,7 +62,7 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
           src: url,
           controls: true,
           preload: "metadata",
-          class: "max-h-full w-full rounded-md",
+          class: "max-h-full w-full rounded-sm",
         });
       } else if (preview === "audio") {
         picture = [m(FileIcon, { entry, size: 112 }), m("audio", { src: url, controls: true, class: "w-full" })];
@@ -71,7 +71,7 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
           "pre.files-preview-text",
           {
             class:
-              "h-full w-full overflow-hidden rounded-md border border-subtle bg-surface p-3 font-mono text-(length:--font-size-helper) leading-snug whitespace-pre-wrap break-words text-secondary shadow-raised",
+              "h-full w-full overflow-hidden rounded-sm border border-subtle bg-surface-raised p-3 font-mono type-caption whitespace-pre-wrap break-words text-content-secondary shadow-raised",
           },
           snippet.text,
         );
@@ -86,15 +86,15 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
           { class: "flex h-[240px] w-full flex-col items-center justify-center gap-3" },
           picture,
         ),
-        m("div", { class: "w-full text-center type-label break-words text-primary" }, entry.name),
+        m("div", { class: "w-full text-center type-label break-words text-content" }, entry.name),
         m(
           "div",
-          { class: "type-helper text-secondary" },
+          { class: "type-caption text-content-secondary" },
           `${kindLabelOf(entry.name, false)} · ${formatSize(entry.size)}`,
         ),
-        m("dl", { class: "grid w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1 type-helper" }, [
-          m("dt", { class: "text-faint" }, "Modified"),
-          m("dd", { class: "m-0 text-right text-secondary" }, formatModified(entry.mtime)),
+        m("dl", { class: "grid w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1 type-caption" }, [
+          m("dt", { class: "text-content-faint" }, "Modified"),
+          m("dd", { class: "m-0 text-right text-content-secondary" }, formatModified(entry.mtime)),
         ]),
         m("div", { class: "flex w-full gap-2" }, [
           m(

@@ -38,17 +38,17 @@ export interface ResourceGaugeAttrs {
 }
 
 const BAR_FILL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "bg-accent",
-  warning: "bg-warning",
-  critical: "bg-danger",
+  normal: "bg-primary-surface",
+  warning: "bg-warning-surface",
+  critical: "bg-danger-surface",
   unknown: "bg-transparent",
 };
 
 const BAR_LABEL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "text-secondary",
-  warning: "font-semibold text-primary",
-  critical: "font-semibold text-danger",
-  unknown: "text-faint",
+  normal: "text-content-secondary",
+  warning: "font-bold text-content",
+  critical: "font-bold text-danger-surface",
+  unknown: "text-content-faint",
 };
 
 function bar(
@@ -69,15 +69,15 @@ function bar(
       "data-resource-gauge-bar": resource,
       "data-level": level,
       class:
-        "flex w-9 shrink-0 cursor-pointer flex-col items-stretch gap-1 rounded-md border-0 bg-transparent px-1 py-1 " +
-        "outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent",
+        "flex w-9 shrink-0 cursor-pointer flex-col items-stretch gap-1 rounded-sm border-0 bg-transparent px-1 py-1 " +
+        "outline-none hover:bg-neutral-hover focus-visible:ring-2 focus-visible:ring-selected",
       "aria-label": describeBar(view, resource, isStale),
       onclick: () => onOpen(resource),
     },
     [
       m(
         "span",
-        { class: `text-center text-(length:--font-size-tag) leading-none ${BAR_LABEL_CLASS[level]}` },
+        { class: `text-center type-micro  ${BAR_LABEL_CLASS[level]}` },
         isAlerting ? `${RESOURCE_SHORT_LABELS[resource]} !` : RESOURCE_SHORT_LABELS[resource],
       ),
       m(
@@ -86,7 +86,7 @@ function bar(
           class:
             level === "unknown"
               ? "relative block h-1 overflow-hidden rounded-full border border-dashed border-strong"
-              : "relative block h-1 overflow-hidden rounded-full bg-fill-active",
+              : "relative block h-1 overflow-hidden rounded-full bg-neutral-pressed",
         },
         [
           m("span", {
@@ -110,17 +110,17 @@ function pill(alert: ResourceAlert, extraCount: number, onOpen: (resource: Gauge
       "data-severity": alert.severity,
       class:
         "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 outline-none " +
-        "text-(length:--font-size-row) font-medium focus-visible:ring-2 focus-visible:ring-accent " +
+        "type-body font-medium focus-visible:ring-2 focus-visible:ring-selected " +
         (isCritical
-          ? "border-danger-border bg-danger-surface text-danger"
-          : "border-warning bg-warning-surface text-primary"),
+          ? "border-transparent bg-danger-subtle-surface text-danger-surface"
+          : "border-transparent bg-warning-subtle-surface text-content"),
       "aria-label": `${alert.headline}: ${alert.detail}`,
       onclick: () => onOpen(alert.resource),
     },
     [
       m("span", { "aria-hidden": "true", class: "font-bold" }, "!"),
       m("span", { class: "whitespace-nowrap" }, alert.headline),
-      extraCount > 0 ? m("span", { class: "text-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`) : null,
+      extraCount > 0 ? m("span", { class: "text-content-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`) : null,
     ],
   );
 }

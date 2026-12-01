@@ -164,7 +164,7 @@ function control(
       ? m.trust(markup)
       : // In the title's size and a lighter weight than its bold: the word belongs to the bar's type without
         // competing with the window's name.
-        [m.trust(markup), m("span", { class: "text-(length:--font-size-row)" }, options.text)],
+        [m.trust(markup), m("span", { class: "type-body" }, options.text)],
   );
 }
 
@@ -325,7 +325,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
           {
             ...partAttrs("window-title"),
             class:
-              `window-title ${margin} min-w-0 truncate text-(length:--font-size-row) ` +
+              `window-title ${margin} min-w-0 truncate type-body ` +
               (isFocused ? "font-bold" : "font-medium opacity-70"),
           },
           title,
@@ -344,7 +344,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               ...partAttrs("window-title"),
               class:
                 "window-title pointer-events-none absolute left-1/2 max-w-[60%] min-w-0 -translate-x-1/2 truncate " +
-                "text-(length:--font-size-row) " +
+                "type-body " +
                 (isFocused ? "font-bold" : "font-medium opacity-70"),
             },
             title,
@@ -367,7 +367,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
               {
                 ...partAttrs("window-title"),
                 class:
-                  "window-title ml-1.5 min-w-0 truncate text-(length:--font-size-row) " +
+                  "window-title ml-1.5 min-w-0 truncate type-body " +
                   (isFocused ? "font-bold" : "font-medium opacity-70"),
               },
               title,
@@ -387,7 +387,7 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
             "border-default pr-1 pl-1.5 touch-none select-none " +
             // The open hand says the bar is the handle. The controls carry their own cursor.
             "cursor-grab " +
-            (isFocused ? "bg-surface text-primary" : "bg-surface-secondary text-secondary"),
+            (isFocused ? "bg-surface-raised text-content" : "bg-surface-sunken text-content-secondary"),
           ondblclick: (event: MouseEvent) => {
             if ((event.target as Element).closest("[data-window-control]") !== null) return;
             onDoubleClick();

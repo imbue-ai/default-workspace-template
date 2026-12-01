@@ -24,16 +24,16 @@ export interface InputOptions {
 
 const INPUT_BASE =
   "input block w-full px-3 py-2 " +
-  `${TEXT_BODY_SIZE} text-primary placeholder:text-faint ` +
-  "bg-surface border border-default rounded-md " +
-  "transition-[border-color,box-shadow] duration-(--dur-base) ease-[ease] " +
-  "focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent " +
+  `${TEXT_BODY_SIZE} text-content placeholder:text-content-faint ` +
+  "bg-surface-raised border border-default rounded-sm " +
+  "transition-[border-color,box-shadow] duration-(--duration-base) ease-[ease] " +
+  "focus-visible:border-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selected " +
   "disabled:opacity-50 disabled:cursor-not-allowed";
 
 export function inputClass(options: InputOptions = {}): string {
   const { mono = false, withAction = false, extra = "" } = options;
   const parts = [INPUT_BASE];
-  if (mono) parts.push("font-mono tracking-[0.01em]");
+  if (mono) parts.push("font-mono");
   if (withAction) parts.push("pr-16");
   if (extra !== "") parts.push(extra);
   return parts.join(" ");

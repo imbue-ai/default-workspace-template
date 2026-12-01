@@ -107,8 +107,8 @@ describe("DictationButton", () => {
   it("wears the neutral pressed tint while listening and fills its capsule to the level it is handed", () => {
     const { button, attrs } = mountButton({ state: "listening" });
     expect(button.getAttribute("aria-pressed")).toBe("true");
-    expect(button.classList.contains("bg-fill-active")).toBe(true);
-    expect(button.classList.contains("bg-accent-light")).toBe(false);
+    expect(button.classList.contains("bg-neutral-pressed")).toBe(true);
+    expect(button.classList.contains("bg-fill-selected")).toBe(false);
     const onMeter = attrs.onMeter as ReturnType<typeof vi.fn>;
     const setLevel = onMeter.mock.calls[0][0] as (level: number) => void;
     const rect = button.querySelector<SVGRectElement>("rect.dictation-level")!;
@@ -139,9 +139,9 @@ describe("DictationButton", () => {
     vi.useFakeTimers();
     const { button, attrs } = mountButton({ state: "load-needed", download: { totalBytes: 250_000_000 } });
     expect(button.getAttribute("aria-label")).toBe("Dictate once the speech model has loaded");
-    expect(button.querySelector("svg.dictation-glyph")!.classList.contains("text-faint")).toBe(true);
+    expect(button.querySelector("svg.dictation-glyph")!.classList.contains("text-content-faint")).toBe(true);
     const badge = button.querySelector<HTMLElement>(".dictation-setup-badge")!;
-    expect(badge.classList.contains("text-warning")).toBe(true);
+    expect(badge.classList.contains("text-warning-surface")).toBe(true);
     expect(badge.querySelector("svg")).not.toBeNull();
     expect(hoverTooltipText(button)).toBe("Dictate after a one-time 238 MB download (Cmd+Shift+M)");
     button.click();
@@ -154,7 +154,7 @@ describe("DictationButton", () => {
     const downloaded = mountButton({ state: "load-needed", download: null });
     expect(hoverTooltipText(downloaded.button)).toBe("Dictate once the speech model has loaded (Cmd+Shift+M)");
     expect(downloaded.button.querySelector(".dictation-setup-badge")).not.toBeNull();
-    expect(downloaded.button.querySelector("svg.dictation-glyph")!.classList.contains("text-faint")).toBe(true);
+    expect(downloaded.button.querySelector("svg.dictation-glyph")!.classList.contains("text-content-faint")).toBe(true);
   });
 
   it("wears the badge and the faint glyph in no other state, whatever is still to download", () => {

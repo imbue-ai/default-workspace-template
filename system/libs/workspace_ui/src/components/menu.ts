@@ -28,7 +28,7 @@
  *
  * Everything portals to <body>: menus open from inside a window's own clipping box and from
  * inside modals, and a card that extends past the window would otherwise be cut off at its
- * edge. They sit on `--z-popover`, above the modal overlays, so one opened from a modal paints
+ * edge. They sit on `--layer-popover`, above the modal overlays, so one opened from a modal paints
  * over it.
  *
  * The Tailwind scanner reads utility names from the literals in this file: keep every utility
@@ -57,7 +57,7 @@ import { MENU_ITEM_PART, MENU_PART, MENU_SEPARATOR_PART } from "../themes/parts"
 /** The floating card. Positioning is the caller's -- `fixed` here, `absolute` for a card that
  *  lives in its parent -- along with min-width and text size. */
 export function menuCardClass(extra = ""): string {
-  const parts = ["z-(--z-popover) rounded-xl border border-default bg-surface py-1 shadow-overlay"];
+  const parts = ["z-(--layer-popover) rounded-xl border border-default bg-surface-raised py-1 shadow-overlay"];
   if (extra !== "") parts.push(extra);
   return parts.join(" ");
 }
@@ -73,14 +73,14 @@ export interface MenuRowOptions {
 
 /** The keyboard-focus treatment for a focusable row (a real <button>). Inset so the ring stays
  *  inside the card instead of overhanging it. */
-export const MENU_ROW_FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
+export const MENU_ROW_FOCUS = "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-selected";
 
 /** The row's highlight: a slab inset 4px from the card's edges, with the 12px radius the
  *  card's own 16px corner leaves 4px in, so the highlight looks concentric with the card. The
  *  width is spelled out because `w-full` adds the 8px of margin and overflows the card, and a
  *  <button> left to size itself stops short of a trailing tick. `px-2` completes the 12px the
  *  text gets from the card's edge. */
-export const MENU_ROW_SLAB = "mx-1 w-[calc(100%-0.5rem)] rounded-[12px] px-2";
+export const MENU_ROW_SLAB = "mx-1 w-[calc(100%-0.5rem)] rounded-lg px-2";
 
 function rowGapClass(tightGap: boolean | undefined): string {
   return tightGap === true ? "gap-1" : "gap-2";
@@ -88,7 +88,7 @@ function rowGapClass(tightGap: boolean | undefined): string {
 
 export function menuRowClass(options: MenuRowOptions = {}): string {
   const parts = [
-    `flex h-8 items-center ${MENU_ROW_SLAB} text-left hover:bg-fill-hover ${MENU_ROW_FOCUS}`,
+    `flex h-8 items-center ${MENU_ROW_SLAB} text-left hover:bg-neutral-hover ${MENU_ROW_FOCUS}`,
     options.inert === true ? "cursor-default" : "cursor-pointer",
     rowGapClass(options.tightGap),
   ];
@@ -260,9 +260,9 @@ const SUBMENU_DEFAULT_MAX_HEIGHT = 2 * SUBMENU_PADDING + 10 * MENU_ROW_HEIGHT;
 
 /** The invisible sheet under an open menu. Same layer as the menu, which stays on top of it by
  *  rendering after it as a sibling. `menu-sheet` is a bare marker with no CSS attached. */
-const SHEET_CLASS = "menu-sheet fixed inset-0 z-(--z-popover)";
+const SHEET_CLASS = "menu-sheet fixed inset-0 z-(--layer-popover)";
 
-const CARD_TEXT = "text-(length:--font-size-row)";
+const CARD_TEXT = "type-body";
 
 /** The 12px the calc subtracts is `MENU_MARGIN` on each side: a menu taller than the window
  *  scrolls between the margins rather than running off it. */
@@ -275,17 +275,17 @@ const SUBMENU_CARD_CLASS = menuCardClass(`fixed flex flex-col overflow-hidden ${
 const ICON_BOX_CLASS = "flex w-4 shrink-0 items-center justify-center";
 const ROW_LABEL_CLASS = "min-w-0 flex-1 truncate";
 /** A submenu row's or value row's label sits one colour step back from its value. */
-const KEY_LABEL_CLASS = "text-secondary";
+const KEY_LABEL_CLASS = "text-content-secondary";
 const KEY_VALUE_CLASS = "ml-auto flex min-w-0 items-center gap-1.5";
-const KEY_SUB_CLASS = "type-helper text-faint";
-const KEY_CHEVRON_CLASS = "shrink-0 text-faint";
+const KEY_SUB_CLASS = "type-caption text-content-faint";
+const KEY_CHEVRON_CLASS = "shrink-0 text-content-faint";
 
 const TONE_CLASS: Record<MenuRowTone, string> = {
-  default: "text-primary",
-  danger: "text-danger",
-  quiet: "text-faint hover:text-primary",
+  default: "text-content",
+  danger: "text-danger-surface",
+  quiet: "text-content-faint hover:text-content",
 };
-const DISABLED_CLASS = "text-faint cursor-default hover:bg-transparent";
+const DISABLED_CLASS = "text-content-faint cursor-default hover:bg-transparent";
 
 /** The button inside a row that carries `trailing`: the slab, the hover and the tone live on
  *  the row's wrapper, so this is only the label's own line and its focus ring. */
@@ -729,7 +729,7 @@ export function createMenu(options: MenuOptions): Menu {
         role: "menuitem",
         // The open row keeps the hover's fill once the pointer moves into its flyout, so it still
         // reads as the row the flyout belongs to.
-        class: menuRowClass({ extra: isOpen ? `${TONE_CLASS.default} bg-fill-hover` : TONE_CLASS.default }),
+        class: menuRowClass({ extra: isOpen ? `${TONE_CLASS.default} bg-neutral-hover` : TONE_CLASS.default }),
         ...MENU_ITEM_PART,
         // The chevron is decoration to a screen reader, so the row says out loud that it is a
         // disclosure.
@@ -796,8 +796,8 @@ export function createMenu(options: MenuOptions): Menu {
             checked: row.isChecked,
             onchange: () => row.onToggle(),
             class:
-              "absolute inset-0 m-0 h-4 w-4 cursor-pointer appearance-none rounded border " +
-              (row.isChecked ? "border-accent bg-accent" : "border-default bg-surface"),
+              "absolute inset-0 m-0 h-4 w-4 cursor-pointer appearance-none rounded-xs border " +
+              (row.isChecked ? "border-selected bg-primary-surface" : "border-default bg-surface-raised"),
           }),
           row.isChecked
             ? m(
@@ -807,7 +807,7 @@ export function createMenu(options: MenuOptions): Menu {
               )
             : null,
         ]),
-        iconBox(row.icon, "text-faint flex w-5 shrink-0 items-center justify-center"),
+        iconBox(row.icon, "text-content-faint flex w-5 shrink-0 items-center justify-center"),
         row.label,
       ],
     );

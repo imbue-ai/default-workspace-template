@@ -36,7 +36,7 @@ export const ViewingChip: m.Component<ViewingChipAttrs> = {
         "data-viewing-desktop": desktop.id,
         class:
           "tray-viewing -mr-2 flex items-center gap-2 self-stretch rounded-tl-xl pr-(--desk-viewing-outline) " +
-          "pb-(--desk-viewing-outline) pl-3 text-on-accent",
+          "pb-(--desk-viewing-outline) pl-3 text-primary-content",
         style: { backgroundColor: color },
       },
       [
@@ -47,9 +47,9 @@ export const ViewingChip: m.Component<ViewingChipAttrs> = {
               { class: "flex shrink-0 items-center rounded-full ring-2 ring-white" },
               m(TrayAvatar, { entry: owner, sizePx: OWNER_PICTURE_SIZE_PX, isFaded: false }),
             ),
-        m("span", { class: "flex min-w-0 items-baseline gap-1 text-(length:--font-size-row) font-medium" }, [
+        m("span", { class: "flex min-w-0 items-baseline gap-1 type-body font-medium" }, [
           m("span", { class: "truncate", "data-viewing-owner": "" }, viewedOwnerName(owner)),
-          m("span", { class: "truncate font-normal opacity-75" }, ` · ${desktop.name}`),
+          m("span", { class: "truncate font-regular opacity-75" }, ` · ${desktop.name}`),
         ]),
         m(
           "button",
@@ -57,8 +57,8 @@ export const ViewingChip: m.Component<ViewingChipAttrs> = {
             type: "button",
             "data-stop-viewing": "",
             class:
-              "shrink-0 cursor-pointer rounded-md border-0 bg-white/20 px-2 py-1 text-(length:--font-size-row) " +
-              "font-medium text-on-accent hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-white",
+              "shrink-0 cursor-pointer rounded-sm border-0 bg-white/20 px-2 py-1 type-body " +
+              "font-medium text-primary-content hover:bg-white/30 focus-visible:outline-2 focus-visible:outline-white",
             onclick: onStopViewing,
           },
           STOP_VIEWING_LABEL,

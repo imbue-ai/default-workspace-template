@@ -2241,7 +2241,7 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
       expect(wrapper.style.transform).toBe("scale(0.5)");
       expect(wrapper.style.transformOrigin).toBe("top left");
       expect(wrapper.style.pointerEvents).toBe("none");
-      expect(wrapper.style.zIndex).toBe("calc(var(--z-sticky) + 1)");
+      expect(wrapper.style.zIndex).toBe("calc(var(--layer-floating) + 1)");
     }
     expect(wrapperOf("win-1").style.left).toBe("40px");
     expect(wrapperOf("win-2").style.left).toBe("340px");
