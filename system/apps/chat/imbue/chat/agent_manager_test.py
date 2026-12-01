@@ -16768,3 +16768,26 @@ def test_a_commit_made_at_start_delivers_the_held_sends_to_the_next_agent_and_is
     assert archive.startswith(f"rename {left.chat_id} archived-1-")
     assert delivery == f"deliver {left.next_agent_id} m-held"
     assert [agent.agent_id for agent in record.agents] == [left.chat_id, left.next_agent_id]
+
+
+def test_a_commit_made_at_start_notes_the_secret_requests_pending_then_and_the_previous_recurrences_permissions(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 7.3, and readings 34 and 35: for a commit made after a restart, the secret requests noted are
+    those pending when the call is settled, beside the permission requests the previous recurrence left pending."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, next_agent_events=[_GENUINE_TURN])
+    permission_request_id, secret_request_id = f"perm-{uuid4().hex}", f"secret-{uuid4().hex}"
+    with left.manager._lock:
+        left.manager._pending_permission_ids_by_agent[left.chat_id] = {permission_request_id}
+    left.manager.set_pending_secret_request_ids_reader(
+        lambda chat_id: (secret_request_id,) if chat_id == left.chat_id else ()
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert settled is not None
+    assert sorted(settled.abandoned_requests) == sorted((permission_request_id, secret_request_id))
