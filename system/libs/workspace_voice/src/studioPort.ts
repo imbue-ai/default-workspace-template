@@ -71,9 +71,13 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
     port.onmessage?.({ data: message } as MessageEvent<WorkerMessage>);
   };
 
+  const hearClose = (reason: unknown): void => {
+    fail(`The speech service closed the connection (${typeof reason === "string" ? reason : "no reason given"})`);
+  };
+
   // A turn later, so the port's owner has put its handlers on before anything can reach them.
   void Promise.resolve()
-    .then(() => bridge.connect(request, hear, () => undefined))
+    .then(() => bridge.connect(request, hear, hearClose))
     .then(
       (raw: unknown) => {
         const answer = readConnectAnswer(raw);
@@ -86,6 +90,11 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
           return;
         }
         connection = answer;
+        // The port ended while the app was still answering: the connection it made is let go.
+        if (isOver) {
+          end();
+          return;
+        }
         const posted = waiting;
         waiting = [];
         for (const message of posted) answer.post(message);
