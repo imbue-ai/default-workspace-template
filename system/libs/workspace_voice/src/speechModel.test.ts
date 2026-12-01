@@ -645,6 +645,64 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     await expect(retried).resolves.toEqual({ text: "hello again", words: null });
     expect(pagePorts).toEqual([]);
   });
+
+  it("loads the model again, on the connection it has, for a job sent after the service released its engine", async () => {
+    const { models, studio, sentTypes, loadState } = await loaded();
+    // The service lets an engine nobody has used for a while go, and says so.
+    studio.connection().say({ type: "unloaded" });
+    expect(loadState()).toMatchObject({ status: "pending", fetchStatus: "idle" });
+    const job = models.engine(OPTIONS).transcribe(new Float32Array(4));
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    expect(sentTypes()).toEqual(["load", "load"]);
+    studio.connection().say(READY);
+    await settled();
+    expect(sentTypes()).toEqual(["load", "load", "transcribe"]);
+    const sent = studio.connection().posted[2] as { id: number };
+    studio.connection().say({ type: "result", id: sent.id, text: "still here", words: null });
+    await expect(job).resolves.toEqual({ text: "still here", words: null });
+  });
+
+  it("runs the job in the page's own worker when the app will not have the page back", async () => {
+    const { models, studio, pagePorts, pagePort } = await loaded();
+    studio.connection().close("service_failed");
+    const retried = models.engine(OPTIONS).transcribe(new Float32Array(4));
+    await settled();
+    studio.connection().refuse("service_failed");
+    await settled();
+    // The page's worker loads the model, a download where the page never kept it, and then runs the job.
+    expect(pagePorts.length).toBe(1);
+    expect(pagePort().sent.map((message) => message.type)).toEqual(["load"]);
+    pagePort().say(READY);
+    await settled();
+    expect(pagePort().sent.map((message) => message.type)).toEqual(["load", "transcribe"]);
+    const sent = pagePort().sent[1] as { id: number };
+    pagePort().say({ type: "result", id: sent.id, text: "from the page", words: null });
+    await expect(retried).resolves.toEqual({ text: "from the page", words: null });
+    expect(studio.connects.length).toBe(2);
+  });
+
+  it("tells a job whose model can be loaded nowhere why, and asks again at the next", async () => {
+    const { models, studio, pagePort } = await loaded();
+    studio.connection().close("service_failed");
+    const failed = models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch((error: unknown) => error);
+    await settled();
+    studio.connection().refuse("service_failed");
+    await settled();
+    pagePort().say({ type: "load-error", message: "config.json could not be downloaded", filePath: "config.json" });
+    expect(await failed).toBeInstanceOf(EngineLoadError);
+    const again = models.engine(OPTIONS).transcribe(new Float32Array(4));
+    await settled();
+    expect(pagePort().loadsAsked()).toBe(2);
+    pagePort().say(READY);
+    await settled();
+    const sent = pagePort().sent[2] as { id: number };
+    pagePort().say({ type: "result", id: sent.id, text: "at last", words: null });
+    await expect(again).resolves.toEqual({ text: "at last", words: null });
+  });
 });
 
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
