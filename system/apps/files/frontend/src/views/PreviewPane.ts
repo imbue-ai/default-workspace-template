@@ -62,7 +62,7 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
           src: url,
           controls: true,
           preload: "metadata",
-          class: "max-h-full w-full rounded-sm",
+          class: "max-h-full w-full rounded-md",
         });
       } else if (preview === "audio") {
         picture = [m(FileIcon, { entry, size: 112 }), m("audio", { src: url, controls: true, class: "w-full" })];
@@ -71,7 +71,7 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
           "pre.files-preview-text",
           {
             class:
-              "h-full w-full overflow-hidden rounded-sm border border-subtle bg-surface-raised p-3 font-mono type-caption whitespace-pre-wrap break-words text-content-secondary shadow-raised",
+              "h-full w-full overflow-hidden rounded-md border border-subtle bg-surface-raised p-3 type-caption type-literal whitespace-pre-wrap break-words text-content-secondary shadow-raised",
           },
           snippet.text,
         );
@@ -83,10 +83,10 @@ export function PreviewPane(): m.Component<{ app: FilesController; entry: Entry 
         // text, or from one picture's shape to the next.
         m(
           "div.files-preview-picture",
-          { class: "flex h-[240px] w-full flex-col items-center justify-center gap-3" },
+          { class: "flex h-60 w-full flex-col items-center justify-center gap-3" },
           picture,
         ),
-        m("div", { class: "w-full text-center type-label break-words text-content" }, entry.name),
+        m("div", { class: "w-full text-center type-title break-words text-content" }, entry.name),
         m(
           "div",
           { class: "type-caption text-content-secondary" },

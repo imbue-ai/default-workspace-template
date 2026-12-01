@@ -93,7 +93,7 @@ export const RenameField: m.Component<RenameFieldAttrs> = {
     const rename = app.model.rename;
     if (rename === null) return null;
     const fieldAttrs = {
-      class: `files-rename-field block w-full rounded-[4px] border border-selected bg-surface-raised px-1 text-content outline-none ${extraClass}`,
+      class: `files-rename-field block w-full rounded-xs border border-selected bg-surface-raised px-1 text-content outline-none aria-invalid:border-danger ${extraClass}`,
       value: rename.draft,
       spellcheck: false,
       disabled: rename.isSaving,
@@ -124,7 +124,7 @@ export const RenameField: m.Component<RenameFieldAttrs> = {
             "div.files-rename-error",
             {
               class:
-                "absolute top-full left-0 z-(--layer-floating) mt-1 w-max max-w-[240px] rounded-sm bg-danger-surface px-2 py-1 text-left type-caption text-primary-content shadow-overlay",
+                "absolute top-full left-0 z-floating mt-1 w-max max-w-[240px] rounded-xs bg-danger-surface px-2 py-1 text-left type-caption text-danger-content shadow-overlay",
             },
             rename.error,
           ),
