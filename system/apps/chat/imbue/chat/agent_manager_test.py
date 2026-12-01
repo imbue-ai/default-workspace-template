@@ -16292,13 +16292,15 @@ def _call_left_in_flight(
     next_agent_events: list[dict[str, Any]] | None = None,
     held_sends: tuple[HeldSend, ...] = (),
     is_busy_replaced: bool = False,
+    auto_open: AutoOpenReactor | None = None,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
     the previous one, closed, when ``is_next_agent_on_record``; the previous agent under
     ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
     None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
-    manager is built with mngr listing exactly these agents, and is not started."""
+    manager is built with mngr listing exactly these agents, raising windows through ``auto_open`` when it is given,
+    and is not started."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16408,6 +16410,7 @@ def _call_left_in_flight(
         store=pointer_store,
         chat_record_store=record_store,
         agent_lister=lambda: listing,
+        auto_open=auto_open,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -16701,3 +16704,33 @@ def test_a_restart_that_finds_the_next_agent_on_the_record_writes_only_the_files
     assert recorded_agents is not None and record.agents == recorded_agents.agents
     assert settled is not None and settled.recurrence == 2 and settled.in_flight is None
     assert settled.last_request is not None and settled.last_request.request_id == _LEFT_REQUEST_ID
+
+
+@pytest.mark.parametrize("settlement", ["commit", "undo"])
+def test_a_commit_made_at_start_asks_for_the_chats_window_once_and_an_undo_asks_for_nothing(
+    settlement: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.3 and 10.2, and ruling 22 of Choice 25: asking for the window is a step of the recurrence's
+    commit, wherever the commit runs; an undo starts no recurrence."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, shell = _reactor_over_one_client()
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        next_agent_events=[_GENUINE_TURN] if settlement == "commit" else None,
+        auto_open=reactor,
+    )
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+        if settlement == "commit":
+            _flush_once_owed(reactor, left.chat_id)
+    finally:
+        left.manager.stop()
+    reactor.flush()
+    reactor.flush()
+
+    expected = [(chat_root_path(left.chat_id), "c1")] if settlement == "commit" else []
+    assert _windows_shown(shell) == expected
