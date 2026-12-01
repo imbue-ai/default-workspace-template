@@ -119,6 +119,7 @@ export function connectEngineWorker(
     for (const load of pendingLoads) load.reject(error);
     pendingLoads = [];
     port.onmessage = null;
+    port.close?.();
   };
 
   /** The worker went from under the page, which is told after what was pending has failed. */
