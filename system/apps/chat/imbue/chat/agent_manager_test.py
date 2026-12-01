@@ -16518,3 +16518,34 @@ def test_a_restart_that_finds_a_next_agent_whose_transcript_holds_no_turn_destro
     assert next_agent is None
     assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+
+
+def test_a_restart_counts_the_model_and_effort_commands_the_chat_app_sent_first_as_no_turn_and_undoes_the_call(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 5: the test is the one a handoff uses for a genuine user turn, so the commands that put the next agent
+    on the chat's model before its opening message do not count."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    model_commands = [
+        {"event_id": "n-0", "type": "user_message", "display": "hidden", "timestamp": "2026-12-01T09:00:10+00:00"},
+        {"event_id": "n-1", "type": "user_message", "display": "hidden", "timestamp": "2026-12-01T09:00:11+00:00"},
+    ]
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=model_commands,
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == [
+        f"destroy {left.next_agent_id} --force",
+        f"rename {left.chat_id} {_DIGEST_CHAT_NAME}",
+    ]
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
