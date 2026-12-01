@@ -192,6 +192,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const lent = new Set<EngineId>();
   // How many of an engine's jobs, one after another, such a connection was lost under.
   const jobsLostInARow = new Map<EngineId, number>();
+  // How many jobs such an engine has in hand: waiting for the model, or with the engine.
+  const jobsInHand = new Map<EngineId, number>();
   let channel: SpeechModelChannel | null = null;
 
   const transportOf = (engineId: EngineId): EngineTransport | Promise<EngineTransport> => {
@@ -245,6 +247,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const setLoaded = (engineId: EngineId): void => {
       queryClient.setQueryData<SpeechModel>(loadKey, { engineId });
       setProgress(null);
+      // An engine that has the model loaded with no job waiting on it is working again, and a job lost before is
+      // forgotten. A model loaded for a waiting job is that job being tried again, which has shown nothing yet.
+      if ((jobsInHand.get(options.engineId) ?? 0) === 0) jobsLostInARow.delete(options.engineId);
     };
     const setNotLoaded = (): void => {
       // A load this page asked for is left to settle as itself: a reset would cancel it, and its request would
@@ -407,7 +412,14 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
         return client.isDead;
       },
       load: (onProgress) => client.load(onProgress),
-      transcribe: (audio) => transcribeLoaded(options, audio),
+      transcribe: async (audio) => {
+        jobsInHand.set(options.engineId, (jobsInHand.get(options.engineId) ?? 0) + 1);
+        try {
+          return await transcribeLoaded(options, audio);
+        } finally {
+          jobsInHand.set(options.engineId, (jobsInHand.get(options.engineId) ?? 1) - 1);
+        }
+      },
       onUnloaded: (listener) => client.onUnloaded(listener),
       onMessage: (listener) => client.onMessage(listener),
       onLost: (listener) => client.onLost(listener),

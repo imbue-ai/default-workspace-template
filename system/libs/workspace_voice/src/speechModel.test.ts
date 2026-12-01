@@ -954,6 +954,28 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     await expect(job).resolves.toEqual({ text: "in the page", words: null });
   });
 
+  it("forgets a lost job once the service has loaded the model again with no job waiting on it", async () => {
+    const page = await loaded();
+    // A dictation's last job is lost, and nothing tries it again.
+    await loseUnderAJob(page);
+    // Hours on, a press asks for the model, and the service loads it on a new connection.
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    page.studio.connection().accept();
+    await settled();
+    page.studio.connection().say(READY);
+    await requested;
+    // A job lost in the dictation that follows is that dictation's first, and the app is asked again.
+    await loseUnderAJob(page);
+    void page.models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch(() => undefined);
+    await settled();
+    expect(page.studio.connects.length).toBe(3);
+    expect(page.pagePorts).toEqual([]);
+  });
+
   it("lets a dictation's lane recover by itself: the commit in flight is tried again and lands, with its audio whole", async () => {
     const { models, studio, pagePorts, sentTypes } = await loaded();
     // The lane a dictation runs its jobs on, asking for the page's port at every job as a dictation does.
