@@ -8,9 +8,11 @@
 
 import type { EngineDownloadProbe } from "./downloadProbe";
 import type { EngineId } from "./engines";
-import type { StudioVoiceBridge, StudioVoiceRequest } from "./studioBridge";
+import type { StudioVoiceBridge, StudioVoiceOffer, StudioVoiceRequest } from "./studioBridge";
+import { openStudioVoicePort } from "./studioPort";
 import type { PageDictationOptions } from "./support";
 import type { PortFactory } from "./workerClient";
+import { ENGINE_PROTOCOL_VERSION } from "./workerProtocol";
 
 /** What a load through a transport would cost the person waiting for it. */
 export interface EngineLoadProbe extends EngineDownloadProbe {
@@ -55,7 +57,35 @@ export interface ChooseEngineTransportDeps {
   engineIdentity(engineId: EngineId): StudioVoiceRequest["engine"];
 }
 
-/** The transport an engine starts on: the page's own worker, given at once, where no app offers a bridge. */
-export function chooseEngineTransport(engineId: EngineId, deps: ChooseEngineTransportDeps): EngineTransport {
-  return deps.pageWorker;
+type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
+
+/** The app's service as a transport: one engine for every page the app serves, costing what ``offer`` said. */
+export function studioTransport(
+  bridge: StudioVoiceBridge,
+  request: StudioVoiceRequest,
+  offer: StudioVoiceService,
+): EngineTransport {
+  const isDownloaded = offer.downloadBytes <= 0;
+  return {
+    kind: "studio",
+    isShared: true,
+    isLoaded: offer.isLoaded,
+    probe: async () => ({ isDownloaded, totalBytes: offer.downloadBytes, isAtHand: isDownloaded }),
+    openPort: () => openStudioVoicePort(bridge, request),
+  };
+}
+
+/** The transport an engine starts on: the page's own worker, given at once, where no app offers a bridge, and
+ *  otherwise whichever the app's answer selects, once it has answered. */
+export function chooseEngineTransport(
+  engineId: EngineId,
+  deps: ChooseEngineTransportDeps,
+): EngineTransport | Promise<EngineTransport> {
+  const { bridge } = deps;
+  if (bridge === null) return deps.pageWorker;
+  const request: StudioVoiceRequest = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
+  return bridge.describe(request).then((offer) => {
+    if (!offer.offered) return deps.pageWorker;
+    return studioTransport(bridge, request, offer);
+  });
 }
