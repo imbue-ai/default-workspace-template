@@ -16295,6 +16295,8 @@ def _call_left_in_flight(
     is_busy_replaced: bool = False,
     auto_open: AutoOpenReactor | None = None,
     is_first_listing_failed: bool = False,
+    other_records: tuple[ChatRecord, ...] = (),
+    other_agents: tuple[AgentInfo, ...] = (),
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -16302,7 +16304,8 @@ def _call_left_in_flight(
     ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
     None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
     manager is built with mngr listing exactly these agents, or failing to list them when
-    ``is_first_listing_failed``, raising windows through ``auto_open`` when it is given, and is not started."""
+    ``is_first_listing_failed``, raising windows through ``auto_open`` when it is given, and is not started. Other
+    chats' records and agents are there beside them when given."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16321,6 +16324,8 @@ def _call_left_in_flight(
         project_label="inbox",
     )
     record_store = InMemoryChatRecordStore()
+    for other_record in other_records:
+        record_store.write(other_record)
     recorded_agents = (
         (
             previous_entry.model_copy_update(
@@ -16387,7 +16392,7 @@ def _call_left_in_flight(
         RECURRENCE_ID_LABEL_KEY: f"recurrence-{chat_id}",
         RECURRENCE_SEQ_LABEL_KEY: "1",
     }
-    listing = [_listed_agent(tmp_path, chat_id, previous_name, previous_labels)]
+    listing = [_listed_agent(tmp_path, chat_id, previous_name, previous_labels), *other_agents]
     transcripts: dict[str, list[dict[str, Any]]] = {
         chat_id: [{"event_id": "e-1", "type": "user_message", "timestamp": "2026-11-30T09:00:00+00:00"}]
     }
@@ -17081,3 +17086,55 @@ def test_a_repeat_that_arrives_while_its_key_is_settled_waits_for_the_settle_and
         assert answer.answer.agent_id == left.next_agent_id
     else:
         assert answer.answer.agent_id != left.next_agent_id
+
+
+def test_a_users_handoff_left_in_flight_in_another_chat_is_resumed_at_the_start_that_settles_a_call(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3: the resume of handoffs, which runs while the call is being settled, leaves alone only the
+    replacements of calls; a switch the user made in an ordinary chat is picked up where it was left, as it was
+    before recurring chats."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    ordinary_id = f"agent-{uuid4().hex}"
+    ordinary_record = ChatRecord(
+        chat_id=ChatId(ordinary_id),
+        agents=(make_chat_agent_entry(1, ordinary_id, is_archived=False),),
+        handoff=make_chat_handoff_record(
+            retiring_seq=1, next_agent_id=f"agent-{uuid4().hex}", phase=HandoffPhase.SWITCHING, handoff_id="h-user"
+        ),
+    )
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        other_records=(ordinary_record,),
+        other_agents=(
+            _listed_agent(tmp_path, ordinary_id, "Chat-1", {"display_name": "Chat 1", "account": "acct-1"}),
+        ),
+    )
+    rename_back = f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"
+    mngr.hold("rename-back", rename_back)
+    is_held = True
+    try:
+        left.manager.start_without_observe()
+        _wait_until_logged(mngr, rename_back)
+        left.manager._resume_handoffs()
+        mngr.release("rename-back")
+        is_held = False
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        wait_until_true(
+            lambda: (record := left.record_store.read(ChatId(ordinary_id))) is not None
+            and (record.handoff is None or record.handoff.phase is HandoffPhase.FAILED),
+            8,
+            "the user's switch to settle",
+        )
+    finally:
+        if is_held:
+            mngr.release("rename-back")
+        left.manager.stop()
+
+    assert any(line.startswith(f"rename {ordinary_id} archived-1-") for line in mngr.lines())
+    assert [line for line in mngr.lines() if left.chat_id in line] == [rename_back]
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
