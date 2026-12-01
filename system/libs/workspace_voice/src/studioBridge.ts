@@ -1,0 +1,59 @@
+/**
+ * The bridge an app that embeds the page may put on the page's global to offer a speech engine of its own (the
+ * studio voice service design in the mngr repository): an object with two functions. ``describe`` says whether the
+ * app would serve this page and what a load would cost, and starts nothing; ``connect`` opens a connection that
+ * carries the engine worker's own messages (``workerProtocol.ts``). Seeing the bridge grants nothing: the app
+ * decides each call. This module is all the page knows of it: the shapes, and a reader that takes nothing on trust.
+ */
+
+/** The version of the bridge object's own shape this library reads. */
+export const STUDIO_VOICE_BRIDGE_VERSION = 1;
+
+/** The name the bridge has on the page's global. */
+export const STUDIO_VOICE_BRIDGE_KEY = "imbueStudioVoice";
+
+export interface StudioVoiceRequest {
+  /** The version of the engine protocol the page speaks. */
+  readonly protocol: number;
+  /** The engine the page would otherwise run itself, as its own registry pins it. */
+  readonly engine: { readonly id: string; readonly repo: string; readonly commit: string };
+}
+
+export type StudioVoiceOffer =
+  | {
+      readonly offered: true;
+      /** The version of the engine protocol the app would speak. */
+      readonly protocol: number;
+      /** Whether the app holds the engine that would serve this page, loaded. */
+      readonly isLoaded: boolean;
+      /** The bytes the app would have to download before it could first transcribe. */
+      readonly downloadBytes: number;
+    }
+  | { readonly offered: false; readonly reason: string };
+
+export interface StudioVoiceConnection {
+  readonly ok: true;
+  post(message: unknown): void;
+  close(): void;
+}
+
+export interface StudioVoiceRefusal {
+  readonly ok: false;
+  readonly reason: string;
+}
+
+export interface StudioVoiceBridge {
+  readonly version: typeof STUDIO_VOICE_BRIDGE_VERSION;
+  describe(request: StudioVoiceRequest): Promise<StudioVoiceOffer>;
+  connect(
+    request: StudioVoiceRequest,
+    onMessage: (message: unknown) => void,
+    onClose: (reason: string) => void,
+  ): Promise<StudioVoiceConnection | StudioVoiceRefusal>;
+}
+
+/** The bridge on ``host``, a page's global, or null. */
+export function readStudioVoiceBridge(host: unknown): StudioVoiceBridge | null {
+  const bridge = (host as { [STUDIO_VOICE_BRIDGE_KEY]?: StudioVoiceBridge })[STUDIO_VOICE_BRIDGE_KEY];
+  return bridge ?? null;
+}
