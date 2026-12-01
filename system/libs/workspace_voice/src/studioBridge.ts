@@ -52,8 +52,20 @@ export interface StudioVoiceBridge {
   ): Promise<StudioVoiceConnection | StudioVoiceRefusal>;
 }
 
-/** The bridge on ``host``, a page's global, or null. */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** The bridge on ``host``, a page's global, or null: for a global without one, for anything there that is not a
+ *  bridge of the version this library reads, and for one that throws at being read. */
 export function readStudioVoiceBridge(host: unknown): StudioVoiceBridge | null {
-  const bridge = (host as { [STUDIO_VOICE_BRIDGE_KEY]?: StudioVoiceBridge })[STUDIO_VOICE_BRIDGE_KEY];
-  return bridge ?? null;
+  try {
+    if (!isObject(host)) return null;
+    const bridge = host[STUDIO_VOICE_BRIDGE_KEY];
+    if (!isObject(bridge) || bridge.version !== STUDIO_VOICE_BRIDGE_VERSION) return null;
+    if (typeof bridge.describe !== "function" || typeof bridge.connect !== "function") return null;
+    return bridge as unknown as StudioVoiceBridge;
+  } catch {
+    return null;
+  }
 }
