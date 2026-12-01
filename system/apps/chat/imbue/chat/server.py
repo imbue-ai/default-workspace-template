@@ -589,7 +589,7 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent`` returns once mngr has launched the
+# A NOT_READY send's revive budget. ``start_agent_for_send`` returns once mngr has launched the
 # session WITHOUT awaiting the daemon handshake (codex readiness is only awaited on
 # create), so the daemon needs a few more seconds before the session can connect.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
