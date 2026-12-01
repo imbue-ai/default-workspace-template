@@ -5062,7 +5062,7 @@ class AgentManager:
             is_busy_replaced=in_flight.is_busy_replaced,
             is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
-        return self._recurrence_runner().commit_after_restart(replacement)
+        return self._recurrence_runner().commit_left_in_flight(replacement)
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it."""

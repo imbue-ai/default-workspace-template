@@ -913,11 +913,12 @@ class RecurrenceRunner:
                 ),
             )
 
-    def commit_after_restart(self, replacement: RecurrenceReplacement) -> bool:
-        """Commit a replacement whose recurrence started before the chat app restarted (spec section 6.3), from
-        wherever its commit was cut short: archive the previous agent, which one that has its archival name already
-        skips, then finish the commit, noting the secret requests pending now. False when the record cannot be
-        written, which keeps the commit for the key's next call to finish."""
+    def commit_left_in_flight(self, replacement: RecurrenceReplacement) -> bool:
+        """Commit a replacement whose recurrence started before its call was cut short, by a restart of the chat app
+        or by its thread's end (spec section 6.3), from wherever its commit stopped: archive the previous agent,
+        which one that has its archival name already skips, then finish the commit, noting the secret requests
+        pending now. False when the record cannot be written, which keeps the commit for the key's next call to
+        finish."""
         self._archive_or_owe(replacement)
         unfinished = UnfinishedCommit(
             replacement=replacement,
