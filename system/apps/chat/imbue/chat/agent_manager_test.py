@@ -16035,13 +16035,44 @@ def _key_whose_chat_is_gone(
     return manager, store, gone_chat_id
 
 
+def _listing_of_another_agent_of_the_chat(tmp_path: Path) -> Callable[[ChatId], Sequence[AgentInfo]]:
+    """A fresh listing that shows an agent labelled as the chat's, but not the agent the chat runs on."""
+    other_id = f"agent-{uuid4().hex}"
+
+    def listing_of(chat_id: ChatId) -> Sequence[AgentInfo]:
+        return (
+            AgentInfo(
+                id=other_id,
+                name="Morning-digest",
+                state="STOPPED",
+                agent_state_dir=tmp_path / "agents" / other_id,
+                claude_config_dir=tmp_path / "claude_config",
+                labels={"chat_id": chat_id},
+            ),
+        )
+
+    return listing_of
+
+
+# How a fresh listing shows a key's chat whose active agent no longer exists: one rule covers both.
+_ACTIVE_AGENT_GONE_LISTINGS: Final[dict[str, Callable[[Path], Callable[[ChatId], Sequence[AgentInfo]]]]] = {
+    "no agent of the chat listed": lambda tmp_path: lambda chat_id: (),
+    "another agent of the chat listed": _listing_of_another_agent_of_the_chat,
+}
+
+
+@pytest.mark.parametrize("listing", list(_ACTIVE_AGENT_GONE_LISTINGS))
 def test_a_call_for_a_key_whose_chat_is_gone_drops_its_entry_and_creates_a_chat_on_recurrence_1(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    listing: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: once a fresh listing shows no agent of the key's chat, the key points at
-    nothing, and its call is a key's first."""
-    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store, gone_chat_id = _key_whose_chat_is_gone(broadcaster, tmp_path, monkeypatch, mngr_binary)
+    """Spec section 8.4: once a fresh listing does not show the agent the key's chat runs on, the key points at
+    nothing, whether or not other agents of the chat are listed: a recurring chat keeps no settings of its own, so
+    with its active agent gone there is no chat to go on with. The call is a key's first, and the old chat is left
+    as it is."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store, gone_chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_ACTIVE_AGENT_GONE_LISTINGS[listing](tmp_path)
+    )
     try:
         answer = _started(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
     finally:
@@ -16051,40 +16082,7 @@ def test_a_call_for_a_key_whose_chat_is_gone_drops_its_entry_and_creates_a_chat_
     assert (answer.answer.recurrence, answer.answer.is_chat_created) == (1, True)
     entry = store.read().chats[_DIGEST_KEY]
     assert (entry.chat_id, entry.recurrence) == (answer.chat_id, 1)
-
-
-def test_a_call_for_a_key_whose_chat_a_fresh_listing_still_shows_keeps_its_entry_and_creates_nothing(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Spec section 8.4: an agent labelled as the chat's, which mngr still lists, means the chat is not gone, though the
-    agent it runs on is not listed either; the call keeps the entry, and is answered as one whose chat this chat app
-    does not list."""
-    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    successor_id = f"agent-{uuid4().hex}"
-
-    def listing_of(chat_id: ChatId) -> Sequence[AgentInfo]:
-        return (
-            AgentInfo(
-                id=successor_id,
-                name="Morning-digest",
-                state="STOPPED",
-                agent_state_dir=tmp_path / "agents" / successor_id,
-                claude_config_dir=tmp_path / "claude_config",
-                labels={"chat_id": chat_id},
-            ),
-        )
-
-    manager, store, _gone_chat_id = _key_whose_chat_is_gone(
-        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=listing_of
-    )
-    entry_before = store.read().chats[_DIGEST_KEY]
-    try:
-        answer = _failed(manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-    finally:
-        manager.stop()
-
-    assert "not one this chat app lists" in answer.answer.detail
-    assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
+    assert [line.split()[0] for line in argv_log.read_text().splitlines()] == ["create"]
 
 
 def _listing_of_the_chats_own_agent(tmp_path: Path) -> Callable[[ChatId], Sequence[AgentInfo]]:

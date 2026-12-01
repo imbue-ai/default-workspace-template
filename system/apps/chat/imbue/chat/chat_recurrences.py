@@ -570,26 +570,18 @@ def repeat_of_a_gone_chats_last_request(
 class ActiveAgentSight(LowerCaseStrEnum):
     """What a fresh listing of mngr's agents shows of a key's chat whose active agent the chat app does not track."""
 
-    # No agent of the chat: the chat is gone.
+    # Not the chat's active agent, whether or not other agents of the chat are listed: the chat is gone for the key,
+    # since a recurring chat keeps no settings of its own, and they live on its active agent.
     CHAT_GONE = auto()
     # The chat's active agent: only the chat app's view lags mngr.
     LISTED = auto()
-    # An agent of the chat, but not its active agent, which was destroyed from outside the chat app.
-    DESTROYED = auto()
 
 
 @pure
-def sight_of_untracked_active_agent(
-    chat_id: ChatId, active_agent_id: str | None, member_agent_ids: Sequence[str], listing: Sequence[AgentInfo]
-) -> ActiveAgentSight:
-    """What a listing of mngr's agents shows of a chat whose active agent the chat app does not track. An agent of the
-    chat is its first agent, one its record names, or one labelled as the chat's, which every agent a chat moved to
-    is."""
+def sight_of_untracked_active_agent(active_agent_id: str | None, listing: Sequence[AgentInfo]) -> ActiveAgentSight:
+    """What a listing of mngr's agents shows of a chat whose active agent the chat app does not track."""
     if any(agent.id == active_agent_id for agent in listing):
         return ActiveAgentSight.LISTED
-    member_ids = {str(chat_id), *member_agent_ids}
-    if any(agent.id in member_ids or agent.labels.get("chat_id") == chat_id for agent in listing):
-        return ActiveAgentSight.DESTROYED
     return ActiveAgentSight.CHAT_GONE
 
 
