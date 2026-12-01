@@ -12446,6 +12446,46 @@ def test_discarding_a_keys_first_chat_while_it_is_created_fails_the_call_and_des
     assert manager.get_provisional_chats() == []
 
 
+def test_a_keys_first_chat_deleted_while_its_agent_has_not_taken_the_opening_message_fails_as_a_deleted_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat deleted while its call waits for the agent to take the opening message is answered as any chat deleted
+    while its recurrence starts, not as an agent that did not accept the message: the key has no entry, and
+    nothing is kept as the answer."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr_binary,
+        opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS * 5,
+    )
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: EventsReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: SendOutcome.OK,
+        )
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            in_flight = pool.submit(manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            _wait_until_the_create_has_started(argv_log)
+            chat_id = store.read().chats[_DIGEST_KEY].chat_id
+            wait_until_true(lambda: manager.get_agent_by_id(chat_id) is not None, 5, "the create to land")
+            manager.destroy_chat(chat_id)
+            answer = in_flight.result(timeout=10)
+        finally:
+            manager.stop()
+
+    assert answer == RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.FAILED, detail="The chat was deleted while its recurrence was starting."
+        )
+    )
+    assert store.read() == RecurringChatsFile()
+
+
 def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_call_and_destroys_the_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

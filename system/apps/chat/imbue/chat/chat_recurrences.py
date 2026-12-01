@@ -224,6 +224,16 @@ def is_opening_message_taken(events: Sequence[dict[str, Any]], opening_message: 
     return any(is_genuine_user_turn(event) and str(event.get("content") or "").split() == words for event in events)
 
 
+class OpeningAcceptance(LowerCaseStrEnum):
+    """How a call's wait for its agent to take the opening message ended."""
+
+    TAKEN = auto()
+    # The bound ran out, or the chat app is stopping.
+    NOT_TAKEN = auto()
+    # mngr no longer lists the agent: the chat was deleted under the call.
+    AGENT_GONE = auto()
+
+
 class ReplacementStep(LowerCaseStrEnum):
     """The step of a replacement that failed, which its failure's sentence names."""
 
@@ -812,11 +822,12 @@ class RecurrenceRunner:
             step = ReplacementStep.OPENING_MESSAGE
             self._deliver_opening_message(replacement)
             step = ReplacementStep.OPENING_ACCEPTANCE
-            if not self._is_opening_message_taken_in_time(
+            acceptance = self._wait_for_opening_message_taken(
                 handoff.next_agent_id,
                 replacement.call.opening_message,
                 lambda: self._raise_unless_current(replacement),
-            ):
+            )
+            if acceptance is not OpeningAcceptance.TAKEN:
                 raise ReplacementStepError(self._opening_not_taken_reason())
         except HandoffCancelledError as e:
             logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
@@ -891,29 +902,29 @@ class RecurrenceRunner:
         if not deliver_held_send(delivery, next_info, opening, replacement.chat_id):
             raise ReplacementStepError(f"agent {next_id} did not take it")
 
-    def _is_opening_message_taken_in_time(
+    def _wait_for_opening_message_taken(
         self, agent_id: str, opening_message: str, raise_unless_current: Callable[[], None]
-    ) -> bool:
-        """Whether the agent's transcript shows it took its opening message before the bound runs out: mngr's
-        delivery is no proof, since an agent can reject a message mngr typed into it. False once the agent is gone.
-        ``raise_unless_current`` runs before every look."""
+    ) -> OpeningAcceptance:
+        """Wait for the agent's transcript to show it took its opening message, until the bound runs out, the chat
+        app stops, or the agent is gone: mngr's delivery is no proof, since an agent can reject a message mngr typed
+        into it. ``raise_unless_current`` runs before every look."""
         delivered_at = self._deps.monotonic()
         while True:
             raise_unless_current()
             if self._deps.shutdown_event.is_set():
-                return False
+                return OpeningAcceptance.NOT_TAKEN
             agent_info = self._deps.get_agent_info(agent_id)
             if agent_info is None:
-                return False
+                return OpeningAcceptance.AGENT_GONE
             if is_opening_message_taken(self._deps.ensure_watcher(agent_info).get_all_events(), opening_message):
                 logger.info(
                     "Agent {} took its opening message {:.2f}s after its delivery",
                     agent_id,
                     self._deps.monotonic() - delivered_at,
                 )
-                return True
+                return OpeningAcceptance.TAKEN
             if self._deps.monotonic() - delivered_at >= self._deps.opening_acceptance_seconds:
-                return False
+                return OpeningAcceptance.NOT_TAKEN
             self._deps.sleep(_OPENING_ACCEPTANCE_POLL_SECONDS)
 
     def _opening_not_taken_reason(self) -> str:
@@ -1178,9 +1189,20 @@ class RecurrenceRunner:
         if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
             self._undo_first_call(key, chat_id, _failed_first_call_detail(outcome))
             return
-        if not self._is_opening_message_taken_in_time(str(chat_id), call.opening_message, _nothing_to_check):
-            self._undo_first_call(key, chat_id, _first_agent_not_accepting_detail(self._opening_not_taken_reason()))
-            return
+        match self._wait_for_opening_message_taken(str(chat_id), call.opening_message, _nothing_to_check):
+            case OpeningAcceptance.TAKEN:
+                pass
+            case OpeningAcceptance.AGENT_GONE:
+                logger.info("Recurring chat {}: chat {} was deleted before its agent took its opening", key, chat_id)
+                self._deps.close_call_of_deleted_chat(key, chat_deleted_while_starting())
+                return
+            case OpeningAcceptance.NOT_TAKEN:
+                self._undo_first_call(
+                    key, chat_id, _first_agent_not_accepting_detail(self._opening_not_taken_reason())
+                )
+                return
+            case _ as unreachable:
+                assert_never(unreachable)
         answer = StartedRecurrenceAnswer(
             outcome=RecurrenceOutcome.STARTED,
             agent_id=str(chat_id),
