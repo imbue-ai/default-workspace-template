@@ -386,6 +386,15 @@ describe("discovering what the workspace's worker holds", () => {
   });
 });
 
+describe("what a load of the model would cost", () => {
+  it("is what the page's own store lacks, where the engine runs in the page's worker", async () => {
+    const { models, ports } = harness();
+    expect(await models.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+    // Asking connects to nothing.
+    expect(ports).toEqual([]);
+  });
+});
+
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
  *  ports and each other over a channel, both delivering as the real ones do: later, and in order. */
 function workspace() {

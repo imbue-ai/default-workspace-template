@@ -13,7 +13,7 @@
 import { QueryClient } from "@tanstack/query-core";
 import { probeEngineDownload } from "./downloadProbe";
 import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
-import type { EngineTransport } from "./engineTransport";
+import type { EngineLoadProbe, EngineTransport } from "./engineTransport";
 import { engineSpec } from "./engines";
 import type { EngineId } from "./engines";
 import { readStudioVoiceBridge } from "./studioBridge";
@@ -124,8 +124,11 @@ export interface SpeechModels {
    *  than restarted. Settles with the model, or rejects with why it could not be loaded. Nothing cancels a
    *  load: a caller that stops caring just stops listening. */
   request(options: PageDictationOptions): Promise<SpeechModel>;
+  /** What a load of the model would cost, asked of wherever the engine runs: whether it would download, how
+   *  much, and whether it needs telling of at all. Loads nothing and connects to nothing. */
+  probe(options: PageDictationOptions): Promise<EngineLoadProbe>;
   /** Find out, without loading anything, what the workspace's worker already holds; resolves once the page
-   *  knows. ``isDownloaded`` is the download probe's answer for this device. */
+   *  knows. ``isDownloaded`` is the probe's answer. */
   discover(options: PageDictationOptions, isDownloaded: boolean): Promise<void>;
   /** The page's port to the engine's worker, which dictation transcribes on; connected on first use, and
    *  connected again after a loss. */
@@ -287,6 +290,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
         return queryClient.query(loadQueryOptions(options));
       });
     },
+    probe: (options) => withTransport(options.engineId, (transport) => transport.probe(options)),
     discover(options, isDownloaded) {
       return withTransport(options.engineId, (transport) => {
         // A worker of the page's own starts empty.
