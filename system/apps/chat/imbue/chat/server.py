@@ -1827,6 +1827,8 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
 _AGENT_FILES_UPGRADE_TIMEOUT_SECONDS: Final[float] = 120.0
 _LEAVE_STOPPED_UPGRADE_PLAN: Final[str] = "LEAVE_STOPPED"
 _UNSUPPORTED_UPGRADE_SKIP_KIND: Final[str] = "UNSUPPORTED"
+# Failed steps that come after ``mngr upgrade`` has swapped the files and started the agent.
+_UPGRADE_STEPS_FAILED_AFTER_THE_RESTART: Final[frozenset[str]] = frozenset({"READY", "UNLOCK"})
 # A command ``mngr upgrade`` suggests, such as ``; re-create it with `mngr create a --reuse --update` ``.
 _UPGRADE_COMMAND_HINT_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
@@ -1905,6 +1907,8 @@ def _agent_files_upgrade_of(event: Mapping[str, Any]) -> _AgentFilesUpgradeResul
                 detail=_UPGRADE_COMMAND_HINT_PATTERN.sub("", str(event.get("detail") or "")),
                 is_restarted=False,
             )
+        case "agent_failed" if event.get("step") in _UPGRADE_STEPS_FAILED_AFTER_THE_RESTART:
+            return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.UPGRADED, detail="", is_restarted=True)
         case "agent_failed":
             return _AgentFilesUpgradeResult(
                 agent_files=AgentFilesUpgrade.FAILED,

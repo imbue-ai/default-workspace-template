@@ -3436,6 +3436,26 @@ def _upgrade_run(stdout: str, returncode: int = 0, stderr: str = "", is_timed_ou
             "swap: disk full",
         ),
         (
+            _upgrade_run(
+                _upgrade_outcome(
+                    "agent_failed", step="READY", error_message="Agent did not signal readiness within 45.0s"
+                ),
+                returncode=1,
+            ),
+            [_UPGRADE_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "",
+        ),
+        (
+            _upgrade_run(
+                _upgrade_outcome("agent_failed", step="UNLOCK", error_message="connection to the host lost"),
+                returncode=1,
+            ),
+            [_UPGRADE_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "",
+        ),
+        (
             _upgrade_run("", returncode=2, stderr="Error: No such command 'upgrade'.\n"),
             [_UPGRADE_ARGV, _RESTART_ARGV],
             AgentFilesUpgrade.FAILED,
@@ -3456,6 +3476,8 @@ def _upgrade_run(stdout: str, returncode: int = 0, stderr: str = "", is_timed_ou
         "unsupported",
         "state-unreadable",
         "swap-failed",
+        "not-ready-after-its-restart",
+        "host-lock-lost-after-its-restart",
         "no-upgrade-command",
         "timed-out",
     ],
