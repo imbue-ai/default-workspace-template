@@ -1772,7 +1772,8 @@ def test_a_switch_that_finds_its_retiring_entry_closed_goes_no_further_once_the_
     tmp_path: Path,
 ) -> None:
     """With nothing left to write for the retiring agent, the switch reads its record again before it tracks the
-    successor, so a stop that came meanwhile leaves the successor untracked and unasked for the next start."""
+    successor, so a stop that came meanwhile leaves the successor untracked and unasked for the next start. The
+    retiring agent has been stopped again by then."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     retried = _as_left_by_a_refused_pick(workspace, first, successor)
     journal = _SwitchJournal(workspace=workspace, first=first, successor=successor)
@@ -1793,7 +1794,7 @@ def test_a_switch_that_finds_its_retiring_entry_closed_goes_no_further_once_the_
     ).run(workspace.chat_id, "h-1")
 
     assert shutdown_event.is_set()
-    assert journal.read() == []
+    assert journal.read() == [_STOP_NOTED]
     assert workspace.record() == retried
 
 
