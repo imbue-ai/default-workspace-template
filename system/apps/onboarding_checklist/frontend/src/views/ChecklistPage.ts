@@ -11,7 +11,7 @@ import m from "mithril";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ChecklistItem } from "../models/ChecklistItems";
 import { isPointerAvailable } from "../models/pointers";
-import { LIST_ROW_CLASS } from "./patterns";
+import { LIST_ROW_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 /** What the page reports to the shell as its window's title. */
 export const PAGE_TITLE = "Onboarding checklist";

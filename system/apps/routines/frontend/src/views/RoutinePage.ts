@@ -14,7 +14,7 @@ import {
   LIST_ROW_CLASS,
   PAGE_COLUMN_CLASS,
   SECTION_HEADING_CLASS,
-} from "./patterns";
+} from "@imbue/workspace-ui/src/components/page";
 
 /** The run history's columns: when, how it started, the result, how long it took, and the summary. */
 const RUN_COLUMNS = "sm:grid-cols-[140px_90px_120px_100px_minmax(0,1fr)]";

@@ -17,7 +17,7 @@ import { isWithin, parentOf } from "../models/paths";
 import { DROP_FOLDER_ATTR, EntryMenuButton, FOLDER_SURFACE_ATTR, RenameField, entryAttrs } from "./entries";
 import { FileIcon, type IconBadge } from "./FileIcon";
 import type { FilesController } from "./FilesController";
-import { emptyState } from "./patterns";
+import { emptyState } from "@imbue/workspace-ui/src/components/page";
 import { PreviewPane } from "./PreviewPane";
 
 interface ViewAttrs {

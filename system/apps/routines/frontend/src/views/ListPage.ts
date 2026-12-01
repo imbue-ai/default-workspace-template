@@ -18,7 +18,7 @@ import {
   pageHeader,
   SECTION_HEADING_CLASS,
   statTile,
-} from "./patterns";
+} from "@imbue/workspace-ui/src/components/page";
 
 export interface ListPageAttrs {
   listing: RoutineListing;

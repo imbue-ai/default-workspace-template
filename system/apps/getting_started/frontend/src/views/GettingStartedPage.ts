@@ -20,7 +20,7 @@ import { listingKey, resolveShelves, searchListings } from "../models/TemplateCa
 import { TemplateDetail } from "./TemplateDetail";
 import { TemplateCard, TemplateShelves } from "./TemplateShelves";
 import { HOVER_GLYPH_GROUP, HOVER_SHADOW_SELF } from "./hoverLift";
-import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS } from "./patterns";
+import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import {
   START_OPTIONS,
   START_PAGE_SIZE,

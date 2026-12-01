@@ -43,7 +43,7 @@ import { cornerBadge, fileIconSvg } from "./FileIcon";
 import { ColumnView, IconView, ListView } from "./FolderViews";
 import { iconButton } from "./iconButton";
 import { handleKeydown } from "./keyboard";
-import { emptyState, SECTION_HEADING_CLASS, TOOLBAR_CLASS } from "./patterns";
+import { emptyState, SECTION_HEADING_CLASS, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 const SHORTCUT_ICONS: Record<string, IconName> = {
   workspace: "house",

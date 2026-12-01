@@ -23,7 +23,7 @@ import { childPath, nameOf, parentOf } from "../models/paths";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
-import { emptyState, TOOLBAR_CLASS } from "./patterns";
+import { emptyState, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { ZoomableImage } from "./ZoomableImage";
 
 export interface FilePageOptions {

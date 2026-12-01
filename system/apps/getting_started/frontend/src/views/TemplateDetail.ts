@@ -15,7 +15,7 @@ import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplat
 import { writeUpParagraphs } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
 import { listingCaption, listingMarker } from "./TemplateShelves";
-import { LINK_CLASS, SECTION_HEADING_CLASS } from "./patterns";
+import { LINK_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 const ART_FALLBACK_GLYPH_SIZE = 20;
 const REQUIREMENT_GLYPH_SIZE = 14;

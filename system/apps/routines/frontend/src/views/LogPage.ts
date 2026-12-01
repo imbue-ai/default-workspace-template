@@ -4,7 +4,7 @@ import m from "mithril";
 
 import type { RunRecord } from "../models/api";
 import { routinePathOf, runPathOf } from "../models/routing";
-import { CRUMB_LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader } from "./patterns";
+import { CRUMB_LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader } from "@imbue/workspace-ui/src/components/page";
 
 export interface LogPageAttrs {
   run: RunRecord;

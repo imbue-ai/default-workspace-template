@@ -5,7 +5,7 @@ import m from "mithril";
 import type { RunDetail } from "../models/api";
 import { chatUrlOf } from "../models/chatLink";
 import { logPathOf, routinePathOf } from "../models/routing";
-import { CRUMB_LINK_CLASS, LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader, SECTION_HEADING_CLASS } from "./patterns";
+import { CRUMB_LINK_CLASS, LINK_CLASS, PAGE_COLUMN_CLASS, pageHeader, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 export interface RunPageAttrs {
   detail: RunDetail;
