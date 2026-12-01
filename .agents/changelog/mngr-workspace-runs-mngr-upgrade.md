@@ -2,6 +2,6 @@
 
 `restart-agents` runs after every successful apply: with no option it restarts every idle chat (a `needed` restart verdict), and with `--only-out-of-date` only those whose mngr-written files the new mngr would rewrite, which it asks `mngr upgrade --dry-run`. Each restart it, `restart-self` and the results message's `message_chat.py --interrupt` ask for has the chat app rewrite the agent's files while it is down. Its report adds `not_updated` (restarted on the files it had, named in the results message) and `own_chat_out_of_date`, which restarts the lead's own chat too. A restart that rewrites an agent's files waits for the agent to come back, so §5c runs `restart-agents` with a 10-minute timeout.
 
-`upgrade_agents = false` in `system/config/updates.toml` turns off both the stopped-agent pass and the rewrite on restarts.
+`upgrade_agents = false` in `system/config/updates.toml` turns off both the stopped-agent pass and the rewrite on restarts; `restart-agents --only-out-of-date` then prints an empty report without reading the chat list.
 
 The worker guide says mngr-written agent files need no restart verdict. An agent's launch command, arguments and environment still reach only agents created after the update.

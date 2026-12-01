@@ -250,6 +250,32 @@ def test_with_the_agent_upgrade_off_only_a_harness_restart_restarts_and_none_ask
     assert report["own_chat_out_of_date"] is False
 
 
+def test_with_the_agent_upgrade_off_only_out_of_date_reads_no_chat_list(
+    tmp_path: Path,
+) -> None:
+    """With nothing to restart it for, an unreachable chat app is no failure to report."""
+    http = _ScriptedHttp([_page(503, {})])
+
+    report = update_agent_restarts.restart_idle_agents(
+        _registered_workspace(tmp_path),
+        _OWN_CHAT,
+        set(),
+        http,
+        is_only_out_of_date=True,
+        out_of_date_agents=None,
+    )
+
+    assert report == {
+        "restarted": [],
+        "left_running": [],
+        "failed": [],
+        "not_updated": [],
+        "own_chat_out_of_date": False,
+    }
+    assert http.reads == 0
+    assert http.posted == []
+
+
 def test_a_restart_that_kept_the_agents_old_files_is_reported_not_updated(
     fake_chat_app: FakeChatAppServer, capsys: pytest.CaptureFixture[str]
 ) -> None:

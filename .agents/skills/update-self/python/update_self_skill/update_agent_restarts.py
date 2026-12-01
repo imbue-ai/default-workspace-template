@@ -260,6 +260,15 @@ def restart_idle_agents(
     after the update landed), nor a room, whose agent runs no harness; one deleted since the list was
     read is skipped. Raises ``ChatListUnavailableError`` when there is no chat list to act on.
     """
+    report: RestartReport = {
+        "restarted": [],
+        "left_running": [],
+        "failed": [],
+        "not_updated": [],
+        "own_chat_out_of_date": False,
+    }
+    if is_only_out_of_date and out_of_date_agents is None:
+        return report
     chats = fetch_chat_list(repo_root, http, monotonic, sleep)
     candidates = [
         chat
@@ -286,15 +295,9 @@ def restart_idle_agents(
         if out_of_date_agents is not None and asked_agent_ids
         else set()
     )
-    report: RestartReport = {
-        "restarted": [],
-        "left_running": [],
-        "failed": [],
-        "not_updated": [],
-        "own_chat_out_of_date": any(
-            agent_id in out_of_date for agent_id in own_agent_ids
-        ),
-    }
+    report["own_chat_out_of_date"] = any(
+        agent_id in out_of_date for agent_id in own_agent_ids
+    )
     for chat in candidates:
         if is_only_out_of_date and chat.agent_id not in out_of_date:
             continue
