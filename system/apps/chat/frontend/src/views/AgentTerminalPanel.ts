@@ -10,6 +10,7 @@
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatById } from "../models/Chats";
 import { isAgentProcessAlive, isAgentProcessDead } from "./agentLiveness";
@@ -91,7 +92,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
                 "justify-center gap-3 bg-surface-raised",
             },
             [
-              m("div", { class: "text-[15px] font-medium text-content" }, chat.name),
+              m("div", { class: "type-title text-content" }, chat.name),
               m(
                 "div",
                 { class: "type-body text-content-faint" },
@@ -107,7 +108,7 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
               "agent-terminal-stopped flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised px-6",
           },
           [
-            m("div", { class: "text-[15px] font-medium text-content" }, chat.name),
+            m("div", { class: "type-title text-content" }, chat.name),
             // The explanation sets the column's width and the error wraps inside it (a zero
             // width that grows to the column's), so a long error stays under the line it follows.
             m("div", { class: "flex w-fit max-w-full flex-col items-center gap-3 text-center" }, [
@@ -127,12 +128,9 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
                   ),
             ]),
             m(
-              "button",
+              Button,
               {
-                type: "button",
-                class:
-                  "agent-terminal-start mt-1 flex h-8 cursor-pointer items-center rounded-sm border " +
-                  "border-default px-4 type-body font-medium text-content hover:bg-neutral-hover",
+                extra: "agent-terminal-start mt-1",
                 onclick: () => {
                   starting = true;
                   startError = null;
@@ -148,18 +146,15 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
       // Even if the start attempt errored, still mount the terminal iframe so
       // the user sees ttyd's own output; the error is surfaced just above it.
       if (startError !== null) {
-        return m("div", { style: "display: flex; flex-direction: column; height: 100%;" }, [
+        return m("div", { class: "flex h-full flex-col" }, [
           m(
             "div",
-            {
-              class: "agent-terminal-start-error text-danger-surface",
-              style: "font-size: 0.85em; padding: 4px 8px; flex: 0 0 auto;",
-            },
+            { class: "agent-terminal-start-error flex-none px-2 py-1 type-caption text-danger-surface" },
             `Could not start agent: ${startError}`,
           ),
           m(
             "div",
-            { style: "flex: 1 1 auto; min-height: 0;" },
+            { class: "min-h-0 flex-auto" },
             m(TerminalFrame, { url: vnode.attrs.url, title: vnode.attrs.title }),
           ),
         ]);

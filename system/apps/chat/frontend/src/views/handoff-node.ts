@@ -22,12 +22,12 @@ import { isLiveHandoffRequest } from "./turn-grouping";
 import type { HandoffNode } from "./turn-grouping";
 import {
   TIMELINE_BODY_CLASS,
-  TIMELINE_CHEVRON_CLASS,
   TIMELINE_NODE_CLASS,
   TIMELINE_STEPS_CLASS,
   renderTimelineBullet,
   renderTimelineTitleText,
-  timelineChevronStateClass,
+  renderTimelineChevron,
+  TIMELINE_NODE_SPACING_CLASS,
   timelineSpinnerBullet,
   timelineTitleClass,
   type TimelineTone,
@@ -115,7 +115,7 @@ export function renderHandoffNode(
     "pv-tl-node",
     "pv-tl-node--handoff",
     `pv-tl-node--handoff-${status}`,
-    options.isLast ? "pv-tl-node--last pb-0" : "pb-[18px]",
+    options.isLast ? "pv-tl-node--last pb-0" : TIMELINE_NODE_SPACING_CLASS,
     TIMELINE_NODE_CLASS,
   ].join(" ");
   return m("div", { class: classes, key: `handoff-${node.key}`, "data-handoff-status": status }, [
@@ -132,11 +132,7 @@ export function renderHandoffNode(
         [
           renderTimelineTitleText(title),
           canExpand
-            ? m(
-                "span",
-                { class: `${TIMELINE_CHEVRON_CLASS} ${timelineChevronStateClass(isExpanded)}` },
-                m.trust("&rsaquo;"),
-              )
+            ? renderTimelineChevron(isExpanded)
             : null,
         ],
       ),
@@ -168,7 +164,7 @@ export function renderHandoffNode(
       // The boundary between the two agents' segments, once the switch has landed, pulled left under the bullet
       // so it spans the row.
       status === "done"
-        ? m("div", { class: "pv-handoff-rule mt-3.5 -ml-[30px] h-2 border-t border-subtle", "aria-hidden": "true" })
+        ? m("div", { class: "pv-handoff-rule mt-3.5 -ml-7.5 h-2 border-t border-subtle", "aria-hidden": "true" })
         : null,
     ]),
   ]);

@@ -163,12 +163,12 @@ describe("renderQueuedMessages", () => {
 
     mocks.queued = [reportEntry("q1", true)];
     const sendingClass = String(findByClass(renderQueuedMessages("agent-1"), "queued-notice")?.attrs?.className);
-    expect(sendingClass).not.toContain("opacity-85");
+    expect(sendingClass).not.toContain("opacity-dimmed");
     expect(sendingClass).toContain("mb-2");
 
     mocks.queued = [reportEntry("q1", false), queuedMessage("q2", "boop")];
     const parkedClass = String(findByClass(renderQueuedMessages("agent-1"), "queued-notice")?.attrs?.className);
-    expect(parkedClass).toContain("opacity-85");
+    expect(parkedClass).toContain("opacity-dimmed");
     expect(parkedClass).not.toContain("mb-2");
   });
 
@@ -329,7 +329,7 @@ describe("renderQueuedMessages in a shared workspace", () => {
     expect(String(glennsSecond?.attrs?.className)).toContain("message-other");
     expect(findByExactClass(glennsSecond, "message-author")).toBeUndefined();
     expect(findByClass(glennsSecond, "message-user-bubble")?.attrs?.className).toBe(
-      `${OTHER_BUBBLE_CONTINUED_CLASS} opacity-85`,
+      `${OTHER_BUBBLE_CONTINUED_CLASS} opacity-dimmed`,
     );
     // The group's header names the viewer's own, so it wears no "You" even after another person's run.
     expect(String(owners?.attrs?.className)).not.toContain("message-other");

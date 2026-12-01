@@ -4,18 +4,6 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 /** A composer attachment chip's height, which the strip's end fades match. */
 export const ATTACHMENT_CHIP_HEIGHT_CLASS = "h-10";
 
-/** The attachment row's edge fade: 4px solid at the edge, then an ease-out falloff over the rest of
- *  the fade box, so there is no visible band where a linear ramp would end. */
-const STRIP_FADE_SOLID_PX = 4;
-
-function stripFade(direction: string): string {
-  const stops = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1].map((t) => {
-    const alpha = Math.round((1 - t) ** 2 * 1000) / 10;
-    const at = `calc(${STRIP_FADE_SOLID_PX}px + (100% - ${STRIP_FADE_SOLID_PX}px) * ${t})`;
-    return `color-mix(in srgb, var(--surface-raised) ${alpha}%, transparent) ${at}`;
-  });
-  return `linear-gradient(${direction}, var(--surface-raised) 0px, ${stops.join(", ")})`;
-}
 
 export interface AttachmentStripAttrs {
   children: m.Children;
@@ -55,9 +43,11 @@ export function AttachmentStrip(): m.Component<AttachmentStripAttrs> {
   function arrow(side: "left" | "right"): m.Children {
     const isLeft = side === "left";
     return [
+      // The edge fade (`.attachment-strip-fade` in style.css).
       m("div", {
-        class: `pointer-events-none absolute top-0 ${ATTACHMENT_CHIP_HEIGHT_CLASS} w-8 ${isLeft ? "left-0" : "right-0"}`,
-        style: { backgroundImage: stripFade(isLeft ? "to right" : "to left") },
+        class:
+          `attachment-strip-fade attachment-strip-fade--${side} pointer-events-none absolute top-0 ` +
+          `${ATTACHMENT_CHIP_HEIGHT_CLASS} w-8 ${isLeft ? "left-0" : "right-0"}`,
       }),
       // A bare chevron until hovered, when it fills in as a small floating button. It sits 10px
       // outside the row so its hover box doesn't line up with the composer's border.
@@ -66,10 +56,10 @@ export function AttachmentStrip(): m.Component<AttachmentStripAttrs> {
         {
           type: "button",
           class:
-            `message-input-attachments-${side} absolute top-2 z-20 inline-flex h-6 w-6 cursor-pointer items-center ` +
-            "justify-center rounded-sm border border-transparent text-content-secondary " +
-            "transition-[color,background-color,border-color,box-shadow] hover:border-default hover:bg-surface-raised " +
-            "hover:text-content hover:shadow-[0_2px_6px_rgb(0_0_0/0.12)] " +
+            `message-input-attachments-${side} absolute top-2 z-2 inline-flex size-6 cursor-pointer items-center ` +
+            "justify-center rounded-sm border border-transparent text-content-secondary focus-ring-gap " +
+            "transition-[color,background-color,border-color,box-shadow] duration-base ease-out hover:border-default " +
+            "hover:bg-surface-raised hover:text-content hover:shadow-raised active:bg-neutral-pressed " +
             (isLeft ? "-left-2.5" : "-right-2.5"),
           "aria-label": isLeft ? "Scroll attachments left" : "Scroll attachments right",
           onclick: () => page(isLeft ? -1 : 1),

@@ -10,8 +10,8 @@
  * it started. Skip and Next both finish the step for good (`finishFirstRunProviderStep`), after which the shell
  * takes its cover down.
  *
- * The dialogs the page opens (the chooser, the removal's confirmation) are white cards over the page's cream wash
- * (`FIRST_RUN_DIALOG`); no dialog wears the cream itself.
+ * The dialogs the page opens (the chooser, the removal's confirmation) fade the page into its ground behind them
+ * (`FIRST_RUN_DIALOG`).
  */
 
 import m from "mithril";
@@ -34,6 +34,8 @@ import {
   setDefaultAccount,
 } from "../models/Providers";
 import { reportProviderChooserOnScreenOnce } from "../shell";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { ProviderChooserModal } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { FIRST_RUN_DIALOG } from "./providerSignInStyles";
@@ -62,12 +64,22 @@ const TILE_LINE_BY_LANE: Readonly<Record<string, string>> = {
   "api-key": "Any provider",
 };
 
+// Provider artwork, outside the icon scale.
 const MARK_SIZE = 26;
 
 const ACCOUNT_ROW_CLASS = "flex items-center gap-1";
 /** The row's account: its mark and name, and what it is to the default. A button in a row that can become it. */
 const ACCOUNT_IDENTITY_CLASS = "flex min-w-0 flex-1 items-center gap-3 px-4 py-2";
-const ACCOUNT_TAG_CLASS = "first-run-muted ml-auto shrink-0 pl-3 text-[13px]";
+const ACCOUNT_TAG_CLASS = "ml-auto shrink-0 pl-3 type-caption text-content-secondary";
+/** A lane tile: a card you press. */
+const TILE_CLASS = cardClass({ interactive: true, extra: "first-run-tile flex items-center gap-3.5 px-4 py-3" });
+const TILE_MARK_CLASS = "first-run-tile-mark inline-flex size-6.5 shrink-0 items-center justify-center";
+const NAME_CLASS = "type-title";
+const LINE_CLASS = "type-caption text-content-secondary";
+/** The row that makes an account the default: a row's neutral fills, its focus ring inside. */
+const ACCOUNT_CHOICE_CLASS =
+  "first-run-account-choice cursor-pointer rounded-lg text-left transition-colors duration-base ease-out " +
+  "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-inside";
 
 /** Pin ``accountId`` as the default. A failure is reloaded over, so the tag never sits on an account the chat app
  *  does not hold as the default. */
@@ -138,7 +150,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       {
         type: "button",
         "data-first-run-remove": account.id,
-        class: "first-run-remove mr-1 shrink-0",
+        class: buttonClass("ghost", { sm: true, extra: "first-run-remove mr-1" }),
         "aria-label": `${FIRST_RUN_REMOVE_LABEL} ${account.label}`,
         onclick: () => {
           removalAccountId = account.id;
@@ -155,16 +167,16 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
         key: lane.id,
         type: "button",
         "data-first-run-lane": lane.id,
-        class: "first-run-tile",
+        class: TILE_CLASS,
         onclick: () => openProviderChooser({ laneId: lane.id }),
       },
       [
-        m("span", { class: "first-run-tile-mark", "aria-hidden": "true" }, m.trust(providerMark(lane.id, MARK_SIZE))),
+        m("span", { class: TILE_MARK_CLASS, "aria-hidden": "true" }, m.trust(providerMark(lane.id, MARK_SIZE))),
         m("span", { class: "flex min-w-0 flex-col text-left" }, [
-          m("span", { class: "text-[16px] font-bold" }, lane.provider_name),
+          m("span", { class: NAME_CLASS }, lane.provider_name),
           m(
             "span",
-            { class: "first-run-muted text-[13px]" },
+            { class: LINE_CLASS },
             TILE_LINE_BY_LANE[lane.id] ?? lane.subtitle,
           ),
         ]),
@@ -178,12 +190,12 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
     const identity = [
       m(
         "span",
-        { class: "first-run-tile-mark", "aria-hidden": "true" },
+        { class: TILE_MARK_CLASS, "aria-hidden": "true" },
         m.trust(providerMark(account.lane, MARK_SIZE)),
       ),
       m("span", { class: "flex min-w-0 flex-col" }, [
-        m("span", { class: "text-[16px] font-bold" }, account.provider),
-        m("span", { class: "first-run-muted text-[13px]" }, account.harness_label),
+        m("span", { class: NAME_CLASS }, account.provider),
+        m("span", { class: LINE_CLASS }, account.harness_label),
       ]),
     ];
     const isDefault = account.id === defaultAccountId;
@@ -201,7 +213,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
             {
               type: "button",
               "data-first-run-make-default": account.id,
-              class: `first-run-account-choice text-left ${ACCOUNT_IDENTITY_CLASS}`,
+              class: `${ACCOUNT_CHOICE_CLASS} ${ACCOUNT_IDENTITY_CLASS}`,
               onclick: () => makeDefault(account.id),
             },
             [
@@ -233,17 +245,17 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       return m("div", { id: "first-run-providers", class: "first-run-page" }, [
         m("div", { class: "flex w-full max-w-[660px] flex-col" }, [
           m("h1", { class: "first-run-headline text-center" }, FIRST_RUN_PROVIDERS_TITLE),
-          m("p", { class: "first-run-lead mt-3 text-center" }, FIRST_RUN_PROVIDERS_LINE),
+          m("p", { class: "first-run-lead mt-3 text-center type-heading" }, FIRST_RUN_PROVIDERS_LINE),
           hasAccount
             ? m("div", { class: "mt-10 flex flex-col" }, [
-                m("h2", { class: "px-4 text-[15px] font-bold" }, FIRST_RUN_CONNECTED_HEADING),
+                m("h2", { class: "px-4 type-label" }, FIRST_RUN_CONNECTED_HEADING),
                 m(
                   "div",
                   { class: "mt-2 flex flex-col" },
                   accounts.map((account) => accountRow(account, defaultAccountId)),
                 ),
-                m("h2", { class: "mt-6 px-4 text-[15px] font-bold" }, FIRST_RUN_ADD_ANOTHER_HEADING),
-                m("p", { class: "first-run-muted mt-1 px-4 text-[15px]" }, FIRST_RUN_ADD_ANOTHER_LINE),
+                m("h2", { class: "mt-6 px-4 type-label" }, FIRST_RUN_ADD_ANOTHER_HEADING),
+                m("p", { class: "mt-1 px-4 type-body text-content-secondary" }, FIRST_RUN_ADD_ANOTHER_LINE),
               ])
             : null,
           m(
@@ -251,7 +263,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
             { class: `${hasAccount ? "mt-4" : "mt-12"} grid grid-cols-1 gap-2.5 sm:grid-cols-3` },
             getLanes().map(laneTile),
           ),
-          failure === "" ? null : m("p", { class: "mt-6 text-center text-[14px]", role: "alert" }, failure),
+          failure === "" ? null : m("p", { class: "mt-6 text-center type-body text-danger-surface", role: "alert" }, failure),
           // Skip is for leaving with nothing connected; once something is, Next is the one way on.
           m("div", { class: `mt-12 flex items-center ${hasAccount ? "justify-end" : "justify-between"}` }, [
             hasAccount
@@ -261,7 +273,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
                   {
                     id: "first-run-skip",
                     type: "button",
-                    class: "first-run-skip",
+                    class: buttonClass("ghost", { extra: "first-run-skip" }),
                     disabled: isLeaving,
                     onclick: () => leave(shell),
                   },
@@ -272,7 +284,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
               {
                 id: "first-run-next",
                 type: "button",
-                class: "first-run-next",
+                class: buttonClass("primary", { extra: "first-run-next" }),
                 disabled: !hasAccount || isLeaving,
                 onclick: () => leave(shell),
               },

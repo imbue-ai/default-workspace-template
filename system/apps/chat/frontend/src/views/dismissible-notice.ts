@@ -21,7 +21,7 @@ export function renderDismissibleNotice(opts: {
     "div",
     {
       class:
-        `${opts.extraClass} flex max-w-[360px] items-start gap-2 rounded-md border border-default bg-surface-raised ` +
+        `${opts.extraClass} flex max-w-[360px] items-start gap-2 rounded-lg border border-default bg-surface-overlay ` +
         "px-3 py-2 type-caption text-content-secondary shadow-overlay",
       role: "status",
     },

@@ -24,12 +24,12 @@ import type { StepNode, StepStatus, TimelineItem } from "./turn-grouping";
 import { renderHandoffNode } from "./handoff-node";
 import {
   TIMELINE_BODY_CLASS,
-  TIMELINE_CHEVRON_CLASS,
   TIMELINE_NODE_CLASS,
   TIMELINE_STEPS_CLASS,
   renderTimelineBullet,
   renderTimelineTitleText,
-  timelineChevronStateClass,
+  renderTimelineChevron,
+  TIMELINE_NODE_SPACING_CLASS,
   timelineSpinnerBullet,
   timelineTitleClass,
   type TimelineTone,
@@ -99,7 +99,7 @@ function renderStepCaption(step: StepNode, isExpanded: boolean, draft: Assistant
       ? m(
           "div",
           // Faint, matching the greyed-out title of the closed step it belongs to.
-          { class: "pv-tl-summary mt-[3px] pl-0.5 type-caption text-content-faint" },
+          { class: "pv-tl-summary mt-0.5 pl-0.5 type-caption text-content-faint" },
           step.summary,
         )
       : null;
@@ -158,7 +158,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       "pv-tl-node",
       `pv-tl-node--${step.status}`,
       "pv-tl-node--step",
-      is_last ? "pv-tl-node--last pb-0" : "pb-[18px]",
+      is_last ? "pv-tl-node--last pb-0" : TIMELINE_NODE_SPACING_CLASS,
       TIMELINE_NODE_CLASS,
     ].join(" ");
 
@@ -176,11 +176,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
           [
             renderTimelineTitleText(step.title),
             canExpand
-              ? m(
-                  "span",
-                  { class: `${TIMELINE_CHEVRON_CLASS} ${timelineChevronStateClass(isExpanded)}` },
-                  m.trust("&rsaquo;"),
-                )
+              ? renderTimelineChevron(isExpanded)
               : null,
           ],
         ),

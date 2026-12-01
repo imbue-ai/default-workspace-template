@@ -75,19 +75,19 @@ export function openImageLightbox(imageUrl: string, altText: string): void {
   const filename = filenameFromUrl(imageUrl);
 
   const overlay = document.createElement("div");
-  overlay.className = "image-lightbox-overlay fixed inset-0 z-(--layer-overlay) flex flex-col bg-black/85";
+  overlay.className = "image-lightbox-overlay fixed inset-0 z-overlay flex flex-col bg-inverse-surface";
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
   overlay.addEventListener("click", onBackdropClick);
 
   // Top bar: title centered, action icons pinned to the top right.
   const header = document.createElement("div");
-  header.className = "image-lightbox-header relative flex min-h-[44px] items-center justify-center px-4 py-2.5";
+  header.className = "image-lightbox-header relative flex min-h-touch items-center justify-center px-4 py-2.5";
 
   const titleText = altText || filename;
   const title = document.createElement("div");
   title.className =
-    "image-lightbox-title max-w-[60%] truncate text-center type-body font-medium text-white/90";
+    "image-lightbox-title max-w-[60%] truncate text-center type-label text-inverse-content";
   title.textContent = titleText;
 
   const actions = document.createElement("div");

@@ -73,7 +73,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
             type: "button",
             class:
               "background-tasks-line__summary flex w-full items-center gap-1.5 pr-1 text-left " +
-              "type-caption text-content-secondary hover:text-content",
+              "type-caption text-content-secondary hover:text-content active:text-content focus-ring-gap rounded-xs",
             "aria-expanded": String(isExpanded),
             onclick: () => {
               isExpanded = !isExpanded;
@@ -83,7 +83,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
             // The ring in an icon's box, so it sits on the stretch's line where a chip's icon does.
             m(
               "span",
-              { class: "flex size-[13px] flex-none items-center justify-center", ...railNodeAttrs("point") },
+              { class: "flex size-icon-md flex-none items-center justify-center", ...railNodeAttrs("point") },
               m("span", { class: "background-tasks-line__ring chat-rail-dot--dashed flex-none rounded-full" }),
             ),
             m("span", { class: "background-tasks-line__label truncate" }, waitSummary(tasks.length)),
@@ -100,7 +100,7 @@ export function BackgroundTasksLine(): m.Component<BackgroundTasksLineAttrs> {
         isExpanded
           ? m(
               "ul",
-              { class: "background-tasks-line__tasks mt-1 flex flex-col gap-0.5 pl-[19px]" },
+              { class: "background-tasks-line__tasks mt-1 flex flex-col gap-0.5 pl-5" },
               tasks.map((task) => {
                 const elapsed = elapsedSince(startedAtMs(task), now);
                 return m(

@@ -166,8 +166,8 @@ const ROW_CLASS = "tool-chip-row -ml-1 flex flex-wrap items-center gap-1";
  *  hover title carries the rest. */
 const CHIP_BASE =
   "tool-chip inline-flex max-w-[15rem] cursor-pointer appearance-none items-center gap-1 rounded-sm border-0 " +
-  "px-1 py-[2px] type-caption transition-colors duration-(--duration-base) " +
-  "hover:bg-neutral-hover";
+  "px-1 py-0.5 type-caption transition-colors duration-base ease-out focus-ring-gap " +
+  "hover:bg-neutral-hover active:bg-neutral-pressed";
 
 /**
  * The two halves of a chip's phrase read as ONE sentence: same face, same size,
@@ -209,8 +209,8 @@ const DETAIL_HEADER_CLASS =
  *  reads as right is the one to the glyph, not to the invisible box around it. */
 const DETAIL_CLOSE_CLASS =
   "tool-chip-detail-close -mr-2 ml-auto flex shrink-0 cursor-pointer appearance-none items-center rounded-xs " +
-  "border-0 bg-transparent p-1 text-content-faint transition-colors duration-(--duration-base) hover:bg-neutral-hover " +
-  "hover:text-content";
+  "border-0 bg-transparent p-1 text-content-faint transition-colors duration-base ease-out hover:bg-neutral-hover " +
+  "hover:text-content active:bg-neutral-pressed focus-ring-gap";
 
 /** The code itself adds only how it wraps; the pane around it sets the face. */
 const PANE_CODE_CLASS = "break-all whitespace-pre-wrap";
@@ -219,7 +219,7 @@ const PANE_CODE_CLASS = "break-all whitespace-pre-wrap";
  *  the command, and the space BETWEEN them -- is set alike. The space is an
  *  ordinary text node, and a text node takes the face of whatever contains it,
  *  so on the pane's default face it would be a sans space beside monospace. */
-const PANE_CLASS = "py-0.5 font-mono type-caption";
+const PANE_CLASS = "py-0.5 type-caption type-literal";
 
 function renderPane(marker: string, text: string, extra = "", verb?: string): m.Vnode {
   return m("div", { class: `${marker} ${PANE_CLASS} ${extra}`.trim() }, [
@@ -331,8 +331,8 @@ export function closeChip(entry: ChipEntry): void {
  *  its own padding so its ink starts on the pane's, as the chip row's does. */
 const OUTPUT_TOGGLE_CLASS =
   "tool-call-output-toggle -ml-1 mt-1 cursor-pointer appearance-none rounded-xs border-0 bg-transparent px-1 " +
-  "py-[2px] type-caption text-content-secondary transition-colors " +
-  "duration-(--duration-base) hover:bg-neutral-hover hover:text-content";
+  "py-0.5 type-caption text-content-secondary transition-colors " +
+  "duration-base ease-out hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed focus-ring-gap";
 
 /** The lines of an output, without the empty one a trailing newline leaves behind --
  *  otherwise a 20-line log that ends in a newline reports itself as 21. */
@@ -383,12 +383,12 @@ function entryIcon(entry: ChipEntry): IconName {
 function renderDetailHeader(entry: ChipEntry): m.Vnode {
   return m("div", { class: DETAIL_HEADER_CLASS }, [
     m.trust(
-      // `mt-[3px]` centres a 13px glyph on the first line of a ~19px line box, which
+      // `mt-0.5` centres the 14px glyph on the first line of the caption's 17px line box, which
       // matters only once the title wraps and `items-start` stops doing it.
       icon(entryIcon(entry), {
         size: 14,
         strokeWidth: 1.75,
-        className: "tool-chip-icon mt-[3px] shrink-0",
+        className: "tool-chip-icon mt-0.5 shrink-0",
       }),
     ),
     // The whole phrase, wrapping if it must -- the chip above truncated it, and this
@@ -518,7 +518,7 @@ function renderRunningChipFace(call: ToolCall, chatId: string): m.Children[] {
   return [
     m(
       "span",
-      { class: "tool-chip-running-mark flex size-[13px] shrink-0 items-center justify-center", "data-rail-icon": "" },
+      { class: "tool-chip-running-mark flex size-icon-md shrink-0 items-center justify-center", "data-rail-icon": "" },
       m("span", { class: activityDotClass("h-1.5 w-1.5", "accent") }),
     ),
     m("span", { class: CHIP_LABEL_CLASS, "aria-live": "polite" }, labelForToolCall(call)),

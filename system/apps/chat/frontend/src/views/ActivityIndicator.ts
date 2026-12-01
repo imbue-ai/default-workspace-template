@@ -208,7 +208,7 @@ function renderStrip(
       // The dot in an icon's box, so it sits on the stretch's line where a chip's icon does.
       m(
         "span",
-        { class: "flex size-[13px] shrink-0 items-center justify-center", ...railNodeAttrs("point") },
+        { class: "flex size-icon-md shrink-0 items-center justify-center", ...railNodeAttrs("point") },
         m("span", { class: `agent-activity-indicator__dot ${activityDotClass("h-1.5 w-1.5", dotTone)}` }),
       ),
       label === null ? null : m("span", { class: "agent-activity-indicator__label truncate" }, label),

@@ -6,6 +6,7 @@
  */
 
 import m from "mithril";
+import { menuCardClass, menuRowClass } from "@imbue/workspace-ui/src/components/menu";
 import type { MentionHandle } from "../models/Mentions";
 import { peopleGlyph } from "../glyphs";
 
@@ -66,9 +67,7 @@ export function mentionPopover(attrs: MentionPopoverAttrs): m.Vnode | null {
   return m(
     "div",
     {
-      class:
-        "message-input-mentions absolute bottom-full left-0 z-20 mb-1 max-h-64 w-72 max-w-full overflow-y-auto " +
-        "rounded-md border border-default bg-surface-raised py-1 shadow-overlay",
+      class: menuCardClass("message-input-mentions absolute bottom-full left-0 mb-1 max-h-64 w-72 max-w-full overflow-y-auto"),
       role: "listbox",
       "data-mention-popover": "",
       // The textarea keeps the focus (and the caret) through a click on a row.
@@ -82,15 +81,16 @@ export function mentionPopover(attrs: MentionPopoverAttrs): m.Vnode | null {
           role: "option",
           "aria-selected": index === attrs.selectedIndex ? "true" : "false",
           "data-mention-handle": handle.handle,
-          class:
-            "flex cursor-pointer items-center gap-2 px-3 py-1.5 type-body " +
-            (index === attrs.selectedIndex ? "bg-neutral-pressed text-content" : "text-content hover:bg-neutral-hover"),
+          // The highlighted row (the keys' or the pointer's) holds the row's hover fill.
+          class: menuRowClass({
+            extra: `type-body text-content${index === attrs.selectedIndex ? " bg-neutral-hover" : ""}`,
+          }),
           onclick: () => attrs.onPick(handle),
           onmouseenter: () => attrs.onHover(index),
         },
         [
           handle.kind === "chat"
-            ? m("span", { class: "flex w-4 shrink-0 justify-center text-content-faint" }, peopleGlyph(13))
+            ? m("span", { class: "flex w-4 shrink-0 justify-center text-content-faint" }, peopleGlyph(14))
             : null,
           m("span", { class: "min-w-0 flex-1 truncate" }, [
             m("span", { class: "font-medium" }, `@${handle.handle}`),

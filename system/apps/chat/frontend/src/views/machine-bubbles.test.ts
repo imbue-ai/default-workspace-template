@@ -81,8 +81,8 @@ describe("renderAgentProse", () => {
   it("draws a bubble on the stretch's line, its corner squared toward the face only when it opens the stretch", () => {
     const head = render(prose("words", "bubble", true)).querySelector("[data-machine-bubble]");
     expect(head?.getAttribute("data-rail-node")).toBe("box");
-    expect(head?.className).toContain("rounded-tl-[4px]");
-    expect(render(prose("words")).querySelector("[data-machine-bubble]")?.className).not.toContain("rounded-tl-[4px]");
+    expect(head?.className).toContain("rounded-tl-xs");
+    expect(render(prose("words")).querySelector("[data-machine-bubble]")?.className).not.toContain("rounded-tl-xs");
   });
 
   it("draws a picker where the text carries its tag on a line of its own, live or not as it is told", () => {

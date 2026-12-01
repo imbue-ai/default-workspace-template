@@ -15,6 +15,7 @@
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
@@ -211,10 +212,10 @@ export interface SecretCardHandlers {
   onDeclineConfirm: () => void;
 }
 
-const CARD_CLASS = "secret-request max-w-[560px] rounded-md border bg-surface-raised px-3.5 py-3";
+const CARD_CLASS = cardClass({ extra: "secret-request max-w-[560px] px-3.5 py-3" });
 
 const VERDICT_COLOR: Record<SecretResolution, string> = {
-  stored: "text-primary-surface",
+  stored: "text-success-surface",
   declined: "text-content-secondary",
   superseded: "text-content-faint",
 };
@@ -240,7 +241,7 @@ function renderVerdict(resolution: SecretResolution): m.Vnode {
     {
       class:
         `secret-request-verdict secret-request-verdict--${resolution} ` +
-        `inline-flex shrink-0 items-center gap-[5px] type-caption font-bold ` +
+        `inline-flex shrink-0 items-center gap-1 type-caption font-bold ` +
         VERDICT_COLOR[resolution],
     },
     [
@@ -251,7 +252,7 @@ function renderVerdict(resolution: SecretResolution): m.Vnode {
 }
 
 function renderTitle(details: SecretRequestDetails): m.Vnode {
-  return m("div", { class: "secret-request-title type-label text-content" }, `Store ${details.envPath}`);
+  return m("div", { class: "secret-request-title type-title text-content" }, `Store ${details.envPath}`);
 }
 
 function renderInputs(details: SecretRequestDetails, state: SecretCardState, handlers: SecretCardHandlers): m.Vnode {
@@ -261,7 +262,7 @@ function renderInputs(details: SecretRequestDetails, state: SecretCardState, han
     details.variables.map((variable) => {
       const isRevealed = state.isRevealedByVariable[variable] ?? false;
       return m("label", { class: "flex flex-col gap-1 type-caption text-content-secondary" }, [
-        m("span", { class: "secret-request-variable font-mono" }, variable),
+        m("span", { class: "secret-request-variable type-literal" }, variable),
         m("div", { class: "flex items-center gap-1.5" }, [
           m("input", {
             class: inputClass({ mono: true }),
@@ -341,7 +342,7 @@ export function renderSecretCard(
       m("div", { class: "secret-request-receipt mt-2.5 flex items-center gap-2" }, [
         m(
           "div",
-          { class: "secret-request-receipt-title min-w-0 truncate type-label text-content" },
+          { class: "secret-request-receipt-title min-w-0 truncate type-title text-content" },
           details ? details.envPath : "Secret request",
         ),
         renderVerdict(resolution),
@@ -357,7 +358,7 @@ export function renderSecretCard(
       renderEyebrow(),
       m(
         "div",
-        { class: "secret-request-status mt-[9px] type-body text-content-secondary" },
+        { class: "secret-request-status mt-2 type-body text-content-secondary" },
         hasResult
           ? "Couldn't read this request. Ask the agent to request it again."
           : "Waiting for the request to register…",
@@ -374,7 +375,7 @@ export function renderSecretCard(
       details.rationale
         ? m(
             "div",
-            { class: "secret-request-reason type-caption leading-[1.45] text-content-secondary" },
+            { class: "secret-request-reason type-caption text-content-secondary" },
             details.rationale,
           )
         : null,

@@ -109,7 +109,7 @@ const EMPTY_CONVERSATION_STATUS_CLASS =
   "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-secondary";
 
 const TERMINAL_OUTPUT_CLASS =
-  "type-body bg-gray-900 text-gray-100 p-4 rounded-md overflow-auto w-full max-h-96 font-mono";
+  "type-body type-literal bg-inverse-surface text-inverse-content p-4 rounded-md overflow-auto w-full max-h-96";
 
 function getChatTerminalUrl(chatId: string): string {
   // The ttyd dispatch script is invoked as `bash -c "$SCRIPT" <args...>` where
@@ -977,19 +977,18 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             ? m(
                 "div",
                 {
-                  // z-50: design-system-exception -- a mid-layer overlay above
-                  // chat content but below the modal stack; the z scale has no
-                  // name for it.
+                  // On the overlay layer: above everything in the chat, the suggestions' floating layer
+                  // included; a modal opened later still stacks over it.
                   class:
-                    "chat-drop-overlay absolute inset-0 z-50 m-2 flex items-center justify-center rounded-md " +
-                    "border-2 border-dashed border-selected bg-fill-selected/70 pointer-events-none",
+                    "chat-drop-overlay absolute inset-0 z-overlay m-2 flex items-center justify-center rounded-md " +
+                    "border-2 border-dashed border-selected bg-fill-selected pointer-events-none",
                 },
                 m(
                   "div",
                   {
                     class:
-                      "chat-drop-overlay-label rounded-full border border-selected bg-surface-raised px-4.5 py-2.5 " +
-                      "type-body font-medium text-primary-surface shadow-overlay",
+                      "chat-drop-overlay-label rounded-full border border-selected bg-surface-raised px-4 py-2.5 " +
+                      "type-label text-primary-surface shadow-overlay",
                   },
                   "Drop files to attach",
                 ),
@@ -1098,7 +1097,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 // whether or not anything in it has rendered yet, so the composer never moves;
                 // on a phone, where the chip is the settings button, only as tall as a notice in it.
                 class:
-                  `composer-under-bar relative mx-auto mt-1 flex w-full ${isCompact ? "" : "min-h-[30px]"} ` +
+                  `composer-under-bar relative mx-auto mt-1 flex w-full ${isCompact ? "" : "min-h-control-sm"} ` +
                   `max-w-(--width-message-column) items-center gap-2${faceGutterInset(isGutterHeld)}`,
               },
               [

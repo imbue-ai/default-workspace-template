@@ -34,7 +34,7 @@ export function ChatDrawer(): m.Component<ChatDrawerAttrs> {
 
   function place(offset: number, isAnimated: boolean): void {
     if (panel === null) return;
-    panel.style.transition = isAnimated ? "transform var(--duration-slow) ease-out" : "none";
+    panel.style.transition = isAnimated ? "transform var(--duration-slow) var(--ease-out)" : "none";
     panel.style.transform = offset === 0 ? "" : `translateX(${offset}px)`;
   }
 
@@ -111,7 +111,7 @@ export function ChatDrawer(): m.Component<ChatDrawerAttrs> {
     view({ attrs }) {
       onDismiss = attrs.onDismiss;
       isCovered = attrs.isCovered;
-      return m("div", { class: "chat-drawer absolute inset-0 z-(--layer-floating)", "data-chat-drawer": "" }, [
+      return m("div", { class: "chat-drawer absolute inset-0 z-floating", "data-chat-drawer": "" }, [
         m("div", {
           class: "chat-drawer-scrim absolute inset-0 bg-transparent",
           onclick: () => attrs.onDismiss(),
@@ -121,7 +121,7 @@ export function ChatDrawer(): m.Component<ChatDrawerAttrs> {
           {
             class: [
               "chat-drawer-panel absolute top-0 bottom-0 left-0 flex flex-col bg-surface-raised shadow-overlay",
-              "animate-[chat-drawer-in_160ms_ease-out] touch-pan-y",
+              "touch-pan-y",
               attrs.rail.isTouch ? "w-[86%] max-w-[340px]" : "",
             ].join(" "),
           },

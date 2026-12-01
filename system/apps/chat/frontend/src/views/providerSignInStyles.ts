@@ -17,11 +17,13 @@
  * if it does not, add it there rather than here.
  */
 
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
+
 /** The workspace's modal-card chrome (see MODAL_CARD_CLASS in components/Modal.ts) minus its
  *  fixed width and padding -- the panel carries the width and pads its own regions. */
 export const MODAL =
-  "overflow-hidden rounded-md border border-default bg-surface-raised shadow-overlay " +
-  "animate-[modal-card-in_var(--duration-slow)_cubic-bezier(0.16,1,0.3,1)]";
+  "overflow-hidden rounded-xl border border-default bg-surface-overlay shadow-overlay " +
+  "animate-[modal-card-in_var(--duration-slow)_var(--ease-emphasized)]";
 /** The panel's frame.
  *
  *  ONE width for every screen, so drilling in and backing out never resizes the dialog
@@ -62,23 +64,20 @@ export const TITLE = "m-0 type-heading text-content";
 
 export const ROW_STACK = "flex flex-col gap-2";
 
-/** A lane row: the whole provider, as something to walk into. Raised off the panel and
- *  outlined on hover, because the row IS the affordance -- there is no other control on it. */
-export const CHOOSER_ROW =
-  "flex w-full items-center gap-2 rounded-md border border-default bg-surface-raised p-3 text-left " +
-  "shadow-raised transition-[border-color,box-shadow] duration-(--duration-base) hover:border-selected " +
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-selected cursor-pointer";
+/** A lane row: the whole provider, as something to walk into. A card you press, because the row IS the
+ *  affordance -- there is no other control on it. */
+export const CHOOSER_ROW = cardClass({ interactive: true, extra: "flex w-full items-center gap-2 p-3" });
 /** Reserved even when a lane has no mark, so every label lines up. */
 export const CHOOSER_ROW_MARK = "flex w-11 shrink-0 items-center justify-center";
 export const CHOOSER_ROW_TEXT = "min-w-0 flex-1";
-export const CHOOSER_ROW_NAME = "block type-body font-bold text-content";
+export const CHOOSER_ROW_NAME = "block type-title text-content";
 export const CHOOSER_ROW_BODY = "mt-0.5 block type-body text-content";
 export const CHEVRON = "shrink-0 text-content-faint";
 
 /** One sign-in method inside a lane. The chooser row's shape at one step less weight, since
  *  by here the provider is settled and only the method is in question. */
 export const OPTION_ROW = `${CHOOSER_ROW} justify-between`;
-export const OPTION_ROW_NAME = "type-body font-medium text-content";
+export const OPTION_ROW_NAME = "type-label text-content";
 export const OPTION_ROW_DESC = "mt-0.5 type-caption text-content-secondary";
 
 export const SECTION_LABEL = "mb-3.5 type-label text-content-secondary";
@@ -93,12 +92,14 @@ export const LEAD = "mb-4 type-body text-content";
 /** A link inside the lead. Where to GET the key, said in the sentence that explains the screen
  *  rather than promoted to a numbered step -- "go to a website if you have not already" is not
  *  half of a two-part procedure. */
-export const LEAD_LINK = "text-primary-surface underline underline-offset-2 hover:text-primary-hover";
+export const LEAD_LINK =
+  "text-accent-surface underline underline-offset-2 hover:text-accent-hover active:text-accent-pressed";
 /** Something to do on the provider's side before the sign-in can work. Under the lead, in full
  *  colour rather than a hint's faint, because skipping it fails the sign-in. */
 export const NOTE =
   "-mt-2 mb-4 type-caption text-content " +
-  "[&_a]:text-primary-surface [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-primary-hover";
+  "[&_a]:text-accent-surface [&_a]:underline [&_a]:underline-offset-2 [&_a]:hover:text-accent-hover " +
+  "[&_a]:active:text-accent-pressed";
 
 /** The right-hand end of the header: the harness line and the close button, as one group.
  *
@@ -116,13 +117,13 @@ export const RUNS_ON_PREFIX = "text-content-faint";
 export const RUNS_ON_NAME = "font-bold text-content";
 
 /** A step block, and the desaturation put on the one you are past. */
-export const STEP = "mb-4 transition-all duration-(--duration-slow)";
-export const STEP_LAST = "transition-all duration-(--duration-slow)";
-export const STEP_DIMMED = "grayscale opacity-60";
-export const STEP_LABEL = "mb-2 flex items-center gap-2 type-body font-medium text-content";
+export const STEP = "mb-4 transition-all duration-slow ease-out";
+export const STEP_LAST = "transition-all duration-slow ease-out";
+export const STEP_DIMMED = "grayscale opacity-dimmed";
+export const STEP_LABEL = "mb-2 flex items-center gap-2 type-label text-content";
 export const STEP_NUM =
-  "inline-flex h-[18px] w-[18px] items-center justify-center rounded-full bg-primary-surface " +
-  "type-caption font-bold text-primary-content";
+  "inline-flex size-4.5 items-center justify-center rounded-full bg-primary-surface " +
+  "type-caption font-medium text-primary-content";
 
 export const FIELD_ROW = "flex items-center gap-2";
 
@@ -134,26 +135,28 @@ export const RELAY_ACTIONS = "mt-4 flex flex-wrap gap-2";
 
 /** Secondary prose under a field or step. */
 export const HINT = "mt-1.5 type-caption text-content-faint";
-export const HINT_ACTION = "underline underline-offset-2 hover:text-content cursor-pointer";
+/** The same line saying what went wrong. */
+export const HINT_ERROR = "mt-1.5 type-caption text-danger-surface";
+export const HINT_ACTION =
+  "rounded-xs underline underline-offset-2 hover:text-content-secondary active:text-content focus-ring-gap cursor-pointer";
 
 /** Shown when a clipboard write was refused, so the value is still reachable by hand. */
 export const RAW_VALUE =
-  "mt-2 select-all break-all rounded-sm border border-default bg-surface-sunken p-2 font-mono " +
-  "type-caption text-content";
+  "mt-2 select-all break-all rounded-sm border border-default bg-surface-sunken p-2 " +
+  "type-caption type-literal text-content";
 
-/** The device flow's one-time code. Label weight in mono with a little tracking: legible
- *  enough to read aloud and retype, and level with the copy button beside it. */
-export const CODE =
-  "flex-1 rounded-sm bg-surface-sunken p-2 text-center font-mono type-label tracking-[0.12em] text-content select-all";
+/** The device flow's one-time code. Label weight in the literal face: legible enough to read aloud and retype, and
+ *  level with the copy button beside it. */
+export const CODE = "flex-1 rounded-sm bg-surface-sunken p-2 text-center type-label type-literal text-content select-all";
 
 /** verifying / success / error, one shape for all three.
  *
  *  The verdict reads as a label over its detail line rather than as a second title: the modal
  *  header already names the screen, so the verdict only has to state the outcome. */
 export const STATUS = "flex flex-col items-center px-2 py-8 text-center";
-const STATUS_DISC = "mb-3 flex h-12 w-12 items-center justify-center rounded-full";
+const STATUS_DISC = "mb-3 flex size-12 items-center justify-center rounded-full";
 export const STATUS_DISC_PENDING = `${STATUS_DISC} text-primary-surface`;
-export const STATUS_DISC_SUCCESS = `${STATUS_DISC} bg-fill-selected text-primary-surface`;
+export const STATUS_DISC_SUCCESS = `${STATUS_DISC} bg-success-subtle-surface text-success-surface`;
 export const STATUS_DISC_ERROR = `${STATUS_DISC} bg-danger-subtle-surface text-danger-surface`;
 export const STATUS_TITLE = "type-label text-content";
 export const STATUS_DETAIL = "mt-1.5 max-w-[340px] type-body text-content-secondary";
@@ -162,25 +165,25 @@ export const STATUS_MARK = "mt-3 flex items-center justify-center gap-2 type-cap
 
 /** A signed-in account: the chooser row's frame without its affordances, because the row is a
  *  listed fact rather than somewhere to navigate. Its actions carry the interactivity. */
-export const ACCOUNT_ROW =
-  "flex w-full items-center gap-2 rounded-md border border-default bg-surface-raised p-3 text-left shadow-raised";
+export const ACCOUNT_ROW = cardClass({ extra: "flex w-full items-center gap-2 p-3 text-left" });
 /** The same row when the chooser was opened to pick an account: the whole row picks it, as a
- *  lane row walks into its lane, while its own actions stay on top and keep their clicks. */
+ *  lane row walks into its lane, while its own actions stay on top and keep their clicks. The
+ *  card's pressed states and its 2px-clear focus ring, worn for the pick target inside it. */
 export const ACCOUNT_ROW_PICKABLE =
-  `${ACCOUNT_ROW} relative transition-[border-color] duration-(--duration-base) ` +
-  "has-[.account-pick:enabled]:hover:border-selected " +
+  `${ACCOUNT_ROW} relative shadow-raised transition-colors duration-base ease-out ` +
+  "has-[.account-pick:enabled]:hover:bg-neutral-hover has-[.account-pick:enabled]:active:bg-neutral-pressed " +
   "has-[.account-pick:focus-visible]:outline-2 has-[.account-pick:focus-visible]:outline-offset-2 " +
   "has-[.account-pick:focus-visible]:outline-selected";
 /** The pick target. Its `after` box stretches over the whole row, so a click anywhere on the
  *  row that is not one of the actions lands here. */
 export const ACCOUNT_PICK =
   "account-pick flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none " +
-  "after:absolute after:inset-0 after:rounded-md after:content-[''] disabled:cursor-default";
+  "after:absolute after:inset-0 after:rounded-xl after:content-[''] disabled:cursor-default";
 /** Raises an action above the pick target's stretched box. */
 export const ACCOUNT_ACTION = "relative";
 export const ACCOUNT_NEUTRAL_NOTE = "shrink-0 type-caption text-content-secondary";
 export const ACCOUNT_FAILING_NOTE = "shrink-0 type-caption text-danger-surface";
 
-/** On the root of a dialog the first run's provider page opens: a white card in the standard look's ink over the
- *  page's cream wash, in place of the workspace's look (`.first-run-dialog` in style.css). */
+/** On the root of a dialog the first run's provider page opens: the page fades into its own ground behind the
+ *  dialog, in place of the workspace's scrim (`.first-run-dialog` in style.css). */
 export const FIRST_RUN_DIALOG = "first-run-dialog";
