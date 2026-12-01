@@ -16297,6 +16297,7 @@ def _call_left_in_flight(
     is_first_listing_failed: bool = False,
     other_records: tuple[ChatRecord, ...] = (),
     other_agents: tuple[AgentInfo, ...] = (),
+    is_secondary: bool = False,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -16305,7 +16306,8 @@ def _call_left_in_flight(
     None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
     manager is built with mngr listing exactly these agents, or failing to list them when
     ``is_first_listing_failed``, raising windows through ``auto_open`` when it is given, and is not started. Other
-    chats' records and agents are there beside them when given."""
+    chats' records and agents are there beside them when given. The manager is a secondary chat app when
+    ``is_secondary``."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16418,6 +16420,7 @@ def _call_left_in_flight(
         chat_record_store=record_store,
         agent_lister=_failing_listing if is_first_listing_failed else lambda: listing,
         auto_open=auto_open,
+        is_secondary=is_secondary,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -17138,3 +17141,23 @@ def test_a_users_handoff_left_in_flight_in_another_chat_is_resumed_at_the_start_
     assert any(line.startswith(f"rename {ordinary_id} archived-1-") for line in mngr.lines())
     assert [line for line in mngr.lines() if left.chat_id in line] == [rename_back]
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+
+
+def test_a_secondary_chat_app_settles_no_call_left_in_flight(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.2: a preview of the chat app leaves the work that acts on the workspace's agents to the live
+    one, at start and when a call arrives, which it refuses ``unavailable``."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID), is_secondary=True
+    )
+    try:
+        left.manager.start_without_observe()
+        refusal = _refused(left.manager.new_recurrence(_DIGEST_KEY, left.call))
+    finally:
+        left.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    assert mngr.lines() == []
+    assert left.pointer_store.read().chats[_DIGEST_KEY] == left.entry
