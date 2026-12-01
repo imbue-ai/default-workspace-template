@@ -51,6 +51,7 @@ import httpx
 import pexpect
 import pytest
 import simple_websocket
+import tomlkit
 from app_manifest.testing import write_app_manifest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
@@ -86,6 +87,7 @@ from imbue.chat.chat_records import ChatRebindRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.config import Config
+from imbue.chat.create_defaults import LOCAL_SETTINGS_FILENAME
 from imbue.chat.create_defaults import TYPE_KEY
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.harnesses.auth_flows import AuthFlowService
@@ -518,6 +520,118 @@ def stand_in_real_claude_agent(
         prepare_stand_in_claude_profile(Path(os.environ["MNGR_HOST_DIR"]), api, api_key)
         with real_claude_agent(project_dir, mngr_log_path, agent_name) as agent:
             yield api, agent
+
+
+# The two openings of spec 15.2's tests: the first recurrence is given a made-up word, the second is asked for it.
+MADE_UP_WORD_FIRST_ASK: Final[str] = "Remember this made-up word"
+MADE_UP_WORD_SECOND_ASK: Final[str] = "What made-up word were you asked to remember?"
+MADE_UP_WORD_UNKNOWN_ANSWER: Final[str] = "Nobody has given me a word to remember."
+
+
+class MadeUpWordModel:
+    """A ``StandInAnthropicApi`` reply that knows the made-up word exactly when the request it answers carries it.
+
+    Asked for the word, it names it when anything in the request holds it, and says it was given none otherwise; told
+    to remember it, it repeats it. What a model knows is what its request carries, so an agent's answer shows whether
+    anything of an earlier conversation reached it.
+    """
+
+    def __init__(self, word: str) -> None:
+        self.word = word
+
+    def __call__(self, body: dict[str, Any]) -> str:
+        # The agent's own turns carry its tools; the side requests Claude Code makes (titles, topics) do not.
+        if not body.get("tools"):
+            return "ok"
+        conversation = json.dumps(body.get("messages"))
+        if MADE_UP_WORD_SECOND_ASK in conversation:
+            return self.word if self.word in json.dumps(body) else MADE_UP_WORD_UNKNOWN_ANSWER
+        if MADE_UP_WORD_FIRST_ASK in conversation:
+            return self.word
+        return "ok"
+
+
+def keep_isolated_mngr_out_of_the_keychain(host_dir: Path) -> None:
+    """Give the isolated profile's Claude agents no copy of the user's credentials, and no hook that syncs one.
+
+    On macOS mngr copies the user's Claude credentials from the login keychain into a keychain entry of each agent's
+    own; an agent that talks to a stand-in needs none.
+    """
+    settings_path = host_dir / "profiles" / "isolated" / "settings.toml"
+    settings = tomllib.loads(settings_path.read_text())
+    claude = settings.setdefault("agent_types", {}).setdefault("claude", {})
+    claude.update(convert_macos_credentials=False, sync_credentials_on_login=False)
+    settings_path.write_text(tomlkit.dumps(settings))
+
+
+# The repo's Claude agent settings a test's agent cannot take: the launch wrapper is a script of the workspace's
+# checkout, and a shared config dir would be the user's own.
+_WORKSPACE_ONLY_CLAUDE_SETTINGS: Final[frozenset[str]] = frozenset({"command", "isolate_local_config_dir"})
+
+
+def write_project_config_for_pytest(config_dir: Path) -> None:
+    """The project config a real mngr reads in a test: the repo's ``chat`` and ``automation`` create templates, and
+    its Claude agent settings (the dialogs mngr answers, the launch flags, the settings overlay) but for the ones
+    only a workspace can take.
+
+    Both layers opt into pytest, the local one before the account store writes the workspace's create defaults to
+    it: mngr refuses any config a test did not write for testing, and the writer keeps the key.
+    """
+    committed = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
+    claude = committed["agent_types"]["claude"]
+    document = tomlkit.document()
+    document["is_allowed_in_pytest"] = True
+    document["agent_types"] = {
+        "claude": {key: value for key, value in claude.items() if key not in _WORKSPACE_ONLY_CLAUDE_SETTINGS}
+    }
+    document["create_templates"] = {name: committed["create_templates"][name] for name in ("chat", "automation")}
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "settings.toml").write_text(tomlkit.dumps(document))
+    (config_dir / LOCAL_SETTINGS_FILENAME).write_text("is_allowed_in_pytest = true\n")
+
+
+def make_workspace_checkout(work_dir: Path, files: Sequence[tuple[str, str]] = ()) -> None:
+    """A git project for the chat app to create agents in, as the workspace's checkout is: the output style the
+    ``chat`` template names, the status line that records each Claude session's model and effort, ``data/`` ignored,
+    and ``files`` (relative path and text) committed beside them."""
+    repo_root = Path(__file__).parents[5]
+    status_line = json.loads((repo_root / ".claude" / "settings.json").read_text())["statusLine"]
+    make_git_project(work_dir)
+    contents = {
+        ".gitignore": "data/\n",
+        ".claude/settings.json": json.dumps({"statusLine": status_line}),
+        ".claude/output-styles/engineering-subordinate.md": (
+            repo_root / ".agents" / "output-styles" / "engineering-subordinate.md"
+        ).read_text(),
+        **dict(files),
+    }
+    for relative_path, text in contents.items():
+        (work_dir / relative_path).parent.mkdir(parents=True, exist_ok=True)
+        (work_dir / relative_path).write_text(text)
+    (work_dir / "system" / "scripts").mkdir(parents=True)
+    shutil.copy2(repo_root / "system" / "scripts" / "claude_status_line.sh", work_dir / "system" / "scripts")
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "test",
+        "GIT_AUTHOR_EMAIL": "test@test.com",
+        "GIT_COMMITTER_NAME": "test",
+        "GIT_COMMITTER_EMAIL": "test@test.com",
+    }
+    subprocess.run(["git", "-C", str(work_dir), "add", "."], check=True, timeout=30)
+    subprocess.run(
+        ["git", "-C", str(work_dir), "commit", "-q", "-m", "workspace"], check=True, env=git_env, timeout=30
+    )
+
+
+def destroy_every_listed_agent() -> None:
+    """Destroy every agent the mngr host dir of this process's environment lists."""
+    for agent in discover_agents():
+        subprocess.run(
+            ["mngr", "destroy", agent.id, "--force"],
+            env=environment_without_own_agent_identity(),
+            capture_output=True,
+            timeout=120,
+        )
 
 
 def is_chat_frontend_built() -> bool:
