@@ -13,6 +13,9 @@ from typing import Final
 
 import pytest
 
+from imbue.chat.authors import AUTHOR_NAME_FIELD
+from imbue.chat.authors import author_prefix
+from imbue.chat.chat_handoffs import is_genuine_user_turn
 from imbue.chat.chat_recurrences import opening_message_turn
 from imbue.chat.harnesses.antigravity.agy_transcript import STEP_TYPE_USER_INPUT
 from imbue.chat.harnesses.antigravity.agy_transcript import decode_step
@@ -154,3 +157,17 @@ def test_a_transcript_whose_only_turn_is_another_message_has_not_taken_the_openi
     events = _TRANSCRIPT_OF_HARNESS[harness]("/word-probe\n\nWhat made-up word were you asked to forget?")
 
     assert opening_message_turn(events, _SKILL_OPENING) is None
+
+
+@pytest.mark.parametrize("harness", list(_TRANSCRIPT_OF_HARNESS))
+def test_a_participants_message_carrying_the_opening_words_behind_an_author_prefix_is_not_the_opening_taken(
+    harness: str,
+) -> None:
+    """The chat app hands a recurrence's next agent its opening message as written, never behind the ``[from: <name>] ``
+    prefix a send from someone other than the owner carries on these harnesses. Each harness keeps the prefix in the
+    turn it records, so the same words sent by a participant are their own turn, not the opening."""
+    events = _TRANSCRIPT_OF_HARNESS[harness](author_prefix("Alex") + _PLAIN_OPENING)
+
+    (turn,) = [event for event in events if event["type"] == "user_message"]
+    assert (is_genuine_user_turn(turn), turn[AUTHOR_NAME_FIELD]) == (True, "Alex")
+    assert opening_message_turn(events, _PLAIN_OPENING) is None
