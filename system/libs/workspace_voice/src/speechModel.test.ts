@@ -432,6 +432,19 @@ describe("discovering what the workspace's worker holds", () => {
     expect(ports).toEqual([]);
   });
 
+  it("connects to nothing when the model was asked for of an engine this page is not on", async () => {
+    const { models, ports, channel } = harness();
+    await models.discover(OPTIONS, false);
+    // A page an embedding app serves asked the app's engine, of which this page's own worker hears nothing.
+    channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID, transport: "studio" });
+    channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID, transport: "an engine yet to be made" });
+    channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID, transport: 7 });
+    expect(ports).toEqual([]);
+    // Said with no engine's kind, as a page of any build says it of its own worker, it is this page's to hear.
+    channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID });
+    expect(ports.length).toBe(1);
+  });
+
   it("tells the workspace's other pages a model is asked for, on one channel, only where the worker is shared", async () => {
     const shared = harness();
     await shared.models.discover(OPTIONS, false);
@@ -562,7 +575,8 @@ describe("a page the app's speech service serves", () => {
     await asking.offer();
     void asking.models.request(OPTIONS);
     await settled();
-    expect(asking.channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID }]);
+    const asked = { type: "speech-model-requested", engineId: ENGINE_ID, transport: "studio" };
+    expect(asking.channel.posted).toEqual([asked]);
 
     // Someone asked to dictate in this workspace, so the service is starting anyway: a page that hears it
     // connects, and learns the model came ready as it does from a worker the pages share.
@@ -571,7 +585,7 @@ describe("a page the app's speech service serves", () => {
     await hearing.offer();
     await hearing.models.discover(OPTIONS, (await probed).isDownloaded);
     expect(hearing.studio.connects).toEqual([]);
-    hearing.channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID });
+    hearing.channel.hear(asked);
     await settled();
     expect(hearing.studio.connects.length).toBe(1);
     hearing.studio.connection().accept();
@@ -579,6 +593,28 @@ describe("a page the app's speech service serves", () => {
     expect(hearing.studio.connection().posted).toEqual([]);
     hearing.studio.connection().say(READY);
     expect(hearing.loadState()).toMatchObject({ status: "success", data: LOADED });
+  });
+
+  it("starts nothing in the app when a page on its own worker asks for the model", async () => {
+    // Two pages of one workspace: the app serves one, and has refused the other, which runs its own worker.
+    const served = studioHarness();
+    const servedProbe = served.models.probe(OPTIONS);
+    await served.offer();
+    await served.models.discover(OPTIONS, (await servedProbe).isDownloaded);
+    const own = studioHarness();
+    void own.models.probe(OPTIONS);
+    own.studio.describes[0].answer({ offered: false, reason: "engine_mismatch" });
+    await settled();
+
+    void own.models.request(OPTIONS);
+    await settled();
+    expect(own.pagePorts.length).toBe(1);
+    expect(own.channel.posted).toEqual([{ type: "speech-model-requested", engineId: ENGINE_ID }]);
+    for (const said of own.channel.posted) served.channel.hear(said);
+    await settled();
+    // Nobody asked to dictate on the app's engine, and its page has nothing to learn from another's worker.
+    expect(served.studio.connects).toEqual([]);
+    expect(served.pagePorts).toEqual([]);
   });
 });
 

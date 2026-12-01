@@ -165,6 +165,8 @@ function fallBackProbeQueryKey(options: PageDictationOptions): readonly unknown[
   return ["speech-model-fall-back-probe", options.engineId];
 }
 
+const PAGE_WORKER_KIND: EngineTransport["kind"] = "page-worker";
+
 // A connection lost under a job is made again, since what holds the engine may only have been restarted. Lost under
 // the next job too, it is failing at the work itself, and trying it for ever would keep a dictation from its words.
 // One lost while nothing was asked of it costs nobody anything, and is not counted.
@@ -337,13 +339,31 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     channel.onmessage = (event: MessageEvent) => {
       const data: unknown = event.data;
       if (typeof data !== "object" || data === null) return;
-      const { type, engineId } = data as { type?: unknown; engineId?: unknown };
+      const { type, engineId, transport: kind } = data as { type?: unknown; engineId?: unknown; transport?: unknown };
       if (type !== "speech-model-requested" || typeof engineId !== "string") return;
-      // The worker is about to load a model another page asked for: connected, this page hears it happen.
+      const askedOf = kind === undefined ? PAGE_WORKER_KIND : kind;
       const options = watched.get(engineId);
-      if (options !== undefined) void withTransport(engineId, () => void connection(options));
+      if (options === undefined) return;
+      // The engine this page is on is about to load a model another page asked for: connected, this page hears it
+      // happen. A model asked for of any other engine is nothing this page could hear, and connecting for it
+      // would start an engine nobody has asked.
+      void withTransport(engineId, (transport) => {
+        if (transport.kind === askedOf) connection(options);
+      });
     };
     return channel;
+  };
+
+  /** Tell the workspace's other pages the model is being asked for of ``transport``, where pages share it. Asked
+   *  of the page's own worker it is said as it always was, which a page of an earlier build hears too; asked of
+   *  any other engine it names which. */
+  const announce = (options: PageDictationOptions, transport: EngineTransport): void => {
+    if (!transport.isShared) return;
+    openChannel()?.postMessage({
+      type: "speech-model-requested",
+      engineId: options.engineId,
+      ...(transport.kind === PAGE_WORKER_KIND ? {} : { transport: transport.kind }),
+    });
   };
 
   const loadQueryOptions = (options: PageDictationOptions) => ({
@@ -400,9 +420,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     progressQueryKey,
     request(options) {
       return withTransport(options.engineId, (transport) => {
-        if (transport.isShared) {
-          openChannel()?.postMessage({ type: "speech-model-requested", engineId: options.engineId });
-        }
+        announce(options, transport);
         return queryClient.query(loadQueryOptions(options));
       });
     },
