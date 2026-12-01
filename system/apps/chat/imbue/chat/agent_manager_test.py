@@ -17206,3 +17206,45 @@ def test_a_taken_up_chats_first_replacement_cut_short_is_undone_at_start_and_its
     assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
     assert settled is not None and settled.recurrence == 4
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
+
+
+def test_a_restart_that_finds_the_next_agent_on_a_record_already_cleared_of_the_call_writes_the_files_part(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 4, and reading 32: a commit whose pointer file could not be written still delivers what
+    the call held, and clears the replacement off the record. The record lists the next agent, so the commit is
+    finished: the key's entry moves on, with the answer the call got, and the commit asks for the window."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, _shell = _reactor_over_one_client()
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        chat_id=chat_id,
+        is_call_on_record=False,
+        is_next_agent_on_record=True,
+        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
+        next_agent_events=[_GENUINE_TURN],
+        is_busy_replaced=True,
+        auto_open=reactor,
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        _flush_once_owed(reactor, left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == []
+    assert settled is not None and settled.last_request is not None
+    assert (settled.recurrence, settled.last_request.request_id) == (2, _LEFT_REQUEST_ID)
+    assert settled.last_request.answer == StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id=left.next_agent_id,
+        recurrence=2,
+        is_chat_created=False,
+        is_busy_replaced=True,
+        opening_event_id=f"{left.chat_id}:switch:1",
+    )
