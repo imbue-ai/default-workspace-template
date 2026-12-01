@@ -753,15 +753,82 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _are_npm_dependencies_missing(npm_root: Path) -> bool:
-    """Whether ``npm_root`` lacks a finished npm install, so a build there may have no tsc or vite.
+def _read_lockfile_packages(path: Path) -> dict[str, dict] | None:
+    """The ``packages`` map of an npm lockfile, or ``None`` when there is no readable one."""
+    try:
+        packages = json.loads(path.read_text()).get("packages", {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    return packages if isinstance(packages, dict) else None
+
+
+def _is_npm_install_stale(npm_root: Path) -> bool:
+    """Whether ``npm_root`` lacks a finished npm install of its lockfile, so a build there
+    may have no tsc or vite, or miss a dependency the lockfile added.
 
     The node_modules directory standing is no sign of one: ``npm ci`` empties it but
-    keeps the directory, so one that died leaves it empty or half-filled. npm writes
-    ``node_modules/.package-lock.json`` only once an install completes, and ``npm ci``
-    deletes it along with everything else first.
+    keeps the directory, so one that died leaves it empty or half-filled. npm records
+    the tree it installed in ``node_modules/.package-lock.json``, written only once an
+    install completes (``npm ci`` deletes it first), and an install from an older
+    lockfile lacks or misversions an entry of ``package-lock.json``. An optional entry
+    may be absent: npm skips the builds of other platforms.
     """
-    return not (npm_root / "node_modules" / ".package-lock.json").is_file()
+    installed = _read_lockfile_packages(
+        npm_root / "node_modules" / ".package-lock.json"
+    )
+    if installed is None:
+        return True
+    wanted = _read_lockfile_packages(npm_root / "package-lock.json")
+    if wanted is None:
+        return False
+    for location, entry in wanted.items():
+        if "node_modules/" not in location:
+            continue
+        found = installed.get(location)
+        if found is None:
+            if entry.get("optional") or entry.get("devOptional"):
+                continue
+            return True
+        if (found.get("version"), found.get("resolved")) != (
+            entry.get("version"),
+            entry.get("resolved"),
+        ):
+            return True
+    return False
+
+
+def _reinstall_stale_npm_dependencies(
+    repo_root: Path, runner: Runner, expend: ExpendWrapper
+) -> None:
+    """Bring the live node_modules up to the landed lockfile when they lag it.
+
+    Installing the worker's bundles skips the pre-build ``npm ci``, so a merge that
+    moved the lockfile leaves the live install behind it, and the next build in this
+    tree runs against it. Never fatal: the update is landed, and an install that dies
+    empties node_modules, which the next apply's pre-build check reinstalls.
+    """
+    npm_root = repo_root / NPM_ROOT_DIR
+    if not _is_npm_install_stale(npm_root):
+        return
+    try:
+        run_checked(
+            runner,
+            expend(["npm", "ci"]),
+            npm_root,
+            "npm ci",
+            timeout=_NPM_CI_TIMEOUT_SECONDS,
+        )
+    except ApplyFailed as exc:
+        sys.stderr.write(
+            f"warning: {NPM_ROOT_DIR}/node_modules does not match the landed package-lock.json, "
+            f"and reinstalling it failed ({exc}). The update is applied and serving; the next "
+            f"apply reinstalls it before any build, or run `npm ci` in {NPM_ROOT_DIR}/ once "
+            "the cause is fixed.\n"
+        )
+        return
+    sys.stderr.write(
+        f"refresh: reinstalled {NPM_ROOT_DIR}/node_modules to match the landed package-lock.json\n"
+    )
 
 
 def _is_recovery_npm_ci_needed(
@@ -833,9 +900,11 @@ def _recover_running_state(
         ):
             # No copy to put back: compile from source. node_modules likewise
             # has to match the restored lockfile when its own copy is gone, and
-            # has to be installed at all: a forward pass that installed a worker
-            # bundle never ran `npm ci`, and one whose `npm ci` died emptied it.
-            if _are_npm_dependencies_missing(frontend.npm_root) or (
+            # has to be a finished install of it at all: a forward pass that
+            # installed a worker bundle never ran `npm ci`, one whose `npm ci`
+            # died emptied it, and an earlier bundle install left it on an older
+            # lockfile.
+            if _is_npm_install_stale(frontend.npm_root) or (
                 plan.frontend_manifest
                 and _is_recovery_npm_ci_needed(frontend, restored)
             ):
@@ -1283,16 +1352,15 @@ def apply_update(
 
         # Whether the npm manifest *changed* says nothing about whether the
         # dependencies are *installed*: a merge that touches neither
-        # package.json nor package-lock.json still has to build, and a tree with
-        # no finished install has no tsc or vite to build with. Either is reason
-        # enough to refresh. The bundle-copy shortcut still wins over both:
-        # installing a verified worker bundle needs no node_modules.
+        # package.json nor package-lock.json still has to build, and a tree
+        # whose install is missing or lags its lockfile has no tsc or vite, or
+        # not every dependency, to build with. Either is reason enough to
+        # refresh. The bundle-copy shortcut still wins over both: installing a
+        # verified worker bundle needs no node_modules, and the install catches
+        # up once the update has landed.
         if usable_worker_bundles is None and (
             plan.frontend_manifest
-            or (
-                plan.frontend
-                and _are_npm_dependencies_missing(repo_root / NPM_ROOT_DIR)
-            )
+            or (plan.frontend and _is_npm_install_stale(repo_root / NPM_ROOT_DIR))
         ):
             run_checked(
                 runner,
@@ -1638,6 +1706,8 @@ def apply_update(
             f"warning: could not remove the per-app tool installs older builds made ({exc}); "
             "the update is applied, and every app runs from the workspace venv regardless.\n"
         )
+
+    _reinstall_stale_npm_dependencies(repo_root, runner, expend)
 
     # Post-success bookkeeping (update-self mode only).
     if target_ref is not None:

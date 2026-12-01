@@ -39,6 +39,9 @@ stderr and the `apply phase timings:` line, then:
   worktrees and old snapshots), then retry.
 - **A network cause** (a download, `npm ci` or `uv sync` that could not reach
   its registry): retry once.
+- **A cause you fixed**, with the failing step now passing when you run it
+  yourself: retry once. Fixing it by hand means a step of this flow broke, so
+  it is one of the defects SKILL.md 5d escalates.
 - **Anything else**, or a retry that fails again: no retry. That includes a
   critical app of the user's that fails its probe: it blocks the update, and
   the results message says so.
