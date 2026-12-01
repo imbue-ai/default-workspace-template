@@ -16893,3 +16893,44 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and
     assert mngr.lines() == [f"destroy {left.chat_id} --force"]
     assert settled is None and agent is None
     assert not left.chat_folder.exists()
+
+
+def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_starts_recurrence_1_and_asks_its_window(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, the last row, and Q24: an agent that has taken its opening message becomes recurrence 1,
+    with ``started`` kept for a repeat of the request, and the commit asks for the chat's window."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, shell = _reactor_over_one_client()
+    left = _first_call_left_in_flight(
+        broadcaster, tmp_path, monkeypatch, mngr, agent_events=[_GENUINE_TURN], auto_open=reactor
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        _flush_once_owed(reactor, left.chat_id)
+        answer_to_the_repeat = _started(left.manager.new_recurrence(_DIGEST_KEY, left.call))
+    finally:
+        left.manager.stop()
+
+    started = StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id=left.chat_id,
+        recurrence=1,
+        is_chat_created=True,
+        is_busy_replaced=False,
+        opening_event_id=None,
+    )
+    assert settled is not None and settled.started_at is not None
+    assert settled == RecurringChatEntry(
+        chat_id=left.chat_id,
+        recurrence=1,
+        started_at=settled.started_at,
+        last_request=FinishedRecurrenceRequest(request_id=_LEFT_REQUEST_ID, answer=started),
+        in_flight=None,
+        abandoned_requests=(),
+    )
+    assert answer_to_the_repeat.answer == started
+    assert mngr.lines() == []
+    assert _windows_shown(shell) == [(chat_root_path(left.chat_id), "c1")]
+    assert left.chat_folder.exists()
