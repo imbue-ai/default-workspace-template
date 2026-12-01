@@ -20,7 +20,6 @@ import json
 import os
 import queue
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -36,7 +35,6 @@ from collections.abc import Sequence
 from concurrent.futures import Executor
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
@@ -1388,18 +1386,6 @@ def wait_until_true(predicate: Callable[[], bool], timeout_seconds: float, what:
     wait_for(predicate, timeout=timeout_seconds, poll_interval=0.05, error_message=f"{what} never happened")
 
 
-def _wait_until_serving(host: str, port: int, timeout: float = 10.0) -> None:
-    """Poll a TCP connect until the server accepts, or raise on timeout."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with closing(socket.create_connection((host, port), timeout=0.5)):
-                return
-        except OSError:
-            time.sleep(0.02)
-    raise TimeoutError(f"server at {host}:{port} did not start within {timeout}s")
-
-
 class ServedApp:
     """Handle to a Flask app served by a real Werkzeug listener in a background thread."""
 
@@ -1423,6 +1409,11 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     Used by the WebSocket/SSE tests, which the Flask test client cannot drive
     (flask-sock needs a real listener). The server runs in a daemon thread and
     is shut down on exit.
+
+    The listener binds port 0 and keeps the port it is given. Probing a free
+    port and binding it afterwards fails when anything holds the port in
+    between, such as a child another thread forked while the probe was open.
+    It listens once constructed, so a client may connect before the thread runs.
     """
     host = "127.0.0.1"
     # Bound to port 0 by the server itself: a port picked first and given back could be taken before the bind.
@@ -1430,7 +1421,6 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        _wait_until_serving(host, server.port)
         yield ServedApp(host, server.port)
     finally:
         server.shutdown()
