@@ -15587,6 +15587,32 @@ def test_a_call_whose_chats_active_agent_mngr_lists_but_the_chat_app_does_not_tr
     assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
 
 
+@pytest.mark.parametrize("is_repeat", [False, True])
+def test_a_call_whose_chats_agent_the_chat_app_does_not_track_is_told_to_ask_again_while_mngr_cannot_be_listed(
+    is_repeat: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no fresh listing, a chat whose active agent the chat app does not track cannot be told from one whose
+    view only lags mngr, so a call and a repeat alike touch nothing, and their callers ask again."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+
+    def listing_of(_chat_id: ChatId) -> Sequence[AgentInfo]:
+        raise OSError("mngr did not answer")
+
+    manager, store, _chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=listing_of
+    )
+    entry_before = store.read().chats[_DIGEST_KEY]
+    try:
+        with pytest.raises(RecurrenceNotReadyError):
+            manager.new_recurrence(
+                _DIGEST_KEY, _digest_call(request_id=_DIGEST_FIRST_REQUEST_ID if is_repeat else None)
+            )
+    finally:
+        manager.stop()
+
+    assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
+
+
 def test_a_repeat_of_a_started_call_whose_agent_mngr_lists_but_the_chat_app_does_not_track_gets_the_answer_it_got(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

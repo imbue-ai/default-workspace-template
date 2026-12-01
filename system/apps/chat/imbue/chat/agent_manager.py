@@ -5271,7 +5271,8 @@ class AgentManager:
     ) -> _RecurrenceAdmission:
         """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
         of the same request already running, or write its entry and register it as the key's running call.
-        ``sight`` is what a fresh listing showed of the agent the key's chat runs on, when this process tracks none."""
+        ``sight`` is what a fresh listing showed of the agent the key's chat runs on, when this process tracks none;
+        without one, nothing tells that agent gone."""
         if self._is_secondary:
             return _answered_at_once(
                 RecurrenceRefused(
@@ -5382,7 +5383,7 @@ class AgentManager:
         flight, in the pointer file and then in the chat's record, and register it. Lock held."""
         chat = self._resolve_chat_locked(entry.chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
-        if (chat is None or agent is None) and sight is ActiveAgentSight.LISTED:
+        if (chat is None or agent is None) and sight is not ActiveAgentSight.DESTROYED:
             raise RecurrenceNotReadyError(entry.chat_id)
         if chat is None or agent is None:
             return _answered_at_once(
@@ -5669,7 +5670,7 @@ class AgentManager:
                     return named
                 if sight is ActiveAgentSight.LISTED and started.name is not None and started.display_name is not None:
                     return RecurrenceStarted(chat_id=chat_id, answer=started)
-                if sight is ActiveAgentSight.LISTED:
+                if sight is not ActiveAgentSight.DESTROYED:
                     raise RecurrenceNotReadyError(chat_id)
                 return RecurrenceFailed(
                     answer=FailedRecurrenceAnswer(
