@@ -119,4 +119,26 @@ describe("a port over the studio voice bridge", () => {
     expect(errors.length).toBe(1);
     expect(studio.connection().posted).toEqual([]);
   });
+
+  it("tells the app ending the connection as the port's error, with the app's reason, whenever it comes", async () => {
+    const connected = open();
+    await settled();
+    connected.studio.connection().accept();
+    await settled();
+    connected.studio.connection().close("service_failed");
+    connected.studio.connection().close("service_failed");
+    expect(connected.errors).toEqual(["The speech service closed the connection (service_failed)"]);
+    expect(connected.studio.connection().isClosedByPage).toBe(true);
+
+    // Ended before the app has answered the connect: what was waiting to be sent is never sent.
+    const early = open();
+    early.port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
+    await settled();
+    early.studio.connection().close("shutdown");
+    early.studio.connection().accept();
+    await settled();
+    expect(early.errors).toEqual(["The speech service closed the connection (shutdown)"]);
+    expect(early.studio.connection().posted).toEqual([]);
+    expect(early.studio.connection().isClosedByPage).toBe(true);
+  });
 });
