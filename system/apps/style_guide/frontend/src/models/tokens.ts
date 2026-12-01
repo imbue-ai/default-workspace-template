@@ -127,7 +127,7 @@ function groupOf(name: string): string {
   return name.split("-")[0];
 }
 
-function sentenceCase(text: string): string {
+export function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

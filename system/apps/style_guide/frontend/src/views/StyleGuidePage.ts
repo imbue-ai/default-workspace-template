@@ -106,7 +106,8 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
         window.removeEventListener("resize", onScroll);
         if (frame !== null) cancelAnimationFrame(frame);
       };
-      update();
+      // On the next frame: a synchronous redraw from inside this render is refused.
+      onScroll();
     },
     onremove() {
       stopTracking?.();

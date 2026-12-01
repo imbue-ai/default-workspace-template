@@ -30,7 +30,7 @@ import { KEY_NAMES } from "@imbue/workspace-ui/src/themes/workspaceColor";
 import { normalizeHex, type ColorPreview } from "../models/colorPreview";
 import { resolvedColor } from "../models/resolvedColor";
 import { themeValue } from "../models/themeValues";
-import { sectionTokens, type ColorGroup, type DeclaredToken, type DesignTokens } from "../models/tokens";
+import { sectionTokens, sentenceCase, type ColorGroup, type DeclaredToken, type DesignTokens } from "../models/tokens";
 import { caption, code, demoRow, subCaption, type CatalogGroup, type CatalogSection } from "./catalog";
 
 /** A type role: its utility (written out in full so the scanner sees it), its spec, and what it is for. */
@@ -340,7 +340,7 @@ function familiesSection(tokens: DesignTokens, preview: ColorPreview): CatalogSe
         { class: "flex flex-col gap-4" },
         tokens.families.map((family) =>
           m("div", { id: `family-${family.name}`, class: "color-family flex flex-col gap-1" }, [
-            m("span", { class: "type-label text-content" }, family.name),
+            m("span", { class: "type-label text-content" }, sentenceCase(family.name)),
             m("div", { class: "flex items-end gap-1" }, [
               m("div", { class: "flex w-14 shrink-0 flex-col items-center gap-1" }, [
                 m("div", {
@@ -407,7 +407,7 @@ function statesSection(tokens: DesignTokens): CatalogSection {
         { class: "flex flex-col" },
         families.map((family) =>
           demoRow(
-            family,
+            sentenceCase(family),
             m("div", { id: `state-${family}`, class: "flex flex-wrap items-end gap-3" }, [
               chip(restingSurface(family), "rest", `state-${family}-rest`),
               tokens.states
