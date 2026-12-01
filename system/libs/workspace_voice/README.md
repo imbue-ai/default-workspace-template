@@ -127,7 +127,9 @@ interface StudioVoiceBridge {
   it speaks (`ENGINE_PROTOCOL_VERSION` in `workerProtocol.ts`, now `1`) and the
   engine as its own registry pins it (`id`, `repo`, `commit`), and the app
   answers with an offer (`offered: true`, the protocol, `isLoaded`,
-  `downloadBytes`) or a refusal with a reason.
+  `downloadBytes`) or a refusal with a reason. A page asks it more than once:
+  first to choose where its engine runs, and then afresh each time a composer
+  asks what a load would cost or what the engine holds.
 - `connect` is what starts the app's engine. Its connection carries the worker's
   own messages in both directions: `post` takes a `PageMessage`, and `onMessage`
   is handed each `WorkerMessage`.
@@ -135,11 +137,20 @@ interface StudioVoiceBridge {
   speaks to. What the page posts waits until the connection is made. A message
   from the app is checked, whole, against the protocol (`isWorkerMessage`)
   before anything sees it. A refusal, a `connect` that fails or goes unanswered
-  for 10 seconds, a message that is not the protocol's, a message the bridge
-  cannot carry, and the app closing the connection all reach the client as the
-  port's error, which it takes for a lost worker. The bridge copies audio rather
-  than moving it, so a job's samples are still the page's after it is sent, and
-  can be sent again.
+  for 10 seconds, a connection on which the service then says nothing for 10
+  seconds, a message that is not the protocol's, a message the bridge cannot
+  carry, and the app closing the connection all reach the client as the port's
+  error, which it takes for a lost worker. The wait for the service's first
+  message is there because the app answers `connect` before its service has
+  started: without it, a service that hung while starting would hold a load for
+  the 3 minutes a load may go quiet. The bridge copies audio rather than moving
+  it, so a job's samples are still the page's after it is sent, and can be sent
+  again.
+- The app's service says `loading` as every load starts, and again once the
+  files are in hand, where the page's own worker says it once. The page takes
+  each for word that the load is alive and nothing more, so both orders draw the
+  same: a download shows only once `progress` comes, and stays shown until
+  `ready`.
 - A change to a message in `workerProtocol.ts` that an app built for the version
   before could not serve must raise `ENGINE_PROTOCOL_VERSION`; such an app then
   refuses the page, which runs its own worker.
@@ -159,7 +170,8 @@ What the app keeps to, on its side of the bridge:
   loaded.
 
 The page does not lean on these to stay whole: a second `onClose`, anything said
-after its own `close()`, and a `connect` that hangs are each handled as above.
+after its own `close()`, a `connect` that hangs, and a service that says nothing
+once connected are each handled as above.
 
 ### Choosing, and falling back
 
@@ -167,13 +179,34 @@ after its own `close()`, and a `connect` that hangs are each handled as above.
   one asks `describe` as its composer mounts, and is on the app's engine only
   when the answer is a whole offer of the protocol it speaks. A refusal, an
   error, an answer of any other shape, another protocol, and no answer within
-  5 seconds each select the page's own worker. The choice is for the page's
-  life, so the wait is long enough for an app that is busy starting up; an app
-  answers in milliseconds otherwise.
+  5 seconds each select the page's own worker. The choice is made once, for the
+  page's life, so the wait is long enough for an app that is busy starting up;
+  an app answers in milliseconds otherwise.
+- **Asking again.** What the app's engine holds changes with no word to a page
+  that is not connected: the app fetches files, loads its engine, lets it go,
+  and ends its process. So every `probe` and every `discover` of a page on the
+  app's engine asks `describe` afresh. An answer that tells nothing (a refusal,
+  an error, none within 5 seconds) is taken for nothing known and nothing
+  loaded, for that ask alone: `probe` answers null, nothing is connected to, and
+  the page stays on the app's engine. Only a connection or a load that fails
+  moves a page to its own worker.
 - **No early start.** A page on the app's engine connects when the model is
-  asked for, when the app said its engine is loaded already, or when it hears
-  another page of the workspace ask. A page that only opened connects to
-  nothing.
+  asked for, when the app says as a composer mounts that its engine is loaded,
+  or when it hears another page on the app's engine ask for the model. A page
+  that only opened connects to nothing.
+- **Between pages.** A page that asks for the model says so to the workspace's
+  other pages, on the `workspace-voice:speech-model` BroadcastChannel, and a
+  page that hears it connects, to hear the load. The message names the engine
+  asked: `{ type: "speech-model-requested", engineId }` for the page's own
+  worker, as it was before there was any other engine, so pages of an earlier
+  build still hear it; and the same with `transport: "studio"` for the app's
+  engine. A page acts only on a request of the engine it is on. One on the
+  app's engine that connected for a request of another page's worker would start
+  the app's engine with nobody dictating on it.
+- **In flight from the ask.** `request` starts the load at once, and the load
+  waits inside itself for the choice of engine while that is still being made.
+  A surface that shows a load it asked for therefore shows it from the press,
+  and takes the next press for one on that load.
 - **Falling back.** A connection the app refuses, one lost before or during a
   load, and a load the app's engine reports as failed each put the page on its
   own worker for the rest of its life. The load that was running goes on there,
@@ -184,17 +217,24 @@ after its own `close()`, and a `connect` that hangs are each handled as above.
   restarted. A dictation's job then waits for the model: the page asks for the
   load again, on a new connection when the old one was lost, and sends the job
   once the model is loaded. A connection lost while nothing was asked of it
-  costs nothing. One lost under two jobs running, with none answered between,
-  puts the page on its own worker.
+  costs nothing. One lost under two jobs running puts the page on its own
+  worker. A lost job stops counting once a job is answered, or once the engine
+  has the model loaded again with no job of the page waiting on it. A model
+  loaded for a waiting job is that job being tried again, and clears nothing:
+  were it to, the count could never reach two.
 - **The mic.** `probe` on the page's speech models answers from wherever the
   engine runs: `isDownloaded` and `totalBytes` as the download probe gives
   them, and `isAtHand`, true only for an engine an app keeps with nothing to
-  download. A composer draws such a model as ready, and its load as the start
-  of dictating. Falling back changes the answer under a composer that has
-  already drawn from it, so the speech models keep the page's own worker's
-  answer under `fallBackProbeQueryKey` from then on (null while that worker's
-  store is being asked, and nothing for a page that has not fallen back), and a
-  composer that observes it draws the mic as the page's own from there.
+  download; or null when the app, asked, tells nothing. A composer draws a
+  model at hand as ready, and its load as the start of dictating. Falling back
+  changes the answer under a composer that has already drawn from it, so the
+  speech models keep the page's own worker's answer under
+  `fallBackProbeQueryKey` from then on (null while that worker's store is being
+  asked, and nothing for a page that has not fallen back), and a composer that
+  observes it draws the mic as the page's own from there. A fall-back under a
+  dictation is a download nobody asked for, which the mic cannot show while it
+  is the dictation's own control: the chat's composer says so in a notice over
+  itself, sized from that answer, until the model is loaded.
 
 ```bash
 cd system && npm ci                                    # every frontend's dependencies
