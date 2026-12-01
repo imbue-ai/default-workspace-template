@@ -20,11 +20,31 @@ function readConnectAnswer(answer: unknown): StudioVoiceConnection | StudioVoice
   return answer as StudioVoiceConnection;
 }
 
-export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVoiceRequest): EngineWorkerPort {
+export interface StudioVoicePortOptions {
+  /** How long the app has to answer the connect before it is taken for unreachable. */
+  connectTimeoutMs?: number;
+}
+
+export const STUDIO_CONNECT_TIMEOUT_MS = 10_000;
+
+export function openStudioVoicePort(
+  bridge: StudioVoiceBridge,
+  request: StudioVoiceRequest,
+  options: StudioVoicePortOptions = {},
+): EngineWorkerPort {
   let connection: StudioVoiceConnection | null = null;
   // What the page posted before the connection was made, in order.
   let waiting: PageMessage[] = [];
   let isOver = false;
+  // Nothing else ends a port whose connect is never answered when no load is waiting on it.
+  let connectTimer: ReturnType<typeof setTimeout> | null = setTimeout(
+    () => fail("The speech service did not answer the connection"),
+    options.connectTimeoutMs ?? STUDIO_CONNECT_TIMEOUT_MS,
+  );
+  const stopConnectTimer = (): void => {
+    if (connectTimer !== null) clearTimeout(connectTimer);
+    connectTimer = null;
+  };
 
   /** Hand ``message`` to the bridge, which copies it; one it cannot copy (audio already moved to a worker, for
    *  one) ends the port rather than throwing at the page. */
@@ -52,6 +72,7 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
 
   const end = (): void => {
     isOver = true;
+    stopConnectTimer();
     waiting = [];
     const open = connection;
     connection = null;
@@ -86,6 +107,7 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
     .then(() => bridge.connect(request, hear, hearClose))
     .then(
       (raw: unknown) => {
+        stopConnectTimer();
         const answer = readConnectAnswer(raw);
         if (answer === null) {
           fail("The speech service answered the connection with something unreadable");
