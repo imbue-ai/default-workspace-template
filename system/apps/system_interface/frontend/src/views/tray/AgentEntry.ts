@@ -33,6 +33,7 @@ export const AgentEntry: m.Component<AgentEntryAttrs> = {
         "data-mood": attrs.avatar.status.mood,
         class:
           "tray-agent flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent p-0 " +
+          "in-data-touch:size-touch " +
           "focus-ring-gap [&>img]:size-full [&>svg]:size-full " +
           (attrs.isHopping ? "tray-hop " : ""),
         ...attrs.cardTrigger,

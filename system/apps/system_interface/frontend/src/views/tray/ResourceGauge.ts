@@ -70,7 +70,7 @@ function bar(
       "data-level": level,
       class:
         "flex w-9 shrink-0 cursor-pointer flex-col items-stretch gap-1 rounded-sm border-0 bg-transparent px-1 py-1 " +
-        "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-gap",
+        "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-gap in-data-touch:min-h-touch in-data-touch:justify-center",
       "aria-label": describeBar(view, resource, isStale),
       onclick: () => onOpen(resource),
     },
@@ -110,7 +110,7 @@ function pill(alert: ResourceAlert, extraCount: number, onOpen: (resource: Gauge
       "data-severity": alert.severity,
       class:
         // On its tone's subtle pair, like a badge, with no edge of its own.
-        "flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2.5 " +
+        "flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2.5 in-data-touch:h-touch " +
         "type-label focus-ring-gap active:translate-y-px " +
         (isCritical
           ? "bg-danger-subtle-surface text-danger-subtle-content"
