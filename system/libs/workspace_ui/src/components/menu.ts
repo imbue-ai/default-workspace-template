@@ -100,7 +100,7 @@ export function menuRowClass(options: MenuRowOptions = {}): string {
 /** A section label row: label type, the secondary content colour, set on the rows' text line. */
 const MENU_SECTION_CLASS = "flex h-row items-end px-3 pb-1.5 type-label text-content-secondary";
 /** The header slot: the card's own padding around content that lays itself out, ruled off from the rows. */
-const MENU_HEADER_CLASS = "mb-1 border-b border-subtle px-3 pt-2 pb-3";
+const MENU_HEADER_CLASS = "mb-1 border-b border-subtle px-3 pt-2 pb-3 last:mb-0 last:border-b-0";
 
 /** The rule between two row groups. Full-bleed, since the card pads only vertically. */
 export function menuDividerClass(): string {

@@ -3,6 +3,7 @@
  *  path's particulars, the mute control (audio is off per session until unmuted), and the pointer-lock control where
  *  it applies (spec section 12). */
 
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { buttonClass, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { setHoverTooltip } from "@imbue/workspace-ui/src/components/hoverTooltip";
@@ -35,9 +36,7 @@ const NOTICE_CLASS = badgeClass("warning", { extra: "screen-strip__status screen
 // The screencast alert: a danger banner, compact enough to sit in the toolbar's row with its Retry. The shared
 // banner's padding would make the fixed-height row overflow, so it is composed here from the
 // banner's own tokens.
-const ALERT_CLASS =
-  "screen-strip__alert inline-flex h-8 items-center gap-2 rounded-lg bg-danger-subtle-surface py-0.5 pr-0.5 pl-3 " +
-  "type-body whitespace-nowrap text-danger-subtle-content";
+const ALERT_CLASS = `${bannerClass("screen-strip__alert", "danger", { compact: true })} inline-flex`;
 
 /** A strip button's classes: small, `selected` for a toggle that is on. */
 export function stripButtonClass(variant: ButtonVariant, isSelected = false, extra = ""): string {
