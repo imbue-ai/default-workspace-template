@@ -1,23 +1,26 @@
 """The seed segment: a chat's opening turns written before any agent joined it, rather than by a harness.
 
-The Imbue Studio app's onboarding is a conversation (the "what is honest software" exchange, the
-questions about where to run the workspace, the setup and ready lines). Once the workspace
-exists that conversation continues inside it as the workspace's first chat, so the app hands
-the turns over and the chat app keeps them as the chat's first segment: a file of events in
-the wire shape the harness parsers emit, under the chat's folder beside its record, read
-through the ``seed`` harness's loader like any archived segment. The chat app seeds one chat
-of its own the same way: the main chat it opens for a workspace that had chats before there was
-a main chat (``main_chat.py``).
+The chat app opens two chats on words of its own: the first chat of a new workspace
+(``first_boot_welcome.py``, on ``FIRST_RUN_WELCOME``), and the main chat of a workspace that had
+chats before there was a main chat (``main_chat.py``). It keeps those turns as the chat's first
+segment: a file of events in the wire shape the harness parsers emit, under the chat's folder
+beside its record, read through the ``seed`` harness's loader like any archived segment. A
+workspace made by an earlier Imbue Studio app may hold a seed that app handed over, the turns of
+its onboarding conversation, the user's among them; such a seed is read like any other.
 
 The seed's pseudo-agent id is the chat's id (a chat's id is its first agent's), so a seeded
 chat's record is well-formed before it has any real agent; the first real agent joins the
 record as its second member when the user's first message launches it.
 
 A seed can name a first message for the chat to send as the user's own once that agent launches
-(the app sends ``/install-app <url>`` for a workspace created from an app). It is no turn of the
+(the installer leaves ``/install-app <url>`` for a workspace created with an app). It is no turn of the
 seed and no part of the chat's record: it is a file of its own beside the seed file, read by the
 launch of a chat that has its seed and no agent yet (``AgentManager.create_chat``), so the record
 keeps the shape every earlier chat app reads.
+
+A first-run chat that still has no agent can be handed one more turn and such a first message after
+it was seeded (``AgentManager.hand_over_to_first_run_chat``): the turn joins the seed file after
+the turns already there.
 """
 
 import json
@@ -60,9 +63,8 @@ SEED_AGENT_NAME: Final[str] = "welcome"
 # pointed at the seed file instead, the way a long handoff summary is, and for the same
 # delivery limits (measured at ``chat_handoffs.INLINE_SUMMARY_MAX_BYTES``).
 INLINE_SEED_MAX_BYTES: Final[int] = 64 * 1024
-# The file that marks a chat as the one a first-run workspace opened on. It holds what the user told Imbue
-# Studio's first run about themselves (nothing, from an app that does not ask), read only into the first send.
-FIRST_RUN_CONTEXT_FILENAME: Final[str] = "first_run_context.txt"
+# The file that marks a chat as the one a first-run workspace opened on. Only its presence is read.
+FIRST_RUN_MARK_FILENAME: Final[str] = "first_run_context.txt"
 # The skill a first-run chat's first agent is told to follow: it holds the reply to each suggestion of the tree.
 FIRST_RUN_SKILL_PATH: Final[str] = ".agents/skills/first-run-onboarding/SKILL.md"
 
@@ -75,7 +77,7 @@ class SeedRole(LowerCaseStrEnum):
 
 
 class SeedTurn(FrozenModel):
-    """One turn of the conversation the Imbue Studio app hands over: who said it, and the markdown they said."""
+    """One turn of a seed: who said it, and the markdown they said."""
 
     role: SeedRole = Field(description="The side of the conversation the turn belongs to")
     text: str = Field(description="The turn's text, as markdown")
@@ -108,21 +110,15 @@ def first_run_start_suggestions(chat_id: ChatId, turns: tuple[SeedTurn, ...]) ->
     )
 
 
-def write_first_run_context(chat_dir: Path, context: str) -> None:
-    """Mark the chat as a first-run workspace's, keeping what the user told the first run beside the seed (it
-    may be nothing) for the chat's first agent."""
+def mark_first_run_seed(chat_dir: Path) -> None:
+    """Mark the chat as the one a first-run workspace opened on."""
     chat_dir.mkdir(parents=True, exist_ok=True)
-    (chat_dir / FIRST_RUN_CONTEXT_FILENAME).write_text(context.strip())
+    (chat_dir / FIRST_RUN_MARK_FILENAME).touch()
 
 
 def is_first_run_seed(chat_dir: Path) -> bool:
     """Whether the chat is the one a first-run workspace opened on."""
-    return (chat_dir / FIRST_RUN_CONTEXT_FILENAME).is_file()
-
-
-def read_first_run_context(chat_dir: Path) -> str:
-    path = chat_dir / FIRST_RUN_CONTEXT_FILENAME
-    return path.read_text().strip() if path.is_file() else ""
+    return (chat_dir / FIRST_RUN_MARK_FILENAME).is_file()
 
 
 @pure
@@ -132,15 +128,19 @@ def seed_event_id(chat_id: ChatId, index: int) -> str:
 
 
 @pure
-def seed_events(chat_id: ChatId, turns: tuple[SeedTurn, ...], created_at: datetime) -> list[dict[str, Any]]:
+def seed_events(
+    chat_id: ChatId, turns: tuple[SeedTurn, ...], created_at: datetime, first_index: int = 0
+) -> list[dict[str, Any]]:
     """The turns as the events the chat pages render, in order, all stamped at ``created_at``.
 
     The shapes are the core ``user_message`` and ``assistant_message`` contract every harness
     fills (``harnesses/events``), with no tool calls, no thinking, and no payloads to defer.
+    ``first_index`` is the place of the first of the turns in the seed, for turns that follow
+    ones already written.
     """
     timestamp = created_at.astimezone(timezone.utc).isoformat()
     events: list[dict[str, Any]] = []
-    for index, turn in enumerate(turns):
+    for index, turn in enumerate(turns, start=first_index):
         event_id = seed_event_id(chat_id, index)
         match turn.role:
             case SeedRole.USER:
@@ -305,15 +305,6 @@ def seed_context_message(chat_dir: Path, message: str) -> str:
         )
     else:
         conversation = f"<conversation>\n{transcript}\n</conversation>"
-    # CLEANUP: drop this passage, ``read_first_run_context`` and the text ``write_first_run_context`` keeps (the
-    # file stays, empty, as the first-run mark) once no supported Imbue Studio app sends ``context`` with its seed.
-    first_run_context = read_first_run_context(chat_dir)
-    if first_run_context != "":
-        safe_context = first_run_context.replace(f"</{SEED_CONTEXT_TAG}>", f"</ {SEED_CONTEXT_TAG}>")
-        conversation += (
-            "\n\nBefore the workspace existed, the user told Imbue Studio this about what they want it for "
-            f"(they did not say it in this chat):\n<about-user>\n{safe_context}\n</about-user>"
-        )
     if is_first_run_seed(chat_dir):
         conversation += (
             "\n\nThis is the user's first conversation in a new workspace. Before replying, read "

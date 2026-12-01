@@ -75,6 +75,45 @@ def test_a_recent_success_is_up_to_date_and_an_old_one_is_stale(tmp_path: Path) 
     assert old["state"] == "stale"
 
 
+def _service_start(at: datetime) -> str:
+    """The event the service writes once as it starts, which belongs to no tick."""
+    return json.dumps(
+        {
+            "timestamp": at.strftime("%Y-%m-%dT%H:%M:%S.%f000Z"),
+            "type": "CAPABILITIES_DETECTED",
+            "event_id": "evt-start",
+            "source": "backup",
+        }
+    )
+
+
+def test_an_old_success_is_up_to_date_while_the_service_has_only_just_started(
+    tmp_path: Path,
+) -> None:
+    just_started = _summary(
+        tmp_path / "just-started",
+        [
+            _event("RESTIC_BACKUP_SUCCEEDED", _NOW - timedelta(hours=24), "t1"),
+            _service_start(_NOW - timedelta(minutes=1)),
+        ],
+    )
+    long_running = _summary(
+        tmp_path / "long-running",
+        [
+            _event("RESTIC_BACKUP_SUCCEEDED", _NOW - timedelta(hours=24), "t1"),
+            _service_start(_NOW - timedelta(hours=5)),
+        ],
+    )
+    never_succeeded = _summary(
+        tmp_path / "never-succeeded", [_service_start(_NOW - timedelta(minutes=1))]
+    )
+
+    assert just_started["state"] == "up_to_date"
+    assert just_started["last_success_at"] == (_NOW - timedelta(hours=24)).isoformat()
+    assert long_running["state"] == "stale"
+    assert never_succeeded["state"] == "stale"
+
+
 def test_a_failed_backup_is_failing_and_counts_toward_the_day_s_failures(
     tmp_path: Path,
 ) -> None:
