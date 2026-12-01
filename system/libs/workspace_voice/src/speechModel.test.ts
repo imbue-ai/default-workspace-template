@@ -121,9 +121,9 @@ function studioHarness() {
     connect: connectEngineWorker,
     createChannel: () => channel,
   });
-  /** The app answers the page's first question with an offer of its service. */
+  /** The app offers its service, to whatever the page has asked of it and to each thing it asks after. */
   const offer = async (answer: { isLoaded?: boolean; downloadBytes?: number } = {}): Promise<void> => {
-    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0, ...answer });
+    studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0, ...answer });
     await settled();
   };
   /** The page's newest port to its own worker. */
@@ -146,6 +146,12 @@ function observe(queryClient: QueryClient, models: SpeechModels) {
 
 async function settled(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+/** What a composer does as it mounts: asks what a load would cost, and then what the shared engine holds. */
+async function mount(models: SpeechModels): Promise<void> {
+  const probe = await models.probe(OPTIONS);
+  await models.discover(OPTIONS, probe?.isDownloaded ?? false);
 }
 
 beforeEach(() => {
@@ -492,31 +498,64 @@ describe("what a load of the model would cost", () => {
     expect(ports).toEqual([]);
   });
 
-  it("is what the app says, where the app serves the page: asked once, and nothing started by asking", async () => {
+  it("is what the app says as it is asked, where the app serves the page, and nothing is started by asking", async () => {
     const { models, studio, pagePorts, offer } = studioHarness();
     const first = models.probe(OPTIONS);
-    const second = models.probe(OPTIONS);
+    // An app that has the engine's files still to fetch says how much, and the load is told of as a download.
+    await offer({ downloadBytes: 66_910_619 });
+    expect(await first).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+    // Once it has fetched them, for this page or another, a composer that mounts names no download.
     await offer({ downloadBytes: 0 });
-    expect(await first).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
-    expect(await second).toEqual(await first);
-    expect(studio.describes.length).toBe(1);
+    expect(await models.probe(OPTIONS)).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
     expect(studio.connects).toEqual([]);
     expect(pagePorts).toEqual([]);
+  });
 
-    // An app that has the engine's files still to fetch says how much, and the load is told of as a download.
-    const unbundled = studioHarness();
-    const probed = unbundled.models.probe(OPTIONS);
-    await unbundled.offer({ downloadBytes: 66_910_619 });
-    expect(await probed).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+  it("is not known when the app, asked again, tells nothing, and the page is the app's to serve all the same", async () => {
+    const { models, studio, pagePorts, offer } = studioHarness();
+    await offer({ isLoaded: true });
+    await models.probe(OPTIONS);
+    studio.describeAs({ offered: false, reason: "service_failed" });
+    expect(await models.probe(OPTIONS)).toBeNull();
+    // Nothing is loaded that the page knows of, so nothing is connected to.
+    await mount(models);
+    expect(studio.connects).toEqual([]);
+    expect(pagePorts).toEqual([]);
+    // Only a connection or a load that fails moves a page to its own worker: asked for, the model is the app's.
+    const requested = models.request(OPTIONS);
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    expect(pagePorts).toEqual([]);
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
+  it("is the page's own worker's to say once the page has fallen back, though the app was the one asked", async () => {
+    const { models, studio, pagePorts, offer } = studioHarness();
+    await offer();
+    await models.probe(OPTIONS);
+    studio.describeByHand();
+    const asked = models.probe(OPTIONS);
+    await settled();
+    void models.request(OPTIONS);
+    await settled();
+    studio.connection().refuse("service_failed");
+    await settled();
+    expect(pagePorts.length).toBe(1);
+    // The app's answer, when it comes, is of an engine the page is no longer on.
+    const lateAnswer = { offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 };
+    studio.describes[studio.describes.length - 1].answer(lateAnswer);
+    expect(await asked).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
   });
 });
 
 describe("a page the app's speech service serves", () => {
   it("connects to nothing as it opens, when the app says its engine is not loaded", async () => {
     const { models, studio, pagePorts, offer, loadState } = studioHarness();
-    const probed = models.probe(OPTIONS);
     await offer({ isLoaded: false });
-    await models.discover(OPTIONS, (await probed).isDownloaded);
+    await mount(models);
     // Connecting is what starts the app's service, and nobody has asked to dictate.
     expect(studio.connects).toEqual([]);
     expect(pagePorts).toEqual([]);
@@ -525,18 +564,60 @@ describe("a page the app's speech service serves", () => {
 
   it("connects as it opens when the app says its engine is loaded, and so finds the model loaded without a load", async () => {
     const { models, studio, pagePorts, offer, loadState } = studioHarness();
-    const probed = models.probe(OPTIONS);
     await offer({ isLoaded: true });
-    const discovered = models.discover(OPTIONS, (await probed).isDownloaded);
+    const mounted = mount(models);
     await settled();
     expect(studio.connects.length).toBe(1);
     studio.connection().accept();
     await settled();
     studio.connection().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
-    await discovered;
+    await mounted;
     expect(loadState()).toMatchObject({ status: "success", data: LOADED });
     expect(studio.connection().posted).toEqual([]);
     expect(pagePorts).toEqual([]);
+  });
+
+  it("connects to nothing when a composer mounts again after the app's engine has gone, loaded as it was at first", async () => {
+    const { models, studio, offer, loadState } = studioHarness();
+    await offer({ isLoaded: true });
+    const mounted = mount(models);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await mounted;
+    // The app's service ends, and the app says so of it from then on.
+    studio.connection().close("service_exited");
+    await offer({ isLoaded: false });
+    expect(loadState()?.data).toBeUndefined();
+    // Nobody has pressed anything: a composer that mounts starts nothing in the app.
+    await mount(models);
+    expect(studio.connects.length).toBe(1);
+  });
+
+  it("leaves a page that fell back while the app was being asked to the load in its own worker", async () => {
+    const { models, studio, pagePorts, offer } = studioHarness();
+    await offer();
+    await models.probe(OPTIONS);
+    studio.describeByHand();
+    let isDiscovered = false;
+    void models.discover(OPTIONS, true).then(() => {
+      isDiscovered = true;
+    });
+    await settled();
+    // A press meanwhile: the app refuses the connection, and the page loads the model itself.
+    void models.request(OPTIONS);
+    await settled();
+    studio.connection().refuse("service_failed");
+    await settled();
+    expect(pagePorts.length).toBe(1);
+    // The app's late word that its engine is loaded is nothing to a page that is no longer on it.
+    const lateAnswer = { offered: true, protocol: 1, isLoaded: true, downloadBytes: 0 };
+    studio.describes[studio.describes.length - 1].answer(lateAnswer);
+    await settled();
+    expect(isDiscovered).toBe(true);
+    expect(studio.connects.length).toBe(1);
+    expect(pagePorts.length).toBe(1);
   });
 
   it("connects when the model is asked for, and loads it over the app's connection", async () => {
@@ -605,9 +686,8 @@ describe("a page the app's speech service serves", () => {
     // Someone asked to dictate in this workspace, so the service is starting anyway: a page that hears it
     // connects, and learns the model came ready as it does from a worker the pages share.
     const hearing = studioHarness();
-    const probed = hearing.models.probe(OPTIONS);
     await hearing.offer();
-    await hearing.models.discover(OPTIONS, (await probed).isDownloaded);
+    await mount(hearing.models);
     expect(hearing.studio.connects).toEqual([]);
     hearing.channel.hear(asked);
     await settled();
@@ -622,9 +702,8 @@ describe("a page the app's speech service serves", () => {
   it("starts nothing in the app when a page on its own worker asks for the model", async () => {
     // Two pages of one workspace: the app serves one, and has refused the other, which runs its own worker.
     const served = studioHarness();
-    const servedProbe = served.models.probe(OPTIONS);
     await served.offer();
-    await served.models.discover(OPTIONS, (await servedProbe).isDownloaded);
+    await mount(served.models);
     const own = studioHarness();
     void own.models.probe(OPTIONS);
     own.studio.describes[0].answer({ offered: false, reason: "engine_mismatch" });
@@ -1218,10 +1297,13 @@ describe("a page and an app's speech service, end to end", () => {
     // The composer mounts: the mic is ready, and nothing is started.
     const probe = await models.probe(OPTIONS);
     expect(probe).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
-    await models.discover(OPTIONS, probe.isDownloaded);
-    expect(asked).toEqual([
-      { protocol: 1, engine: { id: ENGINE_ID, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" } },
-    ]);
+    await models.discover(OPTIONS, probe?.isDownloaded ?? false);
+    // The app was asked as the page chose where its engine runs, and again for each thing the composer asked.
+    const request = {
+      protocol: 1,
+      engine: { id: ENGINE_ID, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" },
+    };
+    expect(asked).toEqual([request, request, request]);
     expect(connections).toBe(0);
 
     // The press: connect, load, and then the words.

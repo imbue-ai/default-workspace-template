@@ -137,9 +137,10 @@ export interface SpeechModels {
    *  than restarted. Settles with the model, or rejects with why it could not be loaded. Nothing cancels a
    *  load: a caller that stops caring just stops listening. */
   request(options: PageDictationOptions): Promise<SpeechModel>;
-  /** What a load of the model would cost, asked of wherever the engine runs: whether it would download, how
-   *  much, and whether it needs telling of at all. Loads nothing and connects to nothing. */
-  probe(options: PageDictationOptions): Promise<EngineLoadProbe>;
+  /** What a load of the model would cost, asked afresh of wherever the engine runs: whether it would download,
+   *  how much, and whether it needs telling of at all; null when that cannot be told just now. Loads nothing
+   *  and connects to nothing. */
+  probe(options: PageDictationOptions): Promise<EngineLoadProbe | null>;
   /** Where the probe's answer is kept afresh once it has changed under the page, which it does when the engine
    *  moves to the page's own worker: that worker's answer, or null while it is being asked. Nothing is kept for
    *  an engine that still runs where it was chosen to. */
@@ -309,6 +310,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     queryClient.setQueryData<EngineLoadProbe | null>(key, null);
     deps.pageWorker.probe(options).then(
       (probe) => {
+        if (probe === null) return;
         // The page's worker may have downloaded and loaded the model while its store was being asked.
         const isLoaded = queryClient.getQueryData(loadQueryKey(options)) !== undefined;
         const answer: EngineLoadProbe = { ...probe, isDownloaded: probe.isDownloaded || isLoaded };
@@ -438,7 +440,12 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       );
       return queryClient.query(loadQueryOptions(options));
     },
-    probe: (options) => withTransport(options.engineId, (transport) => transport.probe(options)),
+    probe: (options) =>
+      withTransport(options.engineId, async (transport) => {
+        const cost = await transport.probe(options);
+        // An answer that took long enough for the page to fall back meanwhile is of an engine it is no longer on.
+        return settledTransport(options.engineId) === transport ? cost : deps.pageWorker.probe(options);
+      }),
     fallBackProbeQueryKey,
     discover(options, isDownloaded) {
       return withTransport(options.engineId, (transport) => {
@@ -446,11 +453,20 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
         if (!transport.isShared) return;
         watched.set(options.engineId, options);
         openChannel();
-        // A transport that says whether its engine is loaded is taken at its word, and connecting to one that is
-        // not would start it for a page nobody has dictated on. The page's own worker can only be asked:
-        // nothing can be loaded there that was never downloaded, and a page whose user has not set dictation up
-        // should not start the worker.
-        if (transport.isLoaded ?? isDownloaded) return connection(options).greeted;
+        const { askIsLoaded } = transport;
+        if (askIsLoaded === null) {
+          // Only the worker can say what it holds. Nothing can be loaded there that was never downloaded, and a
+          // page whose user has not set dictation up should not start the worker.
+          if (isDownloaded) return connection(options).greeted;
+          return;
+        }
+        // An engine that says whether it is loaded is asked each time, since it loads and lets go with no word to
+        // a page that is not connected, and is taken at its word: connecting to one that is not loaded would
+        // start it for a page nobody has dictated on.
+        return askIsLoaded().then((isLoaded) => {
+          // A page that has fallen back meanwhile has a load in its own worker to tell it what that holds.
+          if (isLoaded && settledTransport(options.engineId) === transport) return connection(options).greeted;
+        });
       });
     },
     engine,

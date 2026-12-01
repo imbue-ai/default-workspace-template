@@ -144,7 +144,13 @@ const mocks = vi.hoisted(() => {
     },
     // What the page's speech models say at mount a load of the model would cost: nothing to download, unless a
     // test says otherwise.
-    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619, isAtHand: false })),
+    speechModelProbe: vi.fn(
+      async (): Promise<{ isDownloaded: boolean; totalBytes: number; isAtHand: boolean } | null> => ({
+        isDownloaded: true,
+        totalBytes: 66_910_619,
+        isAtHand: false,
+      }),
+    ),
     readyChime: { wake: vi.fn(), play: vi.fn() },
     // The page's speech models: a real query client and a stand-in for the models over it, both made afresh
     // for each dictation test.
@@ -360,7 +366,7 @@ interface FakeSpeechModels {
   loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<SpeechModel> };
   progressQueryKey(): readonly unknown[];
   request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
-  probe(): Promise<{ isDownloaded: boolean; totalBytes: number; isAtHand: boolean }>;
+  probe(): Promise<{ isDownloaded: boolean; totalBytes: number; isAtHand: boolean } | null>;
   fallBackProbeQueryKey(): readonly unknown[];
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
@@ -3420,6 +3426,27 @@ describe("MessageInput dictation", () => {
       expect(mocks.speechModels.discover).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("no storage"));
+      warn.mockRestore();
+    });
+
+    it("asks for the model with no download to name when what a load costs cannot be told just now", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      // An embedding app that, asked again, gives no answer: nothing is known, and nothing has gone wrong.
+      mocks.speechModelProbe.mockResolvedValue(null);
+      const { render } = unmountedComposer();
+      putOnPage(render);
+      await settled();
+      mocks.speechModels.finishDiscovery();
+      await settled();
+      const tree = render();
+      expect(micState(tree)).toBe("load-needed");
+      expect(mic(tree).attrs!["data-hover-tooltip"]).toMatch(/^Dictate once the speech model has loaded \(/);
+      // The engine the pages share is asked after all the same, so this page hears of a load another asks for.
+      expect(mocks.speechModels.discover).toHaveBeenCalledWith(
+        expect.objectContaining({ engineId: "moonshine-base" }),
+        false,
+      );
+      expect(warn).not.toHaveBeenCalled();
       warn.mockRestore();
     });
 

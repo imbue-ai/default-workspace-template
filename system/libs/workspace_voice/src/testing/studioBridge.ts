@@ -44,16 +44,36 @@ export interface FakeStudioBridge {
   readonly connects: FakeStudioConnect[];
   /** The newest ``connect``. */
   connection(): FakeStudioConnect;
+  /** The app answers every ``describe`` it has not answered, and each one after as it comes, with ``answer``:
+   *  what it would say of itself until told otherwise. */
+  describeAs(answer: unknown): void;
+  /** The app goes back to leaving each ``describe`` for the test to answer. */
+  describeByHand(): void;
 }
 
 export function fakeStudioBridge(): FakeStudioBridge {
   const describes: FakeStudioDescribe[] = [];
   const connects: FakeStudioConnect[] = [];
+  const unanswered = new Set<FakeStudioDescribe>();
+  let standing: { readonly answer: unknown } | null = null;
   const bridge: StudioVoiceBridge = {
     version: 1,
     describe: (request) =>
       new Promise<StudioVoiceOffer>((resolve, reject) => {
-        describes.push({ request, answer: (answer) => resolve(answer as StudioVoiceOffer), reject });
+        const asked: FakeStudioDescribe = {
+          request,
+          answer: (answer) => {
+            unanswered.delete(asked);
+            resolve(answer as StudioVoiceOffer);
+          },
+          reject: (error) => {
+            unanswered.delete(asked);
+            reject(error);
+          },
+        };
+        describes.push(asked);
+        unanswered.add(asked);
+        if (standing !== null) asked.answer(standing.answer);
       }),
     connect: (request, onMessage, onClose) =>
       new Promise<StudioVoiceConnection | StudioVoiceRefusal>((resolve, reject) => {
@@ -79,5 +99,17 @@ export function fakeStudioBridge(): FakeStudioBridge {
         connects.push(made);
       }),
   };
-  return { bridge, describes, connects, connection: () => connects[connects.length - 1] };
+  return {
+    bridge,
+    describes,
+    connects,
+    connection: () => connects[connects.length - 1],
+    describeAs: (answer) => {
+      standing = { answer };
+      for (const asked of [...unanswered]) asked.answer(answer);
+    },
+    describeByHand: () => {
+      standing = null;
+    },
+  };
 }
