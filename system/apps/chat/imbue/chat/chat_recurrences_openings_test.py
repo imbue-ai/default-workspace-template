@@ -142,8 +142,9 @@ _TRANSCRIPT_OF_HARNESS: Final[dict[str, Callable[[str], list[dict[str, Any]]]]] 
 def test_an_opening_message_the_harness_recorded_as_a_turn_of_its_own_is_the_opening_taken(
     harness: str, opening_message: str
 ) -> None:
-    """Spec section 5.2, step 7: codex, pi and agy each record a typed message as the person's turn holding its text
-    as typed, a leading skill command and its blank line included, so the turn carries the opening's words."""
+    """Spec section 5.2, step 7: each harness's parser keeps the text of a message the harness recorded as typed in
+    the person's turn, a leading skill command and its blank line included, so the turn carries the opening's words.
+    Whether agy records a line led by a command it does not know is not established here (the module's note)."""
     events = _TRANSCRIPT_OF_HARNESS[harness](opening_message)
 
     (turn,) = [event for event in events if event["type"] == "user_message"]
