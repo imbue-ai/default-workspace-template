@@ -3588,6 +3588,28 @@ describe("MessageInput dictation", () => {
       expect(isLoadShown(render())).toBe(true);
     });
 
+    it("shows the load from a press made before the page knows where the engine runs, and takes the next for one on it", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      // The page's speech models are still to hear from an embedding app whether it offers its engine, so the
+      // probe has not answered; the load they are asked for is in flight all the same.
+      mocks.speechModelProbe.mockReturnValue(new Promise(() => undefined));
+      const { render } = unmountedComposer();
+      putOnPage(render);
+      await settled();
+      pressMic(render);
+      expect(isLoadShown(render())).toBe(true);
+      // A press right behind it is that press landing twice, and asks for nothing more.
+      vi.advanceTimersByTime(100);
+      pressMic(render);
+      expect(isLoadShown(render())).toBe(true);
+      expect(mocks.speechModels.request).toHaveBeenCalledTimes(1);
+      // Escape dismisses it, as it does any shown load.
+      pageListener("keydown")({ key: "Escape", defaultPrevented: false, target: document, preventDefault: vi.fn() });
+      expect(isLoadShown(render())).toBe(false);
+      expect(mocks.speechModels.request).toHaveBeenCalledTimes(1);
+      expect(mocks.speechModels.loads.length).toBe(1);
+    });
+
     // ``repeatsThePress``: whether the trigger, coming right behind the press that asked for the load, is taken
     // for that press landing twice.
     describe.each([
