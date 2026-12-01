@@ -65,8 +65,8 @@ _WORKSPACE_ONLY_PI_SETTINGS: Final[frozenset[str]] = frozenset({"command", "shar
 
 class _CommandFirstWordModel(FrozenModel):
     """``MadeUpWordModel``'s answers, each turn running a two-second command first. mngr reads a send to pi as taken
-    once it sees pi's ``active`` marker, polling every 0.3 s, and the stand-in answers within milliseconds, so a turn
-    of text alone would start and end unseen."""
+    once it sees pi's ``active`` marker, which it polls for, and the stand-in answers within milliseconds, so a turn
+    of text alone could start and end between two polls."""
 
     word: str = Field(description="The made-up word the first recurrence is given")
 
