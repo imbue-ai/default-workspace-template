@@ -137,11 +137,29 @@ interface StudioVoiceBridge {
   before anything sees it. A refusal, a `connect` that fails or goes unanswered
   for 10 seconds, a message that is not the protocol's, a message the bridge
   cannot carry, and the app closing the connection all reach the client as the
-  port's error, which it takes for a lost worker. The bridge copies audio rather than moving it, so a job's samples are
-  still the page's after it is sent, and can be sent again.
+  port's error, which it takes for a lost worker. The bridge copies audio rather
+  than moving it, so a job's samples are still the page's after it is sent, and
+  can be sent again.
 - A change to a message in `workerProtocol.ts` that an app built for the version
   before could not serve must raise `ENGINE_PROTOCOL_VERSION`; such an app then
   refuses the page, which runs its own worker.
+
+What the app keeps to, on its side of the bridge:
+
+- `connect` settles at once. It does not wait for the app's engine process to
+  load anything.
+- `onClose(reason)` is called at most once, and never after the page's own
+  `close()`. Its reasons are `service_exited` (the app's engine process ended or
+  failed) and `port_closed` (the far end of the connection closed).
+- `post` copies what it is handed before it returns, and never detaches the
+  page's buffer.
+- `hello` is said at once on a new connection, and `hello` and `ready` name the
+  engine by the id the page asked for.
+- `unloaded` is said before any `transcribe-error` for an engine that is not
+  loaded.
+
+The page does not lean on these to stay whole: a second `onClose`, anything said
+after its own `close()`, and a `connect` that hangs are each handled as above.
 
 ### Choosing, and falling back
 
@@ -172,7 +190,11 @@ interface StudioVoiceBridge {
   engine runs: `isDownloaded` and `totalBytes` as the download probe gives
   them, and `isAtHand`, true only for an engine an app keeps with nothing to
   download. A composer draws such a model as ready, and its load as the start
-  of dictating.
+  of dictating. Falling back changes the answer under a composer that has
+  already drawn from it, so the speech models keep the page's own worker's
+  answer under `fallBackProbeQueryKey` from then on (null while that worker's
+  store is being asked, and nothing for a page that has not fallen back), and a
+  composer that observes it draws the mic as the page's own from there.
 
 ```bash
 cd system && npm ci                                    # every frontend's dependencies
