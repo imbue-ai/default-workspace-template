@@ -778,6 +778,22 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     await expect(job).resolves.toEqual({ text: "in the page", words: null });
   });
 
+  it("keeps a service however often it goes away while nothing is asked of it", async () => {
+    const page = await loaded();
+    for (let restarts = 1; restarts <= 3; restarts += 1) {
+      // The service goes away with no job running, and the next press of the mic asks for the model again.
+      page.studio.connection().close("service_failed");
+      const requested = page.models.request(OPTIONS);
+      await settled();
+      expect(page.studio.connects.length).toBe(1 + restarts);
+      page.studio.connection().accept();
+      await settled();
+      page.studio.connection().say(READY);
+      await expect(requested).resolves.toEqual(LOADED);
+    }
+    expect(page.pagePorts).toEqual([]);
+  });
+
   it("keeps a service that answers a job between two losses: each loss is then its first", async () => {
     const page = await loaded();
     await loseUnderAJob(page);

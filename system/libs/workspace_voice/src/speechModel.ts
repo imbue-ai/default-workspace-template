@@ -20,7 +20,12 @@ import type { TranscriptionResult } from "./speechEngine";
 import { readStudioVoiceBridge } from "./studioBridge";
 import type { PageDictationOptions } from "./support";
 import type { EngineWorkerClient, PortFactory } from "./workerClient";
-import { connectEngineWorker, isEngineWorkerShared, openEngineWorkerPort } from "./workerClient";
+import {
+  EngineWorkerLostError,
+  connectEngineWorker,
+  isEngineWorkerShared,
+  openEngineWorkerPort,
+} from "./workerClient";
 
 /** A loaded speech model. */
 export interface SpeechModel {
@@ -144,9 +149,10 @@ function progressQueryKey(options: PageDictationOptions): readonly unknown[] {
   return ["speech-model-progress", options.engineId];
 }
 
-// A connection lost once is made again, since what holds the engine may only have been restarted. Lost again with
-// no job answered in between, it is not coming back, and trying it for ever would keep a dictation from its words.
-const LOSSES_BEFORE_FALLING_BACK = 2;
+// A connection lost under a job is made again, since what holds the engine may only have been restarted. Lost under
+// the next job too, it is failing at the work itself, and trying it for ever would keep a dictation from its words.
+// One lost while nothing was asked of it costs nobody anything, and is not counted.
+const JOBS_LOST_BEFORE_FALLING_BACK = 2;
 
 interface EngineConnection {
   readonly client: EngineWorkerClient;
@@ -166,8 +172,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   // The engines this page has reached through something other than its own worker, which can let an engine go, or
   // go away itself, under a page that is using it.
   const lent = new Set<EngineId>();
-  // How many of an engine's connections of that kind were lost one after another with no job answered between.
-  const lostInARow = new Map<EngineId, number>();
+  // How many of an engine's jobs, one after another, such a connection was lost under.
+  const jobsLostInARow = new Map<EngineId, number>();
   let channel: SpeechModelChannel | null = null;
 
   const transportOf = (engineId: EngineId): EngineTransport | Promise<EngineTransport> => {
@@ -260,14 +266,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     mirror(client, options);
     const made: EngineConnection = { client, transport, greeted: greeting(client) };
     connections.set(options.engineId, made);
-    if (transport !== deps.pageWorker) {
-      lent.add(options.engineId);
-      client.onLost(() => {
-        const lost = (lostInARow.get(options.engineId) ?? 0) + 1;
-        lostInARow.set(options.engineId, lost);
-        if (lost >= LOSSES_BEFORE_FALLING_BACK) fallBack(made, options.engineId);
-      });
-    }
+    if (transport !== deps.pageWorker) lent.add(options.engineId);
     return made;
   };
 
@@ -325,9 +324,19 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     if (queryClient.getQueryData(loadQueryKey(options)) === undefined) {
       await queryClient.query(loadQueryOptions(options));
     }
-    const result = await connection(options).client.transcribe(audio);
-    lostInARow.delete(options.engineId);
-    return result;
+    const made = connection(options);
+    try {
+      const result = await made.client.transcribe(audio);
+      jobsLostInARow.delete(options.engineId);
+      return result;
+    } catch (error) {
+      if (error instanceof EngineWorkerLostError && made.transport !== deps.pageWorker) {
+        const lost = (jobsLostInARow.get(options.engineId) ?? 0) + 1;
+        jobsLostInARow.set(options.engineId, lost);
+        if (lost >= JOBS_LOST_BEFORE_FALLING_BACK) fallBack(made, options.engineId);
+      }
+      throw error;
+    }
   };
 
   const engine = (options: PageDictationOptions): EngineWorkerClient => {
