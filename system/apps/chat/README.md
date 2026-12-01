@@ -291,7 +291,8 @@ reads the reply being written off the agent's terminal pane three times a
 second, through mngr's `stream_snapshot` converter
 (`harnesses/claude/reply_draft.py`), and sends what changed:
 `{"type": "assistant_draft", "agent_id", "after_event_id", "text"}`. It reads
-only what Claude drew below the message the turn answers, since the replies
+only what Claude drew below the message the turn answers (not a message still
+waiting in Claude's queue, which it draws below the reply), since the replies
 above it are earlier turns', and sends no draft when that part holds no reply. The page
 shows the draft while `after_event_id` is still the last event it holds, so the
 reply landing replaces it at once; an empty `text` clears it. It shows where the

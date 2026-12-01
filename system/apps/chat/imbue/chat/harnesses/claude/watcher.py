@@ -637,7 +637,11 @@ class ClaudeSessionWatcher(ClaudeTranscriptLoader, StoreBackedWatcher):
             return ReplyDraft(after_event_id=baseline.after_event_id, text="")
         return ReplyDraft(
             after_event_id=baseline.after_event_id,
-            text=self._reply_draft.read(pane_text, baseline.landed_reply_texts),
+            text=self._reply_draft.read(
+                pane_text,
+                baseline.landed_reply_texts,
+                queued_message_texts=[str(entry["content"]) for entry in self.get_queued_messages()],
+            ),
         )
 
     def set_queue_snapshot_callback(self, callback: Callable[[list[dict[str, Any]]], None]) -> None:

@@ -2139,6 +2139,27 @@ def test_reply_draft_shows_no_reply_the_transcript_already_holds(tmp_path: Path)
     assert draft is not None and draft.text == ""
 
 
+def test_reply_draft_reads_the_reply_streaming_above_a_message_waiting_in_claudes_queue(tmp_path: Path) -> None:
+    """A real capture of Claude Code 2.1.323, which draws the queued message below the reply like a sent message."""
+    queued = "Afterwards, reply with exactly: Got the follow-up."
+    agent_state_dir, claude_config_dir, _ = _setup_agent(
+        tmp_path, [_user_event(1), _queue_enqueue_record(queued, "test-session")]
+    )
+    watcher = _make_watcher(agent_state_dir, claude_config_dir, [])
+    watcher.get_all_events()
+    (agent_state_dir / "active").touch()
+
+    draft = watcher.read_reply_draft(
+        _pane_sources(
+            lambda: (_REPLY_DRAFT_FIXTURE_DIR / "pane_reply_streaming_above_queued_message_2_1_323.txt").read_text()
+        )
+    )
+
+    assert _queued_contents(watcher) == [queued]
+    assert draft is not None
+    assert draft.text.startswith("Paragraph 1: the scroll fix keeps the newest message in view")
+
+
 def test_reply_draft_is_empty_when_the_pane_cannot_be_read(tmp_path: Path) -> None:
     watcher = _reply_draft_watcher(tmp_path)
     (tmp_path / "agent_state" / "active").touch()
