@@ -20,6 +20,7 @@ from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_recurrences import LeftInFlightFindings
 from imbue.chat.chat_recurrences import LeftInFlightSettlement
 from imbue.chat.chat_recurrences import NextAgentFinding
+from imbue.chat.chat_recurrences import OPENING_ACCEPTANCE_SECONDS
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
@@ -37,6 +38,7 @@ from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.claude.session_parser import parse_lines
+from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.models import AgentCreationError
@@ -369,6 +371,36 @@ def test_a_next_agent_that_is_not_tracked_fails_the_call_with_a_sentence_that_na
             assert "claude-opus-4-1" not in failed.answer.detail
         case _:
             raise AssertionError(f"the call did not fail: {in_flight.told}")
+
+
+@pytest.mark.parametrize("display", [DisplayKind.HIDDEN, DisplayKind.CHIP])
+def test_a_message_carrying_the_opening_words_that_is_no_user_turn_is_not_the_opening_taken(
+    tmp_path: Path, display: DisplayKind
+) -> None:
+    """Spec section 5.2, step 7: the next agent has accepted the opening message once a genuine user turn carries it.
+    A hidden line or a chip carrying the same words is not one, so the call waits out the bound and fails as a call
+    whose opening message was not taken."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+    workspace = in_flight.workspace
+
+    def deliver_shown_as_no_turn(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        outcome = workspace.deliver(agent_info, text, message_id)
+        workspace.events_by_agent.setdefault(agent_info.id, []).append(
+            {**genuine_user_turn(text, f"turn-{message_id}"), "display": display.value, "display_label": "Framework"}
+        )
+        return outcome
+
+    _replacement_runner(in_flight, deliver=deliver_shown_as_no_turn).replace_chat_agent(in_flight.replacement)
+
+    not_taken = RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.FAILED,
+            detail="The chat's next agent did not accept the opening message: no turn carrying it reached its "
+            f"transcript within {OPENING_ACCEPTANCE_SECONDS:g}s of its delivery",
+        )
+    )
+    assert in_flight.told == [("undone", not_taken.answer), ("ended", not_taken)]
+    assert workspace.clock >= OPENING_ACCEPTANCE_SECONDS
 
 
 _SIGNED_OUT: Final[RecurrenceRefused] = RecurrenceRefused(
