@@ -1518,6 +1518,18 @@ class _RecurrenceSettle(FrozenModel):
     done: threading.Event = Field(description="Set once the settle has let go of the key")
 
 
+class _CallLeftInFlightRead(FrozenModel):
+    """What a settle read of its call: what decides the row of spec section 6.3, and what the row then acts on."""
+
+    findings: LeftInFlightFindings = Field(description="What decides the row")
+    chat_id: ChatId = Field(description="The key's chat")
+    handoff: ChatHandoffRecord | None = Field(description="The record's replacement, when it is the call's")
+    previous: ChatAgentEntry | None = Field(
+        description="The previous agent's entry on the record, when the call is on it"
+    )
+    previous_name: str | None = Field(description="The previous agent's name, when mngr lists it")
+
+
 class _RecurrenceAdmission(FrozenModel):
     """What one call of ``new_recurrence`` is to do once the lock is released."""
 
@@ -4860,60 +4872,89 @@ class AgentManager:
         settle.done.set()
 
     def _settle_claimed_call(self, settle: _RecurrenceSettle) -> bool:
-        findings = self._findings_of_call_left_in_flight(settle)
-        if findings is None:
+        try:
+            read = self._read_call_left_in_flight(settle)
+        except (HandoffError, OSError) as e:
+            _loguru_logger.warning("Recurring chat {}: its call left in flight cannot be read yet: {}", settle.key, e)
             return False
-        match settlement_of_call_left_in_flight(findings):
+        if read is None:
+            return True
+        match settlement_of_call_left_in_flight(read.findings):
             case LeftInFlightSettlement.CLEAR_CALL:
                 return self._clear_call_left_in_flight(settle)
+            case LeftInFlightSettlement.UNDO:
+                return self._undo_call_left_in_flight(settle, read)
             case _:
                 return False
 
-    def _findings_of_call_left_in_flight(self, settle: _RecurrenceSettle) -> LeftInFlightFindings | None:
-        """What the record and mngr show of the call; None when the next agent's transcript cannot be read, which
-        leaves the call for the key's next call to settle."""
+    def _read_call_left_in_flight(self, settle: _RecurrenceSettle) -> _CallLeftInFlightRead | None:
+        """What the record and mngr show of the call; None when the key's entry no longer names it. Raises
+        ``HandoffError`` or ``OSError`` when the next agent's transcript cannot be read."""
         in_flight = settle.in_flight
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(settle.key)
-            record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
-            handoff = record.handoff if record is not None else None
-            is_call_on_record = handoff is not None and handoff.handoff_id == in_flight.handoff_id
-            is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
+            if entry is None or entry.in_flight != in_flight:
+                return None
+            record = self._chat_record_by_id.get(entry.chat_id)
+            handoff = (
+                record.handoff
+                if record is not None
+                and record.handoff is not None
+                and record.handoff.handoff_id == in_flight.handoff_id
+                else None
+            )
             previous = (
                 next((agent for agent in record.agents if agent.seq == handoff.retiring_seq), None)
-                if record is not None and handoff is not None and is_call_on_record
+                if record is not None and handoff is not None
                 else None
             )
             previous_state = self._agents.get(previous.agent_id) if previous is not None else None
-            is_previous_agent_archived = (
-                previous is not None
-                and handoff is not None
-                and previous_state is not None
-                and previous_state.name == archived_agent_name(previous.seq, handoff.chat_name, previous.agent_id)
-            )
+            is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
         next_agent = self._next_agent_finding(in_flight.next_agent_id)
-        if next_agent is None:
-            return None
-        return LeftInFlightFindings(
-            is_chat_being_created=in_flight.handoff_id is None,
-            is_call_on_record=is_call_on_record,
-            is_next_agent_on_record=is_next_agent_on_record,
-            next_agent=next_agent,
-            is_previous_agent_archived=is_previous_agent_archived,
+        is_previous_agent_archived = (
+            previous is not None
+            and handoff is not None
+            and previous_state is not None
+            and previous_state.name == archived_agent_name(previous.seq, handoff.chat_name, previous.agent_id)
+        )
+        return _CallLeftInFlightRead(
+            findings=LeftInFlightFindings(
+                is_chat_being_created=in_flight.handoff_id is None,
+                is_call_on_record=handoff is not None,
+                is_next_agent_on_record=is_next_agent_on_record,
+                next_agent=next_agent,
+                is_previous_agent_archived=is_previous_agent_archived,
+            ),
+            chat_id=entry.chat_id,
+            handoff=handoff,
+            previous=previous,
+            previous_name=previous_state.name if previous_state is not None else None,
         )
 
-    def _next_agent_finding(self, agent_id: str) -> NextAgentFinding | None:
-        """Whether mngr lists the agent, and whether its transcript holds a genuine user turn; None when the
-        transcript cannot be read."""
+    def _next_agent_finding(self, agent_id: str) -> NextAgentFinding:
+        """Whether mngr lists the agent, and whether its transcript holds a genuine user turn."""
         agent_info = self.get_agent_info_by_id(agent_id)
         if agent_info is None:
             return NextAgentFinding.ABSENT
-        try:
-            events = self._watch_through_switch_capabilities(agent_info).get_all_events()
-        except (HandoffError, OSError) as e:
-            _loguru_logger.warning("Agent {}'s transcript could not be read to settle its call: {}", agent_id, e)
-            return None
+        events = self._watch_through_switch_capabilities(agent_info).get_all_events()
         return NextAgentFinding.WITH_TURN if has_user_turn(events) else NextAgentFinding.WITHOUT_TURN
+
+    def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it."""
+        handoff = read.handoff
+        previous = read.previous
+        assert handoff is not None and previous is not None, "an undo is chosen only for a call on the record"
+        undo = RecurrenceUndo(
+            chat_id=read.chat_id,
+            handoff_id=handoff.handoff_id,
+            request_id=settle.in_flight.request_id,
+            previous_agent_id=previous.agent_id,
+            chat_name=handoff.chat_name,
+            failure=None,
+            next_agent_id=None,
+            is_renamed_aside=False,
+        )
+        return self._recurrence_runner().retry_undo(settle.key, undo)
 
     def _clear_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
         """Clear a call that only the key's entry names, keeping no answer for it: the restart undid it."""
