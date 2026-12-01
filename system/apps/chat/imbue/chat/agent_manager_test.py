@@ -15125,8 +15125,8 @@ def test_a_call_for_a_key_whose_chat_is_gone_drops_its_entry_and_creates_a_chat_
 def test_a_call_for_a_key_whose_chat_a_fresh_listing_still_shows_keeps_its_entry_and_creates_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: an agent the chat moved to, which mngr still lists under the chat's label, means the chat app is
-    behind, not that the chat is gone; the call is answered as one whose chat this chat app does not list."""
+    """Spec section 8.4: an agent the chat moved to, which mngr still lists under the chat's label, means the chat app
+    is behind, not that the chat is gone; the call is answered as one whose chat this chat app does not list."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     successor_id = f"agent-{uuid4().hex}"
 
@@ -16314,8 +16314,8 @@ def test_a_restart_that_finds_a_next_agent_whose_transcript_holds_no_turn_destro
 def test_a_restart_counts_the_model_and_effort_commands_the_chat_app_sent_first_as_no_turn_and_undoes_the_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3: the test is the one a handoff uses for a genuine user turn, so the commands that put the next agent
-    on the chat's model before its opening message do not count."""
+    """Spec section 6.3: the test is the one a handoff uses for a genuine user turn, so the commands that put the next
+    agent on the chat's model before its opening message do not count."""
     mngr = write_scripted_mngr_binary(tmp_path)
     model_commands = [
         {"event_id": "n-0", "type": "user_message", "display": "hidden", "timestamp": "2026-12-01T09:00:10+00:00"},
