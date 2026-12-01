@@ -614,10 +614,10 @@ def _revive_and_retry_send(
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
     supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
     before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
-    in its session, a no-op when it is already running), then retry while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
-    the deadline keeps the honest NOT_READY -> 503, a send Stop took back meanwhile is
-    WITHDRAWN, and a ``SendFailedError`` from a retry propagates to the caller's handler like
-    a first-attempt one.
+    in its session, a no-op when it is already running), then retry while the daemon comes up.
+    Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
+    NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
+    from a retry propagates to the caller's handler like a first-attempt one.
     """
     try:
         start_agent_for_send(agent_info.name)
