@@ -9360,6 +9360,28 @@ def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_answered_503_for_its_
     assert store.read().chats == {} and not argv_log.exists()
 
 
+def test_a_recurrence_call_whose_chats_agent_the_chat_app_does_not_track_yet_is_answered_503_and_touches_nothing(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fresh listing shows the chat's active agent, which the chat app's view does not have yet: the caller asks
+    again, with the answer it gets before mngr's agents are read."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = _store_pointing_at(chat_id)
+    entry_before = store.read().chats[RecurringChatKey(_RECURRING_KEY)]
+    client, manager, _store = _recurrence_client(
+        tmp_path, monkeypatch, mngr_binary, store=store, agent_lister=lambda: [_listed_agent(chat_id, tmp_path)]
+    )
+    try:
+        response = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+    finally:
+        manager.stop()
+
+    assert response.status_code == 503, response.get_data(as_text=True)
+    assert list(response.get_json()) == ["detail"]
+    assert store.read().chats[RecurringChatKey(_RECURRING_KEY)] == entry_before and not argv_log.exists()
+
+
 class _RecurringChatOfThreeAgents(FrozenModel):
     """A key's chat on its second recurrence, as the app around it sees it: its first agent began recurrence 1, its
     second began recurrence 2, and its third, which an older build made inside recurrence 2, carries no id."""

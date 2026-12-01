@@ -106,6 +106,11 @@ class RecurrenceInterruptedError(ChatAppError, RuntimeError):
     connection drops with the chat app, repeats the request."""
 
 
+class RecurrenceNotReadyError(ChatAppError, RuntimeError):
+    """The chat app's view of mngr's agents is not ready for the call: it does not track the agent the key's chat runs
+    on. Nothing was touched, and the caller asks again, as it does before mngr's agents are read."""
+
+
 class RunnersNotEndedError(ChatAppError, RuntimeError):
     """The chat's background tasks could not be ended, so one may still run and report into the next recurrence."""
 
@@ -527,14 +532,30 @@ def repeat_of_a_gone_chats_last_request(
     return _failed(f"The chat {gone.chat_id} of the recurring chat {key} is gone")
 
 
+class ActiveAgentSight(LowerCaseStrEnum):
+    """What a fresh listing of mngr's agents shows of a key's chat whose active agent the chat app does not track."""
+
+    # No agent of the chat: the chat is gone.
+    CHAT_GONE = auto()
+    # The chat's active agent: only the chat app's view lags mngr.
+    LISTED = auto()
+    # An agent of the chat, but not its active agent, which was destroyed from outside the chat app.
+    DESTROYED = auto()
+
+
 @pure
-def is_any_agent_of_chat_listed(
-    chat_id: ChatId, member_agent_ids: Sequence[str], listing: Sequence[AgentInfo]
-) -> bool:
-    """Whether a listing of mngr's agents shows an agent of the chat: its first agent, one its record names, or one
-    labelled as the chat's, which every agent a chat moved to is."""
+def sight_of_untracked_active_agent(
+    chat_id: ChatId, active_agent_id: str | None, member_agent_ids: Sequence[str], listing: Sequence[AgentInfo]
+) -> ActiveAgentSight:
+    """What a listing of mngr's agents shows of a chat whose active agent the chat app does not track. An agent of the
+    chat is its first agent, one its record names, or one labelled as the chat's, which every agent a chat moved to
+    is."""
+    if any(agent.id == active_agent_id for agent in listing):
+        return ActiveAgentSight.LISTED
     member_ids = {str(chat_id), *member_agent_ids}
-    return any(agent.id in member_ids or agent.labels.get("chat_id") == chat_id for agent in listing)
+    if any(agent.id in member_ids or agent.labels.get("chat_id") == chat_id for agent in listing):
+        return ActiveAgentSight.DESTROYED
+    return ActiveAgentSight.CHAT_GONE
 
 
 @pure

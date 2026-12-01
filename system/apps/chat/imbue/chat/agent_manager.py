@@ -110,6 +110,7 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_recurrences import ActiveAgentSight
 from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
 from imbue.chat.chat_recurrences import LeftInFlightFindings
 from imbue.chat.chat_recurrences import LeftInFlightSettlement
@@ -121,6 +122,7 @@ from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
 from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
+from imbue.chat.chat_recurrences import RecurrenceNotReadyError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceReplacement
@@ -141,7 +143,6 @@ from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import entry_without_abandoned_request
-from imbue.chat.chat_recurrences import is_any_agent_of_chat_listed
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import opening_message_turn
@@ -152,6 +153,7 @@ from imbue.chat.chat_recurrences import replacement_of_committed_call
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import replacement_started_answer
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
+from imbue.chat.chat_recurrences import sight_of_untracked_active_agent
 from imbue.chat.chat_recurrences import swap_name
 from imbue.chat.chat_recurrences import take_up_refusal
 from imbue.chat.chat_recurrences import time_of_turn
@@ -4712,8 +4714,9 @@ class AgentManager:
         middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
 
         Raises ``InvalidRecurrenceRequestError`` for a recipe that restates a label the chat app sets itself, or
-        whose title no agent can be named after, and ``RecurrenceInterruptedError`` when the chat app's stop cut
-        the call short, or came before it.
+        whose title no agent can be named after; ``RecurrenceInterruptedError`` when the chat app's stop cut the call
+        short, or came before it; and ``RecurrenceNotReadyError``, before anything is touched, when this process does
+        not track the agent the key's chat runs on, which mngr lists.
         """
         owned_keys = sorted(APP_OWNED_LABEL_KEYS.intersection(call.recipe.labels))
         if owned_keys:
@@ -4729,14 +4732,17 @@ class AgentManager:
         refusal = self._settle_what_the_keys_last_call_left(key, call)
         if refusal is not None:
             return refusal
-        gone = self._drop_entry_of_gone_chat(key)
-        if isinstance(gone, RecurrenceRefused):
-            return gone
+        looked = self._look_at_untracked_chat(key)
+        if isinstance(looked, RecurrenceRefused):
+            return looked
         answer_to_repeat = (
-            repeat_of_a_gone_chats_last_request(key, gone, call.request_id) if gone is not None else None
+            repeat_of_a_gone_chats_last_request(key, looked, call.request_id)
+            if isinstance(looked, RecurringChatEntry)
+            else None
         )
         if answer_to_repeat is not None:
             return answer_to_repeat
+        sight = looked if isinstance(looked, ActiveAgentSight) else None
         with self._lock:
             active_agent = self._agent_the_call_replaces_locked(key, call)
         # Resolved before the lock is taken, as every create and every switch resolves its account.
@@ -4744,7 +4750,7 @@ class AgentManager:
         account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
         with self._lock:
             admission = self._admit_recurrence_call_locked(
-                key, call, account_refusal, active_agent, replacement_account
+                key, call, account_refusal, active_agent, replacement_account, sight
             )
         if admission.replacement is not None:
             self._broadcast_chats_updated()
@@ -5261,9 +5267,11 @@ class AgentManager:
         account_refusal: RecurrenceRefused | None,
         resolved_for: AgentStateItem | None,
         replacement_account: Account | RecurrenceRefused | None,
+        sight: ActiveAgentSight | None,
     ) -> _RecurrenceAdmission:
         """Take one call of ``new_recurrence`` in, in one hold of the lock: answer it at once, join it to the call
-        of the same request already running, or write its entry and register it as the key's running call."""
+        of the same request already running, or write its entry and register it as the key's running call.
+        ``sight`` is what a fresh listing showed of the agent the key's chat runs on, when this process tracks none."""
         if self._is_secondary:
             return _answered_at_once(
                 RecurrenceRefused(
@@ -5300,7 +5308,9 @@ class AgentManager:
         if entry is not None and entry.last_request is not None and entry.last_request.request_id == call.request_id:
             return _answered_at_once(self._stored_recurrence_answer_locked(entry.chat_id, entry.last_request))
         if entry is not None:
-            return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
+            return self._admit_replacement_locked(
+                key, call, recurring_chats, entry, resolved_for, replacement_account, sight
+            )
         if call.adopt_chat_id is not None and not self._names_no_chat_locked(call.adopt_chat_id):
             return self._admit_take_up_locked(
                 key, call, recurring_chats, call.adopt_chat_id, resolved_for, replacement_account
@@ -5354,7 +5364,9 @@ class AgentManager:
         entry = entry_of_chat_taken_up(
             chat_id, self._recurrence_of_chat_taken_up_locked(chat_id), datetime.now(timezone.utc)
         )
-        return self._admit_replacement_locked(key, call, recurring_chats, entry, resolved_for, replacement_account)
+        return self._admit_replacement_locked(
+            key, call, recurring_chats, entry, resolved_for, replacement_account, None
+        )
 
     def _admit_replacement_locked(
         self,
@@ -5364,11 +5376,17 @@ class AgentManager:
         entry: RecurringChatEntry,
         resolved_for: AgentStateItem | None,
         replacement_account: Account | RecurrenceRefused | None,
+        sight: ActiveAgentSight | None,
     ) -> _RecurrenceAdmission:
         """Take in a call that replaces its chat's agent: refuse it as section 6.1 says, or write it down as in
         flight, in the pointer file and then in the chat's record, and register it. Lock held."""
         chat = self._resolve_chat_locked(entry.chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
+        if (chat is None or agent is None) and sight is ActiveAgentSight.LISTED:
+            raise RecurrenceNotReadyError(
+                f"The chat app does not track yet the agent the recurring chat {key} runs on, which mngr lists; try "
+                "again shortly."
+            )
         if chat is None or agent is None:
             return _answered_at_once(
                 RecurrenceFailed(
@@ -5485,9 +5503,9 @@ class AgentManager:
         """The key's chat and its current recurrence (spec section 4.3); None until the key's first recurrence has
         started, and for a key whose chat is gone, whose entry is dropped then (spec section 8.4); refused
         ``unavailable`` in a secondary chat app, and where the pointer file cannot be read or written."""
-        gone = self._drop_entry_of_gone_chat(key)
-        if isinstance(gone, RecurrenceRefused):
-            return gone
+        looked = self._look_at_untracked_chat(key)
+        if isinstance(looked, RecurrenceRefused):
+            return looked
         with self._lock:
             refusal = self._recurring_chats_unavailable_locked()
             if refusal is not None:
@@ -5542,9 +5560,13 @@ class AgentManager:
         the entry still names its call. Lock held."""
         return key in self._recurrence_calls_by_key or (entry is not None and entry.in_flight is not None)
 
-    def _drop_entry_of_gone_chat(self, key: RecurringChatKey) -> RecurringChatEntry | RecurrenceRefused | None:
-        """Drop the key's entry when its chat is gone, and return the entry dropped; None when it stays,
-        and the refusal ``unavailable`` when the pointer file cannot be written to drop it.
+    def _look_at_untracked_chat(
+        self, key: RecurringChatKey
+    ) -> RecurringChatEntry | ActiveAgentSight | RecurrenceRefused | None:
+        """Look at the key's chat in a fresh listing of mngr's agents when this process does not track the agent it
+        runs on, and drop the key's entry when the chat is gone. Returns the entry dropped; else what the listing
+        shows of the chat's active agent; None when no listing was made, or the entry changed under it; and the
+        refusal ``unavailable`` when the pointer file cannot be written to drop the entry.
 
         A chat whose active agent the manager does not track may only be one the observe stream has not reported
         yet, and a wrong "gone" cannot be taken back: the next call would create a second chat. So the chat is gone
@@ -5555,6 +5577,7 @@ class AgentManager:
             entry = self._entry_of_untracked_chat_locked(key)
             chat = self._resolve_chat_locked(entry.chat_id) if entry is not None else None
             member_ids = chat.member_agent_ids if chat is not None else ()
+            active_agent_id = chat.active_agent_id if chat is not None else None
         if entry is None:
             return None
         try:
@@ -5564,8 +5587,9 @@ class AgentManager:
                 "Recurring chat {}: mngr's agents could not be listed to see if its chat is gone: {}", key, e
             )
             return None
-        if is_any_agent_of_chat_listed(entry.chat_id, member_ids, listing):
-            return None
+        sight = sight_of_untracked_active_agent(entry.chat_id, active_agent_id, member_ids, listing)
+        if sight is not ActiveAgentSight.CHAT_GONE:
+            return sight
         with self._lock:
             if self._entry_of_untracked_chat_locked(key) != entry:
                 return None
