@@ -6,6 +6,7 @@
 
 import m from "mithril";
 
+import type { ColorPreview } from "../models/colorPreview";
 import type { DesignTokens } from "../models/tokens";
 import { renderSection, type CatalogGroup } from "./catalog";
 import { ComponentDemos, componentsGroup } from "./components";
@@ -14,6 +15,7 @@ import { themingGroup, wornThemeId } from "./theming";
 
 export interface StyleGuidePageAttrs {
   readonly tokens: DesignTokens;
+  readonly preview: ColorPreview;
 }
 
 const SCROLL_ID = "catalog-scroll";
@@ -29,9 +31,11 @@ function tocLink(id: string, label: string, className: string, isActive: boolean
       href: `#${id}`,
       "data-toc-target": id,
       "aria-current": isActive ? "location" : undefined,
-      class: `toc-link block rounded-sm px-2 hover:bg-neutral-hover hover:text-content ${className} ${
-        isActive ? "bg-neutral-hover text-content" : ""
-      }`,
+      class:
+        "toc-link block rounded-md px-2 transition-colors duration-base ease-out hover:bg-neutral-hover " +
+        `hover:text-content active:bg-neutral-pressed focus-ring-inside ${className} ${
+          isActive ? "bg-neutral-hover text-content" : ""
+        }`,
       onclick: (event: MouseEvent) => {
         event.preventDefault();
         scrollTo(id);
@@ -108,13 +112,13 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
       stopTracking?.();
       demos.dispose();
     },
-    view({ attrs: { tokens } }) {
-      const catalog: readonly CatalogGroup[] = [foundationsGroup(tokens), componentsGroup(demos)];
+    view({ attrs: { tokens, preview } }) {
+      const catalog: readonly CatalogGroup[] = [foundationsGroup(tokens, preview), componentsGroup(demos)];
       const labels = new Map(catalog.flatMap((group) => group.sections.map((section) => [section.id, section.toc])));
       // The page kit is the Theming group's own section, so it is named here rather than looked up.
       labels.set("page-kit", "Plain pages");
-      const groups: readonly CatalogGroup[] = [...catalog, themingGroup((id) => labels.get(id) ?? id)];
-      return m("div", { class: "style-guide flex h-screen bg-surface-raised" }, [
+      const groups: readonly CatalogGroup[] = [...catalog, themingGroup((id) => labels.get(id) ?? id, preview)];
+      return m("div", { class: "style-guide flex h-screen bg-surface-page" }, [
         m(
           "nav",
           {
@@ -127,19 +131,14 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
           },
           groups.map((group) =>
             m("div", { class: "mb-5" }, [
-              tocLink(group.id, group.label, "type-label py-1 text-content-faint", activeId === group.id),
+              tocLink(group.id, group.label, "type-label py-1.5 text-content-faint", activeId === group.id),
               m(
                 "ul",
                 { class: "mt-1 flex flex-col gap-px" },
                 group.sections.map((section) =>
                   m(
                     "li",
-                    tocLink(
-                      section.id,
-                      section.toc,
-                      "py-1 type-body text-content-secondary",
-                      activeId === section.id,
-                    ),
+                    tocLink(section.id, section.toc, "py-1 type-body text-content-secondary", activeId === section.id),
                   ),
                 ),
               ),
@@ -153,15 +152,19 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
             m("header", { class: "mb-10" }, [
               m("h1", { class: "type-display text-content" }, "Workspace Style Guide"),
               m("p", { class: "type-body mt-1 max-w-[640px] text-content-secondary" }, [
-                "The design system every workspace app draws with. Tokens live in ",
-                m("code", { class: "font-mono text-content" }, "system/libs/workspace_ui/src/base.css"),
-                ", components in ",
-                m("code", { class: "font-mono text-content" }, "system/libs/workspace_ui/src/components/"),
-                ". A convention for the default look, not a rule: a restyle to your own taste is always welcome.",
+                "The design system every workspace app draws with, live. Every value is in ",
+                m("code", { class: "type-literal text-content" }, "system/libs/workspace_ui/src/tokens.css"),
+                ", named as utilities in ",
+                m("code", { class: "type-literal text-content" }, "base.css"),
+                ", and built into the shared pieces in ",
+                m("code", { class: "type-literal text-content" }, "components/"),
+                "; ",
+                m("code", { class: "type-literal text-content" }, "docs/system/design-system.md"),
+                " says how to use them.",
               ]),
               m("p", { id: "worn-theme", class: "type-caption mt-2 text-content-secondary" }, [
                 "Showing the ",
-                m("code", { class: "font-mono text-content" }, wornThemeId()),
+                m("code", { class: "type-literal text-content" }, wornThemeId()),
                 " theme, the one this desktop wears; values a theme changed show the standard one struck through.",
               ]),
             ]),
@@ -173,7 +176,7 @@ export function StyleGuidePage(): m.Component<StyleGuidePageAttrs> {
                   class: `catalog-group mb-8 scroll-mt-8 ${index === 0 ? "" : "mt-16 border-t border-default pt-12"}`,
                 },
                 [
-                  m("h2", { class: "type-display text-content" }, group.label),
+                  m("h2", { class: "type-heading text-content" }, group.label),
                   m("p", { class: "type-body mt-1 text-content-secondary" }, group.description),
                 ],
               ),
