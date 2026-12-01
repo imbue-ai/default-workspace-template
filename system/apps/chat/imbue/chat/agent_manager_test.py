@@ -18078,6 +18078,54 @@ def test_a_restart_that_finds_the_next_agent_on_a_record_already_cleared_of_the_
     )
 
 
+def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_finishes_the_files_part_and_frees_the_key(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 4: the commit stands as the record has it, though mngr no longer lists the next agent it
+    moved the record onto. The key's entry moves on, keeping ``started`` for a repeat; the commit asks for the window,
+    touches no agent, and leaves the key free, so that its removal is not refused."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor, _shell = _reactor_over_one_client()
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        chat_id=chat_id,
+        is_call_on_record=False,
+        is_next_agent_on_record=True,
+        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
+        next_agent_events=None,
+        is_busy_replaced=True,
+        auto_open=reactor,
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        _flush_once_owed(reactor, left.chat_id)
+        removal = left.manager.remove_recurring_chat_key(_DIGEST_KEY)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == []
+    assert settled is not None and settled.last_request is not None
+    assert (settled.recurrence, settled.started_at, settled.last_request.request_id) == (
+        2,
+        _LEFT_STARTED_AT,
+        _LEFT_REQUEST_ID,
+    )
+    assert settled.last_request.answer == StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id=left.next_agent_id,
+        recurrence=2,
+        is_chat_created=False,
+        is_busy_replaced=True,
+        opening_event_id=f"{left.chat_id}:switch:1",
+    )
+    assert removal is None and _DIGEST_KEY not in left.pointer_store.read().chats
+
+
 @pytest.mark.parametrize("call", ["replacement", "first call"])
 def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_messaged(
     call: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
