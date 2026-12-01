@@ -5,25 +5,27 @@ library every frontend draws with (`system/libs/workspace_ui`). It is the
 workspace's counterpart of Imbue Studio's own styleguide page: a sticky
 contents list beside the catalog, in three groups.
 
-- **Foundations**: every color token, in one table of swatch, name (its utility
-  and `--c-*` value) and value, grouped as `base.css` groups them; the type
-  roles and font stacks, spacing, corner radius, elevation, motion, the
-  stacking layers and widths, and the whole icon set.
-- **Components**: the Button in every variant, size and state, the text
-  fields, the Dropdown and the SegmentedControl, the Menu (with a submenu,
-  check rows, a disabled and a danger row), hover tooltips, coach marks, badges, banners,
-  activity dots and spinners, the Modal, the notice and delete-confirmation
-  dialogs, toasts, and the surfaces stacked as the apps stack them.
-- **Theming**: the theme the page wears, and every part of the theme contract
-  (`docs/system/blueprint/workspace-themes/`, section 4.2) with the section
-  that shows it, or what draws it when the catalog does not; and a framed
-  plain-HTML page (`/page-kit-sample`) wearing the page kit, the shell-built
-  `/_static/workspace_theme.css` and `.js` the app serves from its own origin.
+- **Foundations**: a colour picker that tries any workspace colour on the
+  whole page (through the shared recipe, `themes/workspaceColor.ts`); every
+  colour role, in one table of swatch, utility, value as written and the
+  colour it resolves to now; the twelve-step families; the computed hover and
+  pressed states; the eight type roles and literal; spacing, sizes, radii,
+  elevation, focus placements, the disabled and dimmed opacities, motion,
+  layers, and the whole icon set.
+- **Components**: the Button in every variant, size and state, text fields,
+  Checkbox and Switch, the Dropdown and the SegmentedControl, the Menu (with
+  a header, a section label, a submenu, check rows, a disabled and a danger
+  row), hover tooltips, coach marks, badges, banners in every tone and a
+  toast, cards, the Modal and the notice and delete-confirmation dialogs, the
+  page patterns of `page.ts`, and the surfaces stacked as the apps stack them.
+- **Theming**: what a theme of contract 2 sets, every part a theme can style
+  with the section that shows it, and a framed plain-HTML page
+  (`/page-kit-sample`) wearing the page kit.
 
-Nothing here is a copy. The colors and the scales are read out of the
-library's `base.css` at build time (`frontend/src/models/tokens.ts`), so a new
-token appears with no edit to this app; the components are the library's own,
-so a change to one shows here on the next build. The type roles are the one
+Nothing here is a copy. Every token is read out of the library's
+`tokens.css` at build time (`frontend/src/models/tokens.ts`), so a new token
+appears with no edit to this app; the components are the library's own, so a
+change to one shows here on the next build. The type roles are the one
 hand-kept list, because each is a utility and the Tailwind scanner only emits
 a utility it reads as a literal.
 
