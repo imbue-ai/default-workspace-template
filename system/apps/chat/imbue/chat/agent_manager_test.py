@@ -17544,6 +17544,72 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_sta
     assert left.chat_folder.exists()
 
 
+def _restarted_over(
+    chat: _RecurringChat,
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    previous_name: str,
+) -> AgentManager:
+    """A new manager over the chat's pointer file and records, as the chat app's next start builds it, with mngr
+    listing the chat's previous agent alone, under ``previous_name``; not started."""
+    previous = chat.manager.get_agent_by_id(chat.chat_id)
+    assert previous is not None
+    listing = [_listed_agent(tmp_path, chat.chat_id, previous_name, dict(previous.labels))]
+    restarted, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=chat.pointer_store,
+        chat_record_store=chat.record_store,
+        agent_lister=lambda: listing,
+    )
+    return restarted
+
+
+def test_a_failed_call_whose_undo_was_stuck_keeps_its_failure_across_a_restart_and_a_repeat_gets_it_and_starts_nothing(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4: only an undo the chat app's own stop or restart caused stores no answer. A call answered
+    ``failed`` whose undo was left stuck keeps that failure through a restart: the settle at the next start finishes
+    the undo and stores it, so a repeat of the request gets the same ``failed`` and starts nothing."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    model_state = get_model_state_path(HarnessType.CLAUDE, chat.manager._get_agent_state_dir(chat.chat_id))
+    model_state.parent.mkdir(parents=True, exist_ok=True)
+    model_state.write_text(json.dumps({"model": "no-such-model", "effort": "high", "fast": False}))
+    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
+    mngr.refuse("rename-back", rename_back)
+    call = _digest_call()
+    try:
+        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+    finally:
+        chat.manager.stop()
+    assert in_flight is not None
+    model_state.unlink()
+    mngr.stop_refusing("rename-back")
+    restarted = _restarted_over(chat, broadcaster, tmp_path, monkeypatch, mngr, swap_name(in_flight.handoff_id or ""))
+    try:
+        restarted.start_without_observe()
+        settled = _wait_until_no_call_in_flight(chat.pointer_store)
+        lines_before_the_repeat = mngr.lines()
+        answer_to_the_repeat = restarted.new_recurrence(_DIGEST_KEY, call)
+        lines_of_the_repeat = mngr.lines()[len(lines_before_the_repeat) :]
+    finally:
+        restarted.stop()
+
+    assert failed.answer.detail.startswith("The chat's next agent refused the model no-such-model")
+    assert lines_before_the_repeat[-1] == rename_back
+    assert settled is not None and settled.last_request == FinishedRecurrenceRequest(
+        request_id=call.request_id, answer=failed.answer
+    )
+    assert answer_to_the_repeat == failed
+    assert lines_of_the_repeat == []
+
+
 def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_call_which_goes_ahead_once_it_succeeds(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
