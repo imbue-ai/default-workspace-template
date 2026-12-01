@@ -87,6 +87,7 @@ from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import agent_tmux_session_name
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_discovery import start_agent
+from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
@@ -611,15 +612,15 @@ def _revive_and_retry_send(
     The file-session harnesses auto-start a STOPPED agent inside mngr's own send
     (``is_start_desired``) -- "sending the agent a message revives it". A live-connection
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
-    supplies the same behavior at the endpoint: start the agent through the exact path the
-    start endpoint and terminal-open use (a no-op when it is already running), then retry
-    while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
+    supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
+    before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
+    in its session, a no-op when it is already running), then retry while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
     the deadline keeps the honest NOT_READY -> 503, a send Stop took back meanwhile is
     WITHDRAWN, and a ``SendFailedError`` from a retry propagates to the caller's handler like
     a first-attempt one.
     """
     try:
-        start_agent(agent_info.name)
+        start_agent_for_send(agent_info.name)
     except MngrError as e:
         logger.warning("Could not revive agent {} for a send: {}", agent_info.name, e)
         return SendOutcome.NOT_READY
@@ -659,7 +660,7 @@ def _wait_until_agent_accepts_input(
     """
     if is_lifecycle_dead(agent_info.state):
         try:
-            start_agent(agent_info.name)
+            start_agent_for_send(agent_info.name)
         except MngrError as e:
             logger.warning("Could not start agent {} ahead of a send: {}", agent_info.name, e)
             return
@@ -2977,8 +2978,8 @@ def _stop_chat(chat_id: str) -> Response:
 def _start_chat(chat_id: str) -> Response:
     """Ensure a chat's agent is running so its terminal session is attachable (the chat's terminal back face calls this).
 
-    The same in-process mngr start path a send uses, so opening the terminal and messaging the
-    agent succeed or fail together; a no-op for an already-running agent.
+    mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
+    lingering session as it is (a send relaunches that agent instead).
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:

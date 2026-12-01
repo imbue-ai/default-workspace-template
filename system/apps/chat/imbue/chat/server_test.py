@@ -1944,9 +1944,8 @@ def test_send_message_codex_routes_through_the_ledger(tmp_path: Path) -> None:
 def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: Path) -> None:
     """No live ledger and a failed revive surface an explicit, retryable not-ready error.
 
-    A NOT_READY send first tries to revive the agent through the same start path the
-    start endpoint uses; when even that fails (here: mngr cannot start it), the honest
-    503 stands."""
+    A NOT_READY send first tries to revive the agent the way ``mngr message`` does; when
+    even that fails (here: mngr cannot start it), the honest 503 stands."""
     agent_id = "codex-agent-2"
     agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
     client = _codex_client(agent_info)
@@ -1958,7 +1957,7 @@ def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: P
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", failing_start),
+        patch("imbue.chat.server.start_agent_for_send", failing_start),
         patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(None)),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
@@ -1983,7 +1982,7 @@ def test_send_message_codex_revives_a_stopped_agent_then_sends(tmp_path: Path) -
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi", "message_id": "m9"})
@@ -2016,7 +2015,7 @@ def test_a_codex_send_with_no_live_connection_reads_as_connecting_while_it_reviv
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "ensure_live", record_connecting_at_connect),
     ):
@@ -2037,7 +2036,7 @@ def test_revive_and_retry_send_gives_up_after_the_budget(tmp_path: Path, agent_m
     sleeps: list[float] = []
     request_body = SendMessageRequest(message="hi", message_id="m10")
 
-    with patch("imbue.chat.server.start_agent", lambda name: None):
+    with patch("imbue.chat.server.start_agent_for_send", lambda name: None):
         outcome = _revive_and_retry_send(
             agent_info, agent_manager, session, request_body, "m10", sleep=sleeps.append, budget_seconds=0.0
         )
@@ -2054,7 +2053,7 @@ def test_revive_and_retry_send_keeps_the_senders_choice_on_repeating_it(
     request_body = SendMessageRequest(message="hi", message_id="m11", is_single_send=is_single_send)
 
     with (
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(session, "send", return_value=SendOutcome.OK) as mock_send,
     ):
         outcome = _revive_and_retry_send(agent_info, agent_manager, session, request_body, "m11", sleep=lambda _: None)
@@ -2071,7 +2070,7 @@ def test_a_send_delivered_by_a_second_send_on_the_revive_path_is_noted_on_its_ch
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "is_starting_up", return_value=False),
         patch.object(session, "send", side_effect=[SendOutcome.NOT_READY, SendOutcome.RESENT]),
