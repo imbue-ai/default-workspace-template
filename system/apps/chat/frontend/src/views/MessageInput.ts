@@ -117,7 +117,6 @@ import {
 } from "@imbue/workspace-voice/src/dictation";
 import type { Dictation, DictationProblem, DictationState } from "@imbue/workspace-voice/src/dictation";
 import type { DeviceClass } from "@imbue/workspace-voice/src/engines";
-import { probeEngineDownload } from "@imbue/workspace-voice/src/downloadProbe";
 import { appendFinal, clearTentative, openSpan, renderSpan, setTentative } from "@imbue/workspace-voice/src/liveSpan";
 import type { LiveSpan } from "@imbue/workspace-voice/src/liveSpan";
 import { createReadyChime } from "@imbue/workspace-voice/src/readyChime";
@@ -881,7 +880,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       stopObservingProgress();
       clearTimeout(stateWaitTimer);
     };
-    probeEngineDownload(options)
+    models
+      .probe(options)
       .then((probe) => {
         isSpeechModelDownloaded = probe.isDownloaded;
         speechModelDownloadBytes = probe.totalBytes;
