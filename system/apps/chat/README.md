@@ -672,7 +672,10 @@ and keeps no answer, so its repeat creates the chat again; a later call is
 undone in reverse (the next agent destroyed, the previous one renamed back, the
 call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight and is tried again by
 the key's next call, which is refused `converging` while it still fails, as it
-is while the last call's commit cannot be finished. Such a call's failure is
+is while the last call's commit cannot be finished. That call holds the key for
+the whole try, so another call arriving meanwhile is refused `converging` and
+undoes nothing itself, and an undo whose call the key's entry no longer names is
+dropped without touching an agent. Such a call's failure is
 written into the call in flight too, so the undo keeps it as the key's answer
 whichever process finishes it. A call on a key whose chat
 this app does not list is `502` `failed` with nothing undone, and so is a
