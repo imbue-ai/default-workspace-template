@@ -4594,14 +4594,19 @@ class AgentManager:
             _end_unstarted_recurrence_call(running, ending)
 
     def _recorded_model_pick(self, agent_id: str) -> ModelPick | None:
-        """The agent's model on all three axes, as its harness last recorded it, or None when it recorded none."""
+        """The agent's model on all three axes, as its harness last recorded it, or None when it recorded none.
+
+        The harness records the model as it reports it, which is not always an option's id: the pick names the option
+        that id matches, as the model bar shows it, and the id as recorded when it matches none."""
         agent_state = self.get_agent_by_id(agent_id)
         if agent_state is None:
             return None
         identity = read_model_identity(get_model_state_path(agent_state.harness, self._get_agent_state_dir(agent_id)))
         if identity is None:
             return None
-        return ModelPick(model_id=identity.model_id, effort=identity.effort, fast=identity.fast)
+        choice = resolve_model_choice(identity, self._model_options_for(agent_state))
+        model_id = choice.matched.id if choice.matched is not None else identity.model_id
+        return ModelPick(model_id=model_id, effort=choice.identity.effort, fast=choice.identity.fast)
 
     def _wait_for_sends_to_land(self, agent_id: str) -> None:
         """Wait, bounded, while a send is on its way to the agent, which a stop would cut off."""

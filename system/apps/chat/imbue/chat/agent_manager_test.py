@@ -13150,13 +13150,14 @@ def _recurring_chat(
     background_tasks: BackgroundTaskReader | None = None,
     is_keyed: bool = True,
     kept_recurrences: int | None = KEPT_RECURRENCES,
+    messenger: RecordingMngrMessenger | None = None,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
     ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, the
     manager raises windows through ``auto_open`` and reads background tasks through ``background_tasks`` when each
     is given. Unless ``is_keyed``, the pointer file names no chat, and the chat is an ordinary one. Pruning keeps
-    ``kept_recurrences`` ended recurrences."""
+    ``kept_recurrences`` ended recurrences. The manager messages agents through ``messenger`` when it is given."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
     recurring_chats = RecurringChatsFile(
@@ -13196,6 +13197,7 @@ def _recurring_chat(
         auto_open=auto_open,
         background_tasks=background_tasks,
         kept_recurrences=kept_recurrences,
+        **({} if messenger is None else {"messenger": messenger}),
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -13404,6 +13406,34 @@ def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_
         in_flight=None,
         abandoned_requests=(),
     )
+
+
+@pytest.mark.parametrize(
+    ("reported_model_id", "option_id"), [("claude-opus-5-5", "opus[1m]"), ("claude-opus-4-8[1m]", "claude-opus-4-8")]
+)
+def test_a_recurrence_puts_the_next_agent_on_the_option_the_previous_agents_reported_model_matches(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reported_model_id: str,
+    option_id: str,
+) -> None:
+    """Spec section 7.1: the chat's model carries. Claude's status line records the model as Claude reports it, which
+    is not the catalog option's id, so the next agent is put on the option that id matches."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    messenger = RecordingMngrMessenger()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, messenger=messenger)
+    state_path = get_model_state_path(HarnessType.CLAUDE, chat.manager._get_agent_state_dir(chat.chat_id))
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps({"model": reported_model_id, "effort": "high", "fast": False}))
+    try:
+        answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    next_id = answer.answer.agent_id
+    sends_to_the_next_agent = [message for agent_id, message in messenger.sent if agent_id == next_id]
+    assert sends_to_the_next_agent == [f"/model {option_id}", "/effort high", "/fast off"]
 
 
 def _start_recurrence_in_the_background(
