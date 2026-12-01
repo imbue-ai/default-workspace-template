@@ -361,6 +361,7 @@ interface FakeSpeechModels {
   progressQueryKey(): readonly unknown[];
   request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
   probe(): Promise<{ isDownloaded: boolean; totalBytes: number; isAtHand: boolean }>;
+  fallBackProbeQueryKey(): readonly unknown[];
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
 
@@ -2980,6 +2981,7 @@ describe("MessageInput dictation", () => {
   const CHAT = "agent-dictating";
   const LOAD_KEY = ["speech-model", "moonshine-base"];
   const PROGRESS_KEY = ["speech-model-progress", "moonshine-base"];
+  const FALL_BACK_PROBE_KEY = ["speech-model-fall-back-probe", "moonshine-base"];
   const LOADED: SpeechModel = { engineId: "moonshine-base" };
 
   /** The page's speech models over the test's query client, standing in for the worker. */
@@ -3003,6 +3005,7 @@ describe("MessageInput dictation", () => {
       progressQueryKey: () => PROGRESS_KEY,
       request: vi.fn(() => mocks.voiceQueryClient.query(loadQueryOptions())),
       probe: () => mocks.speechModelProbe(),
+      fallBackProbeQueryKey: () => FALL_BACK_PROBE_KEY,
       discover: vi.fn(() => discovered),
     };
   }
@@ -3525,6 +3528,31 @@ describe("MessageInput dictation", () => {
       mocks.speechModels.loads[0].resolve(LOADED);
       await settled();
       expect(mocks.dictation!.start).toHaveBeenCalledTimes(1);
+    });
+
+    it("follows what a load costs once the page has to load a model that was at hand by itself", async () => {
+      const { render } = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
+      expect(micState(render())).toBe("ready");
+      // The page's speech models have fallen back to the page's own worker, whose store is still to answer.
+      mocks.voiceQueryClient.setQueryData(FALL_BACK_PROBE_KEY, null);
+      await settled();
+      const unknown = render();
+      expect(micState(unknown)).toBe("load-needed");
+      expect(mic(unknown).attrs!["data-hover-tooltip"]).toMatch(/^Dictate once the speech model has loaded \(/);
+      // The store answers: for this page the model is a download.
+      mocks.voiceQueryClient.setQueryData(FALL_BACK_PROBE_KEY, {
+        isDownloaded: false,
+        totalBytes: 66_910_619,
+        isAtHand: false,
+      });
+      await settled();
+      const tree = render();
+      expect(micState(tree)).toBe("load-needed");
+      expect(findByClass(tree, "dictation-setup-badge")).toBeDefined();
+      expect(mic(tree).attrs!["data-hover-tooltip"]).toMatch(/^Dictate after a one-time .+ download \(/);
+      // A press shows the load as the page's own, label and all.
+      pressMic(render);
+      expect(isLoadShown(render())).toBe(true);
     });
 
     it("asks for a model that was at hand like any other while a download of it runs unwatched", async () => {
