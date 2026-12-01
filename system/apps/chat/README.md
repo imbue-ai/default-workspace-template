@@ -1775,9 +1775,9 @@ as shown, since a window for each is worse than missing one.
 
 A recurring chat (above) is owed its window again at every recurrence, the
 first included: each commit asks the same reactor (`request_open_again`), which
-drops the chat from the ledger and holds the open as it holds a labeled chat's,
-so recurrences that pass while nobody is connected raise it once. Its agent
-carries no label, so an open still owed when this app restarts is not raised.
+drops the chat from the ledger and owes it its window again, held as a labeled
+chat's is, so recurrences that pass while nobody is connected raise it once,
+and one still owed when this app restarts is raised when a client connects.
 The window earns the chat no protection from the memory guard.
 
 ## Dictation
