@@ -3,7 +3,7 @@
 ``mngr create`` starts the pinned ``claude`` on a private tmux server, talking to a stand-in model
 (``StandInAnthropicApi``). The first turn replies with a bare URL, which the terminal draws as a link. The second
 turn makes one tool call, and the stand-in holds the request that follows it, so the turn stays in flight with the
-first reply still on screen above the second message: the moment an old reply used to come back as the draft.
+first reply still on screen above the second message, where the reader must find no draft.
 """
 
 from __future__ import annotations
