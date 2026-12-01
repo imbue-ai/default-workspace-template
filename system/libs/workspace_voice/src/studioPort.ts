@@ -5,9 +5,24 @@
  * which the client takes for a lost worker.
  */
 
-import type { StudioVoiceBridge, StudioVoiceConnection, StudioVoiceRequest } from "./studioBridge";
+import { describeError } from "./download";
+import type {
+  StudioVoiceBridge,
+  StudioVoiceConnection,
+  StudioVoiceRefusal,
+  StudioVoiceRequest,
+} from "./studioBridge";
 import type { EngineWorkerPort } from "./workerClient";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
+
+/** What the app answered a ``connect`` with, or null for an answer that is neither a connection nor a refusal. */
+function readConnectAnswer(answer: unknown): StudioVoiceConnection | StudioVoiceRefusal | null {
+  if (typeof answer !== "object" || answer === null) return null;
+  const { ok, reason, post, close } = answer as Record<string, unknown>;
+  if (ok === false) return { ok, reason: typeof reason === "string" ? reason : "no reason given" };
+  if (ok !== true || typeof post !== "function" || typeof close !== "function") return null;
+  return answer as StudioVoiceConnection;
+}
 
 export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVoiceRequest): EngineWorkerPort {
   let connection: StudioVoiceConnection | null = null;
@@ -43,15 +58,23 @@ export function openStudioVoicePort(bridge: StudioVoiceBridge, request: StudioVo
   // A turn later, so the port's owner has put its handlers on before anything can reach them.
   void Promise.resolve()
     .then(() => bridge.connect(request, hear, () => undefined))
-    .then((answer) => {
-      if (!answer.ok) {
-        fail(`The speech service refused the connection (${answer.reason})`);
-        return;
-      }
-      connection = answer;
-      const posted = waiting;
-      waiting = [];
-      for (const message of posted) answer.post(message);
-    });
+    .then(
+      (raw: unknown) => {
+        const answer = readConnectAnswer(raw);
+        if (answer === null) {
+          fail("The speech service answered the connection with something unreadable");
+          return;
+        }
+        if (!answer.ok) {
+          fail(`The speech service refused the connection (${answer.reason})`);
+          return;
+        }
+        connection = answer;
+        const posted = waiting;
+        waiting = [];
+        for (const message of posted) answer.post(message);
+      },
+      (error: unknown) => fail(`The speech service could not be reached (${describeError(error)})`),
+    );
   return port;
 }
