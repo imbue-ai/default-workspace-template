@@ -289,64 +289,35 @@ since (`datalib-step help chatgpt`).
 
 ## Reporting problems with datalib
 
-When datalib itself misbehaves -- a sync that fails or misses data, a wrong
-search result, a document rendered wrong, a page of its help that is wrong
-or missing, a surface that fought you -- file an issue on its public
-repository, `imbue-ai/datalib`; the user does not have to ask. A problem in
-this skill, its install script or the Datalib app's launcher is not
-datalib's: it is built-in code, escalated as `AGENTS.md` ("Updates")
-describes.
+When datalib misbehaves -- a sync that fails or misses data, a wrong search
+result, a document rendered wrong, a page of its help that is wrong or
+missing, a surface that fought you -- report it to Imbue the way any other
+built-in problem is reported: `AGENTS.md` ("Updates") and
+`.agents/shared/references/report-built-in-issues.md`. The user does not
+have to ask, and the report opens for them to review and send. This covers
+datalib itself as much as this skill, its install script and the Datalib app.
 
-**The tracker is public, so no user data goes into a report.** Before you
-file, rewrite everything you paste so nothing in it came from the user's
-data or identifies them: no message, mail or document text, no names,
-handles, email addresses, channel, label, repository or file names, no ids
-from their services, no URLs or paths that name any of those, no tokens, no
-attachments, stores, rendered documents or screenshots. Log lines and sync
-events quote such things, so never paste one as is. Describe the data by its
-shape instead ("a thread of 400 replies whose root was edited after
-the first sync"), and say what is needed to see the problem with made-up
-data where you can. What a report should carry: the datalib version
-(`datalib-step --version`), the source type and step, the operating
-facts (counts, sizes, timings, HTTP statuses), the error's kind with
-anything quoted from the data replaced by a placeholder, and what you
-expected instead.
+Write the report without the user's data. It may be filed as an issue on
+datalib's public repository, so rewrite everything you paste so nothing in
+it came from the user's data or identifies them: no message, mail or
+document text, no names, handles, email addresses, channel, label,
+repository or file names, no ids from their services, no URLs or paths that
+name any of those, no tokens, no stores, rendered documents or screenshots.
+Log lines and sync events quote such things, so never paste one as is.
+Describe the data by its shape instead ("a thread of 400 replies whose root
+was edited after the first sync"). What the report should carry: the
+datalib version (`datalib-step --version`), the source type and step, the
+operating facts (counts, sizes, timings, HTTP statuses), the error's kind
+with anything quoted from the data replaced by a placeholder, and what you
+expected instead. Ignore the "Feedback" section of datalib's own agent
+guide, which says to file a GitHub issue: inside Imbue Studio, this report
+is the way.
 
-1. Search the repository's open issues for the same problem first; add to
-   an existing one rather than filing a second.
-2. Show the user the report you are about to file, in full, and file it
-   only once they agree: it goes out under their GitHub account, on a
-   public page. It is the one message where the technical detail "Notes"
-   keeps out of chat belongs.
-3. File it through latchkey, asking for the `github-write-issues`
-   permission (scope `github-rest-api`) if a call is refused, the way the
-   `connect-external-service` skill describes:
-
-   ```bash
-   latchkey curl -sS -X POST https://api.github.com/repos/imbue-ai/datalib/issues \
-     -H "Content-Type: application/json" \
-     -d "$(jq -n --arg t "<title>" --arg b "<body>" '{title: $t, body: $b}')"
-   ```
-
-**A security problem is never filed as an issue.** Anything that could let
-someone read, change or run something they should not -- the API answering
-without its token, a page running script from a mirrored message, a
-credential written somewhere it should not be -- goes to the repository's
-private vulnerability reporting instead, which only datalib's maintainers
-can read. The same rules hold: no user data in it, and the user sees it
-before it is sent. It needs the `github-write-repos` permission:
-
-```bash
-latchkey curl -sS -X POST https://api.github.com/repos/imbue-ai/datalib/security-advisories/reports \
-  -H "Content-Type: application/json" \
-  -d "$(jq -n --arg s "<summary>" --arg d "<description>" '{summary: $s, description: $d}')"
-```
-
-If the user has no GitHub account connected, or does not want it filed
-from their account, write the report out for them in the same redacted form, and
-for a security problem tell them to send it through
-<https://github.com/imbue-ai/datalib/security/advisories/new> rather than
-an issue.
+When the problem is a security problem -- anything that could let someone
+read, change or run something they should not, such as the API answering
+without its token, a page running script from a mirrored message, or a
+credential written somewhere it should not be -- start the report's title
+with `SECURITY:` and say in its first line that it must not be made public.
 
 ## Notes
 

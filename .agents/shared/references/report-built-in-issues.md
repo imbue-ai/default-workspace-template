@@ -1,7 +1,7 @@
 # Reporting built-in issues to imbue
 
 How to hand imbue a diagnosis of a defect in built-in code (mngr, vendored code,
-the initial template, or anything an `update-self:` merge brought in). You do not
+the initial template, datalib, or anything an `update-self:` merge brought in). You do not
 submit it yourself: the POST below makes the desktop app open a pre-filled "report
 a bug" modal, and the user reviews and submits it, so the human gates the send.
 
@@ -15,7 +15,7 @@ DESCRIPTION="$(cat <<'EOF'
 
 ---- 1. <short title of the first issue> ----
 Root cause: <file:line and what is wrong>
-Classification: built-in (<mngr / template / update-self>), <fixable here | needs a change in mngr | needs a new desktop-app version>
+Classification: built-in (<mngr / template / datalib / update-self>), <fixable here | needs a change in mngr | needs a new desktop-app version>
 Fix: <what you changed, or why it cannot be fixed from here>
 
 ---- 2. <short title of the second issue> ----
