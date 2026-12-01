@@ -15834,8 +15834,9 @@ def test_a_call_for_a_key_whose_chat_is_gone_drops_its_entry_and_creates_a_chat_
 def test_a_call_for_a_key_whose_chat_a_fresh_listing_still_shows_keeps_its_entry_and_creates_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: an agent the chat moved to, which mngr still lists under the chat's label, means the chat app
-    is behind, not that the chat is gone; the call is answered as one whose chat this chat app does not list."""
+    """Spec section 8.4: an agent labelled as the chat's, which mngr still lists, means the chat is not gone, though the
+    agent it runs on is not listed either; the call keeps the entry, and is answered as one whose chat this chat app
+    does not list."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     successor_id = f"agent-{uuid4().hex}"
 
