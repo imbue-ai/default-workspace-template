@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import type { StudioVoiceRequest } from "./studioBridge";
+import { openStudioVoicePort } from "./studioPort";
+import { fakeStudioBridge } from "./testing/studioBridge";
+import type { EngineWorkerPort } from "./workerClient";
+import type { WorkerMessage } from "./workerProtocol";
+
+const REQUEST: StudioVoiceRequest = {
+  protocol: 1,
+  engine: { id: "moonshine-base", repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" },
+};
+
+/** A port over a fake bridge, with everything it hands its owner recorded. */
+function open() {
+  const studio = fakeStudioBridge();
+  const port = openStudioVoicePort(studio.bridge, REQUEST);
+  const heard: WorkerMessage[] = [];
+  const errors: string[] = [];
+  port.onmessage = (event) => void heard.push(event.data);
+  port.onerror = (event) => void errors.push(event.message);
+  return { studio, port: port as EngineWorkerPort, heard, errors };
+}
+
+async function settled(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+describe("a port over the studio voice bridge", () => {
+  it("connects for the request it was given, and hands on what the service says", async () => {
+    const { studio, heard, errors } = open();
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    expect(studio.connection().request).toEqual(REQUEST);
+    studio.connection().accept();
+    await settled();
+    studio.connection().say({ type: "hello", loaded: null });
+    studio.connection().say({ type: "ready", engineId: "moonshine-base" });
+    expect(heard).toEqual([
+      { type: "hello", loaded: null },
+      { type: "ready", engineId: "moonshine-base" },
+    ]);
+    expect(errors).toEqual([]);
+  });
+});
