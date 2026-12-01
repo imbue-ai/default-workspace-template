@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,7 @@ from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
+from imbue.chat.testing import EventsReader
 from imbue.chat.testing import FakeHandoffWorkspace
 from imbue.chat.testing import genuine_user_turn
 from imbue.chat.testing import write_failing_mngr_binary
@@ -401,6 +403,38 @@ def test_a_message_carrying_the_opening_words_that_is_no_user_turn_is_not_the_op
     )
     assert in_flight.told == [("undone", not_taken.answer), ("ended", not_taken)]
     assert workspace.clock >= OPENING_ACCEPTANCE_SECONDS
+
+
+def test_a_turn_with_no_time_it_can_read_begins_the_recurrence_when_the_look_that_found_it_read_the_transcript(
+    tmp_path: Path,
+) -> None:
+    """Spec section 5.2, step 7: a recurrence begins when its agent takes the opening message, which is the time the
+    harness wrote on the turn. For a turn that carries none, it is the time of the look at the transcript that found
+    the turn: later than the delivery, and earlier than the commit, which here takes five seconds."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+    workspace = in_flight.workspace
+    opening_turn = {
+        key: value
+        for key, value in genuine_user_turn(in_flight.replacement.call.opening_message, "turn-opening").items()
+        if key != "timestamp"
+    }
+    turn_shown_after_seconds = 1.0
+    begun_at: list[datetime] = []
+
+    def transcript_showing_the_turn_late(agent_info: AgentInfo) -> EventsReader:
+        is_shown = agent_info.id == in_flight.replacement.handoff.next_agent_id
+        return EventsReader([opening_turn] if is_shown and workspace.clock >= turn_shown_after_seconds else [])
+
+    _replacement_runner(
+        in_flight,
+        deliver=workspace.deliver,
+        ensure_watcher=transcript_showing_the_turn_late,
+        now=lambda: _NOW + timedelta(seconds=workspace.clock),
+        record_message_sent=lambda chat_id: workspace.sleep(5.0),
+        close_replacement_started=lambda key, request_id, started, started_at: begun_at.append(started_at),
+    ).replace_chat_agent(in_flight.replacement)
+
+    assert begun_at == [_NOW + timedelta(seconds=turn_shown_after_seconds)]
 
 
 _SIGNED_OUT: Final[RecurrenceRefused] = RecurrenceRefused(
