@@ -1741,8 +1741,8 @@ def _as_left_by_a_refused_pick(workspace: FakeHandoffWorkspace, first: str, succ
 def test_a_switch_that_finds_its_retiring_entry_closed_measures_and_writes_it_no_second_time(
     tmp_path: Path,
 ) -> None:
-    """A retry after a refused pick: the entry keeps the end and the count the first attempt recorded, and the
-    switch goes on from tracking the successor."""
+    """A retry after a refused pick: the retiring agent is stopped again, the entry keeps the end and the count the
+    first attempt recorded, and the switch goes on from tracking the successor."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     _as_left_by_a_refused_pick(workspace, first, successor)
     journal = _SwitchJournal(workspace=workspace, first=first, successor=successor)
@@ -1754,6 +1754,7 @@ def test_a_switch_that_finds_its_retiring_entry_closed_measures_and_writes_it_no
         "2:successor active since T+0"
     )
     assert journal.read() == [
+        _STOP_NOTED,
         _EARLIER_SUCCESSOR_TRACKED,
         "asked successor for model gpt-6-astra, effort high, fast False",
         f"record [{adopted}] phase=switching held=[] delivered=[] prompted=False",
