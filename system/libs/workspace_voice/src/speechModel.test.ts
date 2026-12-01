@@ -465,6 +465,23 @@ describe("discovering what the workspace's worker holds", () => {
     withoutChannel.port().say(READY);
     await expect(quiet).resolves.toEqual(LOADED);
   });
+
+  it("loads the model all the same when the workspace's other pages cannot be told, and says so once", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { models, port, createChannel } = harness();
+      createChannel.mockImplementation(() => {
+        throw new Error("no channel here");
+      });
+      const requested = models.request(OPTIONS);
+      port().say(READY);
+      await expect(requested).resolves.toEqual(LOADED);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("no channel here"));
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe("what a load of the model would cost", () => {

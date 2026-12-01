@@ -421,7 +421,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     request(options) {
       // The other pages are told once it is known which engine is asked, and the load does not wait on that: it is
       // in flight from the ask, so a surface shows it from the press that asked, whatever is still being learnt.
-      void withTransport(options.engineId, (transport) => announce(options, transport));
+      withTransport(options.engineId, (transport) => announce(options, transport)).catch((error: unknown) =>
+        console.warn(`The workspace's other pages could not be told of the speech model: ${describeError(error)}`),
+      );
       return queryClient.query(loadQueryOptions(options));
     },
     probe: (options) => withTransport(options.engineId, (transport) => transport.probe(options)),
