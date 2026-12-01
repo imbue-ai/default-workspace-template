@@ -4130,7 +4130,8 @@ class AgentManager:
     def _kept_send_delivery(self, capabilities: HandoffCapabilities, chat_id: ChatId) -> HeldSendDelivery:
         """How a send kept for a chat being created reaches the agent it landed as: the first one a seeded chat's
         agent takes carries the conversation the chat opened on when its launch brought none, as that send does
-        through the message route (``carry_pending_seed``)."""
+        through the message route (``carry_pending_seed``). A late answer is dropped first, as every held send's is
+        (``_deliver_unless_late_answer``), so the conversation goes with the next send instead."""
         delivery = self._held_send_delivery()
         return delivery.model_copy_update(
             to_update(
@@ -4144,6 +4145,8 @@ class AgentManager:
     def _deliver_carrying_pending_seed(
         self, capabilities: HandoffCapabilities, chat_id: ChatId, agent_info: AgentInfo, text: str, message_id: str
     ) -> SendOutcome:
+        if self.drop_late_answer(chat_id, text):
+            return SendOutcome.OK
         return self.carry_pending_seed(
             chat_id, agent_info.harness, text, lambda carried: capabilities.deliver(agent_info, carried, message_id)
         )
