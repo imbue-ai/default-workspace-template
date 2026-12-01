@@ -990,13 +990,16 @@ class RecurrenceRunner:
         """The work after the commit (spec section 5.2, step 8), in its order: the held sends, the window, the
         workers, pruning. It runs once the call is answered, and nothing in it can fail the call."""
         handoff = replacement.handoff
-        try:
-            self._deps.update_record(replacement.chat_id, handoff.handoff_id, _without_held_background_task_reports)
-            self._replacement.deliver_held_sends(replacement.chat_id, handoff.handoff_id, handoff.next_agent_id)
-        except (HandoffCancelledError, ReplacementStepError, ChatRecordError, OSError) as e:
-            logger.warning(
-                "Recurring chat {}: the sends held during the call were not all delivered: {}", replacement.key, e
-            )
+        if not _is_cleared_after_its_held_sends(self._deps.read_record(replacement.chat_id), handoff.handoff_id):
+            try:
+                self._deps.update_record(
+                    replacement.chat_id, handoff.handoff_id, _without_held_background_task_reports
+                )
+                self._replacement.deliver_held_sends(replacement.chat_id, handoff.handoff_id, handoff.next_agent_id)
+            except (HandoffCancelledError, ReplacementStepError, ChatRecordError, OSError) as e:
+                logger.warning(
+                    "Recurring chat {}: the sends held during the call were not all delivered: {}", replacement.key, e
+                )
         self._deps.request_window(replacement.chat_id)
         self._deps.stop_workers(replacement.chat_id)
         self._deps.prune(replacement.chat_id)
@@ -1181,6 +1184,14 @@ def _successor_creation(replacement: RecurrenceReplacement) -> SuccessorCreation
             recurrence_id=recurrence_id_of_first_agent(handoff.next_agent_id), recurrence_seq=replacement.recurrence
         ),
     )
+
+
+@pure
+def _is_cleared_after_its_held_sends(record: ChatRecord | None, handoff_id: str) -> bool:
+    """Whether a record that remains no longer carries the replacement: one is cleared off its record only once
+    every send it held was delivered (``ReplacementSteps.deliver_held_sends``). A record that is gone took the sends
+    with it."""
+    return record is not None and (record.handoff is None or record.handoff.handoff_id != handoff_id)
 
 
 @pure

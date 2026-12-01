@@ -16966,3 +16966,30 @@ def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_mess
 
     stamp = stamps.read().get(left.chat_id)
     assert stamp is not None and stamp >= started_at
+
+
+def test_finishing_a_commit_whose_held_sends_were_delivered_before_the_restart_warns_of_no_undelivered_send(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
+) -> None:
+    """A replacement is cleared off a record that remains only once every send it held was delivered, so the work
+    after a commit finished on such a record has nothing held to deliver, and nothing to warn of."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        chat_id=chat_id,
+        is_call_on_record=False,
+        is_next_agent_on_record=True,
+        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
+        next_agent_events=[_GENUINE_TURN],
+    )
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert not any("were not all delivered" in line for line in loguru_records)
