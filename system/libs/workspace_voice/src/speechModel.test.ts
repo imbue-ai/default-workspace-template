@@ -1,7 +1,7 @@
 import { QueryObserver, environmentManager, onlineManager } from "@tanstack/query-core";
 import type { QueryClient } from "@tanstack/query-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pageWorkerTransport } from "./engineTransport";
+import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
 import { NO_FILE_STORE } from "./fileStore";
 import {
   createSpeechModels,
@@ -12,6 +12,7 @@ import {
 } from "./speechModel";
 import type { SpeechModel, SpeechModelChannel, SpeechModels } from "./speechModel";
 import type { PageDictationOptions } from "./support";
+import { fakeStudioBridge } from "./testing/studioBridge";
 import { EngineLoadError, EngineWorkerLostError, connectEngineWorker } from "./workerClient";
 import type { EngineWorkerPort } from "./workerClient";
 import { createWorkerHost } from "./workerHost";
@@ -87,6 +88,47 @@ function harness({ isShared = true, hasChannel = true }: { isShared?: boolean; h
   const loadState = () => queryClient.getQueryState<SpeechModel>(models.loadQueryOptions(OPTIONS).queryKey);
   const progress = () => queryClient.getQueryData(models.progressQueryKey(OPTIONS));
   return { queryClient, models, ports, port, channel, createChannel, loadState, progress };
+}
+
+/** A page an app embeds and offers its speech service to: the app's bridge is the test's to answer, and the
+ *  page's own worker, which the page falls back to, is ports the test answers as before. */
+function studioHarness() {
+  const queryClient = createVoiceQueryClient();
+  const studio = fakeStudioBridge();
+  const pagePorts: FakePort[] = [];
+  const channel = new FakeChannel();
+  const probeDownload = vi.fn(async () => ({ isDownloaded: false, totalBytes: 66_910_619 }));
+  const pageWorker = pageWorkerTransport({
+    isShared: true,
+    probeDownload,
+    openPort: () => {
+      const port = new FakePort();
+      pagePorts.push(port);
+      return port;
+    },
+  });
+  const models = createSpeechModels({
+    queryClient,
+    chooseTransport: (engineId) =>
+      chooseEngineTransport(engineId, {
+        bridge: studio.bridge,
+        pageWorker,
+        engineIdentity: (id) => ({ id, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" }),
+      }),
+    pageWorker,
+    connect: connectEngineWorker,
+    createChannel: () => channel,
+  });
+  /** The app answers the page's first question with an offer of its service. */
+  const offer = async (answer: { isLoaded?: boolean; downloadBytes?: number } = {}): Promise<void> => {
+    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0, ...answer });
+    await settled();
+  };
+  /** The page's newest port to its own worker. */
+  const pagePort = (): FakePort => pagePorts[pagePorts.length - 1];
+  const loadState = () => queryClient.getQueryState<SpeechModel>(models.loadQueryOptions(OPTIONS).queryKey);
+  const progress = () => queryClient.getQueryData(models.progressQueryKey(OPTIONS));
+  return { queryClient, models, studio, pagePorts, pagePort, channel, probeDownload, offer, loadState, progress };
 }
 
 /** A surface's view of the engine's load: an observer that fetches nothing itself, and each state it was told. */
@@ -392,6 +434,24 @@ describe("what a load of the model would cost", () => {
     expect(await models.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
     // Asking connects to nothing.
     expect(ports).toEqual([]);
+  });
+
+  it("is what the app says, where the app serves the page: asked once, and nothing started by asking", async () => {
+    const { models, studio, pagePorts, offer } = studioHarness();
+    const first = models.probe(OPTIONS);
+    const second = models.probe(OPTIONS);
+    await offer({ downloadBytes: 0 });
+    expect(await first).toEqual({ isDownloaded: true, totalBytes: 0, isAtHand: true });
+    expect(await second).toEqual(await first);
+    expect(studio.describes.length).toBe(1);
+    expect(studio.connects).toEqual([]);
+    expect(pagePorts).toEqual([]);
+
+    // An app that has the engine's files still to fetch says how much, and the load is told of as a download.
+    const unbundled = studioHarness();
+    const probed = unbundled.models.probe(OPTIONS);
+    await unbundled.offer({ downloadBytes: 66_910_619 });
+    expect(await probed).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
   });
 });
 
