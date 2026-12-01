@@ -301,9 +301,23 @@ http(s) origin (a scheme, a host and at most a port): the value is written into
 caddy's matchers, so anything else is read as no web client, the share comes up
 without one, and the gateway's log says so.
 
-`share_gateway/web_client.py` holds the paths, the mark's name and what the
-permission check allows. `system/test_web_client_routes.py` holds them to what
-the shell serves and what its request guard reads.
+The frame's session cookie is kept in one partition for every account the
+browser signs in to on the web client, so it says nothing about which account
+the page now shows: after a switch it still holds the account before. The page
+therefore names its account on every address it loads in a frame, as the query
+parameter `imbue_expected_user_id`. A page load that names an account whose
+session the browser does not hold (someone else's, or none) is sent through the
+broker again, with the account passed on as `expected_user_id`; the broker
+signs in whoever the connector's session is, which is the page's account, and
+asks no "Continue as" when that is the account named. A page load whose session
+is the named account's is sent on to the same address without the parameter.
+The parameter never admits anything: the address the page lands on is verified
+like any other, and a request that is not a page load ignores it.
+
+`share_gateway/web_client.py` holds the paths, the mark's name, the account
+parameter and what the permission check allows.
+`system/test_web_client_routes.py` holds them to what the shell serves and what
+its request guard reads.
 
 ## The machine origin
 

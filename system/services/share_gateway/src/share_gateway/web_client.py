@@ -23,7 +23,16 @@ origin in three ways. Only the owner's session opens it: ``/_auth/verify`` refus
 there, whatever their grant. Caddy answers the browser's permission check for every path of it, with the headers a
 signed request carries. And every answer names the three headers the page verifies an answer by, which a browser
 otherwise hides from a page of another origin. It serves no workspace route, so it gets no mark.
+
+Every account the browser signs in to on the web client shares the one partition the frame's session cookie is kept
+in, so that cookie says nothing about which account the page is now showing. The page therefore names its account on
+every address it loads in a frame (``EXPECTED_USER_ID_PARAMETER``). A page load whose session is not that account's
+is sent through the broker again, which signs in whoever the connector's session is, the page's account; one whose
+session is that account's is sent on to the same address without the parameter. Neither admits anything: the
+address the page lands on is verified as any other.
 """
+
+from urllib.parse import unquote
 
 # The workspace routes, on whichever internal app serves them. ``system/test_web_client_routes.py`` holds this and
 # the constants below to what the shell serves and its request guard reads.
@@ -53,6 +62,34 @@ MACHINE_ORIGIN_ALLOWED_HEADERS = (
 )
 # The headers of an answer that carry its signature, which the page reads to verify it.
 MACHINE_ORIGIN_EXPOSED_HEADERS = "Content-Digest, Signature, Signature-Input"
+
+# The query parameter the web client names its account with on an address it loads in a frame
+# (``EXPECTED_USER_ID_PARAMETER`` in the mngr repo's apps/minds/frontend/src/platform/web/workspace/addresses.ts).
+EXPECTED_USER_ID_PARAMETER = "imbue_expected_user_id"
+
+
+def split_expected_user_id(
+    # The path and query of the request being verified, as caddy forwards it.
+    forwarded_uri: str,
+) -> tuple[str | None, str]:
+    """The account the web client named on the address (None when it named none), and the address without it.
+
+    Every other part of the query is kept byte for byte, so the address the page is sent on to is the one it asked
+    for."""
+    path, separator, query = forwarded_uri.partition("?")
+    if not separator:
+        return None, forwarded_uri
+    expected_user_id: str | None = None
+    kept_parts: list[str] = []
+    for part in query.split("&"):
+        name, _, value = part.partition("=")
+        if unquote(name) == EXPECTED_USER_ID_PARAMETER:
+            expected_user_id = unquote(value) or expected_user_id
+        else:
+            kept_parts.append(part)
+    if expected_user_id is None:
+        return None, forwarded_uri
+    return expected_user_id, f"{path}?{'&'.join(kept_parts)}" if kept_parts else path
 
 
 def is_web_client_route_request(
