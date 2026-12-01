@@ -115,6 +115,7 @@ from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
+from imbue.chat.chat_recurrences import RecurrenceNotReadyError
 from imbue.chat.chat_recurrences import RecurrenceRefusalReason
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
@@ -15860,6 +15861,42 @@ def test_a_call_for_a_key_whose_chat_a_fresh_listing_still_shows_keeps_its_entry
         manager.stop()
 
     assert "not one this chat app lists" in answer.answer.detail
+    assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
+
+
+def _listing_of_the_chats_own_agent(tmp_path: Path) -> Callable[[ChatId], Sequence[AgentInfo]]:
+    """A fresh listing that shows the chat's first agent, which a chat of one agent runs on."""
+
+    def listing_of(chat_id: ChatId) -> Sequence[AgentInfo]:
+        return (
+            AgentInfo(
+                id=str(chat_id),
+                name="Morning-digest",
+                state="STOPPED",
+                agent_state_dir=tmp_path / "agents" / chat_id,
+                claude_config_dir=tmp_path / "claude_config",
+            ),
+        )
+
+    return listing_of
+
+
+def test_a_call_whose_chats_active_agent_mngr_lists_but_the_chat_app_does_not_track_is_told_to_ask_again(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fresh listing shows the chat's active agent, so only the chat app's view lags mngr: nothing is touched, and
+    the caller is told to ask again, as before mngr's agents are read, rather than that the call failed."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store, _chat_id = _key_whose_chat_is_gone(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_listing_of_the_chats_own_agent(tmp_path)
+    )
+    entry_before = store.read().chats[_DIGEST_KEY]
+    try:
+        with pytest.raises(RecurrenceNotReadyError):
+            manager.new_recurrence(_DIGEST_KEY, _digest_call())
+    finally:
+        manager.stop()
+
     assert store.read().chats[_DIGEST_KEY] == entry_before and not argv_log.exists()
 
 

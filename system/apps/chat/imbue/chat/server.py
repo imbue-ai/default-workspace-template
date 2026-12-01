@@ -122,6 +122,7 @@ from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceFailed
 from imbue.chat.chat_recurrences import RecurrenceInterruptedError
+from imbue.chat.chat_recurrences import RecurrenceNotReadyError
 from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_settings import ChatSettings
@@ -3248,7 +3249,7 @@ def _new_recurrence_endpoint(key: str) -> Response:
         answer = agent_manager.new_recurrence(recurring_chat_key, call)
     except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
         return _invalid_recurrence_request_response(e)
-    except RecurrenceInterruptedError as e:
+    except (RecurrenceInterruptedError, RecurrenceNotReadyError) as e:
         return error_response(str(e), 503)
     return _recurrence_answer_response(answer)
 
