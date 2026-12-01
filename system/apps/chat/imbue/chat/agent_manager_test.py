@@ -16791,3 +16791,84 @@ def test_a_commit_made_at_start_notes_the_secret_requests_pending_then_and_the_p
 
     assert settled is not None
     assert sorted(settled.abandoned_requests) == sorted((permission_request_id, secret_request_id))
+
+
+class _FirstCallLeftInFlight(FrozenModel):
+    """A key whose first call an earlier process of the chat app left in flight, and the manager built over it."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    manager: AgentManager
+    pointer_store: InMemoryRecurringChatsStore
+    chat_id: ChatId
+    chat_folder: Path
+    call: RecurrenceCall
+
+
+def _first_call_left_in_flight(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    *,
+    agent_events: list[dict[str, Any]] | None,
+    auto_open: AutoOpenReactor | None = None,
+) -> _FirstCallLeftInFlight:
+    """A key's entry with its first call in flight, the chat's folder the create wrote its settings into, and the
+    chat's first agent listed by mngr with ``agent_events`` as its transcript, unless they are None. The manager is
+    built with mngr listing exactly that agent, raising windows through ``auto_open`` when it is given, and is not
+    started."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    call = _digest_call(request_id=_LEFT_REQUEST_ID)
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={_DIGEST_KEY: entry_of_first_call_in_flight(call, chat_id)})
+    )
+    chat_folder = tmp_path / "chats" / chat_id
+    chat_folder.mkdir(parents=True)
+    (chat_folder / "fast_mode.json").write_text("{}")
+    labels = {
+        "display_name": _DIGEST_CHAT_TITLE,
+        "routine": "morning-digest",
+        "account": _signed_in_anthropic_account(),
+        RECURRENCE_ID_LABEL_KEY: f"recurrence-{chat_id}",
+        RECURRENCE_SEQ_LABEL_KEY: "1",
+    }
+    listing = [] if agent_events is None else [_listed_agent(tmp_path, chat_id, _DIGEST_CHAT_NAME, labels)]
+    manager, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=pointer_store,
+        chat_record_store=FileChatRecordStore(root=tmp_path / "chats"),
+        agent_lister=lambda: listing,
+        auto_open=auto_open,
+    )
+    sender = _LoggingSender(mngr=mngr)
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: EventsReader(agent_events or []),
+            drain_to_composer=lambda agent_info: "",
+            deliver=sender.deliver,
+        )
+    )
+    return _FirstCallLeftInFlight(
+        manager=manager, pointer_store=pointer_store, chat_id=chat_id, chat_folder=chat_folder, call=call
+    )
+
+
+def test_a_restart_that_finds_a_keys_first_call_made_no_agent_removes_its_entry_and_the_chats_folder(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, the last row: no chat was made, so the key has no entry again, and the folder the create
+    wrote the chat's settings into goes too."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _first_call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, agent_events=None)
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert settled is None
+    assert not left.chat_folder.exists()
