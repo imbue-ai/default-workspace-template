@@ -3536,6 +3536,53 @@ def test_run_creation_delivers_the_sends_held_while_it_ran_in_order_after_its_fi
     assert not agent_manager.hold_send_for_chat_being_created(ChatId("test-id"), "m-3", "x", HeldSendOrigin.CLIENT)
 
 
+def test_a_late_answer_kept_while_a_chat_is_created_is_dropped_as_the_other_held_sends_are(
+    broadcaster: WebSocketBroadcaster, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Spec section 7.3: every hand-over of a held send drops the answer to a request a previous recurrence of the
+    chat left pending, so a send kept while the chat's agent is created is no exception. A send kept beside it is
+    delivered."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    chat_id = ChatId("test-id")
+    request_id = f"perm-{uuid4().hex}"
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(
+            chats={
+                _DIGEST_KEY: RecurringChatEntry(
+                    chat_id=chat_id,
+                    recurrence=1,
+                    started_at=datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc),
+                    last_request=None,
+                    in_flight=None,
+                    abandoned_requests=(request_id,),
+                )
+            }
+        )
+    )
+    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", recurring_chats_store=pointer_store)
+    _seed_creating_chat(manager, chat_id, "Chat 1")
+    manager.hold_send_for_chat_being_created(
+        chat_id, "m-answer", _permission_answer(request_id), HeldSendOrigin.SCRIPT
+    )
+    manager.hold_send_for_chat_being_created(chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+    delivered: list[str] = []
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: ListTranscriptReader([]),
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: delivered.append(message_id) or SendOutcome.OK,
+        )
+    )
+
+    # Labels the chat was created under, so it lands as it is, with nothing to rename or move.
+    labels = {"display_name": "Chat 1", "account": "acct-1"}
+
+    manager._run_creation(chat_id, "test-id", "test-agent", ["true"], tmp_path, labels, HarnessType.CLAUDE)
+
+    assert delivered == ["m-held"]
+    assert pointer_store.read().chats[_DIGEST_KEY].abandoned_requests == ()
+
+
 def test_set_launch_choice_puts_the_account_and_model_on_a_chat_still_being_created(
     agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
 ) -> None:
