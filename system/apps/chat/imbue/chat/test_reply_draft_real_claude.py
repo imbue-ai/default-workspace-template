@@ -8,11 +8,8 @@ first reply still on screen above the second message: the moment an old reply us
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -20,16 +17,13 @@ from uuid import uuid4
 import pytest
 
 from imbue.chat.agent_discovery import AgentInfo
-from imbue.chat.agent_discovery import SendDelivery
-from imbue.chat.agent_manager import AgentManager
 from imbue.chat.harnesses.claude.reply_draft import ClaudeReplyDraft
 from imbue.chat.state import ChatAppState
 from imbue.chat.testing import StandInToolUse
-from imbue.chat.testing import build_test_state
-from imbue.chat.testing import seed_agent_state
+from imbue.chat.testing import chat_state_over
+from imbue.chat.testing import last_user_message_text
+from imbue.chat.testing import send_to_real_agent
 from imbue.chat.testing import stand_in_real_claude_agent
-from imbue.chat.ws_broadcaster import WebSocketBroadcaster
-from imbue.mngr.primitives import AgentId
 from imbue.mngr.utils.polling import wait_for
 from imbue.mngr_claude.resources.stream_snapshot import strip_ansi
 
@@ -43,27 +37,6 @@ _FIRST_REPLY = (
     "The template is now public: https://github.com/example/app\n\n"
     "The page loads, and the button and the copy-paste line both point at the new repo."
 )
-
-
-def _last_user_message_text(body: dict[str, Any]) -> str:
-    user_messages = [message for message in body.get("messages") or [] if message.get("role") == "user"]
-    return json.dumps(user_messages[-1]) if user_messages else ""
-
-
-@contextmanager
-def _chat_state_over(agent: AgentInfo) -> Generator[tuple[ChatAppState, AgentManager], None, None]:
-    manager = AgentManager.build(WebSocketBroadcaster())
-    seed_agent_state(manager, agent.id, name=agent.name, labels=agent.labels, harness=agent.harness)
-    state = build_test_state(agent_manager=manager)
-    try:
-        yield state, manager
-    finally:
-        state.shutdown()
-
-
-def _send(manager: AgentManager, agent: AgentInfo, text: str) -> None:
-    result = manager.send_message_to_agent(AgentId(agent.id), text)
-    assert isinstance(result, SendDelivery), f"mngr could not deliver {text!r}: {result}"
 
 
 def _pane_once(state: ChatAppState, agent: AgentInfo, condition: Callable[[str], bool], description: str) -> str:
@@ -94,7 +67,7 @@ def test_the_previous_reply_is_no_draft_while_the_next_turn_runs_a_tool(
     def reply_for(body: dict[str, Any]) -> str | StandInToolUse:
         if not body.get("tools"):
             return "ok"
-        last_user_message = _last_user_message_text(body)
+        last_user_message = last_user_message_text(body)
         if f'"tool_use_id": "{_TOOL_USE_ID}"' in last_user_message:
             is_follow_up_in_flight.set()
             is_test_over.wait(_HOLD_SECONDS)
@@ -117,10 +90,10 @@ def test_the_previous_reply_is_no_draft_while_the_next_turn_runs_a_tool(
                 _STAND_IN_API_KEY,
                 monkeypatch,
             ) as (_api, agent),
-            _chat_state_over(agent) as (state, manager),
+            chat_state_over(agent) as (state, manager),
         ):
             (project_dir / "notes.txt").write_text("notes\n")
-            _send(manager, agent, first_message)
+            send_to_real_agent(manager, agent, first_message)
             first_turn_pane = _pane_once(
                 state, agent, lambda text: "now public" in text.split(first_message)[-1], "the first reply"
             )
@@ -132,7 +105,7 @@ def test_the_previous_reply_is_no_draft_while_the_next_turn_runs_a_tool(
                 .startswith("The template is now public:")
             )
 
-            _send(manager, agent, second_message)
+            send_to_real_agent(manager, agent, second_message)
             wait_for(
                 is_follow_up_in_flight.is_set,
                 timeout=_WAIT_SECONDS,

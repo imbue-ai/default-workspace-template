@@ -508,6 +508,31 @@ def stand_in_real_claude_agent(
             yield api, agent
 
 
+def last_user_message_text(body: dict[str, Any]) -> str:
+    """The latest ``user`` message of a stand-in request, as JSON; a ``system`` message carrying hook output can
+    follow it."""
+    user_messages = [message for message in body.get("messages") or [] if message.get("role") == "user"]
+    return json.dumps(user_messages[-1]) if user_messages else ""
+
+
+@contextmanager
+def chat_state_over(agent: AgentInfo) -> Generator[tuple[ChatAppState, AgentManager], None, None]:
+    """A chat app state whose manager tracks only ``agent``, shut down on exit."""
+    manager = AgentManager.build(WebSocketBroadcaster())
+    seed_agent_state(manager, agent.id, name=agent.name, labels=agent.labels, harness=agent.harness)
+    state = build_test_state(agent_manager=manager)
+    try:
+        yield state, manager
+    finally:
+        state.shutdown()
+
+
+def send_to_real_agent(manager: AgentManager, agent: AgentInfo, text: str) -> None:
+    """Send ``text`` to ``agent`` through mngr; the send must be delivered."""
+    result = manager.send_message_to_agent(AgentId(agent.id), text)
+    assert isinstance(result, SendDelivery), f"mngr could not deliver {text!r}: {result}"
+
+
 def is_chat_frontend_built() -> bool:
     """True when the chat page's bundle (``static/chat.html``) exists, which the browser tests serve."""
     return (Path(__file__).parent / "static" / "chat.html").is_file()
