@@ -648,8 +648,11 @@ the key's count goes up. The recurrence began at the time the harness wrote on
 that turn, or, for a turn that carries none, when the chat app read the
 transcript and found the turn (the call's look while it waits, or the settle's
 read after a restart), which the record's entry, the key's `started_at` and the
-divider all carry, for a key's first call too, and for a commit finished after a
-restart. The call answers `200` `started` then, with
+divider all carry, also for a commit finished after a restart. A key's first call
+writes no record, since a chat of one agent has none: it keeps that time as the
+key's `started_at`, and the record the chat gets at its first switch begins its
+first agent there, where an ordinary chat's begins when mngr created the agent.
+The call answers `200` `started` then, with
 `chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
 `is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
 null for recurrence 1, whose reader starts at the transcript's beginning),
