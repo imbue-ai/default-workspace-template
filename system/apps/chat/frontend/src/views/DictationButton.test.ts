@@ -7,7 +7,13 @@ import { hoverTooltipText } from "@imbue/workspace-ui/src/testing/tooltip";
 import type { DictationProblem } from "@imbue/workspace-voice/src/dictation";
 import { probeEngineDownload } from "@imbue/workspace-voice/src/downloadProbe";
 import { NO_FILE_STORE } from "@imbue/workspace-voice/src/fileStore";
-import { DictationButton, dictationNotice, dictationProgressPercent, dictationTooltip } from "./DictationButton";
+import {
+  DictationButton,
+  dictationDownloadNotice,
+  dictationNotice,
+  dictationProgressPercent,
+  dictationTooltip,
+} from "./DictationButton";
 import type { DictationButtonAttrs, DictationButtonState } from "./DictationButton";
 
 const EVERY_STATE: DictationButtonState[] = ["load-needed", "loading", "ready", "starting", "listening", "stopping"];
@@ -326,5 +332,37 @@ describe("dictationNotice", () => {
     const blocked = mountNotice({ kind: "blocked", message: "The microphone is blocked.", canRetry: false });
     expect(blocked.labels).toEqual(["Dismiss"]);
     expect(blocked.root.querySelector("[role=alert]")!.textContent).toContain("The microphone is blocked.");
+  });
+});
+
+describe("dictationDownloadNotice", () => {
+  function mountDownloadNotice(progress: { loadedBytes: number; totalBytes: number } | null, bytes: number | null) {
+    const root = mountView(() => dictationDownloadNotice(progress, bytes));
+    m.redraw.sync();
+    const notice = root.querySelector<HTMLElement>(".message-input-dictation-download")!;
+    return { notice, bar: notice.querySelector<HTMLElement>(".message-input-dictation-download-bar")! };
+  }
+
+  it("says a dictation is waiting on a download, with its size, and shows how far it has got", () => {
+    const { notice, bar } = mountDownloadNotice({ loadedBytes: 30_000_000, totalBytes: 66_910_619 }, 66_910_619);
+    expect(notice.textContent).toBe(
+      "Dictation is downloading its speech model (64 MB) before it can go on. Your words will appear when it is done.",
+    );
+    expect(bar.style.width).toBe("44%");
+    // Said once, politely, to someone who cannot see it; the bar is for those who can.
+    expect(notice.getAttribute("role")).toBe("status");
+    expect(bar.getAttribute("aria-hidden")).toBe("true");
+    expect(notice.querySelectorAll("button").length).toBe(0);
+  });
+
+  it("names no size it does not know, and starts its bar empty", () => {
+    for (const bytes of [null, 0]) {
+      const { notice, bar } = mountDownloadNotice(null, bytes);
+      expect(notice.textContent).toBe(
+        "Dictation is downloading its speech model before it can go on. Your words will appear when it is done.",
+      );
+      expect(bar.style.width).toBe("0%");
+      unmountViews();
+    }
   });
 });

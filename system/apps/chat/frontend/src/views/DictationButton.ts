@@ -378,3 +378,33 @@ export function dictationNotice(problem: DictationProblem, actions: DictationNot
     [m("span", problem.message), m("span", { class: "flex shrink-0 items-center gap-1" }, buttons)],
   );
 }
+
+/** What the composer says over itself while a dictation waits on a download nobody asked for: the engine it was
+ *  running on failed under it, and the page has the model's files to fetch before the words can go on. The mic
+ *  cannot show it, being the dictation's own control while one runs. There is nothing to press: the notice goes
+ *  when the download ends. Its words stay as they are while the bar moves, so a screen reader says them once.
+ *  ``totalBytes`` is null when the download's size is not known. */
+export function dictationDownloadNotice(progress: DictationProgress | null, totalBytes: number | null): m.Vnode {
+  const size = totalBytes === null || totalBytes <= 0 ? "" : ` (${formatFileSize(totalBytes)})`;
+  return m(
+    "div",
+    {
+      class:
+        "message-input-dictation-download mb-2 flex flex-col gap-2 rounded-[13px] border border-default " +
+        "bg-surface-secondary py-3 pr-3 pl-5 text-(length:--font-size-body) text-secondary",
+      role: "status",
+    },
+    [
+      m(
+        "span",
+        `Dictation is downloading its speech model${size} before it can go on. ` +
+          "Your words will appear when it is done.",
+      ),
+      m("span", {
+        class: "message-input-dictation-download-bar h-0.5 bg-accent",
+        style: { width: `${dictationProgressPercent(progress)}%` },
+        "aria-hidden": "true",
+      }),
+    ],
+  );
+}
