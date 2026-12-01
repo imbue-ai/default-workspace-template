@@ -421,19 +421,25 @@ def build_gateway_app(
         expected_user_id, uri_without_expected_user_id = split_expected_user_id(forwarded_uri)
         if expected_user_id is not None and is_html_navigation:
             requested_url = _requested_url(host, uri_without_expected_user_id)
+            if identity is None:
+                named_requester_kind, named_requester_id = REQUESTER_KIND_NONE, ""
+            elif identity.is_owner:
+                named_requester_kind, named_requester_id = REQUESTER_KIND_OWNER, ""
+            else:
+                named_requester_kind, named_requester_id = REQUESTER_KIND_USER, identity.user_id
             if identity is not None and identity.user_id == expected_user_id:
                 return _counted(
                     Response(status=302, headers={"Location": requested_url}),
-                    REQUESTER_KIND_OWNER if identity.is_owner else REQUESTER_KIND_USER,
-                    "" if identity.is_owner else identity.user_id,
+                    named_requester_kind,
+                    named_requester_id,
                     OUTCOME_ALLOWED,
                 )
             return _counted(
                 _redirect_to_broker(
                     requested_url, is_confirmed=False, is_retry=False, expected_user_id=expected_user_id
                 ),
-                REQUESTER_KIND_NONE,
-                "",
+                named_requester_kind,
+                named_requester_id,
                 DENIED_NO_SESSION,
             )
 

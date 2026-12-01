@@ -1103,6 +1103,22 @@ def test_verify_counts_every_answer_by_service_requester_method_and_outcome(tmp_
     )
 
 
+def test_verify_counts_a_named_page_load_under_the_session_it_holds(tmp_path: Path) -> None:
+    counter = RequestCounter(tmp_path / "events.jsonl")
+    harness = _make_harness(tmp_path, request_counter=counter)
+    _install_session(harness.client, "bob@example.com")
+
+    harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=_naming("/x", _ERIN_USER_ID)))
+    harness.client.get("/_auth/verify", headers=_verify_headers(host=_WEB_HOST, uri=_naming("/x", _BOB_USER_ID)))
+
+    assert sorted(_counted_keys(counter)) == sorted(
+        [
+            ("web", REQUESTER_KIND_USER, _BOB_USER_ID, METHOD_CLASS_READ, DENIED_NO_SESSION, 1),
+            ("web", REQUESTER_KIND_USER, _BOB_USER_ID, METHOD_CLASS_READ, OUTCOME_ALLOWED, 1),
+        ]
+    )
+
+
 def test_verify_without_a_counter_still_answers(tmp_path: Path) -> None:
     harness = _make_harness(tmp_path)
     _install_session(harness.client, "bob@example.com")
