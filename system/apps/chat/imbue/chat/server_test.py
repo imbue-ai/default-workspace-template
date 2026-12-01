@@ -9623,6 +9623,43 @@ def test_removing_a_key_answers_200_whether_or_not_it_had_an_entry_and_its_chat_
     assert store.read().chats == {} and chat_ids == [chat_id]
 
 
+def test_removing_a_key_whose_chats_active_agent_is_gone_answers_200_and_leaves_the_old_chat_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.4: the chat is gone for the key though mngr lists its archived agent, and removing the key
+    drops the entry and touches neither the chat's record nor any agent."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    archived_id, gone_id = (f"agent-{uuid4().hex}" for _ in range(2))
+    chat_id = ChatId(archived_id)
+    records = InMemoryChatRecordStore()
+    record = ChatRecord(
+        chat_id=chat_id,
+        agents=(
+            make_chat_agent_entry(1, archived_id, is_archived=True),
+            make_chat_agent_entry(2, gone_id, is_archived=False),
+        ),
+    )
+    records.write(record)
+    client, manager, store = _recurrence_client(
+        tmp_path,
+        monkeypatch,
+        mngr_binary,
+        store=_store_pointing_at(chat_id, recurrence=2),
+        chat_record_store=records,
+        agent_lister=lambda: [_listed_agent(archived_id, tmp_path)],
+    )
+    seed_agent_state(manager, archived_id, name=f"archived-1-Morning-digest-{archived_id}")
+    try:
+        response = client.delete(f"/api/recurring-chats/{_RECURRING_KEY}")
+    finally:
+        manager.stop()
+
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert store.read().chats == {}
+    assert records.read(chat_id) == record
+    assert not argv_log.exists()
+
+
 def test_removing_a_key_whose_call_is_in_flight_is_answered_409_converging_and_keeps_the_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
