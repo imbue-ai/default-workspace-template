@@ -15972,6 +15972,7 @@ def _call_left_in_flight(
     monkeypatch: pytest.MonkeyPatch,
     mngr: ScriptedMngr,
     *,
+    chat_id: ChatId | None = None,
     is_call_on_record: bool = True,
     previous_name: str = _DIGEST_CHAT_NAME,
     next_agent_events: list[dict[str, Any]] | None = None,
@@ -15983,7 +15984,7 @@ def _call_left_in_flight(
     ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
     None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
     manager is built with mngr listing exactly these agents, and is not started."""
-    chat_id = ChatId(f"agent-{uuid4().hex}")
+    chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
     call = _digest_call(request_id=_LEFT_REQUEST_ID)
@@ -16303,3 +16304,32 @@ def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a
     )
     assert answer_to_the_repeat.answer == started
     assert (answer_to_the_repeat.name, answer_to_the_repeat.display_name) == (_DIGEST_CHAT_NAME, _DIGEST_CHAT_TITLE)
+
+
+def test_a_restart_that_finds_the_previous_agent_under_its_archival_name_finishes_the_commit_whatever_the_next_holds(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 5 and the plan's row C7a: the archival is the commit's first step, so the commit had begun, and is
+    finished, though the next agent's transcript holds nothing; the archival is not made again."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        chat_id=chat_id,
+        previous_name=f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}",
+        next_agent_events=[],
+    )
+    try:
+        left.manager.start_without_observe()
+        record = _wait_until_the_record_carries_no_replacement(left.record_store, left.chat_id)
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == []
+    assert [agent.agent_id for agent in record.agents] == [left.chat_id, left.next_agent_id]
+    assert settled is not None and settled.recurrence == 2 and settled.last_request is not None
+    assert settled.last_request.request_id == _LEFT_REQUEST_ID
