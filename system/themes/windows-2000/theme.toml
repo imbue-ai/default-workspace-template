@@ -3,6 +3,8 @@ id = "windows-2000"
 name = "Windows 2000"
 description = "Beveled gray windows with the navy caption gradient, Tahoma type, and a blue desktop, on win95.css."
 base = "standard"
+# Keeps its own colours whatever the workspace colour is.
+workspace_color = false
 
 [styles]
 files = ["vendor/win95.css", "tokens.css", "parts.css"]

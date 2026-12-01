@@ -2,16 +2,19 @@
  * The page wears the theme of the desktop on screen (Desktop settings), or the one Desktop settings previews. A theme
  * can redeclare metric tokens (the title bar height), so the metrics the geometry reads are taken again under it,
  * once its stylesheet has loaded. Until the store knows that theme, the page keeps the one the boot script put on.
+ * The page wears the workspace colour's keys too, while the theme takes them.
  */
 
 import type { ThemeRef } from "@imbue/workspace-ui/src/themes/themeClient";
-import { type ThemeRecord, themeRefOf } from "../model/themes";
+import { type ThemeRecord, themeRefOf, workspaceColorOf } from "../model/themes";
 import type { DesktopStore } from "../store/DesktopStore";
 
 /** What the page does with the theme shown: its own actions, which a test stands in for. */
 export interface ShownThemeActions {
   /** Wear the theme, remembered unless it is only a preview; settles once the page shows it or another replaced it. */
   readonly wear: (theme: ThemeRef, isRemembered: boolean) => Promise<void>;
+  /** Wear the workspace colour's keys at a revision ("" for none), remembered unless the theme is only a preview. */
+  readonly wearWorkspaceColor: (revision: string, isRemembered: boolean) => void;
   /** Settles once the page has loaded: a stylesheet the boot script put on, and the files it imports, included. */
   readonly afterLoad: () => Promise<void>;
   /** Read the metrics off the page and hand them to the store. */
@@ -25,11 +28,13 @@ export interface ShownThemeActions {
  * notice of the same theme puts the stylesheet back. Answers a function that stops following.
  */
 export function followShownTheme(
-  store: Pick<DesktopStore, "onShownThemeChanged">,
+  store: Pick<DesktopStore, "onShownThemeChanged" | "getThemeCatalog">,
   actions: ShownThemeActions,
 ): () => void {
   return store.onShownThemeChanged(({ record, isPreview }) => {
     actions.setIconTheme(record);
+    const workspaceColor = workspaceColorOf(store.getThemeCatalog(), record);
+    if (workspaceColor !== null) actions.wearWorkspaceColor(workspaceColor, !isPreview);
     // A preview is worn and not remembered, so a reload while Desktop settings is open comes back in the saved
     // theme; the saved one is remembered again when the preview ends.
     void actions

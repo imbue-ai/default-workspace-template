@@ -17,6 +17,7 @@ _STANDARD_MANIFEST: Final[str] = """contract = 2
 id = "standard"
 name = "Standard"
 description = "The workspace's own look."
+workspace_color = true
 
 [icons]
 guide = "icons/guide.md"
