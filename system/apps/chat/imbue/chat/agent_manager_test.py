@@ -116,6 +116,7 @@ from imbue.chat.chat_recurrences import RecurrenceRefused
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_recurrences import entry_of_first_call_in_flight
 from imbue.chat.chat_recurrences import replacement_handoff_record
+from imbue.chat.chat_recurrences import swap_name
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
@@ -16154,3 +16155,23 @@ def test_a_restart_that_finds_no_next_agent_clears_the_record_then_the_file_and_
     assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
     assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
     assert mngr.lines() == [f"deliver {left.chat_id} m-held"]
+
+
+def test_a_restart_that_finds_the_previous_agent_under_its_temporary_name_renames_it_back_then_clears_the_call(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3, row 1, and reading 11: the previous agent was renamed aside, and gets back the name it had,
+    which the record's replacement names; then the call is cleared."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID))
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        previous_name = left.manager.get_agent_by_id(left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert mngr.lines() == [f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"]
+    assert previous_name is not None and previous_name.name == _DIGEST_CHAT_NAME
+    assert left.record_store.read(left.chat_id) == ChatRecord(chat_id=left.chat_id, agents=(left.previous_entry,))
+    assert settled == left.entry.model_copy_update(to_update(left.entry.field_ref().in_flight, None))
