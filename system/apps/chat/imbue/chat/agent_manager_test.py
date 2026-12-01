@@ -16721,3 +16721,50 @@ def test_a_call_whose_thread_died_is_settled_by_the_keys_next_call_which_is_then
     assert entry_left_in_flight.in_flight is not None
     assert answer.answer.recurrence == 2
     assert [agent.agent_id for agent in record.agents] == [chat.chat_id, answer.answer.agent_id]
+
+
+@pytest.mark.parametrize("settlement", ["commit", "undo"])
+def test_a_repeat_that_arrives_while_its_key_is_settled_waits_for_the_settle_and_is_then_taken_in(
+    settlement: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4 and Q3: the repeat is not refused ``converging``, which would end the messaging script's
+    wait. It waits for the settle, and gets the ``started`` a commit stored, or starts the recurrence when the settle
+    undid the call, which stores no answer."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[_GENUINE_TURN] if settlement == "commit" else None,
+    )
+    held_step = (
+        f"rename {left.chat_id} archived-1-"
+        if settlement == "commit"
+        else f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"
+    )
+    mngr.hold("settle", held_step)
+    is_held = True
+    answers: list[RecurrenceAnswer] = []
+    repeat = threading.Thread(
+        target=lambda: answers.append(left.manager.new_recurrence(_DIGEST_KEY, left.call)), daemon=True
+    )
+    try:
+        left.manager.start_without_observe()
+        _wait_until_logged(mngr, held_step)
+        repeat.start()
+        mngr.release("settle")
+        is_held = False
+        wait_until_true(lambda: bool(answers), 8, "the repeat's answer")
+    finally:
+        if is_held:
+            mngr.release("settle")
+        left.manager.stop()
+
+    answer = _started(answers[0])
+    assert answer.answer.recurrence == 2
+    if settlement == "commit":
+        assert answer.answer.agent_id == left.next_agent_id
+    else:
+        assert answer.answer.agent_id != left.next_agent_id
