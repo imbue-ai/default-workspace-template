@@ -127,12 +127,11 @@ from oom_priority.stopping import (
 from oom_priority.stopping import stop as stop_one
 from oom_priority.supervisor_rpc import supervised_pids
 
-# What a row is called when it is an agent but neither a chat nor a worker.
+# The KIND of a row no stop takes: an agent neither a chat nor a worker, a service, a process nothing started.
 SERVICES_AGENT_KIND: Final[str] = "services agent"
 ROOM_KIND: Final[str] = "room"
 AGENT_KIND: Final[str] = "agent"
 SERVICE_KIND: Final[str] = "service"
-# A process no agent, program or browser started.
 UNOWNED_KIND: Final[str] = "unowned"
 ROW_KIND_OF_AGENT: Final[Mapping[AgentKind, str]] = {
     AgentKind.CHAT: StopKind.CHAT.value,

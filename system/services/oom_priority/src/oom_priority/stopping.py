@@ -96,7 +96,6 @@ class StopKind(enum.Enum):
     BROWSER = "browser"
 
 
-# The role each kind that stops part of an agent's processes stops.
 ROLE_OF_KIND: Final[Mapping[StopKind, ProcessRole]] = {
     StopKind.LANGUAGE_SERVERS: ProcessRole.LANGUAGE_SERVER,
     StopKind.CHECKS: ProcessRole.CHECK,
