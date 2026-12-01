@@ -638,6 +638,48 @@ describe("a page the app's speech service serves", () => {
     expect(pagePorts).toEqual([]);
   });
 
+  it("follows a load in the order the app's service tells it: loading first, each chunk of a download, loading again, ready", async () => {
+    const { queryClient, models, studio, offer, progress } = studioHarness();
+    await offer({ downloadBytes: 66_910_619 });
+    const { observer, seen } = observe(queryClient, models);
+    const requested = models.request(OPTIONS);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    const service = studio.connection();
+    service.say({ type: "hello", loaded: null });
+    // The page's own worker says ``loading`` once, after the files; the service says it as every load starts
+    // too, which is no word of a download: a load from the app's own files says nothing more until it is ready.
+    service.say({ type: "loading" });
+    expect(progress()).toBeUndefined();
+    // A download is told chunk by chunk, some two thousand of them for the model's 67 MB.
+    const totalBytes = 66_910_619;
+    const told: unknown[] = [];
+    for (let chunk = 1; chunk <= 2000; chunk += 1) {
+      service.say({ type: "progress", loadedBytes: Math.round((totalBytes * chunk) / 2000), totalBytes });
+      if (chunk % 500 === 0) told.push(progress());
+    }
+    expect(told).toEqual([
+      { loadedBytes: 16_727_655, totalBytes },
+      { loadedBytes: 33_455_310, totalBytes },
+      { loadedBytes: 50_182_964, totalBytes },
+      { loadedBytes: totalBytes, totalBytes },
+    ]);
+    // The files are in hand and the engine is being built: the download stays told, whole, until the load ends.
+    service.say({ type: "loading" });
+    expect(progress()).toEqual({ loadedBytes: totalBytes, totalBytes });
+    expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    service.say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+    expect(progress()).toBeNull();
+    // A surface saw the load run once and end: at no word of the service's did it go back.
+    expect(seen.filter((state, index) => state !== seen[index - 1])).toEqual([
+      "pending/fetching",
+      "success/fetching",
+      "success/idle",
+    ]);
+  });
+
   it("waits for the app's answer when the model is asked for before it has come, with the load in flight from the ask", async () => {
     const { queryClient, models, studio, channel, pagePorts, offer } = studioHarness();
     const { observer } = observe(queryClient, models);

@@ -3590,6 +3590,58 @@ describe("MessageInput dictation", () => {
       expect(micState(render())).toBe("ready");
     });
 
+    describe("told in the order an embedding app's service tells a load", () => {
+      // The service says ``loading`` as a load starts, then for a load that downloads each chunk's progress (some
+      // two thousand for the model's 67 MB), then ``loading`` again, then ``ready``. Of these only progress and
+      // the model coming loaded reach the page's cache, which is all the composer draws from.
+      const TOTAL_BYTES = 66_910_619;
+
+      /** What the mic draws at each step of a download the service tells of, a redraw at every chunk. */
+      function drawnThroughADownload(render: () => unknown): unknown[] {
+        const drawn: unknown[] = [micState(render())];
+        for (let chunk = 1; chunk <= 2000; chunk += 1) {
+          mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, {
+            loadedBytes: Math.round((TOTAL_BYTES * chunk) / 2000),
+            totalBytes: TOTAL_BYTES,
+          });
+          drawn.push(micState(render()));
+        }
+        // The second ``loading``: the files are in hand and the engine is being built, the download told whole.
+        drawn.push(micState(render()));
+        return drawn.filter((state, index) => state !== drawn[index - 1]);
+      }
+
+      it("holds the label from the press to the end of a download the mic said was to come", async () => {
+        const { render } = await composerWithoutModel({ isDownloaded: false });
+        pressMic(render);
+        expect(drawnThroughADownload(render)).toEqual(["loading"]);
+        expect(findByClass(render(), "dictation-morph-bar")?.attrs?.style).toEqual({ width: "100%" });
+        mocks.voiceQueryClient.setQueryData(PROGRESS_KEY, null);
+        mocks.speechModels.loads[0].resolve(LOADED);
+        await settled();
+        expect(mocks.dictation!.start).toHaveBeenCalledTimes(1);
+      });
+
+      it("goes from the spinner to the label once, and never back, when a model said to be at hand downloads", async () => {
+        const { render } = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
+        pressMic(render);
+        expect(drawnThroughADownload(render)).toEqual(["starting", "loading"]);
+      });
+
+      it("redraws the page once for each whole percent of the download, not once for each of its chunks", async () => {
+        const { render } = await composerWithoutModel({ isDownloaded: false });
+        pressMic(render);
+        const redraw = vi.spyOn(m, "redraw");
+        try {
+          drawnThroughADownload(render);
+          // From 0% to 100%.
+          expect(redraw.mock.calls.length).toBe(101);
+        } finally {
+          redraw.mockRestore();
+        }
+      });
+    });
+
     describe("downloaded by the page under a dictation", () => {
       /** A composer dictating on a model an embedding app keeps at hand. */
       async function dictatingOnAModelAtHand() {
