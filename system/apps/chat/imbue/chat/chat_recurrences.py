@@ -270,10 +270,16 @@ def opening_message_turn(events: Sequence[dict[str, Any]], opening_message: str)
 
 
 @pure
-def time_of_turn(turn: dict[str, Any], fallback: datetime) -> datetime:
-    """When the harness wrote the turn; ``fallback`` for a turn with no time it can read."""
+def opening_taken_at(events: Sequence[dict[str, Any]], opening_message: str, read_at: datetime) -> datetime | None:
+    """When the agent took the opening message, which is when its recurrence began: the time the harness wrote on
+    the turn ``opening_message_turn`` finds, or, for a turn with no time that can be read, ``read_at``, when the chat
+    app read ``events`` from the transcript and found the turn. None when the agent has not taken it. A call that
+    waits on its agent and a call a restart settles both date the recurrence by it."""
+    turn = opening_message_turn(events, opening_message)
+    if turn is None:
+        return None
     epoch = parse_iso_timestamp_to_epoch(turn.get("timestamp"))
-    return datetime.fromtimestamp(epoch, timezone.utc) if epoch is not None else fallback
+    return datetime.fromtimestamp(epoch, timezone.utc) if epoch is not None else read_at
 
 
 class OpeningMissed(LowerCaseStrEnum):
@@ -1032,8 +1038,8 @@ class RecurrenceRunner:
         agent_info = self._deps.get_agent_info(agent_id)
         if agent_info is None:
             return OpeningMissed.AGENT_GONE
-        turn = opening_message_turn(self._deps.ensure_watcher(agent_info).get_all_events(), opening_message)
-        return time_of_turn(turn, self._deps.now()) if turn is not None else None
+        events = self._deps.ensure_watcher(agent_info).get_all_events()
+        return opening_taken_at(events, opening_message, self._deps.now())
 
     def _opening_not_taken_reason(self) -> str:
         return (

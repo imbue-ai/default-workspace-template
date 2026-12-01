@@ -147,7 +147,7 @@ from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import entry_without_abandoned_request
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
-from imbue.chat.chat_recurrences import opening_message_turn
+from imbue.chat.chat_recurrences import opening_taken_at
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
@@ -158,7 +158,6 @@ from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
 from imbue.chat.chat_recurrences import sight_of_untracked_active_agent
 from imbue.chat.chat_recurrences import swap_name
 from imbue.chat.chat_recurrences import take_up_refusal
-from imbue.chat.chat_recurrences import time_of_turn
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
@@ -1541,7 +1540,7 @@ class _CallLeftInFlightRead(FrozenModel):
     )
     previous_name: str | None = Field(description="The previous agent's name, when mngr lists it")
     opening_taken_at: datetime | None = Field(
-        description="When the next agent took the opening message, as its transcript shows; None when it has not"
+        description="When the next agent took the opening message, by ``opening_taken_at``; None when it has not"
     )
 
 
@@ -5120,12 +5119,11 @@ class AgentManager:
         agent_info = self.get_agent_info_by_id(agent_id)
         if agent_info is None:
             return NextAgentFinding.ABSENT, None
-        turn = opening_message_turn(
-            self._watch_through_switch_capabilities(agent_info).get_all_events(), opening_message
-        )
-        if turn is None:
+        events = self._watch_through_switch_capabilities(agent_info).get_all_events()
+        taken_at = opening_taken_at(events, opening_message, datetime.now(timezone.utc))
+        if taken_at is None:
             return NextAgentFinding.WITHOUT_TURN, None
-        return NextAgentFinding.WITH_TURN, time_of_turn(turn, datetime.now(timezone.utc))
+        return NextAgentFinding.WITH_TURN, taken_at
 
     def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last

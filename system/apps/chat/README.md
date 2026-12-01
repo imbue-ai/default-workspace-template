@@ -659,9 +659,12 @@ rejected as delivered too. The call waits for that turn for
 `OPENING_ACCEPTANCE_SECONDS` (two minutes) after the delivery
 (`chat_recurrences.py`), and once it shows, the call commits: the previous
 agent gets its archival name and labels, the record gains the next agent, and
-the key's count goes up. The recurrence began at that turn's time, which the
-record's entry, the key's `started_at` and the divider all carry, for a key's
-first call too, and for a commit finished after a restart. The call answers `200` `started` then, with
+the key's count goes up. The recurrence began at the time the harness wrote on
+that turn, or, for a turn that carries none, when the chat app read the
+transcript and found the turn (the call's look while it waits, or the settle's
+read after a restart), which the record's entry, the key's `started_at` and the
+divider all carry, for a key's first call too, and for a commit finished after a
+restart. The call answers `200` `started` then, with
 `chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
 `is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
 null for recurrence 1, whose reader starts at the transcript's beginning),
