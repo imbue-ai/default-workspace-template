@@ -447,7 +447,8 @@ labels of the chat's agents (`chat_transcript.py`), for a read and for the live
 broadcast as the next agent is adopted: walking the agents in order and
 carrying the recurrence id forward, an agent whose `recurrence_id` differs
 from the one carried begins a recurrence, numbered from its own
-`recurrence_seq` and timed from the start of its entry in the record. An agent
+`recurrence_seq` and timed from the start of its entry in the record, which is
+when that agent took its opening message (below). An agent
 with no id belongs to the recurrence before it, a switch inside a recurrence
 keeps the id and draws no divider, and the chat's first agent draws none. The
 page's two rules that carry a step across a switch (a step in progress moves
@@ -642,7 +643,9 @@ rejected as delivered too. The call waits for that turn for
 `OPENING_ACCEPTANCE_SECONDS` (two minutes) after the delivery
 (`chat_recurrences.py`), and once it shows, the call commits: the previous
 agent gets its archival name and labels, the record gains the next agent, and
-the key's count goes up. The call answers `200` `started` then, with
+the key's count goes up. The recurrence began at that turn's time, which the
+record's entry, the key's `started_at` and the divider all carry, for a key's
+first call too, and for a commit finished after a restart. The call answers `200` `started` then, with
 `chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
 `is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
 null for recurrence 1, whose reader starts at the transcript's beginning),
