@@ -192,7 +192,7 @@ def test_an_opening_message_the_next_agent_rejects_fails_the_call_and_leaves_the
         chat_id = first["chat_id"]
         _wait_for_answer_and_idle(served, chat_id, first["agent_id"])
 
-        rejected = _post_recurrence(served, f"/no-such-skill-{uuid4().hex[:8]}", uuid4().hex)
+        rejected = _post_recurrence(served, f"/no-such-skill-{uuid4().hex}", uuid4().hex)
         current = httpx.get(f"{served.http_url}/api/recurring-chats/{_KEY}", timeout=30).json()
         listed_agent_ids = {agent.id for agent in discover_agents()}
         events = _events(served, chat_id)
