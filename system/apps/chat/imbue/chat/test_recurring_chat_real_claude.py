@@ -50,19 +50,25 @@ _STAND_IN_API_KEY: Final[str] = "sk-ant-api03-stand-in-recurring-chat"
 _KEY: Final[str] = "routine:recurrence-probe"
 _CALL_TIMEOUT_SECONDS: Final[float] = 400.0
 _TURN_TIMEOUT_SECONDS: Final[float] = 120.0
+_SKILL: Final[str] = "word-probe"
+_SKILL_FILE: Final[tuple[str, str]] = (
+    f".claude/skills/{_SKILL}/SKILL.md",
+    f"---\nname: {_SKILL}\ndescription: Answers about a made-up word.\n---\n\nDo what the text after the command says.\n",
+)
 
 
 @contextmanager
 def _chat_app_on_real_mngr(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: MadeUpWordModel
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: MadeUpWordModel, files: tuple[tuple[str, str], ...] = ()
 ) -> Generator[ServedApp, None, None]:
-    """The chat app over a real mngr whose Claude agents talk to the stand-in, with a signed-in account to create on.
+    """The chat app over a real mngr whose Claude agents talk to the stand-in, with a signed-in account to create on,
+    and ``files`` committed in the checkout its agents work in.
 
     Every agent the chat app made is destroyed on the way out, and the private tmux server's sessions are killed.
     """
     skip_unless_real_claude_agent_can_start()
     work_dir = tmp_path / "work"
-    make_workspace_checkout(work_dir)
+    make_workspace_checkout(work_dir, files)
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(work_dir))
     # mngr approves the key it finds in its own environment, so claude asks nothing about it.
     monkeypatch.setenv("ANTHROPIC_API_KEY", _STAND_IN_API_KEY)
@@ -88,8 +94,8 @@ def _chat_app_on_real_mngr(
             destroy_every_listed_agent()
 
 
-def _new_recurrence(served: ServedApp, opening_message: str, request_id: str) -> dict[str, Any]:
-    response = httpx.post(
+def _post_recurrence(served: ServedApp, opening_message: str, request_id: str) -> httpx.Response:
+    return httpx.post(
         f"{served.http_url}/api/recurring-chats/{_KEY}/recurrences",
         json={
             "recipe": {"title": "Recurrence probe", "template": "chat", "labels": {}},
@@ -98,6 +104,10 @@ def _new_recurrence(served: ServedApp, opening_message: str, request_id: str) ->
         },
         timeout=_CALL_TIMEOUT_SECONDS,
     )
+
+
+def _new_recurrence(served: ServedApp, opening_message: str, request_id: str) -> dict[str, Any]:
+    response = _post_recurrence(served, opening_message, request_id)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -166,3 +176,55 @@ def test_the_second_recurrences_agent_answers_its_own_opening_message_knowing_no
         # The model the chat carries is applied first, by the harness's own commands (spec 5.2, step 6).
         second_user_turns = [event["content"] for event in after_switch if event["type"] == "user_message"]
         assert second_user_turns[-1] == second_message, transcript
+
+
+@pytest.mark.timeout(1200, func_only=False)
+def test_an_opening_message_the_next_agent_rejects_fails_the_call_and_leaves_the_chat_on_its_previous_recurrence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.2 and 6.2: a slash command for a skill the agent does not have is typed in, and mngr reports
+    it delivered, but Claude rejects it and writes no turn for it. The next agent has not accepted the opening
+    message, so the call answers failed, the next agent is destroyed, and the chat stays on its first recurrence."""
+    word = f"zorblat{uuid4().hex}"
+    with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word)) as served:
+        first = _new_recurrence(served, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.", uuid4().hex)
+        assert (first["outcome"], first["recurrence"]) == ("started", 1), first
+        chat_id = first["chat_id"]
+        _wait_for_answer_and_idle(served, chat_id, first["agent_id"])
+
+        rejected = _post_recurrence(served, f"/no-such-skill-{uuid4().hex[:8]}", uuid4().hex)
+        current = httpx.get(f"{served.http_url}/api/recurring-chats/{_KEY}", timeout=30).json()
+        listed_agent_ids = {agent.id for agent in discover_agents()}
+        events = _events(served, chat_id)
+
+    assert (rejected.status_code, rejected.json()["outcome"]) == (502, "failed"), rejected.text
+    assert rejected.json()["detail"].startswith("The chat's next agent did not accept the opening message: ")
+    assert (current["chat_id"], current["recurrence"]) == (chat_id, 1), current
+    assert listed_agent_ids == {first["agent_id"]}
+    assert not [event for event in events if event["type"] == "agent_switch"], json.dumps(events, indent=1)
+
+
+@pytest.mark.timeout(1200, func_only=False)
+def test_a_skill_opening_message_with_lines_of_arguments_is_accepted_and_starts_the_recurrence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: a slash command for a skill the agent has, with arguments over several lines, as an
+    update's opening message is, reaches the next agent's transcript as a user turn carrying it, which Claude records
+    in its own form. The chat app reads that turn as the agent accepting the opening, and the recurrence starts."""
+    word = f"zorblat{uuid4().hex}"
+    with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word), (_SKILL_FILE,)) as served:
+        first = _new_recurrence(served, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.", uuid4().hex)
+        chat_id = first["chat_id"]
+        _wait_for_answer_and_idle(served, chat_id, first["agent_id"])
+
+        second = _new_recurrence(
+            served,
+            f"/{_SKILL}\n\n{MADE_UP_WORD_SECOND_ASK}\nAnswer with the word alone, or say that you were given none.",
+            uuid4().hex,
+        )
+        assert (second["outcome"], second["chat_id"], second["recurrence"]) == ("started", chat_id, 2), second
+        _wait_for_answer_and_idle(served, chat_id, second["agent_id"])
+        events = _events(served, chat_id)
+
+    transcript = json.dumps(events, indent=1)
+    assert _assistant_texts(events, second["agent_id"]) == [MADE_UP_WORD_UNKNOWN_ANSWER], transcript
