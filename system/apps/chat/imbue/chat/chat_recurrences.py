@@ -254,7 +254,8 @@ def _failed_first_call_detail(outcome: ChatCreationOutcome | None) -> str:
 def opening_message_turn(events: Sequence[dict[str, Any]], opening_message: str) -> dict[str, Any] | None:
     """The turn in which an agent took the opening message: the first genuine user turn carrying it; None when it has
     not taken it. It is the one test of whether a recurrence has started, for a call that waits on its agent and for
-    a call a restart settles, and the turn's time is when the recurrence began (spec sections 5.2, step 7, and 6.3).
+    a call a restart settles, and ``opening_taken_at`` dates the recurrence by the turn (spec sections 5.2, step 7,
+    and 6.3).
 
     The words are compared and not the spacing between them: Claude records a slash command as ``/name args``,
     dropping the blank line an update's opening message puts after the command."""
@@ -291,7 +292,7 @@ class OpeningMissed(LowerCaseStrEnum):
     AGENT_GONE = auto()
 
 
-# How the wait for the opening ends: the time of the turn in which the agent took it, or why it did not.
+# How the wait for the opening ends: when the agent took it, by ``opening_taken_at``, or why it did not.
 type OpeningWaitEnding = datetime | OpeningMissed
 
 
