@@ -9242,6 +9242,53 @@ def test_a_refused_recurrence_call_is_answered_409_with_its_reason_and_a_failed_
     assert sorted(failed.get_json()) == ["detail", "outcome"] and failed.get_json()["outcome"] == "failed"
 
 
+# The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_keys_first_call_whose_wait_raises_an_error_no_step_names_is_answered_500_and_leaves_no_chat(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.1 and 6.2: the chat the call created is discarded and the key's entry removed, as for any
+    create that fails. The error is the chat app's own, answered 500 as any is, and is not kept, so a repeat of the
+    request creates the chat."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    client, manager, store = _recurrence_client(tmp_path, monkeypatch, mngr_binary)
+    is_failing = threading.Event()
+    is_failing.set()
+
+    def ensure_watcher(agent_info: AgentInfo) -> EventsReader:
+        if is_failing.is_set():
+            raise OSError("the agent's transcript cannot be opened")
+        return EventsReader(turns_of_first_messages(argv_log, agent_info.id))
+
+    manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=ensure_watcher,
+            drain_to_composer=lambda agent_info: "",
+            deliver=lambda agent_info, text, message_id: SendOutcome.OK,
+        )
+    )
+    body = _recurrence_body()
+    try:
+        failed = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=body)
+        entries_after_the_call = store.read().chats
+        chats_after_the_call = manager.get_chat_snapshots()
+        argv_after_the_call = argv_log.read_text().splitlines()
+        is_failing.clear()
+        repeated = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=body)
+    finally:
+        manager.stop()
+
+    assert failed.status_code == 500
+    assert failed.get_json() == {"detail": "Internal server error: the agent's transcript cannot be opened"}
+    assert entries_after_the_call == {}
+    assert chats_after_the_call == []
+    create_line, *after_the_create = argv_after_the_call
+    create_argv = create_line.split()
+    assert after_the_create == [f"destroy {create_argv[create_argv.index('--id') + 1]} --force"]
+    assert repeated.status_code == 200, repeated.get_data(as_text=True)
+    assert repeated.get_json()["is_chat_created"] is True
+
+
 def _body_without(field: str) -> dict[str, Any]:
     body = _recurrence_body()
     del body[field]

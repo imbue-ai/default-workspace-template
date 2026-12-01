@@ -856,6 +856,8 @@ class RecurrenceDeps(ReplacementDeps):
     # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder. False
     # when the agent could not be destroyed, and so lives on.
     discard_created_chat: Callable[[ChatId], bool]
+    # Remove the entry of a key whose first call was undone, leaving the call to its thread's handler.
+    remove_first_call_entry: Callable[[RecurringChatKey], None]
     # Close a call whose create was undone, and end it for its callers: the key has no entry again, and no answer
     # is stored.
     close_undone_first_call: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
@@ -1293,19 +1295,30 @@ class RecurrenceRunner:
 
         The recurrence has started once the agent exists and has taken the opening message. Anything less is
         undone: no chat exists, the key has no entry, and no answer is kept, so a repeat of the request tries
-        again. An undo the chat app's own stop caused is not answered as a failure.
+        again. An undo the chat app's own stop caused is not answered as a failure. An error no step names is undone
+        on its way to the thread's handler, which gives the call's callers that error.
         """
+        # Set where the steps end, at the commit or at a failure a step names; an error no step names passes it.
+        is_steps_ended = False
         try:
-            self._deps.create_chat(call, chat_id)
-        except (AgentCreationError, OSError) as e:
-            logger.warning("Recurring chat {}: the create of its chat {} could not start: {}", key, chat_id, e)
-            self._undo_first_call(key, chat_id, str(e))
-            return
-        outcome = self._deps.wait_for_chat_creation(chat_id)
-        if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
-            self._undo_first_call(key, chat_id, _failed_first_call_detail(outcome))
-            return
-        match self._wait_for_opening_message_taken(str(chat_id), call.opening_message, _nothing_to_check):
+            try:
+                self._deps.create_chat(call, chat_id)
+            except (AgentCreationError, OSError) as e:
+                is_steps_ended = True
+                logger.warning("Recurring chat {}: the create of its chat {} could not start: {}", key, chat_id, e)
+                self._undo_first_call(key, chat_id, str(e))
+                return
+            outcome = self._deps.wait_for_chat_creation(chat_id)
+            if outcome is None or not outcome.is_created or not outcome.is_first_message_delivered:
+                is_steps_ended = True
+                self._undo_first_call(key, chat_id, _failed_first_call_detail(outcome))
+                return
+            opening = self._wait_for_opening_message_taken(str(chat_id), call.opening_message, _nothing_to_check)
+            is_steps_ended = True
+        finally:
+            if not is_steps_ended:
+                self._discard_after_unnamed_error(key, chat_id)
+        match opening:
             case datetime() as started_at:
                 self._deps.record_message_sent(chat_id)
                 self._deps.close_started(key, call.request_id, chat_id, _first_recurrence_answer(chat_id), started_at)
@@ -1318,6 +1331,14 @@ class RecurrenceRunner:
                 )
             case _ as unreachable:
                 assert_never(unreachable)
+
+    def _discard_after_unnamed_error(self, key: RecurringChatKey, chat_id: ChatId) -> None:
+        """Undo a call that would have created its key's chat, whose steps ended on an error none of them names, as
+        that error goes on to the thread's handler, which gives it to the call's callers. A chat that cannot be
+        discarded leaves the key's entry in flight, naming the agent that lives on."""
+        logger.warning("Recurring chat {}: the create of its chat raised an error no step names, and is undone", key)
+        if self._deps.discard_created_chat(chat_id):
+            self._deps.remove_first_call_entry(key)
 
     def _undo_first_call(self, key: RecurringChatKey, chat_id: ChatId, detail: str) -> None:
         """Undo a call that would have created its key's chat, and answer it ``failed`` with ``detail``; or give its
