@@ -15987,6 +15987,7 @@ def _call_left_in_flight(
     other_agents: tuple[AgentInfo, ...] = (),
     is_secondary: bool = False,
     taken_up_at_recurrence: int | None = None,
+    message_stamps: MessageStampStore | None = None,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -15998,7 +15999,7 @@ def _call_left_in_flight(
     chats' records and agents are there beside them when given. The manager is a secondary chat app when
     ``is_secondary``. When ``taken_up_at_recurrence`` is given, the call took the chat up instead (spec section 5.3):
     a routine's chat whose agent carries that number, entered under the key on it, whose next agent is named after
-    the chat's title."""
+    the chat's title. The manager stamps chats as messaged in ``message_stamps`` when it is given."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -16125,6 +16126,7 @@ def _call_left_in_flight(
         agent_lister=_failing_listing if is_first_listing_failed else lambda: listing,
         auto_open=auto_open,
         is_secondary=is_secondary,
+        message_stamps=message_stamps,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -16532,11 +16534,12 @@ def _first_call_left_in_flight(
     *,
     agent_events: list[dict[str, Any]] | None,
     auto_open: AutoOpenReactor | None = None,
+    message_stamps: MessageStampStore | None = None,
 ) -> _FirstCallLeftInFlight:
     """A key's entry with its first call in flight, the chat's folder the create wrote its settings into, and the
     chat's first agent listed by mngr with ``agent_events`` as its transcript, unless they are None. The manager is
-    built with mngr listing exactly that agent, raising windows through ``auto_open`` when it is given, and is not
-    started."""
+    built with mngr listing exactly that agent, raising windows through ``auto_open`` and stamping chats as messaged
+    in ``message_stamps`` when each is given, and is not started."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     call = _digest_call(request_id=_LEFT_REQUEST_ID)
     pointer_store = InMemoryRecurringChatsStore(
@@ -16562,6 +16565,7 @@ def _first_call_left_in_flight(
         chat_record_store=FileChatRecordStore(root=tmp_path / "chats"),
         agent_lister=lambda: listing,
         auto_open=auto_open,
+        message_stamps=message_stamps,
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -16935,3 +16939,30 @@ def test_a_restart_that_finds_the_next_agent_on_a_record_already_cleared_of_the_
         is_busy_replaced=True,
         opening_event_id=f"{left.chat_id}:switch:1",
     )
+
+
+@pytest.mark.parametrize("call", ["replacement", "first call"])
+def test_a_commit_finished_when_its_call_is_settled_stamps_the_chat_as_just_messaged(
+    call: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading 17: the opening message moves the chat up the list and counts for its recency rank. Only the commit
+    stamps it, so a commit the settle finishes stamps it too."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    stamps = MessageStampStore(path=None)
+    if call == "replacement":
+        left: _CallLeftInFlight | _FirstCallLeftInFlight = _call_left_in_flight(
+            broadcaster, tmp_path, monkeypatch, mngr, next_agent_events=[_GENUINE_TURN], message_stamps=stamps
+        )
+    else:
+        left = _first_call_left_in_flight(
+            broadcaster, tmp_path, monkeypatch, mngr, agent_events=[_GENUINE_TURN], message_stamps=stamps
+        )
+    started_at = time.time()
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        left.manager.stop()
+
+    stamp = stamps.read().get(left.chat_id)
+    assert stamp is not None and stamp >= started_at

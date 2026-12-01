@@ -4943,7 +4943,8 @@ class AgentManager:
 
     def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last
-        row), keeping ``started`` for a repeat and asking for the chat's window, as the call's own close does."""
+        row), stamping the chat as messaged, keeping ``started`` for a repeat and asking for the chat's window, as the
+        call's own close does."""
         answer = StartedRecurrenceAnswer(
             outcome=RecurrenceOutcome.STARTED,
             agent_id=str(read.chat_id),
@@ -4952,6 +4953,7 @@ class AgentManager:
             is_busy_replaced=False,
             opening_event_id=None,
         )
+        self.record_message_sent(read.chat_id)
         self._close_started_recurrence(settle.key, settle.in_flight.request_id, read.chat_id, answer)
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(settle.key)
