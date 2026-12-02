@@ -328,7 +328,7 @@ describe("the voice messages", () => {
     expect(chrome.postMessage.mock.calls).toEqual([[{ type: "minds:voice-close", connectionId: CONNECTION_ID }, "*"]]);
   });
 
-  it(`holds at most ${MAX_VOICE_ROUTES} ids`, () => {
+  it(`holds at most ${MAX_VOICE_ROUTES} connections`, () => {
     const chrome = framedUnderChrome();
     const frame = mountFrame();
     for (let index = 0; index <= MAX_VOICE_ROUTES; index += 1) connect(frame, index.toString(16).padStart(32, "0"));

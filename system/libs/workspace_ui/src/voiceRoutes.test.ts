@@ -112,7 +112,7 @@ describe("createVoiceRoutes", () => {
     expect(routes.release(A)).toEqual([]);
   });
 
-  it(`holds at most ${MAX_VOICE_ROUTES} ids, and drops an ask for one more until one is forgotten`, () => {
+  it(`holds at most ${MAX_VOICE_ROUTES} connections, and drops an ask for one more until one is forgotten`, () => {
     const routes = createVoiceRoutes<string>(TYPES);
     expect(MAX_VOICE_ROUTES).toBe(64);
     for (let index = 0; index < MAX_VOICE_ROUTES; index += 1) {
@@ -122,6 +122,31 @@ describe("createVoiceRoutes", () => {
     expect(routes.passesUp(B, { type: TYPES.describe, callId: voiceId(1001), request: REQUEST })).toBe(false);
     expect(routes.passesUp(A, { type: TYPES.close, connectionId: voiceId(0) })).toBe(true);
     expect(routes.passesUp(B, { type: TYPES.connect, connectionId: voiceId(1000), request: REQUEST })).toBe(true);
+  });
+
+  it("gives the oldest describe still awaiting its answer up to a new ask when full, and never a connection", () => {
+    const routes = createVoiceRoutes<string>(TYPES);
+    const unanswered = voiceId(500);
+    const answeredLater = voiceId(501);
+    expect(routes.passesUp(A, { type: TYPES.describe, callId: unanswered, request: REQUEST })).toBe(true);
+    expect(routes.passesUp(A, { type: TYPES.describe, callId: answeredLater, request: REQUEST })).toBe(true);
+    for (let index = 0; index < MAX_VOICE_ROUTES - 2; index += 1) {
+      expect(routes.passesUp(A, { type: TYPES.connect, connectionId: voiceId(index), request: REQUEST })).toBe(true);
+    }
+
+    expect(routes.passesUp(B, { type: TYPES.connect, connectionId: voiceId(1000), request: REQUEST })).toBe(true);
+    expect(routes.ownerOf({ type: TYPES.offer, callId: unanswered, offer: {} })).toBeNull();
+    expect(routes.passesUp(B, { type: TYPES.describe, callId: voiceId(1001), request: REQUEST })).toBe(true);
+    expect(routes.ownerOf({ type: TYPES.offer, callId: answeredLater, offer: {} })).toBeNull();
+
+    // Once only connections are left, none of them gives way.
+    expect(routes.passesUp(B, { type: TYPES.connect, connectionId: voiceId(1002), request: REQUEST })).toBe(true);
+    expect(routes.ownerOf({ type: TYPES.offer, callId: voiceId(1001), offer: {} })).toBeNull();
+    expect(routes.passesUp(B, { type: TYPES.describe, callId: voiceId(1003), request: REQUEST })).toBe(false);
+    expect(routes.passesUp(B, { type: TYPES.connect, connectionId: voiceId(1004), request: REQUEST })).toBe(false);
+    for (let index = 0; index < MAX_VOICE_ROUTES - 2; index += 1) {
+      expect(routes.ownerOf({ type: TYPES.message, connectionId: voiceId(index), message: {} })).toBe(A);
+    }
   });
 
   it("takes nothing whose id is not 32 lowercase hex characters, and no type of another kind", () => {
