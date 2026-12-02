@@ -418,18 +418,23 @@ def _streamed_response_events(model: str, reply: str) -> bytes:
     return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
 
 
+def _skip_unless_pinned(agent_type: str, is_pinned: Callable[[str, str], bool]) -> None:
+    """Skip the calling test unless ``is_pinned(<agent_type> --version output, pin)`` holds for the binary on PATH."""
+    if shutil.which(agent_type) is None:
+        pytest.skip(f"{agent_type} binary not on PATH")
+    installed = subprocess.run([agent_type, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+    settings = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
+    pinned = settings["agent_types"][agent_type]["version"]
+    if not is_pinned(installed, pinned):
+        pytest.skip(f"{agent_type} on PATH is {installed!r}, not the pinned {pinned!r}; these tests assert the pin")
+
+
 def skip_unless_pinned_claude() -> None:
     """Skip the calling test unless ``claude`` on PATH is the version ``.mngr/settings.toml`` pins.
 
     For the ``real_claude`` tests, which assert behaviours of the exact binary workspaces ship.
     """
-    if shutil.which("claude") is None:
-        pytest.skip("claude binary not on PATH")
-    installed = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
-    settings = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
-    pinned = settings["agent_types"]["claude"]["version"]
-    if not installed.startswith(pinned):
-        pytest.skip(f"claude on PATH is {installed!r}, not the pinned {pinned!r}; these tests assert the pin")
+    _skip_unless_pinned("claude", lambda installed, pinned: installed.startswith(pinned))
 
 
 def skip_unless_pinned_codex() -> None:
@@ -437,13 +442,7 @@ def skip_unless_pinned_codex() -> None:
 
     For the ``real_codex`` tests, which assert behaviours of the exact binary workspaces ship.
     """
-    if shutil.which("codex") is None:
-        pytest.skip("codex binary not on PATH")
-    installed = subprocess.run(["codex", "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
-    settings = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
-    pinned = settings["agent_types"]["codex"]["version"]
-    if parse_codex_cli_version(installed) != pinned:
-        pytest.skip(f"codex on PATH is {installed!r}, not the pinned {pinned!r}; these tests assert the pin")
+    _skip_unless_pinned("codex", lambda installed, pinned: parse_codex_cli_version(installed) == pinned)
 
 
 def skip_unless_mngr_agent_can_start() -> None:
