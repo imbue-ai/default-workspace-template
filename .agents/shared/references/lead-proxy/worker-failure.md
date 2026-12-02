@@ -39,7 +39,7 @@ counts as a failure below only once that recovery has not brought it back.
    happened instead, and where the evidence lives (branch name, transcript
    command). Keep it short -- the user decides the next step.
 3. **Stop the worker, keep its evidence.** Once the context is captured and
-   the user told, stop the worker and any sub-workers it launched:
+   the user told, stop the worker and any workers it launched:
 
    ```bash
    uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py stop --name <worker>

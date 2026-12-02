@@ -20,8 +20,8 @@ its branch (`mngr/$NAME`), and the local runtime path
 - Background-poll the report file -- never block on it. The reply you
   need is a file appearing on disk, not the worker process exiting.
 - Do not use `mngr wait` for completion signaling on these workers;
-  it does not interact reliably with stop hooks or worker-spawned
-  sub-agents. The report file is the contract.
+  it does not interact reliably with stop hooks or with the workers a
+  worker launches. The report file is the contract.
 - If a task fails (stuck report, or 30m poll timeout with no report and
   the worker wedged, or dead and not brought back by
   `.agents/shared/references/lead-proxy/dead-worker-recovery.md`), see
@@ -147,7 +147,7 @@ as `lead_agent` into its frontmatter before sending it, and labels the worker
 `lead_agent=<you>` and `runtime_dir=<the runtime dir>`, so the worker knows
 exactly where its task file is and who to report to, and a later `destroy`
 knows where its runtime dir lives. The same steps apply when you are yourself
-a worker: your sub-worker's runtime dir and report land in your worktree, and
+a worker: your worker's runtime dir and report land in your worktree, and
 you are its lead.
 
 If the task references gitignored files outside the runtime dir, set
