@@ -76,7 +76,7 @@ class _StoredClient(FrozenModel):
 
     active_desktop: DesktopId | None = Field(default=None, description="The desktop the client is on")
     last_seen: datetime = Field(description="When the client last arrived or reported")
-    user_id: UserId | None = Field(default=None, description="The signed-in visitor the client last arrived as")
+    user_id: UserId | None = Field(default=None, description="The visiting user whose client it is")
     participant: ParticipantKey | None = Field(
         default=None, description="Who the client last arrived as; None for a record from before the key was kept"
     )
