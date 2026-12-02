@@ -1399,14 +1399,16 @@ def _start_update_recurrence(
     """``(attempt id, result)``: the update started as the next recurrence of the Updates chat, or None to give it a
     chat of its own.
 
-    ``attempt`` is a recent attempt sent this way that got no answer, which is repeated under its own id, as the
-    call may have started; otherwise a new attempt is minted. An attempt ends with an answer, and a call that got
+    ``attempt`` is a recent attempt sent this way that got no answer. It is repeated as it was sent, under its own
+    id and with its own message, whatever target this dispatch has, as the call may have started; otherwise a new
+    attempt for ``target_ref`` is minted. An attempt ends with an answer, and a call that got
     none keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a chat of
     its own when the chat app cannot be reached: that create could double a recurrence the chat app settles at its
     restart. The update waits instead.
     """
     if attempt is not None:
         attempt_id = str(attempt["attempt_id"])
+        message = str(attempt["message"])
     else:
         attempt_id = uuid.uuid4().hex
         _write_dispatch_attempt(
@@ -1478,11 +1480,9 @@ def _end_dispatch_attempt() -> None:
         pass
 
 
-def _recent_unreported_attempt(
-    target_ref: str, now: float
-) -> dict[str, object] | None:
-    """The last attempt at the update chat for ``target_ref`` when it is recent and was not reported as made (it
-    failed, timed out, or got no answer, perhaps after its chat existed); None otherwise.
+def _recent_unreported_attempt(now: float) -> dict[str, object] | None:
+    """The last attempt at the update chat when it is recent and was not reported as made (it failed, timed out, or
+    got no answer, perhaps after its chat existed); None otherwise.
 
     Every attempt labels its chat with a fresh attempt id, written down before it runs, and an agent is listed with
     its labels from the start of its create. Only a recent attempt counts: an older one's chat may have run its
@@ -1493,7 +1493,6 @@ def _recent_unreported_attempt(
     attempted_at = epoch_or_none(attempt.get("attempted_at"))
     if (
         not attempt_id
-        or attempt.get("target_ref") != target_ref
         or attempted_at is None
         or now - attempted_at >= _REDISPATCH_AFTER_SECONDS
         or (read_json_object(LAST_DISPATCH_FILE_PATH) or {}).get("attempt_id")
@@ -1545,18 +1544,20 @@ def create_update_chat(
         bool(override_ref),
         bool(schedule_like.get("is_backup_configured", True)),
     )
-    attempt = _recent_unreported_attempt(target_ref, now)
+    attempt = _recent_unreported_attempt(now)
     unanswered_recurrence = (
         attempt
         if attempt is not None and attempt.get("is_sent_as_recurrence") is True
         else None
     )
-    # A chat of its own a failed create left behind is found by its attempt's label; a recurrence never is.
-    attempt_id = (
-        str(attempt["attempt_id"])
-        if attempt is not None and unanswered_recurrence is None
-        else ""
+    # A chat of its own a failed create for this target left behind is found by its attempt's label; a recurrence
+    # never is.
+    is_created_attempt = (
+        attempt is not None
+        and unanswered_recurrence is None
+        and attempt.get("target_ref") == target_ref
     )
+    attempt_id = str(attempt["attempt_id"]) if attempt and is_created_attempt else ""
     leftover = _find_attempt_chat(agents or [], attempt_id) if attempt_id else None
     result: CreateResult | None
     if leftover is not None:

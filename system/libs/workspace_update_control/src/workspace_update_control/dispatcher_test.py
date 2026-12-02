@@ -2223,3 +2223,42 @@ def test_an_unanswered_recurrence_is_never_adopted_by_its_label_nor_moved_to_a_c
     assert _request_ids(staged) == [attempt_id] * 3
     assert staged.chat_creates() == []
     assert staged.read_state("last-dispatch.json") is None
+
+
+def _refresh_schedule_ceiling(staged: StagedUpdateWorkspace, ceiling: str) -> None:
+    """A client's refresh of the armed schedule to a newer release, which keeps its arm."""
+    schedule = staged.read_state("schedule.json")
+    assert schedule is not None
+    staged.write_state("schedule.json", {**schedule, "ceiling": ceiling})
+
+
+def test_an_unanswered_recurrence_is_repeated_as_it_was_whatever_the_target_has_become_until_it_is_too_old(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The chat app may still settle the unanswered call when it comes back, so it is asked again under its own id
+    with its own message, and no update starts beside it in a chat of its own, until that attempt is too old to
+    repeat."""
+    staged.write_state("schedule.json", _schedule(ceiling="minds-v0.8.0"))
+    staged.script_update_recurrence([_NO_ANSWER, _CHAT_APP_GONE])
+    staged.tick(_IN_WINDOW)
+    _refresh_schedule_ceiling(staged, "minds-v0.9.0")
+
+    staged.tick(_IN_WINDOW + 60)
+    staged.tick(_IN_WINDOW + 5 * 60)
+
+    first_id = _request_ids(staged)[0]
+    first_message = staged.recurrence_calls()[0][-1]
+    assert "- Target: minds-v0.8.0" in first_message
+    assert _request_ids(staged) == [first_id] * 3
+    assert [call[-1] for call in staged.recurrence_calls()] == [first_message] * 3
+    assert staged.chat_creates() == []
+    schedule = staged.read_state("schedule.json")
+    assert (
+        schedule is not None and schedule["pending_skip_reason"] == "DISPATCH_FAILED"
+    )
+
+    staged.tick(_IN_WINDOW + 16 * 60)
+
+    assert _request_ids(staged)[3] != first_id
+    creates = staged.chat_creates()
+    assert len(creates) == 1 and "- Target: minds-v0.9.0" in creates[0][-1]
