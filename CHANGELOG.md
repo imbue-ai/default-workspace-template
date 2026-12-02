@@ -47,10 +47,19 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: The `datalib` skill, its install script and the Datalib launcher use `/home/user` instead of `$HOME`, so an agent shell (`HOME=/root`) no longer writes configs the Datalib app can't read or installs a second copy of the binaries.
 - Fixed: Maximizing, fullscreening or restoring a window no longer leaves its size menu open over the moved window's controls.
 - Fixed: `use-template` and `update-installed-template` merge the fetched commit by hash, so the scratch-worktree merge no longer fails on an unknown `FETCH_HEAD`.
+- Fixed: `tk ls`, `tk list`, `tk edit` and `tk query` no longer fail with `Unknown command`: the build and the `ensure_tk_on_path.sh` SessionStart hook now put tk's plugins on PATH, repairing existing workspaces too.
 
 ### Security
 
 - Security: A new GitHub repository (published template, published app or dev repository) is used only after GitHub confirms the requested visibility.
+
+## [minds-v0.10.8] - 2026-11-30
+
+Documents that Imbue Studio owns the workspace shell's client id, and adds a test that the shell runs a client id Imbue Studio wrote before it booted. No behavior change.
+
+### Not yet summarized
+
+The desktop interface contracts (`docs/system/blueprint/desktop-interface/contracts.md`, section 1) now say that Imbue Studio owns the shell's client id: it keeps one per shell hostname and writes it under `si-client-id` before the shell boots, in a frame the Studio page frames directly whose origin label is the shell's. Renaming the key, keeping the id elsewhere, replacing a stored id, changing the shell's label, or nesting the shell in another frame would make every Studio window a new client. The workspace app model's contracts and `ClientIdentity.ts` point at that rule where they define the client id, and a `ClientIdentity` test checks that a stored id is run as-is under that key.
 
 ## [minds-v0.10.7] - 2026-11-23
 
