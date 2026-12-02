@@ -137,8 +137,10 @@ chain of parent windows to the top, and uses the nearest one it can read
   iframe is taken out of the document (checked in Electron 45.1.0 and Chrome
   158, where it also reaches a frame inside the one removed). What was pending
   on such a connection fails as lost and is not held against the app's engine:
-  no load falls back for it, and no job counts as one the engine lost. A page
-  the browser brings back connects anew.
+  no load falls back for it, and no job counts as one the engine lost. Nothing
+  tried again on the page's way out opens another: the page connects anew only
+  once it is asked for the model again, or a composer mounts on it, as happens
+  to a page the browser brings back.
 
 ```ts
 interface StudioVoiceBridge {

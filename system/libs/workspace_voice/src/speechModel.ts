@@ -304,7 +304,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
 
   const connection = (options: PageDictationOptions): EngineConnection => {
     const held = connections.get(options.engineId);
-    if (held !== undefined && !held.client.isDead) return held;
+    // One the page let go of as it went stands, dead, until the page is asked something again (``comeBack``):
+    // whatever is tried again on a page's way out fails on it, and opens nothing a going page would leave behind.
+    if (held !== undefined && (!held.client.isDead || letGoByPage.has(held))) return held;
     const transport = settledTransport(options.engineId);
     const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
     const forget = mirror(client, options);
@@ -457,10 +459,18 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     }
   });
 
+  /** The page is being asked something, which only a page that is there can be: a connection it let go of when it
+   *  went no longer stands in the way of a new one. */
+  const comeBack = (engineId: EngineId): void => {
+    const held = connections.get(engineId);
+    if (held !== undefined && letGoByPage.has(held)) connections.delete(engineId);
+  };
+
   return {
     loadQueryOptions,
     progressQueryKey,
     request(options) {
+      comeBack(options.engineId);
       // The other pages are told once it is known which engine is asked, and the load does not wait on that: it is
       // in flight from the ask, so a surface shows it from the press that asked, whatever is still being learnt.
       withTransport(options.engineId, (transport) => announce(options, transport)).catch((error: unknown) =>
@@ -476,6 +486,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       }),
     fallBackProbeQueryKey,
     discover(options, isDownloaded) {
+      comeBack(options.engineId);
       return withTransport(options.engineId, (transport) => {
         // A worker of the page's own starts empty.
         if (!transport.isShared) return;
