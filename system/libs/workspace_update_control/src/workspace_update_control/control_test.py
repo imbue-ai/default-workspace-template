@@ -70,12 +70,13 @@ def _start(
     is_backup_configured: bool = True,
     read_agents: AgentsReader | None = None,
     run_in_background: Callable[[Callable[[], None]], None] = run_in_place,
+    now: float = _NOW,
 ) -> dict[str, Any]:
     return control.start_update(
         ceiling=_CEILING,
         override_ref=override_ref,
         is_backup_configured=is_backup_configured,
-        now=_NOW,
+        now=now,
         live_cron_dir=str(staged.live_cron_dir),
         proc_root=str(staged.proc_root),
         agent_environment=AgentEnvironment(),
@@ -1683,3 +1684,35 @@ def test_an_update_now_after_a_start_left_unanswered_repeats_its_attempt_under_t
     assert _last_start(staged)["outcome"] == "CREATED"
     first_message, repeated_message = (call[-1] for call in staged.recurrence_calls())
     assert repeated_message == first_message
+
+
+# What the library's command runner reads a messenger that overran the call's bound as.
+_CUT_OFF = ScriptedToolAnswer(
+    exit_code=127,
+    stderr="failed to run python3: Command '[...]' timed out after 630 seconds\n",
+)
+
+
+@pytest.mark.parametrize(
+    "unanswered", [_CUT_OFF, _NO_ANSWER], ids=("cut_off", "chat_apps_own_error")
+)
+def test_an_attempt_never_answered_ends_its_start_and_after_fifteen_minutes_the_next_press_mints_a_new_one(
+    staged: StagedUpdateWorkspace, unanswered: ScriptedToolAnswer
+) -> None:
+    """No client cuts "Update now" off, so the start's own record ends with its call: the outcome says the start
+    failed, in the words of what happened, and the start no longer reads as under way. The attempt stays for fifteen
+    minutes, and the next press after them mints a new one."""
+    staged.script_update_recurrence([unanswered])
+
+    _start(staged)
+    ended = _last_start(staged)
+    _start(staged, now=_NOW + 16 * 60)
+
+    assert (ended["outcome"], ended["detail"]) == (
+        "CREATE_FAILED",
+        unanswered.stderr.strip(),
+    )
+    first, after_fifteen_minutes = (
+        _flag(call, "--request-id") for call in staged.recurrence_calls()
+    )
+    assert after_fifteen_minutes != first
