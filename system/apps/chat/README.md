@@ -1642,7 +1642,10 @@ which it sends with `sendToEmbedder` and hears with `setEmbedderMessageHandler`
 (`frontend/src/models/voiceService.ts` hands both to the library). It asks only
 where the chrome said `transcribesSpeech`, in the shell's handshake or with what
 it can do, and the contract module the page was built with knows the voice
-types; otherwise it runs the model itself at once. The chat root routes the
+types; otherwise it runs the model itself. The chrome's word can come after the
+page was greeted, as the chat root greets its pages again and the shell passes
+the word on: until a load has begun in the page, a late yes moves the page to
+the app's engine and draws the mic again from the app's answer. The chat root routes the
 voice messages by id as the shell does (`frontend/src/root/relay.ts`), so an
 answer reaches only the chat page that asked, and closes the connections of a
 chat page its frame pool lets go of or reloads. A page closes its connections on
