@@ -1,3 +1,4 @@
+import tomllib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final, assert_never
@@ -36,6 +37,8 @@ SUPPORTED_PROVIDER_BY_LANE: Final[Mapping[str, AIProvider]] = {
 
 _INDEX_FILENAME: Final = "index.json"
 _CODEX_AUTH_FILENAME: Final = "auth.json"
+_CODEX_CONFIG_FILENAME: Final = "config.toml"
+_CODEX_BASE_URL_KEY: Final = "openai_base_url"
 _CLAUDE_GLOBAL_CONFIG_FILENAME: Final = ".claude.json"
 _CODEX_API_KEY_AUTH_MODE: Final = "apikey"
 _CODEX_SIGN_IN_AUTH_MODE: Final = "chatgpt"
@@ -381,6 +384,31 @@ def _read_anthropic_credential(
     )
 
 
+def _read_openai_base_url(account: AIAccount) -> str | None:
+    """The endpoint the account's codex config names for its key (``openai_base_url``), else None for OpenAI's own.
+
+    The account folder is a codex home, and this is the key codex itself reads there, so a key that is only
+    valid at a proxy is sent to that proxy by every call, not only by a chat.
+    """
+    config_path = account.account_dir / _CODEX_CONFIG_FILENAME
+    try:
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise NoUsableAccountError(
+            f"The OpenAI account {account.label}'s codex config cannot be read: {e}"
+        ) from e
+    base_url = config.get(_CODEX_BASE_URL_KEY)
+    if base_url is None:
+        return None
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise NoUsableAccountError(
+            f"The OpenAI account {account.label}'s codex config names an {_CODEX_BASE_URL_KEY} that is not a URL."
+        )
+    return base_url.strip().rstrip("/")
+
+
 def _read_openai_credential(account: AIAccount) -> AICredential:
     auth_path = account.account_dir / _CODEX_AUTH_FILENAME
     try:
@@ -429,7 +457,7 @@ def _read_openai_credential(account: AIAccount) -> AICredential:
         kind=AICredentialKind.OPENAI_API_KEY,
         billing=AIBilling.API_KEY,
         api_key=api_key,
-        api_base=None,
+        api_base=_read_openai_base_url(account),
         pi_provider_id=None,
     )
 

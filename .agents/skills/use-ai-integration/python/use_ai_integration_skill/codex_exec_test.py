@@ -35,7 +35,9 @@ _FAILED_TURN_OUTPUT = """\
 
 
 def test_completion_argv_is_the_proven_one_shot_argv_with_json() -> None:
-    assert codex_exec_argv(model=None, sandbox_mode=CodexSandboxMode.READ_ONLY) == [
+    assert codex_exec_argv(
+        model=None, sandbox_mode=CodexSandboxMode.READ_ONLY, base_url=None
+    ) == [
         "codex",
         "exec",
         "--ignore-user-config",
@@ -52,13 +54,28 @@ def test_completion_argv_is_the_proven_one_shot_argv_with_json() -> None:
 
 
 def test_argv_names_the_model_when_given() -> None:
-    argv = codex_exec_argv(model="gpt-x", sandbox_mode=CodexSandboxMode.READ_ONLY)
+    argv = codex_exec_argv(
+        model="gpt-x", sandbox_mode=CodexSandboxMode.READ_ONLY, base_url=None
+    )
 
     assert argv[:4] == ["codex", "exec", "--model", "gpt-x"]
 
 
+def test_argv_names_the_account_endpoint_ahead_of_the_flag_that_drops_its_config() -> (
+    None
+):
+    argv = codex_exec_argv(
+        model=None,
+        sandbox_mode=CodexSandboxMode.READ_ONLY,
+        base_url="http://127.0.0.1:4000/v1",
+    )
+
+    assert argv[2:4] == ["-c", 'openai_base_url="http://127.0.0.1:4000/v1"']
+    assert "--ignore-user-config" in argv
+
+
 def test_task_sandbox_is_full_access() -> None:
-    argv = codex_exec_argv(model=None, sandbox_mode=CODEX_TASK_SANDBOX)
+    argv = codex_exec_argv(model=None, sandbox_mode=CODEX_TASK_SANDBOX, base_url=None)
 
     assert argv[argv.index("--sandbox") + 1] == "danger-full-access"
 

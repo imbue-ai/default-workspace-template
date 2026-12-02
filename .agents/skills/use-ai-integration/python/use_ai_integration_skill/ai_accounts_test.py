@@ -656,6 +656,58 @@ def test_openai_pasted_key_is_an_api_key_credential(tmp_path: Path) -> None:
     )
 
 
+def test_openai_key_is_sent_to_openai_when_the_account_names_no_endpoint(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    (account.account_dir / "config.toml").write_text(
+        'cli_auth_credentials_store = "file"\n'
+    )
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.api_base is None
+
+
+def test_openai_key_is_sent_to_the_endpoint_the_accounts_codex_config_names(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    (account.account_dir / "config.toml").write_text(
+        'cli_auth_credentials_store = "file"\n'
+        'openai_base_url = "http://127.0.0.1:4000/v1/"\n'
+    )
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.api_base == "http://127.0.0.1:4000/v1"
+
+
+def test_openai_account_whose_codex_config_is_not_toml_is_unusable(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    (account.account_dir / "config.toml").write_text("openai_base_url = \n")
+
+    with pytest.raises(NoUsableAccountError, match="codex config cannot be read"):
+        read_ai_credential(
+            account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+        )
+
+
 def test_openai_key_without_a_mode_is_an_api_key_credential(tmp_path: Path) -> None:
     account = _account(tmp_path, AIProvider.OPENAI)
     (account.account_dir / "auth.json").write_text(
