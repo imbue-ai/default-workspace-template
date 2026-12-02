@@ -505,6 +505,39 @@ describe("whether the chrome said it relays no provider sign-in", () => {
   });
 });
 
+describe("whether the chrome said it transcribes speech", () => {
+  const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
+
+  it("is waited for until a handshake says, and follows the chrome's own word after it", async () => {
+    const parent = framed();
+    vi.resetModules();
+    const shell = await import("./shell");
+    const voice = await import("./models/voiceService");
+    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    const offered = voice.isStudioVoiceOffered(true, true);
+    expect(offered).toBeInstanceOf(Promise);
+
+    deliver({ ...HANDSHAKE, transcribesSpeech: true }, parent);
+    expect(await offered).toBe(true);
+
+    deliver(CAPABILITIES, parent);
+    expect(voice.isStudioVoiceOffered(true, true)).toBe(false);
+
+    deliver({ ...CAPABILITIES, transcribesSpeech: true }, parent);
+    expect(voice.isStudioVoiceOffered(true, true)).toBe(true);
+  });
+
+  it("is handed to the page's speech models as their way to the app's service", async () => {
+    framed();
+    vi.resetModules();
+    const shell = await import("./shell");
+    const models = await import("@imbue/workspace-voice/src/speechModel");
+    const offerStudioVoice = vi.spyOn(models, "offerStudioVoice");
+    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    expect(offerStudioVoice).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the chat's suggestions when its page is shown again", () => {
   it("are read again when the shell shows the page", async () => {
     const parent = framed();
