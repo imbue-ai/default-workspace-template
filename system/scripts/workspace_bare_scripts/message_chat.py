@@ -1033,8 +1033,8 @@ def _reject_arguments(
     parser: argparse.ArgumentParser, args: argparse.Namespace, complaint: str
 ) -> NoReturn:
     """Refuse the arguments as argparse does, except that once ``--recurrence-key`` is parsed the
-    status is 1 and not argparse's 2: a caller reads 2 as a script that
-    predates the argument."""
+    status is 1 and not argparse's 2: 2 means the chat app cannot take the call, and the caller
+    gives the update a chat of its own."""
     if args.recurrence_key is None:
         parser.error(complaint)
     parser.print_usage(sys.stderr)
