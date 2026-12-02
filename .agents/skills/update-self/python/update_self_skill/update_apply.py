@@ -1340,6 +1340,7 @@ def apply_update(
                         )
 
     failure: ApplyFailed | None = None
+    is_npm_install_caught_up = False
     try:
         destinations = resolve_tool_destinations(plan, runner)
         marker.snapshots = take_snapshots(
@@ -1581,6 +1582,7 @@ def apply_update(
             # Before the record: it is what lets a rollback start, and a rollback
             # restoring node_modules while `npm ci` rewrites them leaves a mixed tree.
             _reinstall_stale_npm_dependencies(repo_root, runner, expend)
+            is_npm_install_caught_up = True
             # The copies stay where they are, and the record says what this apply
             # touched, so the shell can offer the previous version back until a
             # person confirms the update or the next apply replaces the point.
@@ -1767,9 +1769,8 @@ def apply_update(
             sys.stdout.write(converge.stdout)
 
     # After the bookkeeping: it is optional and can run for minutes, so an apply cut
-    # off during it has still recorded the update. An apply that kept a rollback
-    # point has already run it.
-    if not (keep_rollback_point and name_status):
+    # off during it has still recorded the update.
+    if not is_npm_install_caught_up:
         _reinstall_stale_npm_dependencies(repo_root, runner, expend)
 
     if provisioner_failure is not None:
