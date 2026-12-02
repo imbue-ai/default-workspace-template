@@ -600,7 +600,7 @@ class UpdateRunModel(FrozenModel):
         default="",
         description="The recurrence of the Updates chat the run is: its record's, or its dispatch's while it has "
         "recorded no run. '' while its chat is being created, and for a run outside a recurring chat (a chat of its "
-        "own, or an update started by hand)"
+        "own, or an update started by hand)",
     )
     started_by: UpdateStartedBy | None = Field(
         description="Whether a schedule or a start now began the run; null when nothing recorded it"
