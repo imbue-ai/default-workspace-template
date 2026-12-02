@@ -45,6 +45,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import Self
 from unittest.mock import patch
 
 import httpx
@@ -191,16 +192,18 @@ class StandInToolUse(FrozenModel):
     arguments: dict[str, Any] = Field(description="The tool's input")
 
 
-class StandInAnthropicApi:
-    """A loopback stand-in for the Anthropic API, to point Claude Code at with ``ANTHROPIC_BASE_URL``.
+# What a stand-in answers a request with: its status, its content type and its body.
+_StandInAnswer = tuple[int, str, bytes]
 
-    It records every request's path, auth headers and body. With ``reply_for`` set, ``POST /v1/messages`` gets a
-    valid answer carrying the text or tool call ``reply_for`` picks from the request body: the server-sent events of
-    a streamed message when the request asks for a stream, else the message as JSON. Every other request, and every
-    request when ``reply_for`` is None, is answered 401, which is enough to observe the credential a request carries.
+
+class _LoopbackStandInApi:
+    """A loopback HTTP server that records every request it gets and answers each with ``answer``.
+
+    Each record in ``captured`` holds the request's method, path, ``x-api-key`` and ``authorization`` headers and
+    JSON body; ``answer`` gets the method, the path without its query, and the body.
     """
 
-    def __init__(self, reply_for: Callable[[dict[str, Any]], str | StandInToolUse] | None = None) -> None:
+    def __init__(self, answer: Callable[[str, str, dict[str, Any]], _StandInAnswer]) -> None:
         self.captured: list[dict[str, Any]] = []
         self.first_request_event = threading.Event()
         captured = self.captured
@@ -216,6 +219,7 @@ class StandInAnthropicApi:
                     body = {}
                 captured.append(
                     {
+                        "method": self.command,
                         "path": self.path,
                         "x-api-key": self.headers.get("x-api-key"),
                         "authorization": self.headers.get("authorization"),
@@ -223,26 +227,14 @@ class StandInAnthropicApi:
                     }
                 )
                 first_request_event.set()
-                if reply_for is not None and self.command == "POST" and self.path.split("?")[0] == "/v1/messages":
-                    self._answer_message(body, reply_for(body))
-                    return
-                self._send(401, "application/json", _anthropic_error("authentication_error", "stand-in"))
-
-            do_GET = do_POST
-
-            def _answer_message(self, body: dict[str, Any], reply: str | StandInToolUse) -> None:
-                model = str(body.get("model", "claude-haiku-4-5"))
-                if body.get("stream"):
-                    self._send(200, "text/event-stream", _streamed_message_events(model, reply))
-                else:
-                    self._send(200, "application/json", json.dumps(_message(model, reply)).encode())
-
-            def _send(self, status: int, content_type: str, payload: bytes) -> None:
+                status, content_type, payload = answer(self.command, self.path.split("?")[0], body)
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+
+            do_GET = do_POST
 
             # Signature mirrors BaseHTTPRequestHandler.log_message (including
             # the builtin-shadowing `format` name) to satisfy override checks.
@@ -253,13 +245,35 @@ class StandInAnthropicApi:
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
-    def __enter__(self) -> "StandInAnthropicApi":
+    def __enter__(self) -> Self:
         self._thread.start()
         return self
 
     def __exit__(self, *_exc: object) -> None:
         self._server.shutdown()
         self._server.server_close()
+
+
+class StandInAnthropicApi(_LoopbackStandInApi):
+    """A loopback stand-in for the Anthropic API, to point Claude Code at with ``ANTHROPIC_BASE_URL``.
+
+    It records every request's path, auth headers and body. With ``reply_for`` set, ``POST /v1/messages`` gets a
+    valid answer carrying the text or tool call ``reply_for`` picks from the request body: the server-sent events of
+    a streamed message when the request asks for a stream, else the message as JSON. Every other request, and every
+    request when ``reply_for`` is None, is answered 401, which is enough to observe the credential a request carries.
+    """
+
+    def __init__(self, reply_for: Callable[[dict[str, Any]], str | StandInToolUse] | None = None) -> None:
+        def _answer(method: str, path: str, body: dict[str, Any]) -> _StandInAnswer:
+            if reply_for is None or method != "POST" or path != "/v1/messages":
+                return 401, "application/json", _anthropic_error("authentication_error", "stand-in")
+            model = str(body.get("model", "claude-haiku-4-5"))
+            reply = reply_for(body)
+            if body.get("stream"):
+                return 200, "text/event-stream", _streamed_message_events(model, reply)
+            return 200, "application/json", json.dumps(_message(model, reply)).encode()
+
+        super().__init__(_answer)
 
     @property
     def base_url(self) -> str:
@@ -342,7 +356,7 @@ def anthropic_thinking_block_signature(block_kind: str) -> str:
     return base64.b64encode(bytes([0x08, 4]) + _protobuf_bytes_field(2, envelope)).decode()
 
 
-class StandInOpenAiResponsesApi:
+class StandInOpenAiResponsesApi(_LoopbackStandInApi):
     """A loopback stand-in for the OpenAI Responses API, for a codex model provider whose ``base_url`` is ``base_url``.
 
     It records every request's method, path, ``authorization`` header and body. ``POST /v1/responses`` gets the
@@ -351,57 +365,14 @@ class StandInOpenAiResponsesApi:
     """
 
     def __init__(self, reply_for: Callable[[dict[str, Any]], str]) -> None:
-        self.captured: list[dict[str, Any]] = []
-        captured = self.captured
+        def _answer(method: str, path: str, body: dict[str, Any]) -> _StandInAnswer:
+            if method == "POST" and path == "/v1/responses":
+                events = _streamed_response_events(str(body.get("model", "gpt-stand-in")), reply_for(body))
+                return 200, "text/event-stream", events
+            error = {"error": {"message": "stand-in", "type": "invalid_request_error", "code": "not_found"}}
+            return 404, "application/json", json.dumps(error).encode()
 
-        class _Handler(BaseHTTPRequestHandler):
-            def do_POST(self) -> None:
-                length = int(self.headers.get("content-length") or 0)
-                raw_body = self.rfile.read(length) if length else b""
-                try:
-                    body = json.loads(raw_body) if raw_body else {}
-                except ValueError:
-                    body = {}
-                captured.append(
-                    {
-                        "method": self.command,
-                        "path": self.path,
-                        "authorization": self.headers.get("authorization"),
-                        "body": body,
-                    }
-                )
-                if self.command == "POST" and self.path.split("?")[0] == "/v1/responses":
-                    events = _streamed_response_events(str(body.get("model", "gpt-stand-in")), reply_for(body))
-                    self._send(200, "text/event-stream", events)
-                    return
-                error = {"error": {"message": "stand-in", "type": "invalid_request_error", "code": "not_found"}}
-                self._send(404, "application/json", json.dumps(error).encode())
-
-            do_GET = do_POST
-
-            def _send(self, status: int, content_type: str, payload: bytes) -> None:
-                self.send_response(status)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-
-            # Signature mirrors BaseHTTPRequestHandler.log_message (including
-            # the builtin-shadowing `format` name) to satisfy override checks.
-            def log_message(self, format: str, *args: object) -> None:
-                pass
-
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-        self.port = self._server.server_address[1]
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-
-    def __enter__(self) -> "StandInOpenAiResponsesApi":
-        self._thread.start()
-        return self
-
-    def __exit__(self, *_exc: object) -> None:
-        self._server.shutdown()
-        self._server.server_close()
+        super().__init__(_answer)
 
     @property
     def base_url(self) -> str:
