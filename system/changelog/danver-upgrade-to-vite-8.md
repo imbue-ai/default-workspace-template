@@ -1,0 +1,1 @@
+- The `system/` npm workspace moves to Vite 8.3.8 (from 6.4.3) in every frontend and in `libs/workspace_ui` and `libs/workspace_voice`, resolved to releases at least 14 days old; esbuild and rollup are no longer installed. The frontends' default browser target moves to Chrome 111, Edge 111, Firefox 114 and Safari 16.4, no newer than what their Tailwind 4 styles already require.
