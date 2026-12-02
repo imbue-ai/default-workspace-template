@@ -1708,8 +1708,6 @@ def apply_update(
             "the update is applied, and every app runs from the workspace venv regardless.\n"
         )
 
-    _reinstall_stale_npm_dependencies(repo_root, runner, expend)
-
     # Post-success bookkeeping (update-self mode only).
     if target_ref is not None:
         # The fast-forward lands the worker branch's tip, so the sha is
@@ -1762,6 +1760,10 @@ def apply_update(
             )
         elif getattr(converge, "stdout", ""):
             sys.stdout.write(converge.stdout)
+
+    # After the bookkeeping: it is optional and can run for minutes, so an apply cut
+    # off during it has still recorded the update.
+    _reinstall_stale_npm_dependencies(repo_root, runner, expend)
 
     if provisioner_failure is not None:
         sys.stderr.write(

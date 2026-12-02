@@ -3703,6 +3703,7 @@ def _apply_worker_bundles_over_an_older_install(
         _FakeSpawner(),
         apply_repo,
         worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+        target_ref="minds-v0.4.2",
     )
 
 
@@ -3710,8 +3711,8 @@ def test_a_worker_bundle_apply_brings_the_live_install_up_to_the_lockfile_after_
     apply_repo: Path, tmp_path: Path
 ) -> None:
     # Installing the worker's bundles skips the pre-build `npm ci`, so the install
-    # catches up with the moved lockfile once the update is live, as an expendable
-    # step, and the next build in this tree has every dependency.
+    # catches up with the moved lockfile once the update is live and recorded, as an
+    # expendable step, and the next build in this tree has every dependency.
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
     runner.on_command = _npm_ci_installs(
         apply_repo / update_layout.NPM_ROOT_DIR, _LEFT_PAD | _QUERY_CORE
@@ -3723,7 +3724,9 @@ def test_a_worker_bundle_apply_brings_the_live_install_up_to_the_lockfile_after_
     assert _installed_asset(apply_repo) == "console.log('worker');"
     assert not runner.ran("npm", "run", "build")
     assert runner.argvs_starting("npm") == [["npm", "ci"]]
-    assert runner.calls.index(["npm", "ci"]) > runner.calls.index(list(_RESTART))
+    assert runner.calls.index(["npm", "ci"]) > runner.calls.index(
+        ["uv", "run", "--no-sync", "env-converge", "upgrade"]
+    )
     assert ["sh", "-c", "expendable-tag", "sh", "npm", "ci"] in runner.raw_calls
 
 
