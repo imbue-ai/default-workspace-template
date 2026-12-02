@@ -119,6 +119,7 @@ def test_arming_writes_the_cron_line_and_the_schedule(
         "schema": 1,
         "armed_at": _NOW,
         "marked_chat": "",
+        "marked_recurrence_id": "",
         "marked_at": None,
         "window_seen_open_at": None,
         "pending_skip_reason": "",
@@ -256,6 +257,30 @@ def test_re_arming_keeps_the_chat_the_dispatcher_already_started_this_window(
         rearmed["last_skip_reason"],
         rearmed["last_skip_at"],
     ) == (_NOW + 30, "", None, "", None)
+
+
+def test_re_arming_keeps_the_recurrence_the_dispatcher_already_started_this_window(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    schedule = _arm(staged)["schedule"]
+    staged.write_state(
+        "schedule.json",
+        {
+            **schedule,
+            "marked_chat": "Updates",
+            "marked_recurrence_id": "recurrence-agent-1",
+            "marked_at": _NOW - 60,
+        },
+    )
+
+    _arm(staged, now=_NOW + 30)
+
+    rearmed = staged.read_state("schedule.json")
+    assert rearmed is not None
+    assert (rearmed["marked_chat"], rearmed["marked_recurrence_id"]) == (
+        "Updates",
+        "recurrence-agent-1",
+    )
 
 
 def test_refreshing_an_armed_schedule_rewrites_the_clients_values_and_keeps_the_rest(
