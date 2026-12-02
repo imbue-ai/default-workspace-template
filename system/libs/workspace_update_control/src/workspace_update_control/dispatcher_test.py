@@ -2345,3 +2345,22 @@ def test_a_repeated_attempt_is_recorded_as_started_by_whoever_started_it_with_th
         dispatch["target_ref"],
         dispatch["override_ref"],
     ) == ("immediate", "minds-v0.8.7", "minds-v0.8.7")
+
+
+def test_a_repeat_refused_as_a_room_gives_the_update_a_chat_of_its_own_for_the_current_target(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A refusal is an answer, and nothing started: the update is today's, in a chat of its own."""
+    staged.write_state("schedule.json", _schedule(ceiling="minds-v0.8.0"))
+    staged.script_update_recurrence([_NO_ANSWER, UPDATES_CHAT_IS_A_ROOM])
+    staged.tick(_IN_WINDOW)
+    _refresh_schedule_ceiling(staged, "minds-v0.9.0")
+
+    staged.tick(_IN_WINDOW + 60)
+
+    first, repeat = _request_ids(staged)
+    assert repeat == first
+    creates = staged.chat_creates()
+    assert len(creates) == 1 and "- Target: minds-v0.9.0" in creates[0][-1]
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None and dispatch["target_ref"] == "minds-v0.9.0"
