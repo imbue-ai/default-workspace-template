@@ -416,7 +416,8 @@ Valid `name:` values:
 - **`stuck`** (`type: status`): you could not reach a clean, validated merge,
   or you hit the provisioning escape hatch. One sentence on what blocked you
   and where the work stands. Never report `done` on a merge whose suites or
-  boots fail.
+  boots fail, apart from an app's suites reported under **App follow-ups**
+  (`references/worker/validation.md`, "The workspace's apps").
 
 ## 7. Catch up when the lead's `HEAD` moved
 

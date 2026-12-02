@@ -76,7 +76,8 @@ either of the two rule records under Validation.
   - The stamp's output lines, and the sha of its commit when it made one.
   - The workspace's apps: each `app-install` command's JSON line (and a
     `migrate`'s `--dry-run` output), and the sha of each commit they made.
-  - The suites, boots and Playwright that did run, all passing.
+  - The suites, boots and Playwright that did run, all passing apart from an
+    app's suites reported under **App follow-ups**.
   - Any test that failed and then passed when rerun alone, here or after a 4c
     commit, as flaky.
   - Each failing test's attribution: caused by the update, or pre-existing.
