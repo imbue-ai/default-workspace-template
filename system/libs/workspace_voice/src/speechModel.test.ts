@@ -35,8 +35,12 @@ class FakePort implements EngineWorkerPort {
   onmessage: ((event: MessageEvent<WorkerMessage>) => void) | null = null;
   onmessageerror: ((event: MessageEvent) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
+  isClosed = false;
   postMessage(message: PageMessage): void {
     this.sent.push(message);
+  }
+  close(): void {
+    this.isClosed = true;
   }
   say(message: WorkerMessage): void {
     this.onmessage?.({ data: message } as MessageEvent<WorkerMessage>);
@@ -84,6 +88,7 @@ function harness({ isShared = true, hasChannel = true }: { isShared?: boolean; h
     queryClient,
     chooseTransport: () => pageWorker,
     pageWorker,
+    studio: null,
     connect: connectEngineWorker,
     createChannel,
     whenPageGoes: (listener) => {
@@ -101,9 +106,9 @@ function harness({ isShared = true, hasChannel = true }: { isShared?: boolean; h
 
 /** A page an app embeds and offers its speech service to: the app's service is the test's to answer, and the
  *  page's own worker, which the page falls back to, is ports the test answers as before. */
-function studioHarness() {
+function studioHarness({ isOffered = true }: { isOffered?: boolean } = {}) {
   const queryClient = createVoiceQueryClient();
-  const studio = fakeStudioService();
+  const studio = fakeStudioService(isOffered);
   const pagePorts: FakePort[] = [];
   const channel = new FakeChannel();
   const probeDownload = vi.fn(async () => ({ isDownloaded: false, totalBytes: 66_910_619 }));
@@ -126,6 +131,7 @@ function studioHarness() {
         engineIdentity: (id) => ({ id, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" }),
       }),
     pageWorker,
+    studio: studio.access,
     connect: connectEngineWorker,
     createChannel: () => channel,
     whenPageGoes: (listener) => {
@@ -423,6 +429,7 @@ describe("discovering what the workspace's worker holds", () => {
       queryClient,
       chooseTransport: () => pageWorker,
       pageWorker,
+      studio: null,
       connect: connectEngineWorker,
       createChannel: () => null,
       whenPageGoes: () => undefined,
@@ -1367,6 +1374,7 @@ function workspace() {
       queryClient,
       chooseTransport: () => pageWorker,
       pageWorker,
+      studio: null,
       connect: connectEngineWorker,
       createChannel: () => channel,
       whenPageGoes: () => undefined,
@@ -1429,6 +1437,123 @@ describe("the pages of a workspace", () => {
   });
 });
 
+describe("a page that learns late that the app offers its speech service", () => {
+  const AT_HAND = { isDownloaded: true, totalBytes: 0, isAtHand: true };
+  const changedProbe = (page: ReturnType<typeof studioHarness>) =>
+    page.queryClient.getQueryData(page.models.fallBackProbeQueryKey(OPTIONS));
+
+  it("runs its own worker while the app has not said, asking the app nothing", async () => {
+    const page = studioHarness({ isOffered: false });
+    expect(await page.models.probe(OPTIONS)).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
+    await page.models.discover(OPTIONS, false);
+    expect(page.studio.describes).toEqual([]);
+    expect(page.studio.connects).toEqual([]);
+  });
+
+  it("asks the app once it says yes, and has the mic redrawn from the app's answer, with nothing pressed", async () => {
+    const page = studioHarness({ isOffered: false });
+    await page.models.probe(OPTIONS);
+    await page.models.discover(OPTIONS, false);
+    expect(changedProbe(page)).toBeUndefined();
+
+    page.studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.studio.describes.length).toBeGreaterThan(0);
+    expect(changedProbe(page)).toEqual(AT_HAND);
+    // Nothing loaded is held, so nothing is connected to.
+    expect(page.studio.connects).toEqual([]);
+
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    expect(page.studio.connects.length).toBe(1);
+    page.studio.connection().accept();
+    await settled();
+    page.studio.connection().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+    expect(page.pagePorts).toEqual([]);
+  });
+
+  it("connects to the app's engine on a late yes when the app says it is loaded, as a composer mounting would", async () => {
+    const page = studioHarness({ isOffered: false });
+    await page.models.probe(OPTIONS);
+    await page.models.discover(OPTIONS, false);
+    page.studio.describeAs({ offered: true, protocol: 1, isLoaded: true, downloadBytes: 0 });
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.studio.connects.length).toBe(1);
+    page.studio.connection().accept();
+    page.studio.connection().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await settled();
+    expect(page.loadState()?.data).toEqual(LOADED);
+  });
+
+  it("lets go of its own worker on a late yes where that worker held nothing", async () => {
+    const page = studioHarness({ isOffered: false });
+    page.probeDownload.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
+    const discovered = page.models.discover(OPTIONS, true);
+    await settled();
+    expect(page.pagePorts.length).toBe(1);
+    page.pagePort().say({ type: "hello", loaded: null });
+    await discovered;
+
+    page.studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.pagePort().isClosed).toBe(true);
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    expect(page.studio.connects.length).toBe(1);
+    page.studio.connection().accept();
+    await settled();
+    page.studio.connection().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
+  it("stays on its own worker once a load has begun there, whatever the app says after", async () => {
+    const page = studioHarness({ isOffered: false });
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    expect(page.pagePorts.length).toBe(1);
+    page.studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.studio.describes).toEqual([]);
+    page.pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+    expect(page.studio.connects).toEqual([]);
+    expect(changedProbe(page)).toBeUndefined();
+  });
+
+  it("stays on its own worker once it finds that worker's engine loaded, whatever the app says after", async () => {
+    const page = studioHarness({ isOffered: false });
+    const discovered = page.models.discover(OPTIONS, true);
+    await settled();
+    page.pagePort().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    await discovered;
+    expect(page.loadState()?.data).toEqual(LOADED);
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.studio.describes).toEqual([]);
+    expect(page.pagePort().isClosed).toBe(false);
+  });
+
+  it("is on its own worker for good once the app, asked on its late yes, refuses", async () => {
+    const page = studioHarness({ isOffered: false });
+    await page.models.probe(OPTIONS);
+    page.studio.describeAs({ offered: false, reason: "shared_workspace" });
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.studio.describes.length).toBe(1);
+    expect(changedProbe(page)).toBeUndefined();
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    expect(page.studio.connects).toEqual([]);
+    page.pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+});
+
 describe("a page and an app's speech service, end to end", () => {
   it("dictates through the app's engine over a boundary that copies everything: asked, connected, loaded, transcribed", async () => {
     // The service: the worker's own host, which the app's is specified to behave as, reached only through
@@ -1487,15 +1612,17 @@ describe("a page and an app's speech service, end to end", () => {
         throw new Error("the page's own worker has no part in this");
       },
     });
+    const access = { channel, isOffered: () => true, onOffered: () => undefined };
     const models = createSpeechModels({
       queryClient,
       chooseTransport: (engineId) =>
         chooseEngineTransport(engineId, {
-          studio: { channel, isOffered: () => true },
+          studio: access,
           pageWorker,
           engineIdentity: (id) => ({ id, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" }),
         }),
       pageWorker,
+      studio: access,
       connect: connectEngineWorker,
       createChannel: () => null,
       whenPageGoes: () => undefined,
@@ -1612,7 +1739,7 @@ describe("the page's own speech models", () => {
   });
 
   it("ask nothing, and run in the page's own worker at once, where the page's app says the service is not offered", () => {
-    const studio = fakeStudioService(() => false);
+    const studio = fakeStudioService(false);
     offerStudioVoice(studio.access);
     const deps = defaultSpeechModelsDeps();
     expect(deps.chooseTransport(ENGINE_ID)).toBe(deps.pageWorker);

@@ -89,6 +89,9 @@ export interface SpeechModelsDeps {
   chooseTransport(engineId: EngineId): EngineTransport | Promise<EngineTransport>;
   /** The page's own worker. */
   pageWorker: EngineTransport;
+  /** Whether an embedding app has said it offers its speech service, which a page can learn late; null where the
+   *  page's app handed in no way to one. */
+  studio: Pick<StudioVoiceAccess, "isOffered" | "onOffered"> | null;
   connect(engineId: EngineId, assetBase: string, openPort: PortFactory): EngineWorkerClient;
   /** What every page of the workspace hears a model being asked for on; null where the realm has none. */
   createChannel(): SpeechModelChannel | null;
@@ -127,6 +130,7 @@ export function defaultSpeechModelsDeps(): SpeechModelsDeps {
         },
       }),
     pageWorker,
+    studio,
     connect: connectEngineWorker,
     createChannel: () =>
       typeof BroadcastChannel === "function" ? new BroadcastChannel(SPEECH_MODEL_CHANNEL_NAME) : null,
@@ -157,9 +161,10 @@ export interface SpeechModels {
    *  how much, and whether it needs telling of at all; null when that cannot be told just now. Loads nothing
    *  and connects to nothing. */
   probe(options: PageDictationOptions): Promise<EngineLoadProbe | null>;
-  /** Where the probe's answer is kept afresh once it has changed under the page, which it does when the engine
-   *  moves to the page's own worker: that worker's answer, or null while it is being asked. Nothing is kept for
-   *  an engine that still runs where it was chosen to. */
+  /** Where the probe's answer is kept afresh once it has changed under the page: when the engine moves to the
+   *  page's own worker, that worker's answer, or null while it is being asked; and when the app's late word that it
+   *  offers its service moves the engine from the page's own worker to the app's, the app's answer. Nothing is
+   *  kept for an engine that still runs where it was first chosen to. */
   fallBackProbeQueryKey(options: PageDictationOptions): readonly unknown[];
   /** Find out, without loading anything, what the engine the pages share already holds; resolves once the page
    *  knows. ``isDownloaded`` is the probe's answer. */
@@ -204,6 +209,12 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const connections = new Map<EngineId, EngineConnection>();
   // The transport each engine is on, chosen at the first need of it: a promise while it is being chosen.
   const transports = new Map<EngineId, EngineTransport | Promise<EngineTransport>>();
+  // The engines on the page's own worker only because the app had not said it offers its service. The choice is
+  // the page's to remake when the app says so, until a load on the page's own worker begins: a person asks for the
+  // model there, or the page finds that worker's engine already loaded.
+  const provisional = new Set<EngineId>();
+  // The options each engine was last probed with, to probe it again by when its transport changes.
+  const probed = new Map<EngineId, PageDictationOptions>();
   // The engines this page wants to know about, each with the options to connect by.
   const watched = new Map<EngineId, PageDictationOptions>();
   // The engines this page has reached through something other than its own worker, which can let an engine go, or
@@ -224,6 +235,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     const chosen = deps.chooseTransport(engineId);
     if (!(chosen instanceof Promise)) {
       transports.set(engineId, chosen);
+      if (chosen === deps.pageWorker && deps.studio !== null && !deps.studio.isOffered()) provisional.add(engineId);
       return chosen;
     }
     const choosing: Promise<EngineTransport> = chosen.then(
@@ -317,6 +329,14 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     if (held !== undefined && (!held.client.isDead || letGoByPage.has(held))) return held;
     const transport = settledTransport(options.engineId);
     const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
+    if (transport === deps.pageWorker) {
+      // An engine found loaded on the page's own worker is a load begun there.
+      client.onMessage((message) => {
+        if ((message.type === "hello" && message.loaded !== null) || message.type === "ready") {
+          provisional.delete(options.engineId);
+        }
+      });
+    }
     const forget = mirror(client, options);
     const made: EngineConnection = { client, transport, greeted: greeting(client), forget };
     connections.set(options.engineId, made);
@@ -350,6 +370,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
    *  sees a load and not a failure of something they never chose. */
   const load = (options: PageDictationOptions): Promise<SpeechModel> => {
     const made = connection(options);
+    if (made.transport === deps.pageWorker) provisional.delete(options.engineId);
     return made.client
       .load(() => undefined)
       .then(
@@ -429,6 +450,63 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     }
   };
 
+  /** Find out, on ``transport``, what the engine the pages share already holds (``discover``). */
+  const discoverOn = (
+    transport: EngineTransport,
+    options: PageDictationOptions,
+    isDownloaded: boolean,
+  ): Promise<void> | undefined => {
+    // A worker of the page's own starts empty.
+    if (!transport.isShared) return;
+    watched.set(options.engineId, options);
+    openChannel();
+    const { askIsLoaded } = transport;
+    if (askIsLoaded === null) {
+      // Only the worker can say what it holds. Nothing can be loaded there that was never downloaded, and a
+      // page whose user has not set dictation up should not start the worker.
+      if (isDownloaded) return connection(options).greeted;
+      return;
+    }
+    // An engine that says whether it is loaded is asked each time, since it loads and lets go with no word to
+    // a page that is not connected, and is taken at its word: connecting to one that is not loaded would
+    // start it for a page nobody has dictated on.
+    return askIsLoaded().then((isLoaded) => {
+      // A page that has fallen back meanwhile has a load in its own worker to tell it what that holds.
+      if (isLoaded && settledTransport(options.engineId) === transport) return connection(options).greeted;
+    });
+  };
+
+  /** The app has said, late, that it offers its service: an engine whose choice was provisional is chosen again.
+   *  Its own worker's connection, which holds no load, is let go. Should the app take the engine, what a load
+   *  costs is the app's to say from now, which a surface that drew from the probe hears, and what the app's engine
+   *  already holds is found out as a composer mounting would. */
+  const takeLateOffer = (engineId: EngineId): void => {
+    if (!provisional.delete(engineId)) return;
+    transports.delete(engineId);
+    const held = connections.get(engineId);
+    if (held !== undefined && held.transport === deps.pageWorker) {
+      connections.delete(engineId);
+      held.client.dispose();
+    }
+    withTransport(engineId, async (transport) => {
+      if (transport === deps.pageWorker) return;
+      const options = probed.get(engineId) ?? watched.get(engineId);
+      if (options === undefined) return;
+      const cost = await transport.probe(options);
+      if (cost !== null && settledTransport(engineId) === transport) {
+        queryClient.setQueryData<EngineLoadProbe | null>(fallBackProbeQueryKey(options), cost);
+      }
+      const watchedOptions = watched.get(engineId);
+      if (watchedOptions !== undefined) await discoverOn(transport, watchedOptions, cost?.isDownloaded ?? false);
+    }).catch((error: unknown) =>
+      console.warn(`Could not move the speech model to the app's speech service: ${describeError(error)}`),
+    );
+  };
+
+  deps.studio?.onOffered(() => {
+    for (const engineId of [...provisional]) takeLateOffer(engineId);
+  });
+
   const engine = (options: PageDictationOptions): EngineWorkerClient => {
     const { client } = connection(options);
     // The page's own worker keeps its engine for as long as it lives, and its jobs go straight to it.
@@ -487,6 +565,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     },
     probe: (options) =>
       withTransport(options.engineId, async (transport) => {
+        probed.set(options.engineId, options);
         const cost = await transport.probe(options);
         // An answer that took long enough for the page to fall back meanwhile is of an engine it is no longer on.
         return settledTransport(options.engineId) === transport ? cost : deps.pageWorker.probe(options);
@@ -494,26 +573,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     fallBackProbeQueryKey,
     discover(options, isDownloaded) {
       comeBack(options.engineId);
-      return withTransport(options.engineId, (transport) => {
-        // A worker of the page's own starts empty.
-        if (!transport.isShared) return;
-        watched.set(options.engineId, options);
-        openChannel();
-        const { askIsLoaded } = transport;
-        if (askIsLoaded === null) {
-          // Only the worker can say what it holds. Nothing can be loaded there that was never downloaded, and a
-          // page whose user has not set dictation up should not start the worker.
-          if (isDownloaded) return connection(options).greeted;
-          return;
-        }
-        // An engine that says whether it is loaded is asked each time, since it loads and lets go with no word to
-        // a page that is not connected, and is taken at its word: connecting to one that is not loaded would
-        // start it for a page nobody has dictated on.
-        return askIsLoaded().then((isLoaded) => {
-          // A page that has fallen back meanwhile has a load in its own worker to tell it what that holds.
-          if (isLoaded && settledTransport(options.engineId) === transport) return connection(options).greeted;
-        });
-      });
+      return withTransport(options.engineId, (transport) => discoverOn(transport, options, isDownloaded));
     },
     engine,
   };

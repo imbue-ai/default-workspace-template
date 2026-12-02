@@ -3583,6 +3583,19 @@ describe("MessageInput dictation", () => {
       expect(mocks.dictation!.start).toHaveBeenCalledTimes(1);
     });
 
+    it("draws the mic ready, with nothing pressed, once the app's late word puts a model that was a download at hand", async () => {
+      const { render } = await composerWithoutModel({ isDownloaded: false });
+      const before = render();
+      expect(micState(before)).toBe("load-needed");
+      expect(findByClass(before, "dictation-setup-badge")).toBeDefined();
+      // The page's speech models have moved to the app's engine, which ships the model.
+      mocks.voiceQueryClient.setQueryData(FALL_BACK_PROBE_KEY, { isDownloaded: true, totalBytes: 0, isAtHand: true });
+      await settled();
+      const after = render();
+      expect(micState(after)).toBe("ready");
+      expect(findByClass(after, "dictation-setup-badge")).toBeUndefined();
+    });
+
     it("follows what a load costs once the page has to load a model that was at hand by itself", async () => {
       const { render } = await composerWithoutModel({ isDownloaded: true, isAtHand: true });
       expect(micState(render())).toBe("ready");

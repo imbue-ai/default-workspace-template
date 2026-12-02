@@ -45,41 +45,12 @@ describe("choosing a transport", () => {
     const own = pageWorker();
     const engineIdentity = vi.fn(() => IDENTITY);
     expect(chooseEngineTransport("moonshine-base", { studio: null, pageWorker: own, engineIdentity })).toBe(own);
-    const unoffered = fakeStudioService(() => false);
+    const unoffered = fakeStudioService(false);
     expect(
       chooseEngineTransport("moonshine-base", { studio: unoffered.access, pageWorker: own, engineIdentity }),
     ).toBe(own);
     expect(unoffered.describes).toEqual([]);
     expect(engineIdentity).not.toHaveBeenCalled();
-  });
-
-  it("waits for the page to be told whether the app offers its service, and asks it only on a yes", async () => {
-    const own = pageWorker();
-    let tell: (isOffered: boolean) => void = () => undefined;
-    const told = new Promise<boolean>((resolve) => {
-      tell = resolve;
-    });
-    const studio = fakeStudioService(() => told);
-    const chosen = chooseEngineTransport("moonshine-base", {
-      studio: studio.access,
-      pageWorker: own,
-      engineIdentity: () => IDENTITY,
-    });
-    await Promise.resolve();
-    expect(studio.describes).toEqual([]);
-    tell(true);
-    await vi.waitFor(() => expect(studio.describes.length).toBe(1));
-    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
-    expect((await chosen).kind).toBe("studio");
-
-    const declined = fakeStudioService(() => Promise.resolve(false));
-    const declinedChoice = chooseEngineTransport("moonshine-base", {
-      studio: declined.access,
-      pageWorker: own,
-      engineIdentity: () => IDENTITY,
-    });
-    expect(await declinedChoice).toBe(own);
-    expect(declined.describes).toEqual([]);
   });
 
   it("is the app's service where the app offers it: asked once, with the engine as the registry pins it", async () => {

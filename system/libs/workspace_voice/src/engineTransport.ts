@@ -112,8 +112,7 @@ export function studioTransport(
 }
 
 /** The transport an engine starts on: the page's own worker, given at once, where no app can be reached or the app
- *  does not offer its service, and otherwise whichever the app's answer selects, once it has answered. A page not
- *  yet told whether the app offers it waits to be told. */
+ *  has not said it offers its service, and otherwise whichever the app's answer selects, once it has answered. */
 export function chooseEngineTransport(
   engineId: EngineId,
   deps: ChooseEngineTransportDeps,
@@ -121,19 +120,15 @@ export function chooseEngineTransport(
   const { studio, pageWorker } = deps;
   if (studio === null) return pageWorker;
   const timeoutMs = deps.describeTimeoutMs ?? STUDIO_DESCRIBE_TIMEOUT_MS;
-  const choose = (isOffered: boolean): EngineTransport | Promise<EngineTransport> => {
-    if (!isOffered) return pageWorker;
-    let request: StudioVoiceRequest;
-    try {
-      request = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
-    } catch {
-      return pageWorker;
-    }
-    const link = studioVoiceLinkOf(studio.channel);
-    return askService(link, request, timeoutMs).then((offer) =>
-      offer === null ? pageWorker : studioTransport(link, request, timeoutMs),
-    );
-  };
-  const isOffered = studio.isOffered();
-  return typeof isOffered === "boolean" ? choose(isOffered) : isOffered.then(choose, () => pageWorker);
+  if (!studio.isOffered()) return pageWorker;
+  let request: StudioVoiceRequest;
+  try {
+    request = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
+  } catch {
+    return pageWorker;
+  }
+  const link = studioVoiceLinkOf(studio.channel);
+  return askService(link, request, timeoutMs).then((offer) =>
+    offer === null ? pageWorker : studioTransport(link, request, timeoutMs),
+  );
 }
