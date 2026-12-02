@@ -66,6 +66,7 @@ from workspace_update_control.protocol import (
     DISPATCHER_CRON_NAME,
     LAST_DISPATCH_FILE_PATH,
     OUTCOME_CHAT_APP_UNREACHABLE,
+    OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
     RUN_RECORD_PATH,
@@ -143,6 +144,8 @@ class UpdateStartFailureCode(StrEnum):
 
     CREATE_FAILED = OUTCOME_CREATE_FAILED
     CHAT_APP_UNREACHABLE = OUTCOME_CHAT_APP_UNREACHABLE
+    # The user is talking in the Updates chat, and no update was in flight.
+    CHAT_BUSY = OUTCOME_CHAT_BUSY
 
 
 class UpdateSkipReason(StrEnum):

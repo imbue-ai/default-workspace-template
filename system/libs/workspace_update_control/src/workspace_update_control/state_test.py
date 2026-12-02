@@ -37,6 +37,7 @@ from workspace_update_control.testing import (
     listed_agent,
     observed_agent,
     observed_services_agent,
+    recurrence_answer,
     run_in_place,
     stage_update_workspace,
     update_settings_document,
@@ -1151,6 +1152,24 @@ def test_a_start_whose_call_got_no_answer_is_told_as_a_failed_start_and_no_longe
         attempt_id=attempt_id,
         code=UpdateStartFailureCode.CREATE_FAILED,
         detail=cut_off,
+    )
+
+
+def test_a_start_the_busy_updates_chat_refused_is_a_chat_busy_start_failure(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="busy", detail="The chat is working.")]
+    )
+
+    attempt_id = _start(staged)["attempt_id"]
+    state = _read(staged)
+
+    assert state.activity is UpdateActivity.IDLE
+    assert state.start_failure == UpdateStartFailure(
+        attempt_id=attempt_id,
+        code=UpdateStartFailureCode.CHAT_BUSY,
+        detail="The chat is working.",
     )
 
 

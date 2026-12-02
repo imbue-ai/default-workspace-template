@@ -1813,7 +1813,7 @@
                 "type": "null"
               }
             ],
-            "description": "CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED or NEEDS_SIGN_IN once the attempt has ended; null while the chat is being created",
+            "description": "CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY or ALREADY_RUNNING once the attempt has ended, and any a later template adds; null while the chat is being created",
             "title": "Outcome"
           },
           "started_at": {
@@ -1841,7 +1841,8 @@
         "description": "Why a start that was accepted made no chat.",
         "enum": [
           "CREATE_FAILED",
-          "CHAT_APP_UNREACHABLE"
+          "CHAT_APP_UNREACHABLE",
+          "CHAT_BUSY"
         ],
         "title": "UpdateStartFailureCode",
         "type": "string"
@@ -1857,7 +1858,7 @@
           },
           "code": {
             "$ref": "#/components/schemas/UpdateStartFailureCode",
-            "description": "Why no chat was made"
+            "description": "Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not start"
           },
           "detail": {
             "description": "What the create said, or '' when it said nothing",
