@@ -59,6 +59,7 @@ from workspace_update_control.protocol import (
     OLD_STEP_ONE_INSTRUCTION,
     OLD_STEP_TWO_INSTRUCTION_TEMPLATE,
     OUTCOME_CHAT_APP_UNREACHABLE,
+    OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
     OUTCOME_CREATED,
     OUTCOME_NEEDS_SIGN_IN,
@@ -72,6 +73,7 @@ from workspace_update_control.protocol import (
     RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
     SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
+    SKIP_CHAT_BUSY,
     SKIP_DISPATCH_FAILED,
     SKIP_LEASE_HELD,
     SKIP_NEEDS_SIGN_IN,
@@ -1273,18 +1275,29 @@ def _start_update_recurrence(
         )
     finally:
         os.unlink(message_path)
-    answer = _recurrence_answer_line(called.stdout) or {}
-    if answer.get("outcome") != "started":
+    answer = _recurrence_answer_line(called.stdout)
+    if answer is None:
         return attempt_id, None
     _end_dispatch_attempt()
-    return attempt_id, create_result(
-        OUTCOME_CREATED,
-        chat_agent_name=str(answer.get("name") or ""),
-        chat_id=str(answer.get("chat_id") or ""),
-        agent_id=str(answer.get("agent_id") or ""),
-        recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
-        display_name=str(answer.get("display_name") or ""),
-    )
+    return attempt_id, _result_of_recurrence_answer(answer)
+
+
+def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult | None:
+    """What the chat app's answer to the update's recurrence means for the update; None to give it a chat of its own."""
+    if answer.get("outcome") == "started":
+        return create_result(
+            OUTCOME_CREATED,
+            chat_agent_name=str(answer.get("name") or ""),
+            chat_id=str(answer.get("chat_id") or ""),
+            agent_id=str(answer.get("agent_id") or ""),
+            recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
+            display_name=str(answer.get("display_name") or ""),
+        )
+    detail = _bounded_detail(str(answer.get("detail") or ""))
+    reason = answer.get("reason") if answer.get("outcome") == "refused" else None
+    if reason == "busy":
+        return create_result(OUTCOME_CHAT_BUSY, detail)
+    return None
 
 
 def _end_dispatch_attempt() -> None:
@@ -1719,6 +1732,8 @@ def _dispatch_scheduled(
         return None
     if result["outcome"] == OUTCOME_NEEDS_SIGN_IN:
         return SKIP_NEEDS_SIGN_IN
+    if result["outcome"] == OUTCOME_CHAT_BUSY:
+        return SKIP_CHAT_BUSY
     return SKIP_DISPATCH_FAILED
 
 

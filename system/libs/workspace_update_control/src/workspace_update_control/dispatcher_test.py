@@ -2102,3 +2102,20 @@ def test_a_started_recurrence_records_the_chats_shown_name_beside_its_agent_name
         "Updates",
         "My updates",
     )
+
+
+def test_a_busy_updates_chat_skips_the_window_under_its_own_reason_and_creates_nothing(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The user is talking in the Updates chat, and no update is in flight, so the skip has a reason of its own."""
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="busy", detail="The chat is working.")]
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    schedule = staged.read_state("schedule.json")
+    assert schedule is not None and schedule["pending_skip_reason"] == "CHAT_BUSY"
+    assert len(staged.recurrence_calls()) == 1
+    assert staged.chat_creates() == []
