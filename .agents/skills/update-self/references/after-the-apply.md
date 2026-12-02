@@ -1,5 +1,11 @@
 # After the apply: the report-driven remainder (SKILL.md Steps 5c and 5d)
 
+## Contents
+
+- Anything of the user's that is broken gets fixed, not reported
+- What each finding of the report asks of you
+- Escalating built-in defects
+
 ## Anything of the user's that is broken gets fixed, not reported
 
 This holds for every update. When something of theirs does not work on the

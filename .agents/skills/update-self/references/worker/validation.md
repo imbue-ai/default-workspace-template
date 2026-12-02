@@ -68,9 +68,8 @@ line whose `result` says what happened.
    `verified`, writes that version to the app's record and commits it.
    `tests_failed` wrote nothing.
 
-These commits are mechanical, like a relock: they are not edits of your own
-for the review gates of 4c, and an app they changed gets the suites below and
-its isolated boot as any converted package does.
+An app these commits changed gets the suites below and its isolated boot as
+any converted package does.
 
 An `unconverted`, a `collision`, an `inconsistent` in an app's own files, a
 `tests_failed`, any other failure of these steps, and a failure in the suites
