@@ -125,10 +125,27 @@ ANTHROPIC_ENV_SNAPSHOT_PATH = "/home/user/workspace/data/.secrets/anthropic.env"
 
 
 def minds_accounts_root() -> str:
-    """The signed-in accounts' folder: ``$MINDS_ACCOUNTS_ROOT``, else ``.minds/accounts`` in the passwd home, which a chat that relocates HOME does not change."""
+    """The signed-in accounts' folder: ``$MINDS_ACCOUNTS_ROOT``, else the first of ``$HOME`` and the passwd home whose ``.minds/accounts`` holds an index, else ``$HOME``'s."""
     override = os.environ.get(_ACCOUNTS_ROOT_ENV_VAR, "").strip()
-    return override or os.path.join(
-        pwd.getpwuid(os.getuid()).pw_dir, ".minds", "accounts"
+    if override:
+        return override
+    homes = [os.path.expanduser("~")]
+    try:
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        pass
+    return accounts_root_among(homes)
+
+
+def accounts_root_among(homes: Sequence[str]) -> str:
+    """``.minds/accounts`` in the first of ``homes`` that holds an account index, else in the first of them.
+
+    The chat writes accounts under its ``$HOME``; a Google chat runs its tools under a relocated ``$HOME``.
+    """
+    roots = [os.path.join(home, ".minds", "accounts") for home in homes]
+    return next(
+        (root for root in roots if os.path.isfile(os.path.join(root, "index.json"))),
+        roots[0],
     )
 
 

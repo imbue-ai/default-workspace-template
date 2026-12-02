@@ -178,7 +178,7 @@ def parse_agy_output(stdout: str) -> AgyRunOutcome:
         cache_read_tokens=envelope.usage.cache_read_tokens,
         cache_write_tokens=0,
     )
-    return AgyRunOutcome(text=envelope.response, usage=usage, envelope=decoded)
+    return AgyRunOutcome(text=envelope.response.strip(), usage=usage, envelope=decoded)
 
 
 def _failure_detail(stdout: str, stderr: str) -> str:

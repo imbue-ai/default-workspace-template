@@ -1,6 +1,4 @@
 import json
-import os
-import pwd
 import shutil
 from pathlib import Path
 
@@ -54,16 +52,15 @@ def test_accounts_root_honours_the_override_env_var(
     assert accounts_root() == tmp_path / "elsewhere"
 
 
-def test_accounts_root_is_in_the_passwd_home_whatever_home_says(
+def test_accounts_root_is_in_home_when_home_holds_the_index(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".minds" / "accounts").mkdir(parents=True)
+    (tmp_path / ".minds" / "accounts" / "index.json").write_text("{}")
 
-    root = accounts_root()
-
-    assert root == Path(pwd.getpwuid(os.getuid()).pw_dir) / ".minds" / "accounts"
-    assert not root.is_relative_to(tmp_path)
+    assert accounts_root() == tmp_path / ".minds" / "accounts"
 
 
 def test_default_account_is_the_pinned_supported_account(tmp_path: Path) -> None:

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import pwd
 import shutil
 import subprocess
 import sys
@@ -249,16 +248,37 @@ def _use_accounts_under(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(home / ".minds" / "accounts"))
 
 
-def test_minds_accounts_root_is_in_the_passwd_home_whatever_home_says(
+def test_minds_accounts_root_is_in_home_when_home_holds_the_index(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".minds" / "accounts").mkdir(parents=True)
+    (tmp_path / ".minds" / "accounts" / "index.json").write_text("{}")
 
-    root = Path(claude_p.minds_accounts_root())
+    assert claude_p.minds_accounts_root() == str(tmp_path / ".minds" / "accounts")
 
-    assert root == Path(pwd.getpwuid(os.getuid()).pw_dir) / ".minds" / "accounts"
-    assert not root.is_relative_to(tmp_path)
+
+def test_accounts_root_among_takes_the_first_home_holding_an_index(
+    tmp_path: Path,
+) -> None:
+    relocated, real = tmp_path / "relocated", tmp_path / "real"
+    (real / ".minds" / "accounts").mkdir(parents=True)
+    (real / ".minds" / "accounts" / "index.json").write_text("{}")
+
+    assert claude_p.accounts_root_among([str(relocated), str(real)]) == str(
+        real / ".minds" / "accounts"
+    )
+
+
+def test_accounts_root_among_falls_back_to_the_first_home_when_none_holds_an_index(
+    tmp_path: Path,
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+
+    assert claude_p.accounts_root_among([str(first), str(second)]) == str(
+        first / ".minds" / "accounts"
+    )
 
 
 def test_minds_accounts_root_honours_the_override_env_var(

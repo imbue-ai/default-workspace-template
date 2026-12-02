@@ -157,6 +157,10 @@ def test_parse_reads_the_result_after_other_lines() -> None:
     assert parse_agy_output(stdout).text == "ok"
 
 
+def test_parse_trims_the_whitespace_around_the_result() -> None:
+    assert parse_agy_output(_envelope(response="pong\n")).text == "pong"
+
+
 def test_parse_keeps_a_next_line_character_inside_the_result() -> None:
     response = "line1\u0085line2 line3"
     stdout = (

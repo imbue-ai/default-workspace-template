@@ -112,8 +112,9 @@ turn; see [providers.md](providers.md).
 
 Each sign-in through the provider chooser is an account: a folder
 `.minds/accounts/<id>/` in the user's home and a row in
-`.minds/accounts/index.json` naming its provider. The home is the one in the
-user's passwd entry, not `$HOME`, which a Google chat relocates. The library
+`.minds/accounts/index.json` naming its provider. The library looks under
+`$HOME`, where the chat writes them, and under the passwd home when only that
+one holds an index (a Google chat runs its tools under a relocated `$HOME`). The library
 reads the index on every call and picks the account as SKILL.md says; it never
 takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
 `CODEX_HOME` or `PI_CODING_AGENT_DIR`.
