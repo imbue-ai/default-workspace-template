@@ -332,9 +332,15 @@ def _dispatch_of_run(
 def _target_of(
     dispatch: Mapping[str, object], last_start: Mapping[str, object] | None
 ) -> tuple[str, str]:
-    """``(the version the dispatched run aims at, the version the user named for it)``."""
+    """``(the version the dispatched run aims at, the version the user named for it)``, as the dispatch records
+    them."""
     target_ref = _text(dispatch.get("target_ref"))
-    # A start's chat is dispatched at the moment the start was asked for, which is how its attempt is told.
+    override_ref = dispatch.get("override_ref")
+    if isinstance(override_ref, str):
+        return target_ref, override_ref
+    # CLEANUP: drop this reading, for a dispatch that records no override_ref (one the Imbue Studio desktop's own
+    # update program wrote), once no supported desktop ships that program. A start's chat is dispatched at the
+    # moment the start was asked for, which is how its attempt is told.
     if (
         last_start is not None
         and "dispatched_at" in dispatch

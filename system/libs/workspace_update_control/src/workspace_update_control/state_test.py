@@ -909,6 +909,38 @@ def test_a_later_dispatch_into_the_updates_chat_is_not_the_runs(
     assert (state.run.started_by, state.run.target_ref) == (None, "")
 
 
+def test_the_version_a_start_named_is_read_from_its_dispatch_and_not_told_by_a_time(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The user named the channel's own version, which no comparison with the ceiling can tell, and the dispatch was
+    stamped after the start, as a repeated call's is."""
+    staged.write_state(
+        "last-start.json",
+        {
+            "schema": 1,
+            "attempt_id": "a-1",
+            "started_at": _NOW - 120.0,
+            "pid": 0,
+            "outcome": "CREATE_FAILED",
+            "detail": "The chat app gave the recurrence no answer: 503",
+            "target_ref": _CEILING,
+            "override_ref": _CEILING,
+        },
+    )
+    _write_dispatch(
+        staged,
+        _NOW - 60.0,
+        started_by="immediate",
+        override_ref=_CEILING,
+        recurrence_id=_RECURRENCE_ID,
+    )
+
+    state = _read(staged, read_agents=_unreadable_agents)
+
+    assert state.run is not None
+    assert (state.run.target_ref, state.run.override_ref) == (_CEILING, _CEILING)
+
+
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
     staged: StagedUpdateWorkspace,
 ) -> None:
