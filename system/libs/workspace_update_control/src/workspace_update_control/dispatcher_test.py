@@ -1316,3 +1316,29 @@ def test_the_state_lock_admits_its_holder_again_and_keeps_another_thread_waiting
 
     other.join(10)
     assert is_taken_by_the_other.is_set()
+
+
+_RUN_RECURRENCE_ID = "recurrence-agent-" + "7" * 32
+
+
+def test_the_listing_carries_each_agents_recurrence_id_and_archive_mark(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates-archived", "STOPPED", _LEAD_ID),
+                "recurrence_id": _RUN_RECURRENCE_ID,
+                "archived_at": "1",
+            }
+        ]
+    )
+
+    agents = staged.read_listed_agents()
+
+    assert agents is not None
+    archived = [agent for agent in agents if agent["id"] == _LEAD_ID]
+    assert [
+        (agent["labels.recurrence_id"], agent["labels.archived_at"])
+        for agent in archived
+    ] == [(_RUN_RECURRENCE_ID, "1")]

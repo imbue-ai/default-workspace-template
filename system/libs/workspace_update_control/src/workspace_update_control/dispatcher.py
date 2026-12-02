@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Final, TypedDict, assert_never
 
 from workspace_update_control.protocol import (
+    ARCHIVED_AT_LABEL,
     LAST_DISPATCH_FILE_PATH,
     NO_BACKUP_NOTE,
     OLD_STEP_ONE_INSTRUCTION,
@@ -61,6 +62,7 @@ from workspace_update_control.protocol import (
     OUTCOME_NEEDS_SIGN_IN,
     OVERRIDE_NOTE_TEMPLATE,
     PINNED_NOTE_TEMPLATE,
+    RECURRENCE_ID_LABEL,
     RUN_RECORD_PATH,
     SCHEDULE_FILE_PATH,
     SKIP_DISPATCH_FAILED,
@@ -113,6 +115,8 @@ _MNGR_LIST_FIELDS: Final[tuple[str, ...]] = (
     "labels.is_primary",
     "labels.chat_id",
     "labels." + _DISPATCH_ATTEMPT_LABEL,
+    "labels." + RECURRENCE_ID_LABEL,
+    "labels." + ARCHIVED_AT_LABEL,
 )
 _MNGR_LIST_ARGV: Final[tuple[str, ...]] = (
     "mngr",
