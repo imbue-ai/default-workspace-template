@@ -457,6 +457,23 @@ def test_a_stalled_run_reads_as_under_way_again_once_its_lead_is_back(
     )
 
 
+def test_a_run_between_two_agents_of_its_recurrence_reads_as_running_not_stalled(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """While the chat switches agents, the retiring agent is archived before its successor is listed."""
+    recurrence_id = f"recurrence-{_LEAD_ID}"
+    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": recurrence_id})
+    retiring = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": recurrence_id,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+
+    state = _read(staged, read_agents=_listing(retiring))
+
+    assert state.activity is UpdateActivity.RUNNING
+
+
 def test_a_stalled_run_the_user_dismissed_is_idle_with_nothing_to_show(
     staged: StagedUpdateWorkspace,
 ) -> None:
