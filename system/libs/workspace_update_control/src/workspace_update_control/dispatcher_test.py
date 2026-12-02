@@ -2191,7 +2191,8 @@ def test_a_recurrence_that_got_no_answer_is_asked_again_under_the_same_id_and_on
     staged.tick(_IN_WINDOW + 120)
 
     assert (
-        unanswered is not None and unanswered["pending_skip_reason"] == "DISPATCH_FAILED"
+        unanswered is not None
+        and unanswered["pending_skip_reason"] == "DISPATCH_FAILED"
     )
     first, repeat, after_answer = _request_ids(staged)
     assert repeat == first
@@ -2253,9 +2254,7 @@ def test_an_unanswered_recurrence_is_repeated_as_it_was_whatever_the_target_has_
     assert [call[-1] for call in staged.recurrence_calls()] == [first_message] * 3
     assert staged.chat_creates() == []
     schedule = staged.read_state("schedule.json")
-    assert (
-        schedule is not None and schedule["pending_skip_reason"] == "DISPATCH_FAILED"
-    )
+    assert schedule is not None and schedule["pending_skip_reason"] == "DISPATCH_FAILED"
 
     staged.tick(_IN_WINDOW + 16 * 60)
 

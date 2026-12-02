@@ -489,9 +489,7 @@ def stage_update_workspace(
             "system/scripts/message_chat.py",
             [ScriptedToolAnswer(stdout=json.dumps(STAGED_CREATED_CHAT) + "\n")],
         )
-        staged.script_update_recurrence(
-            [recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
-        )
+        staged.script_update_recurrence([recurrence_answer(**STAGED_UPDATE_RECURRENCE)])
     if has_skill:
         staged.script_tool(
             ".agents/skills/update-self/scripts/update_self.py", [ScriptedToolAnswer()]

@@ -14,9 +14,9 @@ from workspace_update_control.protocol import UPDATE_STATE_DIR
 from workspace_update_control.testing import RecordingFeed
 from workspace_update_control.testing import STAGED_FEED_BASE_URL
 from workspace_update_control.testing import STAGED_UPDATE_RECURRENCE
-from workspace_update_control.testing import UPDATES_CHAT_IS_A_ROOM
 from workspace_update_control.testing import ScriptedToolAnswer
 from workspace_update_control.testing import StagedUpdateWorkspace
+from workspace_update_control.testing import UPDATES_CHAT_IS_A_ROOM
 from workspace_update_control.testing import full_state_line
 from workspace_update_control.testing import observed_agent
 from workspace_update_control.testing import observed_services_agent

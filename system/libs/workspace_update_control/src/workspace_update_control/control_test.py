@@ -1538,7 +1538,9 @@ def test_update_now_on_a_converging_updates_chat_records_that_an_update_is_alrea
             "CREATE_FAILED",
         ),
         (
-            recurrence_answer(reason="a_reason_from_a_newer_chat_app", detail="Not now."),
+            recurrence_answer(
+                reason="a_reason_from_a_newer_chat_app", detail="Not now."
+            ),
             "CREATE_FAILED",
         ),
     ],
