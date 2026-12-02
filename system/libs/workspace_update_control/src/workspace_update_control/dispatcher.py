@@ -836,7 +836,9 @@ def is_run_in_flight(
         return True
     lead = find_run_lead(agents, run)
     if lead is None:
-        return False
+        return is_recurrence_between_agents(
+            agents, str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+        )
     return is_stopped_lead_revived or not is_agent_ended(lead)
 
 
@@ -1533,7 +1535,10 @@ def decide_watchdog_action(
         return WatchdogAction.RESET
     lead = find_run_lead(agents, run)
     if lead is None:
-        return WatchdogAction.CLOSE_OUT
+        is_between_agents = is_recurrence_between_agents(
+            agents, str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+        )
+        return WatchdogAction.NOTHING if is_between_agents else WatchdogAction.CLOSE_OUT
     if is_agent_ended(lead):
         return WatchdogAction.REVIVE
     if run.get("is_holding"):
