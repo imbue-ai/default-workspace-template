@@ -22,6 +22,13 @@ class FakePort implements EngineWorkerPort {
   }
 }
 
+/** A port that moves what it is asked to move, as a real one does: a buffer once moved cannot be sent again. */
+class MovingPort extends FakePort {
+  override postMessage(message: PageMessage, transfer?: Transferable[]): void {
+    super.postMessage(structuredClone(message, { transfer: transfer ?? [] }), transfer);
+  }
+}
+
 const ASSET_BASE = "https://chat.test/assets/voice/";
 
 function connect(options: EngineWorkerClientOptions = {}) {
@@ -65,17 +72,60 @@ describe("the engine worker client", () => {
     expect(client.isDead).toBe(false);
   });
 
-  it("transfers the audio buffer and resolves the matching result", async () => {
+  it("moves a copy of the audio to the worker and resolves the matching result", async () => {
     const { port, client } = connect();
     const audio = new Float32Array([1, 2, 3]);
-    const buffer = audio.buffer;
     const request = client.transcribe(audio);
     const { message, transfer } = port.sent[0];
-    expect(message.type).toBe("transcribe");
-    expect(transfer).toEqual([buffer]);
     if (message.type !== "transcribe") throw new Error("not a transcribe");
+    expect(new Float32Array(message.audio)).toEqual(new Float32Array([1, 2, 3]));
+    expect(transfer).toEqual([message.audio]);
+    expect(message.audio).not.toBe(audio.buffer);
     port.answer({ type: "result", id: message.id, text: "spoken", words: null });
     await expect(request).resolves.toEqual({ text: "spoken", words: null });
+  });
+
+  it("leaves the caller's samples whole, so a job that failed can be sent again with them", async () => {
+    const port = new MovingPort();
+    const client = connectEngineWorker("moonshine-base", ASSET_BASE, () => port);
+    const audio = new Float32Array([1, 2, 3]);
+    const first = client.transcribe(audio);
+    const again = client.transcribe(audio);
+    expect(audio).toEqual(new Float32Array([1, 2, 3]));
+    const sent = port.sent.map(({ message }) =>
+      message.type === "transcribe" ? Array.from(new Float32Array(message.audio)) : null,
+    );
+    expect(sent).toEqual([
+      [1, 2, 3],
+      [1, 2, 3],
+    ]);
+    for (const { message } of port.sent) {
+      if (message.type === "transcribe") port.answer({ type: "result", id: message.id, text: "spoken", words: null });
+    }
+    await expect(first).resolves.toEqual({ text: "spoken", words: null });
+    await expect(again).resolves.toEqual({ text: "spoken", words: null });
+  });
+
+  it("sends the samples of the view it was given, and none of the buffer around them", () => {
+    const { port, client } = connect();
+    const around = new Float32Array([9, 1, 2, 3, 9]);
+    void client.transcribe(around.subarray(1, 4));
+    const { message } = port.sent[0];
+    if (message.type !== "transcribe") throw new Error("not a transcribe");
+    expect(Array.from(new Float32Array(message.audio))).toEqual([1, 2, 3]);
+  });
+
+  it("fails a job whose send throws at once, and does not later take the worker for lost", async () => {
+    const { port, client } = connect({ transcribeTimeoutMs: 1000 });
+    const lost = vi.fn();
+    client.onLost(lost);
+    port.postMessage = () => {
+      throw new Error("the message could not be cloned");
+    };
+    await expect(client.transcribe(new Float32Array(4))).rejects.toThrow("the message could not be cloned");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.isDead).toBe(false);
+    expect(lost).not.toHaveBeenCalled();
   });
 
   it("rejects the matching request on a transcription error without dying", async () => {
