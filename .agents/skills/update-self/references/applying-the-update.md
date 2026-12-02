@@ -220,9 +220,9 @@ mngr-written files of every chat and background agent that is stopped then,
 the ones you paused included, so the resume below starts them on files that
 match the new mngr; a chat that something starts while it runs can be
 restarted by it. The running ones get theirs from Step 5c's restarts. Its
-`agent upgrade:` lines say what it did. It keeps its
-own run record and raises no "recently updated" notice
-(`--keep-rollback-point` is the careful flow's, not this one's).
+`agent upgrade:` lines say what it did. It keeps its own run record and
+raises no "recently updated" notice (`--keep-rollback-point` is the careful
+flow's, not this one's).
 
 In short: `0` applied, `2` rolled back automatically, `3` emergency, `1` a
 precondition failed and nothing changed. Before you do anything else, read
