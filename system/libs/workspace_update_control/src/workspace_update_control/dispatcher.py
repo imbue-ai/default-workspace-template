@@ -52,6 +52,7 @@ from typing import Final, TypedDict, assert_never
 
 from workspace_update_control.protocol import (
     ARCHIVED_AT_LABEL,
+    DISPATCH_RECURRENCE_ID_FIELD,
     LAST_DISPATCH_FILE_PATH,
     LEASE_RECURRENCE_ID_KEY,
     NO_BACKUP_NOTE,
@@ -863,6 +864,31 @@ def is_run_in_flight(
     return is_stopped_lead_revived or not is_agent_ended(lead)
 
 
+def _is_dispatched_run_recorded(
+    run: Mapping[str, object] | None,
+    dispatch: Mapping[str, object],
+    name: str,
+    dispatched_at: float,
+) -> bool:
+    """Whether the run record is the dispatch's run: by their recurrence ids when both have one, else by the
+    dispatched name and a start no earlier than the dispatch."""
+    if run is None:
+        return False
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    dispatch_recurrence_id = str(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or "")
+    if run_recurrence_id and dispatch_recurrence_id:
+        return run_recurrence_id == dispatch_recurrence_id
+    # CLEANUP: drop the match by name and time for a record and a dispatch of which only one carries a recurrence
+    # id once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and the update skill that
+    # stamps the id; then such a pair is two runs.
+    started_at = run_started_at(run)
+    return (
+        run.get("chat_agent_name") == name
+        and started_at is not None
+        and started_at >= dispatched_at
+    )
+
+
 def unrecorded_dispatch(
     run: Mapping[str, object] | None, now: float
 ) -> tuple[str, str, float] | None:
@@ -883,14 +909,7 @@ def unrecorded_dispatch(
     ):
         return None
     name = str(dispatch["chat_agent_name"])
-    started_at = run_started_at(run)
-    is_run_recorded = (
-        run is not None
-        and run.get("chat_agent_name") == name
-        and started_at is not None
-        and started_at >= dispatched_at
-    )
-    if is_run_recorded:
+    if _is_dispatched_run_recorded(run, dispatch, name, dispatched_at):
         return None
     return name, str(dispatch.get("chat_id") or ""), dispatched_at
 
