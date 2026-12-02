@@ -29,6 +29,16 @@ Services that run continuously are not routines; they stay under supervisord
 (the `update-app` skill). An app that needs periodic work makes it a routine
 with `--app <name>`, never a loop or a thread inside its service.
 
+## Contents
+
+- First: confirm the timezone
+- Add a routine
+- What a skill routine needs
+- See, change, run, pause, remove
+- Routines that belong to an app
+- How it runs
+- The Caretaker
+
 ## First: confirm the timezone
 
 Schedules are in the container's local time. The bootstrap applies it at each
