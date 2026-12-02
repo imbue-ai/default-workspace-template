@@ -1,0 +1,1 @@
+Codex agents read the whole of `AGENTS.md`. Codex reads at most `project_doc_max_bytes` of project instructions, 32,768 bytes by default, and cut the 52,694-byte file in "Self-modification", so its agents never saw the rest of their standing instructions (updates, skills, apps, git). `[agent_types.codex]` now sets it to 65,536.

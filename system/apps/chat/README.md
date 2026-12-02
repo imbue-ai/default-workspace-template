@@ -327,6 +327,8 @@ creates the successor under a pre-minted id with the chat's name, the account's
 binding and `chat_id`/`chat_seq` labels, carrying no message of its own, and
 records the retiring segment's length once the stop is done (switching); the prompt filled in from
 `.agents/shared/references/continue-chat.md` follows through the send path. The
+switch stops the retiring agent whatever its tracked state reads, and the app stops
+any member whose entry has ended that the observe stream reports running. The
 prompt carries the summary in full when it is 64 KB or under
 (`INLINE_SUMMARY_MAX_BYTES`) and otherwise only its path, which the successor is
 told to read before anything else. Every step is recorded on the chat record's `handoff` entry and
@@ -1550,11 +1552,12 @@ A chat created from outside the workspace with an `auto_open` or `assist` label
 the chat root on the chat in every connected client, allowing no other window to
 be moved to it, so the shell raises a window already showing the chat, else
 points this app's pinned window (the avatar's chat) at it, else opens a chat root
-window. It holds the request until a client is connected if none is, and records
-the delivery under
-`data/.apps/chat/auto_opened_chats.json` so a restart never re-pops a window.
-The open is held for as long as the chat exists, so a chat started while nobody
-was connected still gets its window whenever someone finally connects. The one
+window. It holds the request until a client is connected if none is, and keeps
+both the chats still owed a window and the ones already shown in
+`data/.apps/chat/auto_opened_chats.json`, so a restart neither re-pops a window
+nor loses one still owed. The open is held for as long as the chat exists, so a
+chat started while nobody was connected still gets its window whenever someone
+finally connects. The one
 exception is a workspace with no ledger to read (its chats predate this app
 keeping one, or the file was lost): every labeled chat it already has is adopted
 as shown, since a window for each is worse than missing one.
@@ -1564,17 +1567,16 @@ as shown, since a window for each is worse than missing one.
 The composer dictates (the workspace-voice-input spec in the mngr repository):
 a mic button left of Send, and Cmd+Shift+M (Ctrl+Shift+M off a Mac) anywhere in
 the chat page, turn speech into text on the user's own device. The speech model
-(Moonshine Base on a desktop; Moonshine Tiny, lighter and a third of the
-download, on a phone or tablet, told by a finger being the primary pointer) is
-downloaded by the page from Hugging Face at a pinned commit, checked against its
-size and SHA-256, kept in the browser's Cache Storage for the workspace's origin
-(one checked copy, which the browser evicts under storage pressure like any
-site's and which is checked again on every read), and run in a SharedWorker
-every chat page of the workspace shares for as long as any of them is open; the
-workspace stores and runs nothing for voice. A phone or tablet also runs the
-model on WebAssembly's quantized weights even where it has WebGPU: the
-full-precision ones take three times the memory, more than a phone's browser
-gives a page. While a dictation runs or the model's load is shown, the page holds a screen wake lock
+(Moonshine Base on a desktop; Moonshine Tiny, lighter and half the download, on
+a phone or tablet, told by a finger being the primary pointer) is downloaded by
+the page from Hugging Face at a pinned commit, checked against its size and
+SHA-256, kept in the browser's Cache Storage for the workspace's origin (one
+checked copy, which the browser evicts under storage pressure like any site's
+and which is checked again on every read), and run in a SharedWorker every chat
+page of the workspace shares for as long as any of them is open; the workspace
+stores and runs nothing for voice. Every device runs the model's 8-bit weights
+on WebAssembly, on the CPU: 66.9 MB for Moonshine Base and 32 MB for Moonshine
+Tiny. While a dictation runs or the model's load is shown, the page holds a screen wake lock
 (`frontend/src/models/screenWakeLock.ts`), so a phone's screen does not dim and
 lock mid-sentence while the person speaks without touching it; the lock is best
 effort, asked for again when the page comes back into view, and nothing is said
@@ -1596,9 +1598,9 @@ nothing itself. The mic shows one of six states, named by its
 - `load-needed`: the model is not loaded. The glyph sits faint with a warning
   badge on its corner, and the tooltip says what a press has to do before it
   dictates: the one-time download with its size, when the page's own Cache
-  Storage does not hold the files of the variant this device runs, or the load
-  of files already here. A press means the whole of it: it asks for the model,
-  shows its load, and goes on to dictate when the load ends.
+  Storage does not hold the model's files, or the load of files already here.
+  A press means the whole of it: it asks for the model, shows its load, and
+  goes on to dictate when the load ends.
 - `loading`: the load is shown. The mic eases into a `Loading voice model` label
   with the download's progress as a bar under it. The box around it is left as
   it is: the text box stays live, so a press or a tap in it sets where the
@@ -1635,8 +1637,7 @@ WebAssembly (`'wasm-unsafe-eval'`) and Hugging Face's hosts (see
 `create_application`), the manifest declares `uses_microphone`, and the root's
 inner frames allow the microphone. For a side-by-side evaluation, a browser's
 `localStorage` may name another registered engine under
-`workspace-voice:engine` and insist on a device (`webgpu` or `wasm`) under
-`workspace-voice:device`.
+`workspace-voice:engine`.
 
 Speech recognition mishears, so a message sent from a draft that dictation wrote
 into tells the model so: it ends with a dictation note, a short paragraph in a
@@ -1687,10 +1688,10 @@ refuses the update when it cannot come up.
 `--secondary` is a second chat beside the live one, the preview of a proposed
 change: it follows the same observer, reads the live accounts, and tracks every
 agent the live chat tracks, but reconciles no accounts, writes no memory scores,
-runs no automatic compaction, resumes no unfinished switch, opens no windows,
-reports no client activity to the shell, marks no chat read in the Imbue Studio
-app, and registers nothing. Sends from it are
-real, but a switch to another account is refused, since it would write the chat's
+runs no automatic compaction, resumes no unfinished switch, stops no archived
+agent it finds running, opens no windows, reports no client activity to the
+shell, marks no chat read in the Imbue Studio app, and registers nothing. Sends
+from it are real, but a switch to another account is refused, since it would write the chat's
 record into the scratch copy only, and so is an answer to a secret card, since the
 answer belongs to the live chat. Point `CHAT_DATA_DIR` at a scratch copy of
 `data/.apps/chat/` so its writes (the message stamps, settings, chat records, and
@@ -1705,6 +1706,7 @@ workspace every frontend belongs to.
 Each chat page reports its presence to `POST /api/chats/<chat-id>/presence`
 (`presence.py`; the contract is `docs/system/blueprint/desktop-interface/contracts.md`
 section 7, "Chat presence"): whether it is shown, whether its document has focus,
+and, at most every 20 seconds, that a person pressed a key or the pointer in it,
 keyed by an instance id the page mints once per load, so two pages of one chat never
 overwrite each other, and numbered in the order the page sent them, so a report that
 arrives after a later one from its page is dropped. A page is *watching* its chat
