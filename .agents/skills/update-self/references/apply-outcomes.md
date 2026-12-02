@@ -20,6 +20,22 @@ delta in plain language). A warning that the ledger could not be committed, or
 that `env-converge upgrade` failed, is one of the non-fatal warnings that
 section describes: carry out its follow-up or surface it.
 
+An apply that re-synced the workspace venv then runs `mngr upgrade` on every
+chat and background agent stopped at that moment, the ones 5b paused included:
+each gets mngr-written files that match the new mngr and stays stopped. A
+running one is never named, but the chat app is up by then, so a chat that
+something starts between the pass's listing and its upgrade (a message to a
+stopped chat, the main chat's wake) can be restarted by `mngr upgrade` itself,
+outside the chat app. Each outcome is one `agent upgrade:` line: such a chat's
+reads `upgraded <chat> (restarted: ...)`, and one mngr has no upgrade for reads
+`skipped <chat>: ...`. A `warning: agent upgrade:` line (an agent whose upgrade
+failed, or the pass itself timing out or not running) changes nothing about the
+landing and needs nothing from you: the update stays applied, and that agent
+keeps its old files. A running chat or background agent gets the new files when
+SKILL.md §5c's `restart-agents` restarts it. `upgrade_agents = false` in
+`system/config/updates.toml` turns this pass off, and the rewrite on those
+restarts with it.
+
 ## Exit 2 -- automatically rolled back
 
 First read "Exit 2: automatically rolled back" and "The phase timings line"

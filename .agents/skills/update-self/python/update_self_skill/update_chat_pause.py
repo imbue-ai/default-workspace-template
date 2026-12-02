@@ -59,6 +59,8 @@ STATE_BACKGROUND = "RUNNING_BACKGROUND"
 
 STATE_WAITING = "WAITING"
 
+STATE_STOPPED = "STOPPED"
+
 PRIMARY_LABEL = "is_primary"
 
 CHAT_LABEL = "user_created"
@@ -272,7 +274,7 @@ def list_agents(run: CommandRunner) -> list[ListedAgent]:
             failure if completed.returncode != 0 else "`mngr list` printed no agent"
         )
     if completed.returncode != 0:
-        print(f"warning: {failure}; pausing from what it listed", file=sys.stderr)
+        print(f"warning: {failure}; going on with what it listed", file=sys.stderr)
     return agents
 
 
