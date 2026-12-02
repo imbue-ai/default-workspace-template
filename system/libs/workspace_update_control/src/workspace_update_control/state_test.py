@@ -881,6 +881,34 @@ def test_a_dispatch_is_the_runs_by_its_recurrence_id_whatever_its_times(
     )
 
 
+def test_a_later_dispatch_into_the_updates_chat_is_not_the_runs(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Every update in the Updates chat has its name, and a dispatch's time says nothing of which update it made:
+    the next update's dispatch, stamped no later than this run's recorded start, is not this run's."""
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _RUN_STARTED_AT,
+            "recurrence_id": _RECURRENCE_ID,
+            "verdict": "UPDATED",
+            "resulting_ref": _CEILING,
+        },
+    )
+    _write_dispatch(
+        staged,
+        _RUN_STARTED_AT - 3600.0,
+        chat_agent_name="Updates",
+        recurrence_id="recurrence-agent-next",
+    )
+
+    state = _read(staged, read_agents=_unreadable_agents)
+
+    assert state.run is not None
+    assert (state.run.started_by, state.run.target_ref) == (None, "")
+
+
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
     staged: StagedUpdateWorkspace,
 ) -> None:
