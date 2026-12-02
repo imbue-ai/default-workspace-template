@@ -116,7 +116,8 @@ and `setEmbedderMessageHandler`, as a `StudioVoiceChannel` in
 ```ts
 interface StudioVoiceAccess {
   readonly channel: StudioVoiceChannel; // the contract's eight types, a send, and a handler per type
-  isOffered(): boolean | Promise<boolean>;
+  isOffered(): boolean;
+  onOffered(listener: () => void): void; // called when isOffered turns true
 }
 ```
 
@@ -127,8 +128,17 @@ interface StudioVoiceAccess {
   transcribes speech (`transcribesSpeech`), together with the page's own
   knowledge that the contract module it was built with knows the voice types. A
   page that is told no, in a plain browser, on a phone, under an older app, or
-  built with an older contract module, sends nothing and runs its own worker at
-  once. A page not yet told waits to be.
+  built with an older contract module, sends nothing and runs its own worker.
+- The app's word can come late: the chrome says what it can do only after the
+  shell announces itself, so a page can be greeted with no and told yes a
+  moment later. A no is provisional. Until a load begins on the page's own
+  worker (a person asks for the model, or the page finds that worker's engine
+  loaded), a yes (`onOffered`) makes the page choose again: it asks the app, and
+  on an offer lets go of an idle connection to its own worker, keeps the app's
+  answer of what a load costs under `fallBackProbeQueryKey`, where a composer
+  that drew the mic already follows a changed cost, and connects where the app
+  says its engine is loaded. A yes after a load has begun on the page's own
+  worker changes nothing for that page.
 - Every ask carries an id the page draws, 32 random hex characters: a
   describe's `callId` and a connection's `connectionId`. The relays deliver the
   page only the answers to its own ids, and the page's link to the app
@@ -200,8 +210,13 @@ What the app keeps to, on its side:
   to load anything.
 - `minds:voice-closed` comes at most once for a connection, and never after the
   page's own close. Its reasons are `service_exited` (the app's engine process
-  ended or failed), `port_closed` (the far end of the connection closed) and
-  `idle` (the connection carried nothing for 15 minutes).
+  ended or failed), `port_closed` (the far end of the connection closed),
+  `idle` (the connection carried nothing for 15 minutes) and `frame_reloaded`
+  (the workspace frame loaded a fresh document, and the chrome closed the
+  connections opened through it, one of which the page may have opened before
+  the frame's load).
+- Every describe and connect is answered, with a refusal where the app does not
+  act on it.
 - `hello` is said at once on a new connection, and `hello` and `ready` name the
   engine by the id the page asked for.
 - `unloaded` is said before any `transcribe-error` for an engine that is not
@@ -213,8 +228,8 @@ nothing once connected are each handled as above.
 
 ### Choosing, and falling back
 
-- **Choosing.** A page whose app does not offer its service is on its own
-  worker at once. A page whose app offers it asks a describe as its composer
+- **Choosing.** A page whose app has not said it offers its service is on its
+  own worker, provisionally, as above. A page whose app offers it asks a describe as its composer
   mounts, and is on the app's engine only when the answer is a whole offer of
   the protocol it speaks. A refusal, an answer of any other shape, another
   protocol, and no answer within 5 seconds each select the page's own worker. The choice is made once, for the
