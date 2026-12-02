@@ -1530,6 +1530,31 @@ def test_a_run_whose_only_agent_was_archived_for_a_successor_not_yet_there_is_le
     )
 
 
+def test_an_agent_with_no_recurrence_id_under_the_records_name_is_not_held_beside_its_recurrences_own(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The lead is the agent carrying the record's id, and only failing one is an agent with no id taken for it."""
+    staged.write_state("run.json", _RUN_WITH_ID)
+    staged.register_agent_process(
+        _LEAD_PID,
+        "my-updates",
+        is_worker=False,
+        agent_id=_LEAD_ID,
+        oom_score_adj=560,
+        recurrence_id=_RUN_RECURRENCE_ID,
+    )
+    staged.register_agent_process(
+        _LEAD_PID + 1, "Updates", is_worker=False, agent_id=None, oom_score_adj=560
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    assert (staged.oom_score_adj(_LEAD_PID), staged.oom_score_adj(_LEAD_PID + 1)) == (
+        90,
+        560,
+    )
+
+
 def test_a_run_none_of_whose_agents_is_listed_is_closed_out(
     staged: StagedUpdateWorkspace,
 ) -> None:

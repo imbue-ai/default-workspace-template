@@ -2309,15 +2309,22 @@ def _process_recurrence_id(proc_root: str, pid: int) -> str:
 
 
 def _is_run_lead_process(
-    proc_root: str, pid: int, agent_name: str, run: Mapping[str, object]
+    proc_root: str,
+    pid: int,
+    agent_name: str,
+    run: Mapping[str, object],
+    is_recurrence_process_registered: bool,
 ) -> bool:
     """Whether ``pid``, registered as ``agent_name``, belongs to the run's lead, by the lead's own rule
-    (``find_run_lead``): an agent of the run's recurrence when its record has one, which a switch inside the run may
-    have made under another name; else the agent of the name its record holds."""
+    (``find_run_lead``). For a record with a recurrence id: a process of that recurrence, which a switch inside the
+    run may have made under another name, or, while none is registered, an agent with no id under the record's
+    name. For a record with none: the agent of the record's name."""
     recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
     process_recurrence_id = _process_recurrence_id(proc_root, pid)
     if recurrence_id and process_recurrence_id:
         return process_recurrence_id == recurrence_id
+    if recurrence_id and is_recurrence_process_registered:
+        return False
     # CLEANUP: drop the match by name between a record and a process of which only one carries a recurrence id (for
     # a record with an id, an older build's switch in the run's chat after a rollback), so that a record with an id
     # holds only its recurrence's processes and one with none only processes with none, once
@@ -2484,21 +2491,33 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
             "could not list the agent-pid registry %s: %s" % (agent_pids_dir, exc)
         )
         return
+    registered: list[tuple[int, str, dict[str, object]]] = []
     for file_name in file_names:
         pid_text, _, extension = file_name.partition(".")
         if extension != "json" or not pid_text.isdecimal():
             continue
         path = os.path.join(agent_pids_dir, file_name)
         entry = read_json_object(path)
-        if entry is None:
-            continue
-        pid = int(pid_text)
+        if entry is not None:
+            registered.append((int(pid_text), path, entry))
+    run_recurrence_id = (
+        str(open_run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+        if open_run is not None
+        else ""
+    )
+    is_recurrence_process_registered = bool(run_recurrence_id) and any(
+        _process_recurrence_id(proc_root, pid) == run_recurrence_id
+        for pid, _, _ in registered
+    )
+    for pid, path, entry in registered:
         agent_name = str(entry.get("agent_name") or "")
         is_worker = bool(agent_name) and agent_name == worker_name
         is_lead = (
             not is_worker
             and open_run is not None
-            and _is_run_lead_process(proc_root, pid, agent_name, open_run)
+            and _is_run_lead_process(
+                proc_root, pid, agent_name, open_run, is_recurrence_process_registered
+            )
         )
         if is_worker or is_lead:
             _hold_update_agent(proc_root, pid, path, agent_name, entry, is_lead=is_lead)
