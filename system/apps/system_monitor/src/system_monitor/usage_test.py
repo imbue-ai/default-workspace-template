@@ -58,7 +58,7 @@ def test_exact_usage_counts_anonymous_memory_per_group_and_shared_memory_once() 
     by_id = {group["id"]: group for group in groups}
     assert [group["id"] for group in groups] == [
         "chats",
-        "language_servers",
+        "code_helpers",
         "checks",
         "workspace",
         "apps",
@@ -158,7 +158,7 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
     by_id = {group["id"]: group for group in groups}
     assert [group["id"] for group in groups] == [
         "chats",
-        "language_servers",
+        "code_helpers",
         "checks",
         "workspace",
         "apps",
@@ -171,13 +171,13 @@ def test_memory_is_grouped_by_the_chat_app_or_program_each_process_descends_from
             "stop": {"kind": "chat", "id": "chat-123"},
         }
     ]
-    # A chat's language servers and its test run, each a row of their own with a stop by its agent id.
-    assert by_id["language_servers"]["items"] == [
+    # A chat's code helpers and its test run, each a row of their own with a stop by its agent id.
+    assert by_id["code_helpers"]["items"] == [
         {
             "name": "Budget",
             "bytes": 300 * _MIB,
             "cpu": None,
-            "stop": {"kind": "language-servers", "id": "agent-abc"},
+            "stop": {"kind": "code-helpers", "id": "agent-abc"},
         }
     ]
     assert by_id["checks"]["items"] == [

@@ -1197,7 +1197,7 @@ def test_the_list_holds_everything_using_memory_and_adds_up_to_what_is_in_use(
         ("app", "screen", 80, "yes"),
         ("agent", "agent-gone-from-the-listing", 60, "no"),
         ("services agent", "system-services", 40, "no"),
-        ("language-servers", "trip-plan", 30, "yes"),
+        ("code-helpers", "trip-plan", 30, "yes"),
         ("unowned", "Internal system", 21, "no"),
         ("unowned", "SSH access", 5, "no"),
     ]
@@ -1256,7 +1256,7 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
         "  Can stop: no (a critical app: the workspace is reached and talked to through it)",
     ]
 
-    # A chat's name is its own row and its language servers' and test runs', each printed.
+    # A chat's name is its own row and its code helpers' and test runs', each printed.
     by_chat, is_found = workspace_memory.render_show(report, "trip plan", proc)
 
     assert is_found
@@ -1264,7 +1264,7 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
     assert headed == [
         "chat trip-plan (Trip plan)",
         "checks trip-plan (Trip plan)",
-        "language-servers trip-plan (Trip plan)",
+        "code-helpers trip-plan (Trip plan)",
     ]
     assert "  Can stop: yes (last engaged 3h 00m ago)" in by_chat
     assert ["100", "300 MiB", "claude"] in _cells(by_chat)
@@ -1350,7 +1350,7 @@ def test_stop_stops_only_a_row_the_list_offers_and_one_in_use_only_when_forced(
             (StopKind.APP, "Daily Digest"),
             (StopKind.APP, "Screen"),
             (StopKind.CHECKS, "trip-plan"),
-            (StopKind.LANGUAGE_SERVERS, "Trip plan"),
+            (StopKind.CODE_HELPERS, "Trip plan"),
             (StopKind.BROWSER, "browser-1"),
             (StopKind.CHAT, "budget"),
             (StopKind.APP, "chat"),
@@ -1362,14 +1362,14 @@ def test_stop_stops_only_a_row_the_list_offers_and_one_in_use_only_when_forced(
         report, StopKind.CHAT, "budget", tmp_path, True, stop
     )
 
-    # A chat by its chat id, an agent's test runs and language servers by its agent id, an app by its program.
+    # A chat by its chat id, an agent's test runs and code helpers by its agent id, an app by its program.
     assert stopped == [
         (StopKind.CHAT, "agent-trip", False),
         (StopKind.APP, "notes-app", False),
         (StopKind.APP, "digest-app", False),
         (StopKind.APP, "screen", False),
         (StopKind.CHECKS, "agent-trip", False),
-        (StopKind.LANGUAGE_SERVERS, "agent-trip", False),
+        (StopKind.CODE_HELPERS, "agent-trip", False),
         (StopKind.CHAT, "agent-budget", True),
     ]
     assert outcomes[(StopKind.CHAT, "Trip plan")] == (
@@ -1571,9 +1571,9 @@ def test_what_a_source_would_have_decided_is_unknown_while_its_memory_is_still_l
         ("agent", "agent-budget", "unknown"),
         ("agent", "agent-services", "unknown"),
         ("agent", "agent-gone-from-the-listing", "unknown"),
-        # Its language servers and test runs are decided by what they are, which no owner is asked.
+        # Its code helpers and test runs are decided by what they are, which no owner is asked.
         ("checks", "agent-trip", "with --force"),
-        ("language-servers", "agent-trip", "yes"),
+        ("code-helpers", "agent-trip", "yes"),
         ("service", "notes-app", "unknown"),
         ("service", "digest-app", "unknown"),
         ("service", "chat", "unknown"),

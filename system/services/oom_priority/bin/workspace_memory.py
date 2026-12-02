@@ -22,7 +22,7 @@ kills or re-tags a process.
 Every figure is anonymous memory, what a process made for itself and roughly what stopping it
 frees, summed over the processes that belong to a chat, an app, a service or a browser. Which
 processes those are is ``oom_priority.processes``' answer, the one the System Monitor app's
-breakdown uses, so the two agree: an agent's language servers, and its test runs and code checks,
+breakdown uses, so the two agree: an agent's code helpers (its language servers), and its test runs and code checks,
 are rows of their own, and the Screen's row holds the stack its Quit ends. The rest of the report
 joins what the workspace's owners say about what they run, each read independently so one failing
 leaves the others intact:
@@ -142,9 +142,9 @@ ROW_KIND_OF_AGENT: Final[Mapping[AgentKind, str]] = {
 # The rows an agent's processes split into by their role, and what each says about stopping it.
 ROLE_ROWS: Final[Mapping[ProcessRole, tuple[StopKind, StopVerdict, str]]] = {
     ProcessRole.LANGUAGE_SERVER: (
-        StopKind.LANGUAGE_SERVERS,
+        StopKind.CODE_HELPERS,
         STOPPABLE,
-        "language servers it started; it starts them again when it needs them",
+        "code helpers (language servers) it started; it starts them again when it needs them",
     ),
     ProcessRole.CHECK: (
         StopKind.CHECKS,
@@ -1536,7 +1536,7 @@ def render_stoppable(report: Report) -> str:
     rows = report_rows(report)
     groups = (
         (
-            "Can be stopped (idle chats and workers, language servers, apps and browsers no window shows):",
+            "Can be stopped (idle chats and workers, code helpers, apps and browsers no window shows):",
             CanStop.YES,
         ),
         (
@@ -1687,7 +1687,7 @@ def render_show(report: Report, target: str, proc_dir: Path) -> tuple[str, bool]
             False,
         )
     if len({row.name for row in matches}) == 1:
-        # One agent's rows: its own, its language servers' and its test runs', each printed.
+        # One agent's rows: its own, its code helpers' and its test runs', each printed.
         return "".join(render_row(row, report.processes) for row in matches), True
     if len(matches) > 1:
         lines = [f"{target!r} names more than one row; ask for one by its NAME:"]
@@ -1885,7 +1885,7 @@ def _belongs_to(row: Row | None) -> str:
 
 class StopPlan(NamedTuple):
     """What stopping one row takes: the row, and the target ``oom_priority.stopping`` stops for it (a chat by its
-    chat id, a worker by its name, an agent's language servers or its test runs by its agent id, an app by its
+    chat id, a worker by its name, an agent's code helpers or its test runs by its agent id, an app by its
     program, a browser by its name)."""
 
     row: Row
@@ -1932,7 +1932,7 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
                 if agent.name == row.name
             }
             return StopPlan(row, kind, chat_id)
-        case StopKind.LANGUAGE_SERVERS | StopKind.CHECKS:
+        case StopKind.CODE_HELPERS | StopKind.CHECKS:
             (agent_id,) = {
                 role.agent_id
                 for role in report.agents.roles
@@ -2018,7 +2018,7 @@ def build_parser() -> argparse.ArgumentParser:
     stop_parser = commands.add_parser(
         "stop",
         help="Stop one row `list` says could be stopped: a chat through the chat app, a worker and the "
-        "workers under it, an agent's language servers or its test runs, an app by quitting it (which "
+        "workers under it, an agent's code helpers or its test runs, an app by quitting it (which "
         "closes its windows), or a browser (which keeps its tabs). Only after the user has approved it.",
     )
     stop_parser.add_argument(

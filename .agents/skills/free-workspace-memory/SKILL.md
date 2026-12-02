@@ -26,7 +26,8 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    guard starts stopping processes (it acts at a share of the total, not at zero). Under it are
    three groups, each largest first:
 
-   - **Can be stopped**: chats and workers with nothing in progress, a chat's language servers,
+   - **Can be stopped**: chats and workers with nothing in progress, a chat's code helpers (the
+     tools it starts to understand code, which come back when it needs them),
      apps no window shows, and the browser while no window shows the Screen. Each chat and worker
      says when it was last used. The main chat is never listed.
    - **On screen now**: apps and the browser a window shows. Quitting one closes its windows,
@@ -85,7 +86,7 @@ The same command answers, and nothing needs stopping:
 
 ```bash
 python3 system/services/oom_priority/bin/workspace_memory.py list                  # everything, largest first
-python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name>    # one process, or one chat (with its language servers and tests), app or browser
+python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name>    # one process, or one chat (with its code helpers and tests), app or browser
 python3 system/services/oom_priority/bin/workspace_memory.py guard-order           # what the guard would stop next
 ```
 

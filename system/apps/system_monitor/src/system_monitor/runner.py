@@ -236,7 +236,7 @@ def start_disk_scan() -> Response:
 @app.route("/api/stop", methods=["POST"])
 def stop_item() -> Response:
     """Stop what one of the breakdown's Stop buttons names (``oom_priority.stopping``): a chat's agent, a worker, a
-    chat's language servers or its test runs, an app's program, or a browser; 409 with ``needs_force`` for something
+    chat's code helpers or its test runs, an app's program, or a browser; 409 with ``needs_force`` for something
     in use that was not forced, 400 for a body that names nothing, else the refusal's own status and reason."""
     body = parse_request_body(StopRequest)
     try:

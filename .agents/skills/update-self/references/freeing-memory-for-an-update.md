@@ -35,7 +35,7 @@ processes, which it does at a share of the total, not at zero: 1 GiB free on a 6
 workspace is about 400 MiB of room. That room is what a heavy step can use, so judge by it.
 
 Below that are three groups, each largest first: what can be stopped with nothing leaving the screen
-(chats and background agents with nothing in progress, a chat's language servers, apps and browsers
+(chats and background agents with nothing in progress, a chat's code helpers, apps and browsers
 no window shows), then the apps and browsers a window shows, then what is in use, which stops only
 with `--force` because stopping it interrupts work in progress. A row has its KIND, the NAME its stop
 takes, and its memory: roughly what stopping it frees. A line starting `unknown:` means rows of that kind may be missing, and a `note:` line says

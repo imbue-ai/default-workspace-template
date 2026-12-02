@@ -46,22 +46,22 @@ class StopTarget(FrozenModel):
 
     kind: StopKind = Field(
         description="chat: stop the chat's agent; worker: stop a background agent and the ones under it; "
-        "language-servers: stop the language servers a chat started; checks: stop the test runs and code checks a "
+        "code-helpers: stop the code helpers (language servers) a chat started; checks: stop the test runs and code checks a "
         "chat started; app: quit every app a program runs, closing their windows; browser: stop a browser on the "
         "Screen, keeping its tabs"
     )
     id: str = Field(
-        description="The chat's id, the worker's agent name, the agent id whose language servers or checks, the app's supervisord "
+        description="The chat's id, the worker's agent name, the agent id whose code helpers or checks, the app's supervisord "
         "program, or the browser's name"
     )
 
 
 class UsageItem(FrozenModel):
-    """One program group under a row of the breakdown: a chat, the chat whose language servers or checks, an app, or one of the
+    """One program group under a row of the breakdown: a chat, the chat whose code helpers or checks, an app, or one of the
     workspace's own programs."""
 
     name: str = Field(
-        description="The chat, the chat whose language servers or checks they are, the app, or the workspace program"
+        description="The chat, the chat whose code helpers or checks they are, the app, or the workspace program"
     )
     bytes: int = Field(description="The memory it holds")
     cpu: float | None = Field(
@@ -78,7 +78,7 @@ class UsageRow(FrozenModel):
     """One row of the page's breakdown of what is using the workspace (``usage``)."""
 
     id: str = Field(
-        description="The row's key: chats, language_servers, checks, workspace, apps, shared, scratch or system"
+        description="The row's key: chats, code_helpers, checks, workspace, apps, shared, scratch or system"
     )
     label: str = Field(description="The row's heading")
     hint: str = Field(description="Small grey text beside the heading; empty for none")

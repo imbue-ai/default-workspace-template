@@ -6,7 +6,7 @@
 
 - `list --stoppable` prints what could be stopped in three groups: what interrupts nothing and takes nothing off the screen, the apps and browser a window shows, and what is in use (a busy chat or worker, a test run, the Screen or its browser while an agent drives it). Each chat and worker shows when it was last engaged with; a recently used one is no longer hidden. `list --json` prints the whole report; each section carries what is not a candidate as `others`.
 
-- An agent's language servers, and its test runs and code checks (`pytest`, `pyright`, `mypy`, `ruff`, `ty`, each with everything under it), are rows of their own. The Screen is offered like any app, its row holding the stack its Quit ends.
+- An agent's code helpers (its language servers, KIND `code-helpers`), and its test runs and code checks (`pytest`, `pyright`, `mypy`, `ruff`, `ty`, each with everything under it), are rows of their own. The Screen is offered like any app, its row holding the stack its Quit ends.
 
 - `show <pid or name>` prints one process, or one chat, app, service or browser with its processes.
 

@@ -184,7 +184,7 @@ def test_stopped_commands_are_described_in_the_users_words() -> None:
     )
     assert (
         stops.describe_command("node pyright-langserver --stdio", names)
-        == "a language server"
+        == "a code helper a chat started"
     )
     assert (
         stops.describe_command(
@@ -194,7 +194,7 @@ def test_stopped_commands_are_described_in_the_users_words() -> None:
     )
     assert (
         stops.describe_command("node typescript-language-server --stdio", names)
-        == "a language server"
+        == "a code helper a chat started"
     )
     assert (
         stops.describe_command(

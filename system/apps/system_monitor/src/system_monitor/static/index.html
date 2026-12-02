@@ -413,17 +413,17 @@
   function usageTag(g) {
     if (g.id === "scratch") return `of ${size(g.limit)} limit`;
     if (g.hint) return g.hint;
-    if (!["chats", "language_servers", "checks", "apps"].includes(g.id)) return "";
+    if (!["chats", "code_helpers", "checks", "apps"].includes(g.id)) return "";
     return g.items.length ? `${g.items.length} running` : "none running";
   }
-  // A row that lists nothing and holds nothing says nothing worth a line: Language servers, Tests and checks, and Your
+  // A row that lists nothing and holds nothing says nothing worth a line: Code helpers, Tests and checks, and Your
   // apps are left out until something runs under them.
-  const shownRows = (usage) => usage.filter((g) => !(["language_servers", "checks", "apps"].includes(g.id) && !g.items.length && !g.bytes));
+  const shownRows = (usage) => usage.filter((g) => !(["code_helpers", "checks", "apps"].includes(g.id) && !g.items.length && !g.bytes));
   // What each kind of Stop button asks before it acts, and what it is called.
   const STOP_WORDS = {
     chat: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat? Its next message starts it again." },
     worker: { verb: "Stop", busy: "Stopping…", ask: "Stop this background agent? Its work so far is kept." },
-    "language-servers": { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's language servers? The chat starts them again when it needs them." },
+    "code-helpers": { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's code helpers? The chat starts them again when it needs them." },
     checks: { verb: "Stop", busy: "Stopping…", ask: "Stop this chat's tests and checks? The chat sees them fail." },
     app: { verb: "Quit", busy: "Quitting…", ask: "Quit this app? Its windows close, and opening it starts it again." },
     browser: { verb: "Stop", busy: "Stopping…", ask: "Stop this browser? Its tabs come back the next time it starts." },
@@ -489,14 +489,14 @@
   // What the user can do about the largest kind of memory they can free (the memory view's note).
   const ADVICE_MIN_BYTES = 100 * 2 ** 20;
   function freeingAdvice(usage) {
-    const freeable = usage.filter((g) => ["chats", "apps", "language_servers", "checks", "scratch"].includes(g.id)).map((g) => ({ id: g.id, bytes: g.bytes }));
+    const freeable = usage.filter((g) => ["chats", "apps", "code_helpers", "checks", "scratch"].includes(g.id)).map((g) => ({ id: g.id, bytes: g.bytes }));
     if (!freeable.length) return "";
     const top = freeable.reduce((a, b) => (b.bytes > a.bytes ? b : a));
     if (top.bytes < ADVICE_MIN_BYTES) return "";
     return {
       chats: " Chats are using the most memory. Stopping chats you aren't using frees memory.",
       apps: " Your apps are using the most memory. Quitting apps you aren't using frees memory.",
-      language_servers: " Language servers are using the most memory. Stopping a chat's language servers, or the chat, frees memory.",
+      code_helpers: " Code helpers are using the most memory. Stopping a chat's code helpers, or the chat, frees memory.",
       checks: " Tests and checks are using the most memory. They end on their own when they finish; stopping one ends it sooner.",
       scratch: ` Temporary files are using ${size(top.bytes)}. They're cleared when the workspace restarts.`,
     }[top.id];
@@ -596,7 +596,7 @@
       const byCpu = hasCpu
         ? shownRows(s.usage).filter((g) => g.cpu !== null && g.cpu !== undefined).sort((a, b) => b.cpu - a.cpu)
           .map((g) => ({ ...g, items: [...g.items].sort((a, b) => (b.cpu || 0) - (a.cpu || 0)) }))
-        : shownRows(s.usage).filter((g) => ["chats", "language_servers", "checks", "workspace", "apps"].includes(g.id));
+        : shownRows(s.usage).filter((g) => ["chats", "code_helpers", "checks", "workspace", "apps"].includes(g.id));
       renderUsage("cpu-table", byCpu, ["cpu"]);
       renderEvents("busy", s.events.filter((e) => e.kind === "busy"), "No busy stretches in the last 24 hours.");
       drawChart("cpu");

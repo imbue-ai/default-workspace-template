@@ -35,7 +35,8 @@ the view it was on.
 
 **What's using the workspace** (`usage`): chats on any agent type (claude,
 codex, pi), each with whatever it is running, found through oom_priority's
-agent-pid registry; each chat's language servers, and its tests and code checks
+agent-pid registry; each chat's code helpers (the language servers it starts, under
+a grey hint that says what they are), and its tests and code checks
 (`pytest`, `pyright`, `mypy`, `ruff`, `ty`, each with everything under it), as
 rows of their own; the workspace's own programs (chat app,
 desktop, built-in apps, background services, each listed under the Workspace
@@ -83,7 +84,7 @@ servers, Tests and checks, Your apps) is left out until something runs there.
   fall short of the whole (the sampler leaves the smallest shares out of its
   file), so the column adds up to the tile.
 
-**Stopping things**: every chat, worker, chat's language servers and tests, app
+**Stopping things**: every chat, worker, chat's code helpers and tests, app
 the workspace may quit and browser in the breakdown ends in a Stop button (shown
 while the pointer is over the row, and always on a touch screen) that asks
 before it acts. Each is stopped through `oom_priority.stopping`, the same path
@@ -91,7 +92,7 @@ and the same rule the workspace memory command's `stop` takes: a chat through
 the chat app's own stop route (the reversible `mngr stop`; the next message
 starts it again), a worker with `create_worker.py stop`, which archives it and
 the workers under it so their lead does not take them for a crash, a chat's
-language servers or its tests by signal (the chat starts language servers again
+code helpers or its tests by signal (the chat starts its code helpers again
 when it needs them; a stopped test fails), an app by quitting every app on its
 program through the shell, which closes its windows (a window left open would
 start it again on its next request; opening the app starts it), and a browser
@@ -143,7 +144,7 @@ lines. Taken in that order they find none, so a later stop's line that reused
 their pid can never mislabel them; they keep a plainer description with no
 command.
 
-One known limit: language servers and checks are recognised by their command
+One known limit: code helpers (language servers) and checks are recognised by their command
 lines (`oom_priority.processes.LANGUAGE_SERVER_MARKERS` and `CHECK_PROGRAMS`); one
 not in those counts under the chat or program that started it.
 

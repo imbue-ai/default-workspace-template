@@ -322,7 +322,7 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     tmp_path: Path, owners: FakeStopRoutes
 ) -> None:
     assert (
-        stopping.verdict_for(StopKind.LANGUAGE_SERVERS, "agent-abc", tmp_path)
+        stopping.verdict_for(StopKind.CODE_HELPERS, "agent-abc", tmp_path)
         == stopping.STOPPABLE
     )
     with pytest.raises(StopNeedsForceError) as refused:

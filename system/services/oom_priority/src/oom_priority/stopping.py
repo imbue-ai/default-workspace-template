@@ -4,7 +4,7 @@ stops it the way the rest of the workspace expects.
 The rule, the same for every caller (``bin/workspace_memory.py``'s listing and ``stop``, and the System Monitor's
 Stop buttons), decided here from the facts its owner reports (``owners``):
 
-- stopped as asked: an idle chat or worker, an agent's language servers, an app, a browser, and the Screen while no
+- stopped as asked: an idle chat or worker, an agent's code helpers (its language servers), an app, a browser, and the Screen while no
   agent drives it;
 - stopped only when forced, since stopping interrupts work in progress: a chat or worker the chat app reports busy
   (mid-turn, or waiting on a background task), a test run or code check, and the Screen or a browser on it while an
@@ -19,7 +19,7 @@ Each kind is stopped through its owner:
 - a worker: ``create_worker.py stop``, which stops it and every worker under it with ``mngr stop --archive``. The
   archive label is what tells its lead the worker was stopped on purpose; a plain ``mngr stop`` reads as a crash,
   and the lead restarts it;
-- an agent's language servers, or its test runs and code checks: SIGTERM to every process of them
+- an agent's code helpers, or its test runs and code checks: SIGTERM to every process of them
   (``processes.role_pids_of_agent``). A language server is started again when the agent needs it; a stopped test
   run fails, and the agent sees it fail;
 - an app, by its program: the shell's ``POST /api/apps/<app name>/quit`` for every app the program runs, which
@@ -90,14 +90,14 @@ _OUTPUT_TAIL_CHARACTERS: Final[int] = 2000
 class StopKind(enum.Enum):
     CHAT = "chat"
     WORKER = "worker"
-    LANGUAGE_SERVERS = "language-servers"
+    CODE_HELPERS = "code-helpers"
     CHECKS = "checks"
     APP = "app"
     BROWSER = "browser"
 
 
 ROLE_OF_KIND: Final[Mapping[StopKind, ProcessRole]] = {
-    StopKind.LANGUAGE_SERVERS: ProcessRole.LANGUAGE_SERVER,
+    StopKind.CODE_HELPERS: ProcessRole.LANGUAGE_SERVER,
     StopKind.CHECKS: ProcessRole.CHECK,
 }
 
@@ -373,7 +373,7 @@ def verdict_for(
             return _agents_verdict(
                 repo_root, fetch_json, lambda agent: agent.name == target
             )
-        case StopKind.LANGUAGE_SERVERS:
+        case StopKind.CODE_HELPERS:
             return STOPPABLE
         case StopKind.CHECKS:
             return CHECKS_VERDICT
@@ -394,7 +394,7 @@ def stop(
     is_forced: bool = False,
     fetch_json: FetchJson = owners.get_json,
 ) -> None:
-    """Stop one thing of ``kind``: a chat by its chat id, a worker by its agent name, an agent's language servers or
+    """Stop one thing of ``kind``: a chat by its chat id, a worker by its agent name, an agent's code helpers or
     its test runs and code checks by its agent id, an app by its program, a browser by its name. ``repo_root`` is
     the main checkout, whose app registry is the live one. Raises StopNeedsForceError for something in use unless
     ``is_forced``, and StopRefusedError when it cannot be stopped."""
@@ -404,7 +404,7 @@ def stop(
             stop_chat(target, repo_root)
         case StopKind.WORKER:
             stop_worker(target, repo_root)
-        case StopKind.LANGUAGE_SERVERS | StopKind.CHECKS:
+        case StopKind.CODE_HELPERS | StopKind.CHECKS:
             stop_agent_role(target, ROLE_OF_KIND[kind])
         case StopKind.APP:
             quit_program(target, repo_root)

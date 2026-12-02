@@ -13,7 +13,7 @@ kernel, programs this app cannot inspect) is the System row.
 
 Where no process's own memory can be read, only RSS is available, and ``scaled_usage``
 shrinks every group by one factor until they add up to what is in use. Checked against real
-stops, a 540 MB chat freed about 245 MB and 950 MB of language servers freed about 630 MB, so these
+stops, a 540 MB chat freed about 245 MB and 950 MB of language servers (the Code helpers row) freed about 630 MB, so these
 rows are a rough guide.
 
 Each row's CPU is the sum of the sampler's per-process shares over its processes; the System row
@@ -37,14 +37,16 @@ from oom_priority.processes import (
 from oom_priority.stopping import StopKind
 
 SCRATCH_DIR = Path("/tmp")
-# The rows a chat's processes split into by their role: the row's id, its heading, and the kind its Stop stops.
-_ROLE_ROWS: dict[ProcessRole, tuple[str, str, StopKind]] = {
+# The rows a chat's processes split into by their role: the row's id, its heading, the kind its Stop stops, and
+# the grey hint beside the heading.
+_ROLE_ROWS: dict[ProcessRole, tuple[str, str, StopKind, str]] = {
     ProcessRole.LANGUAGE_SERVER: (
-        "language_servers",
-        "Language servers",
-        StopKind.LANGUAGE_SERVERS,
+        "code_helpers",
+        "Code helpers",
+        StopKind.CODE_HELPERS,
+        "chats start these to understand code; they come back when needed",
     ),
-    ProcessRole.CHECK: ("checks", "Tests and checks", StopKind.CHECKS),
+    ProcessRole.CHECK: ("checks", "Tests and checks", StopKind.CHECKS, ""),
 }
 # The Workspace item for a browser on the Screen, whose processes the Screen's service starts; each is named
 # beside it when there are several.
@@ -130,15 +132,15 @@ def group_usage(
     the name shown) are the items of the Workspace row, beside each browser on the Screen as its own
     item (``_browser_item``); what none of them started is "SSH access", "Internal system" or "Other" by its
     command (``unowned_item``).
-    A chat's language servers, and its test runs and code checks, are rows of their own
+    A chat's code helpers (its language servers), and its test runs and code checks, are rows of their own
     (``oom_priority.processes.place``), each with everything they started.
-    Chats, their language servers and checks, apps and browsers carry the target their Stop button acts on: the
+    Chats, their code helpers and checks, apps and browsers carry the target their Stop button acts on: the
     chat's id (``chat_ids``: agent id -> chat id), or a worker's agent name (``worker_names``: agent id -> name),
-    the agent whose language servers or checks, the app's program for a program the workspace may quit
+    the agent whose code helpers or checks, the app's program for a program the workspace may quit
     (``stoppable_programs``, the built-in apps' among the Workspace items included), or the browser's name.
     """
     chats: dict[str, int] = {}
-    # A chat's language servers, and its test runs and code checks, each a row of their own.
+    # A chat's code helpers, and its test runs and code checks, each a row of their own.
     role_mem: dict[ProcessRole, dict[str, int]] = {role: {} for role in _ROLE_ROWS}
     role_cpu: dict[ProcessRole, dict[str, float]] = {role: {} for role in _ROLE_ROWS}
     role_stops: dict[ProcessRole, dict[str, dict[str, str]]] = {
@@ -227,8 +229,9 @@ def group_usage(
                 role_mem[role],
                 role_cpu[role] if has_cpu else None,
                 role_stops[role],
+                hint=hint,
             )
-            for role, (row_id, label, _) in _ROLE_ROWS.items()
+            for role, (row_id, label, _, hint) in _ROLE_ROWS.items()
         ),
         # Everything not a chat's, or a user-built app: the built-in apps (this one included)
         # and the background services, each an item, and what none of them started under SSH

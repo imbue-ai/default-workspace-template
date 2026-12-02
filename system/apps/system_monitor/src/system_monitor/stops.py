@@ -102,7 +102,7 @@ def describe_command(command: str, names: dict[str, str]) -> str:
         )
     role = command_role(first.split())
     if role is ProcessRole.LANGUAGE_SERVER:
-        return "a language server"
+        return "a code helper a chat started"
     if role is ProcessRole.CHECK:
         return "a test run or code check"
     if "tilion" in first or "chrom" in first:

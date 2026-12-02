@@ -464,8 +464,8 @@ itself, and the System Monitor's Stop buttons apply the same rule.
   chat app starts the main chat again as soon as it stops. Its memory is the
   summed anonymous memory of its processes (see below), less its language
   servers and test runs.
-- **A chat's language servers, and its test runs and code checks**, as rows of
-  KIND `language-servers` and `checks`, NAMEd by the chat. Language servers are
+- **A chat's code helpers (its language servers), and its test runs and code checks**, as rows of
+  KIND `code-helpers` and `checks`, NAMEd by the chat. Code helpers are
   started again when the agent needs them, so they stop as asked; a test run or
   check stopped fails, and the agent sees it fail, so it stops only `with --force`.
 - **Apps the workspace may stop**, from the shell's `GET /api/inventory` joined
@@ -506,7 +506,7 @@ itself, and the System Monitor's Stop buttons apply the same rule.
 
 `show <pid>` prints one process's own memory, its band, and the row it belongs
 to; `show <name>` prints one row (by its NAME or TITLE) with each of its
-processes, and for a chat its language servers' and test runs' rows too. This is how to answer "how much is this using" for anything.
+processes, and for a chat its code helpers' and test runs' rows too. This is how to answer "how much is this using" for anything.
 
 `guard-order` prints the processes in the order earlyoom would stop them,
 highest score first, scored as the fork does ("How it fits together" above):
@@ -570,9 +570,9 @@ Each kind is stopped the one way the rest of the workspace expects:
   skill), which stops it and the workers under it. It archives them, so
   dead-worker recovery does not take them for a crash and restart them, as it
   would after a plain `mngr stop`.
-- **A chat's language servers, or its test runs and code checks**: `SIGTERM` to
+- **A chat's code helpers, or its test runs and code checks**: `SIGTERM` to
   every process of them, found through the owner walk in `oom_priority.processes`.
-  The agent starts language servers again when it needs them; a stopped test
+  The agent starts its code helpers again when it needs them; a stopped test
   run fails.
 - **An app**, by its program: the shell's `POST /api/apps/<app>/quit` for every
   app on it, which closes the app's windows and stops the program. Closing them is
