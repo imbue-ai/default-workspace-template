@@ -58,6 +58,7 @@ from workspace_update_control.protocol import (
     NO_BACKUP_NOTE,
     OLD_STEP_ONE_INSTRUCTION,
     OLD_STEP_TWO_INSTRUCTION_TEMPLATE,
+    OUTCOME_ALREADY_RUNNING,
     OUTCOME_CHAT_APP_UNREACHABLE,
     OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
@@ -199,6 +200,8 @@ _SIGN_IN_REFUSALS: Final[tuple[str, ...]] = (
 _NAME_TAKEN_REFUSAL: Final[str] = "already exists; pick another name"
 _STILL_CREATING_REFUSAL: Final[str] = "is still being created"
 _FALLING_BACK_TO_BARE_CREATE: Final[str] = "Falling back to `mngr create`"
+# Why an update was not started because another is on its way, though it has not recorded its run yet.
+ALREADY_STARTING_DETAIL: Final[str] = "An update is already starting in this workspace."
 
 # The schedule fields the dispatcher writes; the rest are the app's. An arm keeps the marks from the
 # file it replaces and starts the others over.
@@ -1297,6 +1300,9 @@ def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult |
     reason = answer.get("reason") if answer.get("outcome") == "refused" else None
     if reason == "busy":
         return create_result(OUTCOME_CHAT_BUSY, detail)
+    if reason == "converging":
+        # The dispatcher calls only once no run is in flight, so this is another call, or a switch, on its way.
+        return create_result(OUTCOME_ALREADY_RUNNING, ALREADY_STARTING_DETAIL)
     return None
 
 
@@ -1734,6 +1740,8 @@ def _dispatch_scheduled(
         return SKIP_NEEDS_SIGN_IN
     if result["outcome"] == OUTCOME_CHAT_BUSY:
         return SKIP_CHAT_BUSY
+    if result["outcome"] == OUTCOME_ALREADY_RUNNING:
+        return SKIP_UPDATE_IN_FLIGHT
     return SKIP_DISPATCH_FAILED
 
 

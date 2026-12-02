@@ -36,6 +36,7 @@ from workspace_update_control.channel import (
     refresh_channel_version,
 )
 from workspace_update_control.dispatcher import (
+    ALREADY_STARTING_DETAIL,
     DISPATCHER_LOG_PATH,
     UPDATE_PROGRAM_SCHEMA,
     AgentEnvironment,
@@ -873,7 +874,7 @@ def start_update(
     if pending is not None:
         starting = create_result(
             OUTCOME_ALREADY_RUNNING,
-            "An update is already starting in this workspace.",
+            ALREADY_STARTING_DETAIL,
             pending.chat_agent_name,
             pending.chat_id,
             recurrence_id=pending.recurrence_id,
@@ -895,7 +896,7 @@ def start_update(
         ):
             already_starting = create_result(
                 OUTCOME_ALREADY_RUNNING,
-                "An update is already starting in this workspace.",
+                ALREADY_STARTING_DETAIL,
             )
             return {
                 **already_starting,

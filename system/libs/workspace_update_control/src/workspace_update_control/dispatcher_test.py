@@ -2119,3 +2119,22 @@ def test_a_busy_updates_chat_skips_the_window_under_its_own_reason_and_creates_n
     assert schedule is not None and schedule["pending_skip_reason"] == "CHAT_BUSY"
     assert len(staged.recurrence_calls()) == 1
     assert staged.chat_creates() == []
+
+
+def test_a_converging_updates_chat_reads_as_an_update_in_flight(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A call or a switch is under way in the Updates chat, most likely the tick racing "Update now": the update is
+    already on its way."""
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="converging", detail="A call is in flight.")]
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    schedule = staged.read_state("schedule.json")
+    assert (
+        schedule is not None and schedule["pending_skip_reason"] == "UPDATE_IN_FLIGHT"
+    )
+    assert staged.chat_creates() == []
