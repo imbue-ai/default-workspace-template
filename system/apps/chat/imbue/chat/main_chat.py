@@ -2,7 +2,7 @@
 
 The main chat is a pointer, like a star on one chat, kept in one small JSON file beside the chat app's
 other state; no chat is special in itself, so a handoff, a crash, or a relaunch changes nothing about
-which chat it is. The welcome chat the Imbue Studio app seeds (``chat_seed.py``) takes it first.
+which chat it is. The welcome chat a new workspace opens (``first_boot_welcome.py``) takes it first.
 When the chat it names is gone (deleted, or never listed), another chat takes it at once: the
 welcome chat if one is still listed, else the chat messaged most recently, else one still awaiting
 its first send. A chat another agent started (a helper) never takes it. With no chat at all there
