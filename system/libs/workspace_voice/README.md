@@ -10,37 +10,33 @@ is the one surface that uses it.
 
 - `src/engines.ts` and `src/voice_models.json`: the engine registry. Every
   engine dictation can run, with the Hugging Face commit its files are taken
-  at, each file's size and SHA-256, a variant per device (WebGPU or
-  WebAssembly), the most audio one call may carry, and its licence; and the
-  engine each kind of device runs by default: Moonshine Base on a desktop, and
-  Moonshine Tiny, the lighter model and the smaller download, on a touch
-  device (a phone or tablet, told by a finger being the primary pointer),
-  which also runs it on WebAssembly's quantized weights even where it has
-  WebGPU, a third of the memory of the full-precision ones. A browser's
-  overrides name any registered engine and device instead, for a side-by-side
-  evaluation.
+  at, each file's size and SHA-256, the precision of its weights (8-bit, the
+  only weights dictation runs: every engine runs on WebAssembly, on every
+  device), the most audio one call may carry, and its licence; and the engine
+  each kind of device runs by default: Moonshine Base (66.9 MB) on a desktop,
+  and Moonshine Tiny (32 MB), the lighter model and the smaller download, on a
+  touch device (a phone or tablet, told by a finger being the primary
+  pointer). A browser's override names any registered engine instead, for a
+  side-by-side evaluation.
 - `src/download.ts` and `src/fileStore.ts`: getting an engine's pinned files:
   from the store the last load kept them in when they check out, else straight
   from Hugging Face, each checked against its size and hash before the engine
   sees it and kept for next time. The store is the browser's own Cache Storage
-  on the workspace's origin, one entry per pinned URL, pruned to the variant in
-  use, evicted by the browser under storage pressure like any site's, and never
-  trusted: every file read back is checked again.
+  on the workspace's origin, one entry per pinned URL, pruned to the files the
+  registry pins, evicted by the browser under storage pressure like any site's,
+  and never trusted: every file read back is checked again.
 - `src/workerProtocol.ts`, `src/workerHost.ts`, `src/workerClient.ts`,
   `src/engineWorker.ts`: the engine worker. One SharedWorker per workspace
   origin and engine (a dedicated worker where the browser has none), which
-  every chat page connects to; it gets the files, picks the device, loads the
-  engine, transcribes one job at a time in arrival order, and keeps the engine
-  loaded for as long as a page of the workspace is open. It tells each page
+  every chat page connects to; it gets the files, loads the engine,
+  transcribes one job at a time in arrival order, and keeps the engine loaded
+  for as long as a page of the workspace is open. It tells each page
   what it already holds as the page connects, and every page each step of a
   load, whichever page asked for it.
-- `src/devicePick.ts`: the device an engine runs on here (WebGPU with an
-  adapter, else WebAssembly, the page's preference first), picked the same way
-  by the worker for the load and by the page for the probe below.
 - `src/downloadProbe.ts`: whether the speech model is already on this device,
-  asked by a page as its composer mounts: the files of the variant this device
-  runs, looked for in the page's own Cache Storage, with the size the download
-  would be. Presence alone; the load checks every file again.
+  asked by a page as its composer mounts: the engine's pinned files, looked for
+  in the page's own Cache Storage, with the size the download would be.
+  Presence alone; the load checks every file again.
 - `src/speechModel.ts`: the page's speech models, one managed load per engine
   held in a TanStack Query cache (`@tanstack/query-core`). A surface observes
   an engine's load, asks for it (one load runs however many ask, and a load in

@@ -30,7 +30,7 @@ import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
 import { stoppedPlaceholder } from "../Window";
-import { MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
+import { isAppShareable, MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
 import { HomeGrid } from "./HomeGrid";
 import { PhoneBar } from "./PhoneBar";
 import { isSoftKeyboardUp, readViewport } from "./softKeyboard";
@@ -104,7 +104,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     const app = appByName(state, found.window.app);
     return phoneWindowMenuRows(app, {
       refresh: () => store.refreshWindow(windowId),
-      share: app === undefined || app.critical || !isEmbedded() ? null : () => openShareSettings(app),
+      share: isAppShareable(app) && isEmbedded() ? () => openShareSettings(app) : null,
       quit: app !== undefined && store.canStopApp(app) ? () => void store.quitApp(app.name) : null,
     });
   }
@@ -232,7 +232,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
         {
           "data-phone-layout": "",
           class:
-            "app-layout phone-layout fixed inset-x-0 top-0 flex h-dvh flex-col overflow-hidden bg-page " +
+            "app-layout phone-layout fixed inset-x-0 top-0 flex h-dvh flex-col overflow-clip bg-page " +
             "pt-[env(safe-area-inset-top)]",
         },
         [
@@ -242,7 +242,9 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             "div",
             {
               "data-phone-page-host": shownWindow?.id ?? "",
-              class: "phone-page-host relative min-h-0 flex-1 overflow-hidden",
+              // Clipped, not hidden: a hidden box is a scroll container, which the shown page's scrollIntoView would
+              // scroll.
+              class: "phone-page-host relative min-h-0 flex-1 overflow-clip",
             },
             [
               m("div", {

@@ -29,8 +29,6 @@ from app_manifest.registry import read_registry
 from flask import Flask
 from flask import request
 from loguru import logger
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import RequestIdentity
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
@@ -46,6 +44,8 @@ from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Window
 from workspace_layout.records import WindowPlacement
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.server import create_application
 from imbue.system_interface.shell.data_types import ClientStateReport
@@ -107,8 +107,13 @@ def registry_row_toml(
     # The ``[pin]`` table as ``(path, style, scope, default_mode)``.
     pin: tuple[str, str, str, str] | None = None,
     window_closed_path: str | None = None,
+    suggestion_settings_path: str | None = None,
+    chat_message_path: str | None = None,
+    # The SVG markup the app registered as its icon; it may hold double quotes, and no single quote.
+    icon: str | None = None,
     stop_when_no_windows: bool = False,
     uses_microphone: bool = False,
+    seeds_shortcuts: bool = True,
     # Each message handler as ``(type, path)``.
     message_handlers: Sequence[tuple[str, str]] = (),
     # Each ``show`` message handler as ``(type, show, showing)``.
@@ -130,6 +135,8 @@ def registry_row_toml(
         f"stop_when_no_windows = {'true' if stop_when_no_windows else 'false'}",
         f"uses_microphone = {'true' if uses_microphone else 'false'}",
     ]
+    if not seeds_shortcuts:
+        lines.append("seeds_shortcuts = false")
     if program is not None:
         lines.append(f'program = "{program}"')
     if launcher_rank is not None:
@@ -144,6 +151,12 @@ def registry_row_toml(
         )
     if window_closed_path is not None:
         lines.append(f'window_closed_path = "{window_closed_path}"')
+    if suggestion_settings_path is not None:
+        lines.append(f'suggestion_settings_path = "{suggestion_settings_path}"')
+    if chat_message_path is not None:
+        lines.append(f'chat_message_path = "{chat_message_path}"')
+    if icon is not None:
+        lines.append(f"icon = '{icon}'")
     if theming_mode is not None:
         lines.append(f'theming_mode = "{theming_mode}"')
     if message_handlers or shown_message_handlers:
@@ -267,6 +280,7 @@ def builtin_chat_row_toml() -> str:
         launch_paths=[("root", "Chat", "/"), ("new", "New Chat", "/api/chats/intake")],
         launch_methods={"new": "POST"},
         pin=("/", "avatar", "independent", "floating"),
+        suggestion_settings_path="/api/settings/suggestions",
     )
 
 
@@ -439,6 +453,26 @@ def message_handling_app(received: list[dict[str, Any]], path: str, status: int)
         return "{}", status
 
     app.add_url_rule(path, view_func=take, methods=["POST"], endpoint="take")
+    return app
+
+
+def suggestion_settings_app(settings: dict[str, Any], received: list[dict[str, Any]], path: str) -> Flask:
+    """An app that holds ``settings``, the workspace's suggestion switches among them, as the app that declares a
+    ``suggestion_settings_path`` does: ``GET path`` answers them, and ``PUT path`` sets the ones its body names,
+    appends the body to ``received``, and answers them."""
+    app = Flask("suggestion-settings")
+
+    def read() -> tuple[dict[str, Any], int]:
+        return {"settings": dict(settings)}, 200
+
+    def change() -> tuple[dict[str, Any], int]:
+        body = request.get_json(force=True)
+        received.append(body)
+        settings.update(body)
+        return {"settings": dict(settings)}, 200
+
+    app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
+    app.add_url_rule(path, view_func=change, methods=["PUT"], endpoint="change")
     return app
 
 
