@@ -28,6 +28,7 @@ from workspace_update_control.testing import (
     listed_agent,
     observed_agent,
     observed_services_agent,
+    recurrence_answer,
     run_in_place,
     stage_update_workspace,
     write_event_lines,
@@ -1474,3 +1475,21 @@ def test_update_now_records_the_started_recurrences_chat_and_id_in_its_start(
         "agent_id": STAGED_UPDATE_RECURRENCE["agent_id"],
         "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
     }
+
+
+def test_update_now_on_a_busy_updates_chat_records_chat_busy(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="busy", detail="The chat is working.")]
+    )
+
+    _start(staged)
+
+    last_start = _last_start(staged)
+    assert (last_start["outcome"], last_start["detail"]) == (
+        "CHAT_BUSY",
+        "The chat is working.",
+    )
+    assert len(staged.recurrence_calls()) == 1
+    assert staged.chat_creates() == []
