@@ -2311,13 +2311,16 @@ def _process_recurrence_id(proc_root: str, pid: int) -> str:
 def _is_run_lead_process(
     proc_root: str, pid: int, agent_name: str, run: Mapping[str, object]
 ) -> bool:
-    """Whether ``pid``, registered as ``agent_name``, belongs to the run's lead: an agent of the run's recurrence when
-    its record has one, which a switch inside the run may have made under another name; else the agent of the name
-    its record holds."""
+    """Whether ``pid``, registered as ``agent_name``, belongs to the run's lead, by the lead's own rule
+    (``find_run_lead``): an agent of the run's recurrence when its record has one, which a switch inside the run may
+    have made under another name; else the agent of the name its record holds."""
     recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
-    if recurrence_id:
-        return _process_recurrence_id(proc_root, pid) == recurrence_id
-    # CLEANUP: hold by name only a process with no recurrence id, as one with an id is then another run's, once
+    process_recurrence_id = _process_recurrence_id(proc_root, pid)
+    if recurrence_id and process_recurrence_id:
+        return process_recurrence_id == recurrence_id
+    # CLEANUP: drop the match by name between a record and a process of which only one carries a recurrence id (for
+    # a record with an id, an older build's switch in the run's chat after a rollback), so that a record with an id
+    # holds only its recurrence's processes and one with none only processes with none, once
     # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the update skill that stamps
     # the id.
     return bool(agent_name) and agent_name == run.get("chat_agent_name")
