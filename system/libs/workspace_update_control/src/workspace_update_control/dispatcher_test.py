@@ -30,6 +30,7 @@ from workspace_update_control.testing import (
     epoch_at,
     labels_of,
     listed_agent,
+    recurrence_answer,
     run_in_place,
     stage_update_workspace,
 )
@@ -2079,3 +2080,25 @@ def test_a_started_recurrence_is_the_runs_dispatch_by_its_chat_agent_and_recurre
     }
     # The attempt got its answer: the next dispatch mints a new one.
     assert staged.read_state("dispatch-attempt.json") is None
+
+
+def test_a_started_recurrence_records_the_chats_shown_name_beside_its_agent_name(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence(
+        [
+            recurrence_answer(
+                **{**STAGED_UPDATE_RECURRENCE, "display_name": "My updates"}
+            )
+        ]
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None
+    assert (dispatch["chat_agent_name"], dispatch["display_name"]) == (
+        "Updates",
+        "My updates",
+    )
