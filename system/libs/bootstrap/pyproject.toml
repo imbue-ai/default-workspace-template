@@ -5,6 +5,8 @@ description = "First-boot setup + supervisord launcher for default-workspace-tem
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    # The boot writes the machine origin's registry row through it.
+    "app-registration",
     "loguru>=0.7.0",
     "tomli>=2.0; python_version < '3.11'",
 ]

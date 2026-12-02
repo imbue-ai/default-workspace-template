@@ -46,6 +46,7 @@ from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.activity_state import EXITED_LIFECYCLE_STATE
 from imbue.chat.activity_state import RUNNING_LIFECYCLE_STATES
+from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
 from imbue.chat.activity_state import WAITING_LIFECYCLE_STATE
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_working_activity_state
@@ -107,15 +108,19 @@ from imbue.chat.chat_records import ChatRecordStore
 from imbue.chat.chat_records import DEFAULT_CHAT_RECORDS_ROOT
 from imbue.chat.chat_records import InMemoryChatRecordStore
 from imbue.chat.chat_records import is_seed_entry
+from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
 from imbue.chat.chat_seed import is_slash_command
+from imbue.chat.chat_seed import mark_first_run_seed
+from imbue.chat.chat_seed import read_seed_events
+from imbue.chat.chat_seed import read_seed_first_message
 from imbue.chat.chat_seed import seed_agent_info
 from imbue.chat.chat_seed import seed_context_message
 from imbue.chat.chat_seed import seed_events
-from imbue.chat.chat_seed import write_first_run_context
 from imbue.chat.chat_seed import write_seed_file
+from imbue.chat.chat_seed import write_seed_first_message
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.compaction_status import COMPACTION_CAUSE_FIELD
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
@@ -1701,6 +1706,8 @@ class AgentManager:
     _letting_go_counts_by_agent: dict[str, int]
     # How many such stops have begun for each agent, so a send in flight can tell that one began after it did.
     _stops_begun_by_agent: dict[str, int]
+    # Retired chat members found running whose stop is under way, so a burst of observe events starts one stop each.
+    _retired_stops_in_flight: set[str]
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
@@ -1775,8 +1782,9 @@ class AgentManager:
         document the successor's first message is filled in from. ``chat_settings`` holds the
         workspace's fast-mode turn limit; the default keeps it in memory only.
         ``is_secondary`` marks a second chat instance beside the live one (a preview): it
-        withholds the chat memory scores, the automatic context compaction, and the
-        resumption of unfinished switches, all of which belong to the live chat alone, and
+        withholds the chat memory scores, the automatic context compaction, the
+        resumption of unfinished switches, and the stop of a retired member found running,
+        all of which belong to the live chat alone, and
         refuses every switch (a handoff or a rebind), since its chat records are a scratch copy.
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
         starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
@@ -1895,6 +1903,7 @@ class AgentManager:
         manager._lost_sends_being_resent = set()
         manager._letting_go_counts_by_agent = {}
         manager._stops_begun_by_agent = {}
+        manager._retired_stops_in_flight = set()
         manager._resent_sends_by_chat = {}
         manager._presence = PresenceTracker()
         manager._imbue_studio_notifications = ImbueStudioNotificationsClient(
@@ -2382,6 +2391,14 @@ class AgentManager:
 
     def _is_recorded_member_locked(self, agent_id: str) -> bool:
         return self._record_naming_locked(agent_id) is not None
+
+    def _is_retired_member_locked(self, agent_id: str) -> bool:
+        """Whether an agent is a member its chat has moved on from: its record's entry for it has ended. Unlike
+        ``_is_archived_member_locked``, never the successor a handoff is still making, nor a retiring agent whose
+        handoff has yet to stop it."""
+        record = self._record_naming_locked(agent_id)
+        entry = record.entry_for(agent_id) if record is not None else None
+        return entry is not None and entry.ended_at is not None
 
     def _is_archived_member_locked(self, agent_id: str) -> bool:
         """Whether an agent is a record's other than the one its chat is read from: an archived member,
@@ -2977,8 +2994,8 @@ class AgentManager:
 
     def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
-        open or showing, and marks the chat read in the Imbue Studio app when the report is what made someone
-        watch it."""
+        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
+        is what made someone watch it."""
         transition = self._oom_prioritizer.record_presence(chat_id, report)
         if transition.is_newly_watched:
             self._imbue_studio_notifications.mark_chat_read(chat_id)
@@ -3830,6 +3847,27 @@ class AgentManager:
             report_undelivered=self._report_undelivered_held_send,
         )
 
+    def _kept_send_delivery(self, capabilities: HandoffCapabilities, chat_id: ChatId) -> HeldSendDelivery:
+        """How a send kept for a chat being created reaches the agent it landed as: the first one a seeded chat's
+        agent takes carries the conversation the chat opened on when its launch brought none, as that send does
+        through the message route (``carry_pending_seed``)."""
+        delivery = self._held_send_delivery(capabilities)
+        return delivery.model_copy_update(
+            to_update(
+                delivery.field_ref().deliver,
+                lambda agent_info, text, message_id: self._deliver_carrying_pending_seed(
+                    capabilities, chat_id, agent_info, text, message_id
+                ),
+            )
+        )
+
+    def _deliver_carrying_pending_seed(
+        self, capabilities: HandoffCapabilities, chat_id: ChatId, agent_info: AgentInfo, text: str, message_id: str
+    ) -> SendOutcome:
+        return self.carry_pending_seed(
+            chat_id, agent_info.harness, text, lambda carried: capabilities.deliver(agent_info, carried, message_id)
+        )
+
     def _report_undelivered_held_send(self, chat_id: ChatId, message_id: str, detail: str, kind: str) -> None:
         """Tell the pages a held send never reached its agent, so the one that sent it hands it back."""
         self._broadcaster.broadcast_held_send_failed(chat_id, message_id, detail, kind)
@@ -3905,7 +3943,9 @@ class AgentManager:
         Named before the create, as a handoff names its successor: the observe stream lists an
         agent as soon as mngr provisions it, well before the create returns, and an agent no
         record names would be listed as a chat of its own until then. A launch with no message
-        marks the seed as pending, for the first send to carry.
+        marks the seed as pending, for the first send to carry. Naming the agent is also what
+        takes the seed's first message (``seed_chat``): only a chat with no agent on its record
+        has one left to send.
         """
         entry = ChatAgentEntry(
             seq=len(seed_record.agents) + 1,
@@ -3923,16 +3963,24 @@ class AgentManager:
         )
         return entry
 
-    def carry_pending_seed(self, chat_id: ChatId, message: str, deliver: Callable[[str], SendOutcome]) -> SendOutcome:
+    def carry_pending_seed(
+        self,
+        chat_id: ChatId,
+        # The harness of the agent the message is for.
+        harness: HarnessType,
+        message: str,
+        deliver: Callable[[str], SendOutcome],
+    ) -> SendOutcome:
         """Deliver ``message`` to ``chat_id`` through ``deliver``, with the seeded conversation ahead of it when
         the chat's agent was launched without it (``create_chat`` with no message) and this is the first send
         since, else as given. The seed is marked delivered only once ``deliver`` says the message went through:
         a send the harness refused or could not take yet (its daemon still starting, as it may be right after
         the launch) leaves the conversation for the next send rather than losing it. A slash command is
         delivered as typed and leaves the seed pending, since a block ahead of it would turn the command into
-        prose. One send carries the seed at a time: a send that overlaps a carrying one (the route serializes
-        nothing, and two clients can post at once) goes as typed, and the seed stays pending for the next send
-        if the carrying one was refused."""
+        prose. So is a room's send: a room has no agent to need the context, and its page shows the seeded
+        conversation as the chat's earlier segments already. One send carries the seed at a time: a send that
+        overlaps a carrying one (the route serializes nothing, and two clients can post at once) goes as typed,
+        and the seed stays pending for the next send if the carrying one was refused."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             is_seed_carried = (
@@ -3940,6 +3988,7 @@ class AgentManager:
                 and record.is_seed_pending
                 and chat_id not in self._seed_carries_in_flight
                 and not is_slash_command(message)
+                and harness is not HarnessType.ROOM
             )
             if is_seed_carried:
                 self._seed_carries_in_flight.add(chat_id)
@@ -4841,36 +4890,78 @@ class AgentManager:
         except (AgentCreationError, AccountError, OSError, ValueError) as e:
             _loguru_logger.warning("Did not start the first-run main chat {}: {}", main_chat_id, e)
 
-    # CLEANUP: drop this method and its call in the seed route once no supported Imbue Studio app sends
-    # ``context`` with its first-run seed (the ones that ask what type of studio the user wants to make).
-    def update_first_run_context(self, first_run_context: str) -> CreatedChat | None:
-        """Take what the user told Imbue Studio's first run again, for a first-run main chat nobody has sent to
-        yet: the app seeds the chat as the workspace finishes building and hands the answer over once more as the
-        user enters, since they may have answered in between. Answers the chat, or None when there is no such
-        chat to update (no first-run seed, or its first agent has been launched)."""
+    def hand_over_to_first_run_chat(self, turn_text: str, first_message: str) -> CreatedChat | None:
+        """Give a first-run main chat nobody has sent to yet what a program inside the workspace left for it:
+        ``turn_text`` as one more assistant turn after the turns it was seeded on, and ``first_message`` as the
+        message it sends as the user's own when its first agent launches, as a seed's first message is
+        (``seed_chat``). Either may be blank. Answers the chat, or None, with nothing taken, when there is no
+        such chat (no first-run seed, or its first agent has been launched).
+
+        The chat is launched here for its first message as ``seed_chat`` launches one, so not while the
+        provider page is owed. A page already showing the chat reads the new turn when it next loads the
+        transcript, which it does once the chat's first agent lands.
+        """
         main_chat_id = self._main_chat.read()
         if main_chat_id is None:
             return None
         chat_dir = self._chat_files_root / main_chat_id
+        turn = turn_text.strip()
+        message = first_message.strip()
         with self._lock:
             provisional = self._provisional_chats.get(main_chat_id)
+            record = self._chat_record_by_id.get(main_chat_id)
             if (
                 provisional is None
                 or provisional.phase is not ProvisionalChatPhase.AWAITING_FIRST_SEND
+                or record is None
+                or not record.is_seed_only
                 or not is_first_run_seed(chat_dir)
             ):
                 return None
-            write_first_run_context(chat_dir, first_run_context)
+            if turn:
+                self._append_seed_turn_locked(record, SeedTurn(role=SeedRole.ASSISTANT, text=turn))
+            if message:
+                write_seed_first_message(chat_dir, message)
+        if turn:
+            # A read of the chat before now left the seed as it was resident.
+            self._evict_watcher(str(main_chat_id))
+            self._broadcaster.broadcast_suggestions_updated(main_chat_id)
+        if message and not self.is_first_run_provider_step_pending():
+            self._launch_seeded_chat_for_its_first_message(main_chat_id)
         return CreatedChat(
             chat_id=provisional.chat_id, name=canonical_agent_name(provisional.name), display_name=provisional.name
         )
 
-    def seed_chat(
-        self, title: str, turns: tuple[SeedTurn, ...], first_run_context: str = "", is_first_run: bool = False
-    ) -> CreatedChat:
-        """Open a chat on a conversation that happened before the workspace existed (``chat_seed.py``).
+    def _append_seed_turn_locked(self, record: ChatRecord, turn: SeedTurn) -> None:
+        """Write ``turn`` after the turns of a chat that has its seed and no agent yet, and keep the suggestions
+        offered under the seed's last turn under the new one. Lock held."""
+        chat_dir = self._chat_files_root / record.chat_id
+        events = read_seed_events(chat_dir)
+        added = seed_events(record.chat_id, (turn,), datetime.now(timezone.utc), first_index=len(events))
+        write_seed_file(chat_dir, [*events, *added])
+        seed = record.agents[0]
+        lengthened = seed.model_copy_update(to_update(seed.field_ref().final_event_count, len(events) + len(added)))
+        self._write_record_locked(record.model_copy_update(to_update(record.field_ref().agents, (lengthened,))))
+        offered = self._suggestions.read(record.chat_id)
+        if offered is None or not events or offered.after_event_id != events[-1]["event_id"]:
+            return
+        # Forgotten first: a set remembered under the old last turn would be drawn there as one already answered.
+        self._suggestions.forget(record.chat_id)
+        self._suggestions.write(
+            record.chat_id,
+            offered.model_copy_update(to_update(offered.field_ref().after_event_id, added[-1]["event_id"])),
+        )
 
-        The Imbue Studio app's onboarding continues here as the workspace's first chat: the turns become
+    def seed_chat(
+        self,
+        title: str,
+        turns: tuple[SeedTurn, ...],
+        first_message: str = "",
+        is_first_run: bool = False,
+    ) -> CreatedChat:
+        """Open a chat on turns no agent wrote (``chat_seed.py``), as a new workspace's first chat is opened.
+
+        The turns become
         the chat's seed segment on disk, its record names the seed as its first member, and the
         chat is listed as a provisional chat awaiting the user's first message, with the
         transcript on its page and a composer under it. Its first agent is launched through
@@ -4885,37 +4976,72 @@ class AgentManager:
         ``AgentNameConflictError`` here, rather than at the first send's ``mngr create``; an
         empty title mints the first free "Chat N".
 
-        ``first_run_context`` is what the user told Imbue Studio's first run; it rides the first send with the
-        seed and is never shown. ``is_first_run`` owes the owner the first run's provider page, marked before the
+        ``first_message`` is a message the chat sends as the user's own when its first agent launches
+        (the installer leaves ``/install-app <url>`` for a workspace created with an app); blank for none. It is
+        kept in a file beside the seed, so it survives a restart of this app, and is sent by the launch
+        that gives the chat its first agent (``create_chat``), so it is sent once. With an account
+        signed in the chat is launched here, at once; otherwise the sign-in's launch sends it.
+
+        ``is_first_run`` owes the owner the first run's provider page, marked before the
         chat is published so the first page to load already knows, and opens the chat's first conversation as a
         tree (``first_run_tree.py``), at its start, with the start suggestions under the seeded turns
-        (``chat_seed.first_run_start_suggestions``).
+        (``chat_seed.first_run_start_suggestions``). A first-run chat with a first message is not launched here
+        while that page is owed: the owner leaving it with an account connected launches the chat
+        (``_start_first_run_main_chat``), and that launch sends the message, as a sign-in's does when they
+        left it with none.
         """
         explicit_title = explicit_chat_name(title)
-        if is_first_run:
-            mark_provider_step_pending(self._chat_files_root)
+        seed_first_message = first_message.strip()
         with self._lock:
             provisional = self._seed_chat_locked(
-                explicit_title, turns, is_recorded_as_main_first=self._main_chat.read() is None
+                explicit_title,
+                turns,
+                is_recorded_as_main_first=self._main_chat.read() is None,
+                first_message=seed_first_message,
             )
             if is_first_run:
+                # Only once the chat is this seed's: a taken title owes nothing for the chat that wears it.
+                mark_provider_step_pending(self._chat_files_root)
                 chat_dir = self._chat_files_root / provisional.chat_id
-                write_first_run_context(chat_dir, first_run_context)
+                mark_first_run_seed(chat_dir)
                 write_first_run_tree_step(chat_dir, FirstRunTreeStep.START)
                 self._suggestions.write(provisional.chat_id, first_run_start_suggestions(provisional.chat_id, turns))
         self._publish_seeded_chat(provisional)
         if is_first_run:
             # A page that read the accounts before this seed does not know the provider page is owed.
             self._broadcaster.broadcast_accounts_updated()
+        if seed_first_message and not (is_first_run and self.is_first_run_provider_step_pending()):
+            self._launch_seeded_chat_for_its_first_message(provisional.chat_id)
         return CreatedChat(
             chat_id=provisional.chat_id, name=canonical_agent_name(provisional.name), display_name=provisional.name
         )
 
+    def _launch_seeded_chat_for_its_first_message(self, chat_id: ChatId) -> None:
+        """Launch a chat seeded with a first message on the signed-in account, so the message is sent at once.
+
+        With nothing signed in the chat waits as any seeded chat does, and the launch the sign-in makes sends the
+        message. Any other refusal is logged rather than raised: the seed has been taken, and the message stays
+        beside it for the next launch.
+        """
+        try:
+            self.create_chat("", chat_id=str(chat_id))
+        except NoProviderAccountError:
+            return
+        except (AgentCreationError, ChatRecordError, OSError) as e:
+            _loguru_logger.warning(
+                "Chat {}: not launched as it was seeded ({}); its first message waits for the next launch", chat_id, e
+            )
+
     def _seed_chat_locked(
-        self, explicit_title: str, turns: tuple[SeedTurn, ...], is_recorded_as_main_first: bool
+        self,
+        explicit_title: str,
+        turns: tuple[SeedTurn, ...],
+        is_recorded_as_main_first: bool,
+        first_message: str = "",
     ) -> ProvisionalChat:
         """Write a seeded chat's seed and record and list it as provisional, for ``_publish_seeded_chat`` to announce.
-        ``is_recorded_as_main_first`` makes it the main chat before any of its files are written. Raises
+        ``is_recorded_as_main_first`` makes it the main chat before any of its files are written, and
+        ``first_message`` is kept beside the seed for the chat's first launch to send. Raises
         ``AgentNameConflictError`` for a title already in use. Lock held."""
         chat_id = ChatId(str(AgentId()))
         now = datetime.now(timezone.utc)
@@ -4940,6 +5066,8 @@ class AgentManager:
             seed_title=display_name,
         )
         write_seed_file(self._chat_files_root / chat_id, events)
+        if first_message:
+            write_seed_first_message(self._chat_files_root / chat_id, first_message)
         self._write_record_locked(record)
         provisional = ProvisionalChat(
             chat_id=chat_id,
@@ -4962,7 +5090,7 @@ class AgentManager:
         """On the first read of the agent list, give a workspace that had chats before there was a main chat
         (``main_chat.py``) a main chat of its own: a "Main" chat an interrupted opening left, else a new one; the
         new chat to publish, or None. Its callers run it only as the agent list becomes known, so it runs before
-        any seed route can. Lock held."""
+        the opener of a new workspace's welcome chat can. Lock held."""
         if self._is_secondary or not self._is_agent_list_known or not self._main_chat.is_file_never_written():
             return None
         candidate_ids = {candidate.chat_id for candidate in self._main_chat_candidates_locked()}
@@ -5280,7 +5408,14 @@ class AgentManager:
         ``chat_id`` is refused like a name; the exception is a seeded chat awaiting its first send, whose
         message is exactly what the launch brings: the user's first words, or nothing when the sign-in
         that made an account launches it ahead of them, in which case the first send carries the seeded
-        conversation (``carry_pending_seed``).
+        conversation (``carry_pending_seed``). A seeded chat that was given a first message of its own
+        (``seed_chat``) sends that one first, whoever launches it, and exactly once: it is read only for a chat
+        whose record names no agent yet, so the launch that names one takes it, a failed create (which takes its
+        agent back off the record) leaves it for the retry, and nothing after a landed create reads it again. The
+        words the launch itself brought follow it through the send path once the agent is up. That message is
+        delivered like the user's first words, the seeded conversation ahead of it, except that a slash command
+        goes as it is and leaves the conversation for the first send after it, which the launch's own words are
+        when it brought any (``_settle_new_chat``). A room takes no such message: it has no agent to act on one.
 
         ``labels`` ride the create as extra ``--label``s, for a caller outside the workspace
         that wants the chat's window surfaced (``auto_open``); one that restates a label the app
@@ -5310,6 +5445,10 @@ class AgentManager:
         if owned_keys:
             raise AgentCreationError(f"The chat app sets {', '.join(owned_keys)} itself; a create cannot restate them")
 
+        # The first message a seeded chat was given to send (``seed_chat``), when this launch is the one that sends it.
+        seed_first_message = ""
+        # Whether no launch has tried that message before this one (a retry after a failed create sends it again).
+        is_first_try_of_seed_first_message = False
         # Name resolution and the provisional record's registration happen under one lock
         # hold, so a concurrent create sees this one's name as taken (and vice versa).
         with self._lock:
@@ -5339,6 +5478,11 @@ class AgentManager:
                                 f"Chat {chat_id} keeps the first message it was minted with; a launch cannot reseed it"
                             )
                         message = provisional.message
+                    if harness is not HarnessType.ROOM:
+                        seed_first_message = read_seed_first_message(self._chat_files_root / provisional.chat_id)
+                        is_first_try_of_seed_first_message = (
+                            provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+                        )
                 elif provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND:
                     # An unseeded chat awaiting its first send (an intake that could not launch at once,
                     # ``chat_intakes.py``) is launched by whatever its launch brings: the first message, or
@@ -5365,6 +5509,7 @@ class AgentManager:
             # handoff's successor, with a fresh id and the membership labels. It goes on the
             # record before the provisional record changes phase, so a record that cannot be
             # written refuses the launch and leaves the chat as it was.
+            launch_words = seed_first_message or message
             record_entry = (
                 None
                 if seed_record is None
@@ -5372,7 +5517,8 @@ class AgentManager:
                     seed_record,
                     account,
                     harness,
-                    is_seed_carried_by_first_send=not message,
+                    is_seed_carried_by_first_send=not launch_words
+                    or (bool(seed_first_message) and is_slash_command(seed_first_message)),
                 )
             )
             provisional = ProvisionalChat(
@@ -5419,14 +5565,35 @@ class AgentManager:
         # alone, so a retry after a failed create wraps them once. A launch with no words (the
         # sign-in's) leaves the conversation for the first send to carry. A room's words ride bare:
         # a room has no agent to need the context, and its page shows the seeded conversation as the
-        # chat's earlier segment already (the multiplayer spec, section 7.3).
-        if seed_record is None or not message or harness is HarnessType.ROOM:
-            launch_message = message
-        else:
-            launch_message = seed_context_message(self._chat_files_root / launched_chat_id, message)
+        # chat's earlier segment already (the multiplayer spec, section 7.3). The seed's own first message
+        # goes the same way in the words' place; a slash command among either is not wrapped
+        # (``seed_context_message``), and the seed's leaves the conversation pending on the record.
+        launch_message = (
+            launch_words
+            if seed_record is None or not launch_words or harness is HarnessType.ROOM
+            else seed_context_message(self._chat_files_root / launched_chat_id, launch_words)
+        )
 
+        # The id and the hook the launch was given belong to the words it brought, which follow a seed's
+        # first message through the send path once the agent is up, the way a send held meanwhile does.
+        words_after_first_message = (
+            (
+                HeldSend(
+                    message_id=message_id or uuid4().hex,
+                    text=message,
+                    origin=HeldSendOrigin.CLIENT,
+                    received_at=datetime.now(timezone.utc),
+                ),
+            )
+            if seed_first_message and message
+            else ()
+        )
         first_message = (
-            FirstMessage(text=launch_message, message_id=message_id or uuid4().hex, on_delivered=on_message_delivered)
+            FirstMessage(
+                text=launch_message,
+                message_id=uuid4().hex if seed_first_message else (message_id or uuid4().hex),
+                on_delivered=None if seed_first_message else on_message_delivered,
+            )
             if launch_message
             and is_first_message_after_create(harness, model_pick is not None, fast_mode.launches_fast)
             else None
@@ -5451,6 +5618,10 @@ class AgentManager:
         )
 
         self._broadcast_provisional(provisional)
+        if seed_first_message and is_first_try_of_seed_first_message:
+            # The seed's first message is the user's own, so it moves a first-run chat's tree as a message the
+            # chat took from them does (``first_run_tree.py``); the launch's own words are moved by their route.
+            self.advance_first_run_tree(launched_chat_id, seed_first_message)
 
         # Mirror the labels the created mngr agent will carry (see
         # ``_build_chat_create_command``), so the pre-observe AgentStateItem below
@@ -5475,6 +5646,7 @@ class AgentManager:
             record_entry,
             model_pick,
             first_message,
+            words_after_first_message,
         )
 
         return CreatedChat(chat_id=launched_chat_id, name=canonical_name, display_name=display_name)
@@ -5543,6 +5715,7 @@ class AgentManager:
         record_entry: ChatAgentEntry | None = None,
         model_pick: ModelPick | None = None,
         first_message: FirstMessage | None = None,
+        sends_after_first_message: tuple[HeldSend, ...] = (),
     ) -> None:
         """Start a background thread to run agent creation."""
         self._creation_cg.start_new_thread(
@@ -5558,6 +5731,7 @@ class AgentManager:
                 record_entry,
                 model_pick,
                 first_message,
+                sends_after_first_message,
             ),
             name=f"create-{agent_id[:8]}",
             is_checked=False,
@@ -5584,6 +5758,7 @@ class AgentManager:
         record_entry: ChatAgentEntry | None = None,
         model_pick: ModelPick | None = None,
         first_message: FirstMessage | None = None,
+        sends_after_first_message: tuple[HeldSend, ...] = (),
     ) -> None:
         """Run mngr create in the background and always settle the provisional chat.
 
@@ -5598,6 +5773,8 @@ class AgentManager:
 
         ``model_pick`` and ``first_message`` follow a successful create, in that order: the
         pick so the first turn runs on it, then the message the create was told to leave out.
+        ``sends_after_first_message`` go next, ahead of the sends held while the create ran: the
+        words a launch brought to a chat whose seed had a first message of its own to send first.
         ``record_entry`` is the agent's membership of a seeded chat, on the record since before
         the create (``create_chat``); a create that fails takes it back off, so the chat is
         seed-only again for the page's retry or its discard.
@@ -5687,11 +5864,12 @@ class AgentManager:
                 self._broadcast_chats_updated()
                 if renamed_while_created is not None:
                     self._rename_created_chat(chat_id, renamed_while_created)
+                sends_to_deliver = (*sends_after_first_message, *held_sends)
                 if account_chosen_while_created is None:
-                    self._settle_new_chat(chat_id, agent_id, model_pick, first_message, held_sends)
+                    self._settle_new_chat(chat_id, agent_id, model_pick, first_message, sends_to_deliver)
                 else:
                     self._move_created_chat(
-                        chat_id, agent_id, account_chosen_while_created, model_pick, first_message, held_sends
+                        chat_id, agent_id, account_chosen_while_created, model_pick, first_message, sends_to_deliver
                     )
             else:
                 # The pages show what the record holds: the reason and the output behind it.
@@ -5873,7 +6051,9 @@ class AgentManager:
         what the user chose the switch by. With no pick, or a refused one, a chat that launches
         fast on a harness switched fast once it is up gets that switch here. The messages go
         through the send path a held send takes; a refusal is logged the same way, and only a
-        first message that landed is told of.
+        first message that landed is told of. The first message goes as the launch made it; a
+        held send carries the seeded conversation when the launch left it pending
+        (``_kept_send_delivery``).
         """
         agent_info = self.get_agent_info_by_id(agent_id)
         capabilities = self._handoff_capabilities
@@ -5906,8 +6086,9 @@ class AgentManager:
             )
             if is_delivered and first_message.on_delivered is not None:
                 first_message.on_delivered(chat_id, first_message.message_id)
+        kept_send_delivery = self._kept_send_delivery(capabilities, chat_id)
         for held in held_sends:
-            deliver_held_send(self._held_send_delivery(capabilities), agent_info, held, chat_id)
+            deliver_held_send(kept_send_delivery, agent_info, held, chat_id)
 
     def _mark_creation_failed_locked(self, chat_id: ChatId, error: str) -> None:
         """Keep the provisional chat, in the failed phase: its page shows the reason and can
@@ -6249,6 +6430,8 @@ class AgentManager:
             ]
         for agent_id in dead_archived_member_ids:
             self._evict_watcher(agent_id)
+
+        self._stop_running_retired_members(event, details_by_id)
         if self._unviewed_transcript_release is not None:
             self._unviewed_transcript_release()
 
@@ -6266,6 +6449,62 @@ class AgentManager:
                 if agent.state in RUNNING_LIFECYCLE_STATES and agent_id in chat_id_by_agent_id
             )
         self._report_mid_turn_chats()
+
+    def _stop_running_retired_members(
+        self,
+        event: AgentStateEvent | FullAgentStateEvent | AgentRemovedEvent,
+        details_by_id: Mapping[str, AgentDetails],
+    ) -> None:
+        """Start a stop of each retired member the event reports running, which holds memory for a chat that has
+        moved on (a handoff's stop that never landed, or one revived since).
+
+        Every agent a full snapshot lists is checked, so a leak from before a restart is found, and otherwise the
+        agent the event reports, so a stop that failed is tried again. UNKNOWN is no evidence of running. A secondary
+        leaves it to the live chat.
+        """
+        if self._is_secondary:
+            return
+        match event:
+            case FullAgentStateEvent():
+                checked_ids = set(details_by_id)
+            case AgentStateEvent():
+                checked_ids = {str(event.agent.id)}
+            case AgentRemovedEvent():
+                return
+        with self._lock:
+            running_retired_ids = [
+                agent_id
+                for agent_id in sorted(checked_ids)
+                if not is_lifecycle_dead(details_by_id[agent_id].state.value)
+                and details_by_id[agent_id].state.value != UNKNOWN_LIFECYCLE_STATE
+                and self._is_retired_member_locked(agent_id)
+                and agent_id not in self._retired_stops_in_flight
+            ]
+            self._retired_stops_in_flight.update(running_retired_ids)
+        for agent_id in running_retired_ids:
+            self._creation_cg.start_new_thread(
+                target=self._stop_running_retired_member,
+                args=(agent_id,),
+                name=f"stop-retired-{agent_id[:14]}",
+                is_checked=False,
+            )
+
+    def _stop_running_retired_member(self, agent_id: str) -> None:
+        """Stop a retired chat member the observe stream reports running; a failure is logged, and the next report
+        of it running tries again."""
+        try:
+            agent_info = self.get_agent_info_by_id(agent_id)
+            if agent_info is None:
+                return
+            _loguru_logger.info(
+                "Stopping agent {}: its chat has moved on from it, but it is still running", agent_info.name
+            )
+            self.stop_agent_process(agent_info)
+        except (AgentStopError, OSError) as e:
+            _loguru_logger.warning("Could not stop retired agent {}: {}", agent_id, e)
+        finally:
+            with self._lock:
+                self._retired_stops_in_flight.discard(agent_id)
 
     def _report_mid_turn_chats(self) -> None:
         """Tell the OOM prioritizer which chats are mid-turn: those running a turn, and those waiting on one of the
