@@ -22,7 +22,8 @@ where supervisord runs the shell and where the cron line changes to.
   Starting answers at once: the start runs on in the background, as the dispatcher's
   does, and `data/.state/update-apply/last-start.json` records how it went, naming
   the process that runs it, so an attempt whose process is gone reads as
-  `CREATE_FAILED`. The record also keeps the version the user named for
+  `NO_ANSWER`, as one whose call was cut off does: the update may have started,
+  and the next start repeats the call. The record also keeps the version the user named for
   the start, and whether the user put its failure away. A start or an arm that finds
   no AI account signed in leaves `sign-in-refusal.json`, which the next one that
   finds an account takes away.
@@ -32,7 +33,8 @@ where supervisord runs the shell and where the cron line changes to.
   running, waiting, applying, finishing, stalled), the run with what the user
   dismissed left out and the recurrence it is (`recurrence_id`), a start that made
   no chat (the Updates chat busy, `CHAT_BUSY`, and another update already starting
-  there, `ALREADY_RUNNING`, among the reasons), the armed schedule with the window
+  there, `ALREADY_RUNNING`, and a call that got no answer, `NO_ANSWER`, among the
+  reasons), the armed schedule with the window
   it may next start in and why its last window passed with no start (an open
   `last_skip_code`, beside the closed `last_skip_reason` kept for older clients), whether a sign-in is needed, whether the dispatcher's next
   minute arms the update by itself, and what a client may ask next. It reads the
