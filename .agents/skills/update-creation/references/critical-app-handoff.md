@@ -1,19 +1,8 @@
 # A pass the careful flow dispatched for a critical app
 
-Read this when the `update-app` skill's careful flow sent you to
-`update-creation` to hand a critical app's change to a harden worker. No other
-pass needs it.
-
-A critical app (the shell, the chat, the terminal, or an app whose manifest
-says `critical = true`) is an `app:` creation too, but it reaches
-`update-creation` only from the careful flow, which calls into Steps 1-3 for
-the orchestration core, creates the worker at approval on the branch the lead
-already built up, and owns the go-live through the atomic update apply. When a
-change touches a critical app, the **whole change** takes that flow: every
-other creation it touched is edited on the same branch, rides the same pass,
-and lands through the same apply.
-
-What differs from an ordinary update pass:
+The careful flow uses `update-creation`'s Steps 1-3 for the orchestration
+core, creates the worker at approval on the branch the lead already built up,
+and owns the go-live through the atomic update apply. What differs from an ordinary update pass:
 
 - **The task file carries no `## Change origin` marker, and the worker runs no
   gate.** The careful flow already got the user's approval through its live
