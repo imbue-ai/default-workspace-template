@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from imbue.chat.harnesses.codex.account_binding import read_codex_account_base_url
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.codex.one_shot import CodexOneShotChoice
@@ -90,15 +91,43 @@ def test_an_account_whose_models_are_unknown_runs_entirely_on_its_defaults() -> 
 
 
 def test_codex_one_shot_argv_reads_the_prompt_from_stdin_and_keeps_nothing() -> None:
-    argv = codex_one_shot_argv(CodexOneShotChoice(model="gpt-6-luna", effort="low"), Path("/tmp/answer.txt"))
+    argv = codex_one_shot_argv(CodexOneShotChoice(model="gpt-6-luna", effort="low"), Path("/tmp/answer.txt"), None)
 
     assert argv[:6] == ["codex", "exec", "--model", "gpt-6-luna", "-c", 'model_reasoning_effort="low"']
     assert {"--ephemeral", "--ignore-user-config", "--skip-git-repo-check"} <= set(argv)
     assert argv[-3:] == ["--output-last-message", "/tmp/answer.txt", "-"]
 
 
+def test_codex_one_shot_argv_names_the_accounts_endpoint_since_its_config_is_ignored() -> None:
+    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"), "http://127.0.0.1:4000/v1")
+
+    assert argv[2:4] == ["-c", 'openai_base_url="http://127.0.0.1:4000/v1"']
+    assert "--ignore-user-config" in argv
+
+
+@pytest.mark.parametrize(
+    ("config_text", "expected"),
+    [
+        (
+            'cli_auth_credentials_store = "file"\nopenai_base_url = "http://127.0.0.1:4000/v1"\n',
+            "http://127.0.0.1:4000/v1",
+        ),
+        ('cli_auth_credentials_store = "file"\n', None),
+        ("openai_base_url = \n", None),
+        (None, None),
+    ],
+)
+def test_an_accounts_endpoint_is_the_one_its_codex_config_names(
+    tmp_path: Path, config_text: str | None, expected: str | None
+) -> None:
+    if config_text is not None:
+        (tmp_path / "config.toml").write_text(config_text)
+
+    assert read_codex_account_base_url(tmp_path) == expected
+
+
 def test_codex_one_shot_argv_names_no_model_or_effort_for_the_default() -> None:
-    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"))
+    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"), None)
 
     assert "--model" not in argv
     assert "-c" not in argv
