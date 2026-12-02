@@ -1,5 +1,6 @@
 /**
- * The messages between a markdown file's view page and the frame it is drawn in (`frame/main.ts`).
+ * The messages between a markdown file's view page and the frame it is drawn in (`frame/main.ts`), on the frame's
+ * channel (`viewerFrame/ViewerFrame.ts`).
  *
  * The frame draws text nobody vouches for, so it has no origin and no network, and everything it says is read as if a
  * stranger said it: `readFrameMessage` takes only the shapes below, and the page trusts nothing else in a message.
@@ -17,8 +18,6 @@ export type PictureRefusal = "elsewhere" | "missing" | "not-a-picture" | "too-la
 
 /** Frame to page. */
 export type FrameMessage =
-  /** The frame's bootstrap listens for the viewer's code. */
-  | { type: "booted" }
   /** The viewer's code runs and waits for the document. */
   | { type: "ready" }
   /** The document is drawn. */
@@ -32,8 +31,6 @@ export type FrameMessage =
 
 /** Page to frame. */
 export type PageMessage =
-  /** The viewer's code, which the bootstrap runs. */
-  | { type: "code"; code: string }
   | { type: "theme"; values: ThemeValues }
   /** The document to draw, and the fragment of it to show first (as the page's address spells it; "" for none). */
   | { type: "render"; text: string; fragment: string }
@@ -50,7 +47,6 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
   if (data === null || typeof data !== "object") return null;
   const message = data as Record<string, unknown>;
   switch (message.type) {
-    case "booted":
     case "ready":
     case "shown":
     case "failed":

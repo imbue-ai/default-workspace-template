@@ -28,7 +28,6 @@ function sessionOver(options: Partial<MarkdownSessionOptions> = {}) {
       sent.push(message);
       transfers.push(transfer);
     },
-    loadCode: async () => "viewer code",
     theme: () => THEME,
     fetch: serverFetch(),
     followLink,
@@ -39,12 +38,6 @@ function sessionOver(options: Partial<MarkdownSessionOptions> = {}) {
 }
 
 describe("a markdown file's session with its frame", () => {
-  it("hands the frame's bootstrap the viewer's code", async () => {
-    const { session, sent } = sessionOver();
-    await session.receive({ type: "booted" });
-    expect(sent).toEqual([{ type: "code", code: "viewer code" }]);
-  });
-
   it("sends the viewer the page's look, then the file's text and the fragment the page's address ends in", async () => {
     const { session, sent } = sessionOver({ fragment: "setup" });
     await session.receive({ type: "ready" });
@@ -72,8 +65,8 @@ describe("a markdown file's session with its frame", () => {
   });
 
   it("says why it cannot show the file: the viewer would not load, could not draw it, or its frame left", async () => {
-    const unloadable = sessionOver({ loadCode: async () => Promise.reject(new Error("Couldn't load it: gone")) });
-    await unloadable.session.receive({ type: "booted" });
+    const unloadable = sessionOver();
+    unloadable.session.codeFailed(new Error("Couldn't load it: gone"));
     expect(unloadable.session.state).toEqual({ status: "failed", message: "Couldn't load it: gone" });
 
     const undrawable = sessionOver();

@@ -25,8 +25,6 @@ export interface MarkdownSessionOptions {
   /** The fragment the page's address ends in, as spelt there, without its `#`: the part of the file to show first. */
   fragment: string;
   send(message: PageMessage, transfer?: Transferable[]): void;
-  /** The text of the viewer's code. */
-  loadCode(): Promise<string>;
   /** The page's look now. */
   theme(): ThemeValues;
   fetch: Fetch;
@@ -49,13 +47,6 @@ export class MarkdownSession {
   async receive(message: FrameMessage): Promise<void> {
     if (this.state.status === "failed") return;
     switch (message.type) {
-      case "booted":
-        try {
-          this.options.send({ type: "code", code: await this.options.loadCode() });
-        } catch (error) {
-          this.fail(messageOf(error));
-        }
-        return;
       case "ready":
         this.isListening = true;
         this.options.send({ type: "theme", values: this.options.theme() });
@@ -79,6 +70,11 @@ export class MarkdownSession {
   /** The page wears another look, which the viewer wears too once it is listening. */
   themeChanged(values: ThemeValues): void {
     if (this.isListening && this.state.status !== "failed") this.options.send({ type: "theme", values });
+  }
+
+  /** The viewer's code could not be loaded, in the server's words. */
+  codeFailed(error: unknown): void {
+    this.fail(messageOf(error));
   }
 
   /** The frame left the document it was given, so nothing it says or is sent can be trusted to be the viewer's. */

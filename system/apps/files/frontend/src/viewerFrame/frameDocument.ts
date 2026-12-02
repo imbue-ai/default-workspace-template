@@ -4,8 +4,10 @@
  *
  * The page sandboxes the frame with `allow-scripts` alone, so it has no origin: no cookies, no storage, and no reach
  * into the Files page or the Files API. Its policy lets it reach no network at all, so the page hands it everything by
- * message, starting with the viewer's code, which the one inline script below runs from a `blob:` URL. A viewer adds
- * to the policy only what its own code needs (`FramePolicyAdditions`).
+ * message, starting with the viewer's code, which the one inline script below runs from a `blob:` URL. The code comes
+ * with one end of a message channel, which the script leaves where the viewer finds it (`pagePort.ts`): from then on
+ * the viewer and the page talk on that channel alone, and it dies with this document. A viewer adds to the policy
+ * only what its own code needs (`FramePolicyAdditions`).
  */
 
 /** What a viewer adds to the policy every viewer frame carries. */
@@ -27,12 +29,15 @@ export function framePolicyOf(nonce: string, additions: FramePolicyAdditions = {
   ].join("; ");
 }
 
-/** Run the viewer's code once the page sends it (`{ type: "code" }`), and say it is listening. */
+/** Say it is listening, then run the viewer's code once the page sends it (`{ type: "code" }`), leaving the port it
+ *  came with on the frame's global object as `pagePort`. */
 const BOOTSTRAP = `
 addEventListener("message", function boot(event) {
   const data = event.data;
-  if (event.source !== parent || data === null || typeof data !== "object" || data.type !== "code") return;
+  if (event.source !== parent || event.ports.length !== 1) return;
+  if (data === null || typeof data !== "object" || data.type !== "code") return;
   removeEventListener("message", boot);
+  self.pagePort = event.ports[0];
   const script = document.createElement("script");
   script.src = URL.createObjectURL(new Blob([data.code], { type: "text/javascript" }));
   document.head.append(script);

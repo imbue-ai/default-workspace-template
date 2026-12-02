@@ -4,9 +4,10 @@ import { readFrameMessage } from "./protocol";
 
 describe("what the markdown frame may say to the page", () => {
   it("takes the frame's word that it is listening, and that the document is drawn or could not be", () => {
-    for (const type of ["booted", "ready", "shown", "failed"]) {
+    for (const type of ["ready", "shown", "failed"]) {
       expect(readFrameMessage({ type, extra: "ignored" })).toEqual({ type });
     }
+    expect(readFrameMessage({ type: "booted" })).toBeNull();
   });
 
   it("takes a link's address as the file wrote it, and whether a new window was asked for", () => {

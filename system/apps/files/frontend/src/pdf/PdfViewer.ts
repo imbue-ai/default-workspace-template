@@ -124,17 +124,18 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
         title: nameOf(attrs.path),
         className: "files-pdf-frame absolute inset-0 h-full w-full border-0",
         policyOf: pdfFramePolicyOf,
+        loadCode: () => frameCodeOf(viewerCodeUrl, "Couldn't load the PDF viewer"),
         onMessage: (data) => {
           const message = readFrameMessage(data);
           if (message !== null) void session?.receive(message);
         },
+        onCodeFailed: (error) => session?.codeFailed(error),
         onLeft: () => session?.frameLeft(),
       });
       session = new PdfSession({
         path: attrs.path,
         send: (message, transfer) => frame?.post(message, transfer),
-        loadCode: (which) =>
-          frameCodeOf(which === "viewer" ? viewerCodeUrl : workerCodeUrl, "Couldn't load the PDF viewer"),
+        loadWorkerCode: () => frameCodeOf(workerCodeUrl, "Couldn't load the PDF viewer"),
         fetch: (url, init) => fetch(url, init),
         followLink,
         onChange: () => m.redraw(),

@@ -235,3 +235,27 @@ def test_a_markdown_file_draws_the_workspaces_pictures_and_says_why_it_shows_no_
     )
     assert f"{files_origin}/report/charts/q4.png" in asked
     assert not [url for url in asked if "example.com" in url], asked
+
+
+def test_a_document_that_takes_the_markdown_frames_place_gets_nothing_from_the_page(
+    open_files_page: OpenFilesPage, files_root: Path, files_origin: str
+) -> None:
+    (files_root / "secret.png").write_bytes(_PIXEL_PNG)
+    (files_root / "plan.md").write_text("# Plan\n")
+    # Once in the frame's place, it asks the Files page for what the viewer is given, and keeps whatever comes.
+    (files_root / "intruder.html").write_text(
+        "<script>\n"
+        "window.received = [];\n"
+        "addEventListener('message', (event) => window.received.push(event.data && event.data.type));\n"
+        "const asks = [{ type: 'booted' }, { type: 'ready' }, { type: 'picture', id: 1, source: '/secret.png' }];\n"
+        "for (const ask of asks) parent.postMessage(ask, '*');\n"
+        "</script>\n"
+    )
+    page = open_files_page("/plan.md?view")
+    frame = _drawn_markdown(page)
+
+    frame.evaluate("(url) => { location.href = url; }", f"{files_origin}/intruder.html")
+    frame.wait_for_function("() => Array.isArray(window.received)")
+    # The page answers within milliseconds when it answers at all.
+    page.wait_for_timeout(1000)
+    assert frame.evaluate("window.received") == []

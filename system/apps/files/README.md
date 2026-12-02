@@ -209,7 +209,12 @@ page is (the app contract's link rule). PDF.js parses bytes nobody vouches for, 
 the Files origin can change the whole workspace, so PDF.js runs in a viewer frame
 (`frontend/src/viewerFrame/`): sandboxed with `allow-scripts` alone, which has no
 origin, under a policy that reaches no network (`viewerFrame/frameDocument.ts`, with
-what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript. The
+what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript.
+The frame's bootstrap is handed the viewer's code with one end of a message
+channel, and from then on the viewer and the page talk on that channel alone
+(`viewerFrame/ViewerFrame.ts`): it dies with the frame's document, so a document
+that took the viewer's place could neither ask the page for anything nor be sent
+anything. The
 page alone talks to the server (`session.ts`): it reads the file in ranges
 (`ranges.ts`: its length from the first answer's `Content-Range`, each later range
 of that same version, by `If-Range`), so a large PDF's first page shows without

@@ -46,10 +46,12 @@ export function MarkdownViewer(): m.Component<MarkdownViewerAttrs> {
         title: nameOf(attrs.path),
         className: "files-markdown-frame absolute inset-0 h-full w-full border-0",
         policyOf: markdownFramePolicyOf,
+        loadCode: () => frameCodeOf(viewerCodeUrl, "Couldn't load the markdown viewer"),
         onMessage: (data) => {
           const message = readFrameMessage(data);
           if (message !== null) void session?.receive(message);
         },
+        onCodeFailed: (error) => session?.codeFailed(error),
         onLeft: () => session?.frameLeft(),
       });
       session = new MarkdownSession({
@@ -58,7 +60,6 @@ export function MarkdownViewer(): m.Component<MarkdownViewerAttrs> {
         origin: window.location.origin,
         fragment: window.location.hash.slice(1),
         send: (message, transfer) => frame?.post(message, transfer),
-        loadCode: () => frameCodeOf(viewerCodeUrl, "Couldn't load the markdown viewer"),
         theme: () => themeValuesOf(document),
         fetch: (url, init) => fetch(url, init),
         followLink,

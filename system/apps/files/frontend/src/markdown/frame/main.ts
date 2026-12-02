@@ -7,13 +7,16 @@
  * Built as a self-contained classic script, which the frame's bootstrap runs from a `blob:` URL.
  */
 
+import { pagePort } from "../../viewerFrame/pagePort";
 import type { FrameMessage, PageMessage, ThemeValues } from "../protocol";
 import { FramePictures } from "./pictures";
 import { renderMarkdown, type Rendered } from "./render";
 import styles from "./markdown.css?inline";
 
+const port = pagePort();
+
 function post(message: FrameMessage): void {
-  parent.postMessage(message, "*");
+  port.postMessage(message);
 }
 
 const pictures = new FramePictures({
@@ -71,8 +74,7 @@ function show(text: string, fragment: string): void {
   if (fragment !== "") goTo(fragment);
 }
 
-addEventListener("message", (event: MessageEvent) => {
-  if (event.source !== parent) return;
+port.addEventListener("message", (event: MessageEvent) => {
   const message = event.data as PageMessage;
   switch (message.type) {
     case "theme":
@@ -89,6 +91,7 @@ addEventListener("message", (event: MessageEvent) => {
       return;
   }
 });
+port.start();
 
 /*
  * Links. One within the document (`#...`) moves within it here. Any other goes to the page, as the file wrote it,

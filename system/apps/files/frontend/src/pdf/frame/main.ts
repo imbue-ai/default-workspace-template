@@ -21,6 +21,7 @@ import {
 import { EventBus, PDFLinkService, PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import viewerStyles from "pdfjs-dist/legacy/web/pdf_viewer.css?inline";
 
+import { pagePort } from "../../viewerFrame/pagePort";
 import { failureReasonOf, RANGE_CHUNK_BYTES, type AssetKind, type FrameMessage, type PageMessage } from "../protocol";
 import frameStyles from "./frame.css?inline";
 
@@ -29,8 +30,10 @@ const ZOOM_DRAWING_DELAY_MS = 400;
 /** How many pixels of a wheel's scroll make one zoom step, for a wheel that scrolls by pixels: PDF.js's own. */
 const PIXELS_PER_ZOOM_STEP = 30;
 
+const port = pagePort();
+
 function post(message: FrameMessage, transfer: Transferable[] = []): void {
-  parent.postMessage(message, "*", transfer);
+  port.postMessage(message, transfer);
 }
 
 function addStyles(css: string): void {
@@ -131,8 +134,7 @@ function zoom(direction: "in" | "out" | "page-width"): void {
   else viewer.updateScale({ steps: direction === "in" ? 1 : -1, drawingDelay: ZOOM_DRAWING_DELAY_MS });
 }
 
-addEventListener("message", (event: MessageEvent) => {
-  if (event.source !== parent) return;
+port.addEventListener("message", (event: MessageEvent) => {
   const message = event.data as PageMessage;
   switch (message.type) {
     case "open":
@@ -153,6 +155,7 @@ addEventListener("message", (event: MessageEvent) => {
       return;
   }
 });
+port.start();
 
 /*
  * Zoom gestures. Updating the scale rounds it to hundredths, so each gesture keeps the part of its factor a
