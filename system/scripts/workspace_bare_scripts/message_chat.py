@@ -116,9 +116,7 @@ nothing else; the status is its outcome's:
        the key, and a call left with no answer to print (a 503 past its window, or
        an answer with no outcome this script knows)
     2  nothing started and this chat app cannot take the call: it cannot be
-       connected to, or has no such route (404). It is argparse's status for an
-       argument an older copy of this script does not know, so a caller takes its
-       older path in either case.
+       connected to, or has no such route (404).
 
 A 503 is asked again within the same window as a send's. A connection dropped after the
 request was sent is repeated after a pause: the dropped attempt may have started the
@@ -168,8 +166,7 @@ EXIT_CHAT_GONE = 8
 # ``--recurrence-key``'s own status, for a call the chat app refused (spec section 4.3).
 EXIT_RECURRENCE_REFUSED = 9
 # ``--recurrence-key``'s status when nothing started and this chat app cannot take the call: it
-# cannot be reached, or has no such route. It is argparse's status for an argument an older copy
-# of this script does not know, so a caller takes its older path in either case.
+# cannot be reached, or has no such route.
 EXIT_RECURRENCE_NOT_TAKEN = 2
 
 # The events ``mngr message --format jsonl`` emits per agent the text reached, and per agent
@@ -668,8 +665,8 @@ def _start_recurrence(
     """Make the call of ``newRecurrence``, every attempt with the same body, and print its answer.
 
     Once an attempt was dropped after its request was sent, the call may have
-    started, and a 2 would have the caller start it again its older way; so from then on only an
-    answer ends the call. A failed connect and a 503 are repeated too, with no bound but the
+    started, and a 2 would tell the caller that nothing started, which it would then start another
+    way; so from then on only an answer ends the call. A failed connect and a 503 are repeated too, with no bound but the
     caller's own, and a 404 leaves the call with no answer to print.
     """
     path = recurrence_request_path(request.key)
@@ -738,7 +735,7 @@ def _print_recurrence_answer(answer: ChatAppAnswer) -> int:
 
 def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
     """With no answer to print, the script exits 1 with nothing on stdout, never 2,
-    which would have the caller take its older path behind a call that may yet start."""
+    which would tell the caller that nothing started, behind a call that may yet start."""
     print(f"The chat app gave the recurrence no answer: {detail}", file=sys.stderr)
     return EXIT_FAILED
 

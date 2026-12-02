@@ -1966,8 +1966,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--recurrence-id",
         default=None,
         help="The recurrence of the run this verdict is for, from a recorder outside it (the "
-        "app's dispatcher): a record of another recurrence is left as it is and the command "
-        "exits 1, and a record with no recurrence id is matched by --chat.",
+        "template's update dispatcher): a record of another recurrence is left as it is and the "
+        "command exits 1, and a record with no recurrence id is matched by --chat.",
     )
     verdict_parser.add_argument(
         "--in-place-compatible-ref",
