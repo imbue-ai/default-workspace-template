@@ -650,9 +650,16 @@ class UpdateScheduleModel(FrozenModel):
         "(a moment in the past), else the next. Null for a schedule that holds no window, which starts nothing"
     )
     window_closes_at: float | None = Field(description="When that window closes; null with window_opens_at")
+    last_skip_code: str = Field(
+        default="",
+        description="Why the last window closed without the update starting, as the workspace recorded it: "
+        "UPDATE_IN_FLIGHT, LEASE_HELD, NEEDS_SIGN_IN, DISPATCH_FAILED, WINDOW_CLOSED or CHAT_BUSY (the user was "
+        "talking in the Updates chat), and any a later template adds; '' when it did not. Open, so a client meets "
+        "a value it does not know without failing",
+    )
     last_skip_reason: UpdateSkipReason | None = Field(
-        description="Why the last window closed without the update starting; null when it did not, and for a "
-        "reason this template does not know"
+        description="The same reason as last_skip_code when this closed list has it, and null otherwise; kept for "
+        "clients that do not read last_skip_code"
     )
 
 

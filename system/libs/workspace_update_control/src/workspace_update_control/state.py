@@ -242,7 +242,9 @@ class UpdateSchedule(NamedTuple):
     # that holds no window, which starts nothing.
     window_opens_at: float | None
     window_closes_at: float | None
-    # None when the last window did not close without a start, and for a reason this template does not know.
+    # Why the last window closed without a start, as the dispatcher recorded it; '' when it did not.
+    last_skip_code: str
+    # The same reason when the closed list has it, for a client that reads nothing else; None otherwise.
     last_skip_reason: UpdateSkipReason | None
 
 
@@ -660,13 +662,17 @@ def _schedule_state(
         next_window(now, *window) if window is not None else (None, None)
     )
     override_ref = _text(schedule.get("override_ref"))
+    last_skip_code = _text(schedule.get("last_skip_reason"))
     return UpdateSchedule(
         target_ref=override_ref or _text(schedule.get("ceiling")),
         override_ref=override_ref,
         is_auto_armed=schedule.get("is_auto_armed") is True,
         window_opens_at=opens_at,
         window_closes_at=closes_at,
-        last_skip_reason=_member(UpdateSkipReason, schedule.get("last_skip_reason")),
+        last_skip_code=last_skip_code,
+        # CLEANUP: drop last_skip_reason, with UpdateSkipReason's closed list (here and in the shell's
+        # UpdateScheduleModel), when WORKSPACE_COMPATIBILITY is next raised: every client then reads last_skip_code.
+        last_skip_reason=_member(UpdateSkipReason, last_skip_code),
     )
 
 
