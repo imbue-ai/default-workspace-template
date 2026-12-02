@@ -1486,7 +1486,23 @@ def _is_marked_lead_gone(
 ) -> bool:
     if agents is None:
         return False
-    lead = _find_agent(agents, str(schedule.get("marked_chat") or ""))
+    marked_recurrence_id = str(schedule.get(SCHEDULE_MARKED_RECURRENCE_ID_FIELD) or "")
+    lead = (
+        _find_recurrence_agent(agents, marked_recurrence_id)
+        if marked_recurrence_id
+        else None
+    )
+    if lead is None:
+        # CLEANUP: drop the lookup by name between a mark and an agent of which only one carries a recurrence id
+        # (for a mark with an id, an older build's switch in its chat after a rollback), so that a mark with an id
+        # is looked up by its id alone and one with none among agents with none, once
+        # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats.
+        candidates = (
+            [agent for agent in agents if not recurrence_id_of(agent)]
+            if marked_recurrence_id
+            else agents
+        )
+        lead = _find_agent(candidates, str(schedule.get("marked_chat") or ""))
     if lead is not None:
         return is_agent_ended(lead)
     # A create the chat app answered as still running is not listed until it lands.
