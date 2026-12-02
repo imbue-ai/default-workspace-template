@@ -14,6 +14,7 @@ function arrivalOf(clientId: string): ClientArrival {
 class FakeBrowserRoutes implements BrowserRoutes {
   readonly calls: string[] = [];
   readonly waits: number[] = [];
+  unansweredCount = 0;
 
   constructor(
     private readonly arrivals: (ClientArrival | string)[],
@@ -41,6 +42,10 @@ class FakeBrowserRoutes implements BrowserRoutes {
   readonly wait = async (delayMs: number): Promise<void> => {
     this.waits.push(delayMs);
   };
+
+  readonly noteUnanswered = (): void => {
+    this.unansweredCount += 1;
+  };
 }
 
 describe("settleOwnClient", () => {
@@ -55,9 +60,10 @@ describe("settleOwnClient", () => {
   it("runs as the client its arrival names, and hands that arrival to whoever asks first", async () => {
     const routes = new FakeBrowserRoutes([arrivalOf("alices-client"), arrivalOf("alices-client")], []);
 
-    const own = await settleOwnClient(BROWSER, routes, routes.wait);
+    const own = await settleOwnClient(BROWSER, routes, routes.wait, routes.noteUnanswered);
 
     expect(own.clientId).toBe("alices-client");
+    expect(routes.unansweredCount).toBe(0);
     expect(await own.arrive()).toEqual(arrivalOf("alices-client"));
     // The page arrived once as it loaded; only a second ask posts again.
     expect(routes.calls).toEqual([`arrive:${BROWSER}`]);
@@ -68,11 +74,12 @@ describe("settleOwnClient", () => {
   it("asks the shell which client it is, until it answers, when the arrival fails", async () => {
     const routes = new FakeBrowserRoutes(["the clients file cannot be written"], ["alices-client"], 2);
 
-    const own = await settleOwnClient(BROWSER, routes, routes.wait);
+    const own = await settleOwnClient(BROWSER, routes, routes.wait, routes.noteUnanswered);
 
     expect(own.clientId).toBe("alices-client");
     expect(routes.calls).toEqual([`arrive:${BROWSER}`, `lookup:${BROWSER}`, `lookup:${BROWSER}`, `lookup:${BROWSER}`]);
     expect(routes.waits).toHaveLength(2);
+    expect(routes.unansweredCount).toBe(2);
     // The failed arrival is still the page's first: its reader is told it failed, and nothing is posted for it.
     await expect(own.arrive()).rejects.toThrow("the clients file cannot be written");
     expect(routes.calls.filter((call) => call.startsWith("arrive:"))).toHaveLength(1);

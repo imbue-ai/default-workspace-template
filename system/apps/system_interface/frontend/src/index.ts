@@ -262,10 +262,29 @@ function bootstrap(own: OwnClient): void {
   );
 }
 
+/** Nothing of the page is mounted until the shell says which client it is, so an ask it left unanswered is said in
+ *  the page's place; mounting the app replaces it. */
+function showShellUnanswered(): void {
+  const rootElement = document.getElementById("app");
+  if (rootElement === null) return;
+  m.render(
+    rootElement,
+    m(
+      "div",
+      {
+        "data-boot-notice": "",
+        class: "flex h-screen items-center justify-center text-(length:--font-size-row) text-faint",
+      },
+      "The workspace is not responding right now. Trying again…",
+    ),
+  );
+}
+
 // Asked as the script starts rather than at the load event, so the answer is usually in by the time the page boots.
 const ownClient = settleOwnClient(
   getBrowserId(),
   api,
   (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+  showShellUnanswered,
 );
 window.addEventListener("load", () => void ownClient.then(bootstrap));

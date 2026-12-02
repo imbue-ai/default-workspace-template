@@ -3435,6 +3435,24 @@ def test_switching_accounts_in_one_browser_lands_each_person_where_they_left_it(
     expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
 
 
+@pytest.mark.timeout(60, func_only=False)
+def test_a_page_the_shell_does_not_name_a_client_for_says_so_and_boots_once_it_does(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A page draws nothing until the shell says which client it is. While the shell answers neither its arrival
+    nor its lookup the page says the workspace is not responding, and it boots as soon as the lookup answers."""
+    browser_routes = re.compile(r".*/api/browsers/.*")
+    page.route(browser_routes, lambda route: route.fulfill(status=503, json={"detail": "the shell is restarting"}))
+    page.goto(f"{e2e_server.base_url}/")
+    notice = page.locator("[data-boot-notice]")
+    expect(notice).to_be_visible(timeout=15000)
+    expect(page.locator("[data-desktop-id]")).to_have_count(0)
+
+    page.unroute(browser_routes)
+    expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=40000)
+    expect(notice).to_have_count(0)
+
+
 def _css_rgb(hex_color: str) -> str:
     """A ``#rrggbb`` colour as a computed style spells it."""
     red, green, blue = (int(hex_color[index : index + 2], 16) for index in (1, 3, 5))
