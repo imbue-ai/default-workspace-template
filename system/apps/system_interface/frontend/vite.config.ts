@@ -40,7 +40,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "../imbue/system_interface/static"),
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       // The shell document. The browser-side contract module is a separate library build
       // (vite.contract.config.ts); the chat page is the chat app's own build.
       input: {
