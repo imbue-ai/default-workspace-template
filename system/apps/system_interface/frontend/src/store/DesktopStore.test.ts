@@ -320,6 +320,21 @@ describe("bootstrap", () => {
     expect(store.getState().isAppsLoaded).toBe(false);
   });
 
+  it("takes the note about a failed startup read down once a later read lands the desktop", async () => {
+    api.refusal = "the shell is restarting";
+    const store = makeStore();
+    await store.start(NO_LINK);
+    expect(notices()).toEqual(["Could not read the desktops and apps."]);
+
+    api.refusal = null;
+    store.onVisibilityChange(false);
+    store.onVisibilityChange(true);
+    await settle();
+
+    expect(store.getState().activeDesktopId).toBe("home");
+    expect(notices()).toEqual([]);
+  });
+
   it("chooses the first desktop when nothing names one", () => {
     const desktops = [desktopRecord("a"), desktopRecord("b")];
     expect(chooseInitialDesktopId(desktops, "zzz", "zzz")).toBe("a");
@@ -1829,9 +1844,13 @@ describe("desktops and shortcuts", () => {
     expect(store.getState().desktops.map((desktop) => desktop.id)).toEqual(["work", "home"]);
     api.refusal = "that name is taken";
     await store.renameDesktop("home", "Work");
-    expect(notices()).toContain("Could not rename the desktop: that name is taken");
     await store.deleteDesktop("home");
-    expect(notices()).toContain("Could not delete the desktop: that name is taken");
+    expect(store.toasts.current().map((toast) => [toast.message, toast.details])).toEqual(
+      expect.arrayContaining([
+        ["Could not rename the desktop.", "HTTP 400\nthat name is taken"],
+        ["Could not delete the desktop.", "HTTP 400\nthat name is taken"],
+      ]),
+    );
   });
 
   it("opens and closes the overview, and a desktop switch closes it", async () => {
