@@ -139,7 +139,7 @@ result), rewrite (prepend, then `exec`), and inform.
 
 The shim feeds the **same scripts claude runs**, unmodified, by synthesising the payload they
 parse on stdin (`{"tool_name":"Bash","tool_input":{"command":…}}`) -- so editing a guard
-updates claude, codex, agy and pi together. It runs them in claude's order on the command the
+updates claude, codex, agy, pi and grok together. It runs them in claude's order on the command the
 agent wrote, then applies the rewrite prefix, so no guard ever inspects a prefixed command.
 
 Three things about it are load-bearing:
@@ -194,8 +194,8 @@ auto-discovers from `.pi/extensions/` in the project. Two extensions here carry 
   script's stderr as the reason. Once every guard passes it prepends the output of
   `agent_rewrite_bash_command.py --prefix-only` to `input.command`. Any other guard or rewrite
   outcome fails open and leaves a line in `pi_policy_guards.log` in the agent's state dir, as
-  the shim does in `agy_shim.log`. Editing a guard script updates pi along with claude, codex
-  and agy.
+  the shim does in `agy_shim.log`. Editing a guard script updates pi along with claude, codex,
+  agy and grok.
 * **The tk step discipline** lives in `.pi/extensions/tk_workflow.ts` — the require-steps
   nudge on `tool_result`, the open-steps carryover on `before_agent_start`, and the stop
   nudge on `agent_settled`. pi composes across extensions (`tool_result` handlers chain like
