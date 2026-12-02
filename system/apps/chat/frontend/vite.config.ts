@@ -46,7 +46,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "../imbue/chat/static"),
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       // The chat document, which the chat app serves at /<agent-id>, and the chat root (the
       // chat list beside an inner chat frame), served at / and /new.
       input: {
