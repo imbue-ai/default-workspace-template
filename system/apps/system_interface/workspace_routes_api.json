@@ -1282,6 +1282,7 @@
             "type": "string"
           },
           "recurrence_id": {
+            "default": "",
             "description": "The recurrence of the Updates chat the run is: its record's, or its dispatch's while it has recorded no run. '' while its chat is being created, and for a run outside a recurring chat (a chat of its own, or an update started by hand)",
             "title": "Recurrence Id",
             "type": "string"
@@ -1341,7 +1342,6 @@
           "chat_agent_name",
           "chat_id",
           "is_chat_gone",
-          "recurrence_id",
           "started_by",
           "target_ref",
           "override_ref",
