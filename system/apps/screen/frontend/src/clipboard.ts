@@ -7,8 +7,9 @@
  * ``/api/clipboard/image`` as this session, which the service accepts from the session in control alone (a visitor
  * in control included). Nothing reads the local clipboard on its own: a programmatic read makes Safari and Firefox
  * pop a "Paste" button and Chrome a permission prompt on every click into the Screen, while the paste event carries
- * its data with no permission at all. A paste that does not cross says so in the strip. A local write needs a
- * focused document, so one that fails is kept for the next focus.
+ * its data with no permission at all. A phone has no paste chord, so its bar's Paste button reads the local
+ * clipboard's text, once, at the tap, and sends it the way a paste event's text goes. A paste that does not cross
+ * says so in the strip. A local write needs a focused document, so one that fails is kept for the next focus.
  *
  * neko owns the X clipboard through ``xclip``, which shapes both directions. It writes one target (``text/html``
  * when any HTML is sent, else ``UTF8_STRING``), so only the plain text is sent: a URL bar or a terminal on the
@@ -19,6 +20,7 @@
  */
 
 export const CLIPBOARD_MAX_BYTES = 10 * 1024 * 1024;
+export const CLIPBOARD_READ_REFUSED = "This browser did not allow reading the clipboard: paste into the text field";
 
 export interface ClipboardTransport {
   /** neko's clipboard text and HTML (host only). */
@@ -32,6 +34,8 @@ export interface ClipboardTransport {
 export interface LocalClipboard {
   write(items: { text?: string; html?: string; image?: Blob }): Promise<void>;
   read(): Promise<{ text: string; html: string; image: Blob | null } | null>;
+  /** The clipboard's plain text; rejects when the browser refuses the read. Call it inside a user's gesture. */
+  readText(): Promise<string>;
 }
 
 /** neko's route with the session token in the query string, as the WebSocket carries it. A bearer header
@@ -110,6 +114,9 @@ export const navigatorClipboard: LocalClipboard = {
       }
     }
     return { text, html, image };
+  },
+  async readText() {
+    return navigator.clipboard.readText();
   },
 };
 
@@ -194,6 +201,21 @@ export class ClipboardBridge {
       }
     }
     return this.sendTextToRemote(data.getData("text/plain"));
+  }
+
+  /** The phone bar's Paste button: the local clipboard's text, read now (the caller is inside the tap), goes to the
+   *  Screen as a paste event's does. Answers whether the remote clipboard now holds it. A browser that refuses the
+   *  read (no permission in a frame, no Clipboard API) is said so, with the text field named as the way round. */
+  async onPasteButton(): Promise<boolean> {
+    if (!this.isActive) return false;
+    let text: string;
+    try {
+      text = await this.local.readText();
+    } catch {
+      this.onStatus(CLIPBOARD_READ_REFUSED);
+      return false;
+    }
+    return this.sendTextToRemote(text);
   }
 
   private async sendImageToRemote(image: Blob): Promise<boolean> {

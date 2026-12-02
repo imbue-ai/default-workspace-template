@@ -168,6 +168,10 @@ def main() -> None:
     state.shell.start()
     state.presence_announcer.start()
     state.roster_watch.start()
+    # A shell that was restarted under a backup's download left the download's scratch space behind. A preview
+    # runs beside the live shell, whose download it must not disturb.
+    if not state.is_preview:
+        state.backup_exports.remove_leftovers()
 
     # Tear down the broadcaster, the inventory, and the lifecycle manager (which lets go of
     # every parked port) on exit. ``atexit`` covers a normal return; the signal handlers cover
