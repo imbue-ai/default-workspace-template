@@ -516,8 +516,6 @@ def test_starting_an_update_answers_at_once_and_records_how_the_create_went(
         "detail": "",
         "chat_agent_name": "",
         "chat_id": "",
-        "display_name": "",
-        "agent_id": "",
         "recurrence_id": "",
         "attempt_id": attempt_id,
     }
@@ -548,9 +546,6 @@ def test_starting_an_update_answers_at_once_and_records_how_the_create_went(
         "outcome": "CREATED",
         "chat_agent_name": "Updates",
         "chat_id": STAGED_UPDATE_RECURRENCE["chat_id"],
-        "display_name": "Updates",
-        "agent_id": STAGED_UPDATE_RECURRENCE["agent_id"],
-        "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
         "finished_at": _FINISHED_AT,
     }
     assert len(staged.recurrence_calls()) == 1
@@ -569,8 +564,6 @@ def test_a_second_start_while_the_first_is_creating_its_chat_answers_the_first_a
         "detail": "An update is already starting in this workspace.",
         "chat_agent_name": "",
         "chat_id": "",
-        "display_name": "",
-        "agent_id": "",
         "recurrence_id": "",
         "attempt_id": first["attempt_id"],
     }
@@ -750,8 +743,6 @@ When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `r
         "schema": 1,
         "chat_agent_name": STAGED_CREATED_CHAT["name"],
         "chat_id": STAGED_CREATED_CHAT["chat_id"],
-        "display_name": "",
-        "agent_id": "",
         "recurrence_id": "",
         "started_by": "immediate",
         "ceiling": _CEILING,
@@ -820,8 +811,6 @@ def test_starting_refuses_a_workspace_with_no_skill_or_no_account_before_anythin
         "detail": detail,
         "chat_agent_name": "",
         "chat_id": "",
-        "display_name": "",
-        "agent_id": "",
         "recurrence_id": "",
     }
     assert queued == []
@@ -959,8 +948,6 @@ def test_starting_answers_a_run_already_under_way_with_its_chat_and_its_start(
         "chat_agent_name": _RUNNING_CHAT,
         "chat_id": lead_id,
         "run_started_at": _NOW - 600,
-        "display_name": "",
-        "agent_id": "",
         # A run outside a recurring chat has no recurrence.
         "recurrence_id": "",
     }
@@ -1060,8 +1047,6 @@ def test_starting_is_held_back_by_an_update_lease_only_while_its_holder_is_there
             "detail": "Another update flow is working in this workspace.",
             "chat_agent_name": "",
             "chat_id": "",
-            "display_name": "",
-            "agent_id": "",
             "recurrence_id": "",
         }
         assert staged.update_starts() == []
@@ -1101,8 +1086,6 @@ def test_starting_answers_a_chat_dispatched_moments_ago_that_has_not_recorded_it
         "chat_id": chat_id,
         # The dispatch's time, not the earlier run's start the record still holds.
         "run_started_at": _NOW - 120,
-        "display_name": "",
-        "agent_id": "",
         # A dispatch of a chat of its own started no recurrence.
         "recurrence_id": "",
     }
@@ -1459,30 +1442,20 @@ When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `r
     assert staged.chat_creates() == []
 
 
-def test_update_now_records_the_started_recurrences_chat_and_id_in_its_start(
+def test_update_now_records_the_started_recurrences_chat_in_its_start_and_its_id_in_its_dispatch(
     staged: StagedUpdateWorkspace,
 ) -> None:
     _start(staged)
 
     last_start = _last_start(staged)
-    assert {
-        key: last_start[key]
-        for key in (
-            "outcome",
-            "chat_agent_name",
-            "display_name",
-            "chat_id",
-            "agent_id",
-            "recurrence_id",
-        )
-    } == {
-        "outcome": "CREATED",
-        "chat_agent_name": "Updates",
-        "display_name": "Updates",
-        "chat_id": STAGED_UPDATE_RECURRENCE["chat_id"],
-        "agent_id": STAGED_UPDATE_RECURRENCE["agent_id"],
-        "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
-    }
+    dispatch = staged.read_state("last-dispatch.json")
+    assert (
+        last_start["outcome"],
+        last_start["chat_agent_name"],
+        last_start["chat_id"],
+    ) == ("CREATED", "Updates", STAGED_UPDATE_RECURRENCE["chat_id"])
+    assert dispatch is not None
+    assert dispatch["recurrence_id"] == STAGED_UPDATE_RECURRENCE["recurrence_id"]
 
 
 def test_update_now_on_a_busy_updates_chat_records_chat_busy(

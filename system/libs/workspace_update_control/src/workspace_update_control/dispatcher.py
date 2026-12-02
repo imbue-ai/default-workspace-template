@@ -31,7 +31,7 @@ The Imbue Studio desktop app ships an update program of its own into a workspace
 update routes points the cron line at that program's dispatcher, which reads and writes the same files and
 creates a chat for each update: the recurrence client is this library's alone. The formats under
 ``data/.state/update-apply/`` keep ``UPDATE_PROGRAM_SCHEMA``, and the fields this library adds to them (the
-dispatch's recurrence id, agent, shown name and named version, and the schedule's marked recurrence) are
+dispatch's recurrence id and named version, and the schedule's marked recurrence) are
 additive, which that program ignores.
 
 Everything here is standard library only and runs with no venv: the tick is the watchdog of a
@@ -301,10 +301,7 @@ class CreateResult(TypedDict):
     detail: str
     chat_agent_name: str
     chat_id: str
-    # The chat's shown name, the agent the chat app started the update's recurrence on, and that recurrence's id;
-    # '' for a chat of its own.
-    display_name: str
-    agent_id: str
+    # The recurrence the chat app started the update in; '' for a chat of its own.
     recurrence_id: str
 
 
@@ -1126,17 +1123,13 @@ def create_result(
     detail: str = "",
     chat_agent_name: str = "",
     chat_id: str = "",
-    agent_id: str = "",
     recurrence_id: str = "",
-    display_name: str = "",
 ) -> CreateResult:
     return {
         "outcome": outcome,
         "detail": detail,
         "chat_agent_name": chat_agent_name,
         "chat_id": chat_id,
-        "display_name": display_name,
-        "agent_id": agent_id,
         "recurrence_id": recurrence_id,
     }
 
@@ -1488,9 +1481,7 @@ def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult |
             OUTCOME_CREATED,
             chat_agent_name=str(answer.get("name") or ""),
             chat_id=str(answer.get("chat_id") or ""),
-            agent_id=str(answer.get("agent_id") or ""),
             recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
-            display_name=str(answer.get("display_name") or ""),
         )
     detail = _bounded_detail(str(answer.get("detail") or ""))
     reason = answer.get("reason") if answer.get("outcome") == "refused" else None
@@ -1647,9 +1638,7 @@ def create_update_chat(
             {
                 "schema": UPDATE_PROGRAM_SCHEMA,
                 "chat_agent_name": result["chat_agent_name"],
-                "display_name": result["display_name"],
                 "chat_id": result["chat_id"],
-                "agent_id": result["agent_id"],
                 DISPATCH_RECURRENCE_ID_FIELD: result["recurrence_id"],
                 "started_by": dispatched.started_by,
                 "ceiling": dispatched.ceiling_ref,

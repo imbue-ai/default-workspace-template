@@ -107,8 +107,8 @@ desktop from before the workspace's update routes ships into the workspace
 (`apps/minds/imbue/minds/workspace_programs/` in the mngr repository). Whichever of
 the two wrote the cron line last decides which dispatcher runs. The formats keep
 `UPDATE_PROGRAM_SCHEMA`, and the fields this library adds to them are additive,
-which that program ignores: the dispatch's `recurrence_id`, `agent_id`,
-`display_name` and `override_ref`, and the schedule's `marked_recurrence_id`. The
+which that program ignores: the dispatch's `recurrence_id` and `override_ref`, and
+the schedule's `marked_recurrence_id`. The
 recurrence client is this library's alone: that program creates a chat for each
 update. This library's own reads-then-writes of the schedule, the update settings
 and the skipped version take one lock (`state.lock`, `dispatcher.state_lock`), so a
