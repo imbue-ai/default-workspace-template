@@ -101,6 +101,7 @@ describe("connectToShell", () => {
       opensWorkspaceSettings: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
+      transcribesSpeech: false,
       isViewing: false,
     });
     expect(handlers.onShown).toHaveBeenCalledTimes(1);
@@ -132,6 +133,7 @@ describe("connectToShell", () => {
       opensWorkspaceSettings: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
+      transcribesSpeech: false,
       isViewing: false,
     });
   });
@@ -172,6 +174,16 @@ describe("connectToShell", () => {
     deliver({ ...HANDSHAKE, declinesProviderRelay: "true" }, parent);
     deliver(HANDSHAKE, parent);
     expect(onHandshake.mock.calls.map((call) => call[0].declinesProviderRelay)).toEqual([true, false, false]);
+  });
+
+  it("reads whether the embedder transcribes speech, and anything but true as no", () => {
+    const parent = framed();
+    const onHandshake = vi.fn();
+    connection = connectToShell({ onHandshake });
+    deliver({ ...HANDSHAKE, transcribesSpeech: true }, parent);
+    deliver({ ...HANDSHAKE, transcribesSpeech: "true" }, parent);
+    deliver(HANDSHAKE, parent);
+    expect(onHandshake.mock.calls.map((call) => call[0].transcribesSpeech)).toEqual([true, false, false]);
   });
 
   it("reads whether the window is being viewed on somebody else's desktop, and anything but true as no", () => {
