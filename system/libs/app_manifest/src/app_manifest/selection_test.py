@@ -679,6 +679,35 @@ def test_a_user_package_runs_its_own_suite_from_its_own_directory(workspace: Pat
     assert not any(command.kind == "import_check" for command in selection.commands)
 
 
+@pytest.mark.parametrize(
+    ("path", "own_run"),
+    [
+        ("system/services/poller/src/poller/poll.py", "(cd system/services/poller && uv run --no-sync pytest -m '')"),
+        (
+            "system/services/poller/src/poller/poll_browser_test.py",
+            "(cd system/services/poller && uv run --no-sync pytest -m '' src/poller/poll_browser_test.py)",
+        ),
+    ],
+)
+@pytest.mark.parametrize("is_fresh_worktree", [False, True])
+def test_a_user_packages_browser_tests_build_no_frontend(
+    workspace: Path, path: str, own_run: str, is_fresh_worktree: bool
+) -> None:
+    _user_package(workspace, has_tests=True)
+    write_repo_file(
+        workspace,
+        "system/services/poller/src/poller/poll_browser_test.py",
+        "import pytest\n\n\n@pytest.mark.browser\ndef test_page() -> None:\n    pass\n",
+    )
+    commit_everything(workspace, "add a browser test")
+    if is_fresh_worktree:
+        remove_shell_modules(workspace)
+
+    selection = _select(workspace, [path])
+
+    assert _command_lines(selection) == [_ALWAYS_RUN, own_run]
+
+
 def test_a_change_to_a_library_a_user_package_depends_on_runs_the_user_packages_suite(workspace: Path) -> None:
     _user_package(workspace, has_tests=True, dependencies='["corelib"]')
 
