@@ -1741,9 +1741,13 @@ describe("desktops and shortcuts", () => {
     expect(store.getState().desktops.map((desktop) => desktop.id)).toEqual(["work", "home"]);
     api.refusal = "that name is taken";
     await store.renameDesktop("home", "Work");
-    expect(notices()).toContain("Could not rename the desktop: that name is taken");
     await store.deleteDesktop("home");
-    expect(notices()).toContain("Could not delete the desktop: that name is taken");
+    expect(store.toasts.current().map((toast) => [toast.message, toast.details])).toEqual(
+      expect.arrayContaining([
+        ["Could not rename the desktop.", "HTTP 400\nthat name is taken"],
+        ["Could not delete the desktop.", "HTTP 400\nthat name is taken"],
+      ]),
+    );
   });
 
   it("opens and closes the overview, and a desktop switch closes it", async () => {

@@ -2471,7 +2471,7 @@ export class DesktopStore {
     try {
       this.takeDesktop(await this.deps.api.renameDesktop(desktopId, name));
     } catch (error) {
-      this.toast(`Could not rename the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not rename the desktop", error, { isLasting: false });
     }
   }
 
@@ -2481,7 +2481,7 @@ export class DesktopStore {
     try {
       this.dispatch({ type: "desktops_updated", desktops: await this.deps.api.reorderDesktops(desktopIds) });
     } catch (error) {
-      this.toast(`Could not reorder the desktops: ${(error as Error).message}`);
+      this.toastFailure("Could not reorder the desktops", error, { isLasting: false });
     }
   }
 
@@ -2615,7 +2615,7 @@ export class DesktopStore {
     try {
       await this.deps.api.deleteDesktop(desktopId);
     } catch (error) {
-      this.toast(`Could not delete the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not delete the desktop", error, { isLasting: false });
     }
   }
 
