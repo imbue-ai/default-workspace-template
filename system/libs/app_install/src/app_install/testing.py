@@ -52,6 +52,11 @@ def write_workspace_file(repo_root: Path, relative_path: str, text: str = "") ->
     return path
 
 
+def register_chat_app(repo_root: Path, url: str) -> None:
+    """List the chat app at ``url`` in the workspace's app registry, where the installer looks for it."""
+    write_workspace_file(repo_root, "data/.state/apps.toml", f'[[apps]]\nname = "chat"\nurl = "{url}"\n')
+
+
 def never_bound(port: int) -> bool:
     """A port check for a tree nothing listens in."""
     return False
