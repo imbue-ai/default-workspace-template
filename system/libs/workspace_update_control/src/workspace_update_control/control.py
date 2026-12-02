@@ -864,7 +864,7 @@ def start_update(
         }
     pending = pending_dispatched_chat(run, agents, now)
     if pending is not None:
-        name, chat_id, dispatched_at = pending
+        name, chat_id, dispatched_at, _ = pending
         starting = create_result(
             OUTCOME_ALREADY_RUNNING,
             "An update is already starting in this workspace.",

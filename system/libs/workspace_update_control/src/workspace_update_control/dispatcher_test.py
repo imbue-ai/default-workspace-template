@@ -1857,3 +1857,39 @@ def test_a_dispatched_recurrence_is_recorded_by_a_record_of_its_id_whatever_its_
     )
 
     assert (pending is not None) is is_pending
+
+
+@pytest.mark.parametrize(
+    ("agents", "is_pending"),
+    [
+        # The user switched the chat's provider right after the dispatch: its first agent is archived, stopped under
+        # another name, and its successor is not listed yet.
+        (
+            [
+                _listed(
+                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+                )
+            ],
+            True,
+        ),
+        # The chat has moved on to another recurrence, whose agent has the chat's name.
+        (
+            [
+                _listed(
+                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+                ),
+                _listed("Updates", "RUNNING", "recurrence-agent-other"),
+            ],
+            False,
+        ),
+    ],
+    ids=("successor_not_listed_yet", "chat_moved_on"),
+)
+def test_a_dispatched_recurrences_lead_is_found_by_its_id_and_never_by_the_chats_name_or_id(
+    staged: StagedUpdateWorkspace, agents: list[dict[str, str]], is_pending: bool
+) -> None:
+    _write_recurrence_dispatch(staged, _UPDATES_CHAT_ID)
+
+    pending = dispatcher.pending_dispatched_chat(None, agents, _IN_WINDOW)
+
+    assert (pending is not None) is is_pending
