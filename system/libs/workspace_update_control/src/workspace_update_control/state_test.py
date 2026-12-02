@@ -998,6 +998,26 @@ def test_a_start_that_made_no_chat_is_told_until_the_user_dismisses_it(
     assert UpdateAction.DISMISS_OUTCOME not in dismissed.allowed_actions
 
 
+def test_a_start_whose_call_got_no_answer_is_told_as_a_failed_start_and_no_longer_as_starting(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The call was cut off at its bound: the start is over, and the state says what happened."""
+    cut_off = "failed to run python3: Command '[...]' timed out after 630 seconds"
+    staged.script_update_recurrence(
+        [ScriptedToolAnswer(exit_code=127, stderr=cut_off + "\n")]
+    )
+
+    attempt_id = _start(staged)["attempt_id"]
+    state = _read(staged)
+
+    assert state.activity is UpdateActivity.IDLE
+    assert state.start_failure == UpdateStartFailure(
+        attempt_id=attempt_id,
+        code=UpdateStartFailureCode.CREATE_FAILED,
+        detail=cut_off,
+    )
+
+
 def test_a_start_whose_process_is_gone_is_told_as_a_failed_create(
     staged: StagedUpdateWorkspace, exited_pid: int
 ) -> None:
