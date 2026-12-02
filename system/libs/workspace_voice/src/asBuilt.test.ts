@@ -28,12 +28,13 @@ const OPTIONS: PageDictationOptions = { engineId: "moonshine-base", assetBase: "
 let outDir = "";
 
 /**
- * Build ``entry`` and import what the build made of it. The settings are the ones that bear on the library in the
- * chat's own build (``apps/chat/frontend/vite.config.ts``): the same Vite, with its tree-shaking and its minifier
- * as they come, a production build, and module workers. An entry's exports are kept, which a page's build has no
- * need of, so that there is something to import.
+ * Build ``entry``, and answer a way to import what the build made of it: afresh for each ``page`` named, since a
+ * built module keeps what is one for its page, and each test is a page of its own. The settings are the ones that
+ * bear on the library in the chat's own build (``apps/chat/frontend/vite.config.ts``): the same Vite, with its
+ * tree-shaking and its minifier as they come, a production build, and module workers. An entry's exports are kept,
+ * which a page's build has no need of, so that there is something to import.
  */
-async function importAsBuilt<Exports>(entry: string): Promise<Exports> {
+async function buildEntry<Exports>(entry: string): Promise<(page: string) => Promise<Exports>> {
   const built = await build({
     configFile: false,
     logLevel: "silent",
@@ -51,7 +52,7 @@ async function importAsBuilt<Exports>(entry: string): Promise<Exports> {
   if (chunk === undefined || chunk.type !== "chunk") throw new Error(`The build of ${entry} made no entry chunk`);
   const file = path.join(outDir, `${path.basename(entry, ".ts")}.mjs`);
   fs.writeFileSync(file, chunk.code);
-  return (await import(/* @vite-ignore */ pathToFileURL(file).href)) as Exports;
+  return async (page) => (await import(/* @vite-ignore */ `${pathToFileURL(file).href}?page=${page}`)) as Exports;
 }
 
 /** Let everything a settled promise sets off run. */
@@ -90,7 +91,8 @@ describe("the library's own ports, as built", () => {
   let ports: typeof PortsEntry;
 
   beforeAll(async () => {
-    ports = await importAsBuilt<typeof PortsEntry>(path.join(SRC, "testing/asBuiltPorts.ts"));
+    const load = await buildEntry<typeof PortsEntry>(path.join(SRC, "testing/asBuiltPorts.ts"));
+    ports = await load("ports");
   }, 60_000);
 
   it("hand what an app's speech service says, and the end of its connection, to the handlers put on the port", async () => {
@@ -131,38 +133,76 @@ describe("the library's own ports, as built", () => {
 });
 
 describe("the page's speech models, as built", () => {
-  let page: typeof SpeechModelsEntry;
+  let loadPage: (page: string) => Promise<typeof SpeechModelsEntry>;
 
   beforeAll(async () => {
-    page = await importAsBuilt<typeof SpeechModelsEntry>(path.join(SRC, "testing/asBuiltSpeechModels.ts"));
+    loadPage = await buildEntry<typeof SpeechModelsEntry>(path.join(SRC, "testing/asBuiltSpeechModels.ts"));
   }, 60_000);
 
-  it("load a model through an app's speech service, and hear the service go, from the bridge to the page's cache", async () => {
+  it("load a model through the engine of an app whose bridge is on the window above the page, hear it go, and let go on leaving", async () => {
     const studio = fakeStudioBridge();
     studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
-    vi.stubGlobal("imbueStudioVoice", studio.bridge);
+    // As the app leaves a chat page: no bridge on the page's own window, and one on its parent's.
+    const root: Record<string, unknown> = { imbueStudioVoice: studio.bridge };
+    root.parent = root;
+    vi.stubGlobal("parent", root);
+    const listeners: [string, () => void][] = [];
+    vi.stubGlobal("addEventListener", (type: string, listener: () => void) => void listeners.push([type, listener]));
     vi.stubGlobal("BroadcastChannel", undefined);
+    const page = await loadPage("in-the-app");
     const models = page.getSpeechModels();
     const loadState = () => page.getVoiceQueryClient().getQueryState(models.loadQueryOptions(OPTIONS).queryKey);
+    /** The app's service answers the page's newest connection, and loads the model on it. */
+    const serve = async (): Promise<void> => {
+      await settled();
+      studio.connection().accept();
+      await settled();
+      studio.connection().say({ type: "hello", loaded: null });
+      studio.connection().say({ type: "ready", engineId: OPTIONS.engineId });
+      await settled();
+    };
 
     void models.request(OPTIONS);
-    await settled();
+    await serve();
     expect(studio.connects.length).toBe(1);
-    studio.connection().accept();
-    await settled();
     expect(studio.connection().posted).toEqual([{ type: "load", ...OPTIONS }]);
-    studio.connection().say({ type: "hello", loaded: null });
-    studio.connection().say({ type: "ready", engineId: OPTIONS.engineId });
-    await settled();
     // The page heard the service: what it said reached the port's handler, the client, and the cache.
     expect(loadState()).toMatchObject({
       status: "success",
       fetchStatus: "idle",
       data: { engineId: OPTIONS.engineId },
     });
+    // And hears it go: the end of the connection reaches them too.
     studio.connection().close("service_exited");
     await settled();
-    // And heard it go: the end of the connection reached them too.
+    expect(loadState()?.data).toBeUndefined();
+
+    // The page's frame is taken out of the document: the connection its parent's window holds is closed.
+    void models.request(OPTIONS);
+    await serve();
+    expect(studio.connects.length).toBe(2);
+    expect(studio.connection().isClosedByPage).toBe(false);
+    for (const [type, listener] of listeners) if (type === "pagehide") listener();
+    expect(studio.connection().isClosedByPage).toBe(true);
+  });
+
+  it("load a model in the workspace's shared worker, and hear the worker fail, where no app offers an engine", async () => {
+    vi.stubGlobal("SharedWorker", FakeSharedWorker);
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const page = await loadPage("in-a-browser");
+    const models = page.getSpeechModels();
+    const loadState = () => page.getVoiceQueryClient().getQueryState(models.loadQueryOptions(OPTIONS).queryKey);
+
+    void models.request(OPTIONS);
+    await settled();
+    const worker = FakeSharedWorker.made[FakeSharedWorker.made.length - 1];
+    expect(worker.port.postMessage).toHaveBeenCalledWith({ type: "load", ...OPTIONS }, []);
+    worker.port.onmessage?.({ data: { type: "hello", loaded: null } });
+    worker.port.onmessage?.({ data: { type: "ready", engineId: OPTIONS.engineId } });
+    await settled();
+    expect(loadState()).toMatchObject({ status: "success", fetchStatus: "idle" });
+    worker.onerror?.({ message: "the worker crashed" });
+    await settled();
     expect(loadState()?.data).toBeUndefined();
   });
 });
