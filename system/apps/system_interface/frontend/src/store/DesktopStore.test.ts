@@ -316,6 +316,21 @@ describe("bootstrap", () => {
     expect(store.getState().isAppsLoaded).toBe(false);
   });
 
+  it("takes the note about a failed startup read down once a later read lands the desktop", async () => {
+    api.refusal = "the shell is restarting";
+    const store = makeStore();
+    await store.start(NO_LINK);
+    expect(notices()).toEqual(["Could not read the desktops and apps."]);
+
+    api.refusal = null;
+    store.onVisibilityChange(false);
+    store.onVisibilityChange(true);
+    await settle();
+
+    expect(store.getState().activeDesktopId).toBe("home");
+    expect(notices()).toEqual([]);
+  });
+
   it("chooses the first desktop when nothing names one", () => {
     const desktops = [desktopRecord("a"), desktopRecord("b")];
     expect(chooseInitialDesktopId(desktops, "zzz", "zzz")).toBe("a");

@@ -623,6 +623,8 @@ export class DesktopStore {
   private isLandingProvisional = false;
   /** The startup read of the desktops failed, so the phone lands home (provisionally) rather than on nothing. */
   private isStartupReadFailed = false;
+  /** The note saying the startup read failed, while it may still be up; a later read that succeeds takes it down. */
+  private startupReadFailureToastId: number | null = null;
   /** The inventory read in flight after the start, which a second ask joins. */
   private inventoryRefresh: Promise<void> | null = null;
   /** The notes a refusal leaves on screen (plan-phone-interface.md's toasts). */
@@ -693,11 +695,11 @@ export class DesktopStore {
    * Tell the user that what they asked for failed with ``error``, in ``failureSentence``'s words for ``whatFailed``
    * (a sentence stem naming it), with the status and the server's own text behind "See details". A call site whose
    * retry is the control just pressed asks for a plain note; any other, and any failure that owes the person help,
-   * shows one that stays.
+   * shows one that stays. Answers the toast's id.
    */
-  private toastFailure(whatFailed: string, error: unknown, { isLasting }: { readonly isLasting: boolean }): void {
+  private toastFailure(whatFailed: string, error: unknown, { isLasting }: { readonly isLasting: boolean }): number {
     const told = failureSentence(describeRequestFailure(error), whatFailed);
-    this.toasts.show(told.message, { isLasting: isLasting || told.isHelpOwed, details: told.details });
+    return this.toasts.show(told.message, { isLasting: isLasting || told.isHelpOwed, details: told.details });
   }
 
   /** Whether this window is viewing somebody else's desktop, in which case the change named by ``action`` is
@@ -1175,6 +1177,10 @@ export class DesktopStore {
     const own = inventory.clients.find((client) => client.id === this.deps.clientId);
     if (own !== undefined) this.takeShownHistory(own.shown_history);
     this.isStartupReadFailed = false;
+    if (this.startupReadFailureToastId !== null) {
+      this.toasts.dismiss(this.startupReadFailureToastId);
+      this.startupReadFailureToastId = null;
+    }
     // A window that never got onto a desktop (the startup read failed, or there was none) gets onto one now, as the
     // start would have put it, and a phone that could only land home provisionally lands.
     if (this.state.activeDesktopId === null) {
@@ -1342,8 +1348,10 @@ export class DesktopStore {
       inventory = await this.deps.api.fetchInventory();
     } catch (error) {
       console.warn("[si] could not read the inventory", error);
-      // Lasting: nothing on screen retries the read, and the desktop stays on "Loading..." after a plain note leaves.
-      this.toastFailure("Could not read the desktops and apps", error, { isLasting: true });
+      // Lasting: the desktop stays empty until a later read of the inventory succeeds, which takes the note down.
+      this.startupReadFailureToastId = this.toastFailure("Could not read the desktops and apps", error, {
+        isLasting: true,
+      });
       this.isStartupReadFailed = true;
       this.landPhone();
       return;
