@@ -1318,18 +1318,27 @@ export function App(): m.Component<AppAttrs> {
     if (row !== null) runLauncherRow(current, row);
   }
 
+  /** A press on a control the size menu hangs off acts on the window at once, which moves the window out from under
+   *  the menu: the menu goes with the press rather than staying where the control was, over whatever lands there. */
+  function closeSizeMenuOf(windowId: string): void {
+    if (openMenu?.kind === "size" && openMenu.windowId === windowId) menu.close();
+  }
+
   function onWindowControl(current: DesktopStore, windowId: string, control: WindowControl, event: MouseEvent): void {
     switch (control) {
       case "minimize":
         current.minimizeWindow(windowId);
         return;
       case "maximize":
+        closeSizeMenuOf(windowId);
         current.setWindowState(windowId, "MAXIMIZED");
         return;
       case "fullscreen":
+        closeSizeMenuOf(windowId);
         current.toggleFullscreen(windowId);
         return;
       case "restore":
+        closeSizeMenuOf(windowId);
         current.toggleMaximized(windowId);
         return;
       case "close":
@@ -1435,7 +1444,7 @@ export function App(): m.Component<AppAttrs> {
       const soloWindowId = current.getSoloWindowId();
       if (soloWindowId !== null) {
         // A pulled-out window's own desktop window: that one window edge to edge, and the banners above it.
-        return m("div", { class: "app-layout flex h-dvh flex-col bg-page" }, [
+        return m("div", { class: "app-layout flex h-dvh flex-col overflow-clip bg-page" }, [
           m(UpdateStalenessBanner),
           m(UpdateNoticeBanner, { store: current }),
           m(SoloView, {
@@ -1491,7 +1500,7 @@ export function App(): m.Component<AppAttrs> {
         {
           ...partAttrs("desktop"),
           class:
-            "app-layout relative flex h-dvh flex-col bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+            "app-layout relative flex h-dvh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
           // A fullscreen window paints over the taskbar's band, which the backdrop otherwise clips (style.css).
           [FULLSCREEN_WINDOW_ATTRIBUTE]: current.isFullscreenShown() ? "" : undefined,
           style: wallpaperStyle,
@@ -1504,7 +1513,8 @@ export function App(): m.Component<AppAttrs> {
             "div",
             {
               [BACKDROP_AREA_ATTRIBUTE]: "",
-              class: "backdrop-area relative min-h-0 flex-1 overflow-hidden",
+              // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
+              class: "backdrop-area relative min-h-0 flex-1 overflow-clip",
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);

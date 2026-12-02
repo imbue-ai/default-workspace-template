@@ -34,7 +34,7 @@ import { ShortcutIcon } from "./ShortcutIcon";
 import { SnapPreview } from "./SnapPreview";
 import { Window } from "./Window";
 import type { WindowControl } from "./TitleBar";
-import { isAppShareable } from "./WindowMenu";
+import { isAppSharedFromTitleBar } from "./WindowMenu";
 
 export interface BackdropAttrs {
   readonly store: DesktopStore;
@@ -123,7 +123,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           // The wallpaper is the app layout's, painted across the whole viewport so the taskbar has
           // something to blur; this layer stays clear of it, except for the band around a letterboxed desktop,
           // whose wallpaper is the stage's.
-          class: "backdrop relative isolate h-full w-full overflow-hidden select-none",
+          // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
+          class: "backdrop relative isolate h-full w-full overflow-clip select-none",
           style:
             letterbox === null
               ? {}
@@ -226,7 +227,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           isTouch: state.modes.isTouch,
                           isMenuOpen: attrs.openMenuWindowId === window.id,
                           hasAppChat: isAppChatOffered && app !== undefined && !app.internal,
-                          hasShare: attrs.isAppShareOffered && isAppShareable(app),
+                          hasShare: attrs.isAppShareOffered && isAppSharedFromTitleBar(app),
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),

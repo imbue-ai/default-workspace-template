@@ -4,7 +4,8 @@
  * trailing ones ending at the right. The standard look is, while the window is focused, the window menu (three
  * dots), Refresh, "Chat about this app" (a speech balloon, on every window of an app that is not internal), and
  * Share (the app's share settings in the Imbue Studio chrome: for the workspace's owner, under a chrome that can
- * open them, on every window of an app that is not internal); the app icon and the title centred over the bar;
+ * open them, on every window of an app built on the workspace, which is neither internal nor part of the
+ * workspace itself); the app icon and the title centred over the bar;
  * then minimize, maximize (fullscreen and restore when maximized: the state control cycles on from maximized to
  * the whole viewport, the Screen spec's L2 layer), and close at the right edge. Share never sits over the centred
  * title (``shareLookOf``): it wears its word beside its glyph where the title leaves room for both, its glyph alone
@@ -21,7 +22,7 @@ import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
-import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { icon, shareIcon } from "@imbue/workspace-ui/src/components/icons";
 import type { AppRecord, WindowState } from "../model/records";
 import type { ChromeSlot, ThemeChrome } from "../model/themes";
 import { appGlyph, glyph } from "./glyphs";
@@ -30,6 +31,8 @@ const CONTROL_GLYPH_SIZE = 14;
 /** The two actions that follow the title: a smaller glyph than the window's own controls wear,
  *  in a box the same size as theirs. */
 const TITLE_ACTION_GLYPH_SIZE = 12;
+/** Share's glyph, a little larger than the other title actions': it matches Imbue Studio's own Share. */
+const SHARE_GLYPH_SIZE = 14;
 /** The app's own tile, taller than any glyph in the bar: it is a picture rather than a mark, and
  *  at a control's size it reads as mud. 20 in a 36 bar leaves 8 above and below. */
 const APP_GLYPH_SIZE = 20;
@@ -52,14 +55,15 @@ const SHARE_CLEARANCE = 8;
 
 /** How far from the bar's leading edge the run that ends in Share reaches, with its glyph alone and with its word:
  *  the bar's inset, the window menu, Refresh and the balloon, then Share. The desktop pair was measured in Chromium
- *  on the standard look (124 and 174.9); the touch pair is the same run with each square control as wide as the
- *  44 touch target its minimum width asks for. */
+ *  on the standard look (124 and 174.9), the labelled run less the 10 that Share's tighter padding and gap
+ *  (``.window-share--labelled``) take off it, plus the 2 its larger glyph adds; the touch pair is the same run with
+ *  each square control as wide as the 44 touch target its minimum width asks for. */
 interface ShareRunWidths {
   readonly glyph: number;
   readonly labelled: number;
 }
-const SHARE_RUN_WIDTHS: ShareRunWidths = { glyph: 124, labelled: 175 };
-const SHARE_TOUCH_RUN_WIDTHS: ShareRunWidths = { glyph: 188, labelled: 223 };
+const SHARE_RUN_WIDTHS: ShareRunWidths = { glyph: 124, labelled: 167 };
+const SHARE_TOUCH_RUN_WIDTHS: ShareRunWidths = { glyph: 188, labelled: 215 };
 
 /** How Share is drawn: with its word, as its glyph alone, or not at all. */
 export type ShareLook = "labelled" | "glyph" | "hidden";
@@ -99,8 +103,8 @@ export interface TitleBarAttrs {
   /** Whether the bar offers "Chat about this app": an app that is not internal, on a machine with an app-chat launch
    *  path (the multiplayer spec, section 9.1); absent reads as not offered. */
   readonly hasAppChat?: boolean;
-  /** Share, where the bar offers it: an app that can be shared on its own (``isAppShareable``), to the
-   *  workspace's owner, under an Imbue Studio chrome that opens its share settings. It carries the bar's width,
+  /** Share, where the bar offers it: an app built on the workspace that can be shared on its own
+   *  (``isAppSharedFromTitleBar``), to the workspace's owner, under an Imbue Studio chrome that opens its share settings. It carries the bar's width,
    *  which is the window's, and whether the client is a touch one, which with the title decide how Share is drawn
    *  (``shareLookOf``); absent reads as not offered. */
   readonly share?: Pick<ShareFitting, "barWidth" | "isTouch">;
@@ -273,10 +277,12 @@ export function TitleBar(): m.Component<TitleBarAttrs> {
                 : control(
                     "share",
                     app === undefined ? SHARE_LABEL : `${SHARE_LABEL} ${app.display_name}`,
-                    icon("share", { size: TITLE_ACTION_GLYPH_SIZE }),
+                    shareIcon(SHARE_GLYPH_SIZE),
                     false,
                     onControl,
-                    { extra: "ml-0.5", text: shareLook === "labelled" ? SHARE_LABEL : undefined },
+                    shareLook === "labelled"
+                      ? { extra: "ml-0.5 window-share--labelled", text: SHARE_LABEL }
+                      : { extra: "ml-0.5" },
                   ),
             ];
           }

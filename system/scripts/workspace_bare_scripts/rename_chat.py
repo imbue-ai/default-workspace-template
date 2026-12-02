@@ -15,8 +15,8 @@ Exit codes:
     1  -- the chat app refused the rename (the reason is printed)
     2  -- the chat app could not be reached or answered no listing
 
-Standard-library only, like ``message_chat.py`` beside it (whose chat-app helpers it imports, as
-``seed_welcome_chat.py`` does), so it runs under a plain ``python3``.
+Standard-library only, like ``message_chat.py`` beside it (whose chat-app helpers it imports),
+so it runs under a plain ``python3``.
 """
 
 from __future__ import annotations
