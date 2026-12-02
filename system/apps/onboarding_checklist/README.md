@@ -44,7 +44,7 @@ port 8070:
   while the frontend is not built (every app's not-built page,
   `app_manifest.failure_pages`) checks to come back on its own.
 - `GET /api/schema`: the OpenAPI document of these routes
-  (`system/libs/app_schema`); the manifest's `api_schema_path`.
+  (the app SDK, `imbue.app_sdk`); the manifest's `api_schema_path`.
 - `GET /_static/app_contract.js`: the shell's browser-side contract module,
   served from this origin as every app serves it.
 - `GET /_static/themes/<path>`: the workspace's theme bundles, served from this

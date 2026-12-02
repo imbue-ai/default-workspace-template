@@ -5,11 +5,12 @@ import html
 import traceback
 from typing import Final
 
-from app_schema.routes import error_response
 from flask import Response
 from flask import request
 from loguru import logger
 from werkzeug.exceptions import HTTPException
+
+from imbue.app_sdk.routes import error_response
 
 # What a page load that failed shows in the workspace frame: a sentence of ours and a Try again, with the server's
 # own text behind "See details" rather than a JSON body filling the frame. Try again is bound from the script, since
