@@ -26,13 +26,13 @@ import type { EngineWorkerClient } from "./workerClient";
 
 const FRAME_SAMPLES = 512;
 const ASSET_BASE = "https://chat.test/assets/voice/";
-const OPTIONS: DictationOptions = { engineId: "moonshine-base", assetBase: ASSET_BASE, preferredDevice: null };
+const OPTIONS: DictationOptions = { engineId: "moonshine-base", assetBase: ASSET_BASE };
 
 class FakeClient implements EngineWorkerClient {
   readonly engineId = "moonshine-base";
   isDead = false;
   readonly jobs: { audio: Float32Array; resolve(text: string): void; reject(error: Error): void }[] = [];
-  load = vi.fn(async (): Promise<"wasm"> => "wasm");
+  load = vi.fn(async (): Promise<void> => undefined);
   transcribe(audio: Float32Array): Promise<TranscriptionResult> {
     return new Promise((resolve, reject) => {
       this.jobs.push({ audio, resolve: (text) => resolve({ text, words: null }), reject });
@@ -207,6 +207,23 @@ describe("dictation", () => {
     pageSpeechModels.engine.mockReturnValue(client);
     expect(defaultDictationDeps().connect(OPTIONS)).toBe(client);
     expect(pageSpeechModels.engine).toHaveBeenCalledWith(OPTIONS);
+  });
+
+  it("hears the workspace on a channel of its own, under the name every build shares", () => {
+    const opened: string[] = [];
+    vi.stubGlobal(
+      "BroadcastChannel",
+      class {
+        constructor(name: string) {
+          opened.push(name);
+        }
+      },
+    );
+    const channel = defaultDictationDeps().createChannel();
+    vi.unstubAllGlobals();
+    expect(channel).not.toBeNull();
+    // Pages of two builds of the chat are open at once during an update, and a start in either stops the other.
+    expect(opened).toEqual(["workspace-voice:dictation"]);
   });
 
   it("leaves the page's port to the engine worker open when it is disposed", async () => {
@@ -415,9 +432,9 @@ describe("describeSpeechModelLoadError", () => {
       message: "The speech engine stopped responding. Try again.",
       canRetry: true,
     });
-    expect(describeSpeechModelLoadError(new EngineLoadError("no WebGPU adapter", null))).toEqual({
+    expect(describeSpeechModelLoadError(new EngineLoadError("the engine ran out of memory", null))).toEqual({
       kind: "engine",
-      message: "The speech model couldn't be loaded: no WebGPU adapter",
+      message: "The speech model couldn't be loaded: the engine ran out of memory",
       canRetry: true,
     });
     expect(describeSpeechModelLoadError("out of memory").message).toBe(
@@ -430,7 +447,7 @@ describe("isSpeechModelLoadProblem", () => {
   it("is true of every way a load of the speech model fails", () => {
     const failures = [
       new EngineLoadError("config.json does not match its pinned SHA-256", "config.json"),
-      new EngineLoadError("no WebGPU adapter", null),
+      new EngineLoadError("the engine ran out of memory", null),
       new EngineWorkerLostError("The speech engine stopped answering"),
       "out of memory",
     ];

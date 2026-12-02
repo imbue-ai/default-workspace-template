@@ -1,0 +1,1 @@
+The composer's mic offers the speech model's 8-bit download on every desktop: before a first dictation its tooltip says `Dictate after a one-time 64 MB download`, where a desktop with WebGPU said 239 MB. The README's Dictation section says every device runs the 8-bit weights on WebAssembly, and no longer describes the `workspace-voice:device` override.

@@ -1032,6 +1032,7 @@ def apply_update(
     sweep_homes: Sequence[Path],
     keep_rollback_point: bool = False,
     pass_scope: Sequence[PassCreation] = (),
+    require_machine: Callable[[str], None] | None = None,
 ) -> int:
     """Land ``merge_ref`` and make the live workspace consistent with it, as one
     atomic, idempotent, rollback-on-failure motion. Returns the process exit
@@ -1052,6 +1053,11 @@ def apply_update(
     flag or without, first discards the previous record's snapshots.
     ``pass_scope`` is the harden pass the merge lands (:func:`read_pass_scope`):
     its ordinary apps and services join the record beside the critical apps.
+
+    ``require_machine`` is called with ``target_ref`` before an update's landing
+    changes anything: it asks the workspace's machine for the doorway that release
+    names, and raises :class:`ApplyPreconditionError` when the machine does not
+    take it. An apply that resumes an interrupted one does not ask again.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
@@ -1096,6 +1102,7 @@ def apply_update(
 
     assert_clean_tree(repo_root, runner)
 
+    is_resumed = marker is not None
     if marker is None:
         marker = ApplyMarker(
             dri_agent=os.environ.get(ENV_DRI_AGENT, ""),
@@ -1134,6 +1141,10 @@ def apply_update(
         _refuse_a_merge_that_leaves_an_update_rolled_back(
             target_ref, merge_ref, repo_root, runner
         )
+        # An interrupted apply asked before it began, and has to be free to finish
+        # whatever the machine answers now.
+        if require_machine is not None and not is_resumed:
+            require_machine(target_ref)
     # A fresh apply replaces whatever rollback point the last one kept: its copies
     # describe a tree this apply is about to move past. A resumed apply already
     # did this on its first run, and its own copies now live where the old ones did.

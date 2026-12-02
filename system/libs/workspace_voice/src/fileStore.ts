@@ -14,8 +14,8 @@ export interface PinnedFileStore {
   read(url: string): Promise<ArrayBuffer | null>;
   /** Keep ``bytes`` under ``url`` for next time; a store that cannot keeps nothing and says so. */
   write(url: string, bytes: ArrayBuffer): Promise<void>;
-  /** Drop every entry whose URL starts with ``prefix`` and is not in ``keep``: the engine's other variants, and
-   *  its files at an earlier commit. */
+  /** Drop every entry whose URL starts with ``prefix`` and is not in ``keep``: the engine's files at an earlier
+   *  commit, and any the registry no longer pins. */
   prune(prefix: string, keep: ReadonlySet<string>): Promise<void>;
 }
 
