@@ -1448,3 +1448,29 @@ If Step 1 finds uncommitted changes, do not stop the update for them: commit the
 When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `resolve-target` command. If the app cannot be reached for anything else during this run, that is not a fault.\
 """)
     assert staged.chat_creates() == []
+
+
+def test_update_now_records_the_started_recurrences_chat_and_id_in_its_start(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    _start(staged)
+
+    last_start = _last_start(staged)
+    assert {
+        key: last_start[key]
+        for key in (
+            "outcome",
+            "chat_agent_name",
+            "display_name",
+            "chat_id",
+            "agent_id",
+            "recurrence_id",
+        )
+    } == {
+        "outcome": "CREATED",
+        "chat_agent_name": "Updates",
+        "display_name": "Updates",
+        "chat_id": STAGED_UPDATE_RECURRENCE["chat_id"],
+        "agent_id": STAGED_UPDATE_RECURRENCE["agent_id"],
+        "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
+    }
