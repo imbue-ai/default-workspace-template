@@ -20,6 +20,14 @@ target release's own copy (or the local one, when the ref predates the skill).
 - **Step 3a's ceiling re-check** must stay: it is the only ceiling check that
   runs on a workspace arriving from a template that predates the ceiling (see
   `version-ceiling.md`).
+- **Step 3a's `update-machine` must stay in Step 3**, after the ceiling
+  re-check and before anything else, and the apply must keep asking the
+  machine itself. A workspace arriving from a template that predates the step
+  runs it only because the target's flow has it, and it reads the doorway
+  version from the target ref, never from the workspace's tree. The apply's
+  own ask is what holds a landing to it when a pass reaches the apply without
+  the step: a lead that skipped it, or a kept pass that is landed long after
+  it asked.
 - **`/tmp/update-self-target.json` is written by the local copy and read by the
   target's prose**, so its writer can be several releases older or newer than
   its reader. Only `ref` is guaranteed; a version predating the file does not
@@ -41,6 +49,14 @@ target release's own copy (or the local one, when the ref predates the skill).
   staged copy exits 75 on every subcommand there, so the command it prints for
   that verdict runs the local copy, and is skipped when the local copy
   predates `run-status`.
+- **Every prose path outside this skill's own directory uses the staged copy**
+  from Step 3 on, in SKILL.md and in every reference (a test holds the prose to
+  this, and to naming only paths `stage-shared-prose` stages:
+  `STAGED_PROSE_PATHS` in `update_self.py`). A bare `.agents/shared/...` path
+  resolves to the workspace's own tree, which may predate the file, or hold an
+  older one that contradicts this flow. Steps 1-2 run before anything is staged
+  and name the workspace's copies. Scripts are not staged this way: the ones
+  this skill needs from outside are mirrored into its package.
 - **The task-file template keeps `lead_agent` and `finish_report_path`** (a
   test holds this too): an older workspace's lead follows the staged prose but
   launches with its own `launch-task/create_worker.py`, which may predate
@@ -62,25 +78,27 @@ target release's own copy (or the local one, when the ref predates the skill).
 
 ## The scheduled entry: a pinned target and ceiling
 
-The Imbue Studio app starts every pass with one message, scheduled or pressed,
-that names the target and the app's ceiling, so the lead never has to reach the
-app (which may be closed, on a laptop that is asleep). The app writes that
-message and the template only reads it, from Steps 1 and 2 of the workspace's
+Every pass the workspace's update dispatcher or the Imbue Studio app starts
+begins with one message, scheduled or pressed, that names the target and the
+ceiling, so the lead never has to work either out. The dispatcher writes that
+message (a desktop app from before the workspace's update routes writes its
+own), and the skill only reads it, from Steps 1 and 2 of the workspace's
 *local* copy, so it is a contract with every release's Steps 1 and 2:
 
 - **Step 2 must honor the pin in every version.** One that knows the pin reads
   its `Ceiling:`, and a `Target:` the user chose, into `resolve-target`. One
   that predates the pin follows the message's own instruction to append
   `--ceiling <ref>` to `resolve-target`, so `--ceiling` must stay an accepted
-  spelling of `--app-version`. Neither kind asks the app, and Step 3a's
-  re-check passes the same pin.
+  spelling of `--app-version`. Neither kind looks the ceiling up anywhere
+  else, and Step 3a's re-check passes the same pin.
 - **Step 1 must never stop to ask.** Nobody may be watching a pass, so a future
   Step 1 must keep taking an abandoned lease over by rule and saving a dirty
   tree as one commit rather than refusing it.
 
 The `--ceiling` instruction exists only for the Step 2 copies that predate the
-pin; the app drops it once the oldest release it updates from reads the pin
-itself.
+pin; the dispatcher's message drops it (`OLD_STEP_TWO_INSTRUCTION_TEMPLATE` in
+`workspace_update_control/protocol.py`) once the oldest release that is updated
+in place reads the pin itself.
 
 ## What the apply must tolerate
 
@@ -103,6 +121,14 @@ for it (`footprint-ranges` finds it by its subject alone), but the commits
 other chats made during the pass do not. A tool that walks the first-parent
 line to list the workspace's own commits misses them; find them through the
 second parent of a catch-up merge instead.
+
+## What the what's-new listing assumes of each release
+
+`changelog-entries` runs from the target's copy against a base of any age and
+lists the target's section of each release newer than the base's nearest
+`minds-v*` tag. So every `minds-v*` tag's `CHANGELOG.md` holds its own section
+under an empty `[Unreleased]`: a release without one shows nothing for itself,
+and an `[Unreleased]` line left in a tag is shown again with the next release.
 
 ## Trust
 

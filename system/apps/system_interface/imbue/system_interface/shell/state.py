@@ -23,9 +23,6 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import field_validator
 from watchdog.observers.api import BaseObserver
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import participant_key_of
-from workspace_layout.identity import visiting_user_id
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import requester_spelling
 from workspace_layout.primitives import ClientId
@@ -50,6 +47,9 @@ from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.identity import visiting_user_id
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.system_interface.avatar.catalog import AvatarCatalogStore
@@ -273,8 +273,8 @@ class ShellState(MutableModel):
         )
         theme_watch.start()
         self._theme_watch = theme_watch
-        # The profile snapshot is written from outside the workspace (the Imbue Studio desktop or
-        # the web chrome, over exec), so a change announces itself only through this watch: every
+        # The profile snapshot's content comes from a client outside the workspace (the Imbue Studio
+        # desktop or the hosted web client), so a change announces itself only through this watch: every
         # page then re-fetches its resolved keybindings. The directory is made first so the watch
         # can start before any client has written a snapshot.
         snapshot_path = self.repo_root / SNAPSHOT_RELATIVE_PATH
@@ -493,6 +493,7 @@ class ShellState(MutableModel):
         choice = choose_show_target(self._client_desktop_view(desktop, client_id), others, app, path, showing, repoint)
         shown_on = self.get_desktop(choice.desktop_id)
         is_raised_in_own_window = False
+        raised_at: WindowPath | None = None
         if choice.window is None:
             request = WindowOpenRequest(
                 app=app, path=path, client_id=client_id, if_present=IfPresent.NEW, minimized=is_minimized
@@ -500,7 +501,9 @@ class ShellState(MutableModel):
             window_id = self.open_window(shown_on.id, request, requester).window.id
         else:
             window_id = choice.window.id
-            if choice.outcome is not ShowOutcome.RAISED:
+            if choice.outcome is ShowOutcome.RAISED:
+                raised_at = choice.window.path
+            else:
                 # As a ``navigate`` does: an independent window moves for this client alone, a linked one for everyone.
                 self.report_window_location(shown_on.id, window_id, client_id, path, choice.window.title)
             is_raised_in_own_window = placement_of(
@@ -513,6 +516,7 @@ class ShellState(MutableModel):
             window_id=window_id,
             outcome=choice.outcome,
             is_raised_in_own_window=is_raised_in_own_window,
+            raised_at=raised_at,
         )
 
     def launch(self, desktop_id: str, request: LaunchRequest) -> LaunchOutcome:

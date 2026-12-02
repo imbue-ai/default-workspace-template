@@ -1,7 +1,7 @@
 """Imbue Studio's commands in this workspace still answer the way the app runs them.
 
 The Imbue Studio app runs scripts of this template inside the workspace (sending a chat a
-message, seeding the welcome chat, collecting a bug report, ...). Which ones, with what
+message, collecting a bug report, listing background tasks, ...). Which ones, with what
 arguments, and what it reads back is the app's workspace command contract,
 ``apps/minds/imbue/minds/workspace_programs/workspace_command_contract.py`` in mngr, published
 beside it as ``workspace_command_contract.json``, which ``system/scripts/fetch_mngr_assets.sh``
