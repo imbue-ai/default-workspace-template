@@ -1029,22 +1029,29 @@ def pending_dispatched_chat(
     return unrecorded
 
 
+def dispatched_chat_lead(
+    agents: Sequence[Mapping[str, str]], dispatched: DispatchedChat
+) -> Mapping[str, str] | None:
+    """The dispatched chat's lead: the agent of the dispatch's recurrence when it has one, and an agent of another
+    recurrence never; else the chat by its name or its id. None when none is listed."""
+    if dispatched.recurrence_id:
+        return _find_recurrence_agent(agents, dispatched.recurrence_id)
+    # CLEANUP: look up a dispatch with no recurrence id only among agents with none, as an agent with one is then
+    # another run's, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats.
+    return find_chat(agents, dispatched.chat_agent_name, dispatched.chat_id)
+
+
 def _is_dispatched_chat_over(
     agents: Sequence[Mapping[str, str]], dispatched: DispatchedChat
 ) -> bool:
-    """Whether the dispatched chat's lead has ended, or its chat is gone: by the recurrence id when the dispatch
-    has one, and an agent of another recurrence is never its lead."""
-    recurrence_id = dispatched.recurrence_id
-    if recurrence_id:
-        lead = _find_recurrence_agent(agents, recurrence_id)
+    """Whether the dispatched chat's lead has ended, or its chat is gone."""
+    lead = dispatched_chat_lead(agents, dispatched)
+    if dispatched.recurrence_id:
         return is_agent_ended(lead) and not is_recurrence_between_agents(
-            agents, recurrence_id
+            agents, dispatched.recurrence_id
         )
-    # CLEANUP: look up a dispatch with no recurrence id only among agents with none, as an agent with one is then
-    # another run's, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats.
-    listed = find_chat(agents, dispatched.chat_agent_name, dispatched.chat_id)
-    is_deleted = listed is None and bool(dispatched.chat_id)
-    return is_deleted or (listed is not None and is_agent_ended(listed))
+    is_deleted = lead is None and bool(dispatched.chat_id)
+    return is_deleted or (lead is not None and is_agent_ended(lead))
 
 
 def _display_version(ref: str) -> str:

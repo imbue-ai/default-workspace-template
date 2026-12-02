@@ -942,6 +942,32 @@ def test_the_version_a_start_named_is_read_from_its_dispatch_and_not_told_by_a_t
     assert (state.run.target_ref, state.run.override_ref) == (_CEILING, _CEILING)
 
 
+def test_a_dispatched_recurrence_is_read_from_its_own_agent_and_not_from_another_chat_under_its_name(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The user renamed the Updates chat, and another chat took the name: the recurrence's own agent is the one that
+    waits on the user, in its own chat."""
+    _write_dispatch(
+        staged, _NOW - 60.0, chat_agent_name="Updates", recurrence_id=_RECURRENCE_ID
+    )
+    own_agent = {
+        **_agent(
+            "my-updates", "WAITING", _LEAD_ID, chat_id=_CHAT_ID, turn_ended_at=_NOW - 600.0
+        ),
+        "labels.recurrence_id": _RECURRENCE_ID,
+    }
+    another_chat = _agent("Updates", "RUNNING", f"agent-{uuid4().hex}")
+
+    state = _read(
+        staged,
+        read_agents=_listing(own_agent, another_chat),
+        read_busy_agents=_nobody_is_busy,
+    )
+
+    assert state.activity is UpdateActivity.WAITING
+    assert state.run is not None and state.run.chat_id == _CHAT_ID
+
+
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
     staged: StagedUpdateWorkspace,
 ) -> None:
