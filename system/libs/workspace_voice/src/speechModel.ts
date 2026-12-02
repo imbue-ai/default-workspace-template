@@ -25,7 +25,7 @@ import type { EngineLoadProbe, EngineTransport } from "./engineTransport";
 import { engineSpec } from "./engines";
 import type { EngineId } from "./engines";
 import type { TranscriptionResult } from "./speechEngine";
-import { readStudioVoiceBridge } from "./studioBridge";
+import { findStudioVoiceBridge } from "./studioBridge";
 import type { PageDictationOptions } from "./support";
 import type { EngineWorkerClient, PortFactory } from "./workerClient";
 import {
@@ -96,15 +96,15 @@ export interface SpeechModelsDeps {
 
 export const SPEECH_MODEL_CHANNEL_NAME = "workspace-voice:speech-model";
 
-/** The page's speech models as a page runs them. This is the one place the library looks at the page's global
- *  for an embedding app's bridge. */
+/** The page's speech models as a page runs them. This is the one place the library looks at the page's global,
+ *  and up from it through the windows the page is framed in, for an embedding app's bridge. */
 export function defaultSpeechModelsDeps(): SpeechModelsDeps {
   const pageWorker = pageWorkerTransport({
     isShared: isEngineWorkerShared(),
     probeDownload: (options) => probeEngineDownload(options),
     openPort: openEngineWorkerPort,
   });
-  const bridge = readStudioVoiceBridge(globalThis);
+  const bridge = findStudioVoiceBridge(globalThis);
   return {
     queryClient: getVoiceQueryClient(),
     chooseTransport: (engineId) =>

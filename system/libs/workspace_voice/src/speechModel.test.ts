@@ -1445,4 +1445,16 @@ describe("the page's own speech models", () => {
     studio.describes[1].answer({ offered: false, reason: "shared_workspace" });
     expect(await refused).toBe(deps.pageWorker);
   });
+
+  it("ask the bridge of the window above the page, when the page's own window was given none", async () => {
+    // A chat page under the chat's root: the app left the page's window without a bridge, and gave the root one.
+    const studio = fakeStudioBridge();
+    const root: Record<string, unknown> = { imbueStudioVoice: studio.bridge };
+    root.parent = root;
+    vi.stubGlobal("parent", root);
+    const chosen = defaultSpeechModelsDeps().chooseTransport(ENGINE_ID);
+    expect(studio.describes.length).toBe(1);
+    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    expect((await chosen).kind).toBe("studio");
+  });
 });
