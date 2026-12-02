@@ -797,24 +797,36 @@ def _lease_recurrence_id(lease: UpdateLease) -> str:
     return lease["frontmatter"].get(LEASE_RECURRENCE_ID_KEY) or ""
 
 
+def _is_lease_holder_there(
+    lease: UpdateLease, agents: Sequence[Mapping[str, str]]
+) -> bool:
+    """Whether the agent that took the lease is still there: an agent of the lease's recurrence the chat has not
+    moved on from, when tk stamped one, else an agent the lease names. One that names no holder counts as there."""
+    recurrence_id = _lease_recurrence_id(lease)
+    if recurrence_id:
+        holder = _find_recurrence_agent(agents, recurrence_id)
+        return holder is not None and not is_agent_ended(holder)
+    holders = _lease_holders(lease)
+    # CLEANUP: match a lease with no recurrence id only to agents with none, as it is then another run's, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships tk that stamps leases.
+    return not holders or any(
+        not is_agent_ended(agent) and _agent_identities(agent) & holders
+        for agent in agents
+    )
+
+
 def is_update_lease_held(
     agents: Sequence[Mapping[str, str]] | None, agent_environment: AgentEnvironment
 ) -> bool:
     """Whether an ``updating workspace`` lease is held by an agent that is still there.
 
     A lease whose holder has ended is abandoned, and the update's lead takes it over by the
-    skill's own rule. One that names no holder, or a listing that could not be read, counts as held.
+    skill's own rule. A listing that could not be read counts as held.
     """
     for lease in _open_update_leases(agent_environment):
         if lease["title"] != _UPDATE_LEASE_TITLE:
             continue
-        holders = _lease_holders(lease)
-        if agents is None or not holders:
-            return True
-        if any(
-            not is_agent_ended(agent) and _agent_identities(agent) & holders
-            for agent in agents
-        ):
+        if agents is None or _is_lease_holder_there(lease, agents):
             return True
     return False
 

@@ -1561,3 +1561,45 @@ def test_closing_out_a_run_with_no_recurrence_id_releases_by_its_lead_and_leaves
     assert ["stop", _WORKER] in staged.recorded_calls()
     closes = [call[1] for call in staged.recorded_calls() if call[:1] == ["close"]]
     assert closes == ["w-1"]
+
+
+@pytest.mark.parametrize(
+    ("lease_recurrence_id", "agents", "is_held"),
+    [
+        # Its recurrence's agent is live and not archived.
+        (
+            _RUN_RECURRENCE_ID,
+            [_listed("my-updates", "WAITING", _RUN_RECURRENCE_ID)],
+            True,
+        ),
+        # Only an archived agent carries it, though the live Updates agent has the name the lease says.
+        (
+            _RUN_RECURRENCE_ID,
+            [
+                _listed(
+                    "Updates-archived", "WAITING", _RUN_RECURRENCE_ID, is_archived=True
+                ),
+                _listed("Updates", "RUNNING", "recurrence-agent-next"),
+            ],
+            False,
+        ),
+        # Its recurrence's agent has stopped.
+        (
+            _RUN_RECURRENCE_ID,
+            [_listed("Updates", "STOPPED", _RUN_RECURRENCE_ID)],
+            False,
+        ),
+        # A lease with no id is held by name.
+        ("", [_listed("Updates", "RUNNING", "recurrence-agent-next")], True),
+    ],
+    ids=("live_carrier", "only_archived_carrier", "ended_carrier", "no_id_by_name"),
+)
+def test_a_lease_with_a_recurrence_id_is_held_only_while_an_unarchived_agent_of_it_is_there(
+    staged: StagedUpdateWorkspace,
+    lease_recurrence_id: str,
+    agents: list[dict[str, str]],
+    is_held: bool,
+) -> None:
+    staged.write_lease("w-1", _held_by("Updates"), recurrence_id=lease_recurrence_id)
+
+    assert dispatcher.is_update_lease_held(agents, AgentEnvironment()) is is_held
