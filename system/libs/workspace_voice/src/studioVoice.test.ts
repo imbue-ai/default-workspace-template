@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { StudioVoiceRequest } from "./studioBridge";
-import { openStudioVoicePort } from "./studioPort";
-import { fakeStudioBridge } from "./testing/studioBridge";
+import { openStudioVoicePort, studioVoiceLinkOf } from "./studioVoice";
+import type { StudioVoiceChannel, StudioVoiceRequest } from "./studioVoice";
+import { fakeStudioService } from "./testing/studioService";
 import type { EngineWorkerPort } from "./workerClient";
 import type { WorkerMessage } from "./workerProtocol";
 
@@ -9,11 +9,12 @@ const REQUEST: StudioVoiceRequest = {
   protocol: 1,
   engine: { id: "moonshine-base", repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" },
 };
+const VOICE_ID = /^[a-f0-9]{32}$/;
 
-/** A port over a fake bridge, with everything it hands its owner recorded. */
-function open() {
-  const studio = fakeStudioBridge();
-  const port = openStudioVoicePort(studio.bridge, REQUEST);
+/** A port over a fake service, with everything it hands its owner recorded. */
+function open(channel?: StudioVoiceChannel) {
+  const studio = fakeStudioService();
+  const port = openStudioVoicePort(studioVoiceLinkOf(channel ?? studio.channel), REQUEST);
   const heard: WorkerMessage[] = [];
   const errors: string[] = [];
   port.onmessage = (event) => void heard.push(event.data);
@@ -25,12 +26,58 @@ async function settled(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 }
 
-describe("a port over the studio voice bridge", () => {
-  it("connects for the request it was given, and hands on what the service says", async () => {
+describe("a page's link to an app's speech service", () => {
+  it("is one per channel, so two engines' ports share the channel's handlers", () => {
+    const studio = fakeStudioService();
+    expect(studioVoiceLinkOf(studio.channel)).toBe(studioVoiceLinkOf(studio.channel));
+  });
+
+  it("asks under an id it draws, and hands each answer to the ask whose id it names", async () => {
+    const studio = fakeStudioService();
+    const link = studioVoiceLinkOf(studio.channel);
+    const first = link.describe(REQUEST, 5000);
+    const second = link.describe(REQUEST, 5000);
+    expect(studio.describes.map((asked) => asked.request)).toEqual([REQUEST, REQUEST]);
+    const [firstId, secondId] = studio.describes.map((asked) => asked.callId);
+    expect(firstId).toMatch(VOICE_ID);
+    expect(secondId).toMatch(VOICE_ID);
+    expect(firstId).not.toBe(secondId);
+    studio.describes[1].answer({ offered: false, reason: "disabled" });
+    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    expect(await first).toEqual({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    expect(await second).toEqual({ offered: false, reason: "disabled" });
+  });
+
+  it("stops waiting for an answer to a describe after the time it is given, and takes a late one for nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const studio = fakeStudioService();
+      let answered: unknown = "still asking";
+      void studioVoiceLinkOf(studio.channel)
+        .describe(REQUEST, 5000)
+        .then((offer) => {
+          answered = offer;
+        });
+      await vi.advanceTimersByTimeAsync(4999);
+      expect(answered).toBe("still asking");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answered).toBeNull();
+      studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answered).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a port to an app's speech service", () => {
+  it("connects under an id of its own for the request it was given, and hands on what the service says", async () => {
     const { studio, heard, errors } = open();
     await settled();
     expect(studio.connects.length).toBe(1);
     expect(studio.connection().request).toEqual(REQUEST);
+    expect(studio.connection().connectionId).toMatch(VOICE_ID);
     studio.connection().accept();
     await settled();
     studio.connection().say({ type: "hello", loaded: null });
@@ -42,7 +89,26 @@ describe("a port over the studio voice bridge", () => {
     expect(errors).toEqual([]);
   });
 
-  it("keeps what the page posts until the connection is made, then sends it in order, and the rest at once", async () => {
+  it("hears only its own connection's messages", async () => {
+    const studio = fakeStudioService();
+    const link = studioVoiceLinkOf(studio.channel);
+    const one = openStudioVoicePort(link, REQUEST);
+    const other = openStudioVoicePort(link, REQUEST);
+    const heardByOne: WorkerMessage[] = [];
+    const heardByOther: WorkerMessage[] = [];
+    one.onmessage = (event) => void heardByOne.push(event.data);
+    other.onmessage = (event) => void heardByOther.push(event.data);
+    await settled();
+    const [first, second] = studio.connects;
+    first.accept();
+    second.accept();
+    first.say({ type: "hello", loaded: null });
+    second.say({ type: "loading" });
+    expect(heardByOne).toEqual([{ type: "hello", loaded: null }]);
+    expect(heardByOther).toEqual([{ type: "loading" }]);
+  });
+
+  it("keeps what the page posts until the connection is answered, then sends it in order, and the rest at once", async () => {
     const { studio, port } = open();
     const audio = new Float32Array([1, 2, 3]).buffer;
     port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" });
@@ -55,7 +121,7 @@ describe("a port over the studio voice bridge", () => {
       { type: "load", engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" },
       { type: "transcribe", id: 1, audio },
     ]);
-    // The bridge copies what it is handed, so the buffer goes as it is and stays the page's.
+    // Every hop copies what it is handed, so the buffer goes as it is and stays the page's.
     expect(audio.byteLength).toBe(12);
     const next = new Float32Array(4).buffer;
     port.postMessage({ type: "transcribe", id: 2, audio: next }, [next]);
@@ -71,43 +137,20 @@ describe("a port over the studio voice bridge", () => {
     await settled();
     expect(errors).toEqual(["The speech service refused the connection (shared_workspace)"]);
     expect(heard).toEqual([]);
+    expect(studio.connection().posted).toEqual([]);
   });
 
-  it("tells a connect that fails, throws, or answers with neither a connection nor a refusal the same way", async () => {
-    const rejected = open();
-    await settled();
-    rejected.studio.connection().reject(new Error("the app went away"));
-    await settled();
-    expect(rejected.errors).toEqual(["The speech service could not be reached (the app went away)"]);
-
-    const throwing = fakeStudioBridge();
-    throwing.bridge.connect = () => {
-      throw new Error("no such channel");
+  it("tells a connect that cannot be sent as a service that cannot be reached", async () => {
+    const studio = fakeStudioService();
+    const refusing: StudioVoiceChannel = {
+      ...studio.channel,
+      send: () => {
+        throw new Error("no such channel");
+      },
     };
-    const thrownErrors: string[] = [];
-    const thrownPort = openStudioVoicePort(throwing.bridge, REQUEST);
-    thrownPort.onerror = (event) => void thrownErrors.push(event.message);
+    const { errors } = open(refusing);
     await settled();
-    expect(thrownErrors).toEqual(["The speech service could not be reached (no such channel)"]);
-
-    const answers: unknown[] = [
-      undefined,
-      null,
-      "ok",
-      {},
-      { ok: true },
-      { ok: true, post: () => undefined },
-      { ok: 1 },
-    ];
-    for (const answer of answers) {
-      const malformed = open();
-      await settled();
-      malformed.studio.connection().answer(answer);
-      await settled();
-      expect(malformed.errors, JSON.stringify(answer)).toEqual([
-        "The speech service answered the connection with something unreadable",
-      ]);
-    }
+    expect(errors).toEqual(["The speech service could not be reached (no such channel)"]);
   });
 
   it("takes an app that never answers the connect for one that cannot be reached, ten seconds on", async () => {
@@ -119,11 +162,11 @@ describe("a port over the studio voice bridge", () => {
       expect(silent.errors).toEqual([]);
       await vi.advanceTimersByTimeAsync(1);
       expect(silent.errors).toEqual(["The speech service did not answer the connection"]);
-      // An answer that comes after all is let go rather than used.
+      // The connection the app may still make is let go, and an answer that comes after all is not used.
+      expect(silent.studio.connection().isClosedByPage).toBe(true);
       silent.studio.connection().accept();
       await vi.advanceTimersByTimeAsync(0);
       expect(silent.studio.connection().posted).toEqual([]);
-      expect(silent.studio.connection().isClosedByPage).toBe(true);
 
       // A service that answers and speaks in time, or a page that lets go first, leaves no timer behind.
       const prompt = open();
@@ -222,18 +265,16 @@ describe("a port over the studio voice bridge", () => {
     connected.studio.connection().close("service_exited");
     connected.studio.connection().close("service_exited");
     expect(connected.errors).toEqual(["The speech service closed the connection (service_exited)"]);
-    expect(connected.studio.connection().isClosedByPage).toBe(true);
 
     // Ended before the app has answered the connect: what was waiting to be sent is never sent.
     const early = open();
     early.port.postMessage({ type: "load", engineId: "moonshine-base", assetBase: "" });
     await settled();
-    early.studio.connection().close("port_closed");
+    early.studio.connection().close("idle");
     early.studio.connection().accept();
     await settled();
-    expect(early.errors).toEqual(["The speech service closed the connection (port_closed)"]);
+    expect(early.errors).toEqual(["The speech service closed the connection (idle)"]);
     expect(early.studio.connection().posted).toEqual([]);
-    expect(early.studio.connection().isClosedByPage).toBe(true);
   });
 
   it("closes the connection when the page lets the port go, without an error, even before the app has answered", async () => {
@@ -251,24 +292,27 @@ describe("a port over the studio voice bridge", () => {
     const early = open();
     await settled();
     early.port.close?.();
-    expect(early.studio.connection().isClosedByPage).toBe(false);
+    expect(early.studio.connection().isClosedByPage).toBe(true);
     early.studio.connection().accept();
     await settled();
-    expect(early.studio.connection().isClosedByPage).toBe(true);
     expect(early.errors).toEqual([]);
+
+    // A port let go before it had begun to connect asks for nothing.
+    const unborn = open();
+    unborn.port.close?.();
+    await settled();
+    expect(unborn.studio.connects).toEqual([]);
   });
 
-  it("takes a message the bridge cannot carry, such as audio already moved elsewhere, for the port's error and never throws", async () => {
-    /** A bridge whose connection copies what it is handed, as the real one does: a moved buffer cannot be. */
+  it("takes a message the contract cannot carry, such as audio already moved elsewhere, for the port's error and never throws", async () => {
+    /** A channel that copies what it is handed, as posting a message does: a moved buffer cannot be. */
     const copying = () => {
-      const studio = fakeStudioBridge();
-      const connect = studio.bridge.connect;
-      studio.bridge.connect = async (request, onMessage, onClose) => {
-        const answer = await connect(request, onMessage, onClose);
-        if (!answer.ok) return answer;
-        return { ...answer, post: (message) => answer.post(structuredClone(message)) };
+      const studio = fakeStudioService();
+      const channel: StudioVoiceChannel = {
+        ...studio.channel,
+        send: (type, payload) => studio.channel.send(type, structuredClone(payload)),
       };
-      const port = openStudioVoicePort(studio.bridge, REQUEST);
+      const port = openStudioVoicePort(studioVoiceLinkOf(channel), REQUEST);
       const errors: string[] = [];
       port.onerror = (event) => void errors.push(event.message);
       return { studio, port, errors };

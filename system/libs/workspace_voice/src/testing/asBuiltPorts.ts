@@ -7,8 +7,8 @@
  */
 
 import type { EngineId } from "../engines";
-import type { StudioVoiceBridge, StudioVoiceRequest } from "../studioBridge";
-import { openStudioVoicePort } from "../studioPort";
+import { openStudioVoicePort, studioVoiceLinkOf } from "../studioVoice";
+import type { StudioVoiceChannel, StudioVoiceRequest } from "../studioVoice";
 import type { PortFactory } from "../workerClient";
 import { openEngineWorkerPort } from "../workerClient";
 
@@ -16,9 +16,9 @@ export interface PortSource {
   readonly openPort: PortFactory;
 }
 
-export function studioPortSource(bridge: StudioVoiceBridge, request: StudioVoiceRequest): Promise<PortSource> {
+export function studioPortSource(channel: StudioVoiceChannel, request: StudioVoiceRequest): Promise<PortSource> {
   return new Promise((resolve) => {
-    resolve({ openPort: () => openStudioVoicePort(bridge, request) });
+    resolve({ openPort: () => openStudioVoicePort(studioVoiceLinkOf(channel), request) });
   });
 }
 

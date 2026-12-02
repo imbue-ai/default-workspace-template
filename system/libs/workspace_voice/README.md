@@ -39,9 +39,9 @@ is the one surface that uses it.
   for a page that runs the engine in its own worker: the engine's pinned files,
   looked for in the page's own Cache Storage, with the size the download would
   be. Presence alone; the load checks every file again.
-- `src/engineTransport.ts`, `src/studioBridge.ts`, `src/studioPort.ts`: where
-  the engine protocol goes, and the one other place it can go than the page's
-  own worker; see [Where the engine runs](#where-the-engine-runs).
+- `src/engineTransport.ts`, `src/studioVoice.ts`: where the engine protocol
+  goes, and the one other place it can go than the page's own worker; see
+  [Where the engine runs](#where-the-engine-runs).
 - `src/speechModel.ts`: the page's speech models, one managed load per engine
   held in a TanStack Query cache (`@tanstack/query-core`). A surface observes
   an engine's load, asks for it (one load runs however many ask, and a load in
@@ -103,80 +103,77 @@ the scheduler, a composer) is the same on either of the two:
 A page in a plain browser, or on a phone, has only the first, and behaves
 exactly as it did before the second existed.
 
-### The bridge
+### The app's service
 
 An embedding app (Imbue Studio's desktop app; the studio voice service design in
-the mngr repository) offers its engine by putting an object on the page's
-global, `window.imbueStudioVoice`. `src/studioBridge.ts` has its shape and the
-reader, which takes nothing on trust: it accepts only an object whose `version`
-is `1` and whose `describe` and `connect` are functions.
-
-The page looks for the bridge on its own window and then, finding none, up its
-chain of parent windows to the top, and uses the nearest one it can read
-(`findStudioVoiceBridge`):
-
-- It has to look up because the app can leave a page's own window without one.
-  Electron gives a frame no bridge when the frame's parent, a page of the same
-  origin, touched the frame's window before its document had loaded. The chat's
-  root does that to every chat page as it relays messages to the frames it
-  holds, so in the app a chat page has none, and the root above it has.
-- The page's own bridge wins when it has one. A window of another origin cannot
-  be read (the read throws) and counts as having none, and the walk goes on past
-  it. What is on a window but is not a bridge this library reads is passed over.
-- The app decides whom to serve by the frame whose bridge is called. The window
-  the page borrows from is a page of the same origin, and so of the same
-  workspace, so the answer is the one the page would have had.
-- In a plain browser no window has a bridge, and nothing else changes. The walk
-  costs two property reads for each window from the page up to the top (the
-  bridge's name, then the window's parent), once, when the page's speech models
-  are first made.
-- A connection made through another window's bridge is held by that window,
-  which may outlive the page: the chat's root keeps a few chat pages and
-  destroys the rest. So the page closes its connections to the app's engine
-  when it goes, on its own `pagehide`, which a frame's window is told as its
-  iframe is taken out of the document (checked in Electron 45.1.0 and Chrome
-  158, where it also reaches a frame inside the one removed). What was pending
-  on such a connection fails as lost and is not held against the app's engine:
-  no load falls back for it, and no job counts as one the engine lost. Nothing
-  tried again on the page's way out opens another: the page connects anew only
-  once it is asked for the model again, or a composer mounts on it, as happens
-  to a page the browser brings back.
+the mngr repository) offers its engine through the embed contract, version 21.
+The page asks with four of its messages and hears four back, relayed by the
+workspace's shell and the chat's root to the app and back. The page sends and
+hears them through two functions its app hands in, the chat's `sendToEmbedder`
+and `setEmbedderMessageHandler`, as a `StudioVoiceChannel` in
+`src/studioVoice.ts`, and calls no `postMessage` for them itself.
 
 ```ts
-interface StudioVoiceBridge {
-  readonly version: 1;
-  describe(request: StudioVoiceRequest): Promise<StudioVoiceOffer>;
-  connect(
-    request: StudioVoiceRequest,
-    onMessage: (message: unknown) => void,
-    onClose: (reason: string) => void,
-  ): Promise<StudioVoiceConnection | StudioVoiceRefusal>;
+interface StudioVoiceAccess {
+  readonly channel: StudioVoiceChannel; // the contract's eight types, a send, and a handler per type
+  isOffered(): boolean | Promise<boolean>;
 }
 ```
 
-- `describe` starts nothing. The page sends the version of the engine protocol
+- The chat's page hands its speech models a `StudioVoiceAccess` with
+  `offerStudioVoice` (`src/speechModel.ts`) before they are first made. A page
+  whose app hands in none runs every engine in its own worker.
+- `isOffered` is the app's word, through the shell's handshake, that it
+  transcribes speech (`transcribesSpeech`), together with the page's own
+  knowledge that the contract module it was built with knows the voice types. A
+  page that is told no, in a plain browser, on a phone, under an older app, or
+  built with an older contract module, sends nothing and runs its own worker at
+  once. A page not yet told waits to be.
+- Every ask carries an id the page draws, 32 random hex characters: a
+  describe's `callId` and a connection's `connectionId`. The relays deliver the
+  page only the answers to its own ids, and the page's link to the app
+  (`studioVoiceLinkOf`, one per channel) hands each to the ask or the
+  connection it names.
+
+| The page sends | It hears back |
+|---|---|
+| `minds:voice-describe` `{ callId, request }` | `minds:voice-offer` `{ callId, offer }` |
+| `minds:voice-connect` `{ connectionId, request }` | `minds:voice-connected` `{ connectionId, ok, reason? }` |
+| `minds:voice-send` `{ connectionId, message }` | `minds:voice-message` `{ connectionId, message }` |
+| `minds:voice-close` `{ connectionId }` | `minds:voice-closed` `{ connectionId, reason }`, for a connection the page did not close |
+
+- A describe starts nothing. The page sends the version of the engine protocol
   it speaks (`ENGINE_PROTOCOL_VERSION` in `workerProtocol.ts`, now `1`) and the
   engine as its own registry pins it (`id`, `repo`, `commit`), and the app
   answers with an offer (`offered: true`, the protocol, `isLoaded`,
   `downloadBytes`) or a refusal with a reason. A page asks it more than once:
   first to choose where its engine runs, and then afresh each time a composer
   asks what a load would cost or what the engine holds.
-- `connect` is what starts the app's engine. Its connection carries the worker's
-  own messages in both directions: `post` takes a `PageMessage`, and `onMessage`
-  is handed each `WorkerMessage`.
-- `src/studioPort.ts` makes that connection a port the worker's client already
-  speaks to. What the page posts waits until the connection is made. A message
-  from the app is checked, whole, against the protocol (`isWorkerMessage`)
-  before anything sees it. A refusal, a `connect` that fails or goes unanswered
-  for 10 seconds, a connection on which the service then says nothing for 10
-  seconds, a message that is not the protocol's, a message the bridge cannot
-  carry, and the app closing the connection all reach the client as the port's
-  error, which it takes for a lost worker. The wait for the service's first
-  message is there because the app answers `connect` before its service has
-  started: without it, a service that hung while starting would hold a load for
-  the 3 minutes a load may go quiet. The bridge copies audio rather than moving
-  it, so a job's samples are still the page's after it is sent, and can be sent
-  again.
+- A connect is what starts the app's engine. Its connection carries the worker's
+  own messages in both directions: a `PageMessage` under `message` of each
+  send, and a `WorkerMessage` under `message` of each message heard.
+- `openStudioVoicePort` makes a connection a port the worker's client already
+  speaks to. What the page posts waits until the app answers the connect. A
+  message from the app is checked, whole, against the protocol
+  (`isWorkerMessage`) before anything sees it. A refusal, a connect that cannot
+  be sent or goes unanswered for 10 seconds, a connection on which the service
+  then says nothing for 10 seconds, a message that is not the protocol's, a
+  message that cannot be copied, and the app closing the connection all reach
+  the client as the port's error, which it takes for a lost worker. The wait for
+  the service's first message is there because the app answers a connect before
+  its service has started: without it, a service that hung while starting would
+  hold a load for the 3 minutes a load may go quiet. Every hop copies audio
+  rather than moving it, so a job's samples are still the page's after it is
+  sent, and can be sent again.
+- A page closes its connections to the app's engine when it goes, on its own
+  `pagehide`, which a frame's window is told as its iframe is taken out of the
+  document. The relays above it close the connections of a frame that goes or
+  loads afresh as well, and the app closes one that carries nothing for 15
+  minutes. What was pending on a connection the page let go of fails as lost and
+  is not held against the app's engine: no load falls back for it, and no job
+  counts as one the engine lost. Nothing tried again on the page's way out opens
+  another: the page connects anew only once it is asked for the model again, or
+  a composer mounts on it, as happens to a page the browser brings back.
 - The port is an instance of a class (`MadeEnginePort` in `workerClient.ts`), as
   is the port the library makes over a SharedWorker, and neither may be turned
   back into an object literal with `onmessage: null`. A bundler follows a
@@ -197,38 +194,37 @@ interface StudioVoiceBridge {
   before could not serve must raise `ENGINE_PROTOCOL_VERSION`; such an app then
   refuses the page, which runs its own worker.
 
-What the app keeps to, on its side of the bridge:
+What the app keeps to, on its side:
 
-- `connect` settles at once. It does not wait for the app's engine process to
-  load anything.
-- `onClose(reason)` is called at most once, and never after the page's own
-  `close()`. Its reasons are `service_exited` (the app's engine process ended or
-  failed) and `port_closed` (the far end of the connection closed).
-- `post` copies what it is handed before it returns, and never detaches the
-  page's buffer.
+- A connect is answered at once. It does not wait for the app's engine process
+  to load anything.
+- `minds:voice-closed` comes at most once for a connection, and never after the
+  page's own close. Its reasons are `service_exited` (the app's engine process
+  ended or failed), `port_closed` (the far end of the connection closed) and
+  `idle` (the connection carried nothing for 15 minutes).
 - `hello` is said at once on a new connection, and `hello` and `ready` name the
   engine by the id the page asked for.
 - `unloaded` is said before any `transcribe-error` for an engine that is not
   loaded.
 
-The page does not lean on these to stay whole: a second `onClose`, anything said
-after its own `close()`, a `connect` that hangs, and a service that says nothing
-once connected are each handled as above.
+The page does not lean on these to stay whole: a second closing, anything said
+after its own close, a connect that goes unanswered, and a service that says
+nothing once connected are each handled as above.
 
 ### Choosing, and falling back
 
-- **Choosing.** A page with no bridge is on its own worker at once. A page with
-  one asks `describe` as its composer mounts, and is on the app's engine only
-  when the answer is a whole offer of the protocol it speaks. A refusal, an
-  error, an answer of any other shape, another protocol, and no answer within
-  5 seconds each select the page's own worker. The choice is made once, for the
+- **Choosing.** A page whose app does not offer its service is on its own
+  worker at once. A page whose app offers it asks a describe as its composer
+  mounts, and is on the app's engine only when the answer is a whole offer of
+  the protocol it speaks. A refusal, an answer of any other shape, another
+  protocol, and no answer within 5 seconds each select the page's own worker. The choice is made once, for the
   page's life, so the wait is long enough for an app that is busy starting up;
   an app answers in milliseconds otherwise.
 - **Asking again.** What the app's engine holds changes with no word to a page
   that is not connected: the app fetches files, loads its engine, lets it go,
   and ends its process. So every `probe` and every `discover` of a page on the
-  app's engine asks `describe` afresh. An answer that tells nothing (a refusal,
-  an error, none within 5 seconds) is taken for nothing known and nothing
+  app's engine asks a describe afresh. An answer that tells nothing (a refusal,
+  none within 5 seconds) is taken for nothing known and nothing
   loaded, for that ask alone: `probe` answers null, nothing is connected to, and
   the page stays on the app's engine. Only a connection or a load that fails
   moves a page to its own worker.
@@ -292,10 +288,10 @@ out, and drives that:
   of it: a message and a close, or an error, must reach the handlers put on the
   port. This fails on a port written as an object literal.
 - the page's speech models as a page composes them, once as the app has a chat
-  page (a bridge on the window above the page's own) and once as a browser has
-  it (no bridge, and a shared worker). A load must resolve, the engine's going
-  must be heard, and the page must close its connection to the app's engine on
-  `pagehide`. The first of these fails on the library as the app first ran it.
+  page (the app's service handed in, as the chat's page hands it in) and once as
+  a browser has it (none, and a shared worker). A load must resolve, the
+  engine's going must be heard, and the page must close its connection to the
+  app's engine on `pagehide`.
 
 The worker's own bundle is not under test, so the speech runtime is left out of
 it, and the two builds add about 0.7 seconds to the suite.

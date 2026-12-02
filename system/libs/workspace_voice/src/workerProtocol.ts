@@ -28,9 +28,9 @@ export type WorkerMessage =
   | { type: "result"; id: number; text: string; words: readonly TimedWord[] | null }
   | { type: "transcribe-error"; id: number; message: string };
 
-/** The version of these messages, which a page tells anything outside itself that offers to speak them (the
- *  studio voice bridge, ``studioBridge.ts``). Raise it with any change that something built for the version
- *  before could not serve. */
+/** The version of these messages, which a page tells anything outside itself that offers to speak them (an
+ *  embedding app's speech service, ``studioVoice.ts``). Raise it with any change that something built for the
+ *  version before could not serve. */
 export const ENGINE_PROTOCOL_VERSION = 1;
 
 type Fields = Record<string, unknown>;

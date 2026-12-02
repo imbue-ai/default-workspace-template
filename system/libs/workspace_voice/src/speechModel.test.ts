@@ -10,11 +10,12 @@ import {
   defaultSpeechModelsDeps,
   getSpeechModels,
   getVoiceQueryClient,
+  offerStudioVoice,
 } from "./speechModel";
 import type { SpeechModel, SpeechModelChannel, SpeechModels } from "./speechModel";
-import type { StudioVoiceBridge, StudioVoiceRequest } from "./studioBridge";
+import type { StudioVoiceChannel, StudioVoiceRequest } from "./studioVoice";
 import type { PageDictationOptions } from "./support";
-import { fakeStudioBridge } from "./testing/studioBridge";
+import { VOICE_TYPES, fakeStudioService } from "./testing/studioService";
 import { EngineLoadError, EngineWorkerLostError, connectEngineWorker } from "./workerClient";
 import type { EngineWorkerPort } from "./workerClient";
 import { createWorkerHost } from "./workerHost";
@@ -98,11 +99,11 @@ function harness({ isShared = true, hasChannel = true }: { isShared?: boolean; h
   return { queryClient, models, ports, port, channel, createChannel, loadState, progress, pageGoes };
 }
 
-/** A page an app embeds and offers its speech service to: the app's bridge is the test's to answer, and the
+/** A page an app embeds and offers its speech service to: the app's service is the test's to answer, and the
  *  page's own worker, which the page falls back to, is ports the test answers as before. */
 function studioHarness() {
   const queryClient = createVoiceQueryClient();
-  const studio = fakeStudioBridge();
+  const studio = fakeStudioService();
   const pagePorts: FakePort[] = [];
   const channel = new FakeChannel();
   const probeDownload = vi.fn(async () => ({ isDownloaded: false, totalBytes: 66_910_619 }));
@@ -120,7 +121,7 @@ function studioHarness() {
     queryClient,
     chooseTransport: (engineId) =>
       chooseEngineTransport(engineId, {
-        bridge: studio.bridge,
+        studio: studio.access,
         pageWorker,
         engineIdentity: (id) => ({ id, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" }),
       }),
@@ -186,6 +187,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   onlineManager.setOnline(true);
+  offerStudioVoice(null);
 });
 
 describe("the page's speech models", () => {
@@ -1141,7 +1143,7 @@ describe("an engine the app's speech service lets go of under a dictation", () =
     await settled();
     expect(sentTypes()).toEqual(["load", "transcribe"]);
     const retried = studio.connection().posted[1] as { id: number; audio: ArrayBuffer };
-    // The bridge copied the first attempt's audio, so the second sends the same samples.
+    // Every hop copied the first attempt's audio, so the second sends the same samples.
     expect(Array.from(new Float32Array(retried.audio))).toEqual([0.25, -0.5, 0.75]);
     studio.connection().say({ type: "result", id: retried.id, text: "the first words", words: null });
     await expect(committed).resolves.toEqual({ text: "the first words", words: null });
@@ -1205,8 +1207,7 @@ describe("a page that is going away", () => {
     await settled();
     studio.connection().say(READY);
     await requested;
-    // The connection may be held by a window that outlives the page, the one whose bridge the page used, and
-    // nothing there would close it.
+    // The app holds the connection, which outlives the page unless the page or a relay above it closes it.
     pageGoes();
     expect(studio.connection().isClosedByPage).toBe(true);
     await settled();
@@ -1447,23 +1448,35 @@ describe("a page and an app's speech service, end to end", () => {
     const later = (deliver: () => void): void => void Promise.resolve().then(deliver);
     const asked: StudioVoiceRequest[] = [];
     let connections = 0;
-    const bridge: StudioVoiceBridge = {
-      version: 1,
-      describe: async (request) => {
-        asked.push(structuredClone(request));
-        return { offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 };
-      },
-      connect: async (_request, onMessage) => {
-        connections += 1;
-        const handle = host.connect({ postMessage: (message) => later(() => onMessage(structuredClone(message))) });
-        return {
-          ok: true,
-          post: (message) => {
-            const copy = structuredClone(message) as PageMessage;
-            later(() => void handle(copy));
-          },
-          close: () => undefined,
-        };
+    // The app as the page reaches it: every message copied on its way, and each answer delivered a turn later
+    // to the handler of its type, as the embed contract's endpoint delivers it.
+    const handlerByType = new Map<string, (message: Record<string, unknown>) => void>();
+    const answer = (type: string, fields: Record<string, unknown>): void =>
+      later(() => handlerByType.get(type)?.(structuredClone({ type, ...fields })));
+    const engineByConnection = new Map<string, (message: PageMessage) => void>();
+    const channel: StudioVoiceChannel = {
+      types: VOICE_TYPES,
+      setHandler: (type, handler) => void handlerByType.set(type, handler),
+      send: (type, sent) => {
+        const payload = structuredClone(sent);
+        if (type === VOICE_TYPES.describe) {
+          asked.push(payload.request as StudioVoiceRequest);
+          answer(VOICE_TYPES.offer, {
+            callId: payload.callId,
+            offer: { offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 },
+          });
+        } else if (type === VOICE_TYPES.connect) {
+          connections += 1;
+          const connectionId = String(payload.connectionId);
+          engineByConnection.set(
+            connectionId,
+            host.connect({ postMessage: (message) => answer(VOICE_TYPES.message, { connectionId, message }) }),
+          );
+          answer(VOICE_TYPES.connected, { connectionId, ok: true });
+        } else if (type === VOICE_TYPES.send) {
+          const handle = engineByConnection.get(String(payload.connectionId));
+          later(() => void handle?.(payload.message as PageMessage));
+        }
       },
     };
     const queryClient = createVoiceQueryClient();
@@ -1478,7 +1491,7 @@ describe("a page and an app's speech service, end to end", () => {
       queryClient,
       chooseTransport: (engineId) =>
         chooseEngineTransport(engineId, {
-          bridge,
+          studio: { channel, isOffered: () => true },
           pageWorker,
           engineIdentity: (id) => ({ id, repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" }),
         }),
@@ -1569,15 +1582,15 @@ describe("the page's own speech models", () => {
     expect(defaultSpeechModelsDeps().createChannel()).toBeNull();
   });
 
-  it("run every engine in the page's own worker, chosen at once, on a page no app has given a bridge", () => {
+  it("run every engine in the page's own worker, chosen at once, on a page whose app handed in no speech service", () => {
     const deps = defaultSpeechModelsDeps();
     expect(deps.pageWorker.kind).toBe("page-worker");
     expect(deps.chooseTransport(ENGINE_ID)).toBe(deps.pageWorker);
   });
 
-  it("ask an app's bridge on the page's global, naming the engine as the registry pins it", async () => {
-    const studio = fakeStudioBridge();
-    vi.stubGlobal("imbueStudioVoice", studio.bridge);
+  it("ask the speech service the page's app handed in, naming the engine as the registry pins it", async () => {
+    const studio = fakeStudioService();
+    offerStudioVoice(studio.access);
     const deps = defaultSpeechModelsDeps();
     const chosen = deps.chooseTransport(ENGINE_ID);
     expect(studio.describes.map((asked) => asked.request)).toEqual([
@@ -1598,6 +1611,14 @@ describe("the page's own speech models", () => {
     expect(await refused).toBe(deps.pageWorker);
   });
 
+  it("ask nothing, and run in the page's own worker at once, where the page's app says the service is not offered", () => {
+    const studio = fakeStudioService(() => false);
+    offerStudioVoice(studio.access);
+    const deps = defaultSpeechModelsDeps();
+    expect(deps.chooseTransport(ENGINE_ID)).toBe(deps.pageWorker);
+    expect(studio.describes).toEqual([]);
+  });
+
   it("are told the page is going by the page's own pagehide, where the realm is a page's", () => {
     // What a frame's window is told as its iframe is taken out of the document, and any page as it is left.
     const listened: [string, () => void][] = [];
@@ -1610,17 +1631,5 @@ describe("the page's own speech models", () => {
     // A realm with no events to listen for has no page to go.
     vi.stubGlobal("addEventListener", undefined);
     expect(() => defaultSpeechModelsDeps().whenPageGoes(letGo)).not.toThrow();
-  });
-
-  it("ask the bridge of the window above the page, when the page's own window was given none", async () => {
-    // A chat page under the chat's root: the app left the page's window without a bridge, and gave the root one.
-    const studio = fakeStudioBridge();
-    const root: Record<string, unknown> = { imbueStudioVoice: studio.bridge };
-    root.parent = root;
-    vi.stubGlobal("parent", root);
-    const chosen = defaultSpeechModelsDeps().chooseTransport(ENGINE_ID);
-    expect(studio.describes.length).toBe(1);
-    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
-    expect((await chosen).kind).toBe("studio");
   });
 });
