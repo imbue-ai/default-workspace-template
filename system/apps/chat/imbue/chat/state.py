@@ -9,12 +9,12 @@ from flask import current_app
 from loguru import logger
 from pydantic import Field
 from pydantic import PrivateAttr
-from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.interfaces import ShellLayoutInterface
 from workspace_layout.primitives import BubbleKind
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY
 
+from imbue.app_sdk.errors import InvalidIdentityValueError
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import agent_tmux_session_name
@@ -50,6 +50,7 @@ from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import SecretRequestChatBridge
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.send_ledger import SendLedger
+from imbue.chat.suggestion_generation import SuggestionGenerator
 from imbue.chat.tray_feed import TrayFeed
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.imbue_common.mutable_model import MutableModel
@@ -121,6 +122,11 @@ class ChatAppState(MutableModel):
         default=None,
         description="Names new chats from their first messages; None where chats are not named (a secondary "
         "chat, whose renames would be the live chat's)",
+    )
+    suggestion_generator: SuggestionGenerator | None = Field(
+        default=None,
+        description="Works out chats' next-step suggestions as their turns end; None where none are worked out "
+        "(a secondary chat, whose chats are the live chat's)",
     )
     claude_auth_service: ClaudeAuthService
     auth_flows: AuthFlowService
@@ -327,7 +333,7 @@ class ChatAppState(MutableModel):
                 continue
             try:
                 key = ParticipantKey(author)
-            except InvalidLayoutValueError as e:
+            except InvalidIdentityValueError as e:
                 logger.warning("A transcript names an author that is not a participant key; kept as written: {}", e)
                 event[AUTHOR_NAME_FIELD] = author
                 continue
@@ -524,6 +530,8 @@ class ChatAppState(MutableModel):
         self._is_shut_down = True
         if self.chat_namer is not None:
             self.chat_namer.stop()
+        if self.suggestion_generator is not None:
+            self.suggestion_generator.stop()
         if self._reply_draft_publisher is not None:
             self._reply_draft_publisher.stop()
         if self.lounge is not None:
