@@ -1342,3 +1342,56 @@ def test_the_listing_carries_each_agents_recurrence_id_and_archive_mark(
         (agent["labels.recurrence_id"], agent["labels.archived_at"])
         for agent in archived
     ] == [(_RUN_RECURRENCE_ID, "1")]
+
+
+_UPDATES_CHAT_ID = f"agent-{uuid4().hex}"
+
+
+def _listed(
+    name: str, state: str, recurrence_id: str = "", *, is_archived: bool = False
+) -> dict[str, str]:
+    """An agent of the Updates chat as the dispatcher's listing gives it, with its recurrence label and archive
+    mark."""
+    return {
+        **listed_agent(name, state),
+        "labels.chat_id": _UPDATES_CHAT_ID,
+        "labels.recurrence_id": recurrence_id,
+        "labels.archived_at": "2026-10-20T10:00:00Z" if is_archived else "",
+    }
+
+
+@pytest.mark.parametrize(
+    ("agents", "is_between"),
+    [
+        # Every agent of it is archived and its chat runs no other recurrence: its successor is not there yet.
+        (
+            [
+                _listed(
+                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+                ),
+                _listed("my-chat", "WAITING"),
+            ],
+            True,
+        ),
+        # Its chat runs the next update's recurrence.
+        (
+            [
+                _listed(
+                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+                ),
+                _listed("Updates", "RUNNING", "recurrence-agent-next"),
+            ],
+            False,
+        ),
+        # No agent of it is listed.
+        ([_listed("Updates", "RUNNING", "recurrence-agent-next")], False),
+    ],
+    ids=("all_archived", "another_recurrence_in_its_chat", "none_listed"),
+)
+def test_a_recurrence_is_between_agents_only_while_every_agent_of_it_is_archived_and_its_chat_runs_no_other(
+    agents: list[dict[str, str]], is_between: bool
+) -> None:
+    assert (
+        dispatcher.is_recurrence_between_agents(agents, _RUN_RECURRENCE_ID)
+        is is_between
+    )

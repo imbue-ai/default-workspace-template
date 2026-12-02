@@ -498,6 +498,57 @@ def find_chat(
     return candidates[0] if candidates else None
 
 
+def recurrence_id_of(agent: Mapping[str, str]) -> str:
+    """The recurrence an agent belongs to, by its label; '' for an agent with none (an ordinary chat's, a chat of
+    its own's, or an older build's)."""
+    return str(agent.get("labels." + RECURRENCE_ID_LABEL) or "")
+
+
+def _is_agent_archived(agent: Mapping[str, str]) -> bool:
+    return bool(agent.get("labels." + ARCHIVED_AT_LABEL))
+
+
+def _find_recurrence_agent(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> Mapping[str, str] | None:
+    """The recurrence's agent the chat has not moved on from, a live one first; None when none is listed."""
+    members = [
+        agent
+        for agent in agents
+        if recurrence_id_of(agent) == recurrence_id and not _is_agent_archived(agent)
+    ]
+    live_members = [agent for agent in members if not is_agent_ended(agent)]
+    candidates = live_members or members
+    return candidates[0] if candidates else None
+
+
+def is_recurrence_between_agents(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> bool:
+    """Whether the recurrence is still its chat's current one though no agent of it is unarchived.
+
+    A switch archives the retiring agent before its successor is created, and a handoff that failed leaves it
+    archived while the chat waits for the user: every listed agent of the recurrence is archived, and no
+    unarchived agent of their chat carries another recurrence. Its run is in flight, and its lead is not gone,
+    though there is no lead to act on. It has ended once its chat runs another recurrence, or once no agent of
+    it is listed.
+    """
+    members = [
+        agent
+        for agent in agents
+        if recurrence_id and recurrence_id_of(agent) == recurrence_id
+    ]
+    if not members or not all(_is_agent_archived(agent) for agent in members):
+        return False
+    chat_ids = {chat_id_of(agent) for agent in members}
+    return not any(
+        chat_id_of(agent) in chat_ids
+        and not _is_agent_archived(agent)
+        and recurrence_id_of(agent) not in ("", recurrence_id)
+        for agent in agents
+    )
+
+
 def _dispatched_chat_id(name: str) -> str:
     """The chat id the last dispatch gave the chat it made as ``name``; '' when it made none under that name."""
     dispatch = read_json_object(LAST_DISPATCH_FILE_PATH) or {}
