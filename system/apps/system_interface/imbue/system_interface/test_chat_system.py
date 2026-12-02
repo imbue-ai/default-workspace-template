@@ -23,10 +23,10 @@ from imbue.chat.documents import FRONTEND_BUILT_HEADER
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.primitives import ChatId
 from imbue.chat.testing import FIXTURE_AGENT_ID
+from imbue.chat.testing import drain_pushes
 from imbue.chat.testing import running_workspace
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.server import _NOT_BUILT_REPAIR_ARGV
-from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 
 # The default desktop every shell starts with (``shell/desktops.py``).
@@ -44,6 +44,17 @@ def _post_json(url: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.status, json.loads(response.read())
+
+
+def _send_json(method: str, url: str, body: dict[str, Any] | None) -> dict[str, Any]:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Content-Type": "application/json"},
+        method=method,
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read())
 
 
 def _chat_app(shell_url: str) -> dict[str, Any] | None:
@@ -68,12 +79,36 @@ def _wait_for_the_chat_app(shell_url: str) -> dict[str, Any]:
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_the_workspaces_suggestion_routes_read_and_change_the_chat_apps_own_switches(tmp_path: Path) -> None:
+    """A client with no way to the chat app reads and changes the two suggestion switches through the shell, which
+    passes each request to the chat app at the path its manifest names: the chat app's settings change, a setting
+    the write did not name stays, and the chat app tells its open pages."""
+    with running_workspace(tmp_path) as workspace:
+        _wait_for_the_chat_app(workspace.shell_url)
+        suggestions_url = f"{workspace.shell_url}/api/workspace/suggestions"
+        _send_json("PUT", f"{workspace.chat_url}/api/settings", {"fast_mode_turn_limit": 7})
+        pushes = workspace.chat_state.broadcaster.register()
+
+        read = _send_json("GET", suggestions_url, None)
+        changed = _send_json("PUT", suggestions_url, {"is_next_step_suggestions_enabled": False})
+
+        assert read == {"is_next_step_suggestions_enabled": True, "is_new_chat_suggestions_enabled": True}
+        assert changed == {"is_next_step_suggestions_enabled": False, "is_new_chat_suggestions_enabled": True}
+        chat_settings = _send_json("GET", f"{workspace.chat_url}/api/settings", None)["settings"]
+        assert chat_settings["is_next_step_suggestions_enabled"] is False
+        assert chat_settings["is_new_chat_suggestions_enabled"] is True
+        assert chat_settings["fast_mode_turn_limit"] == 7
+        assert drain_pushes(pushes) == [{"type": "settings_updated"}]
+        assert _send_json("GET", suggestions_url, None) == changed
+
+
+@pytest.mark.timeout(60, func_only=False)
 def test_the_shells_inventory_lists_the_chat_app_with_its_launch_path(tmp_path: Path) -> None:
     """The chat reaches the shell's inventory as an app: running, with the launch paths of its manifest (the ``root``
     page, and ``main``, ``new``, ``send``, ``draft``, ``lounge``, and ``app-chat`` as POSTs onto its intake route with
     their presets and text, draft, mention, or app params) and its default shortcut, and nothing about the chats
     inside it."""
-    with running_workspace(tmp_path, find_free_port(), find_free_port()) as workspace:
+    with running_workspace(tmp_path) as workspace:
         listed = _wait_for_the_chat_app(workspace.shell_url)
         assert listed["display_name"] == "Chat"
         assert listed["critical"] is True
@@ -138,7 +173,7 @@ def test_the_shells_inventory_lists_the_chat_app_with_its_launch_path(tmp_path: 
 def test_an_agents_open_of_a_chat_page_lands_a_window_the_chat_serves(tmp_path: Path) -> None:
     """The desktop ``open`` op with the chat's name and a chat page's path puts a window on the desktop for the
     target client, and the path it names is one the chat app answers with the chat document."""
-    with running_workspace(tmp_path, find_free_port(), find_free_port()) as workspace:
+    with running_workspace(tmp_path) as workspace:
         _wait_for_the_chat_app(workspace.shell_url)
         # A client the shell knows, registered through the socket's own bookkeeping.
         client_queue = workspace.shell_state.shell.broadcaster.register()
