@@ -1635,3 +1635,24 @@ def test_a_signed_out_updates_chat_with_no_default_account_needs_a_sign_in_after
 
     assert _last_start(staged)["outcome"] == "NEEDS_SIGN_IN"
     assert len(staged.recurrence_calls()) == 1
+
+
+def test_the_chat_apps_own_error_fails_the_start_with_its_words_and_keeps_the_attempt(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The chat app's 500 leaves the messenger nothing to print: the call may have started the recurrence, so its
+    attempt is kept for the next press or tick to repeat, and no chat of its own is made."""
+    words = "The chat app gave the recurrence no answer: 500 Internal Server Error"
+    staged.script_update_recurrence(
+        [ScriptedToolAnswer(exit_code=1, stderr=words + "\n")]
+    )
+
+    _start(staged)
+
+    last_start = _last_start(staged)
+    assert (last_start["outcome"], last_start["detail"]) == ("CREATE_FAILED", words)
+    attempt = staged.read_state("dispatch-attempt.json")
+    assert attempt is not None
+    assert attempt["attempt_id"] == _flag(staged.recurrence_calls()[0], "--request-id")
+    assert staged.chat_creates() == []
+    assert staged.read_state("last-dispatch.json") is None
