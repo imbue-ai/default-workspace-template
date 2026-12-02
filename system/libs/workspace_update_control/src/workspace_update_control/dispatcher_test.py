@@ -2050,3 +2050,32 @@ def test_a_scheduled_tick_starts_the_update_as_the_next_recurrence_of_the_update
         STAGED_UPDATE_RECURRENCE_ID,
     )
     assert staged.chat_creates() == []
+
+
+def test_a_started_recurrence_is_the_runs_dispatch_by_its_chat_agent_and_recurrence_ids(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state("schedule.json", _schedule())
+
+    staged.tick(_IN_WINDOW)
+
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None
+    assert {
+        key: dispatch[key]
+        for key in (
+            "chat_agent_name",
+            "chat_id",
+            "agent_id",
+            "recurrence_id",
+            "attempt_id",
+        )
+    } == {
+        "chat_agent_name": "Updates",
+        "chat_id": STAGED_UPDATE_RECURRENCE["chat_id"],
+        "agent_id": STAGED_UPDATE_RECURRENCE["agent_id"],
+        "recurrence_id": STAGED_UPDATE_RECURRENCE_ID,
+        "attempt_id": _request_ids(staged)[0],
+    }
+    # The attempt got its answer: the next dispatch mints a new one.
+    assert staged.read_state("dispatch-attempt.json") is None

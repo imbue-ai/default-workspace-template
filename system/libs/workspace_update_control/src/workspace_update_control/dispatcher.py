@@ -258,7 +258,8 @@ class CreateResult(TypedDict):
     detail: str
     chat_agent_name: str
     chat_id: str
-    # The recurrence the chat app started the update in; '' for a chat of its own.
+    # The agent the chat app started the update's recurrence on, and that recurrence's id; '' for a chat of its own.
+    agent_id: str
     recurrence_id: str
 
 
@@ -1028,6 +1029,7 @@ def create_result(
     detail: str = "",
     chat_agent_name: str = "",
     chat_id: str = "",
+    agent_id: str = "",
     recurrence_id: str = "",
 ) -> CreateResult:
     return {
@@ -1035,6 +1037,7 @@ def create_result(
         "detail": detail,
         "chat_agent_name": chat_agent_name,
         "chat_id": chat_id,
+        "agent_id": agent_id,
         "recurrence_id": recurrence_id,
     }
 
@@ -1269,12 +1272,22 @@ def _start_update_recurrence(
     answer = _recurrence_answer_line(called.stdout) or {}
     if answer.get("outcome") != "started":
         return attempt_id, None
+    _end_dispatch_attempt()
     return attempt_id, create_result(
         OUTCOME_CREATED,
         chat_agent_name=str(answer.get("name") or ""),
         chat_id=str(answer.get("chat_id") or ""),
+        agent_id=str(answer.get("agent_id") or ""),
         recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
     )
+
+
+def _end_dispatch_attempt() -> None:
+    """Forget the attempt, which got its answer: the next dispatch mints a new one."""
+    try:
+        os.remove(_DISPATCH_ATTEMPT_PATH)
+    except FileNotFoundError:
+        pass
 
 
 def _recent_unreported_attempt_id(target_ref: str, now: float) -> str:
@@ -1387,6 +1400,8 @@ def create_update_chat(
                 "schema": UPDATE_PROGRAM_SCHEMA,
                 "chat_agent_name": result["chat_agent_name"],
                 "chat_id": result["chat_id"],
+                "agent_id": result["agent_id"],
+                DISPATCH_RECURRENCE_ID_FIELD: result["recurrence_id"],
                 "started_by": started_by,
                 "ceiling": ceiling_ref,
                 "target_ref": target_ref,
