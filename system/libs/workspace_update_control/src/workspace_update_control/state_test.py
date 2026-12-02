@@ -987,6 +987,31 @@ def test_a_dispatched_recurrence_is_read_from_its_own_agent_and_not_from_another
     assert state.run is not None and state.run.chat_id == _CHAT_ID
 
 
+def test_a_dispatched_recurrence_whose_agents_are_all_archived_keeps_its_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its chat has moved on to another recurrence, so the run is over without a record; but the chat is there to
+    open."""
+    _write_dispatch(
+        staged, _NOW - 60.0, chat_agent_name="Updates", recurrence_id=_RECURRENCE_ID
+    )
+    archived = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": _RECURRENCE_ID,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+    next_recurrence = {
+        **_agent("Updates", "WAITING", f"agent-{uuid4().hex}", chat_id=_CHAT_ID),
+        "labels.recurrence_id": "recurrence-agent-next",
+    }
+
+    state = _read(staged, read_agents=_listing(archived, next_recurrence))
+
+    assert state.activity is UpdateActivity.STALLED
+    assert state.run is not None
+    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
+
+
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
     staged: StagedUpdateWorkspace,
 ) -> None:
