@@ -1542,3 +1542,22 @@ def test_closing_out_a_run_with_a_recurrence_id_closes_only_its_own_leases_and_n
     assert recorded[0][recorded[0].index("--recurrence-id") + 1] == _RUN_RECURRENCE_ID
     closes = [call[1] for call in staged.recorded_calls() if call[:1] == ["close"]]
     assert closes == ["w-1"]
+
+
+def test_closing_out_a_run_with_no_recurrence_id_releases_by_its_lead_and_leaves_a_recurrences_lease_open(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A record with no recurrence id (a chat of its own's, a hand-run update's, or an older update skill's) is
+    matched by name, and the match by name never reaches a lease that carries an id."""
+    staged.write_state("run.json", {**_OPEN_RUN, "verdict": None})
+    staged.set_agents([listed_agent(_WORKER, "RUNNING")])
+    staged.write_lease("w-1", _held_by(_LEAD))
+    staged.write_lease("w-2", _held_by(_LEAD), recurrence_id=_RUN_RECURRENCE_ID)
+
+    staged.tick(_IN_WINDOW)
+
+    recorded = staged.tool_calls("update_self.py")
+    assert len(recorded) == 1 and "--recurrence-id" not in recorded[0]
+    assert ["stop", _WORKER] in staged.recorded_calls()
+    closes = [call[1] for call in staged.recorded_calls() if call[:1] == ["close"]]
+    assert closes == ["w-1"]
