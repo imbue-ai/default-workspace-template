@@ -10,7 +10,7 @@
 import { LOCAL_HOSTNAMES } from "@imbue/workspace-ui/src/app_contract";
 import { classifyLink } from "@imbue/workspace-ui/src/links";
 
-import { decodePathname, encodePath } from "../models/paths";
+import { encodePath } from "../models/paths";
 
 export type Reference =
   /** A file or folder the Files server serves, and the fragment the address named in it, as spelt there ("" for none). */
@@ -21,8 +21,8 @@ export type Reference =
 
 const NOWHERE: Reference = { kind: "none" };
 
-/** Where Files' own routes are, which hold no file of the workspace. */
-const FILES_ROUTES = "/__files/";
+/** The first name of Files' own routes, which hold no file of the workspace. */
+const FILES_ROUTES = "__files";
 
 export function referenceOf(address: string, filePath: string, origin: string): Reference {
   let url: URL;
@@ -34,14 +34,34 @@ export function referenceOf(address: string, filePath: string, origin: string): 
   if (url.protocol === "file:") {
     return url.hostname === "" || LOCAL_HOSTNAMES.has(url.hostname.toLowerCase()) ? pathOf(url) : NOWHERE;
   }
-  if (url.origin === origin) return pathOf(url);
+  if ((url.protocol === "http:" || url.protocol === "https:") && url.origin === origin) return pathOf(url);
   // The one scheme that runs script which the workspace's rule would hand on as another app's.
   if (url.protocol === "vbscript:") return NOWHERE;
   if (classifyLink(url.href, new URL(origin).host).kind === "unroutable") return NOWHERE;
   return { kind: "elsewhere", url: url.href };
 }
 
+/**
+ * The path a URL of the Files origin names, read one name at a time. A name that decodes to hold a slash or a NUL, a
+ * dot name, or an empty name anywhere but last would make the path name some other place once it is written back into
+ * an address (a leading `//` is another host's), and no file has such a name, so such an address leads nowhere.
+ */
 function pathOf(url: URL): Reference {
-  const path = decodePathname(url.pathname);
-  return path.startsWith(FILES_ROUTES) ? NOWHERE : { kind: "path", path, fragment: url.hash.slice(1) };
+  const [root, ...segments] = url.pathname.split("/");
+  if (root !== "") return NOWHERE;
+  const names: string[] = [];
+  for (const [index, segment] of segments.entries()) {
+    let name: string;
+    try {
+      name = decodeURIComponent(segment);
+    } catch {
+      return NOWHERE;
+    }
+    const isLast = index === segments.length - 1;
+    const isOdd = name === "." || name === ".." || name.includes("/") || name.includes("\0");
+    if (isOdd || (name === "" && !isLast)) return NOWHERE;
+    names.push(name);
+  }
+  if (names[0] === FILES_ROUTES) return NOWHERE;
+  return { kind: "path", path: `/${names.join("/")}`, fragment: url.hash.slice(1) };
 }

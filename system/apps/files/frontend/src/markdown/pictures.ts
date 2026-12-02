@@ -19,6 +19,8 @@ export type PictureAnswer =
   { readonly bytes: ArrayBuffer; readonly mediaType: string } | { readonly refusal: PictureRefusal };
 
 export async function readPicture(path: string, fetchFn: Fetch): Promise<PictureAnswer> {
+  // Written into an address, any other path would leave the Files origin (`//host/...`) or depend on the page's own.
+  if (!path.startsWith("/") || path.startsWith("//")) return { refusal: "unreadable" };
   if (!hasImageThumbnail(nameOf(path))) return { refusal: "not-a-picture" };
   try {
     const response = await fetchFn(urlOf(path));

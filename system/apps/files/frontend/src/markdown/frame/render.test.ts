@@ -88,6 +88,29 @@ describe("a markdown file's text, drawn", () => {
     expect(article.textContent).toContain("styled");
   });
 
+  it("keeps an address on the file's HTML links alone: an SVG or MathML link, or an image map, has none", () => {
+    const article = shown(
+      [
+        '<svg><a href="https://example.com/a"><text>svg</text></a></svg>',
+        "",
+        '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="https://example.com/b"><text>xlink</text></a></svg>',
+        "",
+        '<math><mi href="https://example.com/c">x</mi></math>',
+        "",
+        '<img src="map.png" usemap="#m" alt="mapped"><map name="m"><area href="https://example.com/d" alt="area"></map>',
+        "",
+        "[kept](https://example.com/e)",
+      ].join("\n"),
+    );
+    const addressed = Array.from(article.querySelectorAll("*")).filter((element) =>
+      Array.from(element.attributes).some((attribute) => attribute.localName === "href"),
+    );
+    expect(addressed.map((element) => element.outerHTML)).toEqual(['<a href="https://example.com/e">kept</a>']);
+    expect(article.querySelector("area, map")).toBeNull();
+    expect(article.textContent).toContain("svg");
+    expect(article.querySelector('img[alt="mapped"]')).not.toBeNull();
+  });
+
   it("keeps a file's own ids and names from standing in for the frame's own names", () => {
     const article = shown('<a name="addEventListener"></a>\n<div id="parent">x</div>\n<h2 id="install">Install</h2>');
     expect(article.querySelector("a")?.getAttribute("name")).toBe("user-content-addEventListener");

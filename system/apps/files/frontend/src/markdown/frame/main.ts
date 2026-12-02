@@ -94,15 +94,17 @@ port.addEventListener("message", (event: MessageEvent) => {
 port.start();
 
 /*
- * Links. One within the document (`#...`) moves within it here. Any other goes to the page, as the file wrote it,
- * and is never loaded here: the frame would leave the viewer for it, and could not reach it anyway.
+ * Links. No click on a link of any kind is followed here: the frame would leave the viewer for it. One within the
+ * document (`#...`) moves within it; any other HTML link goes to the page, as the file wrote it (`render.ts` keeps an
+ * address on no other kind of link).
  */
 function onLinkClick(event: MouseEvent): void {
   if (event.type === "auxclick" && event.button !== 1) return;
-  const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-  if (!(link instanceof HTMLAnchorElement)) return;
+  const link = event.target instanceof Element ? event.target.closest("a, area") : null;
+  if (link === null) return;
   event.preventDefault();
-  const href = link.getAttribute("href") ?? "";
+  const href = link instanceof HTMLAnchorElement ? link.getAttribute("href") : null;
+  if (href === null) return;
   if (href.startsWith("#")) {
     if (event.type === "click") goTo(href.slice(1));
     return;

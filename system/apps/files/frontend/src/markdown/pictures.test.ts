@@ -38,6 +38,13 @@ describe("reading a picture a markdown file shows", () => {
     expect(answer.mediaType).toBe("image/png");
   });
 
+  it("reads no path that would leave the Files origin", async () => {
+    const fetch = serverFetch();
+    expect(await readPicture("//other-host.example/chart.png", fetch)).toEqual({ refusal: "unreadable" });
+    expect(await readPicture("chart.png", fetch)).toEqual({ refusal: "unreadable" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("reads none of a file that is not a picture by its name", async () => {
     const fetch = serverFetch();
     expect(await readPicture("/home/user/.ssh/id_ed25519", fetch)).toEqual({ refusal: "not-a-picture" });

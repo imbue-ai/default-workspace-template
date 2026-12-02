@@ -6,7 +6,9 @@
  *
  * Nothing a file says runs: DOMPurify keeps no script, handler or `javascript:` address, and the frame's policy would
  * run none anyway. The ids and names a file gives carry GitHub's `user-content-` prefix, as the headings' do, so none
- * can stand in for one of the frame's own globals (an element with the id `addEventListener` would).
+ * can stand in for one of the frame's own globals (an element with the id `addEventListener` would). And only the
+ * file's HTML links keep an address, which the frame hands the page rather than follow: an SVG or MathML link, or an
+ * image map's area, would take the frame itself elsewhere when clicked.
  */
 
 import DOMPurify from "dompurify";
@@ -35,8 +37,8 @@ const ALLOWED_URI_REGEXP =
   /^(?:(?:(?:f|ht)tps?|file|mailto|tel|callto|sms|cid|xmpp|matrix):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$)|(?!(?:javascript|vbscript|data):)[a-z][a-z0-9+.-]*:)/i;
 
 /** What a file's HTML may not hold beyond what DOMPurify already refuses: styles, which would restyle the viewer;
- *  forms and their controls, which nothing here could send; and players and picture sources, which would load what
- *  the page never hands the frame. */
+ *  forms and their controls, which nothing here could send; players and picture sources, which would load what the
+ *  page never hands the frame; and image maps, whose areas are links of their own. */
 const FORBID_TAGS = [
   "style",
   "form",
@@ -49,6 +51,8 @@ const FORBID_TAGS = [
   "source",
   "track",
   "picture",
+  "map",
+  "area",
 ];
 const FORBID_ATTR = ["style", "srcset", "background"];
 
@@ -67,6 +71,7 @@ export function renderMarkdown(text: string): Rendered {
     SANITIZE_NAMED_PROPS: true,
   });
   if (frontMatter !== null) fragment.prepend(frontMatterBlock(fragment.ownerDocument, frontMatter[1]));
+  keepAddressesOnHtmlLinks(fragment);
   nameHeadings(fragment);
   markTaskLists(fragment);
   return { fragment, images: takeImageSources(fragment) };
@@ -79,6 +84,18 @@ function frontMatterBlock(owner: Document, text: string): HTMLElement {
   code.textContent = text;
   block.append(code);
   return block;
+}
+
+const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+
+/** Take the address off everything but an HTML link: an `href` in any namespace (`xlink:href` too). */
+function keepAddressesOnHtmlLinks(root: DocumentFragment): void {
+  for (const element of Array.from(root.querySelectorAll("*"))) {
+    if (element.namespaceURI === HTML_NAMESPACE && element.localName === "a") continue;
+    for (const attribute of Array.from(element.attributes)) {
+      if (attribute.localName === "href") element.removeAttributeNode(attribute);
+    }
+  }
 }
 
 /** GitHub's slug of a heading: lower case, its punctuation and symbols dropped, each space a hyphen. */

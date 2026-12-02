@@ -231,7 +231,9 @@ text) draws it formatted, as GitHub draws a README (`frontend/src/markdown/`, wh
 code loads only when such a page opens): headings, emphasis, lists and task lists,
 tables, quotes, code blocks (not highlighted), front matter shown as written above
 the document, and the HTML a file carries once DOMPurify has taken out anything
-that runs, restyles the viewer, or sends a form. It wears the page's theme: the
+that runs, restyles the viewer, or sends a form, and the address off every link
+but an HTML one (an SVG link, or an image map's, would take the frame itself
+elsewhere when clicked). It wears the page's theme: the
 page reads the theme's values off its own root and hands them over, and again
 whenever the page puts on another theme (`theme.ts`). A link within the document
 moves within it (a heading's id is GitHub's, `user-content-<slug>`); a link to a
@@ -241,7 +243,10 @@ as any link in the page is (the app contract's link rule). A markdown file is te
 nobody vouches for, and drawing it means turning it into HTML, so it is drawn in a
 viewer frame as a PDF is: the page reads the text, as it does for any text file,
 hands it over by message (`protocol.ts`), and resolves every link the frame hands
-back itself (`references.ts`). The frame cannot read a picture either, so the page
+back itself (`references.ts`), one name of its path at a time: a name that decodes
+to hold a slash, a dot name, or an empty one before the last would name another
+place once written back into an address (`//host` is another host), so it leads
+nowhere. The frame cannot read a picture either, so the page
 reads each one the file shows that Files serves (by a path relative to the file, an
 absolute path, or a `file:` URL; only a name that is a picture's, and at most
 20 MB: `pictures.ts`) and hands over its bytes; a picture on the web is not

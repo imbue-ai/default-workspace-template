@@ -237,6 +237,31 @@ def test_a_markdown_file_draws_the_workspaces_pictures_and_says_why_it_shows_no_
     assert not [url for url in asked if "example.com" in url], asked
 
 
+def test_no_link_a_markdown_file_draws_takes_the_frame_away(
+    open_files_page: OpenFilesPage, files_root: Path, files_origin: str
+) -> None:
+    away = f"{files_origin}/elsewhere.html"
+    (files_root / "elsewhere.html").write_text("<p>Not the viewer</p>")
+    (files_root / "lure.md").write_text(
+        f'<svg width="240" height="30"><a href="{away}"><text x="0" y="20">svg lure</text></a></svg>\n\n'
+        '<svg width="240" height="30" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        f'<a xlink:href="{away}"><text x="0" y="20">xlink lure</text></a></svg>\n\n'
+        '<img src="/photos/sunset.png" usemap="#lure" width="60" height="60" alt="mapped">'
+        f'<map name="lure"><area shape="rect" coords="0,0,60,60" href="{away}" alt="area lure"></map>\n'
+    )
+    page = open_files_page("/lure.md?view")
+    frame = _drawn_markdown(page)
+
+    frame.get_by_text("svg lure").click()
+    frame.get_by_text("xlink lure").click()
+    frame.locator('img[alt="mapped"]').click()
+    # Still the viewer: no click took the frame elsewhere, and nothing drawn names an address to go to.
+    expect(frame.locator("article.markdown-body")).to_be_visible()
+    expect(frame.get_by_text("Not the viewer")).to_have_count(0)
+    expect(page.locator(".files-markdown-failed")).to_have_count(0)
+    assert frame.evaluate("document.querySelectorAll('article [*|href], article area, article map').length") == 0
+
+
 def test_a_document_that_takes_the_markdown_frames_place_gets_nothing_from_the_page(
     open_files_page: OpenFilesPage, files_root: Path, files_origin: str
 ) -> None:
@@ -259,3 +284,22 @@ def test_a_document_that_takes_the_markdown_frames_place_gets_nothing_from_the_p
     # The page answers within milliseconds when it answers at all.
     page.wait_for_timeout(1000)
     assert frame.evaluate("window.received") == []
+
+
+def test_no_picture_address_takes_the_files_page_off_its_own_origin(
+    open_files_page: OpenFilesPage, files_root: Path, files_origin: str
+) -> None:
+    (files_root / "sneaky.md").write_text(
+        "![one](/%2Fother-host.example/one.png)\n\n"
+        "![two](file://localhost//other-host.example/two.png)\n\n"
+        "![three](file:///%2Fother-host.example/three.png)\n\n"
+        "![four](/photos/..%2F__files/assets/four.png)\n"
+    )
+    page = open_files_page("/notes.txt?view")
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.goto(f"{files_origin}/sneaky.md?view")
+    frame = _drawn_markdown(page)
+
+    expect(frame.locator(".markdown-picture-refused")).to_have_count(4)
+    assert not [url for url in asked if "other-host" in url or "four.png" in url], asked

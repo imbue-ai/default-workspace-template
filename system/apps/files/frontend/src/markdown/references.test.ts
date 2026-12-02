@@ -39,6 +39,28 @@ describe("where a markdown file's link or picture leads", () => {
   it("leads nowhere for a file: URL of another machine, or for Files' own routes", () => {
     expect(of("file://elsewhere/home/user/a.md")).toEqual({ kind: "none" });
     expect(of("/__files/api/connections")).toEqual({ kind: "none" });
+    expect(of("/__files")).toEqual({ kind: "none" });
+    expect(of("/x/%2E%2E/__files/assets/a.png")).toEqual({ kind: "none" });
+  });
+
+  it("leads nowhere for a path that would name another place once written back into an address", () => {
+    for (const address of [
+      "/%2Fother-host.example/one.png",
+      "file://localhost//other-host.example/two.png",
+      "file:///%2Fother-host.example/three.png",
+      "/photos/..%2F__files/assets/four.png",
+      "/home//user/a.png",
+      "/home/user/%2E/a.png%2F",
+      "/home/user/a%00.png",
+      "/home/user/%E0%A4%A.png",
+    ]) {
+      expect(of(address), address).toEqual({ kind: "none" });
+    }
+    expect(of("/")).toEqual(path("/"));
+  });
+
+  it("reads no blob: address as a path on the page's origin", () => {
+    expect(of(`blob:${ORIGIN}/0f8b2c1e-0000-4000-8000-000000000000`)).toEqual({ kind: "none" });
   });
 
   it("leads elsewhere for the web, mail, a phone, and another app's scheme", () => {
