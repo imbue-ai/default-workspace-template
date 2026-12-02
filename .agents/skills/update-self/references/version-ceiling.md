@@ -58,7 +58,9 @@ A pass that stops here has staged, launched, bridged and paused nothing, so
 there is no teardown to run: after the verdict, release the `updating
 workspace` lease (`tk close "$UPDATE_LEASE_ID" "Update pass finished."`) and
 end your turn with what you told the user. The same holds for a stop in Step
-2a, and for a Step 3a stop before the bridge.
+2a, and for a Step 3a stop that sends you here before the bridge (a refusal
+of the machine's has its own ending: `apply-outcomes.md`, "The machine did
+not take its update").
 
 - **Already on the release it may take.** Nothing is wrong with the
   workspace: `run-status verdict ALREADY_CURRENT`.
