@@ -8,7 +8,9 @@ import type { EventsResponse } from "./models/Response";
  * and hidden by calling these. The shell's handshake alone goes down as a message (the root's
  * relay hands it on), since the page's app contract reads it. The page's replies --
  * ``shell:focused``, ``shell:open``, and the ``minds:`` messages -- travel up as messages, which
- * the root's relay forwards to the shell.
+ * the root's relay forwards to the shell. Two calls go the other way (``ChatRootEmbedApi``): a page the root frames
+ * asks the root for the provider chooser its no-provider notice offers, and for a coach mark at the chat list's New
+ * chat button, since the chooser and the button are the root's.
  */
 
 export interface ChatPageEmbedApi {
@@ -28,11 +30,17 @@ export interface ChatPageEmbedApi {
   focus(): void;
 }
 
-/** What the chat root exposes on its window for the chat pages it frames, which read it as they load. */
+/** What the chat root exposes on its window for the chat pages it frames, which call in the same way. */
 export interface ChatRootEmbedApi {
   /** The read of the chat's newest events the root started as it created the page's frame, handed over once (later
    *  calls answer null), so the page's first load does not wait for its own request (``root/transcriptPrefetch.ts``). */
   takeTranscriptSnapshot(chatId: string): Promise<EventsResponse> | null;
+  /** Open the root's provider chooser for the chat on screen, which awaits its first send with nothing signed in
+   *  (``models/firstSendChooser.ts``): the chooser the root opens by itself, opened again from the chat's notice. */
+  chooseProviderForFirstSend(): void;
+  /** Point a coach mark at the chat list's New chat button, which pulses while the mark is up; in the phone
+   *  layout the list's drawer opens first. */
+  showNewChatCoachMark(): void;
 }
 
 declare global {
@@ -42,13 +50,13 @@ declare global {
   }
 }
 
-/** The transcript read the chat root framing this page started for ``chatId``, or null: not framed by the root (a
- *  direct visit, or a frame of the shell, whose window this origin cannot reach), or nothing started or left. */
-export function takeRootTranscriptSnapshot(chatId: string): Promise<EventsResponse> | null {
+/** The chat root framing this page, or null for a page the shell frames itself, or one visited directly. */
+export function framingChatRoot(): ChatRootEmbedApi | null {
   if (typeof window === "undefined" || window.parent === window) return null;
   try {
-    return window.parent.chatRootEmbed?.takeTranscriptSnapshot(chatId) ?? null;
+    return window.parent.chatRootEmbed ?? null;
   } catch {
+    // A parent of another origin (the shell's frame) cannot be read, and is no chat root.
     return null;
   }
 }

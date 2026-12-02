@@ -7,13 +7,12 @@
   DELETE change it.
 - ``/__files/assets/`` is the frontend's build, ``/__files/api/connections`` what the user has shared with the
   workspace from their computers (``connections_cache``).
-- ``/__files/api/schema`` is the OpenAPI document of these routes, built from the url map (``app_schema``); the
+- ``/__files/api/schema`` is the OpenAPI document of these routes, built from the url map (``imbue.app_sdk``); the
   manifest's ``api_schema_path``, which the visiting-agent primer links.
 """
 
 import base64
 import json
-import re
 import urllib.parse
 from collections.abc import Iterator
 from pathlib import Path
@@ -26,8 +25,6 @@ from flask import Response
 from flask import request
 from flask import send_from_directory
 from loguru import logger
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import parse_identity_header
 from workspace_profile.manifest import KEYBINDINGS_ME_SUBPATH
 from workspace_profile.manifest import KeybindingsMeResponse
 from workspace_profile.manifest import resolve_keybindings_me_response
@@ -35,13 +32,7 @@ from workspace_profile.snapshot import load_workspace_profile_snapshot
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 from workspace_themes.flask_routes import register_workspace_theme_route
 
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import register_api_schema_route
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
+from app_manifest.built_assets import send_built_asset
 from files_app.connections import Connections
 from files_app.connections import SYNCED_FOLDERS
 from files_app.connections_cache import ConnectionsCache
@@ -55,6 +46,15 @@ from files_app.sources import FileSource
 from files_app.sources import FilesError
 from files_app.sources import FolderStamps
 from files_app.sources import PageData
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import parse_identity_header
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
 
 API_PREFIX: Final[str] = "/__files/api"
 APP_DISPLAY_NAME: Final[str] = "Files"
@@ -66,9 +66,6 @@ REMOTE_PREFIX: Final[str] = "/__remote"
 
 _METHODS: Final[list[str]] = ["GET", "HEAD", "PUT", "DELETE", "MKCOL", "MOVE"]
 _CHUNK: Final[int] = 64 * 1024
-# A name vite gives a build file from its content, so the file at it never changes.
-_HASHED_ASSET: Final[re.Pattern[str]] = re.compile(r"-[A-Za-z0-9_-]{8}\.(js|css)$")
-_A_YEAR_IN_SECONDS: Final[int] = 365 * 24 * 60 * 60
 _NO_MOVE_TO_COMPUTER: Final[str] = "Moving isn't supported on files shared from your computer."
 _NO_GATEWAY: Final[str] = "This workspace isn't connected to Imbue Studio, so it can't reach your computers."
 # Queries that ask for data or a download rather than a page, so a failure is answered in plain words.
@@ -207,11 +204,7 @@ def create_app(
     @app.get(f"{ASSETS_PREFIX}/<path:name>")
     def asset(name: str) -> Response:
         """A file of the frontend's build; one named from its content is cached for good."""
-        is_hashed = _HASHED_ASSET.search(name) is not None
-        response = send_from_directory(static_directory, name, max_age=_A_YEAR_IN_SECONDS if is_hashed else None)
-        if not is_hashed:
-            response.headers["Cache-Control"] = "no-cache"
-        return response
+        return send_built_asset(static_directory, name)
 
     @app.get(f"{API_PREFIX}/connections")
     def connections() -> Response:

@@ -19,6 +19,8 @@ const HANDSHAKE: ShellHandshake = {
   app: "chat",
   path: "/",
   opensLocalFiles: false,
+  opensWorkspaceSettings: false,
+  showsCoachMarks: false,
   isViewing: false,
 };
 
@@ -147,6 +149,19 @@ describe("InnerFramePool", () => {
     expect(pageA.focus).toHaveBeenCalledTimes(1);
   });
 
+  it("hands the keyboard to the shown chat when asked, and to nothing when none is shown and loaded", () => {
+    pool.show("agent-a");
+    expect(pool.focusShown()).toBe(false);
+    const pageA = loadPage("agent-a");
+
+    expect(pool.focusShown()).toBe(true);
+    expect(pageA.focus).toHaveBeenCalledTimes(1);
+
+    pool.show(null);
+    expect(pool.focusShown()).toBe(false);
+    expect(pageA.focus).toHaveBeenCalledTimes(1);
+  });
+
   it("hands no keyboard while the root itself is off screen", () => {
     pool.show("agent-a");
     const pageA = loadPage("agent-a");
@@ -173,6 +188,40 @@ describe("InnerFramePool", () => {
     expect(pool.isInnerWindow(frameA.contentWindow)).toBe(false);
   });
 
+  it("says a page is gone when its frame is destroyed, by deletion or past the bound", () => {
+    const gone: Window[] = [];
+    pool = new InnerFramePool(container, transcripts, (inner) => gone.push(inner));
+    pool.show("agent-a");
+    const windowA = frameOf("agent-a").contentWindow;
+
+    pool.destroy("agent-a");
+    expect(gone).toEqual([windowA]);
+
+    const chatIds = Array.from({ length: MAX_HELD_FRAMES + 1 }, (_, index) => `agent-${index}`);
+    pool.show(chatIds[0]);
+    const evictedWindow = frameOf(chatIds[0]).contentWindow;
+    for (const chatId of chatIds.slice(1)) pool.show(chatId);
+
+    expect(pool.heldChatIds()).toEqual(chatIds.slice(1));
+    expect(gone).toEqual([windowA, evictedWindow]);
+  });
+
+  it("says a page is gone when its frame loads, before handing the fresh page the handshake", () => {
+    const order: string[] = [];
+    pool = new InnerFramePool(container, transcripts, (inner) => {
+      if (inner === frameOf("agent-a").contentWindow) order.push("gone");
+    });
+    pool.setHandshake(HANDSHAKE);
+    pool.show("agent-a");
+
+    const page = loadPage("agent-a");
+    page.posted.mockImplementation(() => order.push("handshake"));
+    // A reload, or the page's own navigation: the frame loads again with a page that has said nothing.
+    frameOf("agent-a").dispatchEvent(new Event("load"));
+
+    expect(order).toEqual(["gone", "gone", "handshake"]);
+  });
+
   it("hands a loaded page the handshake, now or when it arrives, and tells it shown and hidden", () => {
     pool.setRootShown(true);
     pool.show("agent-a");
@@ -195,6 +244,23 @@ describe("InnerFramePool", () => {
     pool.setRootShown(true);
     expect(pageB.shown).toHaveBeenCalledTimes(2);
     expect(pageA.shown).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands every page a handshake that changed, as when the chrome says later that it opens workspace settings", () => {
+    pool.setHandshake(HANDSHAKE);
+    pool.show("agent-a");
+    const pageA = loadPage("agent-a");
+    const changed = { ...HANDSHAKE, opensWorkspaceSettings: true };
+
+    pool.setHandshake(changed);
+
+    expect(pageA.posted.mock.calls).toEqual([
+      [HANDSHAKE_MESSAGE, "*"],
+      [{ type: SHELL_HANDSHAKE, ...changed }, "*"],
+    ]);
+    // A page that loads after the change is greeted with it.
+    pool.show("agent-b");
+    expect(loadPage("agent-b").posted.mock.calls).toEqual([[{ type: SHELL_HANDSHAKE, ...changed }, "*"]]);
   });
 
   it("tells a page that loads while the root is hidden that it is hidden", () => {

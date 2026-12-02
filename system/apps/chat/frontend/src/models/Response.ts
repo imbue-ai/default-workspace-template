@@ -10,7 +10,7 @@ import { isHandoffPromptChip } from "./handoffPrompt";
 import { dropOutgoingByMessageId, noteBackendArrivals } from "./OutgoingMessages";
 import { ensureParticipantsKnowAuthors } from "./Participants";
 import { describeRequestError, isUnansweredRequest } from "@imbue/workspace-ui/src/models/request-error";
-import { takeRootTranscriptSnapshot } from "../embedApi";
+import { framingChatRoot } from "../embedApi";
 
 export interface SubagentMetadata {
   agent_type: string;
@@ -110,6 +110,9 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
   // Chip title ("Stop hook feedback", "Background task", ...) or skill name.
 
   display_label?: string;
+  // True for a message the agent took into the turn it was already running (the user sent
+  // it while the agent worked), rather than one that started a turn. Claude's parser stamps it.
+  delivered_mid_turn?: boolean;
   // The body to display when a wrapper sentinel was stripped (a fleet nudge), a notice's
   // summary line, or the user's own words behind machine context (prompt_with_context: a
   // seeded chat's context block, or background-task reports flushed into the turn). On a
@@ -901,7 +904,7 @@ export function requestTailEvents(chatId: string): Promise<EventsResponse> {
 /** The read the chat root started as it created this page's frame when there is one, else this page's own. A failed
  *  root read is asked again here, so its failure (a 404 latching not-found, say) is always this page's own. */
 async function readTailSnapshot(chatId: string): Promise<EventsResponse> {
-  const fromRoot = takeRootTranscriptSnapshot(chatId);
+  const fromRoot = framingChatRoot()?.takeTranscriptSnapshot(chatId) ?? null;
   if (fromRoot !== null) {
     try {
       // Copied into this window, so nothing here holds objects of the root's (their prototypes are the root's).
