@@ -4,7 +4,6 @@ How each way of calling a model from code is billed and credentialed, and what
 it shares with the user's own chats.
 
 - [Billing buckets](#billing-buckets)
-- [Whose use a plan sign-in covers](#whose-use-a-plan-sign-in-covers)
 - [Why `claude -p` uses more than the direct API](#why-claude--p-uses-more-than-the-direct-api)
 - [Credential resolution](#credential-resolution)
 - [The mngr `claude -p` session-hook bug](#the-mngr-claude--p-session-hook-bug)
@@ -43,35 +42,9 @@ when the volume is high.
 Three cases are reported one way and billed another. A Google sign-in on a
 Cloud project's Pay As You Go is billed per token although the library reports
 `subscription`. Opencode Go spends its pay-as-you-go balance after its limits
-once Extra Usage is on, and is meant for coding-agent traffic, so high-volume
-completions belong on a per-token key. A coding or token plan key is reported
+once Extra Usage is on. A coding or token plan key is reported
 as `api_key`, but its `cost_usd` is pi's list price (or 0), not what the plan
 charges.
-
-## Whose use a plan sign-in covers
-
-A Claude, ChatGPT or Google plan sign-in is for the account owner's own use.
-Anthropic's [legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance)
-does not permit routing requests through Free, Pro, Max or Ultra plan
-credentials on behalf of other users, and says advertised plan limits assume
-ordinary, individual usage. OpenAI's [Codex authentication
-page](https://learn.chatgpt.com/docs/auth) recommends API keys for automation
-and says not to expose Codex execution in untrusted or public environments.
-So an app or automation that other people use (through a sharing link, or as
-other people in the workspace) runs on an API-key account: one whose listing
-shows `billing` `api_key`, and not a coding or token plan's key, named with
-`account=`. An Opencode Go key is a subscription, not an API-key account.
-
-Google goes further. Its [Antigravity FAQ](https://antigravity.google/docs/faq)
-says headless `agy -p` is meant for direct scripting and CI, and calls wrapping
-the CLI in any third-party app or coding agent unsupported on consumer plans,
-whoever uses the app. Its [Terms](https://antigravity.google/terms), clause 6,
-say using third-party software to access the service is a breach that may be
-grounds for suspending or terminating the user's Antigravity and Gemini CLI
-accounts, and the FAQ recommends a Gemini API key instead. The library runs
-`agy` on a Google sign-in the way chats do; keep that for the owner's own
-direct scripting, and have any app or automation call Gemini on a Gemini API
-key added through the API key option.
 
 ## Why `claude -p` uses more than the direct API
 

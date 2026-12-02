@@ -72,14 +72,6 @@ on (`list_accounts()` lists every account):
 uv run --no-sync python -c "from use_ai_integration_skill.ai import list_providers; [print(row) for row in list_providers()]"
 ```
 
-**A plan sign-in is for its owner's own use.** An app or automation that other
-people use (through a sharing link, or as other people in this workspace) runs
-on an API-key account -- one whose listing shows `billing` `api_key`, and not a
-coding or token plan's key -- named with `account=`: Anthropic does not allow
-routing other people's requests through plan credentials, OpenAI recommends API
-keys for automation, and an Opencode Go key is a subscription. Google's rule is
-stricter (below).
-
 ## What each account type supports
 
 | Signed in with | `complete()` | `run_task()` | Cost reported | Billed as |
@@ -98,13 +90,6 @@ read files (and, on Google, fetch web pages), so untrusted text (emails, web
 pages, other people's messages) goes to an account whose `complete()` has no
 tools: Anthropic or a `pi` provider (`provider=`), or an OpenAI key
 (`account=`).
-
-Google's [FAQ](https://antigravity.google/docs/faq) calls wrapping `agy` in a
-third-party app unsupported on consumer plans, and its
-[Terms](https://antigravity.google/terms) (clause 6) a breach that can cost the
-account. The library still runs `agy` on a Google sign-in: keep that for the
-owner's own scripting, and have any app or automation call Gemini on a Gemini
-API key (the API key option's Google Gemini provider).
 
 Model ids, flags, billing caveats and what each CLI leaves in the account
 folder: [references/providers.md](references/providers.md).

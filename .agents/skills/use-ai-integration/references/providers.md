@@ -60,15 +60,6 @@ system-prompt option, so `system` (or `instructions`) leads the prompt.
   cannot tell apart.
 - agy keeps each run's conversation and logs under `.gemini/antigravity-cli/`
   in the account folder, as chats on that account do.
-- Google's [Antigravity FAQ](https://antigravity.google/docs/faq) says headless
-  `agy -p` is meant for direct scripting and CI, and calls wrapping the CLI in
-  any third-party app or coding agent unsupported on consumer plans. Its
-  [Terms](https://antigravity.google/terms), clause 6, say using third-party
-  software to access the service is a breach that may be grounds for
-  suspending or terminating the Antigravity and Gemini CLI accounts. Keep a
-  Google sign-in for the owner's own direct scripting. Any app or automation
-  calls Gemini on a Gemini API key: add one through the API key option as
-  Google Gemini.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 
@@ -98,8 +89,7 @@ leading and trailing whitespace.
   `result.model` still echoes the id passed.
 - Billing: Opencode Go is a subscription (`subscription`, no cost). Once Extra
   Usage is on (the default on Go Teams) it falls back to the pay-as-you-go
-  balance after its limits, and Go is meant for coding-agent traffic, so
-  high-volume completions belong on a per-token key. Every other key is
+  balance after its limits. Every other key is
   `api_key`, and `cost_usd` is pi's price for the tokens. A coding or token
   plan's key (ZAI Coding Plan, Kimi For Coding, Qwen Token Plan, Xiaomi MiMo
   Token Plan) draws on the plan's quota, shared with pi chats on that key, and
