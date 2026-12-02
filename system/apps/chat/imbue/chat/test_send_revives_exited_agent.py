@@ -1,8 +1,6 @@
-import json
 import os
 import signal
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 from uuid import uuid4
@@ -11,44 +9,15 @@ import pytest
 
 from imbue.chat.agent_discovery import start_agent
 from imbue.chat.agent_discovery import start_agent_for_send
-from imbue.chat.testing import environment_without_own_agent_identity
 from imbue.chat.testing import make_git_project
 from imbue.chat.testing import prepare_isolated_mngr_host_dir
+from imbue.chat.testing import published_agent_state
+from imbue.chat.testing import run_mngr_in
 from imbue.chat.testing import skip_unless_mngr_agent_can_start
-from imbue.mngr.utils.polling import poll_until
+from imbue.chat.testing import wait_for_published_agent_state
 
 _AGENT_COMMAND: Final[tuple[str, ...]] = ("sleep", "846213")
 _LIVE_STATES: Final[frozenset[str]] = frozenset({"RUNNING", "WAITING"})
-
-
-def _run_mngr(project_dir: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["mngr", *args],
-        cwd=project_dir,
-        env=environment_without_own_agent_identity(),
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-
-
-def _agent_state(project_dir: Path, agent_name: str) -> str:
-    listing = _run_mngr(project_dir, "list", "--provider", "local", "--format", "json")
-    assert listing.returncode == 0, f"mngr list failed:\n{listing.stdout}\n{listing.stderr}"
-    (agent,) = [agent for agent in json.loads(listing.stdout)["agents"] if agent["name"] == agent_name]
-    return agent["state"]
-
-
-def _wait_for_agent_state(project_dir: Path, agent_name: str, is_wanted: Callable[[str], bool]) -> str:
-    """Poll the agent's published state until ``is_wanted`` accepts it; return the last state read either way."""
-    states_read: list[str] = []
-
-    def _is_wanted_state_read() -> bool:
-        states_read.append(_agent_state(project_dir, agent_name))
-        return is_wanted(states_read[-1])
-
-    poll_until(_is_wanted_state_read, timeout=60)
-    return states_read[-1]
 
 
 def _kill_the_agent_command() -> None:
@@ -76,7 +45,7 @@ def test_a_send_relaunches_an_agent_whose_process_exited_where_the_terminal_star
         monkeypatch.delenv(name)
     agent_name = f"exited-{uuid4().hex}"
 
-    created = _run_mngr(
+    created = run_mngr_in(
         project_dir,
         "create",
         agent_name,
@@ -91,18 +60,22 @@ def test_a_send_relaunches_an_agent_whose_process_exited_where_the_terminal_star
     )
     try:
         assert created.returncode == 0, f"mngr create failed:\n{created.stdout}\n{created.stderr}"
-        state_after_create = _wait_for_agent_state(project_dir, agent_name, lambda state: state in _LIVE_STATES)
+        state_after_create = wait_for_published_agent_state(
+            project_dir, agent_name, lambda state: state in _LIVE_STATES
+        )
         assert state_after_create in _LIVE_STATES, state_after_create
         _kill_the_agent_command()
-        state_after_kill = _wait_for_agent_state(project_dir, agent_name, lambda state: state == "DONE")
+        state_after_kill = wait_for_published_agent_state(project_dir, agent_name, lambda state: state == "DONE")
         assert state_after_kill == "DONE", state_after_kill
 
         start_agent(agent_name)
-        state_after_terminal_start = _agent_state(project_dir, agent_name)
+        state_after_terminal_start = published_agent_state(project_dir, agent_name)
         start_agent_for_send(agent_name)
-        state_after_send_start = _wait_for_agent_state(project_dir, agent_name, lambda state: state in _LIVE_STATES)
+        state_after_send_start = wait_for_published_agent_state(
+            project_dir, agent_name, lambda state: state in _LIVE_STATES
+        )
     finally:
-        _run_mngr(project_dir, "destroy", agent_name, "--force")
+        run_mngr_in(project_dir, "destroy", agent_name, "--force")
 
     assert state_after_terminal_start == "DONE"
     assert state_after_send_start in _LIVE_STATES
