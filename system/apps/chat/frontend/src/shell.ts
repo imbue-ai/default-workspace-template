@@ -15,6 +15,7 @@ import type { CreatedChat } from "./models/Chats";
 import type { ModelIdentity } from "./models/ModelSettings";
 import { ensureParticipants } from "./models/Participants";
 import { noteProviderRelayDeclined } from "./models/providerRelay";
+import { noteSpeechTranscribedByChrome, offerStudioVoiceToSpeechModels } from "./models/voiceService";
 import { rereadNextStepSuggestions } from "./models/Suggestions";
 import {
   EMBEDDER_CAPABILITIES,
@@ -172,6 +173,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     isWorkspaceSettingsOpenedByChrome = received.opensWorkspaceSettings;
     isCoachMarkDrawnByChrome = received.showsCoachMarks;
     noteProviderRelayDeclined(received.declinesProviderRelay);
+    noteSpeechTranscribedByChrome(received.transcribesSpeech);
     adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
     // Hidden until the shell says shown: a page can load into a background tab, and open
     // (any page's unexpired visible or hidden report) is what a hidden report keeps.
@@ -212,8 +214,11 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     isWorkspaceSettingsOpenedByChrome = message.opensWorkspaceSettings === true;
     isCoachMarkDrawnByChrome = message.showsCoachMarks === true;
     noteProviderRelayDeclined(message.declinesProviderRelay === true);
+    noteSpeechTranscribedByChrome(message.transcribesSpeech === true);
     m.redraw();
   });
+  // Before the composer mounts, which is what first makes the page's speech models.
+  offerStudioVoiceToSpeechModels(connection.isFramed);
   if (connection.isFramed) {
     // The chat root frames chat pages from this same origin and drives them by calling in
     // rather than by messaging (of the shell's messages, only the handshake comes down as one);
