@@ -1412,3 +1412,39 @@ def test_starting_asks_an_older_templates_account_resolver_once_and_creates_on_i
         creates[0][creates[0].index("--env") + 1]
         == "CLAUDE_CONFIG_DIR=/home/user/acc/a1"
     )
+
+
+def test_update_now_starts_the_next_recurrence_of_the_updates_chat_in_one_call(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The scheduled tick's call, made by the same function: no interrupt, no account, and none of the labels that
+    ask for a new chat's window, since the chat app shows the chat at every recurrence."""
+    _start(staged)
+
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
+    attempt_id = _flag(calls[0], "--request-id")
+    assert calls[0][:-2] == [
+        "--recurrence-key",
+        "update",
+        "--name",
+        "Updates",
+        "--template",
+        "chat",
+        "--label",
+        f"update_dispatch_attempt={attempt_id}",
+        "--request-id",
+        attempt_id,
+        "--message-file",
+    ]
+    assert attempt_id
+    assert calls[0][-1] == snapshot("""\
+/update-self
+
+The Imbue Studio app pinned this update, so do not ask it for its version:
+- Target: minds-v0.9.0
+- Ceiling: minds-v0.9.0
+If Step 1 finds uncommitted changes, do not stop the update for them: commit them all as one work-in-progress commit on the current branch, with a message that lists their paths, name that commit in your results, and carry on.
+When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `resolve-target` command. If the app cannot be reached for anything else during this run, that is not a fault.\
+""")
+    assert staged.chat_creates() == []
