@@ -258,7 +258,9 @@ class CreateResult(TypedDict):
     detail: str
     chat_agent_name: str
     chat_id: str
-    # The agent the chat app started the update's recurrence on, and that recurrence's id; '' for a chat of its own.
+    # The chat's shown name, the agent the chat app started the update's recurrence on, and that recurrence's id;
+    # '' for a chat of its own.
+    display_name: str
     agent_id: str
     recurrence_id: str
 
@@ -1031,12 +1033,14 @@ def create_result(
     chat_id: str = "",
     agent_id: str = "",
     recurrence_id: str = "",
+    display_name: str = "",
 ) -> CreateResult:
     return {
         "outcome": outcome,
         "detail": detail,
         "chat_agent_name": chat_agent_name,
         "chat_id": chat_id,
+        "display_name": display_name,
         "agent_id": agent_id,
         "recurrence_id": recurrence_id,
     }
@@ -1279,6 +1283,7 @@ def _start_update_recurrence(
         chat_id=str(answer.get("chat_id") or ""),
         agent_id=str(answer.get("agent_id") or ""),
         recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
+        display_name=str(answer.get("display_name") or ""),
     )
 
 
@@ -1399,6 +1404,7 @@ def create_update_chat(
             {
                 "schema": UPDATE_PROGRAM_SCHEMA,
                 "chat_agent_name": result["chat_agent_name"],
+                "display_name": result["display_name"],
                 "chat_id": result["chat_id"],
                 "agent_id": result["agent_id"],
                 DISPATCH_RECURRENCE_ID_FIELD: result["recurrence_id"],
