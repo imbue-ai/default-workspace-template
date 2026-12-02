@@ -14,13 +14,8 @@ owner has no desktop app running resolves like any other. A pass the workspace
 or Imbue Studio started names the ceiling in its first message instead
 (`handoff-contract.md`, "The scheduled entry").
 
-One workspace still asks an app: one that holds no update settings at all,
-because the only Imbue Studio that has opened it is a desktop app from before
-those settings existed. `resolve-target` then takes the release that app says
-it supports, as every pass did before, and only when no app answers is the
-missing channel a fault. The fault then says why the app did not answer, which
-is what the user can act on: an app too old to report its version is updated
-first, and one that is closed is started.
+When `data/.state/update-apply/settings.json` does not exist, read
+`older-workspaces.md` ("A workspace with no update settings").
 
 Releases above the ceiling are treated as if they do not exist: never name one
 the user did not ask for. The workspace's channel reaches a release when it is
@@ -123,11 +118,8 @@ pass as "When no target resolves" ends one.
 
 Step 3a resolves nothing: it either clears the target Step 2 chose or hands
 the pass back to Step 2a with the ceiling's answer. Step 3a must stay in
-every version of this skill (`handoff-contract.md`). A workspace arriving from
-a template from before the update settings has read no channel's version, so
-an unpinned Step 3a there has no ceiling to hold `$REF` to when no desktop app
-answers either, and clears it. If its output has `"exceeds_ceiling": true`,
-it matters who chose `$REF`:
+every version of this skill (`handoff-contract.md`). If its output has
+`"exceeds_ceiling": true`, it matters who chose `$REF`:
 
 - **Step 2 chose it, without `--override`.** The user never asked for it. Do
   not name it. Set `$REF` to the capped ref: re-run the Step 3a command

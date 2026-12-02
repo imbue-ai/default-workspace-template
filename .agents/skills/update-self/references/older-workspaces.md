@@ -10,8 +10,9 @@ in the skill carries such text. What differs for the worker is in
 **The floor** is the oldest release a workspace updates from in one pass:
 minds-v0.3.17, which `python/update_self_skill/launcher_contract_test.py`
 pins. Every item below goes once minds-v0.10.0 is the stable release and the
-floor is raised to it. Each item's `CLEANUP:` line names what to remove, and
-the lowest floor at which that item could go by itself.
+floor is raised to it, unless its `CLEANUP:` line names a condition of its
+own. Each item's `CLEANUP:` line names what to remove, and the lowest floor at
+which that item could go by itself or the condition that ends it.
 
 ## Contents
 
@@ -21,6 +22,7 @@ the lowest floor at which that item could go by itself.
 - Consuming a report by hand
 - Apps built before `stop_when_no_windows`
 - The first apply that lands the recovery machinery
+- A workspace with no update settings
 
 ## The history rewrite and shallow clones
 
@@ -171,3 +173,21 @@ by hand. Say so to the user before you run the apply.
 CLEANUP: remove this section and its pointers in `applying-the-update.md` and
 `apply-outcomes.md` at a floor of minds-v0.4.3.
 
+## A workspace with no update settings
+
+Imbue Studio writes a workspace's update settings when it opens the
+workspace. One that holds none (no
+`data/.state/update-apply/settings.json`) either runs a template from before
+them or has only been opened by a desktop app from before them, and follows
+no release channel. There `resolve-target` takes the release that desktop app
+says it supports, and only when no app answers is the missing channel a fault.
+The fault then says why the app did not answer, which is what the user can
+act on: an app too old to report its version is updated first, and one that
+is closed is started.
+
+An unpinned Step 3a on such a workspace has no ceiling to hold `$REF` to when
+no app answers either, and clears it.
+
+CLEANUP: remove this section and its pointer in `version-ceiling.md` once no
+supported Imbue Studio desktop app predates the update settings, with the
+desktop-app fallback in `update_target.py` that carries the same CLEANUP.
