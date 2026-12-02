@@ -53,6 +53,7 @@ from workspace_update_control.dispatcher import (
     is_update_skill_present,
     pending_dispatched_chat,
     read_json_object,
+    recurrence_agents,
     resolve_account,
     run_started_at,
     state_lock,
@@ -970,4 +971,14 @@ def run_chat_id(
     if agents is None:
         return None
     lead = find_run_lead(agents, run)
+    if lead is None:
+        # A recurrence whose agents are all archived still has its chat, which another recurrence may run now.
+        lead = next(
+            iter(
+                recurrence_agents(
+                    agents, str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+                )
+            ),
+            None,
+        )
     return chat_id_of(lead) if lead is not None else ""
