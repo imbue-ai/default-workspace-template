@@ -3709,10 +3709,9 @@ def _apply_worker_bundles_over_an_older_install(
 def test_a_worker_bundle_apply_brings_the_live_install_up_to_the_lockfile_after_landing(
     apply_repo: Path, tmp_path: Path
 ) -> None:
-    # Installing the worker's bundles skips the pre-build `npm ci`, which left the live
-    # install on the old lockfile until the next apply built over it and failed. Once
-    # the update is live the install catches up, as an expendable step, so the next
-    # build in this tree has every dependency.
+    # Installing the worker's bundles skips the pre-build `npm ci`, so the install
+    # catches up with the moved lockfile once the update is live, as an expendable
+    # step, and the next build in this tree has every dependency.
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
     runner.on_command = _npm_ci_installs(
         apply_repo / update_layout.NPM_ROOT_DIR, _LEFT_PAD | _QUERY_CORE
@@ -3784,10 +3783,9 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
 def test_a_build_over_an_install_from_an_older_lockfile_installs_first(
     apply_repo: Path,
 ) -> None:
-    # The reported apply failure: an earlier update installed the worker's bundles, so
-    # it never ran `npm ci`, and its merge had added a dependency to the lockfile. The
-    # install stood finished, so this frontend-only merge built straight over it and
-    # tsc died on "Cannot find module '@tanstack/query-core'".
+    # A finished install can still lag its lockfile (an earlier worker-bundle apply
+    # skipped `npm ci` over a merge that added a dependency); a build over it misses
+    # that dependency.
     npm_root = apply_repo / update_layout.NPM_ROOT_DIR
     _write_npm_lockfile(npm_root, _LEFT_PAD | _QUERY_CORE)
     _finish_npm_install(npm_root / "node_modules", _LEFT_PAD)
