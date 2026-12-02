@@ -70,8 +70,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
-  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, and the arrival
-  `/api/browsers/<browser>/arrive` a page posts first), client activity
+  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, the arrival
+  `/api/browsers/<browser>/arrive` a page posts first, and
+  `/api/browsers/<browser>/client`, which a page whose arrival failed asks
+  which client it is), client activity
   (`/api/client-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
