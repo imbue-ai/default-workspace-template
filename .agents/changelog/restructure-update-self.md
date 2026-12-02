@@ -21,3 +21,5 @@
 - **Fixed**: the catch-up's "all three" frontend bundles (there are eight), and a browser README path that does not exist.
 
 `update-self` keeps an exemption for the `contents` check only, which it fails through two shared files. It links no file inside another skill: the review gates, the page-driving rules and the packaging migration guide it sends the worker to are shared references, named by their staged paths.
+
+- **Taking over a pass whose holder is gone.** Step 1 says which names the shared takeover steps mean for an update pass: the open `update-self` ticket, the `update-self` worker, a lease closed like one of the chat's own, and Steps 4 and 5 for what the worker last reported.
