@@ -54,6 +54,7 @@ license-files = [
 
 [dependency-groups]
 dev = [
+    "app-manifest[testing]",
     "imbue-app-sdk[testing]",
     "playwright>=1.40",
     "pytest-playwright>=0.4",
