@@ -1441,3 +1441,16 @@ def test_a_run_with_a_recurrence_id_is_led_by_the_unarchived_agent_that_carries_
         )
         is action
     )
+
+
+def test_a_runs_live_agent_with_no_recurrence_id_leads_it_when_only_archived_agents_carry_its_id() -> (
+    None
+):
+    """An older build's switch after a rollback makes an agent with no id in the run's chat, which belongs to the
+    recurrence before it."""
+    agents = [
+        _listed("Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True),
+        _listed("Updates", "RUNNING"),
+    ]
+
+    assert dispatcher.find_run_lead(agents, _RUN_WITH_ID) is agents[1]
