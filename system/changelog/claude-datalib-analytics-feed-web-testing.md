@@ -1,0 +1,1 @@
+`docs/system/analytics-collection.md` describes what the analytics collection reads from datalib in explorer-plan workspaces: which kinds of sources and steps are set up, how each step's runs end and how long they take, and the disk each source's stores use, never a source's name, its settings, an error message or the mirrored data.

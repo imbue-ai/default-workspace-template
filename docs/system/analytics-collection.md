@@ -68,6 +68,27 @@ template's System Monitor sampler and memory guard already record
   the machine and as the container see them), disk quota and free space,
   `/tmp` usage, uptime, and the kernel version.
 
+If you use datalib (the `datalib` skill, which mirrors your data from
+services like Slack, email or GitHub into `data/.mirrored-data`), the script
+also reads its configuration (`config.toml`) and its sync record
+(`system/supervisor.sqlite`, opened read-only), and measures its stores on
+disk without opening them:
+
+- one reading per collection run: which kinds of sources are set up (each
+  by its `type`, such as `slack` or `email`, and its position among the
+  sources of that type), which of datalib's steps each has, each step's
+  state and how it last ended, and how many bytes each source's stores take
+  up on disk;
+- each step process datalib's sync finished: which source type and step,
+  when it started, how long it took, how many attempts it made, its exit
+  code or signal, and whether it succeeded or which kind of failure stopped
+  it (`auth`, `rate_limited`, ...).
+
+A source's id and name, everything a step is configured with (channels,
+labels, folders, accounts), datalib's error messages, and anything in the
+mirrored data itself are never collected; a source type or step that is not
+one of datalib's own is reported only as `other`.
+
 What is collected and how it is redacted is specified in the mngr repo:
 `specs/minds-analytics/disclosure.md` (the plain-language description) and
 `specs/minds-analytics/redaction-contract.md` (the exact per-field
