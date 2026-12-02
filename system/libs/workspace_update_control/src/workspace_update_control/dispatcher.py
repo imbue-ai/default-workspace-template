@@ -1702,18 +1702,24 @@ def _release_leases_of(
 
 
 def _is_run_still_open(run: Mapping[str, object]) -> bool:
-    """Whether the run record still names ``run`` with no verdict.
+    """Whether the run record still names ``run`` with no verdict: by their recurrence ids when both have one,
+    else by name and start.
 
     The agents listing can take minutes, so a tick re-reads the record before it acts on what the
     listing said: a lead may have recorded its verdict, or a new run, meanwhile.
     """
     current = read_json_object(RUN_RECORD_PATH)
-    return (
-        current is not None
-        and _run_verdict(current) is None
-        and current.get("chat_agent_name") == run.get("chat_agent_name")
-        and run_started_at(current) == run_started_at(run)
-    )
+    if current is None or _run_verdict(current) is not None:
+        return False
+    current_recurrence_id = str(current.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    if current_recurrence_id and run_recurrence_id:
+        return current_recurrence_id == run_recurrence_id
+    # CLEANUP: drop the match by name and start for two records of which only one carries a recurrence id, as they
+    # are then two runs, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the
+    # update skill that stamps the id.
+    is_same_name = current.get("chat_agent_name") == run.get("chat_agent_name")
+    return is_same_name and run_started_at(current) == run_started_at(run)
 
 
 def close_out_run(
