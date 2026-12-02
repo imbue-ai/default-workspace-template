@@ -63,6 +63,7 @@ from workspace_update_control.installed_version import (
 )
 from workspace_update_control.protocol import (
     DISMISSALS_FILE_PATH,
+    DISPATCH_RECURRENCE_ID_FIELD,
     DISPATCHER_CRON_NAME,
     DURABLE_CRON_PATH,
     LAST_START_FILE_PATH,
@@ -77,6 +78,7 @@ from workspace_update_control.protocol import (
     OUTCOME_STARTING,
     OUTCOME_TOO_OLD_TO_UPDATE,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
     SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
     SCHEDULE_ORIGIN_FILE_PATH,
@@ -846,8 +848,8 @@ def start_update(
         return {**_no_channel_version()}
     agents = read_agents()
     run = read_json_object(RUN_RECORD_PATH)
-    # An ALREADY_RUNNING answer names when the run it found began, which tells its record apart from an
-    # earlier run's under the same chat name.
+    # An ALREADY_RUNNING answer names when the run it found began and its recurrence, which tell its record apart
+    # from an earlier run's under the same chat name.
     if run is not None and is_run_in_flight(
         run, agents, is_stopped_lead_revived=is_watchdog_installed
     ):
@@ -858,7 +860,13 @@ def start_update(
             str(run["chat_agent_name"]),
             chat_id_of(lead) if lead else "",
         )
-        return {**already_running, "run_started_at": run_started_at(run)}
+        return {
+            **already_running,
+            "run_started_at": run_started_at(run),
+            DISPATCH_RECURRENCE_ID_FIELD: str(
+                run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or ""
+            ),
+        }
     if is_update_lease_held(agents, agent_environment):
         return {
             **create_result(

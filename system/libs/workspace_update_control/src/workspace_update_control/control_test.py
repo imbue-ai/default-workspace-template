@@ -930,6 +930,8 @@ def test_starting_answers_a_run_already_under_way_with_its_chat_and_its_start(
         "chat_agent_name": _RUNNING_CHAT,
         "chat_id": lead_id,
         "run_started_at": _NOW - 600,
+        # A run outside a recurring chat has no recurrence.
+        "recurrence_id": "",
     }
     assert staged.chat_creates() == []
     assert control.read_last_start(str(staged.proc_root)) is None
@@ -1067,6 +1069,37 @@ def test_starting_answers_a_chat_dispatched_moments_ago_that_has_not_recorded_it
         "run_started_at": _NOW - 120,
     }
     assert staged.chat_creates() == []
+
+
+_RECURRENCE_ID = "recurrence-agent-" + "7" * 32
+
+
+def test_update_now_names_the_recurrence_of_the_run_already_under_way(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _NOW - 600,
+            "recurrence_id": _RECURRENCE_ID,
+        },
+    )
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "RUNNING"),
+                "recurrence_id": _RECURRENCE_ID,
+            }
+        ]
+    )
+
+    answer = _start(staged)
+
+    assert (answer["outcome"], answer["recurrence_id"]) == (
+        "ALREADY_RUNNING",
+        _RECURRENCE_ID,
+    )
 
 
 _DISPATCHED_CHAT_ID = f"agent-{uuid4().hex}"
