@@ -4,6 +4,522 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-11-29
+
+### .agents
+
+The `datalib` skill now installs datalib v0.58.0 (from v0.57.1). An agent can now run `datalib-pipeline reset` and `datalib-pipeline free-disk-space` while the Datalib app is up: the app's loop does the work and the command waits for it, where before both were refused until the app quit. In the contacts app, groups are replaced by labels (a node each in the Library tree), what an agent suggests stays pending until the person says Yes, and a chip of the person themselves carries a small "me". A source whose download keeps breaking on one file now fails that file alone, and a busy source on the Manage screen says which step it is on and how far it has got. A workspace that already installed v0.57.1 installs v0.58.0 beside it the next time the skill runs.
+
+## 2026-11-28
+
+### system/apps/datalib
+
+The Datalib app's manifest declares the port datalib-http listens on (8731) as a fixed port, so `app-install` gives it to no user app and reports a user app that holds it, whether or not datalib has been used in the workspace yet.
+
+### system/apps/files
+
+The Files app's manifest declares the port its server listens on (8300) as a fixed port, so `app-install` gives it to no user app and reports a user app that holds it. Files registers the port from its own entry point, so no program file named it.
+
+### system/apps/screen
+
+The Screen's manifest declares the two ports the stack holds beside the service's own, the CDP proxy (8083) and neko (8091), under `[[ports]]` with their numbers. `app-install` reads them from there to keep both from being given to a user app, in place of a list of its own, and a test holds the declared numbers to the constants the code binds.
+
+## 2026-11-27
+
+### system/libs/app_schema
+
+`app-schema` is how an app built in a workspace gets the workspace's own app SDK, for as long as the app lives there: the app moves to a new SDK with the workspace, and no release of the SDK is needed for it. Publishing an app replaces the dependency with one on the released `imbue-app-sdk`. The README, the comments on the package's dependencies and the `CLEANUP` note on its modules say so, and that an app written before the SDK keeps importing this package's names until it is published; nothing the package exports changed.
+
+### system/libs/workspace_layout
+
+The `CLEANUP` note on `workspace_layout.identity` says when the module can go: once no supported workspace holds an app written before the app SDK that has not been published since, because publishing such an app is what moves its imports to the SDK's names. Nothing the module exports changed.
+
+## 2026-11-25
+
+### system/apps/onboarding_checklist
+
+Imports the request guard, the route helpers, and the API document from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+## 2026-11-21
+
+### .agents
+
+The publish-template skill's `github_repo.py` creates and closes a repository through `github_sync.repositories`, the library `app-install link` uses for an app's dev repository, instead of carrying its own copy of those requests. Its commands, output and exit codes are unchanged.
+
+New skill: `update-installed-app`, which brings a newer version of an installed app in with `app-install update` over the workspace's own changes to it. It tells the user before starting when the new version is a major one, handles each result (a conflict or failing checks wait in the update's worktree and are finished with `--continue` or given up by removing it), checks the app against the user's own data afterwards, and says how to go back: restore the copy of the data the update made, then reinstall the earlier version by the commit it was on. Its `SKILL.md` holds the standing instructions and five steps; an update that waits and the app's data across an update are its two references.
+
+The github-sync skill describes an app's dev repository (`<name>-dev`, private, kept current by the sync service): enabling sync runs `app-install link` for each app built here or changed after it was installed, one app can have one without workspace sync (`link --create-dev-repo`, then `github-sync sync-app`), what each state in `github-sync status` means and what to do about it, and what anyone given access to a dev repository sees: history no secret scan has run on, with the message of every workspace commit that touched the app. The detail is in the skill's `references/app-dev-repositories.md`, which `SKILL.md` names where each part is needed.
+
+The build-app skill links a new app after its first commit when GitHub sync is on (`app-install link`; step 3 and the wrapped-server path name `references/link-new-app.md`). A skill built for an app is made under `.agents/skills/` like any other and recorded as one of the app's references with `app-install reference add`; the app takes it in when it is published, so the flows that build a skill (`fetch-process-show`, `crystallize-creation`, `update-creation`, `heal-creation`) are as they were (`apps/manifest.md`, the harden worker's `type-app.md` and `type-skill.md`, `AGENTS.md`). `apps/code.md` has one short section on using another app: find it by name, call its API from the app's own backend, and never read its stored data. The rule that an app brings its own older data forward when its stored shape changes is the harden worker's (`type-app.md`) and the publish worker's, and is no longer read while an app is first built. The update-app skill sends a newer version of an installed app to `update-installed-app`, and its `references/removing-an-app.md` says what to check before removing an app other things use and what `app-install uninstall` reports as kept: data, secret files, sharing grants, routine state, repositories, and the apps that depended on the one removed.
+
+The template skills (`publish-template`, `use-template`, `update-published-template`, `update-installed-template`) say up front that a template shares a whole workspace and that one app is shared with `publish-app`, added with `install-app` and updated with `update-installed-app`. A template carries the apps the workspace built as ordinary files with their records; `use-template` and `update-installed-template` run `app-install check` on the merged tree (for the latter, in its new `references/apps-in-the-merge.md`).
+
+The update-self skill links each app the workspace built after an update has landed, when GitHub sync is on (`app-install link`, or `link --refresh` for one already linked), and hands an app the worker could not convert or regenerate to a repair worker without holding the update. The manage-routines skill says what can be changed on a routine an app owns and how to go back to the app's schedule (`references/app-routines.md`). The migrate-workspace skill registers each carried-over app with `app-install` (`regenerate`, `migrate` or `add`) in place of a hand-written program block. The install-app skill says what the Imbue Studio app has already done when it sends `/install-app <url>`, that a dev repository's URL installs the same way, from its `main`, and that getting the data to flow between an app and the apps it depends on is the agent's to work out: install a missing one that names its repository, and have one app collect data that two would otherwise each collect.
+
+The harden-worker references and the shared `review-gates.md` say that a skill an app carries is part of the app by where it is, that `skill:<name>` for it resolves to the app, and that a path elsewhere that starts using an app is recorded with `app-install reference add` in place of a line in the worker's report.
+
+New `publish-app` skill: publishes one app to a repository of its own on the user's GitHub account, for the first version and every later one. The repository is private unless the user asked for a public one: "publish it" or "release it" makes a private repository that only the people the user invites can see or install from, words that mean everyone make a public one under the MIT license, and the agent asks at the scope gate when it cannot tell. A published app is made public later, with no new version, when the user asks for exactly that (`app-install publish visibility <name> --make-public`). A request to push, sync or back up is not a publish: the publish skill's standing instructions send it to the app's own repository or the workspace's (`AGENTS.md` says which words mean which). Every published app carries a `LICENSE` file: the worker writes an MIT one from `assets/MIT-LICENSE.txt` for an app built here that has none, an app that has one keeps it, and an app that was installed from someone else's repository and has none is not published until the repository it came from has one. The lead removes the worker's task folder when it removes the worker. It runs through `app-install publish` (compare, set-version, assemble, push, record), with one gate only the user can pass: they agree to what will be published before anything is prepared, and the agent then publishes it without asking again, stopping only when what was prepared differs from what they agreed to (another version, a skill taken in, something left in that it could not judge); the scan of the app and the version bump run in a background worker (`references/scan-worker.md`). Its eight steps are in `SKILL.md`, with the GitHub access commands, the worker's task file and launch commands, every result other than the expected one (a worker that reports it is stuck among them), and what the lead does once a version is published in `references/github-access.md`, `references/dispatching-the-worker.md`, `references/results.md` and `references/after-publishing.md`. After every publish of a Python app the lead stops the app, starts it again and checks it on the user's data, so the app changes over to what was published while someone is looking. Publishing is when an app takes in the skills it needs: `references/skills-the-app-needs.md` says which skills (one the app runs, reads the data of or imports, and one that only drives it), and what the user is told at the scope gate; once the version is published the lead moves the skill's data from `data/.skills/` to the app's own data directory; the worker moves the skill into the app's `skills/` under a name that starts with the app's, moves its code into the app's package, and repoints whatever else used it. A skill another app also uses goes to the app that owns the data, which the other app then calls and lists under `[[dependencies]]`; when neither owns it, the data becomes an app of its own first. The worker also moves a Python app from the workspace's own app SDK, which it reaches through a path into the workspace, to the released `imbue-app-sdk` (a range starting at the version the workspace runs), makes its lock again and runs its tests; when no released SDK fits, the app keeps the workspace's own and is published as one that runs only inside Imbue Studio. The same holds for an app that imports another library or built-in app of the workspace: the worker drops a workspace dependency the app does not import and keeps one it does, the README says the app runs only inside Imbue Studio, and so does the lead's final message. The install-app skill says what `needs.workspace_packages` in the installer's result means. The worker also looks for a port the app listens on that is still written as a number, and declares it under `[[ports]]`. The build-app scaffold's `pyproject.toml` comment says the same: an app built here follows the workspace's SDK, and publishing is what moves it to the released one. The build-app scaffold now writes a `.gitignore` into the app's directory, every pattern one the workspace already ignores, since an app's own repository does not inherit the workspace's. The publish-template scripts take `set_repository_topics` and `hint_for_push_failure` from `github_sync.repositories`. A new repository that GitHub does not confirm as private or public, as was asked, is not used: both `publish-app` and `publish-template` stop and have the user check and delete it (`references/results.md`, `references/failures.md`).
+
+The update worker's guide runs `app-install verify <name> --template <target>` for each app the update converted or regenerated, which records the template version the app's checks passed on.
+
+The use-template and update-installed-template skills merge the fetched commit by its hash in their scratch worktree: `FETCH_HEAD` belongs to the checkout that fetched, so the merge named it where it does not exist.
+
+`test_a_server_this_process_spawned_reads_as_gone_once_killed` in the shared scripts' `serve_isolated_instance_test.py` no longer fails now and then with `ChildProcessError`: the child of its `crashed-during-boot` case exits only once the test lets it, so the finalizer of the `Popen` the spawner drops cannot reap it before the test looks at it.
+
+The shared app references say how an app gets a second port: `apps/manifest.md` describes `[[ports]]` (a name, and `browser = true` for a port a page connects to; the workspace allocates the number and passes it as `{port:<name>}`), and the "Multiple ports per app" note in `apps/gotchas.md` sends a second listening port there in place of a hand-picked number kept unregistered. The build-app scaffolder's tests give their workspace a Screen manifest that declares its two ports, which is where the allocator now learns of them.
+
+The github-sync skill opens with which of its two jobs a request is: one app's own private repository, given without syncing the workspace, or sync of the whole workspace; a request about one app never enables workspace sync. The install-app skill asks for `github-read-user` and lists the user's repositories when they give no link, and files the download permission before its trust question when the repository is known to be private. The latchkey reference of connect-external-service says which GitHub read permission covers which request (`github-read-repos` covers neither list of repositories).
+
+### system
+
+- The template catalog (`catalog/new-tab-templates.json`) gains an `apps` array for published apps, and a shelf names an app as `app:<name>` among its template slugs. A workspace from before this ignores both. `catalog/build_catalog_from_export.py` lists an app from a checkout of its published repository (`--app <repository url>=<checkout>`, `--drop-app <name>`), reading its `app.toml` and copying its icon, and no longer needs the templates export to rebuild the catalog.
+
+- `docs/system/specs/routines/spec.md` describes the four fields a routine's row carries about the app that owns it and the Routines app's `DELETE /api/routines/<id>/schedule`; `docs/system/blueprint/new-tab-page/plan-new-tab-page.md` describes apps in the catalog (the `apps` array, the `app:<name>` shelf entry, and that an app appears only once its entry and icon are on the `mngr/new-tab-page` branch); and `seed_welcome_chat.py` says its body may carry `first_message`.
+
+- `AGENTS.md` describes how an app is shared, taken and updated (`publish-app`, `install-app`, `update-installed-app`), the two repositories an app can have (a published one, private unless the user asked for a public one, and a private dev repository, `<name>-dev`), the three things a request about GitHub can mean (this app's own repository, the whole workspace, or publishing), with the instruction to do the one asked for, to ask once when it is unclear, and never to let one turn on another, when `app-install link` is run, that a record is changed with `app-install reference add` and never by hand, that a skill built for an app is made under `.agents/skills/` and taken in when the app is published, and that a template shares a whole workspace.
+
+- `system/libs/README.md` says `app_schema` is what an app built in the workspace depends on to get the workspace's app SDK, and that a published app depends on the released `imbue-app-sdk` instead.
+
+- `docs/system/blueprint/workspace-app-model/contracts.md` lists the manifest's `ports` table and the `{port:<name>}` placeholder a program's `args` and `env` may carry.
+
+### system/apps/chat
+
+The welcome chat's seed (`POST /api/chats/seed`) takes an optional `first_message`, which the chat sends as the user's own when its first agent launches: at once when a provider account is signed in, otherwise when the sign-in launches the chat. A workspace created from an app is seeded with `/install-app <url>` this way. The message is kept in a file beside the seed, so it survives a restart of the app, and is sent once; a first message the user types before the launch follows it. A first message that is a slash command is sent as typed, and the seeded conversation goes with the next message instead. A seed without the field behaves as before, and chat records keep their shape, so an earlier chat app still reads every chat.
+
+A first-run seed (`is_first_run`) may carry turns and a first message too, which is what the Imbue Studio app sends for a workspace it created with an app. The turns follow the first-run welcome instead of being ignored, with the start suggestions under the last of them. The first message is not sent by the seed while the provider page is owed: the launch made as the owner leaves that page sends it, or the sign-in's when they left with nothing connected. It moves the first conversation's tree as a message the user sent would, so `/install-app <url>` leaves the tree at its start.
+
+A new `real_claude` test, `test_claude_skill_discovery.py`, holds the pinned Claude Code to listing a skill whose entry under `.agents/skills/` is a symlink into an app's own directory, the form `app-install` generates, and to not listing a skill left in an app with no link. Like the other `real_claude` tests it does not run in CI.
+
+`test_a_post_that_fails_for_a_reason_the_client_does_not_handle_is_logged` in `tray_feed_test.py` no longer fails now and then with an empty list of warnings: the tray feed logs a failed post from the future's callback, which runs after whoever waits on the future is woken, so the test now waits for the log line before it reads the list.
+
+### system/apps/getting_started
+
+The catalog on the Getting Started page lists published apps beside templates: on the shelves that name them (`app:<name>`) and in an "All apps" row, each card showing the app's icon. An app's detail page offers "Add to this workspace", which starts a chat on `/install-app <repository_url>`, and "Create a new workspace with this". `GET /api/templates-catalog` answers the apps as `catalog.apps`, empty for a catalog that lists none; a shelf entry that names nothing the catalog carries is dropped.
+
+### system/apps/routines
+
+A routine an app owns now says so on its page: it names the app it is part of, says that only its schedule and its on/off switch can be changed here, and no longer offers Remove, which the server always refused. While the user's own schedule is in place of the app's, the page shows the app's schedule beside it and offers "Back to the app's schedule", which drops the user's through the new `DELETE /api/routines/<id>/schedule` (409 for a routine no app owns). The list groups such a routine under the app whose directory holds its file, whatever its definition names. Each row the API answers carries `owning_app`, `is_schedule_only`, `has_schedule_override` and `app_schedule_text`, which are the routines library's own row fields.
+
+### system/libs/app_install
+
+`app-install link <name>` gives an app its own history and its private dev repository. For an app the workspace built it makes the first `git subtree split` with a join marker, in a clone bounded by the app's age (falling back to the whole history when the bounded clone would read the app's history differently), and moves the primary branch to the marker without touching a file; `--refresh` makes a new marker once the app has changed since its last, from a split cut at that last marker the way the sync service cuts its own, so the marker joins the history the service has been pushing whatever was merged in between. With GitHub sync enabled, or with `--create-dev-repo`, it creates the private repository `<name>-dev`, writes its URL to the app's record and commits that one file. A modified installed app gets only the repository; an unchanged one is refused, and so is a run in a worktree that is not the primary checkout, and a marker for an app whose directory was removed and made again, whose own history would carry the workspace's. The result says whether a repository was created and what remains.
+
+`app-install list` reports `modified` for an installed app whose committed directory differs from what was installed in any path outside the regenerable set (`uv.lock`), and whether each app is linked (`is_linked`).
+
+`install`, `update` and `link` are refused with a message naming the command when git has no `git subtree`.
+
+`app-install publish` holds the steps of publishing an app that need no judgement, which the new `publish-app` skill runs in order: `compare <name>` says which files differ from the version last published, and each line of the app that names a skill of this workspace the app does not carry (`outside_skill_uses`); `set-version <name> <version>` writes the version into `app.toml` and, for a Python app, `pyproject.toml` and its lock, with the workspace's template release as `verified_template`; `assemble <name> [--commit <rev>]` builds the app's directory at one commit, less what `[publish] exclude` names, in a directory under `/var/tmp`, and refuses it when the secret scan finds anything (`secrets_found`, with each file), when a file names such a skill by its path under `.agents/skills/` or `data/.skills/` (`outside_skills_found`, with each line; a skill the template release ships is not counted, and a workspace with no release tag in its history is not checked), or when a Python app's lock does not hold or its project depends on code no other workspace has (`lock_check_failed`); `push <name> [--repo-name <repository>] [--public]` creates the repository on the first publish, private unless `--public` is given (closed to outside contributions, topic `imbue-studio-app`; a taken name is `name_taken`; `is_private` in the result says which was made, and the record keeps it as `published_visibility`), and never changes who can see a repository that already exists, makes one commit whose parent is the last published one, with a `Derived-From` trailer on the first publish of an app that was installed and changed here, and pushes it fast-forward-only to `main` with the tag `v<version>`, never forced; `record <name>` writes `published_repo_url`, `published_commit`, `published_version` and `verified_template` to the app's record and commits that one file. An interrupted step is finished by running it again. `app-install publish visibility <name> [--make-public]` says whether the published repository is private, as the app's record has it, and with `--make-public` makes it public, with no new version needed, and writes that to the record and commits it. Who can see a repository is read from the record and never from GitHub: the access a publish holds does not read a repository.
+
+`app-install reference add <name> <path> [--note <text>]` and `app-install reference remove <name> <path>` change what an app's record lists as using the app, holding a reference to the rules the footprint code reads it by, and commit that one file.
+
+`app-install uninstall` now also removes an update or a publish of the app that was waiting and the sync service's state for it, and its result names what a later app of the same name takes over (`kept_share_grants`, `kept_routine_state`), the repositories on GitHub it leaves alone (`kept_repositories`), and the apps that list the uninstalled one under `[[dependencies]]` (`dependents`).
+
+`app-install migrate` lists every path an app's manifest named under `[[references]]` in the app's record and leaves a skill among them where it is: an app takes in a skill only when it is published.
+
+`app-install verify <name> [--template <version>]` runs an app's own checks and, when they pass, records the template version they passed on as the record's `verified_template`; the update pass runs it for each app it converted or regenerated.
+
+A commit the installer makes on the primary checkout (an uninstall, a record change) is authored `app-install` even when the shell it runs in exports another git identity, as an agent's does.
+
+`publish assemble` refuses a tree with no `LICENSE` file. `publish push` goes ahead only once GitHub confirms the new repository has the visibility asked for. The `app-install` command logs warnings only, on stderr, unless `APP_INSTALL_LOG_LEVEL` asks for more, so its one JSON line is not preceded by debug lines when a caller merges the two streams.
+
+An app whose `pyproject.toml` depends by path on a library or built-in app of the workspace can be published: it runs only inside a workspace made from the template, each directory it names must be part of the template release the workspace is on, its lock is checked with the workspace of the published commit around it, and `assemble`'s result names the directories as `workspace_packages`. An app that depends on nothing of the workspace has its lock checked standing alone. `install` and `update` make the lock of such an app again when it does not hold against this workspace's copy of that code. `install` reports the directories under `needs.workspace_packages` and refuses an app that names a directory this workspace does not have; an `update` to a version that names one, or whose lock cannot be made again, ends with `tests_failed`.
+
+An app can have more than one port. `add`, `install`, `migrate` and `update` give each port the app's manifest declares under `[[ports]]` a number by the rule the main port has and keep it in the record's `[ports]` table (`ports` in the results of the first three); the generated program files resolve `{port:<name>}` in the main program and in each service; and a port declared with `browser = true` is registered by the main program as the hidden registry row `<app name>-<port name>`, which `uninstall` removes. `regenerate` brings a record's ports in line with its manifest (a port the manifest gained gets a number, one it lost is dropped, the others keep theirs) and gives a new number to any port, main or declared, that shares one with a port recorded earlier; its result names the apps whose declared ports changed under `changed_ports`. `check` reports a record whose ports are not the ones its manifest declares, and a port recorded twice, or recorded although a built-in app's manifest fixes it or a program file that is no recorded app's registers it, as `port <n> is held more than once`, naming each holder; `regenerate` moves the recorded one. A conversion keeps the number a registry row named `<app name>-<port name>` already has.
+
+The ports that are never given out are no longer a list in the installer: an app without a record declares a port it holds with a `number` in its manifest, and the allocator reads those from every such app under `system/apps/`. `check` reports a recorded port that is also one of those, and `regenerate` moves the recorded one. `add` and `migrate` refuse a user app's manifest that gives a port a `number`.
+
+### system/libs/app_manifest
+
+`app_manifest.records` gains the rules about an app's own repository that both the installer and GitHub sync read: `REGENERABLE_FILENAMES` (the files in an app's directory that are made from other files there, today `uv.lock`) with `modifying_paths(paths)`, which keeps the paths that make an installed app modified; `app_directory_prefix(record)`, the directory `git subtree` knows the app by; and `join_marker_pattern(record)`, the `git log --grep` pattern of the commits that mark an app as linked.
+
+`app_manifest.scope.describe_record_reference_problem(repo_root, package, reference)` says why an app's record may not list a reference, by the rules the footprint code reads one by (a literal path that exists, outside every app's directory, reached through no symlink, not under `system/vendor/` or `data/`), so `app-install reference add` refuses a reference before it writes it.
+
+`app_manifest.user_apps.has_user_built_app` no longer counts an app the workspace installed from someone else's repository (a record whose `origin` is `installed`), so a workspace created with an app still offers "Build an app" in the chat's suggestions and the onboarding checklist.
+
+An app's record gains `published_visibility` (`private`, `public`, or empty), who can see the app's published repository as this workspace last set it, which `app-install publish` writes and reads.
+
+A manifest can declare the ports an app listens on beside its main one, under `[[ports]]`: each has a `name`, `browser` (a browser reaches it) and, for an app with no record only, a fixed `number`. `{port:<name>}` for a declared port is accepted in the `args` and `env` of `[run]` and `[[services]]` beside `{port:main}` and `{host}`; a placeholder that names an undeclared port, two ports of one name, a port named `main` or as a service's role is, a `browser` port whose registry row `<app name>-<port name>` would have a name the registry refuses (one over 32 characters), and (in the strict mode, beside a record) a port with a `number` each fail the load. `check_fixes_no_port_number(path, manifest)` is that last refusal on its own. An app's record gains `ports`, the number given to each declared port by its name, written as a `[ports]` table only when the app has any, so every existing record reads and renders as before.
+
+### system/libs/github_sync
+
+The `github-sync` service now keeps each user app's private dev repository current. On every tick it splits the history of each linked app (`git subtree split`, never `--rejoin`, never a commit) and pushes it fast-forward-only to the app's `<name>-dev` repository, recording what it pushed in `data/.state/app_sync/<name>.json`; a lost state file only costs a split and a push. Each split is made in a scratch clone under `/var/tmp` cut at the app's newest join marker, or at its install for an installed app, so it reads only the commits made since and writes nothing to the workspace repository. A merge that brings in older commits (an update of the workspace, a worker's branch that left before the marker) is read there as following only the newer ones, which `git subtree` alone cannot get across; a change to the app from such a branch is in the app's history as part of the merge. A split whose history holds the workspace's own commits (an app directory that was removed and made again) is never pushed, and one that runs out of time says how many commits it had to read. Each dev repository's visibility is checked on its own, and one that is public stops only its own pushes. The status file and `github-sync status` name every app with its state (`pushed`, `up_to_date`, `no_dev_repository`, `not_linked`, `unmodified`, `not_private`, `visibility_unknown`, `push_refused`, `failed`).
+
+`github-sync sync-app <name>` runs that for one app on request, whether or not sync is enabled for the workspace.
+
+New for callers: `github_sync.repositories` (create and lock down a GitHub repository through latchkey, which the publish-template script now calls), `github_sync.app_history` (whether an app is linked or modified, its split, and the cut of a clone that `app-install link --refresh` shares), and `git_environment_through_gateway`. The library now depends on `app-manifest`.
+
+`github_sync.repositories` also gains `set_repository_topics` and `hint_for_push_failure` (what a refused push most likely means), which moved here from the publish-template scripts so that the app publish uses the same two.
+
+`github_sync.repositories` gains `make_repository_public(repository)`, which `app-install publish visibility --make-public` uses; it raises unless GitHub's answer says the repository is public.
+
+`create_repository` raises unless GitHub's answer says the new repository has the visibility that was asked for, so a repository that was to be private is never used unconfirmed. This holds for a published template's repository and an app's dev repository too.
+
+### system/libs/routines
+
+A routine's row (`RoutineRow`, so `routines list --format json`, `routines show --format json` and the Routines app's API alike) gains four fields about a routine an app owns, read from the directory its definition file is in rather than from the definition's `app` field: `owning_app` (the app's name as the workspace's record has it, else the directory's), `is_schedule_only` (only its schedule and its switch can be changed), `has_schedule_override` (the user's schedule is in place of the app's) and `app_schedule_text` (the app's own schedule in words meanwhile). `build_row` takes the apps' names by directory as a fifth argument.
+
+## 2026-11-20
+
+### .agents
+
+The checks the workspace runs on its own skills now leave out the skills an installed app carries: an app whose record says it was installed from someone else's repository is kept as it came, without an entry in `.agents/third-party-skills.toml`. A skill an app built in the workspace carries is held to the checks like any other, and `validate_skill.py` checks it against the workspace's own tree whether it is named by its link under `.agents/skills/` or by its directory inside the app.
+
+The manage-routines skill says where a routine's file lives when it belongs to an app (`system/apps/<package>/routines/<id>.toml`), that `routines add --app <name>` writes there for an app built or installed in the workspace, that rescheduling such a routine is kept as the user's choice without touching the app's file, and that any other change or a removal is made by changing the app.
+
+The update worker's environment gate now converts each app built before apps had records with `app-install migrate`, regenerates every app's program files and skill links with `app-install regenerate`, and runs `app-install check`; an app that cannot be converted keeps running and is reported as a follow-up.
+
+The build-app scaffolder now registers the app it writes through `app-install`, which allocates the port, writes the app's record (`system/config/apps/<name>.toml`), and generates its supervisord program; a registration the workspace refuses names every problem and leaves no app directory behind. The scaffolded runner imports the app SDK (`imbue.app_sdk`), reads its host and port from the environment with no port of its own, and serves the shell's two browser modules through the SDK. `--secrets-file` takes a `--secrets-variable` for each variable and writes the manifest's `[[secrets]]` block, which the generated program runs under.
+
+The build-app skill's step for choosing a name refuses one that differs from another app's only by a hyphenated suffix, and its scaffold step says that the port and the program file are never chosen or written by hand. Its `scaffold-output.md` reference describes the record and the generated program file, the two ways the scaffolder fails, and the secrets flags. Its `wrap-existing-server.md` reference makes a wrapped server an app directory with a `[run]` table registered with `app-install add`, and opens with what a wrapped server lacks: a request guard. `forward-port-cli.md` is reached from `scaffold-output.md`, since no registration is written by hand.
+
+The shared references both build-app and update-app read carry the rest. `apps/manifest.md` says how an app with a record runs (`[run]`, `[[services]]`, `[[secrets]]`, a `command` of one word), that its program files and skill links are generated and changed with `app-install regenerate`, where an app's skills, routines and environment units go and when a unit runs, and that only a built-in app takes `[[references]]` in its `app.toml`. `apps/code.md` says that the starter takes its port from the environment, that another app is found by name with `resolve_app_url`, and that an app carries its own data migrations; `apps/api-schema.md` names the SDK's modules; `apps/gotchas.md` says what to do when an allocated port is taken.
+
+New skill: `install-app`, which installs one app someone published from its repository URL with `app-install install`, after the same trust warning a template gets, and then sets it up with the user: the permissions and secrets it declares, the apps it expects, the environment units it carries (which run at the next boot unless run by hand), and its adaptation notes. `use-template` hands an app's URL over to it.
+
+The harden-worker skill's `type-app.md` and `type-skill.md` references say what holds for an app with a record: a skill it owns lives in the app's directory and is part of the app, so `skill:<name>` names the app; its references are kept in its record rather than its `app.toml`; its program files are generated; and its `[scope] exclude` globs are relative to its own directory. The update-app skill (a standing instruction, `applying-a-change.md` and `removing-an-app.md`) and the shared `service-processes.md` reference say how such an app is changed and removed: its `app.toml` and `app-install regenerate` in place of an edit to its program file, and `app-install uninstall` in place of taking it apart by hand. The harden-worker skill's `harden-creation.md` and the shared `review-gates.md` say that for an app with a record a worker names a file that uses the app in its report rather than writing the record.
+
+### system
+
+The workspace now installs the app SDK (`imbue-app-sdk`, imported as `imbue.app_sdk`) from the mngr commit `pyproject.toml` pins, beside `imbue-common` and the mngr packages. It carries the request guard, the route helpers, the API document, and the request identity that `system/libs/app_schema` and `workspace_layout.identity` used to hold, so that an app can lock and run outside a workspace; every built-in app imports it directly. The pinned `imbue-common` no longer installs `boto3`, `sentry-sdk`, `cryptography`, and their dependencies, which nothing in the workspace imported through it.
+
+The workspace gains `system/config/apps/`, where each app the agent builds or installs has one record, and the `app-install` command that writes it (`system/libs/app_install/`). `system/apps/README.md` says what such an app keeps in its own directory and what is generated for it. The repo-wide tests now check that no two apps declare the same name, that every path an app's record lists as using the app still exists, that every generated program file and skill link matches what `app-install` generates, and they leave an installed app out of the rule that every package carries the template's ratchets, out of the rule that a bash script runs in strict mode, and out of the rules on how Python is launched and where imports are looked up. The root test run leaves out the test files of an app with a record and no `pyproject.toml`, which has no environment of its own to run them in. A repo-level test holds the shell to what the app SDK asks of it: the address it is found at, the inventory `resolve_app_url` reads, and the two browser modules every app serves.
+
+The routines spec (`docs/system/specs/routines/spec.md`) describes routines an app owns: where their definitions live, that a routine id is unique across the workspace, that a reschedule is kept in the routine's state while every other change is a change to the app, and where `routines add --app` writes.
+
+`AGENTS.md` tells the agent that an app it built or installed keeps everything it owns in its own directory, that the app's program file and skill links are generated from its manifest and never edited, and how to find another app by name.
+
+The app model contracts (`docs/system/blueprint/workspace-app-model/contracts.md`, section 2) say how the manifest's `references`, `scope` and `wiring` tables are read for a built-in app and for an app the workspace built or installed, whose references live in its record and whose exclude globs are relative to its own directory.
+
+The workspace app model's contracts list the manifest fields that say how an app runs and what an adopter needs (`version`, `verified_template`, `[run]`, `[[services]]`, `[[permissions]]`, `[llm]`, `[environment]`, `[[dependencies]]`, `[[adaptation]]`, `[publish]`).
+
+### system/apps/chat
+
+Imports the request guard, the route helpers, the API document, and the request identity from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema` and `workspace_layout.identity`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/apps/files
+
+Imports the request guard, the route helpers, the API document, and the request identity from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema` and `workspace_layout.identity`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/apps/getting_started
+
+Imports the request guard, the route helpers, and the API document from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/apps/routines
+
+Imports the request guard, the route helpers, and the API document from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+A routine an app owns (its definition is inside the app's directory) can be rescheduled from its page without the app's file changing: the schedule is kept in the routine's state, and the page and the schedule editor show the schedule it runs on. Removing such a routine is refused with a 409 that says it is removed by changing the app.
+
+### system/apps/screen
+
+Imports the request guard, the route helpers, the API document, and the request identity from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema` and `workspace_layout.identity`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/apps/style_guide
+
+Imports the request guard, the route helpers, and the API document from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/apps/system_interface
+
+Imports the request guard, the route helpers, the API document, and the request identity from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema` and `workspace_layout.identity`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger. A user id or participant key off its rule is still answered with a 400, now under the SDK's `InvalidIdentityValueError`, and the staleness check no longer watches `system/libs/app_schema`, which the shell does not import any more.
+
+### system/apps/system_monitor
+
+Imports the request guard, the route helpers, and the API document from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/apps/terminal
+
+Imports the request guard, the route helpers, and the API document from the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package) in place of the workspace's `app_schema`, which the SDK was built from. Behaviour is unchanged; a refused request is now logged through Flask's logger.
+
+### system/libs/app_install
+
+New library and command: `app-install`, which registers the apps a workspace's agent builds and keeps the files the workspace needs for them in step with their manifests. `add <package>` allocates a port, writes the app's record (`system/config/apps/<name>.toml`) and generates its supervisord program files and skill links; `regenerate` rewrites them after a manifest changes, gives a new port to an app that shares one, and is refused when a skill an app has gained would take the place of one something else holds; `check` fails when a generated file was edited by hand or two apps would collide; `uninstall <name>` removes an app with its generated files and its programs while keeping its stored data and secret files; `install <url>` adds an app from its published repository (read anonymously, or through the workspace's latchkey gateway when the repository is private) with `git subtree add --squash`, lands it registered and generated as one commit, starts it, and reports what it still needs from the user; `update <name>` merges a newer version over the workspace's own changes after copying the app's data aside, and stops with the files and a waiting worktree when the app's code conflicts or its checks fail (`--continue` finishes it, and removing the worktree gives it up); `migrate <package>` converts an app built before this layout, moving the skills and routines it owns into its directory, or leaves it untouched and says why; `list` prints the records. Every run ends in one JSON line.
+
+### system/libs/app_manifest
+
+`load_manifest` reads a manifest tolerantly by default: a key this template does not know, at any depth, is logged as a warning and ignored, so an app installed from someone else's repository still loads when its publisher runs a newer template. `mode=ManifestReadMode.STRICT` keeps the old behaviour, and `app-manifest validate-manifest`, the authoring check, uses it.
+
+A manifest can now say how the app runs and what it needs: `version` and `verified_template`; `[run]` (the main program's command, arguments and environment, which may carry `{port:main}` and `{host}`); `[[services]]` (background programs, each run as `<name>-<role>`); and the guidance an adopter reads, `[[permissions]]`, `[llm]`, `[environment]`, `[[dependencies]]`, `[[adaptation]]` and `[publish] exclude`. All are optional, so existing manifests are unchanged.
+
+The footprint of an app the workspace built or installed (one with a record under `system/config/apps/`) is read from its record and its own directory. Its references are the record's, held to the rules of a manifest reference, and `[[references]]` and `[wiring]` in its manifest are not read; each `[scope] exclude` glob is relative to the app's directory; and its record, its generated program files (one per `[[services]]` entry too) and the link to each skill it carries are part of the footprint. `app-manifest references --for-path` names the app for a path its record lists, for the link to a skill it carries, and for any path under that skill's real directory, and `skill:<name>` for such a skill is the app's footprint. `select-tests` runs the app for a change to its record or to a skill link, and selects no suite of its own for an app with no `pyproject.toml`, whose test files the root run leaves out as well (`read_projectless_user_apps` names those apps for the root `conftest.py`). A built-in app's footprint is unchanged.
+
+An app with a record is no longer held to the `[[references]]` its manifest may still carry, so an installed app loads whatever its publisher left in; `app-manifest validate-manifest` refuses `[[references]]` and `[wiring]` in such an app, whose record and `[[services]]` say the same things.
+
+### system/libs/app_schema
+
+`app_schema` is now a thin package that re-exports the app SDK (`imbue.app_sdk`, the `imbue-app-sdk` package), which holds the code that used to live here. Each module offers the SDK's own objects under their old names, so an app built before the SDK keeps working unchanged; `app_schema.testing` maps to `imbue.app_sdk.app_testing`. Nothing built in imports this package any more, and it goes away once every supported workspace has converted its apps.
+
+### system/libs/github_sync
+
+`github_sync.wiring.gateway_git_config()` returns the git configuration that sends github.com URLs through the latchkey gateway, for a caller that wires one command instead of the container; `apply_git_wiring` writes the same entries. `app-install` uses it to read a private app repository in a workspace where GitHub sync is not enabled.
+
+### system/libs/routines
+
+Routines an app owns now live inside the app, at `system/apps/<package>/routines/<id>.toml`, and are listed and run beside the ones under `system/routines/`; `routines add --app <name>` writes there when `<name>` is a user app (its directory and its record `system/config/apps/<name>.toml` both exist). The library never rewrites or deletes a file inside an app: rescheduling such a routine keeps the new schedule in its state (`schedule_override` in `state.json`) with no commit, and the routine runs on it until it is rescheduled back to the file's own schedule, while `routines edit` of any other field and `routines remove` are refused with a message naming the app's directory. A routine id that more than one file has is listed once, as broken, naming each file. Routines under `system/routines/` behave as before.
+
+### system/libs/workspace_layout
+
+The request identity and the provenance check moved to the app SDK (`imbue.app_sdk.identity`). `workspace_layout.identity` re-exports it for apps written before the SDK, and `workspace_layout.primitives` takes `UserId`, `ParticipantKey`, and the owner and workspace-agent keys from the SDK, so there is one definition of each. A user id or participant key off its rule now raises the SDK's `InvalidIdentityValueError` (re-exported from `workspace_layout.errors`) rather than `InvalidLayoutValueError`; both are `ValueError`s.
+
+### system/libs/workspace_profile
+
+Reads the request identity from the app SDK (`imbue.app_sdk.identity`) in place of `workspace_layout.identity`. Behaviour is unchanged.
+
+### system/libs/workspace_themes
+
+Imports the route helpers from the app SDK (`imbue.app_sdk`) in place of `app_schema`. Behaviour is unchanged.
+
+### system/services/env_converge
+
+Environment units an app carries in its own directory (`system/apps/<package>/env.d/<NNNN>-<name>.sh`) now run with the workspace's own, as one list in lexical order of file name.
+
+### system/services/host_backup
+
+`host_backup.cli.has_recent_backup()` answers, for a caller in the same process, what `host-backup-now --check` exits 0 for: whether a recent backup succeeded. `app-install update` asks it before it runs a new version of an app over data too large to copy aside.
+
+## 2026-11-27
+
+### .agents
+
+The `datalib` skill's data root moves from `data/.skills/datalib/Default` to `data/.mirrored-data`: the folder is the data root itself, with no libraries folder or `Default` library around it. The folder is named for what it holds, the mirror datalib keeps of the user's data, shared by the skill and the Datalib app, not the skill's own state; data that belongs to one app stays under `data/.apps/<app>/`. The skill's preamble, its `sync_request.py` default and its backup-exclude advice name the new path. No store is moved: datalib is dark-launched, so nothing was written at the old path that a workspace relies on.
+
+### system
+
+The Datalib app serves `data/.mirrored-data` instead of `data/.skills/datalib/Default`. The folder is the store's data root itself; the libraries folder with its `Default` library is gone, since the layout only ever had room for one store. The folder is named for what it holds, the mirror datalib keeps of the user's data, shared by the `datalib` skill and the app, rather than the skill's own state or one app's data, which stays in that app's `data/.apps/<app>/`. The launcher no longer moves a store written before the libraries folder existed into `Default`: datalib is dark-launched, so no workspace holds such a store.
+
+- `shareIcon()` draws the Share glyph Imbue Studio uses, an outlined arrow curving forward; the outline `share` icon is gone.
+
+- A hover-opened menu (the size menu on a window's maximize control) no longer opens after its trigger was pressed before the pointer had rested on it, so a quick maximize does not leave the menu over the moved window's controls.
+
+### system/apps/chat
+
+- On the first run's provider page, the dialogs it opens (the sign-in chooser, the removal confirmation) are white, borderless cards in the standard look's regular ink over the page's cream wash, as Imbue Studio's first-run sign-in is, instead of cream with brown ink.
+
+- The provider page's Next button is smaller: 12px by 20px padding, matching Imbue Studio's first-run buttons, and a 16px label.
+
+- Leaving the first run's provider page (Next or Skip) puts the keyboard in the message box of the chat on screen, so the user can type straight into the welcome chat.
+
+- The composer box (and the bar and suggestion line around it) starts where an agent's message bubbles start, with the agent's face hanging out to its left, and in the phone layout the composer's tools button sits in that gutter, so the box still lines up with the bubbles (the phone footer now shares the transcript's 16px sides); suggestion pills end at the box's right edge, their labels set in as far as a bubble's text.
+
+- A reply's suggestion line reads "Disable" and "Hide" while its suggestions are shown, 12px apart and set in so Hide lines up with the pills' labels, "You" and the bubbles' text, each naming itself in full in a tooltip and to screen readers ("Disable suggestions", "Hide suggestions"); the new-chat line keeps its link in full, capitalized ("Disable new chat suggestions").
+
+### system/apps/system_interface
+
+- Share in a window's title bar (and the window menu's Share row) wears Studio's new outlined forward-arrow icon, at 14px, and with its word it is tighter: 8px each side and 4px between the icon and the word.
+
+- Pressing a window's maximize, fullscreen or restore control closes the size menu resting on it opened, so the menu no longer stays behind over the controls of the window that just moved.
+
+## 2026-11-26
+
+### .agents
+
+The `datalib` skill now installs datalib v0.57.1 (from v0.56.0, so it carries v0.57.0 too). For an agent, the main change is in `datalib-step help <type>`: each source's page now says what that source can never see, how to read its raw store's tables, and how to check whether a copy is complete, and `datalib-step help agent` gains the checks to make before answering from a copy. v0.57.0 also adds a Discord source, a Google method on the `contacts` source, and faster search over a large library; v0.57.1 fixes a sync run's problem counts and grouping a grid column by a list of values.
+
+`.agents/changelog/` keeps a README, so the folder the `submit-upstream-changes` skill names as where an entry goes still exists after the nightly consolidation moves every entry out. Without it, `test_every_skill_passes_the_skill_checks` failed on main from the 2026-11-26 consolidation on.
+
+The `datalib` skill sends the agent to datalib's own help for what is datalib's to say, and keeps only what is particular to the workspace. The checks before answering from a copy (search first, wait for the sync, is the copy complete, what it covers) are now in `datalib-step help agent`; what each source can never see, its raw store's tables and its own completeness check are on its `datalib-step help <type>` page; so the skill's Slack-specific section, its first-use config commands, its per-source notes on Linear and Gmail, and its SQL details are replaced by pointers to those pages. Those pages are in datalib v0.57.1, the version the skill now installs.
+
+The `datalib` skill covers the first use of datalib in a workspace and the checks after a sync, which the first eval trials on it showed agents working out by trial: it gives the shell steps that create the config before the first sync (the Datalib app's 409 "create one from the Setup tab" otherwise), says that a sync is over only when the wait prints its outcome and that the `step_finish ... succeeded` lines at the start are the prepare pass, gives the two queries that tell whether a Slack copy is whole (the store's `problems`, and threads still owed) before an answer is built on it, says that `payload` is JSONB and must be read through `json()`, asks the agent to say what the copy covers (member channels, no DMs unless configured), to open the Datalib app for the user when the first sync starts, and to keep paths, commands, SQL and error text out of chat messages.
+
+### system/apps/chat
+
+Tests only: the chat's test servers no longer lose their port before they start, as `test_a_drawer_row_kebab_stops_that_chat` did on main with "Address already in use". `running_workspace` and the creation-recovery suite's workspace pick their own ports and hold each until its server adopts it, through the new `make_threaded_server_on` in `wsgi.py`, so they no longer take ports from the caller. `serve_app` binds port 0 itself. The running chat's `make_threaded_server` binds as before.
+
+`test_every_chat_on_one_account_watches_through_one_observer_holding_one_watch_of_its_projects_tree` counts only the observers watching its own folder, so an observer another test in the same process starts meanwhile no longer fails it.
+
+### system/apps/system_interface
+
+Tests only: the shell's test servers no longer lose their port before they start. The harnesses picked a free port, gave it back, started other servers, and bound it only then, so a bind in between could be handed that port and the shell's server failed to start with "Address already in use", as `test_shortcut_menu_changes_mode_and_removes` did on main. A server whose port must be known before it is built (the e2e shell, the layout pipeline's, the theme gallery's) now adopts a socket held listening since the port was picked: `listening_loopback_socket` in `testing.py`, served by the new `make_threaded_server_on` in `wsgi.py`, which takes its address from the socket. `serve_app` binds port 0 itself. The running shell's `make_threaded_server` binds as before.
+
+## 2026-11-25
+
+### .agents
+
+The `datalib` skill now installs datalib v0.56.0. The sync runner's binary is renamed `datalib-pipeline`, and every action is a verb: `datalib-pipeline sync <data_root> <step>` replaces `datalib-dag <config> --sync <step>`, and `init`, `check`, `reset`, `free-disk-space`, `status`, `stop`, `turn-off` and `turn-on` are verbs too; each takes the data root or its `config.toml`. There is no `datalib-dag` any more, so a script that still calls it fails. New in this release: Markdown (Local) as a source, a Library card that browses a library as a tree, and Google Drive folders. The Claude Code raw store is re-keyed by transcript on the first start, which takes about a minute on a large store and grows the file; a reader looking records up by `id` keeps working. Links to Lightroom folders and contact categories change once.
+
+The `datalib` skill, its install script and the Datalib app's launcher name the workspace's home, `/home/user`, instead of following `$HOME`. An agent's shell has `HOME=/root`, so a config written at `$HOME/workspace/data/.skills/datalib/Default` landed where the Datalib app does not read (the sync request was refused with 409, no config), and the install script run from that shell installed a second copy of the binaries under `/root/.local`. The skill's preamble now spells `/home/user/workspace` and `/home/user/.local/bin`, the install script installs under the workspace's parent directory wherever it is run from, and the launcher looks for `datalib-http` under the same directory rather than under the home of whatever started it.
+
+Skills are now held to the skill authoring guide (`docs/system/skill_authoring_guide.md`).
+
+- **`validate_skill.py` checks five more things.** `size` (SKILL.md at most 14,000 bytes, the 5,000 tokens an agent keeps of a skill after a compaction, and 500 body lines), `reachability` (every file in the skill's directory is linked), `depth` (no reference more than two links from SKILL.md), `paths` (every path named under `.agents/`, `system/` or `docs/` exists) and `contents` (a long file has a list naming its sections; a numbered entry `3. Make the change` names `## Step 3: Make the change`). A failure states the goal and says restructuring is permitted.
+
+- **Exemptions.** A skill that fails a check carries `exempt-checks` and `exempt-reason` in its frontmatter `metadata`. 19 built-in skills carry one, with the reason `awaiting-restructure`. A stale exemption fails. `--no-exemptions` refuses one, and a new skill is validated that way (`op-crystallize.md`). `--edited` is the mode for a skill that was edited (`type-skill.md`): it refuses `predates-checks`, the reason a user's own skill carries, so the edit clears it; it honours `awaiting-restructure`, so nobody is asked to restructure a built-in skill locally ahead of the release that does.
+
+- **`validate_skill.py --stamp`** records what each existing skill fails as an exemption and changes nothing else. A skill it newly exempts gets `predates-checks`; one that already carries an exemption keeps its reason. `update-self`'s worker, `migrate-workspace`, `use-template` and `update-installed-template` run it, and so does the packaging migration (`python-packaging-migration.md`) when a skill it converts fails a check, so a user's existing skills are never restructured by a flow.
+
+- **`imbue-studio` is listed as a third-party skill**, so the checks leave it out; it is restructured in the mngr repository.
+
+- **Contents lists** were added to 28 long SKILL.md and reference files, and `publish-template`'s checklist names its last section. The Caretaker's welcome message is a fenced block, so its headings are no longer read as sections of the skill.
+
+- **`spec-summary.md`** now holds only this workspace's packaging rules; the rest moved to the guide. The product terms skills use are in a new shared `glossary.md`, which `AGENTS.md` names.
+
+- **Shared layer.** The worker's reference table names its operation and type files, the orphaned `verification.md` is deleted, and example paths in `service-processes.md` and `running-python.md` use placeholders.
+
+- **`harden-worker` is a skill.** It moved from `.agents/shared/worker/` to `.agents/skills/harden-worker/`, with its references. Its description says it is not for a chat to invoke. The task files `crystallize-creation`, `heal-creation` and `update-creation` write tell the worker to invoke the `harden-worker` skill. Every pointer to the old path follows.
+
+- **Deleted.** The `dealing-with-the-unexpected` skill; the Co-Authored-By trailer in `submit-upstream-changes`; the pointer to `submit-upstream-changes` in `launch-task`'s dead-worker reference, which now says to merge the branch; the review stages `lead-proxy.md` named that no longer run.
+
+- **Small corrections.** `notify-user`'s `compatibility` line matches how it runs. `do-something-new` no longer names a skill to the user. `connect-external-service` states the secret-card procedure once, in `direct-api.md`, and drops its hard-coded service list in favour of `latchkey services list`. Stale citations and terms are fixed in `launch-task` and `check-app-errors`.
+
+- **`validate_skill.py`.** A shared file's relative path is no longer resolved against the skill that reads it, and a linked script that imports the skill's package reaches the skill's `python/` project.
+
+A skill's files have one reader, an agent following that skill: nothing outside a skill links a file inside it other than its `SKILL.md`. Knowledge two skills need lives in the shared layer, written for any reader. A flow that should take over is reached by naming the skill. What another party does is said in the skill's own terms, without a link.
+
+- **`validate_skill.py` has a sixth check, `boundary`**: a skill's markdown links no markdown file inside another skill, other than that skill's `SKILL.md` (another skill's scripts may still be run). `skill_checks.py` also gains `outside_links_into_skills`, which lists every such link from `.agents/shared/` and `AGENTS.md`.
+
+- **`review-gates.md`** (new, under `.agents/shared/references/`) is how a worker runs its test gate, and what it does about a failing test, a test it would change, a suite the selector left out, a regression the gate let through and a command that dies from a signal. It was the "Review gates" section of the harden worker's `harden-creation.md`, which the update worker and `AGENTS.md` read too. `harden-creation.md` keeps what is a harden pass's own (selecting the gate from the scope file) and links it.
+
+- **`web-frontend-testing.md`** moves from `harden-worker/references/` to `.agents/shared/references/`, since the update worker reads it as well. `update-self` now reads nothing inside `harden-worker`.
+
+- **`python-packaging-migration.md`** moves from `update-self/references/` to `.agents/shared/references/`: `migrate-workspace`, `use-template` and `update-installed-template` read it too. It gains a contents list, and tells a reader with no lead to take its questions to the user.
+
+- **`worker-failure.md` and `dead-worker-recovery.md`** move from `launch-task/references/` to `.agents/shared/references/lead-proxy/`. Every lead follows them through `lead-proxy.md`, whichever skill it came from, so `dead-worker-recovery.md`'s commands take the lead's own task file rather than `launch-task`'s, and `worker-failure.md` no longer links the more specific `harden-contention.md`.
+
+- **`apply-exit-codes.md`** (new, under `.agents/shared/references/`) says what each exit of `update_self.py apply` means for anyone who runs it, what its closing stderr lines ask for, how an interrupted apply resumes or heals itself, and what the phase timings line is. `update-self` and `update-app`'s careful flow both run that command, and both now read this file: `update-self`'s `apply-outcomes.md` keeps only what its own pass does on each outcome, each exit's section opening with the part of this file to read first, and the careful flow no longer names a file inside `update-self`.
+
+- **Pointers that now name a skill.** A latchkey permission request in `github-sync`, `migrate-workspace`, `update-installed-template`, `update-published-template`, `use-template` and `datalib` names the `connect-external-service` skill, as does the visiting agent's primer. `build-app` and `interactive-delivery.md` name the `harden-worker` skill, and `freeing-memory.md` the `update-self` skill. A skill is named by its name alone, without the path to its `SKILL.md`.
+
+- **`harden-worker` names each shared reference by its full path**, in its `SKILL.md` table and in the references that had only the bare filename, so the checks see those links.
+
+- **Pointers dropped, with the fact stated where it is used**: `build-app`'s `.nobackup` rule, `update-creation` on a worker splitting its pass and on the critical-app handoff, `harden-contention.md` on how a worker catches up, and `freeing-memory.md` on the files that send a lead to it.
+
+- **`spec-summary.md`** no longer links `user-facing-language.md`, which `AGENTS.md` names, so a skill that links the migration reference reaches nothing three links away.
+
+- **Exemptions.** `update-app` gains `boundary`: it links `build-app`'s references, which its own restructure settles. `update-self` loses `depth`.
+
+`update-self` reads the prose it follows outside its own directory from the release being updated to, not from the workspace's older tree.
+
+- **`update_self.py stage-shared-prose --ref <ref>`** (new) extracts `.agents/shared/` from the target release into `data/.tasks/update-self/skill-at-target/`, beside the staged skill. When the ref predates the skill it stages the workspace's own copies, as `bootstrap-skill` does for the skill. It refuses, staging nothing, when a path is missing.
+
+- **The lead runs it in Step 3a**, after the ceiling re-check settles the target. From Step 3 on, SKILL.md and every reference name those files by their staged path, and say to read a further `.agents/...` path a staged file names from the staged copy when one is there. The worker guide says the same. Steps 1-2 run before anything is staged and name the workspace's copies.
+
+- **A test holds the prose to this**: every markdown path outside the skill's directory, from Step 3 on, uses the staged prefix and names a file `stage-shared-prose` stages.
+
+- **`validate_skill.py`** counts a path into a copy of the tree (`<somewhere>/.agents/...`) as a link to the file it copies, so the depth check sees through the staged prefix.
+
+The scripts the skill mirrors into its own package are unchanged.
+
+- **`build-app` is a checklist.** SKILL.md is 13.9 KB, from 52.0 KB: its standing instructions, then a numbered list of seven steps (clarify and plan; choose the path, the name and the icon; scaffold; confirm a mock; build the real app; verify, then show; hand off to the harden pass), each naming the reference that carries its detail. The detail moved to new references: `scaffold-output.md` (the scaffolder's flags, the files it writes, the program block, how the app starts), `wrap-existing-server.md` (its own numbered steps) and `forward-port-cli.md`. A canonical run reads 28 KB, from 63 KB.
+
+- **One statement each in `build-app`.** The naming rule, the bind host, port picking, the verify recipe, the public URL and the icon rules are each stated once; the icon's drawing rules are `docs/system/app-icons.md`'s alone. A port chosen by hand follows the scaffolder's own check (at or above 8080, free, named by no supervisord config and no registered app, and not 8083) in place of a list of the built-in apps' ports. The naming rule says what the scaffolder and `forward_port.py` enforce: a leading letter, at most 32 characters, `localhost`, `auth` and `github` reserved; it no longer lists `browser`, which nothing refuses. The app's origin is written with its `<name>-<random>` label, in `public-url.md` only.
+
+- **`update-app` routes first.** SKILL.md is 13.4 KB, from 31.2 KB. A critical app is routed to `references/critical-app.md` in a section at the top, before anything else. Removing an app or service is routed there too. The ordinary change is a numbered list of six steps in the order the "verify before the user can see it" rule asks for: size the change, take the editing lease, make the change, apply and verify it, show it, harden it. The data-copy guide is `references/verify-against-a-copy.md`, and step 4 sends an agent who wants to try a change in a browser before the user sees it to that guide's throwaway instance, never a hand-made copy of the store or a hand-started app. The less common ways to apply a change are `references/applying-a-change.md`, and `critical-app.md` has a numbered list of its four steps and gives a full path to each file it sends the reader to. The careful flow's routing names the two shared references its lead follows, `lead-proxy.md` and `harden-contention.md`. A critical change reads 48 KB, from 59 KB, the rules for an app's code included.
+
+- **What both skills need is in the shared layer.** `.agents/shared/references/apps/` (new) holds `code.md` (what the scaffolded starter sets up and the rules an app's code keeps: state under `DATA_DIR`, the shell page script, the content-security policy, raw data and its source), `manifest.md` (`stop_when_no_windows`, `[[references]]`, a pinned window, renaming an app), `api-schema.md` (the API document's route-table contract), `mock-frame.md` (the mock frame's commands), `verify.md` (the verify recipe) and `gotchas.md` (symptoms in the window), each written for any reader. `build-app` and `update-app` both link them, and neither links a file inside the other. `update-app`'s step 3 opens by sending an agent changing an app's code to `code.md`, which only `build-app` read before, and its careful flow names that read itself.
+
+- **`build-app` asks for approval once before it builds, at the mock.** Step 1 ends the turn only for a question that blocks. With none, the agent goes on to the scaffold and the mock in the same turn, where it used to propose a plan and wait.
+
+- **Neither skill reads `interactive-delivery.md` any more.** `build-app`'s standing instructions and steps state the loop themselves: confirm a cheap mock, build nothing real before that, harden in the background. Two rules that lived only in that file are now `build-app`'s own: each further piece of the task is its own delivery, and the agent does not drive the mock in a browser before showing it. `update-app`'s step for a larger change states its preview loop in its own words.
+
+- **Descriptions.** Both follow the authoring guide's shape: what the skill does, when to use it and which skill takes the neighbouring case, with no steps. `build-app`'s names a request to see a mockup, sketch or design of an app before it is built.
+
+- **Removing an app is `update-app`'s.** The teardown steps are its `references/removing-an-app.md`, beside the rule to leave the app's data behind; `build-app`, `forward-port-cli.md` and `service-processes.md` name the skill.
+
+- **No link into another skill's files.** The careful flow reads what the apply's exit codes mean, and what to do about an interrupted apply, from the shared `apply-exit-codes.md` in place of a pointer into `update-self`; `critical-app.md` keeps only what the flow adds for each. It says what the harden worker does in its own words. `code.md` states the `.nobackup` rule without sending the reader to the harden worker's contract. The scaffolder's closing line names the shared `verify.md`.
+
+- **A read every run needs is an instruction at its step**, as the authoring guide now asks. `build-app` reads `mock-frame.md` where the frame comes down; `update-app` reads `applying-a-change.md` and the copy guide's preview section where each applies; the careful flow reads `worker-failure.md` and `harden-contention.md` where it used to cite them.
+
+- **After a compaction.** `AGENTS.md` carries the general rule, so `build-app` adds nothing to it, and `update-app`'s standing instructions say only that a careful change re-reads `critical-app.md` whole.
+
+- **Terms.** Both skills say "app" for what the user opens and "service" for a program with no window; `update-app`'s prototype is a "preview" throughout.
+
+- **Exemptions.** `build-app` carries none. `update-app` is no longer exempt from `size` or `paths`, and keeps `contents` only through shared references that other skills own.
+
+- `fetch-process-show` points at `build-app`'s step 5 for taking the mock frame down.
+
+- Sending a change back to the template now includes the changelog entry CI requires, and waits for the PR's CI to finish green before reporting the PR as ready.
+
+### system
+
+The Datalib app's README and launcher name the sync runner `datalib-pipeline`, the name it has from datalib v0.56.0 on, in place of `datalib-dag`. Only comments and docs change; the launcher behaves as before.
+
+The post-launch-paths plan (`docs/system/blueprint/post-launch-paths/plan-post-launch-paths.md`, sections 3.5 and 3.6.1) says what the chat's intake does with a text sent to a chat whose first agent is being created: it is kept for that agent, where the plan had it held for the chat root as a draft.
+
+`docs/system/analytics-collection.md` lists the machine readings explorer-plan collection now takes: the System Monitor sampler's minute history, CPU and memory stretches and memory holders, the memory guard's stops, and one reading of cores, memory, disk and uptime per run. The System Monitor spec describes the sampler's new memory holders and memory stretches.
+
+Latchkey is bumped to 3.26.0 (was 3.22.1): `LATCHKEY_VERSION` in `system/scripts/setup_system.sh`.
+
+The desktop interface contracts (`docs/system/blueprint/desktop-interface/contracts.md`, section 1) now say that Imbue Studio owns the shell's client id: it keeps one per shell hostname and writes it under `si-client-id` before the shell boots, in a frame the Studio page frames directly whose origin label is the shell's. Renaming the key, keeping the id elsewhere, replacing a stored id, changing the shell's label, or nesting the shell in another frame would make every Studio window a new client. The workspace app model's contracts and `ClientIdentity.ts` point at that rule where they define the client id, and a `ClientIdentity` test checks that a stored id is run as-is under that key.
+
+The Datalib app's launcher looks for `datalib-http` under the home that holds the workspace (`/home/user/.local/bin`, derived from the launcher's own location) instead of under the home of whatever started it, so it agrees with the datalib skill's install script by construction. The pin test checks that the skill names no path through `$HOME`.
+
+- Adds three documents under `docs/system/blueprint/skills-best-practices/`.
+
+  `report-skills-best-practices-audit.md` audits the 41 built-in skills and the `.agents/shared/` layer against the published agent-skill guidance (Anthropic best practices, the Claude Academy course, agentskills.io, Claude Code docs, and community sources). It catalogs, per skill and by kind, where the tree falls short: five SKILL.md bodies over the 500-line limit that the repo's own `validate_skill.py` rejects but no test runs against built-ins, 13 SKILL.md files over the 5,000 tokens Claude Code keeps of a skill after a compaction (measured with `count_tokens`), SKILL.md files written as full manuals, reference chains up to eight hops deep with cycles, 27 reference files over 100 lines with no table of contents, orphaned references, duplicated procedures across sibling skills, second-person and instruction-laden descriptions, dead and version-bound content, and deterministic procedures left as prose.
+
+  `plan-skills-best-practices.md` is the fix plan: one authoring guide enforced by a validator and a review category, per-skill exemptions that later releases remove, and the first release's restructures in file-level detail.
+
+  `rationale-skills-best-practices.md` says where each rule in the guide comes from: the published source it rests on, with links, or the decision that set it where no source did.
+
+- `system/test_skills.py` (new) runs `validate_skill.py`'s checks over every skill that `.agents/third-party-skills.toml` does not list, and fails when a file under `.agents/shared/` is reached from nothing.
+
+- `docs/system/skill_authoring_guide.md` is the skill authoring guide, fetched from the pinned mngr commit by `system/scripts/fetch_mngr_assets.sh` like the style guide. `docs/system/skill_exemptions.md` (new) says how this repository records that a skill fails named checks for now, the two reasons, and who may write or clear each.
+
+- `AGENTS.md` tells an agent that edits a skill to run `validate_skill.py --edited` on it (`--no-exemptions` for a new skill), and to leave a built-in skill's `awaiting-restructure` exemption, and that skill's structure, alone.
+
+- `AGENTS.md` also tells an agent what to re-read after a compaction: the reference its current step names, and the skill's `SKILL.md` first unless its whole text is still in context. The rule is stated there once, near the top, where every harness tested still has it after a compaction, and not in each skill.
+
+- `.reviewer/code-issue-categories.md` gains a `skill_hygiene` category, which reviews skill markdown against the guide for what the validator cannot check.
+
+- The mngr pin moves to a commit that carries the guide.
+
+- `.reviewer/settings.json` sets code-guardian's `stop_hook.reviewable_markdown_paths` (from code-guardian 0.7.0) to `.agents/skills` and `.agents/shared`, so a branch that changes only skill markdown gets autofix and the other review gates, including `skill_hygiene`. Before, the Stop hook skipped any branch whose changes were all markdown.
+
+- `AGENTS.md`'s "Dealing with the unexpected" section points at the `check-app-errors` and `assist` skills, and its test-gate pointer follows the harden worker to `.agents/skills/harden-worker/`.
+
+- The worker create template's comment in `.mngr/settings.toml` and `system/test_mngr_template_stacking.py` describe the harden worker as a tracked skill the checkout carries, still never an installed copy.
+
+- `docs/system/workspace-internals.md` follows the new path, and the stale `docs/system/specs/skill-lifecycle-shared-refs/` spec is removed.
+
+- `system/test_skills.py` fails when a file under `.agents/shared/`, or `AGENTS.md`, links a markdown file inside a skill other than its `SKILL.md`: either may name a skill and run its scripts, and what several skills need lives in the shared layer.
+
+- `AGENTS.md` names the shared `review-gates.md` for a shed command of a worker's test gate, and the `submit-upstream-changes` skill for a change to mngr.
+
+- `user_packages.py` and `system/test_python_launch_rules.py` name `python-packaging-migration.md` at its shared path, `.agents/shared/references/`.
+
+- `docs/system/skill_exemptions.md` lists `boundary` among the checks.
+
+`system/test_skills.py` checks that every reference `update-self`'s prose reaches, through any number of links, lies in a path the flow stages, so a staged file cannot send the flow to a file read from the workspace's own tree. The crawl behind it is `references_reached_outside` in `skill_checks.py`.
+
+`AGENTS.md` names the `update-app` skill's live change loop in the order the skill runs it: apply, verify, refresh.
+
+### system/apps/chat
+
+A message sent to a chat from outside its page while the chat's first agent is still starting is sent, where it used to be left in the composer unsent.
+
+- A text that reaches a chat whose first agent is being created (the launcher's Enter, a Getting Started tile, an agent's `workspace-layout open chat --launch ...`) is kept for that agent and delivered as it comes up, as a message typed in the chat itself already was. Before, it was put into the chat's composer as a draft, and nothing said it had not been sent. A message sent from the launcher right after leaving a new workspace's provider page ran into this every time, since leaving that page starts the main chat's agent.
+
+- The page of a chat that opened on a conversation (a new workspace's main chat) shows a message kept for its agent, under that conversation, while the agent starts. Before, only the page the message was typed in showed it: another page of that chat, or the same page after a reload, showed nothing until the agent took the message.
+
+- A message kept this way for a chat that opened on a conversation and was started with no message (a new workspace's welcome) reaches the agent with that conversation ahead of it, as the first message sent once the agent is up does. Before, the agent got the words alone, and the message after it carried the conversation instead. The same goes for a message typed in the chat's own page while its agent starts.
+
+- `POST /api/chats/intake` answers `/?chat=<id>` for such a text, and `POST /api/chats/intakes/<token>/apply` answers neither `composer_text` nor `first_message` when the chat's create began after the intake was held.
+
+Markdown in a chat stays inside the bubble or column it is drawn in, on a phone as on a desktop, so a message no longer makes the whole conversation scroll sideways. A table wider than its bubble scrolls sideways in a box of its own, at least 7em wide for each of its columns so their words stay readable, and it still fills the bubble when it fits. A URL or key with nowhere to break wraps wherever markdown is drawn (including a step's narration and its opened work), and a link or a piece of code may break anywhere inside a table cell. An audio player or SVG a message carries as raw HTML is capped at the column's width, as images and videos already were. A table in a running step's narration draws its text in the narration's muted colour rather than the moving shimmer, which left its header cells blank and, in Safari, the whole table.
+
+The Claude chat tells progress updates from reasoning with mngr_claude's common-transcript rule, so the chat and `mngr transcript` always agree on which thinking blocks are the agent's words.
+
+- Switching an Antigravity chat to another provider, and pressing Stop in one, no longer fails with "Internal server error: 'AntigravityHarnessSession' object has no attribute '_handed_back_tokens'".
+
+### system/apps/system_interface
+
+The people shown as connected no longer get stuck on an out-of-date list. When a person's profile finished loading at the moment someone else arrived or left, the announcement carrying the profile could reach the windows after the one carrying that change, leaving them with the older list until the next change. The shell now reads and sends each update of who is connected one at a time, so the newest list always arrives last. And someone a profile update showed as gone, because their window had briefly stopped checking in, now reappears as soon as it checks in again, rather than staying gone until someone else arrived or left.
+
+### system/libs/app_manifest
+
+Scope files name the harden worker's `type-app.md`, `type-skill.md` and `type-service.md` conventions at their new home, `.agents/skills/harden-worker/references/`, now that the worker is a skill under `.agents/skills/`.
+
+### system/services/host_backup
+
+The README's pointer to the harden worker's guidance on keeping rebuildable data out of the backup follows the worker's move to `.agents/skills/harden-worker/`.
+
+### system/services/oom_priority
+
+The resource sampler now records who holds the memory, by the same chats and programs it credits CPU to. Every ten minutes it appends the five largest holders, by anonymous memory, to `events/memory_holders/events.jsonl`. A memory stretch (memory at 85% or more for a minute, until it stays under 80% for a minute) appends a `memory_stretch_opened` event with its holders at once and a `memory_stretch` event with the holders at its peak when it closes (`events/memory_stretches/events.jsonl`).
+
+Corrected the description of the memory headroom a cloud workspace's VM publishes. The oom_priority README and the `cgroup_meminfo` module said the VM-side publishers count only the inactive file cache because that is all a gVisor sandbox's cgroup holds. That was measured false on gen-2 slices, and mngr's publishers now count the file cache on both lists and the reclaimable slab, less a fixed reserve. The local Docker publisher's own figure is unchanged.
+
+`OOM_DRILL.md` names the dead-worker recovery reference at its new shared path, `.agents/shared/references/lead-proxy/dead-worker-recovery.md`.
+
 ## 2026-11-23
 
 ### .agents

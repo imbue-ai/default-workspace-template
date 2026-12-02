@@ -4,6 +4,11 @@ How the library calls each kind of account, what a call there can do, which
 model runs when `model` is `None`, and what the CLI leaves in the account
 folder. SKILL.md has the summary table.
 
+- [Anthropic](#anthropic)
+- [OpenAI](#openai)
+- [Google sign-in](#google-sign-in)
+- [Opencode Go, OpenRouter, and keys added through the API key option](#opencode-go-openrouter-and-keys-added-through-the-api-key-option)
+
 ## Anthropic
 
 - **Claude plan, long-lived token, Console sign-in**: `claude -p` with

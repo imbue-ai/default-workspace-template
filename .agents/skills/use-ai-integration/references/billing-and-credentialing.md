@@ -3,6 +3,13 @@
 How each way of calling a model from code is billed and credentialed, and what
 it shares with the user's own chats.
 
+- [Billing buckets](#billing-buckets)
+- [Whose use a plan sign-in covers](#whose-use-a-plan-sign-in-covers)
+- [Why `claude -p` uses more than the direct API](#why-claude--p-uses-more-than-the-direct-api)
+- [Credential resolution](#credential-resolution)
+- [The mngr `claude -p` session-hook bug](#the-mngr-claude--p-session-hook-bug)
+- [The footguns](#the-footguns)
+
 ## Billing buckets
 
 | How the call is made | What it draws on | Shares the user's chat limits? |
