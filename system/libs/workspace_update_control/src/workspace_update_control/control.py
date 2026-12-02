@@ -851,8 +851,8 @@ def start_update(
         return {**_no_channel_version()}
     agents = read_agents()
     run = read_json_object(RUN_RECORD_PATH)
-    # An ALREADY_RUNNING answer names when the run it found began and its recurrence, which tell its record apart
-    # from an earlier run's under the same chat name.
+    # An ALREADY_RUNNING answer names when the run it found began, which tells its record apart from an earlier
+    # run's under the same chat name.
     if run is not None and is_run_in_flight(
         run, agents, is_stopped_lead_revived=is_watchdog_installed
     ):
@@ -862,7 +862,6 @@ def start_update(
             "An update is already running in this workspace.",
             str(run["chat_agent_name"]),
             chat_id_of(lead) if lead else "",
-            recurrence_id=str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or ""),
         )
         return {**already_running, "run_started_at": run_started_at(run)}
     if is_update_lease_held(agents, agent_environment):
@@ -879,7 +878,6 @@ def start_update(
             ALREADY_STARTING_DETAIL,
             pending.chat_agent_name,
             pending.chat_id,
-            recurrence_id=pending.recurrence_id,
         )
         return {**starting, "run_started_at": pending.dispatched_at}
     fields: dict[str, object] = {

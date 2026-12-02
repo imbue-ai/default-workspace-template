@@ -1112,9 +1112,11 @@ def test_starting_answers_a_chat_dispatched_moments_ago_that_has_not_recorded_it
 _RECURRENCE_ID = "recurrence-agent-" + "7" * 32
 
 
-def test_update_now_names_the_recurrence_of_the_run_already_under_way(
+def test_update_now_finds_the_run_already_under_way_by_its_recurrence(
     staged: StagedUpdateWorkspace,
 ) -> None:
+    """The user renamed the Updates chat mid-run: its agent carries the run's recurrence under another name."""
+    chat_id = f"agent-{uuid4().hex}"
     staged.write_state(
         "run.json",
         {
@@ -1126,7 +1128,7 @@ def test_update_now_names_the_recurrence_of_the_run_already_under_way(
     staged.set_agents(
         [
             {
-                **listed_agent("Updates", "RUNNING"),
+                **listed_agent("my-updates", "RUNNING", chat_id),
                 "recurrence_id": _RECURRENCE_ID,
             }
         ]
@@ -1134,21 +1136,24 @@ def test_update_now_names_the_recurrence_of_the_run_already_under_way(
 
     answer = _start(staged)
 
-    assert (answer["outcome"], answer["recurrence_id"]) == (
+    assert (answer["outcome"], answer["chat_id"], answer["run_started_at"]) == (
         "ALREADY_RUNNING",
-        _RECURRENCE_ID,
+        chat_id,
+        _NOW - 600,
     )
 
 
-def test_update_now_names_the_recurrence_of_a_dispatch_that_has_not_recorded_its_run_yet(
+def test_update_now_finds_a_dispatch_that_has_not_recorded_its_run_yet_by_its_recurrence(
     staged: StagedUpdateWorkspace,
 ) -> None:
+    """The record on disk is another recurrence's, though it began after the dispatch: it is not the dispatch's
+    run, so that run is still on its way."""
     chat_id = f"agent-{uuid4().hex}"
     staged.write_state(
         "run.json",
         {
             "chat_agent_name": "Updates",
-            "started_at": _NOW - 86400,
+            "started_at": _NOW - 60,
             "recurrence_id": "recurrence-agent-1",
             "verdict": "UPDATED",
         },
@@ -1174,9 +1179,10 @@ def test_update_now_names_the_recurrence_of_a_dispatch_that_has_not_recorded_its
 
     answer = _start(staged)
 
-    assert (answer["outcome"], answer["recurrence_id"]) == (
+    assert (answer["outcome"], answer["chat_id"], answer["run_started_at"]) == (
         "ALREADY_RUNNING",
-        _RECURRENCE_ID,
+        chat_id,
+        _NOW - 120,
     )
 
 
