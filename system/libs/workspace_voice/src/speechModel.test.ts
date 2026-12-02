@@ -1260,15 +1260,17 @@ describe("a page that is going away", () => {
     await settled();
     pageGoes();
     expect(await letGo).toBeInstanceOf(EngineWorkerLostError);
-    // The page comes back, and the service is lost under its next job: that is the first job the service lost.
-    const lost = models
-      .engine(OPTIONS)
-      .transcribe(new Float32Array(4))
-      .catch((error: unknown) => error);
+    // The page comes back and is dictated on again, and the service is lost under a job: the first it has lost.
+    const asked = models.request(OPTIONS);
     await settled();
     studio.connection().accept();
     await settled();
     studio.connection().say(READY);
+    await asked;
+    const lost = models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch((error: unknown) => error);
     await settled();
     studio.connection().close("service_exited");
     expect(await lost).toBeInstanceOf(EngineWorkerLostError);
@@ -1279,6 +1281,31 @@ describe("a page that is going away", () => {
     await settled();
     expect(studio.connects.length).toBe(3);
     expect(pagePorts).toEqual([]);
+  });
+
+  it("opens nothing more as it goes, whatever is tried again on its way out", async () => {
+    const { models, studio, pagePorts, channel, offer, pageGoes } = studioHarness();
+    await offer();
+    await mount(models);
+    const requested = models.request(OPTIONS);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await requested;
+    // A dictation is running as the page goes, and its lane tries what failed again, as it does after any loss.
+    const lane = new TranscriptionScheduler((audio) => models.engine(OPTIONS).transcribe(audio), { onHeld: vi.fn() });
+    const words = lane.commit(new Float32Array(4)).catch((error: unknown) => error);
+    await settled();
+    pageGoes();
+    await settled();
+    // Nor does word of another page's asking bring a page that has gone back to the app.
+    channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID, transport: "studio" });
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    expect(pagePorts).toEqual([]);
+    lane.clear();
+    expect(await words).toBeInstanceOf(Error);
   });
 
   it("leaves the page's own worker alone, which goes with the page", async () => {
