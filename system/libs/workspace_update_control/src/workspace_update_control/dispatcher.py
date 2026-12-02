@@ -219,6 +219,13 @@ _SIGN_IN_REFUSALS: Final[tuple[str, ...]] = (
 _NAME_TAKEN_REFUSAL: Final[str] = "already exists; pick another name"
 _STILL_CREATING_REFUSAL: Final[str] = "is still being created"
 _FALLING_BACK_TO_BARE_CREATE: Final[str] = "Falling back to `mngr create`"
+# The chat app's refusals of a recurrence for want of a signed-in account to run it on.
+_SIGN_IN_RECURRENCE_REFUSALS: Final[tuple[str, ...]] = (
+    "account_unavailable",
+    "no_account",
+    "signed_out",
+)
+_OWN_CHAT_RECURRENCE_REFUSALS: Final[tuple[str, ...]] = ("room", "unavailable")
 # Why an update was not started because another is on its way, though it has not recorded its run yet.
 ALREADY_STARTING_DETAIL: Final[str] = "An update is already starting in this workspace."
 
@@ -1367,7 +1374,11 @@ def _start_update_recurrence(
 
 
 def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult | None:
-    """What the chat app's answer to the update's recurrence means for the update; None to give it a chat of its own."""
+    """What the chat app's answer to the update's recurrence means for the update; None to give it a chat of its own.
+
+    An Updates chat that became a room, and a chat app that cannot use its pointer file, leave this update to a chat
+    of its own.
+    """
     if answer.get("outcome") == "started":
         return create_result(
             OUTCOME_CREATED,
@@ -1384,7 +1395,14 @@ def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult |
     if reason == "converging":
         # The dispatcher calls only once no run is in flight, so this is another call, or a switch, on its way.
         return create_result(OUTCOME_ALREADY_RUNNING, ALREADY_STARTING_DETAIL)
-    return None
+    if reason in _SIGN_IN_RECURRENCE_REFUSALS:
+        return create_result(OUTCOME_NEEDS_SIGN_IN, detail)
+    if reason in _OWN_CHAT_RECURRENCE_REFUSALS:
+        write_log_line(
+            "the Updates chat cannot take this update (%s): %s" % (reason, detail)
+        )
+        return None
+    return create_result(OUTCOME_CREATE_FAILED, detail)
 
 
 def _end_dispatch_attempt() -> None:
