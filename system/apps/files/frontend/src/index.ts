@@ -86,6 +86,7 @@ function bootstrap(): void {
         path,
         page: new URLSearchParams(window.location.search).has("edit") ? "edit" : "view",
         isText: data.is_text,
+        size: data.size,
       },
       connection,
     );

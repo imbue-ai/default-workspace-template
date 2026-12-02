@@ -6,6 +6,7 @@ fixture, since what is shared from the user's computers comes from outside the w
 """
 
 import base64
+import re
 from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,13 +19,14 @@ from playwright.sync_api import Browser
 from playwright.sync_api import BrowserContext
 from playwright.sync_api import Page
 
-from app_schema.routes import model_response
 from files_app.connections import Connections as ConnectionsListing
 from files_app.server import create_app
 from files_app.serving import serve_in_background
 from files_app.testing import RefusingLocalFiles
+from imbue.app_sdk.routes import model_response
 
 STATIC_DIRECTORY = Path(__file__).parent / "static"
+_LIVE_PAGES_SOURCE = Path(__file__).parents[1] / "system_interface" / "frontend" / "src" / "pages" / "livePages.ts"
 
 
 class Connections:
@@ -88,16 +90,49 @@ def files_origin(files_root: Path, connections: Connections, unwritable_folders:
 OpenFilesPage = Callable[..., Page]
 
 
+def _shell_page_sandbox() -> str:
+    """The sandbox list the workspace shell frames every app's page with (``PAGE_FRAME_SANDBOX``)."""
+    statement = re.search(r"export const PAGE_FRAME_SANDBOX =(.*?);", _LIVE_PAGES_SOURCE.read_text(), re.DOTALL)
+    assert statement is not None, f"PAGE_FRAME_SANDBOX is no longer in {_LIVE_PAGES_SOURCE}"
+    return "".join(re.findall(r'"([^"]*)"', statement.group(1)))
+
+
+# The shell's side of the app contract, as much of it as a test reads: a handshake after every load of the frame, as
+# the shell sends one, and every message the page sends back.
+_STAND_IN_SHELL_JS = """
+window.shellMessages = [];
+const filesPage = document.getElementById("files-page");
+filesPage.addEventListener("load", () => {
+  filesPage.contentWindow.postMessage({ type: "shell:handshake", clientId: "test-client" }, "*");
+});
+addEventListener("message", (event) => {
+  if (event.source === filesPage.contentWindow) window.shellMessages.push(event.data);
+});
+"""
+
+
 @pytest.fixture
 def open_files_page(module_browser: Browser, files_origin: str) -> Iterator[OpenFilesPage]:
-    """Open a path of the server in a fresh page, desktop-sized unless a size is given. Times render in UTC."""
+    """Open a path of the server in a fresh page, desktop-sized unless a size is given. Times render in UTC.
+
+    ``in_shell`` opens the path as the shell does: in a frame (``iframe#files-page``) carrying the shell's sandbox
+    list, filling a page that stands in for the shell. That page answers each load of the frame with a handshake, and
+    keeps every message the Files page sends it in ``window.shellMessages``."""
     contexts: list[BrowserContext] = []
 
-    def open_page(path: str, width: int = 1200, height: int = 760) -> Page:
+    def open_page(path: str, width: int = 1200, height: int = 760, in_shell: bool = False) -> Page:
         context = module_browser.new_context(viewport={"width": width, "height": height}, timezone_id="UTC")
         contexts.append(context)
         page = context.new_page()
-        page.goto(files_origin + quote(path, safe="/?=&"))
+        url = files_origin + quote(path, safe="/?=&")
+        if not in_shell:
+            page.goto(url)
+        else:
+            page.set_content(
+                f'<body style="margin:0"><iframe id="files-page" sandbox="{_shell_page_sandbox()}" src="{url}"'
+                ' style="display:block;border:0;width:100vw;height:100vh"></iframe></body>'
+                f"<script>{_STAND_IN_SHELL_JS}</script>"
+            )
         return page
 
     yield open_page

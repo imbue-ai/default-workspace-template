@@ -41,7 +41,7 @@ async function openedPage(
   hasShell = true,
 ): Promise<{ page: FilePageModel; root: HTMLElement; host: Reporter }> {
   const host = reporter(canReport, hasShell);
-  const page = new FilePageModel({ path: PATH, page: "edit", isText: true }, host);
+  const page = new FilePageModel({ path: PATH, page: "edit", isText: true, size: null }, host);
   await page.loadText();
   const root = mountView(() => m(FilePage, { page }));
   m.redraw.sync();

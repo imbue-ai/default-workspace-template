@@ -22,9 +22,11 @@ export interface EntryRecord {
   mtime: number;
 }
 
-/** What the server says of a path: a folder and its entries, or a file and whether it is small and reads as text. */
+/** What the server says of a path: a folder and its entries, or a file, whether it is small and reads as text, and
+ *  its size in bytes (null for what is not a file that can be read). */
 export type PageData =
-  { kind: "folder"; entries: EntryRecord[]; stamp?: string | null } | { kind: "file"; is_text: boolean };
+  | { kind: "folder"; entries: EntryRecord[]; stamp?: string | null }
+  | { kind: "file"; is_text: boolean; size: number | null };
 
 /** An entry of a folder as the app holds it. */
 export interface Entry {
@@ -71,6 +73,28 @@ export function pageUrlOf(path: string, page: "view" | "edit"): string {
 /** Where a download of a path comes from: the file's bytes as an attachment, or a folder as a zip. */
 export function downloadUrlOf(path: string, isFolder: boolean): string {
   return `${urlOf(path)}?${isFolder ? "zip" : "download"}`;
+}
+
+/** A refusal as the PDF viewer reads it (``pdf/``): what was being done, then what the server said. */
+export class ServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+/** What the server said in refusing, as an error that starts with `what`. */
+export async function failureOf(response: Response, what: string): Promise<ServerError> {
+  let detail: string;
+  try {
+    detail = (await response.text()).trim();
+  } catch {
+    detail = "";
+  }
+  const reason = detail === "" || detail.startsWith("<") ? response.statusText || `error ${response.status}` : detail;
+  return new ServerError(`${what}: ${reason}`, response.status);
 }
 
 /** ``fetch`` that throws an ``HttpError`` for a refusal or a request nothing answered. */
