@@ -1714,3 +1714,31 @@ def test_a_run_with_a_recurrence_id_holds_the_processes_of_its_recurrence_and_no
 
     assert staged.oom_score_adj(_LEAD_PID) == (90 if is_held else 560)
     assert (_HELD_AGENT_ID_KEY in staged.registry_entry(_LEAD_PID)) is is_held
+
+
+def test_a_stuck_write_the_recorder_refuses_is_not_made_again_without_the_recurrence_id(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The recorder ships with the dispatcher and takes the argument, so no exit status, argparse's 2 included,
+    makes the dispatcher write again without it: the close-out is left for the next tick, which names the record
+    again."""
+    staged.write_state("run.json", {**_RUN_WITH_ID, "worker_agent_name": _WORKER})
+    staged.set_agents([listed_agent(_WORKER, "RUNNING")])
+    staged.script_tool(
+        ".agents/skills/update-self/scripts/update_self.py",
+        [
+            ScriptedToolAnswer(exit_code=2, stderr="no such record\n"),
+            ScriptedToolAnswer(exit_code=1, stderr="broken\n"),
+        ],
+    )
+
+    staged.tick(_IN_WINDOW)
+    after_first_tick = staged.tool_calls("update_self.py")
+    staged.tick(_IN_WINDOW + 60)
+
+    recorded = staged.tool_calls("update_self.py")
+    assert len(after_first_tick) == 1 and len(recorded) == 2
+    assert [call[call.index("--recurrence-id") + 1] for call in recorded] == [
+        _RUN_RECURRENCE_ID
+    ] * 2
+    assert ["stop", _WORKER] not in staged.recorded_calls()
