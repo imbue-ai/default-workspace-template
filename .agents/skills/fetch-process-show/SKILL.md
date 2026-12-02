@@ -51,6 +51,13 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 Ask only what blocks (phase 1). Then a small research pass (phase 2) and a
 proposed plan (phase 3), with these data specifics:
 
+When the data comes from a service datalib supports (Slack, Linear, email,
+GitHub, Notion, chat history and more), first decide with the `datalib`
+skill's "When datalib fits" whether to fetch it through datalib's local copy
+instead of the service's API: a copy that is kept current, searched or shown
+in a page usually belongs there. Its sources sign in through the same
+connections, so the auth check below still comes first.
+
 For external services, load the `connect-external-service` skill first (it routes
 you to the user's connected accounts, a new connection, an MCP server, a key on
 a secret card, or the browser, and documents the permission requests and
