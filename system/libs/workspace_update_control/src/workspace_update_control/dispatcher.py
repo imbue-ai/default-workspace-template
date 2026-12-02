@@ -69,6 +69,7 @@ from workspace_update_control.protocol import (
     RUN_RECORD_PATH,
     RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
+    SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
     SKIP_DISPATCH_FAILED,
     SKIP_LEASE_HELD,
     SKIP_NEEDS_SIGN_IN,
@@ -1319,6 +1320,39 @@ def schedule_window(schedule: Mapping[str, object]) -> tuple[int, int] | None:
     return start_minute_utc, length_minutes
 
 
+def _marked_run_facts(
+    schedule: Mapping[str, object], run: Mapping[str, object] | None
+) -> tuple[bool, bool]:
+    """``(is the record the marked run's, has the marked run recorded its start)``: by the mark's recurrence id
+    against the record's when both have one, else by the marked name and the times."""
+    if run is None:
+        return False, False
+    marked_recurrence_id = str(schedule.get(SCHEDULE_MARKED_RECURRENCE_ID_FIELD) or "")
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    if marked_recurrence_id and run_recurrence_id:
+        is_marked_run = run_recurrence_id == marked_recurrence_id
+        return is_marked_run, is_marked_run
+    # CLEANUP: drop the match by name and time for a mark and a record of which only one carries a recurrence id,
+    # as they are then two runs, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats
+    # and the update skill that stamps the id.
+    marked_chat = str(schedule.get("marked_chat") or "")
+    marked_at = epoch_or_none(schedule.get("marked_at"))
+    started_at = run_started_at(run)
+    # A record under the marked name that started before the mark is an earlier chat's that had the name.
+    is_marked_run = (
+        bool(marked_chat)
+        and run.get("chat_agent_name") == marked_chat
+        and (started_at is None or marked_at is None or started_at >= marked_at)
+    )
+    is_start_recorded = (
+        is_marked_run
+        and started_at is not None
+        and marked_at is not None
+        and started_at >= marked_at
+    )
+    return is_marked_run, is_start_recorded
+
+
 def decide_schedule_action(
     schedule: Mapping[str, object],
     run: Mapping[str, object] | None,
@@ -1332,15 +1366,8 @@ def decide_schedule_action(
         return ScheduleAction.NOTHING
     armed_at = epoch_or_none(schedule.get("armed_at")) or 0.0
     started_at = run_started_at(run)
-    marked_chat = str(schedule.get("marked_chat") or "")
     marked_at = epoch_or_none(schedule.get("marked_at"))
-    # A record under the marked name that started before the mark is an earlier chat's that had the name.
-    is_marked_run = (
-        bool(marked_chat)
-        and run is not None
-        and run.get("chat_agent_name") == marked_chat
-        and (started_at is None or marked_at is None or started_at >= marked_at)
-    )
+    is_marked_run, is_start_recorded = _marked_run_facts(schedule, run)
     if _run_verdict(run) is not None and (
         (started_at is not None and started_at >= armed_at) or is_marked_run
     ):
@@ -1364,9 +1391,6 @@ def decide_schedule_action(
     next_attempt_at = epoch_or_none(schedule.get("next_attempt_at"))
     is_held_back = next_attempt_at is not None and now < next_attempt_at
     if marked_at is not None and marked_at >= opened_at:
-        is_start_recorded = (
-            is_marked_run and started_at is not None and started_at >= marked_at
-        )
         if not is_start_recorded and is_marked_lead_gone():
             return ScheduleAction.WAIT if is_held_back else ScheduleAction.DISPATCH
         return ScheduleAction.NOTE_WINDOW
