@@ -46,8 +46,8 @@ from workspace_update_control.dispatcher import (
     WatchdogAction,
     chat_id_of,
     decide_watchdog_action,
+    dispatched_chat_lead,
     epoch_or_none,
-    find_chat,
     find_run_lead,
     is_cron_available,
     is_run_in_flight,
@@ -457,11 +457,15 @@ def _unrecorded_dispatch_view(
 ) -> _RunView | None:
     """The run of a chat made moments ago that has put no run on the record; None once the user dismissed a chat
     that ended without one."""
-    name, dispatched_chat_id, dispatched_at, _ = unrecorded
-    lead = find_chat(agents, name, dispatched_chat_id) if agents is not None else None
+    name, dispatched_chat_id, dispatched_at, recurrence_id = unrecorded
+    lead = dispatched_chat_lead(agents, unrecorded) if agents is not None else None
     if pending_dispatched_chat(run, agents, now) is not None:
+        run_of_dispatch = {
+            "chat_agent_name": name,
+            RUN_RECORD_RECURRENCE_ID_FIELD: recurrence_id,
+        }
         is_waiting = agents is not None and _is_waiting_on_the_user(
-            {"chat_agent_name": name}, agents, read_busy_agents, now
+            run_of_dispatch, agents, read_busy_agents, now
         )
         activity = UpdateActivity.WAITING if is_waiting else UpdateActivity.RUNNING
         chat_id = chat_id_of(lead) if lead is not None else dispatched_chat_id
