@@ -196,7 +196,8 @@
         "fast_mode",
         "lean_prompt",
         "total_tokens_reminder",
-        "tool_loaded_text"
+        "tool_loaded_text",
+        "send_user_file_input_whole"
       ]
     },
     {
@@ -216,7 +217,8 @@
         "refusal_fallback",
         "opus_5_prompt_bundle",
         "total_tokens_reminder",
-        "tool_loaded_text"
+        "tool_loaded_text",
+        "send_user_file_input_whole"
       ]
     },
     {
@@ -298,6 +300,7 @@
         "fast_mode",
         "vertex_fast_mode",
         "lean_prompt",
+        "script_output_cost",
         "refusal_fallback",
         "org_locked_thinking",
         "fable_5_2_prompt_bundle"

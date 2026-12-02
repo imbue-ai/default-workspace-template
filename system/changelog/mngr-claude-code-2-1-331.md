@@ -1,0 +1,1 @@
+Claude Code moves to 2.1.331 (was 2.1.323), npm's `stable` release: `agent_types.claude.version` in `.mngr/settings.toml` and the `CLAUDE_CODE_VERSION` default in `system/scripts/setup_system.sh` move together. A workspace picks it up on its next update, which reinstalls Claude Code and restarts its idle chats.

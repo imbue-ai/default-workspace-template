@@ -52,7 +52,7 @@ provision_drop_inherited_pins
 : "${TTYD_VERSION:=1.7.7}"
 : "${UV_VERSION:=0.13.4}"
 : "${NODE_VERSION:=24.22.1}"
-: "${CLAUDE_CODE_VERSION:=2.1.323}"
+: "${CLAUDE_CODE_VERSION:=2.1.331}"
 : "${CODEX_VERSION:=0.169.0}"
 : "${PI_VERSION:=0.87.1}"
 : "${PLAYWRIGHT_CLI_VERSION:=0.1.18}"
