@@ -114,3 +114,8 @@ class DisplayWindowTools(WindowToolsInterface):
         completed = self._run(["wmctrl", "-i", "-a", str(window_id)])
         if completed.returncode != 0:
             raise WindowToolError(f"wmctrl could not activate {window_id}: {completed.stderr.strip()}")
+
+    def maximize_window(self, window_id: XWindowId) -> None:
+        completed = self._run(["wmctrl", "-ir", str(window_id), "-b", "add,maximized_vert,maximized_horz"])
+        if completed.returncode != 0:
+            raise WindowToolError(f"wmctrl could not maximize {window_id}: {completed.stderr.strip()}")

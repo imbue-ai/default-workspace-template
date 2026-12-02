@@ -55,6 +55,7 @@ export function screenPointFromStage(
 export class InputRelay implements KeySink {
   private readonly keyboard = new GuacamoleKeyboard();
   private readonly held = new Set<number>();
+  private readonly heldButtons = new Set<number>();
   private pendingMove: Point | null = null;
   private moveTimer = 0;
   private wheel = { x: 0, y: 0, t: 0 };
@@ -133,6 +134,9 @@ export class InputRelay implements KeySink {
 
   setEnabled(isEnabled: boolean): void {
     if (this.isEnabled && !isEnabled) {
+      window.clearTimeout(this.moveTimer);
+      this.moveTimer = 0;
+      this.pendingMove = null;
       this.releaseHeld();
       this.endTouchDrag(null, null, 0);
     }
@@ -166,6 +170,8 @@ export class InputRelay implements KeySink {
     this.keyboard.reset();
     for (const keysym of [...this.held]) this.socket.send("control/keyup", { keysym });
     this.held.clear();
+    for (const code of this.heldButtons) this.socket.send("control/buttonup", { code });
+    this.heldButtons.clear();
   }
 
   keyDown(keysym: number): void {
@@ -339,7 +345,10 @@ export class InputRelay implements KeySink {
     if (point !== null) this.pendingMove = point;
     this.flushMove();
     // X button numbers: 1 left, 2 middle, 3 right.
-    this.socket.send(isDown ? "control/buttondown" : "control/buttonup", { code: event.button + 1 });
+    const code = event.button + 1;
+    if (isDown) this.heldButtons.add(code);
+    else this.heldButtons.delete(code);
+    this.socket.send(isDown ? "control/buttondown" : "control/buttonup", { code });
     this.onInput();
   }
 

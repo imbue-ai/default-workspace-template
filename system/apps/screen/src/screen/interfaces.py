@@ -69,6 +69,10 @@ class WindowToolsInterface(MutableModel, ABC):
     def activate_window(self, window_id: XWindowId) -> None:
         """Raise and focus a window."""
 
+    @abstractmethod
+    def maximize_window(self, window_id: XWindowId) -> None:
+        """Fit a window to the desktop work area without taking focus."""
+
 
 class DisplayModesInterface(MutableModel, ABC):
     """What the sizing asks the X server through xrandr: the advertised modes, and adding one."""
@@ -80,6 +84,10 @@ class DisplayModesInterface(MutableModel, ABC):
     @abstractmethod
     def add_mode(self, addition: ModeAddition) -> None:
         """Create the modeline and add it to the output."""
+
+    @abstractmethod
+    def set_pixel_ratio(self, ratio: float) -> None:
+        """Set desktop DPI so denser rendering preserves the logical size of browser controls and text."""
 
 
 class AgentMessengerInterface(MutableModel, ABC):

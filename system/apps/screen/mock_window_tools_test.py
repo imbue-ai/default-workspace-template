@@ -10,6 +10,7 @@ class FakeWindowTools(WindowToolsInterface):
 
     windows: list[XWindow] = Field(default_factory=list, description="What the list answers")
     active_window_id: str | None = Field(default=None, description="The id of the window the title poll finds active")
+    maximized: list[str] = Field(default_factory=list, description="Every window asked to fill the display")
     activated: list[str] = Field(default_factory=list, description="Every window id raised, in order")
 
     def list_windows(self) -> list[XWindow]:
@@ -20,3 +21,6 @@ class FakeWindowTools(WindowToolsInterface):
 
     def activate_window(self, window_id: XWindowId) -> None:
         self.activated.append(str(window_id))
+
+    def maximize_window(self, window_id: XWindowId) -> None:
+        self.maximized.append(str(window_id))

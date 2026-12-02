@@ -122,6 +122,17 @@ describe("InputRelay", () => {
     expect(socket.sent).toEqual([{ event: "control/keyup", payload: { keysym: XK_CONTROL_L } }]);
   });
 
+  it("releases a mouse drag when resizing pauses input", () => {
+    relay.setEnabled(true);
+    stage.dispatchEvent(new MouseEvent("mousedown", { clientX: 480, clientY: 270, button: 0 }));
+    socket.sent.length = 0;
+    relay.setEnabled(false);
+    expect(socket.sent).toEqual([{ event: "control/buttonup", payload: { code: 1 } }]);
+    socket.sent.length = 0;
+    stage.dispatchEvent(new MouseEvent("mouseup", { clientX: 480, clientY: 270, button: 0 }));
+    expect(socket.sent).toEqual([]);
+  });
+
   it("sends nothing while disabled", () => {
     stage.dispatchEvent(new MouseEvent("mousedown", { clientX: 10, clientY: 10, button: 0 }));
     stage.dispatchEvent(new MouseEvent("mouseup", { clientX: 10, clientY: 10, button: 0 }));

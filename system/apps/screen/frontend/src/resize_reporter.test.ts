@@ -22,7 +22,7 @@ describe("ResizeReporter", () => {
     scheduler.advance(299);
     expect(sent).toEqual([]);
     scheduler.advance(1);
-    expect(sent).toEqual([{ width: 1200, height: 741 }]);
+    expect(sent).toEqual([{ width: 1200, height: 741, pixelRatio: 1 }]);
   });
 
   it("does not repeat an unchanged size, and forget makes it go out again", () => {
@@ -50,7 +50,7 @@ describe("ResizeReporter", () => {
     scheduler.advance(299);
     expect(sent).toEqual([]);
     scheduler.advance(1);
-    expect(sent).toEqual([{ width: 900, height: 500 }]);
+    expect(sent).toEqual([{ width: 900, height: 500, pixelRatio: 1 }]);
   });
 
   it("enabling again reports the size even when it matches the last report, and staying enabled does not", () => {
@@ -65,8 +65,8 @@ describe("ResizeReporter", () => {
     reporter.setEnabled(true);
     scheduler.advance(300);
     expect(sent).toEqual([
-      { width: 900, height: 500 },
-      { width: 900, height: 500 },
+      { width: 900, height: 500, pixelRatio: 1 },
+      { width: 900, height: 500, pixelRatio: 1 },
     ]);
   });
 
@@ -77,7 +77,7 @@ describe("ResizeReporter", () => {
     expect(sent).toEqual([]);
     reporter.observe(1280, 720);
     scheduler.advance(300);
-    expect(sent).toEqual([{ width: 1280, height: 720 }]);
+    expect(sent).toEqual([{ width: 1280, height: 720, pixelRatio: 1 }]);
   });
 
   it("disabling cancels a pending send", () => {
@@ -96,5 +96,29 @@ describe("ResizeReporter", () => {
     reporter.observe(40, 700);
     scheduler.advance(300);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("display density", () => {
+  it("reports density changes even when logical size stays the same", () => {
+    const { scheduler, sent, reporter } = build();
+    reporter.setEnabled(true);
+    reporter.observe(1280, 720, 1);
+    scheduler.advance(300);
+    reporter.observe(1280, 720, 2);
+    scheduler.advance(300);
+    expect(sent).toEqual([
+      { width: 1280, height: 720, pixelRatio: 1 },
+      { width: 1280, height: 720, pixelRatio: 2 },
+    ]);
+  });
+  it("bounds rendering cost at double density and handles invalid density", () => {
+    const { scheduler, sent, reporter } = build();
+    reporter.setEnabled(true);
+    reporter.observe(1280, 720, 3);
+    scheduler.advance(300);
+    reporter.observe(1280, 720, Number.NaN);
+    scheduler.advance(300);
+    expect(sent.map((size) => size.pixelRatio)).toEqual([2, 1]);
   });
 });

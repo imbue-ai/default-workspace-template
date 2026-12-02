@@ -12,6 +12,7 @@ class FakeDisplayModes(DisplayModesInterface):
     mode_names: list[str] = Field(
         default_factory=lambda: ["1920x1080_60", "1600x900_60", "1280x720_60"], description="The advertised modes"
     )
+    densities: list[float] = Field(default_factory=list, description="Every requested pixel ratio")
     added: list[ModeAddition] = Field(default_factory=list, description="Every addition, in order")
 
     def query(self) -> DisplayModes:
@@ -20,3 +21,6 @@ class FakeDisplayModes(DisplayModesInterface):
     def add_mode(self, addition: ModeAddition) -> None:
         self.added.append(addition)
         self.mode_names.append(addition.modeline.name)
+
+    def set_pixel_ratio(self, ratio: float) -> None:
+        self.densities.append(ratio)
