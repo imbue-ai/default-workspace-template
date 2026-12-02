@@ -707,7 +707,8 @@ export class DesktopStore {
    * retry is the control just pressed asks for a plain note; any other, and any failure that owes the person help,
    * shows one that stays, which for a failure that owes help offers "Report a bug" wherever the embedder opens a bug
    * report when the toast is drawn (``reportBugAction``). ``causedBy`` names the app whose own answer the failure is
-   * (its refusal of a launch): the report is offered only where that app is built in (``isBuiltInApp``). Answers the toast's id.
+   * (its refusal of a launch): the report is offered only where that app is built in (``isBuiltInApp``). Answers the
+   * toast's id.
    */
   private toastFailure(
     whatFailed: string,
