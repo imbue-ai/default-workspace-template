@@ -62,6 +62,7 @@ from workspace_update_control.dispatcher import (
 )
 from workspace_update_control.protocol import (
     DISMISSALS_FILE_PATH,
+    DISPATCH_RECURRENCE_ID_FIELD,
     DISPATCHER_CRON_NAME,
     LAST_DISPATCH_FILE_PATH,
     OUTCOME_CHAT_APP_UNREACHABLE,
@@ -304,12 +305,19 @@ def _dispatch_of_run(
 ) -> Mapping[str, object]:
     """The last dispatch when it is the one that made this run's chat; nothing otherwise.
 
-    A lead records its run after its chat is made, so a dispatch later than the run's start made a later chat
-    under the same name.
+    By their recurrence ids when both have one, whatever their times. Else by the chat's name: a lead records its
+    run after its chat is made, so a dispatch later than the run's start made a later chat under the same name.
     """
-    if dispatch is None or dispatch.get("chat_agent_name") != run.get(
-        "chat_agent_name"
-    ):
+    if dispatch is None:
+        return {}
+    run_recurrence_id = _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD))
+    dispatch_recurrence_id = _text(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD))
+    if run_recurrence_id and dispatch_recurrence_id:
+        return dispatch if run_recurrence_id == dispatch_recurrence_id else {}
+    # CLEANUP: drop the match by name and time for a record and a dispatch of which only one carries a recurrence
+    # id once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and the update skill that
+    # stamps the id; then such a pair is two runs.
+    if dispatch.get("chat_agent_name") != run.get("chat_agent_name"):
         return {}
     started_at = run_started_at(run)
     dispatched_at = epoch_or_none(dispatch.get("dispatched_at"))
