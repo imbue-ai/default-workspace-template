@@ -1583,9 +1583,13 @@ def decide_watchdog_action(
 
 
 def _watchdog_state_for(run: Mapping[str, object]) -> dict[str, object]:
-    """The watchdog's bookkeeping for this run; a fresh one once a different run is on the record."""
+    """The watchdog's bookkeeping for this run, kept under its recurrence id when its record has one, else under
+    its name and start; a fresh one once a different run is on the record."""
     state = read_json_object(_WATCHDOG_STATE_PATH) or {}
-    key = "%s@%s" % (run.get("chat_agent_name"), run_started_at(run))
+    key = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "") or "%s@%s" % (
+        run.get("chat_agent_name"),
+        run_started_at(run),
+    )
     if state.get("run") != key:
         return {"run": key, "idle_ticks": 0, "last_reminded_at": 0.0}
     return state
