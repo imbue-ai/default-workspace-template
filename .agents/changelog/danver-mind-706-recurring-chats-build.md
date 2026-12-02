@@ -2,7 +2,7 @@
 
 - The run record (`data/.state/update-apply/run.json`) carries `recurrence_id`. A write by the run's own agent stamps its id on the record when it has none, so a writer older than the field that dropped it mid-run has it put back; no write replaces an id, and other writers (the apply's mirror from another chat) stamp nothing.
 
-- The id decides whether a record is the writer's own run or another's, the `run-status start` notes on what it carries over, whether the app's last dispatch (`last-dispatch.json`) started this run, and whether an apply stops the update's worker.
+- The id decides whether a record is the writer's own run or another's, the `run-status start` notes on what it carries over, whether the last dispatch (`last-dispatch.json`) started this run, and whether an apply stops the update's worker.
 
 - `run-status verdict --recurrence-id ID`, for the dispatcher's STUCK write: it records on that recurrence's record, or on the one `--chat` names when the record has no id, and on another recurrence's record writes nothing and exits 1.
 
