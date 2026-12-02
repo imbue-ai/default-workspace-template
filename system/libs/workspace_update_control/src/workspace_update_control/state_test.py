@@ -848,6 +848,39 @@ def test_the_run_on_show_carries_its_recurrence_id(
     assert recorded.run is not None and recorded.run.started_at == _NOW
 
 
+_RECURRENCE_ID = f"recurrence-{_LEAD_ID}"
+
+
+def test_a_dispatch_is_the_runs_by_its_recurrence_id_whatever_its_times(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A run whose record says it began before its dispatch, as a repeated call's dispatch is stamped when it is
+    answered."""
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _RUN_STARTED_AT,
+            "recurrence_id": _RECURRENCE_ID,
+        },
+    )
+    _write_dispatch(
+        staged,
+        _RUN_STARTED_AT + 60.0,
+        chat_agent_name="Updates",
+        recurrence_id=_RECURRENCE_ID,
+    )
+
+    state = _read(staged, read_agents=_unreadable_agents)
+
+    assert state.run is not None
+    assert (state.run.started_by, state.run.target_ref, state.run.chat_id) == (
+        UpdateStartedBy.SCHEDULED,
+        _CEILING,
+        _CHAT_ID,
+    )
+
+
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
     staged: StagedUpdateWorkspace,
 ) -> None:
