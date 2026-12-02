@@ -2309,3 +2309,39 @@ def test_once_a_repeated_recurrence_is_answered_the_next_dispatch_is_for_the_new
     assert targets == ["minds-v0.8.0", "minds-v0.8.0", "minds-v0.9.0"]
     dispatch = staged.read_state("last-dispatch.json")
     assert dispatch is not None and dispatch["target_ref"] == "minds-v0.9.0"
+
+
+def test_a_repeated_attempt_is_recorded_as_started_by_whoever_started_it_with_the_version_they_named(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A start's target and how it was started travel in its attempt and its dispatch, so no start is told from
+    another by a time: a tick that repeats an unanswered "Update now" records that start, not a scheduled one."""
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence(
+        [_NO_ANSWER, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
+    )
+    control.start_update(
+        ceiling="minds-v0.9.0",
+        override_ref="minds-v0.8.7",
+        is_backup_configured=True,
+        now=_IN_WINDOW,
+        live_cron_dir=str(staged.live_cron_dir),
+        proc_root=str(staged.proc_root),
+        agent_environment=AgentEnvironment(),
+        read_agents=staged.read_listed_agents,
+        run_in_background=run_in_place,
+        clock=lambda: _IN_WINDOW,
+        fetch_channel_file=RecordingFeed(None),
+    )
+
+    staged.tick(_IN_WINDOW + 60)
+
+    first, repeat = _request_ids(staged)
+    assert repeat == first
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None
+    assert (
+        dispatch["started_by"],
+        dispatch["target_ref"],
+        dispatch["override_ref"],
+    ) == ("immediate", "minds-v0.8.7", "minds-v0.8.7")
