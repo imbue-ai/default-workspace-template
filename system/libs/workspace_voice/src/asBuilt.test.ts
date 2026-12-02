@@ -12,7 +12,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { StudioVoiceRequest } from "./studioBridge";
+import type { PageDictationOptions } from "./support";
 import type * as PortsEntry from "./testing/asBuiltPorts";
+import type * as SpeechModelsEntry from "./testing/asBuiltSpeechModels";
 import { fakeStudioBridge } from "./testing/studioBridge";
 import type { WorkerMessage } from "./workerProtocol";
 
@@ -21,6 +23,7 @@ const REQUEST: StudioVoiceRequest = {
   protocol: 1,
   engine: { id: "moonshine-base", repo: "onnx-community/moonshine-base-ONNX", commit: "b1e9b6aa" },
 };
+const OPTIONS: PageDictationOptions = { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
 
 let outDir = "";
 
@@ -51,8 +54,9 @@ async function importAsBuilt<Exports>(entry: string): Promise<Exports> {
   return (await import(/* @vite-ignore */ pathToFileURL(file).href)) as Exports;
 }
 
-async function settled(): Promise<void> {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+/** Let everything a settled promise sets off run. */
+function settled(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /** The SharedWorker a page would be given, for the test to speak as. */
@@ -123,5 +127,42 @@ describe("the library's own ports, as built", () => {
     expect(unreadable).toEqual([{ data: null }]);
     worker.onerror?.({ message: "the worker's script would not load" });
     expect(errors).toEqual(["the worker's script would not load"]);
+  });
+});
+
+describe("the page's speech models, as built", () => {
+  let page: typeof SpeechModelsEntry;
+
+  beforeAll(async () => {
+    page = await importAsBuilt<typeof SpeechModelsEntry>(path.join(SRC, "testing/asBuiltSpeechModels.ts"));
+  }, 60_000);
+
+  it("load a model through an app's speech service, and hear the service go, from the bridge to the page's cache", async () => {
+    const studio = fakeStudioBridge();
+    studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    vi.stubGlobal("imbueStudioVoice", studio.bridge);
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const models = page.getSpeechModels();
+    const loadState = () => page.getVoiceQueryClient().getQueryState(models.loadQueryOptions(OPTIONS).queryKey);
+
+    void models.request(OPTIONS);
+    await settled();
+    expect(studio.connects.length).toBe(1);
+    studio.connection().accept();
+    await settled();
+    expect(studio.connection().posted).toEqual([{ type: "load", ...OPTIONS }]);
+    studio.connection().say({ type: "hello", loaded: null });
+    studio.connection().say({ type: "ready", engineId: OPTIONS.engineId });
+    await settled();
+    // The page heard the service: what it said reached the port's handler, the client, and the cache.
+    expect(loadState()).toMatchObject({
+      status: "success",
+      fetchStatus: "idle",
+      data: { engineId: OPTIONS.engineId },
+    });
+    studio.connection().close("service_exited");
+    await settled();
+    // And heard it go: the end of the connection reached them too.
+    expect(loadState()?.data).toBeUndefined();
   });
 });
