@@ -15,12 +15,6 @@ from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import register_api_schema_route
-from app_schema.errors import InvalidRequestBodyError
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
 from flask import Flask
 from flask import Response
 from flask import request
@@ -30,11 +24,17 @@ from loguru import logger as _loguru_logger
 from pydantic import ValidationError
 from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
-from workspace_layout.errors import InvalidLayoutValueError
-from workspace_layout.identity import participant_key_of
 from workspace_layout.primitives import ParticipantKind
 from workspace_layout.primitives import UserId
 
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.errors import InvalidRequestBodyError
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.request_guard import install_request_guard_with_web_client_routes
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
 from imbue.system_interface.api_models import HeartbeatRequest
 from imbue.system_interface.api_models import HeartbeatResponse
 from imbue.system_interface.api_models import PresenceListing
@@ -57,7 +57,6 @@ from imbue.system_interface.documents import document_response
 from imbue.system_interface.documents import inject_base_path_meta_tag
 from imbue.system_interface.documents import inject_install_tags
 from imbue.system_interface.documents import inject_meta_tag
-from imbue.system_interface.presence import PresenceOutcome
 from imbue.system_interface.presence import PresentUser
 from imbue.system_interface.presence import present_users_wire_json
 from imbue.system_interface.presence import reported_input_moment
@@ -82,6 +81,8 @@ from imbue.system_interface.shell.tour import ONBOARDING_MEDIA_ORIGIN
 from imbue.system_interface.update_staleness import PREVIEW_META_CONTENT
 from imbue.system_interface.update_staleness import PREVIEW_META_TAG
 from imbue.system_interface.update_staleness import UPDATE_STALENESS_META_TAG
+from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_RULES
+from imbue.system_interface.workspace_routes import register_workspace_routes
 from imbue.system_interface.wsgi import build_sock
 
 # The terminal app's registered name: the not-built placeholder embeds it as the way out.
@@ -500,16 +501,6 @@ def _roster_wire_json() -> dict[str, Any]:
     return get_state().roster.document(utc_now()).model_dump(mode="json")
 
 
-def _broadcast_presence_if_changed(outcome: PresenceOutcome) -> None:
-    """Announce what a heartbeat or a sweep changed: the connected set and the roster when someone came or went,
-    the roster alone when a person's newest input time moved (the multiplayer spec, section 4.3), since every other
-    window reads "Active" or "Idle" off the roster it was last pushed."""
-    if outcome.is_membership_changed:
-        _shell().broadcaster.broadcast_presence_updated(_present_users_wire_json(outcome.users))
-    if outcome.is_membership_changed or outcome.is_input_changed:
-        get_state().roster_announcer.announce()
-
-
 def _roster_endpoint() -> Response:
     """Everyone who may be here, in roster order (the multiplayer spec, section 4.2)."""
     return model_response(get_state().roster.document(utc_now()))
@@ -574,12 +565,11 @@ def _presence_heartbeat_endpoint() -> Response:
         return Response(status=204)
     now = utc_now()
     try:
-        outcome = get_state().presence.heartbeat(
+        get_state().presence_announcer.record_heartbeat(
             identity, now, reported_input_moment(now, heartbeat.input_age_seconds, heartbeat.last_input_at)
         )
-    except (InvalidShellValueError, InvalidLayoutValueError) as e:
+    except (InvalidShellValueError, InvalidIdentityValueError) as e:
         return error_response(str(e), 400)
-    _broadcast_presence_if_changed(outcome)
     if heartbeat.client_id is not None:
         _shell().record_window_input(heartbeat.client_id, heartbeat.input_windows)
     return model_response(HeartbeatResponse(identity=identity, participant=participant_key_of(identity)))
@@ -931,8 +921,13 @@ def create_application(state: SystemInterfaceState) -> Flask:
     # static_folder=None disables Flask's default /static route; the shell serves its own
     # static assets explicitly below.
     application = Flask(__name__, static_folder=None)
-    # The two browser-side modules are served to other origins on purpose (a CORS header below).
-    install_request_guard(application, exempt_rules=frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}))
+    # The two browser-side modules are served to other origins on purpose (a CORS header below). The workspace
+    # routes are what the hosted web client's page calls, on the share gateway's word that it is the caller.
+    install_request_guard_with_web_client_routes(
+        application,
+        exempt_rules=frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}),
+        web_client_rules=WORKSPACE_ROUTE_RULES,
+    )
     attach_state(application, state)
     attach_document_policy(application, {"img-src": f"'self' data: blob: {ONBOARDING_MEDIA_ORIGIN}"})
     application.register_error_handler(Exception, handle_unhandled_exception)
@@ -960,6 +955,7 @@ def create_application(state: SystemInterfaceState) -> Flask:
     register_shell_routes(application)
     register_keybindings_routes(application)
     register_avatar_routes(application)
+    register_workspace_routes(application)
     sock.route("/api/ws")(_ws_endpoint)
 
     # Registered unconditionally, even when the bundle is absent at startup: the directory can
