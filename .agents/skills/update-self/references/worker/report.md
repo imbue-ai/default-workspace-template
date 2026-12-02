@@ -71,8 +71,11 @@ either of the two rule records under Validation.
 - **Validation**:
   - **Which branch of the 4b scope rule applied, with its evidence**: each
     item's condition and whether it held; on a clean pull with no footprint,
-    that only the skill-exemption stamp ran, and why.
+    that only the skill-exemption stamp and the workspace's apps ran, and
+    why.
   - The stamp's output lines, and the sha of its commit when it made one.
+  - The workspace's apps: each `app-install` command's JSON line (and a
+    `migrate`'s `--dry-run` output), and the sha of each commit they made.
   - The suites, boots and Playwright that did run, all passing.
   - Any test that failed and then passed when rerun alone, here or after a 4c
     commit, as flaky.
