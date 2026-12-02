@@ -1,9 +1,10 @@
 """The reader of a chat's seed segment: turns written before any agent joined it, with nothing watching them.
 
-A seed segment never changes once written, so this is a loader primed at build. It is also
-registered as the ``seed`` harness's watcher because the registry requires one per harness;
-as a watcher it watches nothing, like the placeholder harnesses' (``harnesses/placeholder``),
-since no agent ever runs on the seed harness.
+Nothing writes to a seed segment while it is read (a turn handed to a first-run chat that has no
+agent yet replaces the file whole, and the manager drops the reader that was resident), so this is
+a loader primed at build. It is also registered as the ``seed`` harness's watcher because the
+registry requires one per harness; as a watcher it watches nothing, like the placeholder
+harnesses' (``harnesses/placeholder``), since no agent ever runs on the seed harness.
 """
 
 from typing import Any

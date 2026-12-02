@@ -142,8 +142,9 @@ what this workspace records about an app its agent built or installed, which
 - `app_manifest.registry`: `RegistryRow` (absent keys read as the contract's
   defaults; unknown keys are ignored so a newer registration script never hides
   an app from an older reader), `read_registry(path)` (a row that fails
-  validation is logged and skipped; an unreadable file raises
-  `RegistryReadError`), and `registry_path()` (honours `MINDS_APPS_FILE`,
+  validation is logged and skipped, and the machine origin's row, `machine`,
+  is left out, since it is an origin of the share and no app; an unreadable
+  file raises `RegistryReadError`), and `registry_path()` (honours `MINDS_APPS_FILE`,
   default `data/.state/apps.toml` relative to the cwd, exactly like
   `forward_port.py` and `workspace-layout`). `register_app(manifest_path, app_url)` is
   the startup registration every app's entry point calls: through
@@ -524,9 +525,12 @@ than a test file or a frontend path), and a `uv.lock` upgrade the root project
 depends on directly or through one of those packages: the root project's own
 tests, in `system/scripts`, `.agents` and the skills, are its consumers.
 
-A run that can drive a browser comes after `npm ci && npm run build`: an
-own-root suite's run that includes its `browser` tests, or its files named on
-their own (those tests skip when the bundles are missing). An app's pages
+A run that can drive a browser comes after `npm ci && npm run build`: a run of
+an own-root suite with an npm package beneath it that includes its `browser`
+tests, or its files named on their own (those tests skip when the bundles are
+missing). A user package's run needs no build: it is no npm workspace package,
+so the shared build makes nothing its run uses, and its tests run from its own
+directory, where nothing reads this tree's built modules. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`), so when the
 tree lacks them, as a fresh worktree does, the full root suite and every
