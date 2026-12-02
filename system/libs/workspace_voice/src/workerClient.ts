@@ -262,7 +262,8 @@ export function isEngineWorkerShared(): boolean {
 
 /** The page's port to the workspace's engine worker: a SharedWorker where the browser has them, else a worker of
  *  the page's own. The worker's URL is a literal here so the bundler emits it as a chunk of its own. A shared
- *  worker's errors arrive on the worker and its messages on its port, so the two are folded into one port. */
+ *  worker's errors arrive on the worker and its messages on its port, so the two are folded into one port: a
+ *  ``MadeEnginePort``, and not an object literal, for the reason that class gives. */
 export function openEngineWorkerPort(engineId: EngineId): EngineWorkerPort {
   if (isEngineWorkerShared()) {
     const worker = new SharedWorker(new URL("./engineWorker.ts", import.meta.url), {
