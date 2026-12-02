@@ -1173,6 +1173,24 @@ def test_a_start_the_busy_updates_chat_refused_is_a_chat_busy_start_failure(
     )
 
 
+def test_a_start_the_converging_updates_chat_refused_says_an_update_is_already_starting(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Another call or a switch is under way in the Updates chat, and no update was in flight when this one began."""
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="converging", detail="A call is in flight.")]
+    )
+
+    attempt_id = _start(staged)["attempt_id"]
+    state = _read(staged)
+
+    assert state.start_failure == UpdateStartFailure(
+        attempt_id=attempt_id,
+        code=UpdateStartFailureCode.ALREADY_RUNNING,
+        detail="An update is already starting in this workspace.",
+    )
+
+
 def test_a_start_whose_process_is_gone_is_told_as_a_failed_create(
     staged: StagedUpdateWorkspace, exited_pid: int
 ) -> None:

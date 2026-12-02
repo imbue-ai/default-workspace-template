@@ -65,6 +65,7 @@ from workspace_update_control.protocol import (
     DISPATCH_RECURRENCE_ID_FIELD,
     DISPATCHER_CRON_NAME,
     LAST_DISPATCH_FILE_PATH,
+    OUTCOME_ALREADY_RUNNING,
     OUTCOME_CHAT_APP_UNREACHABLE,
     OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
@@ -146,6 +147,8 @@ class UpdateStartFailureCode(StrEnum):
     CHAT_APP_UNREACHABLE = OUTCOME_CHAT_APP_UNREACHABLE
     # The user is talking in the Updates chat, and no update was in flight.
     CHAT_BUSY = OUTCOME_CHAT_BUSY
+    # Another update was already starting in the Updates chat, though none was in flight when this one began.
+    ALREADY_RUNNING = OUTCOME_ALREADY_RUNNING
 
 
 class UpdateSkipReason(StrEnum):

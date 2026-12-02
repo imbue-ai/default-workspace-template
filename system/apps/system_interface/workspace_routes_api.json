@@ -1842,7 +1842,8 @@
         "enum": [
           "CREATE_FAILED",
           "CHAT_APP_UNREACHABLE",
-          "CHAT_BUSY"
+          "CHAT_BUSY",
+          "ALREADY_RUNNING"
         ],
         "title": "UpdateStartFailureCode",
         "type": "string"
@@ -1858,7 +1859,7 @@
           },
           "code": {
             "$ref": "#/components/schemas/UpdateStartFailureCode",
-            "description": "Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not start"
+            "description": "Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not start. ALREADY_RUNNING: another update was already starting there, as the detail says"
           },
           "detail": {
             "description": "What the create said, or '' when it said nothing",
