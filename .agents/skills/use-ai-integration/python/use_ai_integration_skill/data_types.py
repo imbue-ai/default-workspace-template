@@ -75,7 +75,7 @@ class AIAccountListing(BaseModel):
         description="Whether the library knows how to call this account's type"
     )
     is_default: bool = Field(
-        description="Whether a call that names no account runs on this one"
+        description="Whether a call that names no account or provider runs on this one"
     )
     billing: AIBilling | None = Field(
         description="How a call on this account is billed; None when code cannot call it"

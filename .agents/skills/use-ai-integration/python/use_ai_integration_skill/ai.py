@@ -175,11 +175,18 @@ def _resolve_call_account(
 
 
 def pin_anthropic_key(account: str | None = None) -> str:
-    """Snapshot the named or default Anthropic account's API key for every Anthropic call from code; returns the snapshot's path."""
+    """Snapshot the API key of the named account, else of the one a ``provider="anthropic"`` call runs on, for every Anthropic call from code; returns the snapshot's path."""
     return pin_anthropic_key_of_account(
-        resolve_ai_account(account, accounts_root()),
+        resolve_anthropic_pin_account(account, accounts_root()),
         anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH,
     )
+
+
+def resolve_anthropic_pin_account(account: str | None, root: Path) -> AIAccount:
+    """The named account, else the one a ``provider="anthropic"`` call runs on."""
+    if account is not None:
+        return resolve_ai_account(account, root)
+    return resolve_provider_account(AIProvider.ANTHROPIC, root)
 
 
 def pin_anthropic_key_of_account(

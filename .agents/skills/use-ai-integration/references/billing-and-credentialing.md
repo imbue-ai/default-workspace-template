@@ -169,8 +169,9 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   `$CLAUDE_CONFIG_DIR` when set (inside an agent, the chat's account), else the
   workspace's default Anthropic account.
 - A call that cannot be made fails with a typed error (`NoUsableAccountError`,
-  `UnsupportedProviderError`, `EmptySystemPromptError`, `ModelRequiredError`,
-  `ProviderCallError`, `ProviderTimeoutError`) rather than hanging.
+  `UnsupportedProviderError`, `AccountAndProviderBothNamedError`,
+  `EmptySystemPromptError`, `ModelRequiredError`, `ProviderCallError`,
+  `ProviderTimeoutError`) rather than hanging.
 
 ## The mngr `claude -p` session-hook bug
 

@@ -52,20 +52,21 @@ needs. Pick the weakest -- it is cheaper, faster, and simpler.
 
 ## Which account a call uses
 
-With no `account` argument, a call runs on the workspace's default account
-among all its accounts: the pinned default, else the most recently used, else
-the oldest. The chat's own account and any credential in the process
-environment are ignored, so a call can run on another account than its chat.
-Accounts are read on every call, and with none pinned the default follows the
-user's latest chat.
+With neither `account` nor `provider`, a call runs on the workspace's default
+account: the pinned default, else the most recently used, else the oldest. The
+chat's own account and any credential in the process environment are ignored,
+so a call can run on another account than its chat. Accounts are read on every
+call, and with none pinned the default follows the user's latest chat.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
-`google`, `opencode-go`, `openrouter`, `api-key`) runs on that provider's
-account picked by the same rule. To use one account, pass its id,
-`account="<id>"`; an id lasts until the user removes the account. An app whose
-user picks builds the choice from `list_providers()`: a row per provider code
-can call, with its `label` and the `account_id` a `provider=` call runs on
-(`list_accounts()` lists every account):
+`google`, `opencode-go`, `openrouter`, `api-key`) runs on the pinned default
+if it is one of that provider's accounts, else the most recently used if it
+is, else the provider's oldest. A provider can hold a plan sign-in and a key
+(Anthropic, OpenAI), and `api-key` holds keys of different vendors: to keep one
+account, pass `account="<id>"` (an id lasts until its account is removed). An
+app whose user picks lists `list_providers()` by `label` and passes the chosen
+row's `provider` as `provider=`; its `account_id` is the account that call runs
+on (`list_accounts()` lists every account):
 
 ```bash
 uv run --no-sync python -c "from use_ai_integration_skill.ai import list_providers; [print(row) for row in list_providers()]"
@@ -98,17 +99,15 @@ pages, other people's messages) goes to an account whose `complete()` has no
 tools: Anthropic or a `pi` provider (`provider=`), or an OpenAI key
 (`account=`).
 
-Google's [FAQ](https://antigravity.google/docs/faq) calls wrapping `agy` in any
-third-party app or coding agent unsupported on consumer plans, and its
-[Terms](https://antigravity.google/terms) (clause 6) call third-party access a
-breach that may get the Google account suspended or terminated. The library
-still runs `agy` on a Google sign-in, as chats do: keep that for the owner's own
-scripting, and have any app or automation call Gemini on a Gemini API key (the
-API key option's Google Gemini provider).
+Google's [FAQ](https://antigravity.google/docs/faq) calls wrapping `agy` in a
+third-party app unsupported on consumer plans, and its
+[Terms](https://antigravity.google/terms) (clause 6) a breach that can cost the
+account. The library still runs `agy` on a Google sign-in: keep that for the
+owner's own scripting, and have any app or automation call Gemini on a Gemini
+API key (the API key option's Google Gemini provider).
 
-Model ids, flags, billing caveats (Google Cloud projects, Opencode Go, plan
-keys) and what each CLI leaves in the account folder:
-[references/providers.md](references/providers.md).
+Model ids, flags, billing caveats and what each CLI leaves in the account
+folder: [references/providers.md](references/providers.md).
 
 ## Adding the library
 
@@ -153,9 +152,9 @@ print(result.text, result.billing, result.usage)
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant plus a `--model`
   override, independent of the chat's `/model`. Code that sets a model id also
-  passes `provider=` (`account=` on `api-key`, whose accounts are different
-  providers), so the provider cannot change under it. Each account type's
-  default for `None` is in providers.md.
+  passes `provider=`, so the provider cannot change under it, or `account=`
+  where the provider holds several kinds of account (above). Each account
+  type's default for `None` is in providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
   through litellm, but a few on a CLI account (`claude -p`, `codex`, `agy`,
@@ -182,15 +181,13 @@ result = run_task(
 )
 ```
 
-It runs `claude -p` with permission prompts bypassed, `codex exec` without
-codex's own sandbox, `agy` with permissions skipped, or `pi` (which has no
-approval step), in `cwd` (by default the current directory) with file and
-shell access, so scope `instructions` tightly and never give it untrusted
-input. `instructions` layer on the CLI's default agent rather than replace it.
-On an Anthropic account the agent can search the web; on any other account,
-fetch the pages in code and pass their text to `complete()`. Per-call overhead
-dominates, so **batch** items into fewer, larger calls rather than one call per
-item.
+It runs the account's CLI with every approval skipped, in `cwd` (by default
+the current directory) with file and shell access, so scope `instructions`
+tightly and never give it untrusted input. `instructions` layer on the CLI's
+default agent rather than replace it. On an Anthropic account the agent can
+search the web; on any other account, fetch the pages in code and pass their
+text to `complete()`. Per-call overhead dominates, so **batch** items into
+fewer, larger calls rather than one call per item.
 
 ## Scenario 3: full agent
 
@@ -218,18 +215,19 @@ broad unattended launch is how cost and time run away.
 
 ## Pinning an Anthropic API key
 
-When the account an integration calls (the default, or the one it names with
-`account=`) was added under the Anthropic option and its listing shows
-`billing` `api_key`, pin its key once, while setting up, so the integration
-keeps billing that key after the user switches sign-in:
+When the account an integration calls was added under the Anthropic option and
+its listing shows `billing` `api_key`, pin its key once, while setting up, so
+the integration keeps billing that key after the user switches sign-in:
 
 ```bash
 uv run --no-sync python -c "from use_ai_integration_skill.ai import pin_anthropic_key; print(pin_anthropic_key())"
 ```
 
-Pass `pin_anthropic_key("<id>")` for a named account. It snapshots that
-account's key (and the proxy base URL that goes with it) into
-`data/.secrets/anthropic.env`, and refuses any other account.
+That pins the account a `provider="anthropic"` call runs on, the default too
+when that is an Anthropic account; pass `pin_anthropic_key("<id>")` for one
+named with `account=`. It snapshots that account's key (and the proxy base URL
+that goes with it) into `data/.secrets/anthropic.env`, and refuses any other
+account.
 
 - Only the key and base URL go in the snapshot, never a subscription token
   (`CLAUDE_CODE_OAUTH_TOKEN`; the writer refuses it).

@@ -15,6 +15,7 @@ from use_ai_integration_skill.ai import (
     complete_on_account,
     list_providers,
     pin_anthropic_key_of_account,
+    resolve_anthropic_pin_account,
     run_task,
     run_task_on_account,
 )
@@ -1229,6 +1230,47 @@ def test_pin_anthropic_key_refuses_an_account_without_an_anthropic_key(
         )
 
     assert not Path(anthropic_snapshot_path).exists()
+
+
+@pytest.mark.parametrize(
+    ("mru", "named", "expected"),
+    [("o1", None, "a1"), ("a2", None, "a2"), ("o1", "o1", "o1")],
+)
+def test_resolve_anthropic_pin_account_is_the_named_account_else_the_anthropic_providers(
+    mru: str, named: str | None, expected: str, tmp_path: Path
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [
+            ("a1", "anthropic", "Anthropic"),
+            ("o1", "openai", "OpenAI"),
+            ("a2", "anthropic", "Anthropic"),
+        ],
+        mru=mru,
+    )
+
+    assert resolve_anthropic_pin_account(named, root).account_id == expected
+
+
+def test_pin_anthropic_key_pins_the_anthropic_providers_key_while_the_default_is_another_provider(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [("o1", "openai", "OpenAI"), ("a1", "anthropic", "Anthropic")],
+        mru="o1",
+    )
+    (root / "a1" / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-ant-key"}})
+    )
+
+    pin_anthropic_key_of_account(
+        resolve_anthropic_pin_account(None, root),
+        anthropic_snapshot_path=anthropic_snapshot_path,
+    )
+
+    assert resolve_ai_account(None, root).account_id == "o1"
+    assert Path(anthropic_snapshot_path).read_text() == "ANTHROPIC_API_KEY=sk-ant-key\n"
 
 
 def test_ai_result_rejects_a_cost_on_subscription_billing() -> None:

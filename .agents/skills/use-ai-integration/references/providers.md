@@ -34,6 +34,8 @@ folder. SKILL.md has the summary table.
   the account's own (`result.model` is `None`).
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
   `run_task()` runs `codex exec` on the key, which reports no cost.
+- `run_task()` on either runs `codex exec` in `cwd` with codex's own sandbox
+  off (`danger-full-access`).
 
 ## Google sign-in
 
