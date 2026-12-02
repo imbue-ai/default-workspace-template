@@ -84,6 +84,9 @@ OUTCOME_NO_CRON: Final[str] = "NO_CRON"
 OUTCOME_TOO_OLD_TO_UPDATE: Final[str] = "TOO_OLD_TO_UPDATE"
 # The Updates chat refused the update's recurrence as busy: the user is talking in it, and no update is in flight.
 OUTCOME_CHAT_BUSY: Final[str] = "CHAT_BUSY"
+# The start got no answer: its call was cut off at its bound, or the process making it is gone. The update may have
+# started, and the next start repeats the call.
+OUTCOME_NO_ANSWER: Final[str] = "NO_ANSWER"
 # A start that passed its checks: the update's chat is being created, and ``last-start.json`` says how it went.
 OUTCOME_STARTING: Final[str] = "STARTING"
 # A request named no version and the workspace has read none for its release channel.

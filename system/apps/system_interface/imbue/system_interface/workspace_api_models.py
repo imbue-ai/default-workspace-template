@@ -535,8 +535,8 @@ class UpdateStartAttempt(FrozenModel):
 
     attempt_id: str = Field(description="The attempt's id, which the start answered")
     outcome: str | None = Field(
-        description="CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY or ALREADY_RUNNING once "
-        "the attempt has ended, and any a later template adds; null while the chat is being created"
+        description="CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY, ALREADY_RUNNING or "
+        "NO_ANSWER once the attempt has ended, and any a later template adds; null while the chat is being created"
     )
     detail: str = Field(default="", description="One line about the outcome")
     chat_agent_name: str = Field(default="", description="The update's chat, once created")
@@ -612,7 +612,9 @@ class UpdateStartFailureModel(FrozenModel):
     attempt_id: str = Field(description="The attempt, which the start answered, and which a dismissal names")
     code: UpdateStartFailureCode = Field(
         description="Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not "
-        "start. ALREADY_RUNNING: another update was already starting there, as the detail says"
+        "start. ALREADY_RUNNING: another update was already starting there, as the detail says. NO_ANSWER: the start "
+        "got no answer in time (its call was cut off, or the process making it is gone); the update may have "
+        "started, and starting again repeats the call"
     )
     detail: str = Field(description="What the create said, or '' when it said nothing")
 
