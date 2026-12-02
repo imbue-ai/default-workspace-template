@@ -641,6 +641,8 @@ export class DesktopStore {
   private isLandingProvisional = false;
   /** The startup read of the desktops failed, so the phone lands home (provisionally) rather than on nothing. */
   private isStartupReadFailed = false;
+  /** The note saying the startup read failed, while it may still be up; a later read that succeeds takes it down. */
+  private startupReadFailureToastId: number | null = null;
   /** The inventory read in flight after the start, which a second ask joins. */
   private inventoryRefresh: Promise<void> | null = null;
   /** The notes a refusal leaves on screen (plan-phone-interface.md's toasts). */
@@ -714,14 +716,15 @@ export class DesktopStore {
    * retry is the control just pressed asks for a plain note; any other, and any failure that owes the person help,
    * shows one that stays, which for a failure that owes help offers "Report a bug" wherever the embedder opens a bug
    * report when the toast is drawn (``reportBugAction``). ``causedBy`` names the app whose own answer the failure is
-   * (its refusal of a launch): the report is offered only where that app is built in (``isBuiltInApp``).
+   * (its refusal of a launch): the report is offered only where that app is built in (``isBuiltInApp``). Answers the
+   * toast's id.
    */
   private toastFailure(
     whatFailed: string,
     error: unknown,
     options: { readonly isLasting: boolean; readonly causedBy?: string },
-  ): void {
-    this.showFailure(failureSentence(describeRequestFailure(error), whatFailed), options);
+  ): number {
+    return this.showFailure(failureSentence(describeRequestFailure(error), whatFailed), options);
   }
 
   /** Toast a failed start of a page that does not show the outcome itself: lasting when there is more to it than the
@@ -734,12 +737,11 @@ export class DesktopStore {
   private showFailure(
     told: FailureMessage,
     { isLasting, causedBy }: { readonly isLasting: boolean; readonly causedBy?: string },
-  ): void {
+  ): number {
     if (!isLasting && !told.isHelpOwed) {
-      this.toasts.show(told.message, { isLasting: false, details: told.details });
-      return;
+      return this.toasts.show(told.message, { isLasting: false, details: told.details });
     }
-    this.toasts.show(told.message, {
+    return this.toasts.show(told.message, {
       isLasting: true,
       details: told.details,
       isHelpOwed: told.isHelpOwed,
@@ -1262,6 +1264,10 @@ export class DesktopStore {
     const own = inventory.clients.find((client) => client.id === this.deps.clientId);
     if (own !== undefined) this.takeShownHistory(own.shown_history);
     this.isStartupReadFailed = false;
+    if (this.startupReadFailureToastId !== null) {
+      this.toasts.dismiss(this.startupReadFailureToastId);
+      this.startupReadFailureToastId = null;
+    }
     // A window that never got onto a desktop (the startup read failed, or there was none) gets onto one now, as the
     // start would have put it, and a phone that could only land home provisionally lands.
     if (this.state.activeDesktopId === null) {
@@ -1429,8 +1435,10 @@ export class DesktopStore {
       inventory = await this.deps.api.fetchInventory();
     } catch (error) {
       console.warn("[si] could not read the inventory", error);
-      // Lasting: nothing on screen retries the read, and the desktop stays on "Loading..." after a plain note leaves.
-      this.toastFailure("Could not read the desktops and apps", error, { isLasting: true });
+      // Lasting: the desktop stays empty until a later read of the inventory succeeds, which takes the note down.
+      this.startupReadFailureToastId = this.toastFailure("Could not read the desktops and apps", error, {
+        isLasting: true,
+      });
       this.isStartupReadFailed = true;
       this.landPhone();
       return;
@@ -2565,7 +2573,7 @@ export class DesktopStore {
     try {
       this.takeDesktop(await this.deps.api.renameDesktop(desktopId, name));
     } catch (error) {
-      this.toast(`Could not rename the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not rename the desktop", error, { isLasting: false });
     }
   }
 
@@ -2575,7 +2583,7 @@ export class DesktopStore {
     try {
       this.dispatch({ type: "desktops_updated", desktops: await this.deps.api.reorderDesktops(desktopIds) });
     } catch (error) {
-      this.toast(`Could not reorder the desktops: ${(error as Error).message}`);
+      this.toastFailure("Could not reorder the desktops", error, { isLasting: false });
     }
   }
 
@@ -2709,7 +2717,7 @@ export class DesktopStore {
     try {
       await this.deps.api.deleteDesktop(desktopId);
     } catch (error) {
-      this.toast(`Could not delete the desktop: ${(error as Error).message}`);
+      this.toastFailure("Could not delete the desktop", error, { isLasting: false });
     }
   }
 
