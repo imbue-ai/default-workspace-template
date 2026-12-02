@@ -6,21 +6,29 @@ user-bubble / turn-abort sourcing, and the self-contained web-search expansion.
 
 from __future__ import annotations
 
+import base64
 import json
+from pathlib import Path
 from typing import Any
+from typing import Final
 from uuid import uuid4
 
 import pytest
 
+from imbue.chat.harnesses.codex.session_parser import ImageGenerationCalls
 from imbue.chat.harnesses.codex.session_parser import THINKING_SOURCE_MARKER_TYPE
 from imbue.chat.harnesses.codex.session_parser import _labelled_tool_call
 from imbue.chat.harnesses.codex.session_parser import codex_user_turn_event_id
 from imbue.chat.harnesses.codex.session_parser import parse_line_detail
+from imbue.chat.harnesses.codex.session_parser import parse_line_image
 from imbue.chat.harnesses.codex.session_parser import parse_lines
 from imbue.chat.harnesses.codex.session_parser import parse_reasoning_detail
 from imbue.chat.harnesses.codex.tool_labels import CODE_MODE_TOOL_NAME
+from imbue.chat.harnesses.codex.tool_labels import WAIT_TOOL_NAME
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
+from imbue.chat.testing import ONE_PIXEL_PNG
+from imbue.chat.testing import ONE_PIXEL_PNG_DATA_URL
 
 
 def _user_line(text: str, timestamp: str = "2026-07-19T10:00:00.123Z") -> dict:
@@ -49,7 +57,7 @@ def _item_line(item_type: str) -> dict:
     }
 
 
-def _code_mode_result_line(output: str) -> dict[str, Any]:
+def _code_mode_result_line(output: str | list[dict[str, str]]) -> dict[str, Any]:
     """A code-mode script's result line for call ``c1``."""
     return {
         "timestamp": "t",
@@ -375,6 +383,36 @@ def test_command_result_envelopes_preserve_the_filed_secret_request(wrapped: boo
     assert parse_line_detail(line)["codex-result-c1"]["output"] == raw
 
 
+_CODE_MODE_STEP_TRANSITIONS: Final[list[dict[str, Any]]] = json.loads(
+    (Path(__file__).parent / "testdata" / "code_mode_step_transitions.json").read_text()
+)
+
+
+@pytest.mark.parametrize(
+    "case", _CODE_MODE_STEP_TRANSITIONS, ids=[case["name"] for case in _CODE_MODE_STEP_TRANSITIONS]
+)
+def test_step_changes_batched_with_other_printed_values_reach_the_tk_stamp(case: dict[str, Any]) -> None:
+    """Real Codex results of a program that ran a step change beside other work: each ``text(...)``
+    is its own content item, and none of the values printed beside the command result may hide it."""
+    line = _code_mode_result_line(case["output"])
+    event = parse_lines(line, {"c1": "exec"})[0]
+    assert event["tk_stamp"] == case["tk_stamp"]
+    raw = "".join(item["text"] for item in case["output"])
+    assert event["output_chars"] == len(raw)
+    assert parse_line_detail(line)["codex-result-c1"]["output"] == raw
+
+
+@pytest.mark.parametrize("printed_before", ["{}", "Closing the step"])
+def test_plain_step_change_stdout_printed_after_another_value_reaches_the_tk_stamp(printed_before: str) -> None:
+    """``text(result.output)`` prints no envelope, so its stdout must still start its own line."""
+    stdout = "Updated wor-step-abc -> closed\ntk-step wor-step-abc title: Write the note\n"
+    items = ["Script completed\nWall time 0.4 seconds\nOutput:\n", printed_before, stdout]
+    line = _code_mode_result_line([{"type": "input_text", "text": text} for text in items])
+    event = parse_lines(line, {"c1": "exec"})[0]
+    assert event["tk_stamp"] == stdout.rstrip()
+    assert parse_line_detail(line)["codex-result-c1"]["output"] == "".join(items)
+
+
 @pytest.mark.parametrize(
     "raw",
     [
@@ -669,3 +707,274 @@ def test_context_compaction_synthetic_id_when_no_turn_or_item_id() -> None:
     assert len(events) == 1
     event = events[0]
     assert event["event_id"].startswith("codex-context_compacted-2026-09-21T19:30:50.404Z-")
+
+
+def _exec_call_line(call_id: str, program: str) -> dict[str, Any]:
+    return {
+        "timestamp": "2026-11-25T22:00:10.589Z",
+        "type": "response_item",
+        "payload": {"type": "custom_tool_call", "call_id": call_id, "name": CODE_MODE_TOOL_NAME, "input": program},
+    }
+
+
+def _wait_call_line(call_id: str, cell_id: str) -> dict[str, Any]:
+    return {
+        "timestamp": "2026-11-25T22:00:11.000Z",
+        "type": "response_item",
+        "payload": {
+            "type": "function_call",
+            "call_id": call_id,
+            "name": WAIT_TOOL_NAME,
+            "arguments": json.dumps({"cell_id": cell_id, "yield_time_ms": 120000}),
+        },
+    }
+
+
+def _result_line(call_id: str, output: list[dict[str, Any]], payload_type: str = "custom_tool_call_output") -> dict:
+    """A code-mode result as codex 0.169.0 writes it: content items, an image among them."""
+    return {
+        "timestamp": "2026-11-25T22:00:23.225Z",
+        "type": "response_item",
+        "payload": {"type": payload_type, "call_id": call_id, "output": output},
+    }
+
+
+def _generated_image_output(
+    status: str = "Script completed\nWall time 12.5 seconds\nOutput:\n",
+) -> list[dict[str, Any]]:
+    return [
+        {"type": "input_text", "text": status},
+        {"type": "input_image", "image_url": ONE_PIXEL_PNG_DATA_URL, "detail": "original"},
+        {"type": "input_text", "text": "Generated images are saved to /tmp/generated_images/x.png by default."},
+    ]
+
+
+def _yielded_output(cell_id: str) -> list[dict[str, Any]]:
+    """An ``exec`` result whose program is still running in cell ``cell_id``."""
+    return [
+        {"type": "input_text", "text": f"Script running with cell ID {cell_id}\nWall time 120.0 seconds\nOutput:\n"}
+    ]
+
+
+def _viewed_image_output() -> list[dict[str, Any]]:
+    return [{"type": "input_image", "image_url": ONE_PIXEL_PNG_DATA_URL}]
+
+
+_IMAGEGEN_PROGRAM = (
+    '// @exec: {"yield_time_ms": 120000}\n'
+    'const result = await tools.image_gen__imagegen({prompt:"a red bicycle"}); generatedImage(result);\n'
+)
+_VIEW_IMAGE_PROGRAM = 'image(await tools.view_image({path:"/home/user/workspace/shot.png"}));\n'
+
+
+def _parse_all(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    tool_names: dict[str, str] = {}
+    image_generation = ImageGenerationCalls()
+    return [event for line in lines for event in parse_lines(line, tool_names, {}, image_generation)]
+
+
+def _tool_results(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {event["tool_call_id"]: event for event in events if event["type"] == "tool_result"}
+
+
+def test_an_image_generation_result_counts_its_image_and_is_marked_generated() -> None:
+    """The bicycle reproduction's shape: the chat must know the result carries a generated image."""
+    results = _tool_results(
+        _parse_all([_exec_call_line("c1", _IMAGEGEN_PROGRAM), _result_line("c1", _generated_image_output())])
+    )
+    assert results["c1"]["image_count"] == 1
+    assert results["c1"]["is_generated_image"] is True
+    # The image itself stays off the wire.
+    assert "data:image" not in json.dumps(results["c1"])
+
+
+def test_a_viewed_image_is_counted_but_not_marked_generated() -> None:
+    output = [
+        {"type": "input_text", "text": "Script completed\n"},
+        {"type": "input_image", "image_url": ONE_PIXEL_PNG_DATA_URL},
+    ]
+    results = _tool_results(_parse_all([_exec_call_line("c1", _VIEW_IMAGE_PROGRAM), _result_line("c1", output)]))
+    assert results["c1"]["image_count"] == 1
+    assert "is_generated_image" not in results["c1"]
+
+
+def test_a_generation_that_outlives_its_yield_window_is_marked_on_the_wait_that_returns_it() -> None:
+    """The exec yields with no image; the image arrives on the ``wait`` for that cell."""
+    results = _tool_results(
+        _parse_all(
+            [
+                _exec_call_line("c1", _IMAGEGEN_PROGRAM),
+                _result_line("c1", _yielded_output("7")),
+                _wait_call_line("w1", "7"),
+                _result_line("w1", _generated_image_output(), payload_type="function_call_output"),
+            ]
+        )
+    )
+    assert "image_count" not in results["c1"]
+    assert results["w1"]["image_count"] == 1
+    assert results["w1"]["is_generated_image"] is True
+
+
+def test_a_wait_on_a_cell_that_only_viewed_an_image_is_not_marked_generated() -> None:
+    results = _tool_results(
+        _parse_all(
+            [
+                _exec_call_line("c1", _VIEW_IMAGE_PROGRAM),
+                _result_line("c1", _yielded_output("8")),
+                _wait_call_line("w1", "8"),
+                _result_line("w1", _viewed_image_output(), payload_type="function_call_output"),
+            ]
+        )
+    )
+    assert results["w1"]["image_count"] == 1
+    assert "is_generated_image" not in results["w1"]
+
+
+@pytest.mark.parametrize(
+    "image_url",
+    [
+        "data:image/svg+xml;base64," + base64.b64encode(b"<svg/>").decode(),
+        "https://example.com/picture.png",
+        "data:image/png,not-base64",
+    ],
+)
+def test_an_image_the_chat_cannot_serve_is_not_counted(image_url: str) -> None:
+    output = [{"type": "input_text", "text": "Script completed\n"}, {"type": "input_image", "image_url": image_url}]
+    results = _tool_results(_parse_all([_exec_call_line("c1", _IMAGEGEN_PROGRAM), _result_line("c1", output)]))
+    assert "image_count" not in results["c1"]
+    assert "is_generated_image" not in results["c1"]
+
+
+def test_parse_line_image_decodes_the_indexed_image_of_its_own_result_only() -> None:
+    line = _result_line("c1", _generated_image_output())
+    image = parse_line_image(line, "codex-result-c1", 0)
+    assert image is not None
+    assert image.media_type == "image/png"
+    assert image.data == ONE_PIXEL_PNG
+    assert parse_line_image(line, "codex-result-c1", 1) is None
+    assert parse_line_image(line, "codex-result-other", 0) is None
+    assert parse_line_image(_exec_call_line("c1", _IMAGEGEN_PROGRAM), "codex-result-c1", 0) is None
+    # A PNG whose payload is not base64 is counted on the event, but there is nothing to serve.
+    corrupt = _result_line("c1", [{"type": "input_image", "image_url": "data:image/png;base64,not base64!"}])
+    assert _tool_results(_parse_all([corrupt]))["c1"]["image_count"] == 1
+    assert parse_line_image(corrupt, "codex-result-c1", 0) is None
+
+
+def test_a_finished_generation_cell_does_not_mark_a_later_program_that_reuses_its_number() -> None:
+    """codex numbers cells afresh after a restart, so cell 3 can return for a program that only views an image."""
+    results = _tool_results(
+        _parse_all(
+            [
+                _exec_call_line("c1", _IMAGEGEN_PROGRAM),
+                _result_line("c1", _yielded_output("3")),
+                _wait_call_line("w1", "3"),
+                _result_line("w1", _generated_image_output(), payload_type="function_call_output"),
+                _exec_call_line("c2", _VIEW_IMAGE_PROGRAM),
+                _result_line("c2", _yielded_output("3")),
+                _wait_call_line("w2", "3"),
+                _result_line("w2", _viewed_image_output(), payload_type="function_call_output"),
+            ]
+        )
+    )
+    assert results["w1"]["is_generated_image"] is True
+    assert results["w2"]["image_count"] == 1
+    assert "is_generated_image" not in results["w2"]
+
+
+def test_a_generation_cut_off_by_a_restart_does_not_mark_a_later_program_that_reuses_its_cell() -> None:
+    """The generating program never ends on the record, so its cell is forgotten when another program yields it."""
+    results = _tool_results(
+        _parse_all(
+            [
+                _exec_call_line("c1", _IMAGEGEN_PROGRAM),
+                _result_line("c1", _yielded_output("3")),
+                _exec_call_line("c2", _VIEW_IMAGE_PROGRAM),
+                _result_line("c2", _yielded_output("3")),
+                _wait_call_line("w2", "3"),
+                _result_line("w2", _viewed_image_output(), payload_type="function_call_output"),
+            ]
+        )
+    )
+    assert results["w2"]["image_count"] == 1
+    assert "is_generated_image" not in results["w2"]
+
+
+_TESTDATA = Path(__file__).parent / "testdata"
+
+
+def _user_bubbles_of_rollout(path: Path) -> list[dict[str, Any]]:
+    tool_name_by_call_id: dict[str, str] = {}
+    turn_state: dict[str, Any] = {}
+    events: list[dict[str, Any]] = []
+    for line in path.read_text().splitlines():
+        events.extend(parse_lines(json.loads(line), tool_name_by_call_id, turn_state))
+    return [event for event in events if event["type"] == "user_message" and event["role"] == "user"]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "steered_text"),
+    [
+        ("rollout_steered_question_cxQ1.jsonl", "what is a harness?"),
+        ("rollout_steered_question_cxL1.jsonl", "which app folder in this workspace is the biggest on disk?"),
+    ],
+)
+def test_a_real_steer_is_stamped_delivered_mid_turn(fixture: str, steered_text: str) -> None:
+    """Real codex-cli 0.166.0 rollouts: a message sent while codex worked was committed inside the
+    running turn, after the message that opened it."""
+    opener, steer = _user_bubbles_of_rollout(_TESTDATA / fixture)
+    assert "delivered_mid_turn" not in opener
+    assert steer["content"] == steered_text
+    assert steer["delivered_mid_turn"] is True
+
+
+def _turn_marker(payload_type: str, turn_id: str) -> dict[str, Any]:
+    return {
+        "timestamp": "2026-07-19T10:00:00.000Z",
+        "type": "event_msg",
+        "payload": {"type": payload_type, "turn_id": turn_id},
+    }
+
+
+def _bubbles(lines: list[dict[str, Any]], turn_state: dict[str, Any] | None) -> list[dict[str, Any]]:
+    events = [event for line in lines for event in parse_lines(line, {}, turn_state)]
+    return [event for event in events if event["type"] == "user_message"]
+
+
+@pytest.mark.parametrize("ending", ["task_complete", "turn_aborted"])
+def test_a_message_that_opens_the_next_turn_is_not_stamped(ending: str) -> None:
+    lines = [
+        _turn_marker("task_started", "t1"),
+        _item_user_line("first", "2026-07-19T10:00:01.000Z"),
+        _turn_marker(ending, "t1"),
+        _turn_marker("task_started", "t2"),
+        _item_user_line("second", "2026-07-19T10:00:02.000Z"),
+    ]
+    assert ["delivered_mid_turn" in bubble for bubble in _bubbles(lines, {})] == [False, False]
+
+
+def test_a_reserialised_copy_of_the_opener_is_not_taken_for_a_steer() -> None:
+    lines = [
+        _turn_marker("task_started", "t1"),
+        _item_user_line("first", "2026-07-19T10:00:01.000Z"),
+        _item_user_line("first", "2026-07-19T10:00:01.000Z"),
+        _item_user_line("steer", "2026-07-19T10:00:03.000Z"),
+    ]
+    assert ["delivered_mid_turn" in bubble for bubble in _bubbles(lines, {})] == [False, False, True]
+
+
+def test_without_turn_tracking_or_a_turn_marker_nothing_is_stamped() -> None:
+    lines = [
+        _item_user_line("first", "2026-07-19T10:00:01.000Z"),
+        _item_user_line("second", "2026-07-19T10:00:02.000Z"),
+    ]
+    assert not any("delivered_mid_turn" in bubble for bubble in _bubbles(lines, {}))
+    with_marker = [_turn_marker("task_started", "t1"), *lines]
+    assert not any("delivered_mid_turn" in bubble for bubble in _bubbles(with_marker, None))
+
+
+def test_a_real_message_sent_after_stop_opens_its_own_turn_unstamped() -> None:
+    """Real codex-cli 0.166.0 rollout: Stop aborted the turn, and the next message started a new one."""
+    opener, after_stop = _user_bubbles_of_rollout(_TESTDATA / "rollout_stop_then_ask_cxX1.jsonl")
+    assert after_stop["content"] == "which app folder in this workspace is the biggest on disk?"
+    assert "delivered_mid_turn" not in opener
+    assert "delivered_mid_turn" not in after_stop

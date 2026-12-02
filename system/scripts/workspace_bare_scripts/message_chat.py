@@ -60,7 +60,10 @@ the chat app's copy by a test there.
 ``--interrupt`` restarts the chat's agent first, through the chat app's
 interrupt route (the process is replaced and resumes its own conversation, any
 turn in progress ends, and messages queued for it are resent as one turn), then
-sends the message, if one was given, the same way as any other. A refusal is
+sends the message, if one was given, the same way as any other. The restart
+also rewrites the agent's mngr-written files with the workspace's mngr, unless
+``upgrade_agents = false`` in ``system/config/updates.toml`` turns that off; a
+restart that left them as they were says why on stderr and still exits 0. A refusal is
 final there too, and so is a resend of the queue that failed after the restart
 (1, nothing sent); a resend that landed behind a dialog is a blocked send (7
 when no message follows; a message still follows it, and its send's code is
@@ -139,6 +142,20 @@ WAIT_FIELD = "should_wait"
 # The interrupt route's request: the messages queued for the agent are resent after the restart
 # rather than dropped with the process. The chat app's server tests pin it against the route.
 INTERRUPT_REQUEST: Mapping[str, object] = {"keep_queue": True}
+# The request field asking the restart to rewrite the agent's mngr-written files, and the answer's
+# fields saying what it did with them; pinned against the route the same way.
+UPGRADE_AGENT_FILES_FIELD = "upgrade_agent_files"
+AGENT_FILES_FIELD = "agent_files"
+AGENT_FILES_DETAIL_FIELD = "agent_files_detail"
+# What the answer's ``agent_files`` reads for files the restart left as they were, and why, by value.
+AGENT_FILES_LEFT: Mapping[str, str] = {
+    "failed": "could not be updated",
+    "unsupported": "cannot be updated for its kind of agent",
+}
+
+# The template's update settings, whose ``upgrade_agents = false`` turns the files' rewrite off.
+UPDATES_CONFIG_PATH = "system/config/updates.toml"
+UPGRADE_AGENTS_KEY = "upgrade_agents"
 
 CONNECT_TIMEOUT_SECONDS = 3.0
 # How long a 503 (chat app up, not ready) is retried before it is a failure. The
@@ -397,19 +414,53 @@ def send_through_chat_app(
     return SendResult(Outcome.REFUSED, answer.detail)
 
 
+def is_agent_upgrade_on(cwd: Path) -> bool:
+    """Whether the template's update settings under ``cwd`` leave the rewrite of agents' files on, as it is
+    unless ``upgrade_agents`` is false; a file that cannot be read leaves it on, noted on stderr."""
+    path = cwd / UPDATES_CONFIG_PATH
+    try:
+        settings = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return True
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        print(
+            f"Could not read {path} ({exc}); updating the agent's files",
+            file=sys.stderr,
+        )
+        return True
+    is_on = settings.get(UPGRADE_AGENTS_KEY, True)
+    if not isinstance(is_on, bool):
+        print(
+            f"{UPGRADE_AGENTS_KEY} in {path} is neither true nor false; updating the agent's files",
+            file=sys.stderr,
+        )
+        return True
+    return is_on
+
+
+def interrupt_request(cwd: Path) -> dict[str, object]:
+    """The interrupt route's request: ``INTERRUPT_REQUEST``, asking it to rewrite the agent's files unless the
+    template's update settings under ``cwd`` turn that off."""
+    if is_agent_upgrade_on(cwd):
+        return {**INTERRUPT_REQUEST, UPGRADE_AGENT_FILES_FIELD: True}
+    return dict(INTERRUPT_REQUEST)
+
+
 def interrupt_through_chat_app(
     base_url: str,
     chat_id: str,
+    request_body: Mapping[str, object],
     clock: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> SendResult:
-    """Post to the chat app's interrupt route, which restarts the chat's agent, and report how it ended."""
+    """Post ``request_body`` to the chat app's interrupt route, which restarts the chat's agent, and report how
+    it ended; a restart that left the agent's files as they were says why in the delivered result's detail."""
     path = f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/interrupt"
-    answer = _post_until_answered(base_url, path, INTERRUPT_REQUEST, clock, sleep)
+    answer = _post_until_answered(base_url, path, request_body, clock, sleep)
     if isinstance(answer, SendResult):
         return answer
     if 200 <= answer.status < 300:
-        return SendResult(Outcome.DELIVERED, "")
+        return SendResult(Outcome.DELIVERED, _agent_files_left(answer))
     # Only the route's resend of the queue fails with a ``kind``, and it runs after the restart.
     if answer.kind == INPUT_BLOCKED_KIND:
         return SendResult(Outcome.BLOCKED, answer.detail)
@@ -419,6 +470,17 @@ def interrupt_through_chat_app(
             f"the chat was restarted, but resending what was queued for it failed: {answer.detail}",
         )
     return SendResult(Outcome.REFUSED, answer.detail)
+
+
+def _agent_files_left(answer: ChatAppAnswer) -> str:
+    """Why a restart left the agent's files as they were, from its answer; empty when it did not."""
+    if not isinstance(answer.body, dict):
+        return ""
+    left = AGENT_FILES_LEFT.get(str(answer.body.get(AGENT_FILES_FIELD)))
+    if left is None:
+        return ""
+    detail = str(answer.body.get(AGENT_FILES_DETAIL_FIELD) or "")
+    return f"its agent files {left}" + (f": {detail}" if detail else "")
 
 
 def create_request_body(request: CreateRequest) -> dict[str, object]:
@@ -693,7 +755,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--interrupt",
         action="store_true",
         help="Restart the chat's agent first (ending any turn in progress; its conversation carries over), "
-        "then send the message, if one is given.",
+        "rewriting its mngr-written files with the workspace's mngr, then send the message, if one is given.",
     )
     create = parser.add_argument_group("creating a chat")
     create.add_argument(
@@ -799,11 +861,16 @@ def _interrupt(
     clock: Callable[[], float],
     sleep: Callable[[float], None],
 ) -> int:
-    base_url = chat_app_url(environ, Path.cwd())
-    result = interrupt_through_chat_app(base_url, chat_id, clock, sleep)
+    cwd = Path.cwd()
+    base_url = chat_app_url(environ, cwd)
+    result = interrupt_through_chat_app(
+        base_url, chat_id, interrupt_request(cwd), clock, sleep
+    )
     match result.outcome:
         case Outcome.DELIVERED:
             print(f"Restarted chat {chat_id} through the chat app")
+            if result.detail:
+                print(f"Chat {chat_id} restarted, but {result.detail}", file=sys.stderr)
             return (
                 send(chat_id, text, environ, clock, sleep) if text else EXIT_DELIVERED
             )
