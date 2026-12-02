@@ -833,7 +833,7 @@ def test_a_user_apps_service_program_file_runs_that_app(workspace: Path) -> None
 
     selection = _select(workspace, ["system/supervisord.conf.d/notes-indexer.conf"])
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, _NOTES_SUITE, _BAND_CHECK]
+    assert _command_lines(selection) == [_ALWAYS_RUN, _NOTES_SUITE, _CRITICAL_PATH_CHECK, _BAND_CHECK]
     assert selection.paths[0].classes == (ChangedPathClass.WIRING,)
 
 
@@ -862,7 +862,7 @@ def test_a_user_app_that_is_no_python_project_has_no_suite_to_run(workspace: Pat
 
     selection = _select(workspace, paths)
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, _BAND_CHECK]
+    assert _command_lines(selection) == [_ALWAYS_RUN, _CRITICAL_PATH_CHECK, _BAND_CHECK]
     assert not selection.is_full_root
     assert {str(entry.path): entry.classes for entry in selection.paths} == {
         "system/apps/wrapped/app.toml": (ChangedPathClass.PACKAGE,),
@@ -877,7 +877,12 @@ def test_an_app_with_no_record_and_no_python_project_keeps_its_root_collected_te
 
     selection = _select(workspace, paths)
 
-    assert _command_lines(selection) == [_ALWAYS_RUN, "uv run --no-sync pytest system/apps/wrapped", _BAND_CHECK]
+    assert _command_lines(selection) == [
+        _ALWAYS_RUN,
+        "uv run --no-sync pytest system/apps/wrapped",
+        _CRITICAL_PATH_CHECK,
+        _BAND_CHECK,
+    ]
 
 
 @pytest.mark.parametrize(("has_record", "expected"), [(True, ("system/apps/wrapped",)), (False, ())])
