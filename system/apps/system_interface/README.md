@@ -331,7 +331,11 @@ modules it shares with the app pages live in `system/libs/workspace_ui`, and
 `src/relay.ts` is the shell's side of the embedder relay (it forwards the
 framed pages' `minds:` messages to the minds chrome unchanged, and hands on
 the chrome's messages of types the embed contract does not define, which the
-contract's endpoint in `workspace_ui`'s `embed.ts` drops).
+contract's endpoint in `workspace_ui`'s `embed.ts` drops). The contract's voice
+messages are routed by id instead (`workspace_ui`'s `voiceRoutes.ts`): a
+frame's voice asks go up only from a frame on the workspace's own origin family,
+and the chrome's answers go down to the frame that asked alone; a page whose
+frame loads again or whose window closes has its connections closed.
 
 A message the shell's page receives, from the Imbue Studio chrome or from an
 app's page (`shell:message`),
