@@ -1812,3 +1812,48 @@ def test_a_marked_recurrences_run_is_told_by_its_id_and_never_by_its_times(
     assert (
         dispatcher.decide_schedule_action(schedule, run, _IN_WINDOW, is_gone) is action
     )
+
+
+def _write_recurrence_dispatch(staged: StagedUpdateWorkspace, chat_id: str) -> None:
+    """The last dispatch as one that started the run's recurrence in the Updates chat two minutes ago."""
+    staged.write_state(
+        "last-dispatch.json",
+        {
+            "chat_agent_name": "Updates",
+            "chat_id": chat_id,
+            "recurrence_id": _RUN_RECURRENCE_ID,
+            "started_by": "scheduled",
+            "dispatched_at": _IN_WINDOW - 120,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("run_recurrence_id", "run_started_at", "is_pending"),
+    [
+        (_RUN_RECURRENCE_ID, _IN_WINDOW - 600, False),
+        ("recurrence-agent-other", _IN_WINDOW - 30, True),
+    ],
+    ids=(
+        "its_own_record_from_before_the_dispatch",
+        "another_recurrences_record_from_after_it",
+    ),
+)
+def test_a_dispatched_recurrence_is_recorded_by_a_record_of_its_id_whatever_its_times(
+    staged: StagedUpdateWorkspace,
+    run_recurrence_id: str,
+    run_started_at: float,
+    is_pending: bool,
+) -> None:
+    _write_recurrence_dispatch(staged, _LEAD_ID)
+    run = {
+        "chat_agent_name": "Updates",
+        "recurrence_id": run_recurrence_id,
+        "started_at": run_started_at,
+    }
+
+    pending = dispatcher.pending_dispatched_chat(
+        run, [_listed("Updates", "RUNNING", _RUN_RECURRENCE_ID)], _IN_WINDOW
+    )
+
+    assert (pending is not None) is is_pending
