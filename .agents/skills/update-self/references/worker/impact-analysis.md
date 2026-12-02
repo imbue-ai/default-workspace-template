@@ -17,8 +17,9 @@ its directory, the supervisord drop-ins that run it, and the paths it claims
 as references: in its record (`system/config/apps/<name>.toml`) for an app
 that has one, whose footprint also holds the record and the links to the
 skills it carries, and in its manifest's `[[references]]` for any other app.
-Reading it over two ranges answers by rule what 4a and 4b otherwise judge by hand: whether the creation carries the
-workspace's own content, and whether the update reached it.
+Reading it over two ranges answers by rule what 4a and 4b otherwise judge by
+hand: whether the creation carries the workspace's own content, and whether
+the update reached it.
 
 ```bash
 eval "$(uv run --no-sync .agents/shared/scripts/agents_shared/parse_task_frontmatter.py 'data/.tasks/update-self/task.md')"

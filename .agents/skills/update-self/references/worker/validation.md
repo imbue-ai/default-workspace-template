@@ -74,8 +74,8 @@ any converted package does.
 An `unconverted`, a `collision`, an `inconsistent` in an app's own files, a
 `tests_failed`, any other failure of these steps, and a failure in the suites
 of an app they changed are that app's follow-up, never a reason to hold the
-update: the app keeps running as it was. Report each under the report's
-**App follow-ups** with the command's JSON line, and the lead dispatches a repair
+update: the app keeps running as it was. Report each under the report's **App
+follow-ups** with the command's JSON line, and the lead dispatches a repair
 worker for the app once the update has landed. Do not run `app-install link`
 here. It moves the workspace's own branch and is refused in a worktree; the
 lead runs it after the apply (`after-the-apply.md`).

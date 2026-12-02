@@ -297,12 +297,12 @@ once, when it started. After a successful apply the lead restarts them all
 (itself last) when the update changes what those processes loaded, and
 otherwise only those whose mngr-written files the new mngr would rewrite.
 **Whether all of them restart is decided by rule**; record the verdict and its
-evidence in your report. The mechanical half is a command, run from the tree the live workspace
-runs (`footprint-ranges`' `update_base`, the same base Step 4's update range
-reads from) to `HEAD`, wherever 4c's fix commits left it. After a rolled-back
-update that tree is the commit under Step 1's rollback reverts: the reverts,
-and a merge made on top of them, already carry a release the running agents
-never loaded:
+evidence in your report. The mechanical half is a command, run from the tree
+the live workspace runs (`footprint-ranges`' `update_base`, the same base Step
+4's update range reads from) to `HEAD`, wherever 4c's fix commits left it.
+After a rolled-back update that tree is the commit under Step 1's rollback
+reverts: the reverts, and a merge made on top of them, already carry a release
+the running agents never loaded:
 
 ```bash
 eval "$(uv run --no-sync .agents/shared/scripts/agents_shared/parse_task_frontmatter.py 'data/.tasks/update-self/task.md')"
