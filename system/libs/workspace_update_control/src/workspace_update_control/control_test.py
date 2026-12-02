@@ -1622,3 +1622,16 @@ def test_a_signed_out_updates_chat_is_asked_once_more_on_the_workspaces_default_
     assert _flag(second, "--account") == "acct-default"
     assert _flag(second, "--request-id") == _flag(first, "--request-id")
     assert staged.chat_creates() == []
+
+
+def test_a_signed_out_updates_chat_with_no_default_account_needs_a_sign_in_after_one_call(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.script_update_recurrence(
+        [_SIGNED_OUT, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
+    )
+
+    _start(staged)
+
+    assert _last_start(staged)["outcome"] == "NEEDS_SIGN_IN"
+    assert len(staged.recurrence_calls()) == 1
