@@ -1742,3 +1742,73 @@ def test_a_stuck_write_the_recorder_refuses_is_not_made_again_without_the_recurr
         _RUN_RECURRENCE_ID
     ] * 2
     assert ["stop", _WORKER] not in staged.recorded_calls()
+
+
+_MARK = {
+    "marked_chat": "Updates",
+    "marked_recurrence_id": _RUN_RECURRENCE_ID,
+    "marked_at": _WINDOW_OPENED + 60,
+}
+
+
+@pytest.mark.parametrize(
+    ("schedule", "run", "is_gone", "action"),
+    [
+        # The marked recurrence's verdict retires the file, though its record started before the mark.
+        (
+            _schedule(**_MARK),
+            {
+                **_RUN_WITH_ID,
+                "started_at": _WINDOW_OPENED - 99999,
+                "verdict": "UPDATED",
+            },
+            _never_gone,
+            ScheduleAction.REMOVE,
+        ),
+        # Another recurrence's verdict under the same name is not the marked run's, though it started after the mark.
+        (
+            _schedule(armed_at=_WINDOW_OPENED + 120, **_MARK),
+            {
+                **_RUN_WITH_ID,
+                "recurrence_id": "recurrence-agent-other",
+                "started_at": _WINDOW_OPENED + 90,
+                "verdict": "UPDATED",
+            },
+            lambda: False,
+            ScheduleAction.NOTE_WINDOW,
+        ),
+        # The marked recurrence recorded its start, whenever its record says that was: nothing to ask of its lead.
+        (
+            _schedule(**_MARK),
+            {**_RUN_WITH_ID, "started_at": _WINDOW_OPENED - 30},
+            _never_gone,
+            ScheduleAction.NOTE_WINDOW,
+        ),
+        # Another recurrence's start is no start of the marked run's: its lead is asked after.
+        (
+            _schedule(**_MARK),
+            {
+                **_RUN_WITH_ID,
+                "recurrence_id": "recurrence-agent-other",
+                "started_at": _WINDOW_OPENED - 30,
+            },
+            lambda: True,
+            ScheduleAction.DISPATCH,
+        ),
+    ],
+    ids=(
+        "marked_verdict_before_the_mark",
+        "other_verdict_after_the_mark",
+        "marked_start",
+        "other_start",
+    ),
+)
+def test_a_marked_recurrences_run_is_told_by_its_id_and_never_by_its_times(
+    schedule: dict[str, Any],
+    run: dict[str, Any],
+    is_gone: Callable[[], bool],
+    action: ScheduleAction,
+) -> None:
+    assert (
+        dispatcher.decide_schedule_action(schedule, run, _IN_WINDOW, is_gone) is action
+    )
