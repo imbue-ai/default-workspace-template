@@ -219,6 +219,9 @@ const SEND_FAILURE_SENTENCES: Partial<Record<SendFailureKind, string>> = {
   not_submitted: "The agent didn't take your message. Try again.",
 };
 
+// What failed, for failureSentence's wording of a send no sentence above covers.
+const SEND_WHAT_FAILED = "Your message wasn't delivered";
+
 // Added to the sentence above only when the notice offers Restart.
 const SEND_FAILURE_RESTART_SENTENCES: Partial<Record<SendFailureKind, string>> = {
   input_blocked: "Or restart the agent.",
@@ -338,7 +341,7 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   heldSendDrafts.delete(messageId);
   dropOutgoingByMessageId(chatId, [messageId]);
   restoreComposerDraft(chatId, held.draft);
-  const told = failureSentence(describeRequestFailure(detail), "Your message wasn't delivered");
+  const told = failureSentence(describeRequestFailure(detail), SEND_WHAT_FAILED);
   raiseFailureNotice(chatId, {
     title: "Couldn't send your message",
     detail: told.message,
@@ -1598,7 +1601,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           // to run gets the declined-command notice rather than the failure notice, since retrying
           // at once cannot change it.
           const failure = describeRequestFailure(err);
-          const told = failureSentence(failure, "Your message wasn't delivered");
+          const told = failureSentence(failure, SEND_WHAT_FAILED);
           const isDeclined = DECLINED_COMPACT_SEND_FAILURE_KINDS.has(failure.kind);
           if (!isDeclined) {
             console.error(`Failed to send message to chat ${chatId}: ${told.message}`, failure.details);
@@ -2080,7 +2083,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           // The message is already back in that agent's composer either way.
           if (currentChatId === recovery.chatId) {
             const failure = describeRequestFailure(err);
-            const told = failureSentence(failure, "Your message wasn't delivered");
+            const told = failureSentence(failure, SEND_WHAT_FAILED);
             actionFailureDetail = told.message;
             actionFailureDetails = told.details;
             // The reason can change between attempts -- a blocked input can become an agent that
