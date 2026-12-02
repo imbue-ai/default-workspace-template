@@ -42,6 +42,7 @@ from workspace_update_control.control import (
 from workspace_update_control.dispatcher import (
     AgentEnvironment,
     BusyAgents,
+    DispatchedChat,
     WatchdogAction,
     chat_id_of,
     decide_watchdog_action,
@@ -418,7 +419,7 @@ def _starting_view(last_start: Mapping[str, object]) -> _RunView:
 
 
 def _unrecorded_dispatch_view(
-    unrecorded: tuple[str, str, float],
+    unrecorded: DispatchedChat,
     run: Mapping[str, object] | None,
     dispatch: Mapping[str, object],
     last_start: Mapping[str, object] | None,
@@ -429,7 +430,7 @@ def _unrecorded_dispatch_view(
 ) -> _RunView | None:
     """The run of a chat made moments ago that has put no run on the record; None once the user dismissed a chat
     that ended without one."""
-    name, dispatched_chat_id, dispatched_at = unrecorded
+    name, dispatched_chat_id, dispatched_at, _ = unrecorded
     lead = find_chat(agents, name, dispatched_chat_id) if agents is not None else None
     if pending_dispatched_chat(run, agents, now) is not None:
         is_waiting = agents is not None and _is_waiting_on_the_user(
@@ -556,7 +557,7 @@ def _run_view(
     if last_start is not None and last_start.get("outcome") is None:
         attempted_at = epoch_or_none(last_start.get("started_at"))
         is_chat_made_since = unrecorded is not None and (
-            attempted_at is None or unrecorded[2] >= attempted_at
+            attempted_at is None or unrecorded.dispatched_at >= attempted_at
         )
         if not is_chat_made_since:
             return _starting_view(last_start)

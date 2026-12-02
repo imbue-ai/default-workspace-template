@@ -48,7 +48,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from enum import StrEnum, auto
 from pathlib import Path
-from typing import Final, TypedDict, assert_never
+from typing import Final, NamedTuple, TypedDict, assert_never
 
 from workspace_update_control.protocol import (
     ARCHIVED_AT_LABEL,
@@ -252,6 +252,16 @@ class CreateResult(TypedDict):
     detail: str
     chat_agent_name: str
     chat_id: str
+
+
+class DispatchedChat(NamedTuple):
+    """The last dispatch's chat while its run is not on the record yet."""
+
+    chat_agent_name: str
+    chat_id: str
+    dispatched_at: float
+    # '' for a dispatch that started no recurrence: a chat of its own.
+    recurrence_id: str
 
 
 class UpdateLease(TypedDict):
@@ -891,9 +901,9 @@ def _is_dispatched_run_recorded(
 
 def unrecorded_dispatch(
     run: Mapping[str, object] | None, now: float
-) -> tuple[str, str, float] | None:
-    """The last dispatch's ``(chat agent name, chat id, dispatched at)`` while its chat has not put its run on the
-    record and the dispatch is recent; None otherwise.
+) -> DispatchedChat | None:
+    """The last dispatch's chat while it has not put its run on the record and the dispatch is recent; None
+    otherwise.
 
     A new lead records its start and takes the update lease only minutes after its chat is made,
     so until then the last dispatch is the one sign of it. Only for a short while after the
@@ -911,16 +921,20 @@ def unrecorded_dispatch(
     name = str(dispatch["chat_agent_name"])
     if _is_dispatched_run_recorded(run, dispatch, name, dispatched_at):
         return None
-    return name, str(dispatch.get("chat_id") or ""), dispatched_at
+    return DispatchedChat(
+        chat_agent_name=name,
+        chat_id=str(dispatch.get("chat_id") or ""),
+        dispatched_at=dispatched_at,
+        recurrence_id=str(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or ""),
+    )
 
 
 def pending_dispatched_chat(
     run: Mapping[str, object] | None,
     agents: Sequence[Mapping[str, str]] | None,
     now: float,
-) -> tuple[str, str, float] | None:
-    """The last dispatch's ``(chat agent name, chat id, dispatched at)`` while its lead may still be on its way
-    to recording its run; None otherwise.
+) -> DispatchedChat | None:
+    """The last dispatch's chat while its lead may still be on its way to recording its run; None otherwise.
 
     An unlisted chat counts only while the chat app may still be creating it, which it answered
     without a chat id; one the create gave an id to was there, so unlisted it was deleted.
@@ -928,13 +942,27 @@ def pending_dispatched_chat(
     unrecorded = unrecorded_dispatch(run, now)
     if unrecorded is None:
         return None
-    name, chat_id, _ = unrecorded
-    if agents is not None:
-        listed = find_chat(agents, name, chat_id)
-        is_deleted = listed is None and bool(chat_id)
-        if is_deleted or (listed is not None and is_agent_ended(listed)):
-            return None
+    if agents is not None and _is_dispatched_chat_over(agents, unrecorded):
+        return None
     return unrecorded
+
+
+def _is_dispatched_chat_over(
+    agents: Sequence[Mapping[str, str]], dispatched: DispatchedChat
+) -> bool:
+    """Whether the dispatched chat's lead has ended, or its chat is gone: by the recurrence id when the dispatch
+    has one, and an agent of another recurrence is never its lead."""
+    recurrence_id = dispatched.recurrence_id
+    if recurrence_id:
+        lead = _find_recurrence_agent(agents, recurrence_id)
+        return is_agent_ended(lead) and not is_recurrence_between_agents(
+            agents, recurrence_id
+        )
+    # CLEANUP: look up a dispatch with no recurrence id only among agents with none, as an agent with one is then
+    # another run's, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats.
+    listed = find_chat(agents, dispatched.chat_agent_name, dispatched.chat_id)
+    is_deleted = listed is None and bool(dispatched.chat_id)
+    return is_deleted or (listed is not None and is_agent_ended(listed))
 
 
 def _display_version(ref: str) -> str:
