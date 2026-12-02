@@ -197,6 +197,7 @@ _FALLING_BACK_TO_BARE_CREATE: Final[str] = "Falling back to `mngr create`"
 # file it replaces and starts the others over.
 _SCHEDULE_MARK_FIELDS: Final[tuple[str, ...]] = (
     "marked_chat",
+    SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
     "marked_at",
     "window_seen_open_at",
 )
