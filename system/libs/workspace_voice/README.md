@@ -289,9 +289,11 @@ out, and drives that:
   speech models once handed one on, which is what made the bundler lose sight
   of it: a message and a close, or an error, must reach the handlers put on the
   port. This fails on a port written as an object literal.
-- the page's speech models as a page composes them, with a bridge on the
-  global: a load through the app's service must resolve, and the service's
-  going must be heard. This fails on the library as the app first ran it.
+- the page's speech models as a page composes them, once as the app has a chat
+  page (a bridge on the window above the page's own) and once as a browser has
+  it (no bridge, and a shared worker). A load must resolve, the engine's going
+  must be heard, and the page must close its connection to the app's engine on
+  `pagehide`. The first of these fails on the library as the app first ran it.
 
 The worker's own bundle is not under test, so the speech runtime is left out of
 it, and the two builds add about 0.7 seconds to the suite.
