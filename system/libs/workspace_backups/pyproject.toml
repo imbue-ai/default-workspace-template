@@ -1,0 +1,34 @@
+[project]
+name = "workspace-backups"
+version = "0.1.0"
+description = "What a workspace says of its own backups and does with them: how the backup runs stand, how often they run, the list of the backups at its destination, and one backup streamed as a zip"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # The path and the parser of restic.env, and the restic wrapper the backup service itself uses.
+    "host-backup",
+    "imbue-common",
+    "loguru>=0.7.0",
+    "pydantic>=2.0",
+]
+
+[project.scripts]
+backup-export = "workspace_backups.export:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/workspace_backups"]
+
+[dependency-groups]
+dev = [
+    # Keeps tmp_path somewhere the restic the tests run can write (a workspace container mounts /tmp noexec).
+    "pytest-executable-tmp",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==0.0.87",
+]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]

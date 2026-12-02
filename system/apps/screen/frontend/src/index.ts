@@ -11,7 +11,9 @@
  * endpoints ``connect-info`` names and escalates to a relay, then to the JPEG screencast, when no pair connects
  * (section 5), tried again from the screencast on a timer and on the strip's Retry; the strip's Details panel says
  * which path is in use. The controller's pointer takes the remote cursor's shape from the image neko sends over the
- * peer's data channel (section 12).
+ * peer's data channel (section 12). The state, a session and ``connect-info`` are asked for at once as the page
+ * loads; ``?strip=off`` turns the strip into a banner over the stage, with the mute control, and a press on the
+ * stage into Take control.
  */
 
 import "./style.css";
@@ -52,8 +54,12 @@ import { DetailsPanel, describePath, entriesOf, summarizeStats } from "./stream_
 import { Strip } from "./strip";
 import { fittedVideoRect } from "./view_transform";
 import type { Size } from "./view_transform";
+import { startStartupFetches } from "./startup";
+import type { StartupFetches } from "./startup";
+import { isHeldByAnotherSession, parseViewerOptions } from "./viewer_options";
+import type { ViewerOptions } from "./viewer_options";
 import { REEVALUATE_INTERVAL_MS, ViewerVisibility } from "./visibility";
-import { NekoStream, type StreamStatus } from "./webrtc";
+import { NekoStream, type PrefetchedConnectInfo, type StreamStatus } from "./webrtc";
 
 export const PAGE_PATH = "/";
 
@@ -98,9 +104,15 @@ class Viewer {
   private isAudioEnabled = false;
   private isNekoOpen = false;
   private lastInputSeenAt = 0;
+  private isTakingControl = false;
   private reportLocation: ((title: string) => void) | null = null;
+  /** The answers asked for at page load, each taken once (``startup.ts``). */
+  private prefetchedSession: Promise<NekoSessionAnswer> | null;
+  private prefetchedConnectInfo: PrefetchedConnectInfo | null;
 
-  constructor(mount: HTMLElement) {
+  constructor(mount: HTMLElement, options: ViewerOptions, startup: StartupFetches) {
+    this.prefetchedSession = startup.session;
+    this.prefetchedConnectInfo = startup.connectInfo;
     this.root.className = "screen-root";
     // The deltas have no neko event to go to yet (pointer_lock.ts): the control stays hidden and they are dropped.
     this.pointerLock = new PointerLockControl({ stage: this.stage, onRelativeMove: () => undefined });
@@ -108,9 +120,10 @@ class Viewer {
       onTakeControl: () => this.takeControl(),
       onReturnControl: () => this.returnControl(),
       pointerLockButton: this.pointerLock.button,
-      onToggleAudio: () => this.setAudioEnabled(!this.isAudioEnabled),
+      onToggleAudio: () => this.toggleAudio(options),
       onRetry: () => this.stream?.retryNow(),
       onToggleDetails: (isOpen) => this.details.setOpen(isOpen),
+      isBanner: !options.isStripShown,
     });
     this.details = new DetailsPanel({
       getStats: () => this.stream?.getStats() ?? null,
@@ -140,7 +153,13 @@ class Viewer {
     this.cast.hidden = true;
     this.cast.dataset.screenScreencast = "true";
     this.stage.append(this.video, this.cast, this.overlays.dimElement, this.overlays.element, this.details.element);
-    this.root.append(this.strip.element, this.stage);
+    if (options.isStripShown) {
+      this.root.append(this.strip.element, this.stage);
+    } else {
+      this.stage.append(this.strip.element);
+      this.root.append(this.stage);
+      this.wireTakeControlOnInput();
+    }
     mount.append(this.root);
     // A phone never resizes the Screen (spec D7); the shell gives pages no phone signal, so the shared queries
     // the shell itself switches on decide.
@@ -183,6 +202,7 @@ class Viewer {
         touchBegin: (clientX, clientY, pressure) => this.input?.beginTouchDrag(clientX, clientY, pressure) ?? false,
         touchMove: (clientX, clientY, pressure) => this.input?.moveTouchDrag(clientX, clientY, pressure),
         touchEnd: (clientX, clientY, pressure) => this.input?.endTouchDrag(clientX, clientY, pressure),
+        pasteFromClipboard: () => this.pasteFromClipboard(),
       },
       keys,
       windowScheduler,
@@ -195,19 +215,46 @@ class Viewer {
     window.addEventListener("focus", () => this.clipboard.onFocus());
     document.addEventListener("paste", (event) => {
       if (!event.clipboardData) return;
-      if (!this.clipboard.isActive) {
-        // The paste would be dropped on the floor: say why, so a lease that moved to another session (or to
-        // nobody after a reconnect) does not read as a broken clipboard.
-        if (this.state?.lifecycle === "running") this.showClipboardStatus("Take control to paste on the Screen");
-        return;
-      }
+      // A paste into the phone bar's text field stays in the field, which sends it when it is submitted.
+      if (this.mobile?.ownsTextEntry(event.target)) return;
+      if (!this.mayPaste()) return;
       event.preventDefault();
-      void this.clipboard.onPaste(event.clipboardData).then((isSent) => {
-        // The clipboard is on the Screen: paste it there with the chord the user pressed (Ctrl+V, or synthesized
-        // for a Cmd+V), unless nothing crossed.
-        if (isSent) this.input?.tapWithControl(XK_V);
-      });
+      void this.clipboard.onPaste(event.clipboardData).then((isSent) => this.pasteOnScreen(isSent));
     });
+  }
+
+  /** Whether a paste can cross now. One that cannot would be dropped on the floor: say why, so a lease that moved
+   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. */
+  private mayPaste(): boolean {
+    if (this.clipboard.isActive) return true;
+    if (this.state?.lifecycle === "running") this.showClipboardStatus("Take control to paste on the Screen");
+    return false;
+  }
+
+  /** The clipboard is on the Screen: paste it there with the chord the user pressed (Ctrl+V, or synthesized for a
+   *  Cmd+V or the phone's Paste button), unless nothing crossed. */
+  private pasteOnScreen(isSent: boolean): void {
+    if (isSent) this.input?.tapWithControl(XK_V);
+  }
+
+  /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it. */
+  private pasteFromClipboard(): void {
+    if (!this.mayPaste()) return;
+    void this.clipboard.onPasteButton().then((isSent) => this.pasteOnScreen(isSent));
+  }
+
+  /** Without the strip there is no Take control button: the user's first press or key on the stage takes control
+   *  from another session (gate mode, where every session is the owner's). The press itself is not sent: input
+   *  flows once the lease is this session's. */
+  private wireTakeControlOnInput(): void {
+    const onInput = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("button") !== null) return;
+      if (this.state?.lifecycle !== "running") return;
+      if (!isHeldByAnotherSession(this.state.control, this.session?.session_id ?? null)) return;
+      void this.takeControl();
+    };
+    this.stage.addEventListener("pointerdown", onInput, { capture: true });
+    this.stage.addEventListener("keydown", onInput, { capture: true });
   }
 
   private wireFileDrop(): void {
@@ -260,13 +307,13 @@ class Viewer {
     this.overlays.setHost(host);
   }
 
-  /** Reads the Screen's state; a failure stays on the overlay until a state arrives, from here or the service's
-   *  events once the service answers. */
-  async loadState(): Promise<void> {
+  /** Reads the Screen's state (``pending``, the one the page asked for as it loaded, else a fresh read); a failure
+   *  stays on the overlay until a state arrives, from here or the service's events once the service answers. */
+  async loadState(pending?: Promise<ScreenStateDocument>): Promise<void> {
     if (this.state === null) this.overlays.showLoading();
     let state: ScreenStateDocument;
     try {
-      state = await fetchState();
+      state = await (pending ?? fetchState());
     } catch (error: unknown) {
       console.error("[screen] state failed", error);
       if (this.state === null) this.overlays.showLoadFailure(failureOf(error, "read"));
@@ -316,6 +363,8 @@ class Viewer {
     this.state = state;
     if (state.lifecycle !== "stopped") this.startFailure = null;
     if (state.title !== previousTitle) this.reportLocation?.(state.title);
+    // A session asked for at page load is only good for the stack that ran then.
+    if (state.lifecycle !== "running") this.prefetchedSession = null;
     if (state.lifecycle === "running") {
       if (this.session === null) void this.signIn();
       else if (this.stream && state.video_id !== previousVideoId) this.stream.selectVideo(state.video_id);
@@ -372,8 +421,11 @@ class Viewer {
     window.clearTimeout(this.signInRetryTimer);
     try {
       let session: NekoSessionAnswer;
+      const prefetched = this.prefetchedSession;
+      this.prefetchedSession = null;
       try {
-        session = await postSession();
+        // A prefetched session that was refused (asked for before the stack ran) is asked for again.
+        session = prefetched !== null ? await prefetched.catch(() => postSession()) : await postSession();
       } catch (error) {
         this.noteSignInFailure(error);
         return;
@@ -410,6 +462,10 @@ class Viewer {
           }),
       );
       this.stream.setAudioEnabled(this.isAudioEnabled);
+      if (this.prefetchedConnectInfo !== null) {
+        this.stream.primeConnectInfo(this.prefetchedConnectInfo);
+        this.prefetchedConnectInfo = null;
+      }
       this.input = new InputRelay(socket, this.stage, () => this.noteInput());
       if (this.mobile) this.input.viewTransform = () => this.mobile?.viewTransform ?? { zoom: 1, pan: { x: 0, y: 0 } };
       this.input.screen = this.screenSize;
@@ -534,6 +590,12 @@ class Viewer {
     postInputSeen(this.session.session_id).catch(() => undefined);
   }
 
+  private toggleAudio(options: ViewerOptions): void {
+    this.setAudioEnabled(!this.isAudioEnabled);
+    // The banner's button is inside the stage and took the focus from it: the next key belongs to the Screen again.
+    if (!options.isStripShown) this.stage.focus();
+  }
+
   private setAudioEnabled(isEnabled: boolean): void {
     this.isAudioEnabled = isEnabled;
     this.strip.setAudioEnabled(isEnabled);
@@ -593,8 +655,13 @@ class Viewer {
   }
 
   private async takeControl(): Promise<void> {
-    if (this.session === null) return;
-    this.showNotice(await postTakeControl(this.session.session_id));
+    if (this.session === null || this.isTakingControl) return;
+    this.isTakingControl = true;
+    try {
+      this.showNotice(await postTakeControl(this.session.session_id));
+    } finally {
+      this.isTakingControl = false;
+    }
     // The new controller's layout decides the keyboard map (its stage the Screen's size, through the reporter).
     this.sendKeyboardMap();
     this.stage.focus();
@@ -612,10 +679,13 @@ class Viewer {
   }
 }
 
+// Asked for as the module runs, ahead of the page's load event, and all at once.
+const startup = startStartupFetches(() => performance.now());
+
 function bootstrap(): void {
   const mount = document.getElementById("app");
   if (mount === null) return;
-  const viewer = new Viewer(mount);
+  const viewer = new Viewer(mount, parseViewerOptions(window.location.search), startup);
   let handshake: ShellHandshake | null = null;
   const connection = connectToShell({
     capabilities: { navigation: false, closeChord: true },
@@ -631,7 +701,7 @@ function bootstrap(): void {
   window.addEventListener("focus", () => connection.focused());
   installElementContextMenu({ connection, handshake: () => handshake, open: createContextMenuOpener().open });
   const events = new ServiceEvents((event) => viewer.handleEvent(event));
-  void viewer.loadState().finally(() => events.start());
+  void viewer.loadState(startup.state).finally(() => events.start());
 }
 
 window.addEventListener("load", bootstrap);
