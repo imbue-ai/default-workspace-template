@@ -1,9 +1,10 @@
 """The app's routes on its own origin: the page, the health probe, the template catalog, and the contract module.
 
 The page is the frontend's built document (``static/index.html``); its bundle is served under ``/assets``. The
-catalog route answers the freshest copy the store holds, with each drawing resolved to a URL (``catalog`` is null
-when no catalog URL is configured, and a 503 says nothing could be loaded). The contract module the page speaks to
-the shell with is the shell's build output, served from this origin (desktop-interface contracts.md section 7).
+catalog route answers the freshest copy the store holds, with each drawing and app icon resolved to a URL
+(``catalog`` is null when no catalog URL is configured, and a 503 says nothing could be loaded). The contract module
+the page speaks to the shell with is the shell's build output, served from this origin (desktop-interface
+contracts.md section 7).
 """
 
 from pathlib import Path
@@ -24,18 +25,18 @@ from workspace_themes.flask_routes import register_workspace_theme_route
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.content_security_policy import url_origin
 from app_manifest.registry import APP_CONTRACT_ROUTE
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import register_api_schema_route
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
 from getting_started.template_catalog import CatalogDocument
 from getting_started.template_catalog import TemplateCatalogAvailability
 from getting_started.template_catalog import TemplateCatalogStore
 from getting_started.template_catalog import catalog_wire
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
 from imbue.imbue_common.frozen_model import FrozenModel
 
 BLUEPRINT_NAME: Final[str] = "getting_started_pages"
@@ -85,7 +86,7 @@ ROUTE_TABLE: RouteTable = {
 
 def build_pages_app(static_directory: Path, catalog: TemplateCatalogStore, contract_path: Path) -> Flask:
     """The pages as the one Flask app the app serves: the request guard every app installs ahead of its routes
-    (``app_schema.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments."""
+    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments."""
     app = Flask(__name__, static_folder=None)
     install_request_guard(app, exempt_rules=frozenset())
     app.register_blueprint(build_pages_blueprint(static_directory, catalog, contract_path))

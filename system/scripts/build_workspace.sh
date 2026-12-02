@@ -90,3 +90,8 @@ mngr_git_auth_run python3 "$REPO_ROOT/system/scripts/workspace_bare_scripts/user
 # /home/user/workspace is in place (on docker, after the first-boot seed).
 ln -sf "$REPO_ROOT/system/vendor/tk/ticket" /usr/local/bin/tk
 ln -sf "$REPO_ROOT/system/vendor/tk/ticket" /usr/local/bin/ticket
+# tk runs `ls`, `list`, `edit` and `query` only as plugins (a `ticket-<cmd>`
+# program on PATH), so without these links `tk ls` is an unknown command.
+for plugin in "$REPO_ROOT"/system/vendor/tk/plugins/ticket-*; do
+    ln -sf "$plugin" "/usr/local/bin/$(basename "$plugin")"
+done
