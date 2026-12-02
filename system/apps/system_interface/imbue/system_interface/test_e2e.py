@@ -43,9 +43,9 @@ from playwright.sync_api import WebSocket
 from playwright.sync_api import WebSocketRoute
 from playwright.sync_api import expect
 from pydantic import Field
-from workspace_layout.identity import RequestIdentity
 from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.mngr.utils.polling import poll_until
@@ -64,11 +64,12 @@ from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
 from imbue.system_interface.testing import build_test_state
-from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
+from imbue.system_interface.testing import listening_loopback_socket
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.wsgi import make_threaded_server
+from imbue.system_interface.wsgi import make_threaded_server_on
 
 
 def _frontend_built() -> bool:
@@ -199,131 +200,133 @@ def _running_e2e_server(
     POST launch paths taking typed and drafted text, so the launcher has its free-text rows and the avatar dialog
     its draft.
     """
-    port = find_free_port()
-    base_url = f"http://127.0.0.1:{port}"
     registry_path = tmp_path / "registry" / "apps.toml"
+    # Held until the shell's server adopts it: the stubs below bind ports of their own first, and a port picked
+    # and given back could be handed to one of them.
+    with listening_loopback_socket() as shell_listener:
+        port = shell_listener.getsockname()[1]
+        base_url = f"http://127.0.0.1:{port}"
 
-    # The stubs serve first, so the registry can name where their pages are framed from.
-    second_serving = (
-        serve_app(_stub_app(base_url, is_terminal_like=is_second_app_terminal_like))
-        if is_second_app_offered
-        else contextlib.nullcontext()
-    )
-    pinned_serving = serve_app(_stub_app(base_url)) if pin is not None else contextlib.nullcontext()
-    with (
-        pytest.MonkeyPatch.context() as monkeypatch,
-        serve_app(_stub_app(base_url)) as stub_served,
-        second_serving as second_served,
-        pinned_serving as pinned_served,
-    ):
-        stub_url = stub_served.http_url
-        rows = [
-            registry_row_toml(
-                _STUB_APP_NAME,
-                stub_url,
-                default_shortcuts=[(_STUB_LAUNCH_ID, stub_shortcut_mode)],
-                display_name=_STUB_APP_DISPLAY_NAME,
-                launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
-            )
-        ]
-        if second_served is not None:
-            rows.append(
-                registry_row_toml(
-                    _SECOND_APP_NAME,
-                    second_served.http_url,
-                    default_shortcuts=[(_STUB_LAUNCH_ID, "focus")],
-                    display_name=_SECOND_APP_DISPLAY_NAME,
-                    launch_paths=((_STUB_LAUNCH_ID, "New notes", _STUB_LAUNCH_PATH),),
-                )
-            )
-        if pinned_served is not None and pin is not None:
-            rows.append(
-                registry_row_toml(
-                    _PINNED_APP_NAME,
-                    pinned_served.http_url,
-                    display_name=_PINNED_APP_DISPLAY_NAME,
-                    pin=(_PINNED_HOME_PATH, *pin),
-                    # The pin's home path is a plain page, as the chat's root is; the other four are POST launch
-                    # paths as the chat's, two taking typed text, one a draft, and one about an app.
-                    launch_paths=(
-                        ("root", _PINNED_APP_DISPLAY_NAME, _PINNED_HOME_PATH),
-                        (_PINNED_NEW_LAUNCH_ID, f"New {_PINNED_APP_DISPLAY_NAME}", "/new"),
-                        (_PINNED_SEND_LAUNCH_ID, f"Send to {_PINNED_APP_DISPLAY_NAME.lower()}...", "/send"),
-                        (_PINNED_DRAFT_LAUNCH_ID, f"Draft into {_PINNED_APP_DISPLAY_NAME.lower()}", "/draft"),
-                        (_PINNED_APP_CHAT_LAUNCH_ID, "Chat about this app", f"/{_PINNED_APP_CHAT_LAUNCH_ID}"),
-                    ),
-                    launch_params={
-                        _PINNED_NEW_LAUNCH_ID: [_PINNED_TEXT_PARAM],
-                        _PINNED_SEND_LAUNCH_ID: [_PINNED_TEXT_PARAM],
-                        _PINNED_DRAFT_LAUNCH_ID: [_PINNED_TEXT_PARAM],
-                        _PINNED_APP_CHAT_LAUNCH_ID: [_PINNED_APP_PARAM, _PINNED_APP_DISPLAY_NAME_PARAM],
-                    },
-                    launch_text_params={
-                        _PINNED_NEW_LAUNCH_ID: _PINNED_TEXT_PARAM,
-                        _PINNED_SEND_LAUNCH_ID: _PINNED_TEXT_PARAM,
-                    },
-                    launch_draft_params={_PINNED_DRAFT_LAUNCH_ID: _PINNED_TEXT_PARAM},
-                    launch_app_params={
-                        _PINNED_APP_CHAT_LAUNCH_ID: (_PINNED_APP_PARAM, _PINNED_APP_DISPLAY_NAME_PARAM)
-                    },
-                    launch_methods={
-                        _PINNED_NEW_LAUNCH_ID: "POST",
-                        _PINNED_SEND_LAUNCH_ID: "POST",
-                        _PINNED_DRAFT_LAUNCH_ID: "POST",
-                        _PINNED_APP_CHAT_LAUNCH_ID: "POST",
-                    },
-                )
-            )
-        write_registry(registry_path, *rows, *extra_rows)
-        monkeypatch.setenv("MINDS_APPS_FILE", str(registry_path))
-        monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", base_url)
-        state_dir = tmp_path / "shell-state"
-        config = Config(system_interface_host="127.0.0.1", system_interface_port=port)
-        repo_root = tmp_path / "repo"
-        if theme is not None:
-            shutil.copytree(_TEMPLATE_ROOT / BUILTIN_THEMES_DIRECTORY, repo_root / BUILTIN_THEMES_DIRECTORY)
-        agent_events_path = tmp_path / "mngr-events" / "events.jsonl"
-        agent_events_path.parent.mkdir()
-        state = build_test_state(
-            config=config,
-            shell_state_directory=state_dir,
-            repo_root=repo_root,
-            agent_events_path=agent_events_path,
+        # The stubs serve first, so the registry can name where their pages are framed from.
+        second_serving = (
+            serve_app(_stub_app(base_url, is_terminal_like=is_second_app_terminal_like))
+            if is_second_app_offered
+            else contextlib.nullcontext()
         )
-        app = create_application(state)
-        # Bound and started here, inside the stubs' contexts, so the shutdown below owns it whatever fails
-        # first (a stub whose port is taken never leaves a bound shell socket behind).
-        server = make_threaded_server("127.0.0.1", port, app)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            wait_for(
-                lambda: is_server_answering(base_url),
-                timeout=10.0,
-                poll_interval=0.1,
-                error_message=f"workspace server did not come up at {base_url}",
-            )
-            # Started only once the apps are serving: the first liveness probe must find them answering.
-            state.shell.start()
-            if theme is not None:
-                _post_json(f"{base_url}/api/themes/default", {"theme": theme})
-            try:
-                yield E2EServer(
-                    base_url=base_url,
-                    state_dir=state_dir,
-                    repo_root=repo_root,
-                    stub_url=stub_url,
-                    pinned_url=pinned_served.http_url if pinned_served is not None else "",
-                    registry_path=registry_path,
-                    agent_events_path=agent_events_path,
-                    theme=theme,
+        pinned_serving = serve_app(_stub_app(base_url)) if pin is not None else contextlib.nullcontext()
+        with (
+            pytest.MonkeyPatch.context() as monkeypatch,
+            serve_app(_stub_app(base_url)) as stub_served,
+            second_serving as second_served,
+            pinned_serving as pinned_served,
+        ):
+            stub_url = stub_served.http_url
+            rows = [
+                registry_row_toml(
+                    _STUB_APP_NAME,
+                    stub_url,
+                    default_shortcuts=[(_STUB_LAUNCH_ID, stub_shortcut_mode)],
+                    display_name=_STUB_APP_DISPLAY_NAME,
+                    launch_paths=((_STUB_LAUNCH_ID, _STUB_LAUNCH_LABEL, _STUB_LAUNCH_PATH),),
                 )
+            ]
+            if second_served is not None:
+                rows.append(
+                    registry_row_toml(
+                        _SECOND_APP_NAME,
+                        second_served.http_url,
+                        default_shortcuts=[(_STUB_LAUNCH_ID, "focus")],
+                        display_name=_SECOND_APP_DISPLAY_NAME,
+                        launch_paths=((_STUB_LAUNCH_ID, "New notes", _STUB_LAUNCH_PATH),),
+                    )
+                )
+            if pinned_served is not None and pin is not None:
+                rows.append(
+                    registry_row_toml(
+                        _PINNED_APP_NAME,
+                        pinned_served.http_url,
+                        display_name=_PINNED_APP_DISPLAY_NAME,
+                        pin=(_PINNED_HOME_PATH, *pin),
+                        # The pin's home path is a plain page, as the chat's root is; the other four are POST launch
+                        # paths as the chat's, two taking typed text, one a draft, and one about an app.
+                        launch_paths=(
+                            ("root", _PINNED_APP_DISPLAY_NAME, _PINNED_HOME_PATH),
+                            (_PINNED_NEW_LAUNCH_ID, f"New {_PINNED_APP_DISPLAY_NAME}", "/new"),
+                            (_PINNED_SEND_LAUNCH_ID, f"Send to {_PINNED_APP_DISPLAY_NAME.lower()}...", "/send"),
+                            (_PINNED_DRAFT_LAUNCH_ID, f"Draft into {_PINNED_APP_DISPLAY_NAME.lower()}", "/draft"),
+                            (_PINNED_APP_CHAT_LAUNCH_ID, "Chat about this app", f"/{_PINNED_APP_CHAT_LAUNCH_ID}"),
+                        ),
+                        launch_params={
+                            _PINNED_NEW_LAUNCH_ID: [_PINNED_TEXT_PARAM],
+                            _PINNED_SEND_LAUNCH_ID: [_PINNED_TEXT_PARAM],
+                            _PINNED_DRAFT_LAUNCH_ID: [_PINNED_TEXT_PARAM],
+                            _PINNED_APP_CHAT_LAUNCH_ID: [_PINNED_APP_PARAM, _PINNED_APP_DISPLAY_NAME_PARAM],
+                        },
+                        launch_text_params={
+                            _PINNED_NEW_LAUNCH_ID: _PINNED_TEXT_PARAM,
+                            _PINNED_SEND_LAUNCH_ID: _PINNED_TEXT_PARAM,
+                        },
+                        launch_draft_params={_PINNED_DRAFT_LAUNCH_ID: _PINNED_TEXT_PARAM},
+                        launch_app_params={
+                            _PINNED_APP_CHAT_LAUNCH_ID: (_PINNED_APP_PARAM, _PINNED_APP_DISPLAY_NAME_PARAM)
+                        },
+                        launch_methods={
+                            _PINNED_NEW_LAUNCH_ID: "POST",
+                            _PINNED_SEND_LAUNCH_ID: "POST",
+                            _PINNED_DRAFT_LAUNCH_ID: "POST",
+                            _PINNED_APP_CHAT_LAUNCH_ID: "POST",
+                        },
+                    )
+                )
+            write_registry(registry_path, *rows, *extra_rows)
+            monkeypatch.setenv("MINDS_APPS_FILE", str(registry_path))
+            monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", base_url)
+            state_dir = tmp_path / "shell-state"
+            config = Config(system_interface_host="127.0.0.1", system_interface_port=port)
+            repo_root = tmp_path / "repo"
+            if theme is not None:
+                shutil.copytree(_TEMPLATE_ROOT / BUILTIN_THEMES_DIRECTORY, repo_root / BUILTIN_THEMES_DIRECTORY)
+            agent_events_path = tmp_path / "mngr-events" / "events.jsonl"
+            agent_events_path.parent.mkdir()
+            state = build_test_state(
+                config=config,
+                shell_state_directory=state_dir,
+                repo_root=repo_root,
+                agent_events_path=agent_events_path,
+            )
+            app = create_application(state)
+            # Started here, inside the stubs' contexts, so the shutdown below owns it whatever fails first.
+            server = make_threaded_server_on(shell_listener, app)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                wait_for(
+                    lambda: is_server_answering(base_url),
+                    timeout=10.0,
+                    poll_interval=0.1,
+                    error_message=f"workspace server did not come up at {base_url}",
+                )
+                # Started only once the apps are serving: the first liveness probe must find them answering.
+                state.shell.start()
+                if theme is not None:
+                    _post_json(f"{base_url}/api/themes/default", {"theme": theme})
+                try:
+                    yield E2EServer(
+                        base_url=base_url,
+                        state_dir=state_dir,
+                        repo_root=repo_root,
+                        stub_url=stub_url,
+                        pinned_url=pinned_served.http_url if pinned_served is not None else "",
+                        registry_path=registry_path,
+                        agent_events_path=agent_events_path,
+                        theme=theme,
+                    )
+                finally:
+                    state.shell.stop()
             finally:
-                state.shell.stop()
-        finally:
-            server.shutdown()
-            thread.join(timeout=5.0)
-            server.server_close()
+                server.shutdown()
+                thread.join(timeout=5.0)
+                server.server_close()
 
 
 @pytest.fixture
@@ -2920,7 +2923,8 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         expect(page.locator("[data-tour-badge]")).to_be_visible(timeout=5000)
         page.locator("[data-tour-next]").click()
         expect(page.locator("[data-tour-badge]")).to_have_count(0)
-        assert _get_json(f"{server.base_url}/api/tour") == {"is_seen": True, "resume_index": None}
+        tour = _get_json(f"{server.base_url}/api/tour")
+        assert (tour["is_seen"], tour["resume_index"]) == (True, None)
 
         with _second_client(page, server) as other:
             other_entry = _pinned_entry(other)
@@ -3634,6 +3638,108 @@ def test_agent_ops_raise_a_pop_out_in_its_own_window_refuse_to_move_it_and_bring
     )
 
 
+# The page turned into one an app lays out to its frame's height, as a chat or a message list does: the stand-in's
+# own content goes, so the document itself has nothing to scroll; a list of the page's own sits at the foot of the
+# frame, with a button that scrolls one of its rows to the centre the way an app's click handler does. Centring a
+# row at the frame's foot asks every scrollable box around the frame to scroll down. Absolute, not fixed: the
+# browser stops a scroll into view at a fixed box.
+_ADD_A_SCROLL_TO_ROW_BUTTON_JS = """() => {
+  for (const child of document.body.children) child.style.display = 'none';
+  const list = document.createElement('div');
+  list.id = 'scroll-list';
+  list.style.cssText = 'position:absolute;left:8px;bottom:8px;width:200px;height:120px;overflow-y:auto';
+  for (let i = 0; i < 60; i++) {
+    const row = document.createElement('div');
+    row.id = 'row-' + i;
+    row.textContent = 'row ' + i;
+    row.style.height = '30px';
+    list.appendChild(row);
+  }
+  const button = document.createElement('button');
+  button.id = 'scroll-to-row';
+  button.textContent = 'Jump';
+  button.onclick = () => document.getElementById('row-50').scrollIntoView({ block: 'center' });
+  document.body.prepend(button);
+  document.body.append(list);
+}"""
+
+# A box far taller than the viewport, parked out of sight the way the pages' layer parks a hidden page, laid beside
+# the page's frame: something that overflows every box around the frame.
+_ADD_AN_OVERFLOWING_PARKED_BOX_JS = """(windowId) => {
+  const host = document.querySelector(`iframe[data-live-page="${windowId}"]`).closest('.live-page').parentElement;
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;top:0;left:0;width:10px;height:300vh;' +
+    'transform:translateX(-100000px);visibility:hidden';
+  host.appendChild(box);
+}"""
+
+# Where the page's frame is on screen, and every box from the frame up to the document that is scrolled at all.
+_SCROLLED_AROUND_A_PAGE_JS = """(windowId) => {
+  const frame = document.querySelector(`iframe[data-live-page="${windowId}"]`);
+  const scrolled = [];
+  for (let box = frame.parentElement; box !== null; box = box.parentElement) {
+    if (box.scrollTop !== 0 || box.scrollLeft !== 0) {
+      scrolled.push(`${box.tagName.toLowerCase()}.${box.classList[0] ?? ''} at ${box.scrollLeft},${box.scrollTop}`);
+    }
+  }
+  const { x, y, width, height } = frame.getBoundingClientRect();
+  return { frame: { x, y, width, height }, scrolled };
+}"""
+
+
+@contextlib.contextmanager
+def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generator[tuple[Page, str], None, None]:
+    """A stub page on screen in ``layout``: a maximized or a fullscreen window on the desktop, a pulled-out window's
+    own page, or the pinned window on a phone. Answers the shell page showing it and the window's id."""
+    if layout == "phone":
+        with _phone_client(page, server) as phone:
+            pinned_id = _pinned_window(server.base_url)["id"]
+            _phone_shows(phone, pinned_id)
+            yield phone, pinned_id
+        return
+    _land(page, server)
+    if layout == "pop-out":
+        window_id = _broadcast_op(
+            server.base_url, "open", {"app": _STUB_APP_NAME, "path": "/", "client": _client_id(page)}
+        )["window_id"]
+        yield _pop_out(page, server, window_id), window_id
+        return
+    window_id = _open_via_shortcut(page, server)
+    window = _window(page, window_id)
+    window.locator("[data-drag-handle]").dblclick()
+    expect(window).to_have_attribute("data-window-state", "MAXIMIZED")
+    if layout == "fullscreen":
+        window.locator('[data-window-control="fullscreen"]').click()
+        expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
+    yield page, window_id
+
+
+@pytest.mark.timeout(120, func_only=False)
+@pytest.mark.parametrize("layout", ["desktop", "fullscreen", "pop-out", "phone"])
+def test_a_pages_scroll_into_view_scrolls_nothing_of_the_shell_around_it(
+    tmp_path: Path, page: Page, layout: str
+) -> None:
+    """A click in an app's page that scrolls one of the page's own rows into view scrolls the page's list and no box
+    around the page, in every layout, even with something overflowing the box the page is laid in."""
+    with (
+        _running_e2e_server(tmp_path, pin=("avatar", "linked", "floating")) as server,
+        _a_stub_page_shown_in(page, server, layout) as (shell, window_id),
+    ):
+        frame = _page_frame(shell, window_id)
+        frame.evaluate(_ADD_A_SCROLL_TO_ROW_BUTTON_JS)
+        shell.evaluate(_ADD_AN_OVERFLOWING_PARKED_BOX_JS, window_id)
+        before = shell.evaluate(_SCROLLED_AROUND_A_PAGE_JS, window_id)
+        assert before["scrolled"] == [], f"scrolled before the click: {before['scrolled']}"
+
+        frame.locator("#scroll-to-row").click()
+        frame.wait_for_function("() => document.getElementById('scroll-list').scrollTop > 0", timeout=5000)
+        shell.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+
+        after = shell.evaluate(_SCROLLED_AROUND_A_PAGE_JS, window_id)
+        assert after["scrolled"] == [], f"the page's scroll into view scrolled the shell: {after['scrolled']}"
+        assert after["frame"] == before["frame"], "the page moved on screen"
+
+
 # The Imbue Studio chrome, played by a page on its own origin: it frames the shell, waits for the shell's
 # ``minds:workspace-ready``, and then posts the chat notification's ask down to it, as the Imbue Studio app does.
 _CHROME_PAGE_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Chrome</title></head><body>
@@ -3679,8 +3785,8 @@ def test_a_message_from_the_minds_chrome_reaches_the_app_that_registered_its_typ
             message_handlers=[(_FOCUS_CHAT_TYPE, _FOCUS_CHAT_HANDLER_PATH)],
         )
         with _running_e2e_server(tmp_path, extra_rows=(handler_row,)) as server:
-            port = find_free_port()
-            chrome_server = make_threaded_server("127.0.0.1", port, _chrome_app(server.base_url))
+            chrome_server = make_threaded_server("127.0.0.1", 0, _chrome_app(server.base_url))
+            port = chrome_server.port
             chrome_thread = threading.Thread(target=chrome_server.serve_forever, daemon=True)
             chrome_thread.start()
             try:

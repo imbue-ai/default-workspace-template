@@ -32,13 +32,15 @@ from app_manifest.registry_location import registry_path
 from flask import Flask
 from pydantic import Field
 from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
+from werkzeug.serving import LISTEN_QUEUE
+from workspace_backups.exports import BackupExports
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY
 from imbue.system_interface.app_context import SystemInterfaceState
 from imbue.system_interface.config import Config
 from imbue.system_interface.presence import PresenceStore
-from imbue.system_interface.presence import build_presence_sweep
+from imbue.system_interface.presence import build_presence_announcer
 from imbue.system_interface.presence import utc_now
 from imbue.system_interface.profiles import PROFILES_DIRECTORY_NAME
 from imbue.system_interface.profiles import ProfileResolver
@@ -225,6 +227,7 @@ def build_test_state(
     is started, and a POST launch wakes a stopped app (off by default, so no test parks a port or starts a
     program by accident), with the grace period and idle sweep interval given. ``workspace_environ`` is the
     environment the workspace's name is read from (none by default, so no test reads the machine's mngr records).
+    The backup lease is kept under the state directory, so no test reads the machine's ``/run``.
     """
     state_directory = shell_state_directory if shell_state_directory is not None else _fresh_shell_state_directory()
     resolved_presence_directory = (
@@ -281,20 +284,24 @@ def build_test_state(
         avatar_selection=shell.avatar_selection,
     )
     roster_announcer = build_roster_announcer(roster, resolved_broadcaster, utc_now)
-    presence_sweep = build_presence_sweep(presence, resolved_profiles, resolved_broadcaster, roster_announcer.announce)
-    resolved_profiles.add_refresh_listener(presence_sweep.announce_connected)
+    presence_announcer = build_presence_announcer(
+        presence, resolved_profiles, resolved_broadcaster, roster_announcer.announce
+    )
+    resolved_profiles.add_refresh_listener(presence_announcer.announce_connected)
     return SystemInterfaceState(
         config=resolved_config,
         shell=shell,
         is_preview=is_preview,
         static_directory=resolved_static_directory,
         presence=presence,
-        presence_sweep=presence_sweep,
+        presence_announcer=presence_announcer,
         profiles=resolved_profiles,
         roster=roster,
         roster_announcer=roster_announcer,
         roster_watch=RosterWatch(watched_paths=(), announce=roster_announcer.announce),
         workspace_name=workspace_name,
+        backup_lease_path=state_directory / "backup-operation.lease",
+        backup_exports=BackupExports(scratch_root=state_directory / "backup-export"),
     )
 
 
@@ -325,9 +332,26 @@ def stand_in_app() -> Flask:
 
 
 def find_free_port() -> int:
+    """A loopback port nothing listens on. Free only until something else binds it: a server that must serve on a
+    port picked before it starts adopts a ``listening_loopback_socket`` instead."""
     with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+@contextmanager
+def listening_loopback_socket() -> Generator[socket.socket, None, None]:
+    """A socket listening on a loopback port the OS picks, held for the block.
+
+    For a server whose port must be known before it is built: the URLs of the apps it serves beside, its own
+    config. A port picked and given back (``find_free_port``) can be handed to any bind or connect in the process
+    before the server binds it, which then fails with "Address already in use"; this one is never free until the
+    block ends. The server adopts it through ``make_threaded_server_on``.
+    """
+    with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(LISTEN_QUEUE)
+        yield listener
 
 
 def can_bind_loopback_port(port: int) -> bool:
@@ -397,13 +421,13 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     is shut down on exit.
     """
     host = "127.0.0.1"
-    port = find_free_port()
-    server = make_threaded_server(host, port, app)
+    # Bound to port 0 by the server itself: a port picked first and given back could be taken before the bind.
+    server = make_threaded_server(host, 0, app)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        _wait_until_serving(host, port)
-        yield ServedApp(host, port)
+        _wait_until_serving(host, server.port)
+        yield ServedApp(host, server.port)
     finally:
         server.shutdown()
         thread.join(timeout=5.0)

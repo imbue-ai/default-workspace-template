@@ -3,12 +3,14 @@
  * The chat root's inner frame pool: one frame per chat shown, the selected one visible and
  * the rest hidden, the frame shown longest ago destroyed past the bound (never the shown one),
  * and the pages handed the shell's handshake and driven through their embed API with their shown
- * and hidden states.
+ * and hidden states, and each new frame's transcript read started beside its page's load.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SHELL_HANDSHAKE, type ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ChatPageEmbedApi } from "../embedApi";
+import type { EventsResponse } from "../models/Response";
 import { InnerFramePool, MAX_HELD_FRAMES } from "./framePool";
+import { TranscriptPrefetch } from "./transcriptPrefetch";
 
 const HANDSHAKE: ShellHandshake = {
   clientId: "client-1",
@@ -17,11 +19,16 @@ const HANDSHAKE: ShellHandshake = {
   app: "chat",
   path: "/",
   opensLocalFiles: false,
+  opensWorkspaceSettings: false,
+  showsCoachMarks: false,
+  declinesProviderRelay: false,
   isViewing: false,
 };
 
 let container: HTMLElement;
 let pool: InnerFramePool;
+let transcripts: TranscriptPrefetch;
+let readTranscript: ReturnType<typeof vi.fn<(chatId: string) => Promise<EventsResponse>>>;
 let now = 1_000;
 
 function frames(): HTMLIFrameElement[] {
@@ -69,7 +76,9 @@ beforeEach(() => {
   vi.spyOn(Date, "now").mockImplementation(() => (now += 1));
   container = document.createElement("div");
   document.body.appendChild(container);
-  pool = new InnerFramePool(container);
+  readTranscript = vi.fn((chatId: string) => Promise.resolve({ events: [], offset: 0, total: 0, chatId }));
+  transcripts = new TranscriptPrefetch(readTranscript, () => true);
+  pool = new InnerFramePool(container, transcripts);
 });
 
 afterEach(() => {
@@ -93,6 +102,22 @@ describe("InnerFramePool", () => {
 
     pool.show(null);
     expect(visibleChatIds()).toEqual([]);
+  });
+
+  it("starts reading a chat's transcript as it creates the chat's frame, and not again on switching back", () => {
+    pool.show("agent-a");
+    pool.show("agent-b");
+    pool.show("agent-a");
+
+    expect(readTranscript.mock.calls).toEqual([["agent-a"], ["agent-b"]]);
+    expect(transcripts.take("agent-a")).not.toBeNull();
+  });
+
+  it("forgets the transcript read of a frame destroyed before its page took it", () => {
+    pool.show("agent-a");
+    pool.destroy("agent-a");
+
+    expect(transcripts.take("agent-a")).toBeNull();
   });
 
   it("destroys the frame shown longest ago past the bound, never the shown one", () => {
@@ -125,6 +150,19 @@ describe("InnerFramePool", () => {
     expect(pageA.focus).toHaveBeenCalledTimes(1);
   });
 
+  it("hands the keyboard to the shown chat when asked, and to nothing when none is shown and loaded", () => {
+    pool.show("agent-a");
+    expect(pool.focusShown()).toBe(false);
+    const pageA = loadPage("agent-a");
+
+    expect(pool.focusShown()).toBe(true);
+    expect(pageA.focus).toHaveBeenCalledTimes(1);
+
+    pool.show(null);
+    expect(pool.focusShown()).toBe(false);
+    expect(pageA.focus).toHaveBeenCalledTimes(1);
+  });
+
   it("hands no keyboard while the root itself is off screen", () => {
     pool.show("agent-a");
     const pageA = loadPage("agent-a");
@@ -151,6 +189,40 @@ describe("InnerFramePool", () => {
     expect(pool.isInnerWindow(frameA.contentWindow)).toBe(false);
   });
 
+  it("says a page is gone when its frame is destroyed, by deletion or past the bound", () => {
+    const gone: Window[] = [];
+    pool = new InnerFramePool(container, transcripts, (inner) => gone.push(inner));
+    pool.show("agent-a");
+    const windowA = frameOf("agent-a").contentWindow;
+
+    pool.destroy("agent-a");
+    expect(gone).toEqual([windowA]);
+
+    const chatIds = Array.from({ length: MAX_HELD_FRAMES + 1 }, (_, index) => `agent-${index}`);
+    pool.show(chatIds[0]);
+    const evictedWindow = frameOf(chatIds[0]).contentWindow;
+    for (const chatId of chatIds.slice(1)) pool.show(chatId);
+
+    expect(pool.heldChatIds()).toEqual(chatIds.slice(1));
+    expect(gone).toEqual([windowA, evictedWindow]);
+  });
+
+  it("says a page is gone when its frame loads, before handing the fresh page the handshake", () => {
+    const order: string[] = [];
+    pool = new InnerFramePool(container, transcripts, (inner) => {
+      if (inner === frameOf("agent-a").contentWindow) order.push("gone");
+    });
+    pool.setHandshake(HANDSHAKE);
+    pool.show("agent-a");
+
+    const page = loadPage("agent-a");
+    page.posted.mockImplementation(() => order.push("handshake"));
+    // A reload, or the page's own navigation: the frame loads again with a page that has said nothing.
+    frameOf("agent-a").dispatchEvent(new Event("load"));
+
+    expect(order).toEqual(["gone", "gone", "handshake"]);
+  });
+
   it("hands a loaded page the handshake, now or when it arrives, and tells it shown and hidden", () => {
     pool.setRootShown(true);
     pool.show("agent-a");
@@ -173,6 +245,23 @@ describe("InnerFramePool", () => {
     pool.setRootShown(true);
     expect(pageB.shown).toHaveBeenCalledTimes(2);
     expect(pageA.shown).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands every page a handshake that changed, as when the chrome says later that it opens workspace settings", () => {
+    pool.setHandshake(HANDSHAKE);
+    pool.show("agent-a");
+    const pageA = loadPage("agent-a");
+    const changed = { ...HANDSHAKE, opensWorkspaceSettings: true };
+
+    pool.setHandshake(changed);
+
+    expect(pageA.posted.mock.calls).toEqual([
+      [HANDSHAKE_MESSAGE, "*"],
+      [{ type: SHELL_HANDSHAKE, ...changed }, "*"],
+    ]);
+    // A page that loads after the change is greeted with it.
+    pool.show("agent-b");
+    expect(loadPage("agent-b").posted.mock.calls).toEqual([[{ type: SHELL_HANDSHAKE, ...changed }, "*"]]);
   });
 
   it("tells a page that loads while the root is hidden that it is hidden", () => {
