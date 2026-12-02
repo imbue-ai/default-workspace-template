@@ -23,8 +23,9 @@
  * Before the agent's turn starts, the row stands for the user's send (contract A1/A2): a send
  * waiting on the agent to come up says "Connecting to <model> on <provider>…" (the backend's
  * ``is_connecting``), or "Waking up <model> on <provider>…" when the send is starting a stopped
- * agent (``is_waking_up``, or at once for a send to a chat the snapshot shows stopped), and any other send still in flight shows the row's dot at once, captioned
- * "Sending to <harness>…" only if it is still in flight after `SENDING_LABEL_AFTER_MS`. Both
+ * agent (``is_waking_up``, or at once for a send to a chat the snapshot shows stopped), and any
+ * other send still in flight shows the row's dot at once, captioned "Sending to <harness>…" only
+ * if it is still in flight after `SENDING_LABEL_AFTER_MS`. Both
  * are the Sending state drawn on the agent's side; neither resolves anything, and both give way
  * as soon as the backend reports the turn. Once the agent's turn ends the row goes, though its
  * harness may still be closing it (Claude's Stop hooks): the reply is in, so the done mark under
@@ -182,7 +183,7 @@ export const SENDING_LABEL_AFTER_MS = 1_500;
 // Marks the row of a send still on its way to the agent, for styling and tests. Like the wake-up
 // state, not one of the server's activity states: the row stands for the user's send.
 const SENDING_STATE = "SENDING";
-// The row of a send waiting for the agent to come up (``is_connecting``).
+// The row of a send waiting for the agent to come up (``is_connecting``, or a send to a stopped chat).
 const CONNECTING_STATE = "CONNECTING";
 // The row of a turn whose message is in the transcript but which the agent has not reported working on.
 const STARTING_STATE = "STARTING";
