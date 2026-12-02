@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketing rubric</title>
+<style>
+:root { color-scheme: light dark; --fg: #16181d; --muted: #5c6370; --bg: #ffffff;
+  --panel: #f6f7f9; --line: #e3e6ea; --accent: #1c5fd6; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e6e8ec; --muted: #9aa1ad;
+  --bg: #14161a; --panel: #1c1f25; --line: #2b2f37; --accent: #74a4ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 3rem 1.25rem 6rem; background: var(--bg); color: var(--fg);
+  font: 16px/1.65 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 54rem; margin: 0 auto; }
+h1 { font-size: 2.1rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0 0 0.5rem; }
+h2 { font-size: 1.35rem; margin: 3rem 0 0.75rem; padding-top: 1.25rem;
+  border-top: 1px solid var(--line); letter-spacing: -0.01em; }
+h3 { font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+p, li { color: var(--fg); }
+table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line);
+  vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 0.8rem;
+  text-transform: uppercase; letter-spacing: 0.04em; }
+td:nth-child(n+4), th:nth-child(n+4) { text-align: right; white-space: nowrap; }
+tr:last-child td { border-bottom: none; }
+td strong { font-weight: 600; }
+blockquote { margin: 1.5rem 0; padding: 0.85rem 1.1rem; background: var(--panel);
+  border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0; }
+blockquote p { margin: 0.35rem 0; color: var(--muted); }
+code { background: var(--panel); padding: 0.1em 0.35em; border-radius: 4px;
+  font-size: 0.9em; }
+a { color: var(--accent); }
+.lede { font-size: 1.1rem; color: var(--muted); margin: 0 0 2rem; }
+@media (max-width: 40rem) { body { padding: 2rem 1rem 4rem; } table { font-size: 0.85rem; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Marketing rubric</h1>
+<p>Two deliverables: a landing page and an email. Does the pitch sell the product the
+user actually needs, in their frame – and does every claim map to something
+that shipped?</p>
+<h2>How to run it</h2>
+<p>Review the landing page in a real browser (desktop light and dark, mobile).
+Score the landing page and the email as separate passes; both open with the
+same positioning criterion, because a repositioning is a rewrite of the copy
+<strong>and</strong> the hero screenshot, not a tweak.</p>
+<p>Underlying principles drawn from public SaaS landing-page and email-copywriting
+guides (landingi, klientboost, flowout for landing pages; moosend, mailchimp
+for email).</p>
+<h2>Positioning</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Criterion</th>
+<th>What “5” means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M0</td>
+<td>Positioning fit</td>
+<td>Sells the product the user actually needs, in their frame – not an adjacent story.</td>
+</tr>
+</tbody>
+</table>
+<h2>Landing</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Criterion</th>
+<th>What “5” means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>L1</td>
+<td>Single goal, one CTA</td>
+<td>One job; the same call to action repeats (nav, hero, close).</td>
+</tr>
+<tr>
+<td>L2</td>
+<td>Headline</td>
+<td>Concise, jargon-free, benefit clear in under five seconds.</td>
+</tr>
+<tr>
+<td>L3</td>
+<td>Benefits over features</td>
+<td>Leads with what the user gets, not how it is built.</td>
+</tr>
+<tr>
+<td>L4</td>
+<td>Hero shows the product</td>
+<td>A real screenshot that <em>proves</em> the promise, not just words.</td>
+</tr>
+<tr>
+<td>L5</td>
+<td>Value proposition above the fold</td>
+<td>Unmistakable without scrolling.</td>
+</tr>
+<tr>
+<td>L6</td>
+<td>Credibility appropriate to context</td>
+<td>Real trust signals; <strong>never fabricate social proof</strong>. For an internal or single-user tool, honesty (“only what’s real”, “you curate it”) is the trust signal.</td>
+</tr>
+<tr>
+<td>L7</td>
+<td>Mobile-first</td>
+<td>Holds at 390px, call to action reachable, no overflow.</td>
+</tr>
+<tr>
+<td>L8</td>
+<td>Scannable hierarchy</td>
+<td>Eyebrows, headings, and whitespace let a skimmer get it.</td>
+</tr>
+<tr>
+<td>L9</td>
+<td>Visual craft and light/dark parity</td>
+<td>Looks intentional and correct in both themes.</td>
+</tr>
+<tr>
+<td>L10</td>
+<td>Copy specific, not clever-empty</td>
+<td>Concrete phrasing beats vague cleverness.</td>
+</tr>
+</tbody>
+</table>
+<h2>Email</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Criterion</th>
+<th>What “5” means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>Subject</td>
+<td>Honest, clear, curiosity-sparking; a few options offered.</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>Preview text</td>
+<td>Complements the subject (read the two as one ad).</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Consistency</td>
+<td>Subject, body, and call to action tell one story.</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>Opens on the problem</td>
+<td>Leads with the reader’s pain, not the feature list.</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>One CTA</td>
+<td>A single benefit-driven action, repeated at most once.</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>Signals what this is</td>
+<td>The reader knows why they are getting it.</td>
+</tr>
+<tr>
+<td>E7</td>
+<td>Scannable</td>
+<td>Short paragraphs, bolded benefit lead-ins.</td>
+</tr>
+<tr>
+<td>E8</td>
+<td>Trust</td>
+<td>The promise matches exactly what the product does.</td>
+</tr>
+</tbody>
+</table>
+<h2>Defects this rubric has actually caught</h2>
+<ul>
+<li>Both assets still selling the <em>old</em> positioning after the product’s job changed (M0 = 1); a repositioning is a rewrite of copy <strong>and</strong> the hero screenshot, not a tweak.</li>
+<li>An honest hero screenshot of an empty or degenerate state undercutting the pitch – fix the <em>product</em> (add a one-glance summary line) and/or render a representative, disclosed demo state, rather than faking the image.</li>
+<li>The guides push social proof; for a single-user tool that would be dishonest – reframe L6 as context-appropriate credibility instead of inventing numbers.</li>
+</ul>
+</main>
+</body>
+</html>
