@@ -78,18 +78,24 @@ function harness({ isShared = true, hasChannel = true }: { isShared?: boolean; h
       return port;
     },
   });
+  let letGo: () => void = () => undefined;
   const models = createSpeechModels({
     queryClient,
     chooseTransport: () => pageWorker,
     pageWorker,
     connect: connectEngineWorker,
     createChannel,
+    whenPageGoes: (listener) => {
+      letGo = listener;
+    },
   });
   /** The newest connection's port. */
   const port = (): FakePort => ports[ports.length - 1];
   const loadState = () => queryClient.getQueryState<SpeechModel>(models.loadQueryOptions(OPTIONS).queryKey);
   const progress = () => queryClient.getQueryData(models.progressQueryKey(OPTIONS));
-  return { queryClient, models, ports, port, channel, createChannel, loadState, progress };
+  /** The page is hidden for good, as when its frame is taken out of the document. */
+  const pageGoes = (): void => letGo();
+  return { queryClient, models, ports, port, channel, createChannel, loadState, progress, pageGoes };
 }
 
 /** A page an app embeds and offers its speech service to: the app's bridge is the test's to answer, and the
@@ -100,6 +106,7 @@ function studioHarness() {
   const pagePorts: FakePort[] = [];
   const channel = new FakeChannel();
   const probeDownload = vi.fn(async () => ({ isDownloaded: false, totalBytes: 66_910_619 }));
+  let letGo: () => void = () => undefined;
   const pageWorker = pageWorkerTransport({
     isShared: true,
     probeDownload,
@@ -120,7 +127,12 @@ function studioHarness() {
     pageWorker,
     connect: connectEngineWorker,
     createChannel: () => channel,
+    whenPageGoes: (listener) => {
+      letGo = listener;
+    },
   });
+  /** The page is hidden for good, as when its frame is taken out of the document. */
+  const pageGoes = (): void => letGo();
   /** The app offers its service, to whatever the page has asked of it and to each thing it asks after. */
   const offer = async (answer: { isLoaded?: boolean; downloadBytes?: number } = {}): Promise<void> => {
     studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0, ...answer });
@@ -130,7 +142,19 @@ function studioHarness() {
   const pagePort = (): FakePort => pagePorts[pagePorts.length - 1];
   const loadState = () => queryClient.getQueryState<SpeechModel>(models.loadQueryOptions(OPTIONS).queryKey);
   const progress = () => queryClient.getQueryData(models.progressQueryKey(OPTIONS));
-  return { queryClient, models, studio, pagePorts, pagePort, channel, probeDownload, offer, loadState, progress };
+  return {
+    queryClient,
+    models,
+    studio,
+    pagePorts,
+    pagePort,
+    channel,
+    probeDownload,
+    offer,
+    loadState,
+    progress,
+    pageGoes,
+  };
 }
 
 /** A surface's view of the engine's load: an observer that fetches nothing itself, and each state it was told. */
@@ -399,6 +423,7 @@ describe("discovering what the workspace's worker holds", () => {
       pageWorker,
       connect: connectEngineWorker,
       createChannel: () => null,
+      whenPageGoes: () => undefined,
     });
     let discovered: Promise<void> | null = null;
     expect(() => {
@@ -1170,6 +1195,37 @@ describe("an engine the app's speech service lets go of under a dictation", () =
   });
 });
 
+describe("a page that is going away", () => {
+  it("closes its connection to the app's engine, and should it come back asks the app anew", async () => {
+    const { models, studio, pagePorts, offer, loadState, pageGoes } = studioHarness();
+    await offer();
+    const requested = models.request(OPTIONS);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await requested;
+    // The connection may be held by a window that outlives the page, the one whose bridge the page used, and
+    // nothing there would close it.
+    pageGoes();
+    expect(studio.connection().isClosedByPage).toBe(true);
+    await settled();
+    // The page no longer knows what the engine holds, and going started nothing.
+    expect(loadState()?.data).toBeUndefined();
+    expect(studio.connects.length).toBe(1);
+    expect(pagePorts).toEqual([]);
+    // A page the browser brings back is the app's to serve still.
+    const again = models.request(OPTIONS);
+    await settled();
+    expect(studio.connects.length).toBe(2);
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await expect(again).resolves.toEqual(LOADED);
+    expect(pagePorts).toEqual([]);
+  });
+});
+
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
  *  ports and each other over a channel, both delivering as the real ones do: later, and in order. */
 function workspace() {
@@ -1218,6 +1274,7 @@ function workspace() {
       pageWorker,
       connect: connectEngineWorker,
       createChannel: () => channel,
+      whenPageGoes: () => undefined,
     });
     return {
       models,
@@ -1334,6 +1391,7 @@ describe("a page and an app's speech service, end to end", () => {
       pageWorker,
       connect: connectEngineWorker,
       createChannel: () => null,
+      whenPageGoes: () => undefined,
     });
 
     // The composer mounts: the mic is ready, and nothing is started.
