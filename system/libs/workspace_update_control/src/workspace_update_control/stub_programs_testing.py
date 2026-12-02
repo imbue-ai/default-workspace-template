@@ -23,6 +23,8 @@ if command == "list":
                 agent.get("is_primary", ""),
                 agent.get("chat_id", ""),
                 agent.get("update_dispatch_attempt", ""),
+                agent.get("recurrence_id", ""),
+                agent.get("archived_at", ""),
             )
             print("|".join(fields))
 elif command == "create":
