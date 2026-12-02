@@ -224,14 +224,14 @@ def test_trackers_publishing_at_once_each_read_the_others_sending_state(tmp_path
     flushing, holding = _tracker(flushing_dir), _tracker(holding_dir)
     flushing.enqueue("claimed", "t0")
     both_publishing = threading.Barrier(2, timeout=_RENDEZVOUS_SECONDS)
-    sending_states: dict[str, bool] = {}
-    for name, tracker, other in (("flushing", flushing, holding), ("holding", holding, flushing)):
+    is_sending_by_tracker: dict[str, bool] = {}
+    for tracker, other_name, other in ((flushing, "holding", holding), (holding, "flushing", flushing)):
 
         def read_the_other(
-            _snapshot: list[dict[str, Any]], name: str = name, other: AntigravityQueueTracker = other
+            _snapshot: list[dict[str, Any]], other_name: str = other_name, other: AntigravityQueueTracker = other
         ) -> None:
             both_publishing.wait()
-            sending_states[name] = other.is_sending()
+            is_sending_by_tracker[other_name] = other.is_sending()
 
         tracker.attach(publish=read_the_other, wake=lambda: None)
     mutations = [
@@ -245,7 +245,7 @@ def test_trackers_publishing_at_once_each_read_the_others_sending_state(tmp_path
         mutation.join(timeout=_RENDEZVOUS_SECONDS)
 
     assert not any(mutation.is_alive() for mutation in mutations)
-    assert sending_states == {"flushing": False, "holding": True}
+    assert is_sending_by_tracker == {"flushing": True, "holding": False}
 
 
 def test_take_unclaimed_does_not_void_the_flush_it_spares(tmp_path: Path) -> None:
