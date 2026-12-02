@@ -225,15 +225,17 @@ def test_trackers_publishing_at_once_each_read_the_others_sending_state(tmp_path
     flushing.enqueue("claimed", "t0")
     both_publishing = threading.Barrier(2, timeout=_RENDEZVOUS_SECONDS)
     is_sending_by_tracker: dict[str, bool] = {}
-    for tracker, other_name, other in ((flushing, "holding", holding), (holding, "flushing", flushing)):
 
-        def read_the_other(
-            _snapshot: list[dict[str, Any]], other_name: str = other_name, other: AntigravityQueueTracker = other
-        ) -> None:
-            both_publishing.wait()
-            is_sending_by_tracker[other_name] = other.is_sending()
+    def read_holding(_snapshot: list[dict[str, Any]]) -> None:
+        both_publishing.wait()
+        is_sending_by_tracker["holding"] = holding.is_sending()
 
-        tracker.attach(publish=read_the_other, wake=lambda: None)
+    def read_flushing(_snapshot: list[dict[str, Any]]) -> None:
+        both_publishing.wait()
+        is_sending_by_tracker["flushing"] = flushing.is_sending()
+
+    flushing.attach(publish=read_holding, wake=lambda: None)
+    holding.attach(publish=read_flushing, wake=lambda: None)
     mutations = [
         threading.Thread(target=flushing.begin_flush, daemon=True),
         threading.Thread(target=holding.enqueue, args=("held", "t1"), daemon=True),
