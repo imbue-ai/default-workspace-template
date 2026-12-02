@@ -48,4 +48,4 @@ Sync the environment the test runs in, then re-run it: `uv sync --all-packages` 
 
 ## A commit that fails the first time
 
-Commit again: the pre-commit hook exits non-zero when ruff reformats files.
+The pre-commit hook exits non-zero when ruff reformats files, and leaves its changes unstaged. Stage the files it changed (`git add`), then commit again.
