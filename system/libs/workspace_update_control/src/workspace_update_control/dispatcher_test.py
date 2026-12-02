@@ -1893,3 +1893,49 @@ def test_a_dispatched_recurrences_lead_is_found_by_its_id_and_never_by_the_chats
     pending = dispatcher.pending_dispatched_chat(None, agents, _IN_WINDOW)
 
     assert (pending is not None) is is_pending
+
+
+@pytest.mark.parametrize(
+    ("agents", "is_dispatched_again"),
+    [
+        # The marked recurrence's agent was archived, and the chat's live agent is another recurrence's.
+        (
+            [
+                {
+                    **listed_agent("Updates-archived", "STOPPED"),
+                    "chat_id": _UPDATES_CHAT_ID,
+                    "recurrence_id": _RUN_RECURRENCE_ID,
+                    "archived_at": "1",
+                },
+                {
+                    **listed_agent("Updates", "RUNNING"),
+                    "chat_id": _UPDATES_CHAT_ID,
+                    "recurrence_id": "recurrence-agent-other",
+                },
+            ],
+            True,
+        ),
+        # The marked recurrence's agent is live under another name.
+        (
+            [
+                {
+                    **listed_agent("my-updates", "RUNNING"),
+                    "recurrence_id": _RUN_RECURRENCE_ID,
+                }
+            ],
+            False,
+        ),
+    ],
+    ids=("archived", "renamed"),
+)
+def test_a_marked_recurrences_lead_is_the_agent_that_carries_its_id(
+    staged: StagedUpdateWorkspace,
+    agents: list[dict[str, str]],
+    is_dispatched_again: bool,
+) -> None:
+    staged.write_state("schedule.json", _schedule(**_MARK))
+    staged.set_agents(agents)
+
+    staged.tick(_IN_WINDOW)
+
+    assert (len(staged.chat_creates()) == 1) is is_dispatched_again
