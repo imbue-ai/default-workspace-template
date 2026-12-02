@@ -232,9 +232,10 @@ or permissions to tick. It cannot be combined with `login` either.
 
 When no key works, or the documented API cannot do the task, the service's own
 website may still be reachable: its pages load their data from endpoints the
-user's sign-in authorises, and those endpoints are fair game. Add a `login` object and approving the request opens a
-sign-in window; latchkey captures the credential the site sets and the gateway
-sends it with every `latchkey curl` to the domain:
+user's sign-in authorises, and those endpoints are fair game. Add a `login`
+object and approving the request opens a sign-in window; latchkey captures the
+credential the site sets and the gateway sends it with every `latchkey curl` to
+the domain:
 
 ```bash
   -d '{... "payload": {"domain": "www.example.com", "scheme": "https", "login": {"url": "https://www.example.com/login", "flow": "cookie-capture", "flow_params": {"cookieKeys": ["session"]}}}}'
