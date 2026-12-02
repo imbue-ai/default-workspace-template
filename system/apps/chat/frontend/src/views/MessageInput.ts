@@ -277,6 +277,9 @@ function composerHintKey(chatId: string): string {
 // survives even if the composer is not currently mounted -- never swallowed (contract A1a).
 const pendingComposerPrepends = new Map<string, string>();
 
+// What failed, for failureSentence's wording of a send no sentence covers.
+const SEND_WHAT_FAILED = "Your message wasn't delivered";
+
 // Added to the notice's sentence only when it offers Restart.
 const SEND_FAILURE_RESTART_SENTENCES: Partial<Record<ComposerFailureKind, string>> = {
   input_blocked: "Or restart the agent.",
@@ -439,7 +442,7 @@ addHeldSendFailedListener((chatId, messageId, detail, kind) => {
   restoreComposerDraft(chatId, held.draft);
   raiseFailureNotice(chatId, {
     title: "Couldn't send your message",
-    describe: (failed) => plainFailureLines(failed, "Your message wasn't delivered"),
+    describe: (failed) => plainFailureLines(failed, SEND_WHAT_FAILED),
     error: detail,
     kind: sendFailureKindOf(kind),
   });
