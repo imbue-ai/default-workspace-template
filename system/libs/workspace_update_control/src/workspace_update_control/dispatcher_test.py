@@ -2167,3 +2167,33 @@ def test_a_recurrence_call_waits_longer_than_the_chat_app_can_take_to_answer_it(
     assert call["answer"] == STAGED_UPDATE_RECURRENCE
     assert len(bounds) == 1
     assert bounds[0] > _CHAT_APP_LONGEST_RECURRENCE_ANSWER_SECONDS
+
+
+_NO_ANSWER = ScriptedToolAnswer(
+    exit_code=1, stderr="The chat app gave the recurrence no answer: 503\n"
+)
+_CHAT_APP_GONE = ScriptedToolAnswer(
+    exit_code=2, stderr="The chat app cannot take the recurrence: gone\n"
+)
+_BUSY = recurrence_answer(reason="busy", detail="The chat is working.")
+
+
+def test_a_recurrence_that_got_no_answer_is_asked_again_under_the_same_id_and_one_that_got_an_answer_is_not(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A call that got no answer may have started the recurrence, and the same request id gets its answer."""
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([_NO_ANSWER, _BUSY, _BUSY])
+
+    staged.tick(_IN_WINDOW)
+    unanswered = staged.read_state("schedule.json")
+    staged.tick(_IN_WINDOW + 60)
+    staged.tick(_IN_WINDOW + 120)
+
+    assert (
+        unanswered is not None and unanswered["pending_skip_reason"] == "DISPATCH_FAILED"
+    )
+    first, repeat, after_answer = _request_ids(staged)
+    assert repeat == first
+    assert after_answer != repeat
+    assert staged.chat_creates() == []
