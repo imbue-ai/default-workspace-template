@@ -6,8 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "app-manifest",
-    "app-schema",
+    "imbue-app-sdk",
     "chat-background-tasks",
+    "onboarding-activity",
     "concurrency-group",
     # Tells a write the full disk refused apart from other failures, and the line the user is told.
     "disk-headroom",
@@ -43,7 +44,7 @@ license = {text = "FCL-1.0-MIT"}
 
 [dependency-groups]
 dev = [
-    "app-schema[testing]",
+    "imbue-app-sdk[testing]",
     "playwright>=1.40",
     "pytest-playwright>=0.4",
     "pytest>=9.0",
@@ -62,6 +63,8 @@ dev = [
     # The shell, for the two-process fixture the e2e suite and the system tests boot (the
     # chat is framed by the shell, so a chat page can only be driven through it).
     "system-interface",
+    # The Onboarding checklist app, which the e2e suite serves beside the shell and the chat.
+    "onboarding-checklist",
     # The stdlib-only scripts whose copies of this package's wire constants the tests pin.
     "workspace-scripts",
     "update-self-skill",

@@ -2,7 +2,6 @@
 
 import traceback
 
-from app_schema.routes import error_response
 from disk_headroom.full import DISK_FULL_HTTP_STATUS
 from disk_headroom.full import DISK_FULL_MESSAGE
 from disk_headroom.full import is_disk_full_error
@@ -10,6 +9,8 @@ from flask import Response
 from flask import request
 from loguru import logger
 from werkzeug.exceptions import HTTPException
+
+from imbue.app_sdk.routes import error_response
 
 
 def handle_unhandled_exception(exc: Exception) -> Response | HTTPException:
