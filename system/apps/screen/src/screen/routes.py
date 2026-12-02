@@ -21,15 +21,17 @@ from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import merge_route_tables
-from app_schema.api_schema import register_api_schema_route
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import merge_route_tables
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.identity import is_loopback_address
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from screen.api_models import AcquireAnswer
 from screen.api_models import AcquireRequest
 from screen.api_models import ActivatedAnswer
@@ -67,8 +69,10 @@ from screen.errors import ScreenNotRunningError
 from screen.errors import WindowToolError
 from screen.identity import AGENT_ID_HEADER
 from screen.identity import AGENT_NAME_HEADER
-from screen.identity import IDENTITY_HEADER
-from screen.identity import parse_identity_header
+from screen.owner_gate import LOOPBACK_ONLY_REFUSAL
+from screen.owner_gate import OwnerGate
+from screen.owner_gate import install_owner_gate
+from screen.owner_gate import is_loopback_request
 from screen.primitives import APP_DESCRIPTION
 from screen.primitives import APP_DISPLAY_NAME
 from screen.primitives import AgentId
@@ -82,6 +86,7 @@ from screen.route_guards import VISITOR_REFUSAL
 from screen.route_guards import describe_controller_refusal
 from screen.route_guards import describe_visitor_refusal
 from screen.route_guards import is_owner_request
+from screen.route_guards import request_identity
 from screen.route_guards import session_id_from_request
 from screen.service import DEFAULT_SCREENSHOT_QUALITY
 from screen.service import ScreenService
@@ -126,6 +131,9 @@ _OWNER_ONLY_PATH_PREFIXES: Final[tuple[str, ...]] = (
     OPEN_URL_PATH,
     "/browsers",
 )
+# In gate mode the owner session belongs to someone outside the sandbox, who is given the display and nothing that
+# runs a command they name: these answer loopback alone there.
+_GATED_LOOPBACK_ONLY_PATH_PREFIXES: Final[tuple[str, ...]] = ("/api/run",)
 # Rules under an owner-only prefix that the lease arbitrates instead (a session in control, or the owner).
 _LEASE_ARBITRATED_RULES: Final[frozenset[str]] = frozenset({CANCEL_PENDING_URL_RULE})
 # The multipart fields of a drop and of a pasted image, beside ``session_id``.
@@ -180,8 +188,8 @@ def _error(detail: str, status: int) -> Response:
     return error_response(detail, status)
 
 
-def _is_owner_only_path(path: str) -> bool:
-    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in _OWNER_ONLY_PATH_PREFIXES)
+def _is_under_any(path: str, prefixes: tuple[str, ...]) -> bool:
+    return any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes)
 
 
 def _control_answer(is_ok: bool, control: dict[str, Any]) -> Response:
@@ -202,22 +210,34 @@ def _cap_request_body(max_bytes: int) -> None:
     request.max_content_length = max_bytes
 
 
-def _is_loopback_request() -> bool:
-    return request.remote_addr in ("127.0.0.1", "::1")
-
-
-def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) -> Flask:
+def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy, owner_gate: OwnerGate | None) -> Flask:
+    """The service's routes behind the request guard every app installs; with ``owner_gate`` (gate mode) the gate
+    stands in the guard's place, and every route, the WebSockets and the neko proxy included, admits only loopback
+    and the owner session."""
     app = Flask(__name__, static_folder=None)
     app.config["SOCK_SERVER_OPTIONS"] = {"ping_interval": 25}
     sock = Sock(app)
 
-    # the owner gate
+    # No proxy stamps a gated Screen's requests, so the guard would refuse every one a tunnel brings, and would
+    # read a header the client set itself: the gate decides in its place.
+    if owner_gate is None:
+        install_request_guard(app, exempt_rules=frozenset())
+    else:
+        install_owner_gate(app, owner_gate)
+
+        @app.before_request
+        def refuse_commands_from_beyond_loopback() -> ResponseReturnValue | None:
+            if _is_under_any(request.path, _GATED_LOOPBACK_ONLY_PATH_PREFIXES) and not is_loopback_request():
+                return _error(LOOPBACK_ONLY_REFUSAL, HTTP_FORBIDDEN)
+            return None
+
+    # the visitor gate
 
     @app.before_request
     def refuse_visitors_on_owner_routes() -> ResponseReturnValue | None:
         if request.url_rule is not None and request.url_rule.rule in _LEASE_ARBITRATED_RULES:
             return None
-        if _is_owner_only_path(request.path) and not is_owner_request():
+        if _is_under_any(request.path, _OWNER_ONLY_PATH_PREFIXES) and not is_owner_request():
             return _error(VISITOR_REFUSAL, HTTP_FORBIDDEN)
         return None
 
@@ -325,9 +345,8 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
     def create_session() -> ResponseReturnValue:
         """Log the requester in to neko as a session named from ``X-Imbue-Identity`` (a header-less request is the
         owner); answers the session id, its token and name, and whether it is the owner's."""
-        identity = parse_identity_header(request.headers.get(IDENTITY_HEADER))
         try:
-            session = service.create_session(identity)
+            session = service.create_session(request_identity())
         except ScreenNotRunningError as e:
             service.ensure_started()
             return _error(str(e), HTTP_SERVICE_UNAVAILABLE)
@@ -411,7 +430,7 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
     @app.post("/api/screen-size")
     def screen_size() -> ResponseReturnValue:
         """Resize the Screen to the controller's stage size (``width`` and ``height`` in CSS pixels); a report from a
-        session that does not control the Screen is not applied."""
+        session that does not control the Screen, or any report while the Screen's size is fixed, is not applied."""
         body = parse_request_body(ScreenSizeRequest)
         width, height = body.width, body.height
         if service.stack.lifecycle != Lifecycle.RUNNING:
@@ -427,11 +446,18 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
             refusal = describe_visitor_refusal(service, session_id)
             if refusal is not None:
                 return _error(refusal, HTTP_FORBIDDEN)
-        if session_id is not None and not service.is_controller_session(session_id):
+        reason: str | None = None
+        if service.display_settings.fixed_size is not None:
+            reason = "fixed size"
+        elif session_id is not None and not service.is_controller_session(session_id):
+            reason = "not the controller"
+        else:
+            pass
+        if reason is not None:
             return model_response(
                 ScreenSizeAnswer(
                     applied=False,
-                    reason="not the controller",
+                    reason=reason,
                     screen_size=ScreenSizeDocument.model_validate(current.model_dump()) if current else None,
                 )
             )
@@ -599,7 +625,7 @@ def build_app(service: ScreenService, static_directory: Path, proxy: NekoProxy) 
     def stopped() -> ResponseReturnValue:
         """The watcher's notification that a member of the stack exited (loopback only): the service records the stop
         with its reason."""
-        if not _is_loopback_request():
+        if not is_loopback_address(request.remote_addr):
             return _error("loopback only", HTTP_FORBIDDEN)
         body = parse_request_body(StoppedNotification)
         member = body.member.strip() or "a member"

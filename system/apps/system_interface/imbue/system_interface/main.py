@@ -19,7 +19,7 @@ from imbue.system_interface.config import Config
 from imbue.system_interface.config import load_config
 from imbue.system_interface.presence import DEFAULT_PRESENCE_DIRECTORY
 from imbue.system_interface.presence import PresenceStore
-from imbue.system_interface.presence import build_presence_sweep
+from imbue.system_interface.presence import build_presence_announcer
 from imbue.system_interface.presence import utc_now
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.profiles import PROFILES_DIRECTORY_NAME
@@ -28,6 +28,7 @@ from imbue.system_interface.roster import RosterSource
 from imbue.system_interface.roster import RosterWatch
 from imbue.system_interface.roster import build_roster_announcer
 from imbue.system_interface.server import create_application
+from imbue.system_interface.shell.resource_gauge import GatewayResourceNotifier
 from imbue.system_interface.shell.state import build_shell_state
 from imbue.system_interface.shell.state_files import DEFAULT_STATE_DIRECTORY
 from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
@@ -94,6 +95,7 @@ def build_production_state(
         profiles=profiles,
         on_registry_read=app_announcement_writer.announce if app_announcement_writer is not None else None,
         is_lifecycle_enabled=not is_preview,
+        resource_notifier=None if is_preview else GatewayResourceNotifier(environ=dict(os.environ)),
     )
     workspace_name = workspace_name_source(config.system_interface_workspace_name, os.environ)
     roster = RosterSource(
@@ -101,23 +103,27 @@ def build_production_state(
         profiles=profiles,
         users=shell.users,
         share_grants=shell.share_grants,
+        share_identities=shell.share_identities,
         agent_grants=shell.agent_grants,
         agent_last_seen_path=WORKSPACE_ROOT_DIRECTORY / AGENT_LAST_SEEN_FILE,
         workspace_name=workspace_name,
         avatar_selection=shell.avatar_selection,
     )
     roster_announcer = build_roster_announcer(roster, broadcaster, utc_now)
+    presence_announcer = build_presence_announcer(presence, profiles, broadcaster, roster_announcer.announce)
+    profiles.add_refresh_listener(presence_announcer.announce_connected)
     return SystemInterfaceState(
         config=config,
         shell=shell,
         presence=presence,
-        presence_sweep=build_presence_sweep(presence, profiles, broadcaster, roster_announcer.announce),
+        presence_announcer=presence_announcer,
         profiles=profiles,
         roster=roster,
         roster_announcer=roster_announcer,
         roster_watch=RosterWatch(
             watched_paths=(
                 shell.share_grants.share_grants_path,
+                shell.share_identities.share_identities_path,
                 shell.agent_grants.agent_grants_path,
                 roster.agent_last_seen_path,
             ),
@@ -160,8 +166,12 @@ def main() -> None:
     # they are started; ``build_application`` only constructs, so tests that build an app never
     # start them.
     state.shell.start()
-    state.presence_sweep.start()
+    state.presence_announcer.start()
     state.roster_watch.start()
+    # A shell that was restarted under a backup's download left the download's scratch space behind. A preview
+    # runs beside the live shell, whose download it must not disturb.
+    if not state.is_preview:
+        state.backup_exports.remove_leftovers()
 
     # Tear down the broadcaster, the inventory, and the lifecycle manager (which lets go of
     # every parked port) on exit. ``atexit`` covers a normal return; the signal handlers cover

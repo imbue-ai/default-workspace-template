@@ -58,6 +58,11 @@ STYLE_GUIDE_DIR = "system/apps/style_guide"
 
 STYLE_GUIDE_FRONTEND_DIR = f"{STYLE_GUIDE_DIR}/frontend"
 
+# The Onboarding checklist app, whose bundle its own server serves from inside its package.
+ONBOARDING_CHECKLIST_DIR = "system/apps/onboarding_checklist"
+
+ONBOARDING_CHECKLIST_FRONTEND_DIR = f"{ONBOARDING_CHECKLIST_DIR}/frontend"
+
 # The frontends' shared library (source only: each app's build compiles what it imports) and
 # the npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
 FRONTEND_LIB_DIR = "system/libs/workspace_ui"
@@ -78,6 +83,7 @@ NPM_MANIFEST_PATHS = frozenset(
         f"{ROUTINES_FRONTEND_DIR}/package.json",
         f"{SCREEN_FRONTEND_DIR}/package.json",
         f"{STYLE_GUIDE_FRONTEND_DIR}/package.json",
+        f"{ONBOARDING_CHECKLIST_FRONTEND_DIR}/package.json",
         f"{FRONTEND_LIB_DIR}/package.json",
     }
 )
@@ -100,6 +106,7 @@ FRONTEND_SOURCE_DIRS = (
     ROUTINES_FRONTEND_DIR,
     SCREEN_FRONTEND_DIR,
     STYLE_GUIDE_FRONTEND_DIR,
+    ONBOARDING_CHECKLIST_FRONTEND_DIR,
     FRONTEND_LIB_DIR,
 )
 
@@ -174,6 +181,12 @@ SCREEN_STATIC_DIR = f"{SCREEN_DIR}/src/screen/static"
 SCREEN_FRONTEND_BUILD_INDEX = f"{SCREEN_STATIC_DIR}/index.html"
 STYLE_GUIDE_STATIC_DIR = f"{STYLE_GUIDE_DIR}/src/style_guide_app/static"
 STYLE_GUIDE_FRONTEND_BUILD_INDEX = f"{STYLE_GUIDE_STATIC_DIR}/index.html"
+ONBOARDING_CHECKLIST_STATIC_DIR = (
+    f"{ONBOARDING_CHECKLIST_DIR}/src/onboarding_checklist/static"
+)
+ONBOARDING_CHECKLIST_FRONTEND_BUILD_INDEX = (
+    f"{ONBOARDING_CHECKLIST_STATIC_DIR}/index.html"
+)
 
 
 class FrontendBundle(NamedTuple):
@@ -238,6 +251,13 @@ FRONTEND_BUNDLES = (
         STYLE_GUIDE_STATIC_DIR,
         STYLE_GUIDE_FRONTEND_BUILD_INDEX,
     ),
+    FrontendBundle(
+        "onboarding_checklist",
+        "onboarding_checklist_bundle",
+        ONBOARDING_CHECKLIST_FRONTEND_DIR,
+        ONBOARDING_CHECKLIST_STATIC_DIR,
+        ONBOARDING_CHECKLIST_FRONTEND_BUILD_INDEX,
+    ),
 )
 
 # The identity stamp each frontend build writes into its bundle: the git tree
@@ -276,6 +296,7 @@ DEFAULT_WORKSPACE_URL = "http://127.0.0.1:8000"
 APPS_REGISTRY_PATH = "data/.state/apps.toml"
 
 # The registration script every supervised app's program line runs; ``--remove`` drops a row.
+# own-process: other-tree -- update-self's staged copy runs the workspace tree's registration script
 FORWARD_PORT_SCRIPT = "system/scripts/forward_port.py"
 
 ENV_WORKSPACE_URL = "MINDS_WORKSPACE_SERVER_URL"

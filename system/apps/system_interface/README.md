@@ -54,7 +54,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - `/api/health`: `{"status", "is_frontend_built"}`, the probe the update
   apply and the preview flow poll.
 - `GET /api/schema`: the OpenAPI document of the shell's routes, built from its
-  url map (`system/libs/app_schema`); the manifest's `api_schema_path`.
+  url map (the app SDK, `imbue.app_sdk`); the manifest's `api_schema_path`.
 - `/_static/app_contract.js` and `/_static/context_menu.js`: the browser-side
   contract module and the element context menu module (sources in
   `system/libs/workspace_ui/src/app_contract.ts` and `context_menu.ts`), built
@@ -75,7 +75,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (`/api/client-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
-  (`/api/clients/<client>/shown`), the backdrop size a client's desktop layout
+  (`/api/clients/<client>/shown`, which only the phone layout posts, so the
+  owner's report also sets the `phone_layout_used` marker), the backdrop size a client's desktop layout
   draws in (`/api/clients/<client>/viewport`), the avatar (`/api/avatars`,
   `/api/avatars/<id>/image.svg|source.svg|icon.png`, `/api/avatar-selection`; the
   registration `POST /api/avatars` is loopback-only), the embedder-message
@@ -101,8 +102,55 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   owner's "everywhere" save also `unsent.json`, delivered to the account
   through the latchkey gateway's `minds-workspaces-account-settings` verb,
   whose first use files one permission request). Every save, and a watch on
-  the account's profile snapshot (`data/.state/profile/account.json`, written
-  from outside the workspace), says `keybindings_changed`.
+  the account's profile snapshot (`data/.state/profile/account.json`, which a
+  client writes through the profile route below), says `keybindings_changed`.
+- The workspace routes (`/api/workspace/...`, contracts section 5.7; the code
+  is `workspace_routes.py`): the state a workspace owns, read and changed by a
+  client outside it where a client used to run a command in the workspace.
+  `GET /api/workspace/status` names the version of the checkout, every
+  operation the shell has a route for, the template's compatibility number
+  (`WORKSPACE_COMPATIBILITY`, raised only by a change an older client could not
+  work with), and whether the workspace's boot applied the initial data it was
+  handed at create (`initial_data`, read from `workspace_initial_data`); a
+  client calls a route only for an operation named there. The
+  rest are who the workspace is shared with and which of its apps can be
+  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  timezone (`profile`, `timezone`), the backups (`backups`, which answers where
+  they go, how the workspace's own setup of them stands, how the backup runs
+  stand and how often they run;
+  `backups/destination`, which names where they go; `backups/credentials`,
+  which answers the credentials in use to the owner alone;
+  `backups/verification`; `backups/runs`, which asks the backup service for a
+  backup now; `backups/settings`, which sets how often backups run;
+  `backups/snapshots`, which lists the backups at the destination in use; and
+  `backups/export`, where a `POST` reserves the download of one backup and a
+  `GET` streams it as a zip), the updates
+  (`update`, which answers what an update is doing as the workspace works it
+  out when asked, and `update/start|schedule|skip|dismissals|settings`,
+  whose writes each answer that state as they left it), and
+  what a client with no backend of its own reads from the shell: the two
+  suggestion switches (`suggestions`), the workspace's apps with each one's
+  icon markup (`apps`), and the image its first desktop wears (`wallpaper`,
+  204 when that is the theme's default), and what such a client sends a chat
+  (`chats/<chat id>/message`, for the owner alone). The
+  update settings name the release channel the workspace follows and when it
+  arms its own updates, the workspace's own hours among them, and a start or
+  a schedule that names no version takes
+  the one that channel is on. What each one does lives in a library
+  (`share_grants`, `workspace_profile`, `workspace_backup_setup`,
+  `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
+  whichever registered app names a `suggestion_settings_path`, and the shell
+  passes a read and a write there over loopback
+  (`shell/suggestion_settings.py`), naming no app. A message for a chat is
+  passed the same way to whichever registered app names a `chat_message_path`
+  (`shell/chat_messages.py`), with the identity the request arrived under, and
+  what that app answers is passed back under its status. A preview shell names
+  no operation and refuses every route that changes the workspace.
+  `workspace_routes_api.json` beside this file is the description of these
+  routes a client is checked against: a test regenerates it from the route
+  table and fails when the two differ, and holds it to every copy under
+  `workspace_routes_api_frozen/`, so a route a released client calls keeps
+  taking that client's requests and answering what it reads.
 - The home-screen tile: `/apple-touch-icon.png` and `/manifest.webmanifest`,
   from the selected avatar design and the workspace's name, which also titles
   the page.
@@ -110,30 +158,74 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (`/api/roster`): who is connected right now, with their identity and
   profile, and everyone who may be here (see "Who is here").
 - The show-around tour's record (`GET` and `POST /api/tour`, `{"is_seen",
-  "resume_index"}`): whether the tour of the desktop
-  (`frontend/src/model/tourCards.ts`) has run in this workspace, and the card it
-  resumes at. A new workspace (one the bootstrap marked with `offer_tour` on its
+  "resume_index", "is_finished"}`): whether the tour of the desktop
+  (`frontend/src/model/tourCards.ts`) has run in this workspace, the card it
+  resumes at, and whether it has nothing left to show. A tour that waits to
+  resume is not finished. A record written with `is_finished` true also sets
+  the `tour_finished` marker (see the state paragraph below), which outlives
+  a later record that asks for the tour again. A new workspace (one the bootstrap marked with `offer_tour` on its
   first boot) runs it by itself the first time its agent goes to work (so the
   owner learns the product while waiting for a reply; the page's
   `tour_start_ms` query parameter makes it wait for a task that is taking a
   while instead); the agent answering interrupts it, and the next time the
-  agent works it resumes from the card that would have come next. The
+  agent works it resumes from the card that would have come next. An agent
+  is at work while the avatar's status says so or a page the shell frames
+  does (`frontend/src/model/agentWorking.ts`): the status follows mngr's
+  agent events, which are prompt only for an agent that reports its activity
+  there, and a page says `shell:agent-working {isWorking}` when an agent
+  starts or stops working in what it shows. The shell keeps each page's last
+  word, and drops it when the page's frame loads again or its window goes;
+  a message with no boolean is dropped. The tour neither begins nor resumes
+  by itself while a page says the workspace's first conversation is still
+  following its script (`shell:first-conversation-step {isPending}`, kept and
+  dropped per page the same way): when a page says that conversation is over
+  the tour begins right then if an agent is already at work, and with the
+  next work otherwise, while a word dropped with its page only stops holding
+  it. The
   launcher's "Show me around" row runs it again from the first card any time.
   A card about a control of the Imbue Studio chrome asks the chrome to ring it
   (`minds:highlight-chrome`); the chat card's Next snaps the pinned chat to the
-  right half of the desktop, revealing the shortcuts.
+  right half of the desktop, revealing the shortcuts. The page records the
+  tour as finished when Done on the last card or Exit walkthrough is pressed,
+  and the owner's page does so for a record that reads seen with nothing to
+  resume, when it is a page the tour could begin on (the desktop layout, not a
+  pulled-out window). The last card tells the user to click the entries of
+  the onboarding checklist. As that card shows, and when Exit walkthrough is
+  pressed on a card before it, the page relays `onboarding:show-checklist` to
+  whichever app registered it and puts the window that opens down the left of
+  the desktop (30% of its width, 85% of its height), in front, with no other
+  window moved (`frontend/src/store/tourActions.ts`, and the store's
+  `showRegisteredPageAt`); the shell holds the message's type, never an app's
+  name, nothing happens when no app registered it, and a relay that fails is
+  logged to the console with no notice.
+- A coach card for a page that asks (`shell:show-coach-card`, with exactly one
+  place): the page's words (a paragraph per blank line, bold between a pair
+  of `**`) and a Got it button, under the control of the Imbue
+  Studio chrome it names (`chromeAnchor`: at the left end of the title bar
+  for the workspace's name, at the right end for every other control), which
+  the chrome rings until the card goes, or popping out of the agent's avatar (`target: "avatar"`), whose
+  window the shell first brings forward. It is drawn in the tour's box: while
+  the tour shows nothing, in place of a coach card that is up, and in place of
+  the tour's last card or its exit badge, which it closes as that card's own
+  button would. During any other tour card, or the pause notice, it is
+  dropped, and it gives way to a tour that starts. The phone layout and a
+  pulled-out window's own shell draw no such box, so a request there is
+  dropped. A text that is empty or longer than 500 characters, or a place
+  that is not exactly one the shell knows, is dropped. The shell names no app
+  here: the words come from the page.
 - The WebSocket (`/api/ws`): `apps_updated`, `desktops_updated`,
   `presence_updated`, `roster_updated`, `placements_updated`, `active_desktop_changed`,
   `client_entries_changed`, `avatar_status`, `avatar_selection_changed`,
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, and where it resumes), `offer_tour` (the bootstrap's mark on a new workspace, without which the tour never starts by itself),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, and whether it is finished), `offer_tour` (the bootstrap's mark on a new workspace, without which the tour never starts by itself),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
-`default_shortcuts_offered.json` (the apps whose default shortcut the shell
-has offered), `placements/<desktop>/<client>.json`,
+`default_shortcuts_offered.json` (the default shortcuts the shell has
+offered), `placements/<desktop>/<client>.json`,
 `window_paths/<client>.json` (a client's own paths for independent windows),
 `clients.json`, `users.json` (the desktop made for each visiting user),
+`visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
 `avatar_selection.json`, and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
 reads). Wallpapers are listed from `static/wallpapers/` (bundled) and
@@ -142,6 +234,14 @@ an agent registers live in `data/.apps/system_interface/avatars/catalog.json`
 beside the seven bundled ones (`docs/system/avatar-designs.md`). Presence lives
 beside it under `data/.state/presence/` (`--presence-dir`): the per-user files
 and the profile cache.
+
+The shell also sets two of the workspace's onboarding markers, the one-way
+records under `data/.state/onboarding_activity/` of what the owner has already
+done (`system/libs/onboarding_activity`): `tour_finished`, whenever the tour
+record is written finished, and `phone_layout_used`, whenever the owner's
+client reports what its phone layout shows. A visitor's report sets nothing.
+A marker that cannot be written is logged and does not fail the request. The
+shell only writes them; what reads them is each reader's own business.
 
 ### The desktop model
 
@@ -166,15 +266,20 @@ and the profile cache.
   any chat is busy on a background task that will wake its agent) and pushes
   `avatar_status` on change.
 - **State files**: a fresh workspace gets one desktop, `Home`, seeded from
-  every registered app's default shortcut (its `default_shortcut`, else, for
-  an app a program runs, its first launch path taking no text and no mention,
-  or its first when every one takes one) on the first read after the registry
-  has been read.
-  An app that registers later has its default shortcut added to every
-  desktop once, on the registry change and on every read;
-  `default_shortcuts_offered.json` lists the apps offered so far, so a
-  shortcut the user removed stays removed. A client record holds the client's
-  active desktop, when it was last seen, and the user it last arrived as;
+  every registered app's default shortcuts (each `default_shortcut` it
+  declares, else, for an app a program runs, its first launch path taking no
+  text and no mention, or its first when every one takes one; none for an app
+  whose manifest says `seeds_shortcuts = false`, which is in the launcher
+  only) on the first read after the registry has been read.
+  A default shortcut not yet offered (an app that registers later, or a
+  further one an app comes to declare) is added to every desktop once, on the
+  registry change and on every read; `default_shortcuts_offered.json` lists
+  the `(app, launch)` targets offered so far, so a shortcut the user removed
+  stays removed. The same pass drops the shortcuts of an app no registry row
+  names (an app a release retired, whose row the update removed), and takes
+  those shortcuts off the record so they are offered again if it comes back.
+  A client record holds the client's active desktop, when it was last seen,
+  and the user it last arrived as;
   clients unseen for a while are pruned with their placement files.
   `users.json` holds the desktop made for each visiting user (see "Who is
   here").
@@ -196,7 +301,7 @@ and the profile cache.
   and the stamp it was based on; a save over a newer arrangement is refused
   with 409 and the browser refetches. `GET /api/inventory` is
   `{desktops, apps, clients}`, each `app` carrying its `launch_paths`,
-  `default_shortcut`, and `is_running`.
+  `default_shortcuts`, and `is_running`.
 - **The op route** (`shell/desktop_routes.py`, over the request models of
   the `workspace_layout` library's `ops`): an op is `{op, args, requester}`,
   the requester `{app, marker}` or null; `self` names the requester's app's
@@ -237,9 +342,23 @@ through `relay.ts`). A solo page hands on its apps' messages but never the
 chrome's, which the main window's page already relays. A `path` handler has the
 message posted to the route it named; a `show` handler has the shell build the
 page its template names from the message's fields and show it through the op
-route's `show` below, in-process. A message some app did not take becomes a
-notice carrying that app's reason, and a page shown while the client has only
-pop-outs open becomes a notice to reopen the main window. The shell's page
+route's `show` below, in-process; when the handler sets `reload_when_raised`
+and the show raised a window already at that page, the shell then refreshes
+that window. The page saves a layout change still waiting to be saved (the
+raise of the window whose page was clicked) before it hands a message on, so a
+window a handler brings forward ends in front of it. A message some app did
+not take becomes a notice carrying that app's reason, and a page shown while
+the client has only pop-outs open becomes a notice to reopen the main window. The shell's page
+announces `reportsChatOnScreen` to the chrome, promising the
+`minds:chat-on-screen` a chat's own page sends once its transcript is drawn in
+a window on screen, and `reportsProviderChooserOnScreen`, promising the
+`minds:provider-chooser-on-screen` the chat root sends once its provider
+chooser is drawn there (and that a `minds:focus-chat` with no `chatId` brings
+the chat root up, so the chooser can open on a workspace with nothing signed
+in before any chat exists), both of which the relay forwards up with the
+other `minds:` messages. The second is `true` only when the vendored embed
+contract is v16 or later, since an older one drops a `minds:focus-chat` with
+no `chatId` before the shell sees it. The shell's page
 also opens links itself: it announces `opensLinks` and `opensCustomSchemeLinks`
 to the chrome and opens a `minds:open-link` (a popup Imbue Studio turned back
 into the workspace) or a
@@ -278,7 +397,7 @@ The **inventory** (`shell/inventory.py`) watches the registry, probes each
 app's liveness (supervisord for rows with a `program`, a TCP connect
 otherwise) on a periodic sweep, and pushes the diffed result to every browser
 as `apps_updated`. That is all it knows of an app: its row (display name,
-icon, launch paths, default shortcut, launcher rank, message handlers) and
+icon, launch paths, default shortcuts, launcher rank, message handlers) and
 whether it is running.
 The page learns the apps from `GET /api/inventory` right after it arrives (one
 read for the desktops, the apps, and the clients), so it never draws a
@@ -336,7 +455,14 @@ Every request that reaches the shell carries the requester's identity in the
 workspace the account's `user_id` and `email`, and for a visiting agent its
 `agent_id`, `agent_name`, and `granter`. A present header that does not
 parse is refused with 400 on every route; only a missing or blank one reads as
-the owner of a workspace that has not shared. Nothing more: what to call an
+the owner of a workspace that has not shared, and only from loopback under a
+loopback `Host`, since the workspace's own browser is on loopback too; a
+request a browser marks as a page of another origin's is refused with 403
+before any route runs, other than a GET or HEAD navigation, the two browser-side
+modules served to other origins on purpose, and the workspace routes
+(`/api/workspace/...`) for the hosted web client's page, which is admitted to
+them when the share gateway marks the identity `is_from_web_client` (the
+request guard every app installs, `imbue.app_sdk.request_guard`). Nothing more: what to call an
 account and what it looks like is its profile, which the shell fetches from
 imbue_cloud (below). The shell page posts `/api/presence/heartbeat` every 30
 seconds while the tab is visible, once immediately when it becomes visible,
@@ -378,17 +504,29 @@ connect, with every `presence_updated`, whenever a heartbeat moves a person's
 newest input time, and whenever one of its files changes -- a burst of file
 events announced once, a second later, and a document equal to the last one
 pushed never pushed again): the owner first, then every account the workspace-level grants of
-`data/.secrets/share_grants.toml` name, then every invited email still in
-them, then every visiting agent of `data/.secrets/agent_access/grants.toml`
-(both parsed by the `share_grants` library the gateway parses them with), and
-the workspace's own agent last, named after the workspace and pictured by the
-selected avatar. Each entry carries its key, kind, name, picture, email, the
-handle it is mentioned by (`@agent` for the workspace agent, reserved first;
-a later collision gets `-2`, `-3`, ...), its colour (one of eight, by the
-key's hash), and whether it is here: a person by their heartbeats, a visiting
-agent by the gateway's `data/.state/agent_access/last_seen.json`, under the
-same 70-second window. The apps read the roster from here rather than from
-its files: it is the one place names, keys, and handles are decided.
+`data/.secrets/share_grants.toml` name, then every account a workspace-level
+domain grant admitted (a domain grant names nobody, so these are the presence
+records whose email's domain the grants still name; their entries are marked
+`is_admitted_by_domain`, and a revoked domain takes them off the roster), then
+every invited email still in the grants (but for an address a person already
+listed carries, such as the owner's own, which Imbue Cloud grants a new
+workspace to), then every visiting agent of
+`data/.secrets/agent_access/grants.toml` (both documents parsed by the
+`share_grants` library the gateway parses them with), and the workspace's own
+agent last, named after the workspace and pictured by the selected avatar.
+Each entry carries its key, kind, name, picture, email, the handle it is
+mentioned by (`@agent` for the workspace agent, reserved first; a later
+collision gets `-2`, `-3`, ...), its colour (one of eight, by the key's hash),
+and whether it is here: a person by their heartbeats, a visiting agent by the
+gateway's `data/.state/agent_access/last_seen.json`, under the same 70-second
+window. A person is named from their profile, else what their last arrival
+recorded, else what the Imbue Studio desktop recorded of them when it granted
+them (`data/.secrets/share_identities.json`, written beside the grants with
+every save: the email and display name each granted account id resolved
+from, which is how someone granted but never yet here gets a name rather than
+their id), else their email's local part, else `Guest`. The apps read the
+roster from here rather than from its files: it is the one place names, keys,
+and handles are decided.
 
 **Profiles.** A user's display name and profile picture come from imbue_cloud,
 not the header: the shell (`profiles.py`) fetches `GET {broker_url}/users/<user_id>/profile`
@@ -398,11 +536,15 @@ file the Imbue Studio desktop writes while the workspace is shared (read fresh o
 every miss; no file means no profiles). Each answer, and each failure, is
 cached for 5 minutes under `data/.state/presence/profiles/<user_id>.json`, so
 a connector outage costs one failed fetch per user per 5 minutes and no
-request ever hangs or fails on it. The profile rides on each present user
-over the wire (`display_name`, `profile_picture_url`, null when there is none)
-and names a visitor's desktop on their first arrival. The picture itself is
-served from the shell's own origin, since the pages' content security policy
-admits no outside image: the roster points at
+request ever hangs or fails on it. The roster and the presence listing never
+wait on the connector at all: they answer from the cache as it stands, a stale
+entry included while the workspace is still shared, fetch what is missing or
+stale on one background thread, and announce the roster and the connected set
+again when that changed what the cache answers. The profile rides on each
+present user over the wire (`display_name`, `profile_picture_url`, null when
+there is none) and names a visitor's desktop on their first arrival. The
+picture itself is served from the shell's own origin, since the pages' content
+security policy admits no outside image: the roster points at
 `GET /api/roster/<key>/picture?v=<version>`, which fetches the bytes once from
 the profile's URL (5 second bound) and keeps them under
 `data/.state/presence/profiles/<user_id>.picture.json` until the profile names
@@ -425,13 +567,18 @@ profile is resolved before the arrival takes the state lock), seeded from the
 first desktop: its shortcuts, its wallpaper, and a new window at the path of
 each window open there. It is remembered in `users.json`, every later client
 of that user lands on it, a returning client keeps the desktop it was on (when
-it last arrived as that same user), and if it has been deleted the next
-arrival seeds another and says so. Every desktop stays shared and reachable
-from everyone's launcher; there is no private mode. The seeded desktop is
-written with the visitor's key as its owner (the multiplayer spec, section
-8.1), so their card and their overview list it as theirs; a desktop whose owner
-has since left the grants is left behind, listed in the owner's overview under
-"Left behind" so it can be viewed and deleted.
+it last arrived as that same user), and if it has been deleted, or the
+desktop under its id is no longer theirs (a desktop the owner makes later can
+take a deleted one's id), the next arrival seeds another and says so. Every
+desktop stays shared and reachable from everyone's launcher; there is no
+private mode. The seeded desktop is written with the visitor's key as its
+owner (the multiplayer spec, section 8.1), so their card and their overview
+list it as theirs (a shell older than desktop owners seeded it with none, so
+the first start of a newer one gives each ownerless desktop `users.json`
+records for a visitor that visitor's key, and marks it done in
+`visitor_desktops_adopted`); a desktop whose owner has since left the grants
+is left behind, listed in the owner's overview under "Left behind" so it can
+be viewed and deleted.
 
 ### The desktop, the taskbar, and the launcher
 
@@ -473,12 +620,15 @@ in the owner's colour around the whole desktop, the taskbar included, and a
 chip in that colour with their picture, "<Name> · <Desktop name>", and "Stop
 viewing" in place of the tray, the overview button hidden meanwhile (and the
 backdrop menu's "Show all desktops" disabled). Stop viewing goes back to the
-desktop the window came from, else the viewer's first. A viewed desktop is
-shown as its owner has it, live: the layout read is the owner's newest
+desktop the window came from, else the viewer's first, else the desktop the
+shell seeds for a visitor who has none left; when none of those is somewhere
+else to go, a toast says the window could not leave, and why (the shell did
+not answer, or the viewer has no desktop of their own to go to). A viewed
+desktop is shown as its owner has it, live: the layout read is the owner's newest
 client's written one (`?of=owner` on the placements read), refreshed on every
 `placements_updated` push for the desktop and by a slow backstop poll, and it
 is read-only from every side -- the desktop's stage (the wallpaper, the
-shortcut grid, the windows, the ghosts, the pages host) is `inert`, so nothing
+shortcut grid, the windows, the pages host) is `inert`, so nothing
 on it takes a press, a key, or focus and Tab reaches nothing inside it; the
 taskbar's entries mirror theirs without acting; the backdrop menu keeps "New
 desktop" and "Keyboard shortcuts..." (the viewer's own wherever they are) and
@@ -541,7 +691,7 @@ colour; a dashed envelope for an invited email; a monogram tile for a visiting
 agent; a neutral silhouette for the owner of a workspace that has not shared;
 faded while the entry is not here; stacked from four entries on, each
 tucked under the one before it, spread while the pointer is over them; hopping
-once when it arrives and when a bubble of its appears), the viewer's own
+once when it arrives and when it says something), the viewer's own
 picture, and the agent's avatar at 36px in its mood, attending while the pinned
 chat window is focused -- the one creature's docked home, not drawn while this
 client floats the avatar over the windows instead. Hovering
@@ -560,23 +710,28 @@ workspace name with a pencil that opens the avatar chooser, "Working" or
 person drafts a mention of them (`@<handle> `) through the first launch path of
 the machine that declares a `mention_param` (the chat app's, into the Lounge),
 into its pinned window on this desktop when there is one; clicking the agent
-runs the primary text action with nothing to send, which opens the main chat;
-clicking your own picture does nothing. The shell names no app in any of this.
+puts the avatar's pinned window on this desktop on screen on whatever chat it
+holds (restored, raised, or its pulled-out window shown, never put away), and
+only with no such window runs the primary text action with nothing to send,
+which opens the main chat; clicking your own picture does nothing. The shell
+names no app in any of this.
 
 The chat app feeds the tray over loopback: `POST /api/bubbles` with every message
-somebody sends and every turn the agent closes with text (`{"speaker", "chat_id",
-"chat_title", "text", "message_id", "mentions"}`), which the shell broadcasts as
+somebody sends, every post the agent makes into a room, and every notification a chat
+sends the user (`{"speaker", "chat_id", "chat_title", "text", "message_id", "mentions",
+"kind"}`, `kind` being `message` or `notification`), which the shell broadcasts as
 `bubble` to every window but the speaker's own clients (the clients whose records
 carry the speaker's key; the owner's under either of their keys, the account's or
 the synthetic `owner`, whichever the bubble carries; a window looking at the
 bubble's chat drops it on receipt unless it mentions the viewer); and
 `POST /api/chats-activity` with what every chat is doing (`{"chats": [{"chat_id",
 "title", "status", "kind"}]}`), kept and broadcast as `chats_activity`, and sent on
-connect once reported. A speech bubble is a rounded card hanging above the tray
-with an arrow at the speaker's entry, holding what was said, a dismiss X, and a
-click that opens the chat it was said in; it lives five seconds after its last
-change, a person's new message replaces their bubble, the agent's new message
-within its bubble's lifetime is appended (folding past three lines into "and N
+connect once reported. Every `bubble` hops its speaker's entry, but only a
+`notification` or a message that mentions the viewer raises a speech bubble. A speech
+bubble is a rounded card hanging above the tray with an arrow at the speaker's entry,
+holding what was said, a dismiss X, and a click that opens the chat it was said in; it
+lives five seconds after its last change, a person's new message replaces their bubble,
+the agent's new bubble within its bubble's lifetime is appended (folding past three lines into "and N
 more"), bubbles of different speakers stack upward in arrival order, and a mention
 of the viewer wears an accent border and stays until dismissed or its chat is
 opened (`model/Bubbles.ts`, a pure reducer; the timers are the store's).

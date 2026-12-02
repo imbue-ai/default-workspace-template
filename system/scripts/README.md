@@ -47,7 +47,12 @@ needs a directory put on `sys.path`, and each stub says which. See
 - Utility scripts: `forward_port.py` (port registry), `message_chat.py` (send a
   message to a chat by its id through the chat app, with `mngr message` as the backoff; the in-workspace
   replacement for `mngr message <agent>`; `--create` makes a new chat there
-  the same way, with `mngr create` as the backoff), `rename_chat.py` (rename the
+  the same way, with `mngr create` as the backoff; `--interrupt` first restarts
+  the chat's agent through the chat app's interrupt route, keeping its
+  conversation, resending anything queued for it and rewriting its
+  mngr-written files with the workspace's mngr unless
+  `system/config/updates.toml` turns that off, with
+  `mngr start --restart` as the backoff), `rename_chat.py` (rename the
   chat under one title to another through the chat app's rename route, for an
   app whose display name changed; the `build-app` skill runs it),
   `workspace_bare_scripts/room_agent.py` (the `room` agent type's process: it
@@ -76,13 +81,28 @@ needs a directory put on `sys.path`, and each stub says which. See
   command with one `data/.secrets/<name>.env` file's variables in its
   environment; the one sanctioned reader of that directory, which
   `agent_secrets_guard.sh` enforces -- see the `connect-external-service`
-  skill), `seed_welcome_chat.py` (open the workspace's first chat on the
-  conversation the Imbue Studio app had before the workspace existed; run through
-  `mngr exec` by the Imbue Studio app), `require_create_account.py` (the
+  skill), `backup_lease.py` (take, renew, give
+  back, read, or hold around a command the backup lease, the file under `/run`
+  that keeps two backup operations apart; the workspace's own backup setup
+  takes it, and the Imbue Studio app's restore, backup-service update and
+  backup-store migration run this through `mngr exec`), `require_create_account.py` (the
   create gate), `refresh_workspace_view.py` (rebuild the user's view after the
   interface changes).
-- Boot recovery: `minds_start_services_agent.sh`, `minds_lima_autostart.sh`.
-- The changelog gate: `workspace_scripts/check_changelog_entries.py`.
+- Boot recovery: `minds_start_services_agent.sh`, `minds_lima_autostart.sh`,
+  and `minds_container_start_hook.sh` (installed in the image as
+  `/usr/local/bin/mngr-container-start-hook`, which mngr's container
+  entrypoint runs on every container start to relaunch the services agent
+  after a restart docker made on its own; it records the restart as a
+  `container_restarted` event through
+  `workspace_bare_scripts/record_container_restart.py`).
+- The update dispatcher's tick: `update_dispatcher_tick.py`, one minute of
+  `system/libs/workspace_update_control`'s dispatcher, which the
+  `update-self-dispatch` cron line runs from the workspace root with the system
+  `python3`. The shell's update routes write that line, and so does
+  `install_update_dispatcher_cron.py`, which the bootstrap runs at every boot
+  with the directory cron reads its drop-ins from.
+- The changelog gate: `workspace_scripts/check_changelog_entries.py`. A changelog
+  consolidation branch owes no entry.
 
 Cohesive machinery lives in packages instead: the routines runner and its
 cron env wrapper in `system/libs/routines/`, the Caretaker check in

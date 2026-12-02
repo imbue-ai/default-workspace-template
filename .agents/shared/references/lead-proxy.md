@@ -28,7 +28,7 @@ and wait for one finish report use the same `await` (or the synchronous
 `create_worker.py launch-sync` wrapper) with no gate handling.
 
 ```bash
-python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Wait for the background agent" -- \
+python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Wait for the background agent" --waiter -- \
     uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py await \
     --name <WORKER_NAME> \
     --task-file <TASK_FILE>
@@ -84,7 +84,7 @@ same pressure is shed again.
 ## Diagnose worker liveness before invoking failure flow
 
 If the timeout trips without a report appearing, the worker may still be
-alive and working. Long-running stages (autofix, verify-architecture, large
+alive and working. Long-running stages (the test gate, large
 implementations) can legitimately exceed 30 minutes on a healthy worker.
 Before invoking the failure flow, check the worker session:
 
@@ -96,9 +96,9 @@ If the output shows ongoing tool use, an active spinner / "Running…" line,
 or recent timestamps within the last few minutes, the worker is alive --
 re-arm the poll with a longer timeout (e.g. `60m`) and continue. A session
 that is dead is a crash: recover the worker
-(`.agents/skills/launch-task/references/dead-worker-recovery.md`) and re-arm
+(`.agents/shared/references/lead-proxy/dead-worker-recovery.md`) and re-arm
 the poll. Only invoke the failure flow
-(`.agents/skills/launch-task/references/worker-failure.md`) if that recovery
+(`.agents/shared/references/lead-proxy/worker-failure.md`) if that recovery
 does not bring it back, the agent is wedged on the same operation for an
 extended period, or output has been static.
 
@@ -264,6 +264,7 @@ then names the revert (`.agents/shared/references/harden-contention.md`,
 On `type: status`:
 
 - `name: done` -- read its `Undeclared couplings:` and `Flaky tests:` lines
+  (and, for an app's crystallize pass, its `Phone:` and `Sharing:` lines)
   from its body, or, when that body is only "Committed on branch" or
   "Verified on branch", from the worker's last `final-creation` gate (under
   `<REPORTS_DIR>/consumed/`), which carries them instead. If it lists
@@ -274,7 +275,9 @@ On `type: status`:
   `Flaky tests:`, the worker left them unfixed: a test of a built-in suite is
   a built-in defect and goes in that same report; a test of a creation the
   workspace built goes in a regular ticket (`tk create`), so it is fixed later
-  rather than lost with the report.
+  rather than lost with the report. If its `Phone:` or `Sharing:` line names
+  something the worker could not fix, that goes in a regular ticket the same
+  way.
   Then merge the worker's branch:
   ```bash
   git merge --no-ff <WORKER_BRANCH>
@@ -313,7 +316,7 @@ On `type: status`:
   conflict manually.
 
 - `name: stuck`, or the 30m timeout tripped without a report arriving -- follow
-  `.agents/skills/launch-task/references/worker-failure.md`: surface the report
+  `.agents/shared/references/lead-proxy/worker-failure.md`: surface the report
   body (or its absence) to the user, point at the branch and worker agent, then
   stop the worker (and its sub-workers) so no process stays behind:
   ```bash
@@ -348,7 +351,7 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
 The send brings the stopped worker back in its worktree with its conversation
 intact, and `reply` blanks the `archived_at` label the stop set, so a later
 crash of it is restarted like any other
-(`.agents/skills/launch-task/references/dead-worker-recovery.md`). Then re-arm
+(`.agents/shared/references/lead-proxy/dead-worker-recovery.md`). Then re-arm
 the `await` poll and end your turn.
 
 ## When you are a worker yourself

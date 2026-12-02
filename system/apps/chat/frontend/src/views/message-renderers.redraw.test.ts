@@ -27,11 +27,14 @@ vi.mock("./SwitchDialog", () => ({ beginSwitchToAccountId: vi.fn() }));
 
 import m from "mithril";
 
+import { appendEvents } from "../models/Response";
 import type { AssistantMessageEvent, ToolResultEvent } from "../models/Response";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
+import { toggleComposerFragment } from "../models/ComposerDraft";
 import { closeProviderChooser, getUnpickableAccount } from "../models/Providers";
 import { setParticipantsForTesting } from "../models/Participants";
-import { StableAssistantMessage } from "./message-renderers";
+import { StableAssistantMessage, renderAssistantMessage } from "./message-renderers";
+import { renderAgentTurn } from "./machine-bubbles";
 
 const ACCOUNT_ID = "acct-openai";
 
@@ -79,7 +82,7 @@ beforeEach(() => {
   const event = authErrorEvent();
   const toolResults = new Map<string, ToolResultEvent>();
   m.mount(document.getElementById("root") as HTMLElement, {
-    view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1" }),
+    view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1", isStretchHead: false }),
   });
 });
 
@@ -111,7 +114,7 @@ describe("the auth-error note without a hand-cranked render", () => {
   });
 });
 
-describe("the machine-bubble header without a hand-cranked render", () => {
+describe("the agent's header without a hand-cranked render", () => {
   afterEach(() => {
     setParticipantsForTesting(null, []);
   });
@@ -127,7 +130,7 @@ describe("the machine-bubble header without a hand-cranked render", () => {
     };
     const toolResults = new Map<string, ToolResultEvent>();
     m.mount(document.getElementById("root") as HTMLElement, {
-      view: () => m(StableAssistantMessage, { event, toolResults, chatId: "chat-1" }),
+      view: () => m("div", renderAgentTurn([renderAssistantMessage(event, toolResults, "chat-1")])),
     });
     const header = (): HTMLElement | null => document.querySelector("[data-machine-header]");
     const face = (): HTMLElement | null => document.querySelector(".machine-face");
@@ -154,5 +157,46 @@ describe("the machine-bubble header without a hand-cranked render", () => {
 
     expect(header()?.textContent).toBe("Atlas");
     expect(face()?.querySelector("img")?.getAttribute("src")).toBe("/api/participants/workspace-agent/picture");
+  });
+});
+
+describe("a picker in a message without a hand-cranked render", () => {
+  const CHAT = "chat-picker";
+  const pill = (label: string): HTMLButtonElement | undefined =>
+    [...document.querySelectorAll<HTMLButtonElement>(".studio-picker-pill")].find(
+      (each) => each.textContent === label,
+    );
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("presses a pill when the draft takes its label, and goes dead once the chat is no longer waiting on it", async () => {
+    // The same event object on every redraw, as the store hands it back for an untouched message: the draft
+    // and the chat's state are what move, and the memo has to see both.
+    const event: AssistantMessageEvent = {
+      ...authErrorEvent(),
+      event_id: "ask-1",
+      is_auth_error: false,
+      is_api_error: false,
+      text: "**What do you want to use this Studio for?**\n\n<studio_category_picker/>",
+    };
+    appendEvents(CHAT, [event]);
+    store.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event, toolResults, chatId: CHAT, isStretchHead: false }),
+    });
+    expect(pill("Sales")?.disabled).toBe(false);
+    expect(pill("Sales")?.getAttribute("aria-pressed")).toBe("false");
+
+    toggleComposerFragment(CHAT, "Sales");
+    await settle();
+    expect(pill("Sales")?.getAttribute("aria-pressed")).toBe("true");
+
+    store.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "THINKING" } });
+    m.redraw();
+    await settle();
+    expect(pill("Sales")?.disabled).toBe(true);
   });
 });

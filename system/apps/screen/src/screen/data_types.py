@@ -96,23 +96,6 @@ class ConnectInfo(FrozenModel):
         }
 
 
-class RequestIdentity(FrozenModel):
-    """The requester a proxy vouched for in ``X-Imbue-Identity``: the owner flag always, the account when shared."""
-
-    # The header is cross-version wire data from the proxies; a field this build does not know must never make
-    # it unreadable.
-    model_config = ConfigDict(extra="ignore")
-
-    owner: bool = Field(description="Whether the requester is the workspace's owner")
-    user_id: str | None = Field(default=None, description="The account's user id (absent for an unshared workspace)")
-    email: str | None = Field(
-        default=None, description="The account's verified email, present exactly when user_id is"
-    )
-    name: str | None = Field(
-        default=None, description="A display name an older proxy stamps; absent from current ones"
-    )
-
-
 class NekoSecrets(FrozenModel):
     """What neko is configured with at a stack start and what the service keeps to speak to it."""
 
@@ -127,6 +110,45 @@ class ScreenSize(FrozenModel):
     width: int = Field(description="Width in pixels")
     height: int = Field(description="Height in pixels")
     rate: int = Field(description="Refresh rate in Hz")
+
+
+class VideoCodec(UpperCaseStrEnum):
+    """The codec neko encodes the WebRTC video in (spec section 8.1)."""
+
+    H264 = auto()
+    VP8 = auto()
+
+
+class VideoQuality(UpperCaseStrEnum):
+    """How the VP8 pipelines trade bandwidth for picture (spec section 8.1): ``STANDARD`` at the profile table's
+    rates, ``HIGH`` at twice the bitrate with a finer quantizer floor and a deeper rate-control buffer."""
+
+    STANDARD = auto()
+    HIGH = auto()
+
+
+class DisplaySettings(FrozenModel):
+    """What a Screen's environment decides for the service's life (spec sections 5.3, 7.1, 7.2 and 8.1): its picture
+    and video profile, its desktop session's panel and neko's ICE mode."""
+
+    video_codec: VideoCodec = Field(default=VideoCodec.H264, description="The codec of the WebRTC video")
+    video_quality: VideoQuality = Field(
+        default=VideoQuality.STANDARD, description="How the VP8 pipelines trade bandwidth for picture"
+    )
+    fixed_size: ScreenSize | None = Field(
+        default=None,
+        description="The display's one mode, which viewers' size reports do not change; None to follow them",
+    )
+    is_desktop_panel_shown: bool = Field(
+        default=True, description="Whether the desktop session runs the XFCE panel (spec section 7.1)"
+    )
+    is_ice_lite: bool = Field(
+        default=False, description="Whether neko runs ICE lite, answering connectivity checks without starting its own"
+    )
+    pinned_video_id: str | None = Field(
+        default=None,
+        description="The video profile every viewer is held on whatever the lease and input; None to choose it from them",
+    )
 
 
 class AddedMode(FrozenModel):

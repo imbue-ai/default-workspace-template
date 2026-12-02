@@ -48,6 +48,7 @@ from share_gateway.server import forwarded_client_ip
 from share_gateway.session_cookie import PARTITIONED_SESSION_COOKIE_NAME
 from share_gateway.session_cookie import SESSION_COOKIE_NAME
 from share_gateway.session_cookie import mint_session_cookie_value
+from share_gateway.testing import origins_that_look_like
 from share_gateway.testing import set_cookies_by_name
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
@@ -65,6 +66,8 @@ _APPS = [
     RegisteredApp("files", "files-files111", "127.0.0.1", 5002, is_grantable=True),
     RegisteredApp("terminal", "terminal-term1111", "127.0.0.1", 7681, is_grantable=True),
     RegisteredApp("terminal-pty", "terminal-pty-pty11111", "127.0.0.1", 7683, is_grantable=False),
+    # The machine origin, as the workspace's boot registers it.
+    RegisteredApp("machine", "machine-mach1111", "host.docker.internal", 1990, is_grantable=False),
 ]
 _LABELS = build_label_to_name(_APPS)
 _SHELL_HOST = f"system_interface-shell111.{_DOMAIN}"
@@ -72,6 +75,7 @@ _WEB_HOST = f"web-web111111.{_DOMAIN}"
 _TERMINAL_HOST = f"terminal-term1111.{_DOMAIN}"
 _FILES_HOST = f"files-files111.{_DOMAIN}"
 _PTY_HOST = f"terminal-pty-pty11111.{_DOMAIN}"
+_MACHINE_HOST = f"machine-mach1111.{_DOMAIN}"
 _AUTH_ORIGIN = f"https://{_AUTH_LABEL}.{_DOMAIN}"
 _CHROME_ORIGIN = "https://minds.imbue.com"
 
@@ -114,6 +118,7 @@ def _make_harness(
         connector_url="https://connector.example.com",
         broker_url=_BROKER_URL,
         chrome_origin=chrome_origin,
+        is_chrome_origin_refused=False,
     )
     pending_logins = PendingLoginRegistry()
     app = build_gateway_app(
@@ -818,6 +823,7 @@ def test_health_owner_detail_includes_the_service_label_map(tmp_path: Path) -> N
     body = resp.get_json()
     assert body["owner"] is True
     assert body["services"] == {name: label for label, name in _LABELS.items()}
+    assert body["auth_label"] == _AUTH_LABEL
 
 
 def test_health_visitor_detail_omits_the_service_label_map(tmp_path: Path) -> None:
@@ -830,6 +836,7 @@ def test_health_visitor_detail_omits_the_service_label_map(tmp_path: Path) -> No
     body = resp.get_json()
     assert body["owner"] is False
     assert "services" not in body
+    assert "auth_label" not in body
 
 
 def test_post_with_the_chrome_origin_is_allowed(tmp_path: Path) -> None:
@@ -891,6 +898,7 @@ def test_connect_info_answers_what_the_stack_holds_without_caching(
         connector_url="https://connector.example.com",
         broker_url=_BROKER_URL,
         chrome_origin=_CHROME_ORIGIN,
+        is_chrome_origin_refused=False,
     )
     answers: list[dict[str, object]] = [
         {"ice_servers": [], "candidates": []},
@@ -1034,3 +1042,314 @@ def test_verify_counts_the_agent_and_grants_denials_too(tmp_path: Path) -> None:
     assert _counted_keys(misconfigured_counter) == [
         ("web", REQUESTER_KIND_USER, _BOB_USER_ID, METHOD_CLASS_READ, DENIED_GRANTS_MISCONFIGURED, 1)
     ]
+
+
+_WEB_CLIENT_MARK = "is_from_web_client"
+
+
+def _owner_session(harness: _GatewayHarness) -> None:
+    harness.client.set_cookie(
+        SESSION_COOKIE_NAME, _session_cookie_for("owner@example.com", is_owner=True, user_id="user-owner-9c21")
+    )
+
+
+def test_verify_vouches_for_the_web_clients_call_to_a_workspace_route(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _owner_session(harness)
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_SHELL_HOST, method="PUT", uri="/api/workspace/profile?x=1", origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    assert resp.status_code == 200
+    assert _identity_header(resp) == {
+        "owner": True,
+        "user_id": "user-owner-9c21",
+        "email": "owner@example.com",
+        _WEB_CLIENT_MARK: True,
+    }
+
+
+def test_verify_vouches_for_a_whole_workspace_grantee_as_it_does_for_the_owner(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _install_session(harness.client, "bob@example.com")
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_SHELL_HOST, method="GET", uri="/api/workspace/status", origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    assert resp.status_code == 200
+    assert _identity_header(resp)[_WEB_CLIENT_MARK] is True
+    assert _identity_header(resp)["owner"] is False
+
+
+@pytest.mark.parametrize(
+    ("host", "uri", "origin"),
+    [
+        # Another path of the same app.
+        (_SHELL_HOST, "/api/chats", _CHROME_ORIGIN),
+        (_SHELL_HOST, "/api/workspacex/profile", _CHROME_ORIGIN),
+        # The workspace's own page, and a request that names no origin.
+        (_SHELL_HOST, "/api/workspace/profile", f"https://{_SHELL_HOST}"),
+        (_SHELL_HOST, "/api/workspace/profile", None),
+        # An app a per-app grant admits a visitor to.
+        (_WEB_HOST, "/api/workspace/profile", _CHROME_ORIGIN),
+    ],
+)
+def test_verify_vouches_for_no_other_request(tmp_path: Path, host: str, uri: str, origin: str | None) -> None:
+    harness = _make_harness(tmp_path)
+    _owner_session(harness)
+
+    resp = harness.client.get(
+        "/_auth/verify", headers=_verify_headers(host=host, method="PUT", uri=uri, origin=origin, accept="*/*")
+    )
+
+    assert resp.status_code == 200
+    assert _WEB_CLIENT_MARK not in _identity_header(resp)
+
+
+@pytest.mark.parametrize("origin", origins_that_look_like(_CHROME_ORIGIN))
+def test_verify_vouches_for_no_origin_that_only_looks_like_the_web_clients(tmp_path: Path, origin: str) -> None:
+    harness = _make_harness(tmp_path)
+    _owner_session(harness)
+
+    read = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_SHELL_HOST, method="GET", uri="/api/workspace/status", origin=origin, accept="*/*"
+        ),
+    )
+    written = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_SHELL_HOST, method="PUT", uri="/api/workspace/profile", origin=origin, accept="*/*"
+        ),
+    )
+
+    # A read is safe from any origin, and reaches the app without the word its guard admits another origin on.
+    assert read.status_code == 200
+    assert _WEB_CLIENT_MARK not in _identity_header(read)
+    assert written.status_code == 403
+    assert IDENTITY_HEADER not in written.headers
+
+
+def test_verify_never_vouches_without_a_session_it_accepted(tmp_path: Path) -> None:
+    """A program that is not a browser can send any Origin, and gains nothing by it."""
+    harness = _make_harness(tmp_path)
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_SHELL_HOST, method="PUT", uri="/api/workspace/profile", origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    assert resp.status_code == 401
+    assert IDENTITY_HEADER not in resp.headers
+
+
+def test_verify_never_vouches_when_the_share_carries_no_web_client(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path, chrome_origin="")
+    _owner_session(harness)
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(host=_SHELL_HOST, method="GET", uri="/api/workspace/status", origin="", accept="*/*"),
+    )
+
+    assert resp.status_code == 200
+    assert _WEB_CLIENT_MARK not in _identity_header(resp)
+
+
+def test_verify_never_vouches_for_a_visiting_agent(tmp_path: Path) -> None:
+    agent = AgentIdentity(agent_id="agent-1", agent_name="helper", granter="owner@example.com")
+    harness = _make_harness(tmp_path, admit_agent=lambda token, service: agent)
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers={
+            **_verify_headers(
+                host=_SHELL_HOST, method="PUT", uri="/api/workspace/profile", origin=_CHROME_ORIGIN, accept="*/*"
+            ),
+            "Authorization": "Bearer admission-token",
+        },
+    )
+
+    assert resp.status_code == 200
+    assert _WEB_CLIENT_MARK not in _identity_header(resp)
+
+
+# The machine origin
+
+_SIGNED_ENVELOPE_URI = "/doorway/v1/signed"
+
+
+def test_the_machine_origin_admits_the_owners_session(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _owner_session(harness)
+
+    key = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_MACHINE_HOST, uri=f"{_SIGNED_ENVELOPE_URI}/key", origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+    envelope = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_MACHINE_HOST, method="POST", uri=_SIGNED_ENVELOPE_URI, origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    for resp in (key, envelope):
+        assert resp.status_code == 200
+        assert _identity_header(resp) == {"owner": True, "user_id": "user-owner-9c21", "email": "owner@example.com"}
+
+
+@pytest.mark.parametrize(
+    ("email", "user_id"),
+    [
+        # Each holds a grant of the whole workspace, which admits them to every app, the shell included.
+        ("bob@example.com", _BOB_USER_ID),
+        ("erin@example.com", "user-erin-0001"),
+    ],
+)
+def test_the_machine_origin_refuses_a_visitor_whatever_their_grant(tmp_path: Path, email: str, user_id: str) -> None:
+    counter = RequestCounter(tmp_path / "events.jsonl")
+    harness = _make_harness(tmp_path, request_counter=counter)
+    harness.client.set_cookie(SESSION_COOKIE_NAME, _session_cookie_for(email, user_id=user_id))
+
+    admitted_to_the_shell = harness.client.get("/_auth/verify", headers=_verify_headers(host=_SHELL_HOST))
+    read = harness.client.get(
+        "/_auth/verify", headers=_verify_headers(host=_MACHINE_HOST, uri=f"{_SIGNED_ENVELOPE_URI}/key")
+    )
+    written = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_MACHINE_HOST, method="POST", uri=_SIGNED_ENVELOPE_URI, origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    assert admitted_to_the_shell.status_code == 200
+    for resp in (read, written):
+        assert resp.status_code == 403
+        assert IDENTITY_HEADER not in resp.headers
+    assert sorted(_counted_keys(counter)) == sorted(
+        [
+            ("system_interface", REQUESTER_KIND_USER, user_id, METHOD_CLASS_READ, OUTCOME_ALLOWED, 1),
+            ("machine", REQUESTER_KIND_USER, user_id, METHOD_CLASS_READ, DENIED_NO_GRANT, 1),
+            ("machine", REQUESTER_KIND_USER, user_id, METHOD_CLASS_WRITE, DENIED_NO_GRANT, 1),
+        ]
+    )
+
+
+def test_the_machine_origin_refuses_a_visitor_before_it_reads_the_grants_file(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path, grants_text="this is = not toml [")
+    _install_session(harness.client, "bob@example.com")
+
+    resp = harness.client.get("/_auth/verify", headers=_verify_headers(host=_MACHINE_HOST))
+
+    assert resp.status_code == 403
+
+
+def test_the_machine_origin_refuses_a_visiting_agent_without_asking_what_its_grant_admits(tmp_path: Path) -> None:
+    asked: list[str | None] = []
+
+    def _admit_everywhere(token: str, service_name: str | None) -> AgentIdentity | None:
+        asked.append(service_name)
+        return AgentIdentity(agent_id="agent-1", agent_name="helper", granter="owner@example.com")
+
+    counter = RequestCounter(tmp_path / "events.jsonl")
+    harness = _make_harness(tmp_path, admit_agent=_admit_everywhere, request_counter=counter)
+    bearer = {"Authorization": "Bearer admission-token"}
+
+    admitted_to_the_shell = harness.client.get(
+        "/_auth/verify", headers={**_verify_headers(host=_SHELL_HOST), **bearer}
+    )
+    refused = harness.client.get(
+        "/_auth/verify",
+        headers={**_verify_headers(host=_MACHINE_HOST, method="POST", uri=_SIGNED_ENVELOPE_URI), **bearer},
+    )
+    # The owner's session does not carry a token past the rule either.
+    _owner_session(harness)
+    refused_beside_a_session = harness.client.get(
+        "/_auth/verify", headers={**_verify_headers(host=_MACHINE_HOST), **bearer}
+    )
+
+    assert admitted_to_the_shell.status_code == 200
+    assert refused.status_code == 403
+    assert refused_beside_a_session.status_code == 403
+    assert IDENTITY_HEADER not in refused.headers
+    assert asked == ["system_interface"]
+    assert sorted(_counted_keys(counter)) == sorted(
+        [
+            ("system_interface", REQUESTER_KIND_AGENT, "agent-1", METHOD_CLASS_READ, OUTCOME_ALLOWED, 1),
+            ("machine", REQUESTER_KIND_NONE, "", METHOD_CLASS_WRITE, DENIED_AGENT_TOKEN, 1),
+            ("machine", REQUESTER_KIND_NONE, "", METHOD_CLASS_READ, DENIED_AGENT_TOKEN, 1),
+        ]
+    )
+
+
+def test_the_machine_origin_refuses_a_bearer_token_where_agent_access_is_not_configured(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+
+    resp = harness.client.get(
+        "/_auth/verify", headers={**_verify_headers(host=_MACHINE_HOST), "Authorization": "Bearer admission-token"}
+    )
+
+    assert resp.status_code == 403
+
+
+def test_the_machine_origin_lets_no_request_through_without_a_session(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+
+    fetched = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_MACHINE_HOST, method="POST", uri=_SIGNED_ENVELOPE_URI, origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+    # Caddy answers the web client's permission check for this origin itself; one that reached the auth step
+    # anyway is held to the session like any other request, where an app's is let through for the app to answer.
+    permission_check = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_MACHINE_HOST, method="OPTIONS", uri=_SIGNED_ENVELOPE_URI, origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    assert fetched.status_code == 401
+    assert permission_check.status_code == 401
+
+
+def test_the_machine_origin_serves_no_workspace_route_the_gateway_vouches_for(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _owner_session(harness)
+
+    resp = harness.client.get(
+        "/_auth/verify",
+        headers=_verify_headers(
+            host=_MACHINE_HOST, method="PUT", uri="/api/workspace/profile", origin=_CHROME_ORIGIN, accept="*/*"
+        ),
+    )
+
+    assert resp.status_code == 200
+    assert _WEB_CLIENT_MARK not in _identity_header(resp)
+
+
+def test_health_tells_the_owner_alone_the_machine_origins_label(tmp_path: Path) -> None:
+    harness = _make_harness(tmp_path)
+    _owner_session(harness)
+
+    owner_detail = harness.client.get("/_health", headers={"Origin": _CHROME_ORIGIN}).get_json()
+
+    assert owner_detail["services"]["machine"] == "machine-mach1111"
+
+    _install_session(harness.client, "bob@example.com")
+    assert "services" not in harness.client.get("/_health").get_json()

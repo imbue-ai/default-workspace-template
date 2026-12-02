@@ -26,7 +26,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app_manifest.registry import SHELL_MODULE_PATHS
-from app_schema.api_schema import (
+from flask import Flask, Response, abort, request, send_file
+from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
     AlternateResponse,
     ErrorResponse,
@@ -35,10 +36,10 @@ from app_schema.api_schema import (
     SchemalessRoute,
     register_api_schema_route,
 )
-from app_schema.routes import model_response, parse_request_body
-from flask import Flask, Response, abort, request, send_file
-from host_backup.config import get_events_dir
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import model_response, parse_request_body
 from werkzeug.serving import run_simple
+from workspace_backups.runs import backup_events_directory
 
 from system_monitor import actions, backups, cpu, disk, memory, stats
 from system_monitor.data_types import (
@@ -136,6 +137,7 @@ ROUTE_TABLE: RouteTable = {
 }
 
 app = Flask("system_monitor", static_folder=None)
+install_request_guard(app, exempt_rules=frozenset())
 # The app describes its own API: an OpenAPI document of every route below, at the manifest's api_schema_path.
 register_api_schema_route(
     app,
@@ -212,7 +214,7 @@ def get_disk() -> Response:
         DiskResponse.model_validate(
             {
                 "disk": memory.disk(stats.WORKSPACE_DIR),
-                "backups": backups.summarize(get_events_dir()),
+                "backups": backups.summarize(backup_events_directory(os.environ)),
                 "scan": DISK_SCANNER.snapshot(),
             }
         )

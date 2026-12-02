@@ -21,7 +21,7 @@ ENV PATH="/root/.local/bin:$PATH"
 # System toolchain (repo-independent). Shared verbatim with the Lima provider,
 # which runs this exact script in the VM. setup_system.sh installs the system
 # toolchain AND invokes the sibling installers (secret scanners, agy,
-# owner-exec, earlyoom), so every provisioning path -- docker-built images, Lima
+# earlyoom), so every provisioning path -- docker-built images, Lima
 # VMs, and the update apply's live re-run -- gets every global binary from one
 # common script; system/test_provisioner_single_entry.py holds it to that.
 # Copied with its sibling _provision_guard.sh (which setup_system.sh sources
@@ -49,10 +49,9 @@ COPY system/scripts/setup_system.sh /usr/local/bin/default-workspace-template-se
 COPY system/scripts/_provision_guard.sh /usr/local/bin/_provision_guard.sh
 COPY system/scripts/install_secret_scanners.sh /usr/local/bin/default-workspace-template-install-secret-scanners
 COPY system/scripts/agy_install.sh /usr/local/bin/default-workspace-template-install-agy
-COPY system/scripts/install_owner_exec.sh /usr/local/bin/default-workspace-template-install-owner-exec
 COPY system/scripts/install_earlyoom.sh /usr/local/bin/default-workspace-template-install-earlyoom
 COPY system/scripts/install_agent_plugins.sh /usr/local/bin/default-workspace-template-install-agent-plugins
-RUN chmod +x /usr/local/bin/default-workspace-template-setup-system /usr/local/bin/default-workspace-template-install-secret-scanners /usr/local/bin/default-workspace-template-install-agy /usr/local/bin/default-workspace-template-install-owner-exec /usr/local/bin/default-workspace-template-install-earlyoom /usr/local/bin/default-workspace-template-install-agent-plugins && default-workspace-template-setup-system
+RUN chmod +x /usr/local/bin/default-workspace-template-setup-system /usr/local/bin/default-workspace-template-install-secret-scanners /usr/local/bin/default-workspace-template-install-agy /usr/local/bin/default-workspace-template-install-earlyoom /usr/local/bin/default-workspace-template-install-agent-plugins && default-workspace-template-setup-system
 
 # /var/cache/user is the off-volume cache target, pinned via ENV so BOTH the
 # build layers below (dependency pre-warm) and the runtime container cache to
@@ -87,12 +86,15 @@ COPY system/libs/routines/pyproject.toml /home/user/workspace/system/libs/routin
 COPY system/apps/routines/pyproject.toml /home/user/workspace/system/apps/routines/pyproject.toml
 
 # Frontend npm manifests (the workspace root's lockfile + package.json, and each member's
-# package.json) -- install needs only these.
-COPY system/package.json system/package-lock.json /home/user/workspace/system/
+# package.json) -- install needs only these, plus the workspace's npm config
+# (.npmrc), which turns off onnxruntime-node's CUDA download.
+COPY system/package.json system/package-lock.json system/.npmrc /home/user/workspace/system/
 COPY system/libs/workspace_ui/package.json /home/user/workspace/system/libs/workspace_ui/
+COPY system/libs/workspace_voice/package.json /home/user/workspace/system/libs/workspace_voice/
 COPY system/apps/system_interface/frontend/package.json /home/user/workspace/system/apps/system_interface/frontend/
 COPY system/apps/chat/frontend/package.json /home/user/workspace/system/apps/chat/frontend/
 COPY system/apps/getting_started/frontend/package.json /home/user/workspace/system/apps/getting_started/frontend/
+COPY system/apps/onboarding_checklist/frontend/package.json /home/user/workspace/system/apps/onboarding_checklist/frontend/
 COPY system/apps/screen/frontend/package.json /home/user/workspace/system/apps/screen/frontend/
 COPY system/apps/files/frontend/package.json /home/user/workspace/system/apps/files/frontend/
 COPY system/apps/routines/frontend/package.json /home/user/workspace/system/apps/routines/frontend/
@@ -171,3 +173,11 @@ RUN sed -i 's|^root:\([^:]*:[^:]*:[^:]*:[^:]*\):/root:|root:\1:/home/user:|' /et
 # is checked out without exec bits.
 COPY system/scripts/default_workspace_template_seed.sh /usr/local/bin/default-workspace-template-seed
 RUN chmod +x /usr/local/bin/default-workspace-template-seed
+
+# The container start hook mngr's self-healing entrypoint runs, detached, on
+# every container start once sshd is back (mngr's CONTAINER_START_HOOK_PATH).
+# It relaunches the services agent after a restart docker's policy made on its
+# own (an OOM kill, a daemon restart, a VM reboot), so the workspace recovers
+# without the desktop app; see the script's own comment for what it skips.
+COPY system/scripts/minds_container_start_hook.sh /usr/local/bin/mngr-container-start-hook
+RUN chmod +x /usr/local/bin/mngr-container-start-hook

@@ -3,6 +3,8 @@ name: crystallize-creation
 description: "Promote the just-finished work into a new, reusable, committed, tested skill. Use when that process would recur with new inputs -- especially something you figured out through research or debugging -- or when the user says 'crystallize this'."
 metadata:
   author: imbue
+  exempt-checks: contents
+  exempt-reason: awaiting-restructure
 ---
 
 # Crystallizing a creation into existence
@@ -74,8 +76,14 @@ The ticket survives until the post-merge migration, so record its ID to disk:
 mkdir -p data/.tasks/harden/crystallize-$NAME
 TICKET_ID=$(tk create "crystallize $NAME" -t task \
     --acceptance "task file written; worker launched; worker DONE; branch merged")
-tk start "$TICKET_ID"
 echo "$TICKET_ID" > data/.tasks/harden/crystallize-$NAME/ticket_id.txt
+echo "$TICKET_ID"
+```
+
+Then, in its own call:
+
+```bash
+tk start <ticket-id>
 ```
 
 ## Step 3: Write the task file
@@ -136,8 +144,7 @@ distinctive moments (a key decision, a tool output that drove a step).
 after. Describe the contract; do not prescribe subcommands or surfaces.>
 
 ## What to do
-Read and follow `.agents/shared/worker/SKILL.md` from your own checkout. It
-reads `operation` and `creations` from this frontmatter and follows the
+Invoke the `harden-worker` skill. It reads `operation` and `creations` from this frontmatter and follows the
 matching references. When you reach a gate or terminal status, push a report to the lead
 per its reporting protocol; the destination is `finish_report_path`.
 Whether to split this pass across sibling sub-workers is your own call, per the
@@ -196,7 +203,7 @@ other user requests). Each report arrives in your chat as a message that starts
 your next turn; handle it then.
 
 ```bash
-python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Wait for the background agent" -- \
+python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Wait for the background agent" --waiter -- \
     uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py await \
     --name crystallize-$NAME \
     --task-file data/.tasks/harden/crystallize-$NAME/task.md \
@@ -226,7 +233,7 @@ Flow-specific substitutions:
   still runs only on `done`.
 - Terminal statuses: `done` (merge, destroy the worker per `lead-proxy.md`,
   then Step 6); `stuck` (failure flow per
-  `launch-task/references/worker-failure.md`, which stops the worker).
+  `.agents/shared/references/lead-proxy/worker-failure.md`, which stops the worker).
 
 ## Step 6: Go live
 
@@ -245,8 +252,10 @@ sub-workers it split its pass across are already gone with it):
   `data/.tasks/harden/crystallize-$NAME/ticket_id.txt`. Commit consumer changes as a
   separate commit.
 - **app**: refresh its window so the user sees the merged build
-  (`uv run --no-sync workspace-layout refresh --app <app-name>`), then close
-  the ticket.
+  (`uv run --no-sync workspace-layout refresh --app <app-name>`; for an app
+  `build-app` made, `uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <app-name>`, which
+  reloads its mock frame while one is up and its own windows otherwise), then
+  close the ticket.
 - **service**: it has no window -- restart its programs (`supervisorctl
   restart <program>`): the one named after the package (`host_backup` runs as
   `host-backup`) and any `<program>-<role>` ones. Then close the ticket.

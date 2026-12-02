@@ -166,6 +166,26 @@ def test_seeded_welcome_is_hidden() -> None:
     assert decision.display is DisplayKind.HIDDEN
 
 
+def test_a_first_run_kickoff_note_in_an_older_transcript_stays_hidden() -> None:
+    """Nothing writes the note any more, but a chat it started keeps it in its transcript, so the tag is spelled
+    out here as those transcripts hold it."""
+    note = (
+        "<first-run-kickoff>\n"
+        "This chat did not begin with you. The user has just arrived in their new Imbue Studio workspace for the "
+        "first time, and the chat already shows them the welcome this note carries.\n\n"
+        '<conversation>\n<turn speaker="assistant">\nHi, I\'m your Studio agent.\n</turn>\n</conversation>\n\n'
+        "Open with one short, warm sentence saying you are here and ready to help.\n"
+        "</first-run-kickoff>"
+    )
+
+    decision = classify_user_message(note)
+
+    assert decision is not None
+    assert decision.display is DisplayKind.HIDDEN
+    # Only the note itself: a message that merely mentions the tag is a human turn.
+    assert classify_user_message("what does <first-run-kickoff> mean?") is None
+
+
 def test_is_meta_hides_a_framework_message() -> None:
     note = (
         "[Image: original 1800x2800, displayed at 1286x2000. Multiply coordinates by 1.40 to map to original image.]"
@@ -248,17 +268,18 @@ def test_any_local_command_output_is_hidden_not_just_the_model_bars() -> None:
 def test_bash_blocks_become_chips_rather_than_bubbles() -> None:
     # Bash mode is NOT flagged isMeta, so without a detector these render as a user
     # bubble full of raw XML. They stay visible -- the user asked for that output -- but
-    # as a chip, whose body renders in a <pre><code> so it reads as terminal output.
+    # as a chip, whose body renders in a <pre><code> so it reads as terminal output. The
+    # person ran it, so it is their chip, not one in the agent's turn.
     command = classify_user_message("<bash-input>ls -la</bash-input>")
     assert command is not None
-    assert command.display is DisplayKind.CHIP
+    assert command.display is DisplayKind.PERSON_CHIP
     assert command.display_label == "Bash"
     assert command.display_body == "ls -la"
 
     # stdout and stderr arrive together in ONE message, the stderr half usually empty.
     output = classify_user_message("<bash-stdout>test</bash-stdout><bash-stderr></bash-stderr>")
     assert output is not None
-    assert output.display is DisplayKind.CHIP
+    assert output.display is DisplayKind.PERSON_CHIP
     assert output.display_label == "Output"
     assert output.display_body == "test"
 
@@ -270,7 +291,7 @@ def test_bash_blocks_become_chips_rather_than_bubbles() -> None:
     # An empty result still chips rather than falling through to a raw-XML bubble.
     empty = classify_user_message("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>")
     assert empty is not None
-    assert empty.display is DisplayKind.CHIP
+    assert empty.display is DisplayKind.PERSON_CHIP
     assert empty.display_body == ""
 
 

@@ -21,6 +21,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import SecretStr
 
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.event_envelope import parse_iso_timestamp
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
@@ -28,6 +29,7 @@ from screen.band_sweep import BandSweeper
 from screen.broadcast import ViewerBroadcaster
 from screen.browser_fleet import Browser
 from screen.browser_fleet import BrowserFleet
+from screen.cli_sessions import CliSessionReaper
 from screen.connect_info import ConnectInfoAggregator
 from screen.control import ScreenControl
 from screen.data_types import AcquireStatus
@@ -35,10 +37,10 @@ from screen.data_types import AddedMode
 from screen.data_types import ChromiumView
 from screen.data_types import ControlView
 from screen.data_types import Controller
+from screen.data_types import DisplaySettings
 from screen.data_types import Lifecycle
 from screen.data_types import NekoSecrets
 from screen.data_types import NekoSession
-from screen.data_types import RequestIdentity
 from screen.data_types import ScreenSize
 from screen.data_types import ScreenState
 from screen.data_types import XWindow
@@ -62,6 +64,7 @@ from screen.primitives import CHROMIUM_WINDOW_CLASS_MARKERS
 from screen.primitives import DEFAULT_TITLE
 from screen.primitives import DroppedFileName
 from screen.primitives import FILE_MANAGER_COMMAND
+from screen.primitives import NEKO_API_SESSION_ID
 from screen.primitives import NekoSessionId
 from screen.primitives import VIDEO_ID_WATCH
 from screen.primitives import XWindowId
@@ -83,6 +86,9 @@ SESSION_REAP_AFTER: Final[timedelta] = timedelta(minutes=10)
 _TICK_SECONDS: Final[float] = 1.0
 _REAP_INTERVAL_SECONDS: Final[float] = 60.0
 _POLL_SECONDS: Final[float] = 0.2
+# How long a human verb waits for the lease to reach neko before answering, so that "controller: nobody" in its
+# answer means the next session's first input is a request neko grants, not a non-host's input it drops.
+_PROJECTION_WAIT_SECONDS: Final[float] = 5.0
 
 DEFAULT_SCREENSHOT_QUALITY: Final[int] = 90
 
@@ -181,6 +187,12 @@ class ScreenService(MutableModel):
     connectivity: ConnectInfoAggregator = Field(
         frozen=True, description="Answers connect-info from the brokers (spec section 5.2)"
     )
+    display_settings: DisplaySettings = Field(
+        default_factory=DisplaySettings,
+        frozen=True,
+        description="The codec, any fixed size (which size reports then leave alone, spec section 7.2) and any pinned "
+        "video profile (spec section 8.1)",
+    )
     broadcaster: ViewerBroadcaster = Field(default_factory=ViewerBroadcaster, description="The viewers' event fan-out")
     is_event_subscription_enabled: bool = Field(
         default=True, frozen=True, description="Whether to follow neko's WebSocket (off under a fake neko)"
@@ -198,6 +210,7 @@ class ScreenService(MutableModel):
     _control: ScreenControl | None = PrivateAttr(default=None)
     _fleet: BrowserFleet | None = PrivateAttr(default=None)
     _band_sweeper: BandSweeper | None = PrivateAttr(default=None)
+    _cli_session_reaper: CliSessionReaper | None = PrivateAttr(default=None)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _sessions: dict[NekoSessionId, NekoSession] = PrivateAttr(default_factory=dict)
     _service_session: NekoSession | None = PrivateAttr(default=None)
@@ -209,7 +222,10 @@ class ScreenService(MutableModel):
     _modes_ledger: ModesLedger | None = PrivateAttr(default=None)
     _projected_host_id: str | None = PrivateAttr(default=None)
     _projection_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
-    _pending_projection: ControlView | None = PrivateAttr(default=None)
+    _pending_projection: tuple[int, ControlView] | None = PrivateAttr(default=None)
+    _requested_projection_sequence: int = PrivateAttr(default=0)
+    _applied_projection_sequence: int = PrivateAttr(default=0)
+    _projection_applied: threading.Condition = PrivateAttr(default_factory=threading.Condition)
     _projection_wake: threading.Event = PrivateAttr(default_factory=threading.Event)
     _stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _threads: list[threading.Thread] = PrivateAttr(default_factory=list)
@@ -225,13 +241,21 @@ class ScreenService(MutableModel):
             clock=self.clock,
         )
         self._modes_ledger = ModesLedger(path=self.state_dir / MODES_RECORD_FILENAME)
+        if self.display_settings.pinned_video_id is not None:
+            self.video_id = self.display_settings.pinned_video_id
 
     def attach_stack(self, stack: ScreenStack) -> None:
         self._stack = stack
 
-    def attach_fleet(self, fleet: BrowserFleet, band_sweeper: BandSweeper | None) -> None:
+    def attach_fleet(
+        self,
+        fleet: BrowserFleet,
+        band_sweeper: BandSweeper | None,
+        cli_session_reaper: CliSessionReaper | None,
+    ) -> None:
         self._fleet = fleet
         self._band_sweeper = band_sweeper
+        self._cli_session_reaper = cli_session_reaper
 
     @property
     def stack(self) -> ScreenStack:
@@ -405,6 +429,9 @@ class ScreenService(MutableModel):
         while not self._stop.wait(_REAP_INTERVAL_SECONDS):
             if self.stack.lifecycle == Lifecycle.RUNNING:
                 self.reap_disconnected_sessions(datetime.now(timezone.utc))
+            # Whatever the stack's state: a stopped stack's browsers are gone, and so is every use of their sessions.
+            if self._cli_session_reaper is not None:
+                self._cli_session_reaper.sweep()
 
     def reap_disconnected_sessions(self, now: datetime) -> int:
         """Delete every human session disconnected for ten minutes; returns how many went."""
@@ -443,22 +470,38 @@ class ScreenService(MutableModel):
 
     def _request_projection(self, view: ControlView) -> None:
         with self._projection_lock:
-            self._pending_projection = view
+            self._requested_projection_sequence += 1
+            self._pending_projection = (self._requested_projection_sequence, view)
         self._projection_wake.set()
 
     def _projection_loop(self) -> None:
         while not self._stop.is_set():
             self._projection_wake.wait()
             self._projection_wake.clear()
-            view = self._take_pending_projection()
-            while view is not None and not self._stop.is_set():
+            pending = self._take_pending_projection()
+            while pending is not None and not self._stop.is_set():
+                sequence, view = pending
                 self.project_control(view)
-                view = self._take_pending_projection()
+                with self._projection_applied:
+                    self._applied_projection_sequence = max(self._applied_projection_sequence, sequence)
+                    self._projection_applied.notify_all()
+                pending = self._take_pending_projection()
 
-    def _take_pending_projection(self) -> ControlView | None:
+    def _take_pending_projection(self) -> tuple[int, ControlView] | None:
         with self._projection_lock:
-            view, self._pending_projection = self._pending_projection, None
-        return view
+            pending, self._pending_projection = self._pending_projection, None
+        return pending
+
+    def _wait_for_projection(self) -> None:
+        """Block until every lease change requested so far has been put onto neko, or log that it was not."""
+        with self._projection_lock:
+            target = self._requested_projection_sequence
+        with self._projection_applied:
+            is_applied = self._projection_applied.wait_for(
+                lambda: self._applied_projection_sequence >= target, timeout=_PROJECTION_WAIT_SECONDS
+            )
+        if not is_applied:
+            logger.warning("The lease was not put onto neko within {}s; answering anyway", _PROJECTION_WAIT_SECONDS)
 
     def project_control(self, view: ControlView) -> None:
         """Put neko in step with the lease: locked while an agent holds it, the human made host, else no host."""
@@ -487,13 +530,19 @@ class ScreenService(MutableModel):
         session = self.known_session(session_id)
         if session is None:
             return False
-        return self.control.take_control(session_id, str(session.name))
+        is_taken = self.control.take_control(session_id, str(session.name))
+        if is_taken:
+            self._wait_for_projection()
+        return is_taken
 
     def return_control(self, session_id: NekoSessionId) -> bool:
         session = self.known_session(session_id)
         if session is None:
             return False
-        return self.control.return_to_agents(session_id, is_owner=session.is_owner)
+        is_returned = self.control.return_to_agents(session_id, is_owner=session.is_owner)
+        if is_returned:
+            self._wait_for_projection()
+        return is_returned
 
     def acquire(self, agent_id: AgentId, agent_name: str | None, is_reclaim: bool) -> dict[str, Any]:
         """An agent's ``acquire``: starts the stack when it is down, and answers ``starting`` until it runs."""
@@ -553,11 +602,16 @@ class ScreenService(MutableModel):
         )
 
     def refresh_profile(self) -> str:
-        """Re-choose the video id from the aggregate state; a change is announced to every viewer. A stack that is
-        not running has no encoder to choose for, so the id rests at ``watch`` until the next start."""
-        chosen = (
-            choose_video_id(self.profile_inputs()) if self.stack.lifecycle == Lifecycle.RUNNING else VIDEO_ID_WATCH
-        )
+        """Re-choose the video id from the aggregate state; a change is announced to every viewer. A pinned profile
+        is the id whatever the state. A stack that is not running has no encoder to choose for, so the id rests at
+        ``watch`` until the next start."""
+        pinned = self.display_settings.pinned_video_id
+        if pinned is not None:
+            chosen = pinned
+        elif self.stack.lifecycle == Lifecycle.RUNNING:
+            chosen = choose_video_id(self.profile_inputs())
+        else:
+            chosen = VIDEO_ID_WATCH
         with self._lock:
             is_changed = chosen != self.video_id
             self.video_id = chosen
@@ -604,13 +658,17 @@ class ScreenService(MutableModel):
 
     def _handle_control_host(self, payload: dict[str, Any]) -> None:
         """A host change the service did not make is a human taking an uncontrolled Screen; a host going away is
-        the controlling human's session leaving."""
+        the controlling human's session leaving. The service's own changes come back on this socket too, named by
+        neko's API session as their initiator, and only keep the last-host record: reading one as a human's would
+        re-grant a session the lease has already moved past."""
         has_host = payload.get("has_host") is True
         host_id = payload.get("host_id") if has_host else None
         with self._lock:
             previous_host_id = self._last_host_id
             self._last_host_id = str(host_id) if isinstance(host_id, str) and host_id else None
             service_session = self._service_session
+        if payload.get("id") == NEKO_API_SESSION_ID:
+            return
         if isinstance(host_id, str) and host_id:
             if service_session is not None and host_id == str(service_session.session_id):
                 return

@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "app-manifest",
+    # The request identity and its primitives (the X-Imbue-Identity header).
+    "imbue-app-sdk",
     "imbue-common",
     "loguru>=0.7",
     # 2.12 is the first whose model_validate takes ``extra``, which every answer is read with.
@@ -15,7 +17,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.85",
+    "ty==0.0.87",
 ]
 
 [project.scripts]

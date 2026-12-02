@@ -3,7 +3,7 @@
 Usage, from the repo root::
 
     uv run --no-sync .agents/skills/datalib/python/datalib_skill/sync_request.py open slack/ingest
-    python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Sync Slack into datalib" -- \\
+    python3 system/scripts/workspace_bare_scripts/run_in_background.py --description "Sync Slack into datalib" --waiter -- \\
         uv run --no-sync .agents/skills/datalib/python/datalib_skill/sync_request.py wait <request-id>...
 
 ``open`` files the sync with ``datalib-http`` and prints one request id per line. The sync then
@@ -11,7 +11,7 @@ runs inside that server, which supervisord runs independently of any chat, so st
 off the chat that asked does not stop it. ``wait`` polls until every named request has ended and
 prints how; under ``run_in_background.py`` that output is what wakes the agent.
 
-``wait`` exits the way ``datalib-dag`` does for the same outcomes: 0 when every request is done,
+``wait`` exits the way ``datalib-pipeline sync`` does for the same outcomes: 0 when every request is done,
 2 when one failed, 130 when one was stopped; 1 when the server could not be asked.
 """
 
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_ORIGIN = "http://127.0.0.1:8731"
-DEFAULT_DATA_ROOT = Path("data/.skills/datalib/Default")
+DEFAULT_DATA_ROOT = Path("data/.mirrored-data")
 TOKEN_FILE_RELATIVE_PATH = Path("system") / "api-token"
 
 POLL_INTERVAL_SECONDS = 10.0

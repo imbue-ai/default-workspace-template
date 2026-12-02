@@ -29,11 +29,15 @@ import time
 import tomllib
 import traceback
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    upgrade_stopped_agents,
+)
 from update_self_skill.update_apply_contract import (
     ENV_DRI_AGENT,
     PHASE_BUILT,
@@ -55,6 +59,7 @@ from update_self_skill.update_apply_contract import (
     provision_incomplete_path,
     read_last_good,
     read_marker,
+    read_run_status,
     rollback_lock_path,
     snapshots_root,
     write_emergency,
@@ -67,6 +72,7 @@ from update_self_skill.update_banding import (
     as_expendable,
     keep_protected,
 )
+from update_self_skill.update_chat_pause import MNGR_STOP_START_TIMEOUT_SECONDS
 from update_self_skill.update_classification import (
     CLASS_DOCKERFILE,
     ApplyPlan,
@@ -158,6 +164,8 @@ _FRONTEND_BUILD_TIMEOUT_SECONDS = 1200.0
 _RESTART_TIMEOUT_SECONDS = 600.0
 
 _ENV_CONVERGE_TIMEOUT_SECONDS = 1200.0
+# own-process: other-tier -- update-self runs on the bare tier, and env-converge is the merged tree's venv-tier command
+_ENV_CONVERGE_UPGRADE_ARGV = ("uv", "run", "--no-sync", "env-converge", "upgrade")
 
 # The services restart a moment earlier re-runs the one-shot env-converge program,
 # and an update that advances a unit's pins (a browser engine, a desktop stack) can
@@ -967,6 +975,48 @@ def _report_emergency(
             )
 
 
+def _stop_update_worker(repo_root: Path, runner: Runner, dri_agent: str) -> None:
+    """Stop the worker the run record names, keeping it, so its idle session's memory is free
+    for the apply's boots and build.
+
+    Only when ``dri_agent`` is the run's lead: a critical-app pass lands through this same
+    apply from another chat, possibly while the update's worker is still mid-work. By the
+    lead's apply the worker's ``done`` is in hand, and a retry's catch-up message starts it
+    again with its branch and conversation intact. A stop that fails holds the apply back no
+    more than a worker left running would.
+    """
+    status = read_run_status(repo_root)
+    if status is None or not dri_agent or status.chat_agent_name != dri_agent:
+        return
+    worker = status.worker_agent_name
+    if not worker:
+        return
+    try:
+        completed = runner.run(
+            ["mngr", "stop", worker],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=MNGR_STOP_START_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        sys.stderr.write(
+            f"warning: could not stop the update worker {worker} ({type(exc).__name__}: {exc}); "
+            "applying with it running.\n"
+        )
+        return
+    if completed.returncode != 0:
+        sys.stderr.write(
+            f"warning: could not stop the update worker {worker}: `mngr stop` exited "
+            f"{completed.returncode}: {(completed.stderr or '').strip()}; applying with it running.\n"
+        )
+        return
+    sys.stderr.write(
+        f"stopped the update worker {worker} to free its memory for the apply.\n"
+    )
+
+
 def apply_update(
     merge_ref: str,
     repo_root: Path,
@@ -986,6 +1036,7 @@ def apply_update(
     sweep_homes: Sequence[Path],
     keep_rollback_point: bool = False,
     pass_scope: Sequence[PassCreation] = (),
+    require_machine: Callable[[str], None] | None = None,
 ) -> int:
     """Land ``merge_ref`` and make the live workspace consistent with it, as one
     atomic, idempotent, rollback-on-failure motion. Returns the process exit
@@ -1006,6 +1057,11 @@ def apply_update(
     flag or without, first discards the previous record's snapshots.
     ``pass_scope`` is the harden pass the merge lands (:func:`read_pass_scope`):
     its ordinary apps and services join the record beside the critical apps.
+
+    ``require_machine`` is called with ``target_ref`` before an update's landing
+    changes anything: it asks the workspace's machine for the doorway that release
+    names, and raises :class:`ApplyPreconditionError` when the machine does not
+    take it. An apply that resumes an interrupted one does not ask again.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
@@ -1050,6 +1106,7 @@ def apply_update(
 
     assert_clean_tree(repo_root, runner)
 
+    is_resumed = marker is not None
     if marker is None:
         marker = ApplyMarker(
             dri_agent=os.environ.get(ENV_DRI_AGENT, ""),
@@ -1088,6 +1145,10 @@ def apply_update(
         _refuse_a_merge_that_leaves_an_update_rolled_back(
             target_ref, merge_ref, repo_root, runner
         )
+        # An interrupted apply asked before it began, and has to be free to finish
+        # whatever the machine answers now.
+        if require_machine is not None and not is_resumed:
+            require_machine(target_ref)
     # A fresh apply replaces whatever rollback point the last one kept: its copies
     # describe a tree this apply is about to move past. A resumed apply already
     # did this on its first run, and its own copies now live where the old ones did.
@@ -1105,6 +1166,9 @@ def apply_update(
             )
             return 1
     write_marker(marker, repo_root, now)
+    # Before the refresh, which may replace the mngr this calls.
+    if marker.phase == PHASE_STARTED:
+        _stop_update_worker(repo_root, runner, marker.dri_agent)
 
     def _advance(phase: str) -> None:
         marker.phase = phase
@@ -1315,28 +1379,29 @@ def apply_update(
         # backend that cannot boot is then rejected while the live bundle
         # is still the one that was serving, instead of after ``static/``
         # has been rewritten and must be restored from its snapshot.
-        preflight_output = preflight(
+        preflight_failure = preflight(
             repo_root, http, spawner, sleeper, expend, venv=fresh_venv
         )
-        if preflight_output is not None:
+        if preflight_failure is not None:
             raise ApplyFailed(
-                "merged backend failed to boot in a pre-flight check; live "
-                "service not restarted",
-                detail=preflight_output or "(the pre-flight boot wrote nothing at all)",
+                f"merged backend failed to boot in a pre-flight check{preflight_failure.cause}; "
+                "live service not restarted",
+                detail=preflight_failure.output
+                or "(the pre-flight boot wrote nothing at all)",
                 detail_heading="pre-flight boot output",
             )
         # The chat is pre-flighted beside the shell, only where the merged tree runs it
         # as its own program: it is the process that imports mngr and the harness
         # plugins, so it is where a bad plugin table or a missing dependency fails.
         if has_chat_program(repo_root):
-            chat_preflight_output = preflight_chat(
+            chat_preflight_failure = preflight_chat(
                 repo_root, http, spawner, sleeper, expend, venv=fresh_venv
             )
-            if chat_preflight_output is not None:
+            if chat_preflight_failure is not None:
                 raise ApplyFailed(
-                    "merged chat app failed to boot in a pre-flight check; live "
-                    "service not restarted",
-                    detail=chat_preflight_output
+                    f"merged chat app failed to boot in a pre-flight check{chat_preflight_failure.cause}; "
+                    "live service not restarted",
+                    detail=chat_preflight_failure.output
                     or "(the pre-flight boot wrote nothing at all)",
                     detail_heading="chat pre-flight boot output",
                 )
@@ -1572,6 +1637,22 @@ def apply_update(
         )
         return 3
 
+    # Only an update that re-synced the venv can have moved mngr.
+    if plan.resyncs_venv and is_agent_upgrade_on(repo_root):
+        # A rollback-last of the point just kept would move mngr and the agents' files under the pass.
+        try:
+            with (
+                _holding_rollback_point_lock(repo_root)
+                if keep_rollback_point
+                else nullcontext()
+            ):
+                upgrade_stopped_agents(runner, repo_root)
+        except RollbackPointBusyError:
+            sys.stderr.write(
+                "warning: a rollback or confirm of the rollback point just kept is running, so the "
+                "stopped agents were not upgraded.\n"
+            )
+
     # CLEANUP: remove this block with tool_env.remove_app_tool_installs.
     # Only once the merged tree is live and healthy, and before env-converge re-captures
     # its uv tool record, which would otherwise keep listing the removed tools. Never
@@ -1614,7 +1695,7 @@ def apply_update(
         _wait_for_boot_converge(runner, repo_root, sleeper, now)
         try:
             converge = runner.run(
-                ["uv", "run", "--no-sync", "env-converge", "upgrade"],
+                list(_ENV_CONVERGE_UPGRADE_ARGV),
                 cwd=str(repo_root),
                 capture_output=True,
                 text=True,
@@ -1623,7 +1704,7 @@ def apply_update(
             )
         except (subprocess.TimeoutExpired, OSError) as exc:
             converge = subprocess.CompletedProcess(
-                ["uv", "run", "--no-sync", "env-converge", "upgrade"],
+                list(_ENV_CONVERGE_UPGRADE_ARGV),
                 returncode=124,
                 stdout="",
                 stderr=(
@@ -1841,6 +1922,7 @@ def _holding_rollback_point_lock(repo_root: Path) -> Generator[None, None, None]
 # What the notice reads while a rollback runs, step by step.
 _ROLLBACK_PROGRESS_REVERTING = "Reverting the update"
 _ROLLBACK_PROGRESS_RESTORING = "Restoring the previous version"
+_ROLLBACK_PROGRESS_UPGRADING_AGENTS = "Bringing your chats up to date"
 _ROLLBACK_PROGRESS_RESTARTING = "Restarting"
 _ROLLBACK_PROGRESS_CHECKING = "Checking that everything came back"
 SERVICES_RESTART_COMMAND = "mngr start --restart system-services"
@@ -2043,11 +2125,12 @@ def _run_rollback(
     ).splitlines()
     # The venv is never copied aside (the apply swapped a fresh one in and deleted the
     # old), so an update that re-synced it is undone by syncing the restored tree.
-    if plan_apply(
+    resyncs_venv = plan_apply(
         changed,
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
-    ).resyncs_venv:
+    ).resyncs_venv
+    if resyncs_venv:
         try:
             sync_workspace_venv(repo_root, runner, keep_protected)
         except (ApplyFailed, OSError, RuntimeError) as exc:
@@ -2062,6 +2145,11 @@ def _run_rollback(
         _settle_rollback_record(record, repo_root, reason)
         sys.stderr.write(f"rollback incomplete: {reason}\n")
         return 3
+    if resyncs_venv and is_agent_upgrade_on(repo_root):
+        _record_rollback_progress(
+            record, repo_root, _ROLLBACK_PROGRESS_UPGRADING_AGENTS
+        )
+        upgrade_stopped_agents(runner, repo_root)
     if any(
         path == SUPERVISORD_CONF or path.startswith(SUPERVISORD_DROPIN_DIR)
         for path in changed

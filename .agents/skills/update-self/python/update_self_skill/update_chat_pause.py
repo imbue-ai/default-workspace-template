@@ -7,7 +7,14 @@ What is paused: every chat (``user_created=true``) and background worker
 command's report would start the agent's next turn in the middle of the apply. Left alone: the
 lead running the update, every member of its chat, every worker it launched (the update's own
 ``update-self`` worker), and the ``is_primary=true`` services agent. A lead may also name agents
-to pause for memory earlier in the run; those are paused whatever their state.
+to pause for memory earlier in the run; those are paused whatever their state, and one that was
+idle when paused stays stopped through the resume, untold: starting it would take back the
+memory, and the next message to it starts it anyway.
+
+The workspace's main chat is stopped like any other busy chat, but the chat app starts it again
+as soon as it finds it stopped, without a resume prompt, so it is interrupted rather than held:
+it sits idle through the apply, and the resume tells it what happened without starting it.
+Naming it for memory is refused, since what stopping it frees comes straight back.
 
 Pausing a busy-waiting agent stops its background runners first, so their reports cannot revive
 it mid-apply; the commands they ran go into the record and the resume note, so the agent knows
@@ -24,6 +31,7 @@ command line names its chat and the command it runs; a host without it (macOS) h
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -46,8 +54,12 @@ from update_self_skill.update_resume_note import compose_resume_note
 UPDATE_WORKER_NAME = "update-self"
 
 STATE_RUNNING = "RUNNING"
+# A turn that ended with work still outstanding: alive, and about to move itself.
+STATE_BACKGROUND = "RUNNING_BACKGROUND"
 
 STATE_WAITING = "WAITING"
+
+STATE_STOPPED = "STOPPED"
 
 PRIMARY_LABEL = "is_primary"
 
@@ -95,6 +107,13 @@ AGENT_NAME_ENV = "MNGR_AGENT_NAME"
 
 CHAT_ID_ENV = "MINDS_CHAT_ID"
 
+# The chat app's record of which chat is the workspace's main chat (its ``DEFAULT_CHAT_DATA_DIR``
+# and ``MAIN_CHAT_FILENAME``), copied because update-self is standard library only; a test writes
+# it through the chat app's own store.
+MAIN_CHAT_FILE = Path("data") / ".apps" / "chat" / "main_chat.json"
+
+MAIN_CHAT_ID_KEY = "chat_id"
+
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 
 
@@ -104,6 +123,10 @@ class AgentListingError(Exception):
 
 class UnknownAgentError(Exception):
     """A name the lead asked to pause is not a chat or worker this workspace runs."""
+
+
+class MainChatPauseError(Exception):
+    """A name the lead asked to pause is the main chat's, which the chat app starts again at once."""
 
 
 @dataclass(frozen=True)
@@ -127,7 +150,7 @@ class ListedAgent:
 
     @property
     def is_live(self) -> bool:
-        return self.state in (STATE_RUNNING, STATE_WAITING)
+        return self.state in (STATE_RUNNING, STATE_BACKGROUND, STATE_WAITING)
 
 
 @dataclass(frozen=True)
@@ -164,6 +187,35 @@ class PauseTarget:
     agent: ListedAgent
     runners: tuple[BackgroundRunner, ...]
     lead_chat_id: str
+    is_main_chat: bool
+    is_busy: bool
+
+
+def read_main_chat_id(repo_root: Path) -> str | None:
+    """The chat the chat app keeps as the main chat; None when there is none, or, with a warning, when
+    its file cannot be read."""
+    path = repo_root / MAIN_CHAT_FILE
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        _warn_main_chat_unknown(f"could not read {path} ({exc})")
+        return None
+    chat_id = raw.get(MAIN_CHAT_ID_KEY) if isinstance(raw, dict) else ""
+    if chat_id is None:
+        return None
+    if not isinstance(chat_id, str) or not chat_id:
+        _warn_main_chat_unknown(f"{path} does not name a chat")
+        return None
+    return chat_id
+
+
+def _warn_main_chat_unknown(reason: str) -> None:
+    print(
+        f"warning: {reason}, so the main chat is treated like any other chat",
+        file=sys.stderr,
+    )
 
 
 def run_command(
@@ -222,7 +274,7 @@ def list_agents(run: CommandRunner) -> list[ListedAgent]:
             failure if completed.returncode != 0 else "`mngr list` printed no agent"
         )
     if completed.returncode != 0:
-        print(f"warning: {failure}; pausing from what it listed", file=sys.stderr)
+        print(f"warning: {failure}; going on with what it listed", file=sys.stderr)
     return agents
 
 
@@ -316,11 +368,13 @@ def select_pause_targets(
     runners: Sequence[BackgroundRunner],
     lead: LeadIdentity,
     requested_names: Sequence[str],
+    main_chat_id: str | None,
 ) -> list[PauseTarget]:
     """What to pause: the busy chats and workers, or exactly the ones the lead named.
 
-    A named agent that is not a live chat or worker of this workspace (or is the lead's own) is
-    refused rather than skipped, so a typo cannot read as a pause that happened.
+    A named agent that is not a live chat or worker of this workspace (or is the lead's own, or
+    the main chat's) is refused rather than skipped, so a typo cannot read as a pause that happened.
+    A busy main chat is chosen like any other, marked so the pause records it as interrupted.
     """
     by_id = {agent.id: agent for agent in agents}
     candidates = [
@@ -330,6 +384,18 @@ def select_pause_targets(
         and not agent.is_primary
         and not _is_the_leads_own(agent, lead, by_id)
     ]
+    main_chat_names = sorted(
+        {
+            agent.name
+            for agent in candidates
+            if agent.chat_id == main_chat_id and agent.name in requested_names
+        }
+    )
+    if main_chat_names:
+        raise MainChatPauseError(
+            f"{', '.join(main_chat_names)} is the main chat, which the chat app starts again as"
+            " soon as it stops, so it cannot be paused"
+        )
     runners_by_chat: dict[str, list[BackgroundRunner]] = {}
     for runner in runners:
         runners_by_chat.setdefault(runner.chat_id, []).append(runner)
@@ -346,20 +412,26 @@ def select_pause_targets(
             if by_name[name].is_live
         ]
     else:
-        chosen = [
-            agent
-            for agent in candidates
-            if agent.state == STATE_RUNNING
-            or (agent.state == STATE_WAITING and agent.chat_id in runners_by_chat)
-        ]
+        chosen = [agent for agent in candidates if _is_busy(agent, runners_by_chat)]
     return [
         PauseTarget(
             agent=agent,
             runners=tuple(runners_by_chat.get(agent.chat_id, ())),
             lead_chat_id=_lead_chat_id(agent, agents) if agent.is_worker else "",
+            is_main_chat=agent.chat_id == main_chat_id,
+            is_busy=_is_busy(agent, runners_by_chat),
         )
         for agent in chosen
     ]
+
+
+def _is_busy(
+    agent: ListedAgent, runners_by_chat: Mapping[str, Sequence[BackgroundRunner]]
+) -> bool:
+    """Whether ``agent`` is mid-turn, or waiting on a background command that will start its next turn."""
+    return agent.state in (STATE_RUNNING, STATE_BACKGROUND) or (
+        agent.state == STATE_WAITING and agent.chat_id in runners_by_chat
+    )
 
 
 def pause(
@@ -371,7 +443,8 @@ def pause(
     """Pause each target -- its runners first, then the agent -- recording each as it goes.
 
     Returns the problems, one line each; an agent ``mngr stop`` could not stop is left out of
-    the record, since there is nothing for the resume to bring back.
+    the record, since there is nothing for the resume to bring back. The main chat is recorded as
+    already restarted, since the chat app starts it again itself.
     """
     problems: list[str] = []
     for target in targets:
@@ -403,8 +476,16 @@ def pause(
                 is_worker=target.agent.is_worker,
                 lead_chat_id=target.lead_chat_id,
                 interrupted_tasks=tasks,
+                is_restarted=target.is_main_chat,
+                is_idle_when_paused=not target.is_busy,
             )
         )
+        if target.is_main_chat:
+            print(
+                f"Interrupted the main chat {target.agent.name} ({target.agent.id}); the chat app"
+                " starts it again at once, idle."
+            )
+            continue
         kind = "background agent" if target.agent.is_worker else "chat"
         print(f"Paused {kind} {target.agent.name} ({target.agent.id}).")
     return problems
@@ -421,8 +502,8 @@ def stop_runner(pid: int) -> None:
 def merge_stopped(existing: list[StoppedAgent], stopped: StoppedAgent) -> None:
     """Add ``stopped`` to the record, or reopen its entry when an earlier round already paused it.
 
-    The earlier round's interrupted commands ride along only until a resume has told the chat
-    about them.
+    The earlier round's interrupted commands, and its claim on a note, ride along only until a
+    resume has told the chat about them.
     """
     for index, entry in enumerate(existing):
         if entry.id == stopped.id:
@@ -431,6 +512,9 @@ def merge_stopped(existing: list[StoppedAgent], stopped: StoppedAgent) -> None:
                     dict.fromkeys(
                         [*entry.interrupted_tasks, *stopped.interrupted_tasks]
                     )
+                )
+                stopped.is_idle_when_paused = (
+                    stopped.is_idle_when_paused and entry.is_idle_when_paused
                 )
             existing[index] = stopped
             return
@@ -448,6 +532,19 @@ def _is_agent_listed(run: CommandRunner, agent_id: str) -> bool:
         )
         return True
     return any(agent.id == agent_id for agent in agents)
+
+
+def _live_agent_ids(run: CommandRunner) -> frozenset[str]:
+    """The ids of the agents ``mngr list`` shows running or waiting; a listing that fails shows none."""
+    try:
+        agents = list_agents(run)
+    except AgentListingError as exc:
+        print(
+            f"warning: could not tell whether a chat left stopped was started again: {exc}",
+            file=sys.stderr,
+        )
+        return frozenset()
+    return frozenset(agent.id for agent in agents if agent.is_live)
 
 
 def send_note(
@@ -484,9 +581,29 @@ def resume(
     save: Callable[[], None],
 ) -> list[str]:
     """Start every paused agent again, then send each chat concerned one note, saving progress
-    after each step so a re-run picks up only what is left. Returns the problems, one line each."""
+    after each step so a re-run picks up only what is left. Returns the problems, one line each.
+
+    An agent that was idle when paused is left stopped and untold.
+    """
     problems: list[str] = []
+    live_ids = (
+        _live_agent_ids(run)
+        if any(entry.is_idle_when_paused for entry in stopped)
+        else frozenset()
+    )
     for entry in stopped:
+        if entry.is_idle_when_paused:
+            if entry.id in live_ids:
+                print(
+                    f"Left {entry.name} as it is: it was idle when paused to free memory, and has"
+                    " been started again since."
+                )
+            else:
+                print(
+                    f"Left {entry.name} stopped: it was idle when paused to free memory, and the"
+                    " next message to it starts it."
+                )
+            continue
         if entry.is_restarted:
             continue
         completed = run(["mngr", "start", entry.id], MNGR_STOP_START_TIMEOUT_SECONDS)
@@ -506,6 +623,7 @@ def resume(
             )
             continue
         entry.is_restarted = True
+        entry.is_started_after_landing = landed_ref is not None
         save()
         print(f"Started {entry.name} ({entry.id}) again.")
 

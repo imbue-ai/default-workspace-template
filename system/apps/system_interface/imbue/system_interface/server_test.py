@@ -5,7 +5,10 @@ import json
 import os
 import re
 import subprocess
+import threading
 from collections.abc import Callable
+from collections.abc import Mapping
+from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
@@ -15,13 +18,16 @@ from unittest.mock import patch
 import httpx
 import pytest
 from app_manifest.testing import assert_document_policy_admits_page
-from app_schema.testing import assert_api_schema_describes_app
 from flask import Flask
 from flask.testing import FlaskClient
-from workspace_layout.identity import ANONYMOUS_OWNER
-from workspace_layout.identity import RequestIdentity
+from pydantic import Field
 from workspace_layout.primitives import ClientId
 
+from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
+from imbue.app_sdk.app_testing import assert_api_schema_describes_app
+from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.identity import ANONYMOUS_OWNER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.avatar.primitives import DesignId
@@ -210,6 +216,21 @@ def test_the_touch_icon_and_the_manifest_follow_the_selected_avatar_and_the_work
     assert json.loads(client.get("/manifest.webmanifest").data)["start_url"] == "/"
 
 
+def test_the_shell_refuses_a_page_of_another_origin_and_a_header_less_request_off_loopback(
+    client: FlaskClient,
+) -> None:
+    """The workspace's own browser is on loopback too, so a header-less request is the owner's only from loopback
+    under a loopback Host, and a request the browser marks as another origin's never reaches a route; the shell's
+    frame of its own page is a navigation and passes, as does a request a proxy stamped."""
+    assert client.get("/api/health").status_code == 200
+    assert_request_guard_refuses_unknown_provenance(client, "GET", "/api/health")
+    framed = client.get("/api/health", headers={"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate"})
+    assert framed.status_code == 200
+    unreadable = client.post("/api/presence/heartbeat", json={}, headers={"X-Imbue-Identity": "{not json"})
+    assert unreadable.status_code == 400
+    assert "X-Imbue-Identity" in unreadable.get_json()["detail"]
+
+
 @pytest.mark.parametrize("basename", ["app_contract.js", "context_menu.js"])
 def test_the_shell_serves_its_browser_side_modules_for_the_stub_pages(tmp_path: Path, basename: str) -> None:
     static_dir = tmp_path / "static"
@@ -224,6 +245,9 @@ def test_the_shell_serves_its_browser_side_modules_for_the_stub_pages(tmp_path: 
     assert response.mimetype == "text/javascript"
     assert response.headers["Access-Control-Allow-Origin"] == "*"
     assert b"built" in response.data
+    # Meant for a stub page of another origin: the one kind of cross-origin request the shell admits.
+    imported = test_client.get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
+    assert imported.status_code == 200
 
 
 def test_a_preview_shells_page_says_so_and_carries_no_staleness_banner(tmp_path: Path) -> None:
@@ -586,6 +610,24 @@ def test_assets_serve_a_bundle_that_appeared_after_startup(tmp_path: Path) -> No
     assert "javascript" in response.headers["Content-Type"]
 
 
+def test_assets_named_from_their_content_are_cached_for_good_and_others_are_revalidated(tmp_path: Path) -> None:
+    static_dir = tmp_path / "static"
+    (static_dir / "assets").mkdir(parents=True)
+    (static_dir / "assets" / "index-BScc3eNh.js").write_text("console.log('app');")
+    (static_dir / "assets" / "index.js").write_text("console.log('app');")
+    state = build_test_state()
+    state.static_directory = static_dir
+    test_client = create_application(state).test_client()
+
+    hashed = test_client.get("/assets/index-BScc3eNh.js")
+    unhashed = test_client.get("/assets/index.js")
+
+    assert hashed.cache_control.max_age == 365 * 24 * 60 * 60
+    assert hashed.cache_control.immutable
+    assert unhashed.cache_control.no_cache
+    assert not unhashed.cache_control.immutable
+
+
 def test_http_errors_keep_their_status_codes(client: FlaskClient) -> None:
     """Routing-level HTTP errors pass through the unhandled-exception handler intact.
 
@@ -647,6 +689,19 @@ def test_websocket_connect_sends_the_chats_activity_once_the_chat_app_has_report
 
     assert [message["type"] for message in messages[4:]] == ["presence_updated", "roster_updated", "chats_activity"]
     assert messages[6] == {"type": "chats_activity", **report}
+
+
+def test_websocket_connect_ends_with_the_resource_gauge(app: Flask) -> None:
+    with serve_app(app) as served:
+        ws = open_ws(served, "/api/ws")
+        try:
+            messages = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(7)]
+        finally:
+            close_ws(ws)
+
+    assert messages[6]["type"] == "resource_gauge_changed"
+    assert messages[6]["view"]["settings"]["disk_warning_free_gb"] == 5.0
+    assert messages[6]["view"]["alerts"] == []
 
 
 _VISITOR_IDENTITY = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
@@ -713,11 +768,19 @@ def test_a_persons_picture_is_served_from_the_shells_origin_and_cached_by_versio
 
     client = _profile_aware_app(tmp_path, broadcaster, connector).test_client()
     _heartbeat(client, _OWNER_IDENTITY)
-    owner = next(
-        entry
-        for entry in client.get("/api/roster").get_json()["participants"]
-        if entry["key"] == "user:user-owner-9c21"
+
+    def owner_entry() -> dict[str, Any]:
+        participants = client.get("/api/roster").get_json()["participants"]
+        return next(entry for entry in participants if entry["key"] == "user:user-owner-9c21")
+
+    # The roster answers without waiting on the connector; the owner's picture appears once the fetch behind it lands.
+    wait_for(
+        lambda: owner_entry()["profile_picture_url"] is not None,
+        timeout=10.0,
+        poll_interval=0.01,
+        error_message="the owner's profile never reached the roster",
     )
+    owner = owner_entry()
     assert owner["profile_picture_url"].startswith("/api/roster/user:user-owner-9c21/picture?v=")
 
     served = client.get(owner["profile_picture_url"])
@@ -750,6 +813,7 @@ def test_presence_heartbeat_records_the_requester_and_answers_their_identity(cli
             "agent_id": None,
             "agent_name": None,
             "granter": None,
+            "is_from_web_client": False,
             "is_header_present": True,
         },
         "participant": "user:user-bob-4471",
@@ -770,6 +834,15 @@ def test_presence_heartbeat_records_the_requester_and_answers_their_identity(cli
         "last_seen",
         "last_input_at",
     }
+
+
+def test_presence_heartbeat_refuses_a_user_id_that_could_not_name_a_file(client: FlaskClient) -> None:
+    headers = identity_headers(RequestIdentity(owner=False, user_id="bob smith/.."))
+
+    response = client.post("/api/presence/heartbeat", json={}, headers=headers)
+
+    assert response.status_code == 400
+    assert response.get_json() == {"detail": "invalid user id 'bob smith/..'"}
 
 
 def test_presence_heartbeat_ignores_whatever_body_an_older_page_still_sends(client: FlaskClient) -> None:
@@ -810,10 +883,13 @@ def test_a_present_identity_header_that_does_not_parse_is_refused_by_every_route
     assert _heartbeat(client, None).get_json()["participant"] == "owner"
 
 
-def test_presence_heartbeat_records_nothing_for_a_visiting_agent(client: FlaskClient) -> None:
+def test_presence_heartbeat_records_nothing_for_a_visiting_agent(client: FlaskClient, app: Flask) -> None:
+    """Neither presence nor, whatever windows the body reports, a ``window_input`` event."""
     agent = RequestIdentity(owner=False, agent_id="va-0123", agent_name="Visitor", granter="user:8c0f")
-    assert _heartbeat(client, agent).status_code == 204
+    body = {"client_id": "c1", "input_windows": [{"window_id": "win-0123456789abcdef", "app": "files"}]}
+    assert _heartbeat(client, agent, body).status_code == 204
     assert client.get("/api/presence").get_json() == {"users": []}
+    assert state_of(app).shell.activity.read_events() == []
 
 
 def test_presence_heartbeat_keeps_the_pages_newest_input_time(client: FlaskClient) -> None:
@@ -887,9 +963,18 @@ def test_presence_carries_each_users_profile_from_the_connector(
     try:
         _heartbeat(client, _VISITOR_IDENTITY)
         _heartbeat(client, _OWNER_IDENTITY)
-        (joined_bob, joined_owner) = _presence_messages(drain_messages(client_queue))
+        # The heartbeats answer without waiting on the connector; the fetch behind them announces the connected
+        # set again once Bob's profile lands.
+        presence_messages: list[dict[str, Any]] = []
+
+        def is_bob_named() -> bool:
+            presence_messages.extend(_presence_messages(drain_messages(client_queue)))
+            return any(user["display_name"] == "Bob" for message in presence_messages for user in message["users"])
+
+        wait_for(is_bob_named, timeout=10.0, poll_interval=0.01, error_message="Bob's profile was never announced")
         assert [
-            (user["user_id"], user["display_name"], user["profile_picture_url"]) for user in joined_owner["users"]
+            (user["user_id"], user["display_name"], user["profile_picture_url"])
+            for user in presence_messages[-1]["users"]
         ] == [
             ("user-bob-4471", "Bob", "https://a/b"),
             ("user-owner-9c21", None, None),
@@ -901,6 +986,56 @@ def test_presence_carries_each_users_profile_from_the_connector(
         ]
     finally:
         broadcaster.unregister(client_queue)
+
+
+class _BroadcasterHoldingBobsNamedPresence(WebSocketBroadcaster):
+    """Holds the first ``presence_updated`` push that names Bob (the one a landed profile fetch announces) until
+    released, recording every presence push in the order it went out."""
+
+    held: threading.Event = Field(default_factory=threading.Event)
+    release: threading.Event = Field(default_factory=threading.Event)
+    pushed_while_held: threading.Event = Field(default_factory=threading.Event)
+    presence_pushes: list[list[tuple[str, str | None]]] = Field(default_factory=list)
+
+    def broadcast_presence_updated(self, users: Sequence[Mapping[str, Any]]) -> None:
+        if self.held.is_set() and not self.release.is_set():
+            self.pushed_while_held.set()
+        if any(user["display_name"] == "Bob" for user in users) and not self.held.is_set():
+            self.held.set()
+            assert self.release.wait(timeout=10.0)
+        self.presence_pushes.append([(user["user_id"], user["display_name"]) for user in users])
+        super().broadcast_presence_updated(users)
+
+
+def test_a_profile_announcement_read_before_a_heartbeat_never_goes_out_after_it(tmp_path: Path) -> None:
+    """The announcement a landed profile fetch makes reads the connected set and pushes it as one step, so a
+    heartbeat that brings the owner in while that announcement is on its way pushes after it, and the windows are
+    left with the owner connected."""
+
+    def connector(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/users/user-bob-4471/profile":
+            return httpx.Response(200, json={"user_id": "user-bob-4471", "display_name": "Bob"})
+        return httpx.Response(404, json={"detail": "no such user"})
+
+    broadcaster = _BroadcasterHoldingBobsNamedPresence()
+    client = _profile_aware_app(tmp_path, broadcaster, connector).test_client()
+    # Bob's heartbeat finds no cached profile, so it starts the fetch whose announcement the broadcaster holds.
+    _heartbeat(client, _VISITOR_IDENTITY)
+    assert broadcaster.held.wait(timeout=10.0), "the landed profile fetch never announced"
+
+    owner_heartbeat = threading.Thread(target=_heartbeat, args=(client, _OWNER_IDENTITY))
+    owner_heartbeat.start()
+    # Given the chance, the owner's push must not go out before the held one; once that is released, it must.
+    broadcaster.pushed_while_held.wait(timeout=1.0)
+    broadcaster.release.set()
+    owner_heartbeat.join(timeout=10.0)
+    assert not owner_heartbeat.is_alive()
+
+    assert broadcaster.presence_pushes == [
+        [("user-bob-4471", None)],
+        [("user-bob-4471", "Bob")],
+        [("user-bob-4471", "Bob"), ("user-owner-9c21", None)],
+    ]
 
 
 def test_the_sweep_broadcasts_a_silent_departure_and_a_heartbeat_that_changes_nothing_is_silent(app: Flask) -> None:
@@ -921,12 +1056,12 @@ def test_the_sweep_broadcasts_a_silent_departure_and_a_heartbeat_that_changes_no
         bob_path = state.presence.users_directory / "user-bob-4471.json"
         stale_at = utc_now() - PRESENCE_CONNECTED_WINDOW - timedelta(seconds=1)
         os.utime(bob_path, (stale_at.timestamp(), stale_at.timestamp()))
-        assert state.presence_sweep.sweep_once(utc_now()) is True
+        assert state.presence_announcer.sweep_once(utc_now()) is True
 
         (departed,) = _presence_messages(drain_messages(client_queue))
         assert [user["user_id"] for user in departed["users"]] == ["user-owner-9c21"]
         assert bob_path.exists()
-        assert state.presence_sweep.sweep_once(utc_now()) is False
+        assert state.presence_announcer.sweep_once(utc_now()) is False
     finally:
         state.shell.broadcaster.unregister(client_queue)
 
@@ -1022,6 +1157,25 @@ def test_a_client_state_report_survives_an_unwritable_state_file(app: Flask) -> 
         )
     finally:
         shell.broadcaster.unregister(client_queue)
+
+
+def test_a_ping_is_answered_on_its_own_connection_and_registers_nothing(app: Flask) -> None:
+    """A page back in sight pings its socket to learn whether it survived; the answer goes to that connection
+    alone, and the ping neither registers nor moves the client."""
+    shell = state_of(app).shell
+    pinging_queue = shell.broadcaster.register()
+    other_queue = shell.broadcaster.register()
+    try:
+        assert (
+            _handle_client_state_message(json.dumps({"type": "ping"}), pinging_queue, shell, is_first_report=False)
+            is False
+        )
+        assert pinging_queue.get_nowait() == json.dumps({"type": "pong"})
+        assert pinging_queue.empty() and other_queue.empty()
+        assert shell.broadcaster.get_client_info(pinging_queue) is None
+    finally:
+        shell.broadcaster.unregister(pinging_queue)
+        shell.broadcaster.unregister(other_queue)
 
 
 def test_client_state_reports_register_the_client_and_log_only_real_desktop_switches(app: Flask) -> None:

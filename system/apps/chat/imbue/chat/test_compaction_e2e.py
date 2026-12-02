@@ -48,7 +48,6 @@ from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import write_compacting_marker
 from imbue.chat.testing import write_last_compaction_record
 from imbue.mngr.utils.polling import wait_for
-from imbue.system_interface.testing import find_free_port
 
 pytestmark = [
     pytest.mark.browser,
@@ -127,9 +126,7 @@ def _compaction_workspace(
     session_events: Sequence[Mapping[str, Any]] | None = None,
     messenger: RecordingMngrMessenger | None = None,
 ) -> Generator[RunningWorkspace, None, None]:
-    with running_workspace(
-        tmp_path, find_free_port(), find_free_port(), session_events=session_events, messenger=messenger
-    ) as server:
+    with running_workspace(tmp_path, session_events=session_events, messenger=messenger) as server:
         poller = server.chat_state.agent_manager._compacting_marker_poller
         poller.start()
         try:
@@ -660,9 +657,10 @@ def test_the_auto_compact_notice_shows_under_the_compactions_chip_row_until_it_i
 
     finished = _finished_chip(chat)
     expect(finished.locator(".tool-chip-label")).to_have_text(_FINISHED_LABEL, timeout=15000)
-    chip_group = chat.locator(".tool-chip-group", has=finished)
-    notice = chip_group.locator("xpath=following-sibling::*[1]")
-    expect(notice).to_have_class(re.compile(r"\bautocompact-notice\b"), timeout=15000)
+    # The chip row and the notice are pieces of the agent's stretch, each in its place on the stretch's line.
+    chip_row = chat.locator("[data-rail-node='chips']", has=finished)
+    notice = chip_row.locator("xpath=following-sibling::*[1]").locator(".autocompact-notice")
+    expect(notice).to_be_visible(timeout=15000)
     expect(notice).to_have_text(_AUTOCOMPACT_NOTICE_TEXT)
     notice.locator(".autocompact-notice-dismiss").click()
     expect(chat.locator(".autocompact-notice")).to_have_count(0)

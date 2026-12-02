@@ -49,6 +49,7 @@ def _load_bands(repo_root: Path):
     bands_src = repo_root / "system" / "services" / "oom_priority" / "src"
     if not (bands_src / "oom_priority" / "bands.py").is_file():
         return None
+    # import-path: other-tree -- the target release's oom_priority, at a path known only at run time
     sys.path.insert(0, str(bands_src))
     try:
         from oom_priority import bands
@@ -62,6 +63,7 @@ def _load_bands(repo_root: Path):
         )
         return None
     finally:
+        # import-path: other-tree -- takes back the edit above once the target's bands are read
         sys.path.remove(str(bands_src))
     missing = [name for name in _REQUIRED_BANDS_ATTRIBUTES if not hasattr(bands, name)]
     if not missing and _APPLY_BAND_SERVICE not in bands.SERVICE_BANDS:
@@ -85,8 +87,8 @@ def protect_from_memory_shed(repo_root: Path) -> None:
     losing the apply mid-motion is the half-applied state this design exists to
     prevent. It takes the band of the system interface it is replacing rather
     than one of its own, so an apply staged onto an older tree bands itself
-    exactly as it does here; the authority paths that would repair a failed
-    apply (owner-exec, the terminal) sit below it either way. The write
+    exactly as it does here; the terminal, the authority path that would repair
+    a failed apply, sits below it either way. The write
     succeeds from any launcher in the workspace -- a chat agent, the recovery
     cron, a terminal: the kernel only refuses an ``oom_score_adj`` below the
     lowest value the process has ever held (inherited across fork), and nothing

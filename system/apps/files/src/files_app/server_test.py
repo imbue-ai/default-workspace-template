@@ -10,7 +10,6 @@ import pytest
 from werkzeug.test import TestResponse
 from workspace_themes.testing import write_standard_theme
 
-from app_schema.testing import assert_api_schema_describes_app
 from files_app.connections import shared_paths
 from files_app.device_files import safe_content_disposition
 from files_app.server import create_app
@@ -19,6 +18,9 @@ from files_app.testing import FakeComputer
 from files_app.testing import json_of
 from files_app.testing import propfind_body
 from files_app.webdav import parse_propfind
+from imbue.app_sdk.app_testing import CROSS_SITE_FETCH_HEADERS
+from imbue.app_sdk.app_testing import assert_api_schema_describes_app
+from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
 
 NARROW_NAME = "Screenshot at 4.16.34\u202fPM.png"
 _MANIFEST_PATH = Path(__file__).resolve().parents[2] / "app.toml"
@@ -70,6 +72,18 @@ def test_a_folder_stamp_moves_when_something_is_added_to_it_and_not_when_a_file_
     assert stamps()["/fonts/"] != first["/fonts/"]
 
 
+def test_a_page_of_another_origin_and_a_header_less_request_off_loopback_are_refused(tmp_path: Path) -> None:
+    """The workspace's own browser is on loopback too, so Files reads a header-less request as the owner's only from
+    loopback under a loopback Host, and never one its browser marks as another origin's."""
+    client = _app(None, tmp_path)
+    (tmp_path / "root" / "notes").mkdir()
+    assert client.get("/notes/?json").status_code == 200
+    assert_request_guard_refuses_unknown_provenance(client, "GET", "/notes/?json")
+    cross_site = client.put("/notes/dropped.txt", data=b"x", headers=CROSS_SITE_FETCH_HEADERS)
+    assert cross_site.status_code == 403
+    assert not (tmp_path / "root" / "notes" / "dropped.txt").exists()
+
+
 def test_a_keybindings_read_with_an_unreadable_identity_header_is_refused(tmp_path: Path) -> None:
     # A present header that does not parse is nobody's proxy's (the multiplayer spec, D10), so
     # the read is refused rather than resolved as the owner's.
@@ -109,16 +123,23 @@ def test_a_folders_page_carries_its_listing_with_or_without_its_slash(tmp_path: 
         assert _page_data(response) == json_of(client.get("/projects/?json"))
 
 
-def test_a_files_page_says_whether_it_reads_as_text(tmp_path: Path) -> None:
+def test_a_files_page_says_whether_it_reads_as_text_and_its_size(tmp_path: Path) -> None:
     client = _app(None, tmp_path)
     root = tmp_path / "root"
     (root / "notes.md").write_text("# hi\n" + "\u00e9" * 5000)
     (root / "photo.png").write_bytes(b"\x89PNG\x00\x00")
     (root / "big.txt").write_bytes(b"a" * (4 * 1024 * 1024 + 1))
-    assert _page_data(client.get("/notes.md?view")) == {"kind": "file", "is_text": True}
-    assert _page_data(client.get("/notes.md?edit")) == {"kind": "file", "is_text": True}
-    assert _page_data(client.get("/photo.png?view")) == {"kind": "file", "is_text": False}
-    assert _page_data(client.get("/big.txt?view")) == {"kind": "file", "is_text": False}
+    assert _page_data(client.get("/notes.md?view")) == {"kind": "file", "is_text": True, "size": 10005}
+    assert _page_data(client.get("/notes.md?edit")) == {"kind": "file", "is_text": True, "size": 10005}
+    assert _page_data(client.get("/photo.png?view")) == {"kind": "file", "is_text": False, "size": 6}
+    assert _page_data(client.get("/big.txt?view")) == {"kind": "file", "is_text": False, "size": 4 * 1024 * 1024 + 1}
+    assert json_of(client.get("/photo.png?json")) == {"kind": "file", "is_text": False, "size": 6}
+
+
+def test_a_link_to_nothing_has_no_size_on_its_page(tmp_path: Path) -> None:
+    client = _app(None, tmp_path)
+    (tmp_path / "root" / "gone").symlink_to(tmp_path / "root" / "nowhere")
+    assert json_of(client.get("/gone?json")) == {"kind": "file", "is_text": False, "size": None}
 
 
 def test_a_file_is_served_as_its_bytes_with_ranges_and_a_safe_name_header(tmp_path: Path) -> None:
@@ -171,6 +192,24 @@ def test_a_file_asked_for_as_a_download_is_an_attachment_under_its_name_and_a_re
     missing_there = client.get(f"/__remote/{DEVICE}/Users/kim/gone.png?download")
     assert missing_there.status_code == 404
     assert "Content-Disposition" not in missing_there.headers
+
+
+def test_a_ranged_read_of_a_computers_file_is_answered_with_that_range_and_the_files_length(tmp_path: Path) -> None:
+    computer = FakeComputer(permissions=["minds-file-server-read-/Users/kim/report.pdf"], folders={})
+    content = b"%PDF-1.4\n" + bytes(range(256)) * 4
+    computer.files["/Users/kim/report.pdf"] = content
+    client = _app(computer, tmp_path)
+
+    ranged = client.get(f"/__remote/{DEVICE}/Users/kim/report.pdf", headers={"Range": "bytes=0-9"})
+    assert ranged.status_code == 206
+    assert ranged.data == content[:10]
+    assert ranged.headers["Content-Range"] == f"bytes 0-9/{len(content)}"
+    assert computer.asked("/Users/kim/report.pdf")[-1].headers["Range"] == "bytes=0-9"
+
+    later = client.get(f"/__remote/{DEVICE}/Users/kim/report.pdf", headers={"Range": "bytes=1000-1032"})
+    assert later.status_code == 206
+    assert later.data == content[1000:]
+    assert later.headers["Content-Range"] == f"bytes 1000-{len(content) - 1}/{len(content)}"
 
 
 def test_a_path_that_is_not_there_is_files_own_not_found_page_for_a_browser_and_plain_words_otherwise(
@@ -519,6 +558,15 @@ def test_a_shared_file_is_streamed_from_the_computer_and_written_back_with_write
 
     assert client.put(f"/__remote/{DEVICE}/Users/kim/photo.png", data=b"new").status_code == 201
     assert computer.files["/Users/kim/photo.png"] == b"new"
+
+
+def test_a_shared_files_page_carries_the_size_its_computer_lists(tmp_path: Path) -> None:
+    computer = FakeComputer(permissions=["minds-file-server-read-/Users/kim/notes.txt"], folders={})
+    computer.files["/Users/kim/notes.txt"] = b"a note kept on the laptop\n"
+    client = _app(computer, tmp_path)
+    described = {"kind": "file", "is_text": True, "size": 26}
+    assert json_of(client.get(f"/__remote/{DEVICE}/Users/kim/notes.txt?json")) == described
+    assert _page_data(client.get(f"/__remote/{DEVICE}/Users/kim/notes.txt?view")) == described
 
 
 def test_a_change_the_computer_refuses_is_answered_as_read_only(tmp_path: Path) -> None:

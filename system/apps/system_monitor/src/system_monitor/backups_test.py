@@ -75,6 +75,45 @@ def test_a_recent_success_is_up_to_date_and_an_old_one_is_stale(tmp_path: Path) 
     assert old["state"] == "stale"
 
 
+def _service_start(at: datetime) -> str:
+    """The event the service writes once as it starts, which belongs to no tick."""
+    return json.dumps(
+        {
+            "timestamp": at.strftime("%Y-%m-%dT%H:%M:%S.%f000Z"),
+            "type": "CAPABILITIES_DETECTED",
+            "event_id": "evt-start",
+            "source": "backup",
+        }
+    )
+
+
+def test_an_old_success_is_up_to_date_while_the_service_has_only_just_started(
+    tmp_path: Path,
+) -> None:
+    just_started = _summary(
+        tmp_path / "just-started",
+        [
+            _event("RESTIC_BACKUP_SUCCEEDED", _NOW - timedelta(hours=24), "t1"),
+            _service_start(_NOW - timedelta(minutes=1)),
+        ],
+    )
+    long_running = _summary(
+        tmp_path / "long-running",
+        [
+            _event("RESTIC_BACKUP_SUCCEEDED", _NOW - timedelta(hours=24), "t1"),
+            _service_start(_NOW - timedelta(hours=5)),
+        ],
+    )
+    never_succeeded = _summary(
+        tmp_path / "never-succeeded", [_service_start(_NOW - timedelta(minutes=1))]
+    )
+
+    assert just_started["state"] == "up_to_date"
+    assert just_started["last_success_at"] == (_NOW - timedelta(hours=24)).isoformat()
+    assert long_running["state"] == "stale"
+    assert never_succeeded["state"] == "stale"
+
+
 def test_a_failed_backup_is_failing_and_counts_toward_the_day_s_failures(
     tmp_path: Path,
 ) -> None:
@@ -117,3 +156,44 @@ def test_a_backup_in_flight_is_running_and_missing_secrets_mean_not_configured(
         ],
     )
     assert skipped["state"] == "not_configured"
+
+
+def _failed_for_quota(at: datetime, tick: str) -> str:
+    event = json.loads(_event("RESTIC_BACKUP_FAILED", at, tick))
+    event["reason"] = "quota_exceeded"
+    return json.dumps(event)
+
+
+def test_an_account_over_its_backup_quota_is_out_of_storage(tmp_path: Path) -> None:
+    skipped = _summary(
+        tmp_path / "skipped",
+        [
+            _event("RESTIC_BACKUP_SUCCEEDED", _NOW - timedelta(hours=2), "t1"),
+            _event("BACKUP_STARTED", _NOW - timedelta(minutes=5), "t2"),
+            _event("BACKUP_SKIPPED_OVER_QUOTA", _NOW - timedelta(minutes=4), "t2"),
+            _event("FORGET_COMPLETED", _NOW - timedelta(minutes=3), "t2"),
+            _event("PRUNE_COMPLETED", _NOW - timedelta(minutes=2), "t2"),
+        ],
+    )
+    assert skipped["state"] == "out_of_storage"
+    assert skipped["last_success_at"] == (_NOW - timedelta(hours=2)).isoformat()
+    assert skipped["failures_last_day"] == 0
+
+    refused = _summary(
+        tmp_path / "refused",
+        [
+            _event("BACKUP_STARTED", _NOW - timedelta(minutes=5), "t1"),
+            _failed_for_quota(_NOW - timedelta(minutes=4), "t1"),
+        ],
+    )
+    assert refused["state"] == "out_of_storage"
+    assert refused["failures_last_day"] == 1
+
+    ordinary = _summary(
+        tmp_path / "ordinary",
+        [
+            _event("BACKUP_STARTED", _NOW - timedelta(minutes=5), "t1"),
+            _event("RESTIC_BACKUP_FAILED", _NOW - timedelta(minutes=4), "t1"),
+        ],
+    )
+    assert ordinary["state"] == "failing"

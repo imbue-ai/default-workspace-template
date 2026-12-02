@@ -3,6 +3,8 @@ name: heal-creation
 description: "Fix an existing creation that errored or delivered a wrong result. This applies to skills, apps, and services. Invoke at turn-end, after you worked around the failure to satisfy the user's request."
 metadata:
   author: imbue
+  exempt-checks: contents
+  exempt-reason: awaiting-restructure
 ---
 
 # Healing a broken creation
@@ -73,7 +75,13 @@ holder and worker needs:
 mkdir -p data/.tasks/harden/heal-$SLUG
 TICKET_ID=$(tk create "heal $CREATIONS" -t bug -d "Worker: heal-$SLUG" \
     --acceptance "task file written; worker launched; worker DONE; branch merged")
-tk start "$TICKET_ID"
+echo "$TICKET_ID"
+```
+
+Then, in its own call:
+
+```bash
+tk start <ticket-id>
 ```
 
 ## Step 2: Write the task file
@@ -117,8 +125,7 @@ behavior.
 what outputs are correct. Describe success; the incident itself is above.>
 
 ## What to do
-Read and follow \`.agents/shared/worker/SKILL.md\` from your own checkout. It
-reads \`operation\` and \`creations\` from this frontmatter and follows the
+Invoke the \`harden-worker\` skill. It reads \`operation\` and \`creations\` from this frontmatter and follows the
 matching references: reproduce the failure, find the root cause, apply a minimal fix,
 re-run 2-3 fresh scenarios, and push through the single final-creation gate.
 Push reports to the lead per its reporting protocol.
@@ -152,7 +159,7 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
 ```
 
 Then background-poll (`create_worker.py await --name heal-$SLUG --task-file ...
---timeout 90m`, started through `system/scripts/workspace_bare_scripts/run_in_background.py`) and follow
+--timeout 90m`, started through `system/scripts/workspace_bare_scripts/run_in_background.py --waiter`) and follow
 `.agents/shared/references/lead-proxy.md`.
 Flow-specific substitutions:
 
@@ -162,7 +169,7 @@ Flow-specific substitutions:
   prints under `data/.tasks/harden/heal-$SLUG/reports/consumed/`
 - The only user-approval gate is `final-creation` -- a heal has no outline gate.
 - Terminal statuses: `done` (go live, Step 4); `stuck` (failure flow per
-  `.agents/skills/launch-task/references/worker-failure.md`, which stops the
+  `.agents/shared/references/lead-proxy/worker-failure.md`, which stops the
   worker).
 
 ## Step 4: Merge and go live
@@ -181,7 +188,9 @@ the pass, by its type: a **skill** or **shared** creation needs nothing beyond
 the merge, except `uv sync --all-packages --frozen` when it has a `python/`
 project (the workspace venv then carries any dependency the merge added); an
 **app** wants a window refresh (`uv run --no-sync
-workspace-layout refresh --app <app-name>`); a background **service** has no
+workspace-layout refresh --app <app-name>`; for an app `build-app` made, `uv run
+--no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <app-name>`, which reloads its mock frame while
+one is up and its own windows otherwise); a background **service** has no
 window -- restart its programs (`supervisorctl restart <program>`) instead: the
 one named after the package (`host_backup` runs as `host-backup`) and any
 `<program>-<role>` ones (`oom_priority`'s are named otherwise: restart those of

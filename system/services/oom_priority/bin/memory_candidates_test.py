@@ -17,6 +17,9 @@ import memory_candidates
 import pytest
 from chat_background_tasks import markers
 from chat_background_tasks.testing import runner_task
+from imbue.chat.config import DEFAULT_CHAT_DATA_DIR
+from imbue.chat.main_chat import MAIN_CHAT_FILENAME, MainChatStore
+from imbue.chat.primitives import ChatId
 from imbue.mngr.cli.field_catalog import FieldContext, build_list_field_catalog
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.meminfo import HOST_MEMINFO_MAX_AGE_SECONDS
@@ -244,10 +247,15 @@ def _sources(
     is_chat_busy: Callable[[str], bool] = _never_busy,
     supervised_pids: Mapping[str, int] | None = None,
     host_meminfo: Path | None = None,
+    main_chat_file: Path | None = None,
+    earlyoom_program_conf: Path | None = None,
 ) -> memory_candidates.Sources:
     return memory_candidates.Sources(
         proc_dir=proc_dir,
         host_meminfo=host_meminfo if host_meminfo is not None else proc_dir / "absent",
+        earlyoom_program_conf=earlyoom_program_conf
+        if earlyoom_program_conf is not None
+        else proc_dir / "absent-earlyoom.conf",
         run_command=mngr,
         fetch_json=http,
         read_supervised_pids=lambda: dict(supervised_pids or {}),
@@ -255,6 +263,9 @@ def _sources(
         shell_url=_SHELL_URL,
         now=_NOW,
         is_chat_busy=is_chat_busy,
+        main_chat_file=main_chat_file
+        if main_chat_file is not None
+        else proc_dir / "absent-main-chat",
     )
 
 
@@ -436,6 +447,81 @@ def test_an_agent_whose_chat_waits_on_a_background_task_is_not_a_candidate(
 
     assert report.agents.candidates is not None
     assert [a.name for a in report.agents.candidates] == ["finished"]
+
+
+def test_the_main_chat_is_never_a_candidate_because_the_chat_app_starts_it_again(
+    tmp_path: Path, runtime_dir: Path
+) -> None:
+    proc = tmp_path / "proc"
+    _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 100 * 1024})
+    old = _NOW - timedelta(hours=2)
+    # The main chat has handed off once, so its live agent carries the chat's id as a label.
+    main_chat = _agent_record(
+        "main-successor",
+        "WAITING",
+        {"user_created": "true", "chat_id": "agent-main-chat"},
+        old,
+        10,
+    )
+    other_chat = _agent_record(
+        "trip-plan", "WAITING", {"user_created": "true"}, old, 11
+    )
+    for pid in (10, 11):
+        _fake_process(proc, pid, 100)
+    # Written by the chat app's own store, so the file's place and shape are the ones it keeps.
+    MainChatStore(path=tmp_path / DEFAULT_CHAT_DATA_DIR / MAIN_CHAT_FILENAME).write(
+        ChatId("agent-main-chat")
+    )
+
+    report = memory_candidates.collect_report(
+        _sources(
+            proc,
+            _FakeMngr([main_chat, other_chat]),
+            _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}),
+            main_chat_file=tmp_path / memory_candidates.MAIN_CHAT_FILE,
+        )
+    )
+
+    assert report.agents.candidates is not None
+    assert [a.name for a in report.agents.candidates] == ["trip-plan"]
+    assert (
+        "  note: main-successor is the main chat, which the chat app starts again as soon as it stops,"
+        " so it is not listed" in memory_candidates.render_table(report)
+    )
+
+
+def test_an_unreadable_main_chat_file_is_noted_and_the_agents_are_still_listed(
+    tmp_path: Path, runtime_dir: Path
+) -> None:
+    proc = tmp_path / "proc"
+    _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 100 * 1024})
+    old = _NOW - timedelta(hours=2)
+    _fake_process(proc, 10, 100)
+    main_chat_file = tmp_path / "main_chat.json"
+    main_chat_file.write_text("{not json", encoding="utf-8")
+
+    report = memory_candidates.collect_report(
+        _sources(
+            proc,
+            _FakeMngr(
+                [
+                    _agent_record(
+                        "trip-plan", "WAITING", {"user_created": "true"}, old, 10
+                    )
+                ]
+            ),
+            _FakeHttp({f"{_SCREEN_URL}/browsers": _fleet()}),
+            main_chat_file=main_chat_file,
+        )
+    )
+
+    assert report.agents.candidates is not None
+    assert [a.name for a in report.agents.candidates] == ["trip-plan"]
+    assert [
+        note
+        for note in report.agents.notes
+        if note.startswith(f"could not read the main chat from {main_chat_file}")
+    ]
 
 
 def test_lists_running_browsers_while_no_window_shows_the_screen_with_their_chromium_memory(
@@ -809,7 +895,7 @@ def test_free_memory_names_the_meminfo_field_it_read(
 ) -> None:
     _write_meminfo(tmp_path, fields)
     free = memory_candidates.read_free_memory(
-        tmp_path / "meminfo", tmp_path / "absent-host-meminfo", _NOW
+        tmp_path / "meminfo", tmp_path / "absent-host-meminfo", _NOW, shed_percent=None
     )
     assert free is not None
     assert (free.field, free.free_kib, free.total_kib) == expected
@@ -827,16 +913,81 @@ def test_free_memory_comes_from_the_headroom_file_the_memory_guard_acts_on(
     host.write_text("MemTotal:         8192 kB\nMemAvailable:     1000 kB\n")
     os.utime(host, (_NOW.timestamp(), _NOW.timestamp()))
 
-    fresh = memory_candidates.read_free_memory(proc / "meminfo", host, _NOW)
+    fresh = memory_candidates.read_free_memory(
+        proc / "meminfo", host, _NOW, shed_percent=None
+    )
     assert fresh is not None
     assert (fresh.source, fresh.free_kib) == (str(host), 1000)
 
     # earlyoom ignores the file once it is stale, and so must this: a publisher that died would
     # otherwise freeze the reported headroom at whatever it last wrote.
     stale = _NOW + timedelta(seconds=HOST_MEMINFO_MAX_AGE_SECONDS + 1)
-    fallen_back = memory_candidates.read_free_memory(proc / "meminfo", host, stale)
+    fallen_back = memory_candidates.read_free_memory(
+        proc / "meminfo", host, stale, shed_percent=None
+    )
     assert fallen_back is not None
     assert (fallen_back.source, fallen_back.free_kib) == (str(proc / "meminfo"), 6000)
+
+
+def _write_earlyoom_program(path: Path, command: str) -> Path:
+    path.write_text(f"[program:earlyoom]\ncommand={command}\nautostart=true\n")
+    return path
+
+
+def test_free_memory_says_how_much_of_it_is_left_before_the_memory_guard_acts(
+    tmp_path: Path,
+) -> None:
+    """The guard stops processes at a share of the total, not at zero: 1 GiB free on a 6.4 GiB
+    workspace is about 400 MiB of room."""
+    _write_meminfo(tmp_path, {"MemTotal": 6568960, "MemAvailable": 1076224})
+    program = _write_earlyoom_program(
+        tmp_path / "earlyoom.conf",
+        "/home/user/workspace/run.sh /usr/local/bin/earlyoom -m 10,5 -s 100,100 -r 0",
+    )
+
+    free = memory_candidates.read_free_memory(
+        tmp_path / "meminfo",
+        tmp_path / "absent-host-meminfo",
+        _NOW,
+        shed_percent=memory_candidates.read_shed_percent(program),
+    )
+
+    assert memory_candidates.render_free_memory(free) == (
+        f"Free memory: 1051 MiB (MemAvailable from {tmp_path / 'meminfo'}; MemTotal 6415 MiB); "
+        "409 MiB of it before the memory guard starts stopping processes at 10% of MemTotal"
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/usr/local/bin/earlyoom -s 100,100 -r 0",
+        "/usr/local/bin/earlyoom -m nope",
+        '/usr/local/bin/earlyoom -m 10,5 --avoid "^(sshd',
+    ],
+    ids=["no-threshold", "unparseable-threshold", "unbalanced-quote"],
+)
+def test_free_memory_without_a_readable_guard_threshold_says_only_the_free_memory(
+    tmp_path: Path, command: str
+) -> None:
+    _write_meminfo(tmp_path, {"MemTotal": 8192, "MemAvailable": 2048})
+    program = _write_earlyoom_program(tmp_path / "earlyoom.conf", command)
+
+    free = memory_candidates.read_free_memory(
+        tmp_path / "meminfo",
+        tmp_path / "absent-host-meminfo",
+        _NOW,
+        shed_percent=memory_candidates.read_shed_percent(program),
+    )
+
+    assert "memory guard" not in memory_candidates.render_free_memory(free)
+
+
+def test_the_guard_threshold_is_read_off_the_workspaces_own_earlyoom_program() -> None:
+    assert (
+        memory_candidates.read_shed_percent(memory_candidates.EARLYOOM_PROGRAM_CONF)
+        is not None
+    )
 
 
 def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
@@ -869,7 +1020,15 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
     )
 
     report = memory_candidates.collect_report(
-        _sources(proc, _FakeMngr([chat]), http, supervised_pids={"daily-digest": 400})
+        _sources(
+            proc,
+            _FakeMngr([chat]),
+            http,
+            supervised_pids={"daily-digest": 400},
+            earlyoom_program_conf=_write_earlyoom_program(
+                tmp_path / "earlyoom.conf", "/usr/local/bin/earlyoom -m 10,5"
+            ),
+        )
     )
     document = json.loads(json.dumps(memory_candidates.report_to_json(report)))
 
@@ -881,6 +1040,8 @@ def test_json_report_shape(tmp_path: Path, runtime_dir: Path) -> None:
             "free_kib": 1024,
             "total_kib": 4096,
             "source": str(proc / "meminfo"),
+            "shed_line_kib": 409,
+            "room_kib": 615,
         },
         "agents": {
             "candidates": [

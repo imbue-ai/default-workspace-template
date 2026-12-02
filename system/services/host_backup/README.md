@@ -1,12 +1,13 @@
 # host_backup
 
-Background service that continuously backs up the agent's full `host_dir`
-(`/home/user/.mngr/`) to a remote restic repository (Cloudflare R2 by default).
+Background service that continuously backs up the whole home tree
+(`/home/user`) to a remote restic repository (Imbue Studio's backup store,
+a restic REST server, by default).
 
 Distinct from the opt-in `github_sync` service, which only ships git commits
 to a GitHub orphan branch as a fine-grained checkpoint. `host_backup` covers the whole
-host_dir (code, worktrees, agent state, chat sessions, logs) and pushes to
-an encrypted restic repo on cheaper object storage.
+home tree (code, worktrees, agent state, chat sessions, logs, the workspace's data) and
+pushes to an encrypted restic repo on cheaper object storage.
 
 ## Slow backups
 
@@ -36,7 +37,7 @@ downloads, extracted archives, clones.
      empty `.nobackup` file in it when it creates the directory. The backup
      then keeps only that file. This is the fix to make in the app itself; see
      "Keep rebuildable data out of the backup" in
-     `.agents/shared/worker/references/harden-creation.md`. (`CACHEDIR.TAG` is
+     `.agents/skills/harden-worker/references/harden-creation.md`. (`CACHEDIR.TAG` is
      deliberately not honored: uv writes one into every virtualenv and tool
      environment, which a restore could not refill.)
    - Anything else, or until the app is changed: add a pattern to
@@ -72,11 +73,14 @@ is rewritten out of history by its path pattern.
 - Single long-running tick loop run as the `host-backup` supervisord program
   (defined in `system/supervisord.conf.d/host-backup.conf`, started by supervisord after `bootstrap`).
   Restart policy: `autorestart=true`.
-- The repository is created (and keyed) by Imbue Studio, not by
-  host_backup: Imbue Studio runs `restic init` from outside the workspace -- the
-  workspace's own random password is the repository's single key -- and
-  injects the resulting `restic.env`. host_backup just backs up to the
-  existing repository -- it does not probe-then-init.
+- The repository is created (and keyed) by the workspace's own `backup-setup`
+  program (`system/libs/workspace_backup_setup`), not by host_backup: a client
+  names where the backups go and supplies the storage credentials, and
+  `backup-setup` makes the repository's password, which is its single key,
+  runs `restic init`, and writes `restic.env` only once the repository is
+  ready. An Imbue Studio from before that program makes the password and runs
+  `restic init` from outside the workspace, and injects the file. host_backup
+  just backs up to the existing repository -- it does not probe-then-init.
 - Each tick reads two optional on-disk inputs:
   - `data/system/backup.toml`: purely *user* settings -- backup interval,
     retention, exclude patterns. Optional: when absent the service runs on
@@ -87,9 +91,12 @@ is rewritten out of history by its path pattern.
   - `data/.secrets/restic.env`: the repository address + all secrets --
     `RESTIC_REPOSITORY` (the only source of the repo URL), `RESTIC_PASSWORD`
     (this workspace's repository password), and any backend credentials
-    restic reads from the environment (e.g. `AWS_ACCESS_KEY_ID` /
-    `AWS_SECRET_ACCESS_KEY` for an S3/R2 backend). Written only by the Imbue
-    Studio app (injected whole); a missing file means backups are not configured.
+    restic reads from the environment: `RESTIC_REST_USERNAME` /
+    `RESTIC_REST_PASSWORD` for the backup store (a `rest:` repository), or e.g.
+    `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for an S3 backend. Written
+    by the workspace's `backup-setup` program, or injected whole by an Imbue
+    Studio app from before it (and by a current one's restore); a missing file
+    means backups are not configured.
     `restic.env` is gitignored (rides nothing). `backup.toml` is *not*
     gitignored (everything under data/ is), so it survives via these restic
     backups themselves when
@@ -98,8 +105,24 @@ is rewritten out of history by its path pattern.
   set in `restic.env`. Backend credentials are not gated by host_backup --
   restic reports its own error if the chosen backend needs one that is
   missing.
-- Before the snapshot is taken, the tick runs `uv run --no-sync env-converge capture`
-  (best-effort, bounded at 120s) so the environment record
+- Storage quota. When the repository is a `rest:` URL, the tick first asks the
+  server `GET <repository>_usage` (with the `RESTIC_REST_*` credentials; see
+  `host_backup/usage.py`). Imbue Studio's backup store answers with the
+  account's usage, its soft quota, and the hard limit past which it refuses
+  data uploads with a 507. Any other REST server (a 404), or a store that does
+  not answer, means no quota information and the tick proceeds. Over the soft
+  quota, the tick takes no backup: it records a `backup_skipped_over_quota`
+  event, runs the retention `forget`, and runs `restic prune --max-repack-size
+  <half the headroom between the two limits>`, so the prune's transient growth
+  (it writes the repacked packs before deleting the old ones) always fits under
+  the hard limit; every tick repeats that until the account is back under the
+  soft quota, then backs up normally. An upload the store refuses anyway (a
+  race, or a tick that could not ask) fails the backup at once -- restic treats
+  a 507 as permanent -- and the `restic_backup_failed` event carries
+  `reason = "quota_exceeded"`, which the system monitor shows as out of backup
+  storage.
+- Before the snapshot is taken, the tick runs env-converge's capture in-process
+  (best-effort; each of its probes has its own timeout) so the environment record
   (`~/.mngr/plugin/env-converge/`) inside the backup describes the packages
   installed at backup time. apt is already event-fresh via its
   `DPkg::Post-Invoke` hook; this refreshes the probe-based sources (npm
@@ -134,9 +157,9 @@ is rewritten out of history by its path pattern.
   - `direct`: no snapshot; restic reads `/home/user/.mngr/` directly (plain docker;
     intended for testing).
 - `backup.toml` also carries `verification_disabled` (default `false`): the
-  Imbue Studio app's per-workspace switch for its own exec-based verification of
-  this service. The app writes and reads it; the service itself ignores it and
-  keeps backing up either way.
+  Imbue Studio app's per-workspace switch for its own verification of
+  this service. The app sets it through the shell's backup verification route
+  and reads it; the service itself ignores it and keeps backing up either way.
 - Restic is run with `--exclude` for each entry in `backup.toml`'s
   `excludes` list (default: `**/.venv`, `**/node_modules`, etc) followed by
   its `extra_excludes` list (default empty; for adding patterns without
@@ -146,8 +169,14 @@ is rewritten out of history by its path pattern.
   `~/.rustup/toolchains`, `~/.rustup/downloads`) are excluded by default while
   the user-data parts of those trees (`~/.cargo/bin` binaries, config,
   credentials, rustup's `settings.toml`) ride the backup.
+- `backup.toml`'s `backup_interval_seconds` is also what a client sets through the
+  shell's backup settings route, and `host-backup-now` has a route of its own
+  (`system/libs/workspace_backups`): both come down to a write of `backup.toml`,
+  which this service already answers with a tick.
 - Restic runs from inside the directory it reads and backs up `.`, so each
-  snapshot stores that tree at its root. restic only skips re-reading an
+  snapshot stores that tree at its root. `--pack-size 16` pins the pack size
+  (restic's default target) on the backup and on the prune's repack, so no
+  upload approaches the backup store's request body limit. restic only skips re-reading an
   unchanged file when the previous snapshot holds it at the same path inside
   the snapshot, and `outer_trigger` reads every tick from a new timestamped
   path, so an absolute source would never match and every tick would re-read
@@ -216,7 +245,9 @@ as soon as the tick is over rather than waiting out its `--timeout`.
 Exit codes let a caller that takes a backup as a precondition distinguish the
 outcomes without parsing the event: `0` for `restic_backup_succeeded`, `3` for
 `tick_skipped_due_to_missing_secrets` (backups are not configured, so there is
-no restore point), `1` for any other tick outcome, and `2` when no outcome was
+no restore point), `4` for `backup_skipped_over_quota` (the account is out of
+backup storage, so the newest restore point is the previous one), `1` for any
+other tick outcome, and `2` when no outcome was
 observed at all -- either no terminal event arrived before the timeout, or the
 events log could not be located in the first place (see below), in which case
 nothing was triggered either. Nothing is triggered when the in-flight backup is
@@ -234,7 +265,8 @@ the current one holds no success yet), prints them as JSON (`newest_outcome`,
 `newest_success_at`, `age_seconds`, `max_age_seconds`, `inflight_tick_id`), and
 exits `0` when a `restic_backup_succeeded` is within two backup intervals (a healthy
 service's newest success is at most one interval plus one run old), `3` when the
-newest tick ended for missing secrets, `1` otherwise (the service is down, or its
+newest tick ended for missing secrets, `4` when it was skipped for lack of backup
+storage, `1` otherwise (the service is down, or its
 ticks fail), and `2` when the events log cannot be located. The update-self skill
 runs it before an update, as the check that a restore point exists.
 
@@ -255,7 +287,11 @@ Structured events at `$MNGR_AGENT_STATE_DIR/events/backup/events.jsonl`:
 - `backup_started`, `snapshot_created`, `snapshot_failed` (the snapshot step
   aborted the tick before restic ran), `snapshot_deleted` (one per deleted
   snapshot -- `outer_trigger` may emit several per tick when it sweeps leftovers)
-- `restic_backup_succeeded`, `restic_backup_failed`
+- `restic_backup_succeeded`, `restic_backup_failed` (whose `reason` is
+  `quota_exceeded` when the backup store refused the upload for lack of storage)
+- `backup_skipped_over_quota` (the account is over its soft storage quota, so the
+  tick freed space instead of backing up; carries `used_bytes`,
+  `account_used_bytes`, `quota_bytes`, and `hard_limit_bytes`; ends the tick)
 - `backup_repeatedly_failing` (escalation alarm after N consecutive failures)
 - `backup_slow` (a backup took longer than `slow_backup_threshold_seconds`;
   at most once a day, gated by `data/.state/last-slow-backup-notice`; see
@@ -281,13 +317,17 @@ log stays bounded. Rotating only there keeps each tick's events in one file.
 ## First-run setup
 
 In the Imbue Studio app the whole `data/.secrets/restic.env` is written for you
-when you pick a backup provider on the create form -- Imbue Studio initializes the
-repository (`restic init`, keyed solely by the workspace's own random
-password) from outside the workspace and injects the file. To configure
+when you pick a backup provider on the create form -- the workspace's
+`backup-setup` program makes the repository's password, initializes the
+repository (`restic init`, keyed solely by that password) and writes the file,
+or an Imbue Studio from before that program does all three from outside the
+workspace. For Imbue Cloud
+backups it holds `RESTIC_REPOSITORY=rest:https://<backup store>/<user>/<workspace>/`
+plus `RESTIC_REST_USERNAME` / `RESTIC_REST_PASSWORD`. To configure
 backups by hand instead, populate
 `data/.secrets/restic.env` with `RESTIC_REPOSITORY` (e.g.
-`s3:https://<account>.r2.cloudflarestorage.com/<bucket>`), the backend
-credentials (e.g. R2 access keys), and a `RESTIC_PASSWORD`, and initialize
+`s3:https://<endpoint>/<bucket>`), the backend
+credentials (e.g. S3 access keys), and a `RESTIC_PASSWORD`, and initialize
 the repository yourself (`restic init`) before the first tick -- host_backup
 does not create the repository.
 
@@ -311,7 +351,33 @@ library alone:
 
 - the `[program:host-backup]` block in `system/supervisord.conf.d/host-backup.conf`,
 - this package's registration in the root `pyproject.toml` uv workspace,
-- the `host-backup` / `host-backup-now` entry points.
+- the `host-backup` / `host-backup-now` entry points,
+- the set of event types that end a tick (`TICK_TERMINAL_EVENT_TYPES` in
+  `host_backup/events.py`): the Imbue Studio desktop keeps its own copy
+  (`apps/minds/imbue/minds/workspace_programs/backup_support.py` in the mngr
+  repo) to tell an in-flight tick from a finished one, so a new terminal event
+  type must land there too.
+- what the workspace's `backup-setup` program calls
+  (`system/libs/workspace_backup_setup`), which keeps running across an update
+  that puts an older or a newer version of this service in place:
+  `RESTIC_ENV_PATH` and `parse_restic_env_file(content)` in
+  `host_backup/config.py`, and `init_repo(env_overrides)` and
+  `run_restic(args, *, env_overrides, timeout_seconds)` in
+  `host_backup/restic.py`. Every release has them in that shape.
+
+- what `system/libs/workspace_backups` reads, which answers how the backup runs
+  stand, starts a backup, sets how often they run, and lists and exports backups,
+  across an update that puts an older or a newer version of this service in place:
+  - the file that names this service's events directory,
+    `$MNGR_HOST_DIR/host_backup/service_events_dir`;
+  - the members of an event that library reads: `type` and `timestamp` of
+    every event, the `CAPABILITIES_DETECTED` this service writes once as it
+    starts among them, `tick_id` of every event of a tick, `reason` and `stderr`
+    of a `RESTIC_BACKUP_FAILED`, and `error_message` of a `SNAPSHOT_FAILED` and a
+    `TICK_ERROR`;
+  - `backup_interval_seconds` as a top-level key of `backup.toml`;
+  - that a change of `backup.toml`'s modification time starts a tick.
+  From this release on, every release keeps them.
 
 Dependency changes are absorbed by regenerating `uv.lock` on the workspace
 with a plain `uv sync`. `host_backup/config.py` additionally keeps no-op

@@ -95,7 +95,9 @@ class PoppedOutWindow(FrozenModel):
 
     window_id: WindowId = Field(description="The window")
     desktop_id: DesktopId = Field(description="The desktop it is on")
-    is_ghost_hidden: bool = Field(description="Whether the user hid its ghost on the desktop (``is_minimized``)")
+    is_ghost_hidden: bool = Field(
+        description="Whether the placement is also minimized (``is_minimized``), which changes nothing on screen"
+    )
 
 
 class InventoryClient(ClientView):
@@ -120,11 +122,21 @@ class InventoryApp(FrozenModel):
     label: str = Field(description="The unguessable origin label")
     url: AppUrl = Field(description="Where the app is reachable from inside the workspace")
     internal: bool = Field(description="Hidden from every open surface")
+    system: bool = Field(
+        default=False,
+        description="Part of the workspace itself rather than an app built on it; false from an older shell",
+    )
     program: str = Field(description="The supervisord program that runs the app; empty for none")
     critical: bool = Field(description="Whether the workspace never stops the app")
     stop_when_no_windows: bool = Field(description="Whether the app is stopped once no window shows it")
+    uses_microphone: bool = Field(
+        default=False, description="Whether the shell delegates the microphone to the app's frames"
+    )
     launch_paths: tuple[RegistryLaunchPath, ...] = Field(description="The launch paths the app offers")
-    default_shortcut: DefaultShortcut | None = Field(description="The shortcut a new desktop is seeded with")
+    default_shortcuts: tuple[DefaultShortcut, ...] = Field(
+        description="The shortcuts a new desktop is seeded with, as the app declares them; none for an app that leaves "
+        "the choice to the shell"
+    )
     launcher_rank: int | None = Field(description="Where the app sits in the launcher")
     pin: Pin | None = Field(description="The app's pinned taskbar entry")
     message_handlers: tuple[MessageHandler, ...] = Field(description="The message types the app handles")

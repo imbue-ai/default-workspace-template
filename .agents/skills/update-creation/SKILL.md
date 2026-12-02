@@ -3,6 +3,8 @@ name: update-creation
 description: "Change an existing skill, app, service, or shared script/reference (under .agents/shared/) -- extend it, refactor it, or just verify it still works. Invoke at turn-end when a skill ran but you had to do extra repeatable work by hand, or when you and the user discussed a change to it and applied it live."
 metadata:
   author: imbue
+  exempt-checks: size contents
+  exempt-reason: awaiting-restructure
 ---
 
 # Updating an existing creation
@@ -21,9 +23,8 @@ so are an app and the skill that drives it, or two unrelated tweaks made in
 the same turn. Never dispatch a pass per creation. Every worker pays its own
 environment setup before it does any work, and two passes over one change
 would each verify half of something that only works whole. When a change holds
-parts that are separate jobs, the worker splits them across its own sub-workers
-(`.agents/shared/worker/references/harden-creation.md`, "Splitting the pass
-across sub-workers"); that is its call, not yours.
+parts that are separate jobs, the worker splits them across its own
+sub-workers; that is its call, not yours.
 
 ## The two origins
 
@@ -106,7 +107,13 @@ holder and worker needs:
 mkdir -p data/.tasks/harden/update-$SLUG
 TICKET_ID=$(tk create "update $CREATIONS" -t task -d "Worker: update-$SLUG" \
     --acceptance "task file written; worker launched; worker DONE; branch merged")
-tk start "$TICKET_ID"
+echo "$TICKET_ID"
+```
+
+Then, in its own call:
+
+```bash
+tk start <ticket-id>
 ```
 
 ## Step 2: Capture the change and write the task file
@@ -172,8 +179,7 @@ now exchange with each other. Describe the new contract; the incident is
 captured above.>
 
 ## What to do
-Read and follow \`.agents/shared/worker/SKILL.md\` from your own checkout. It
-reads \`operation\`, \`creations\`, and the \`## Change origin\` marker, then
+Invoke the \`harden-worker\` skill. It reads \`operation\`, \`creations\`, and the \`## Change origin\` marker, then
 follows the matching references. Push reports to the lead per its reporting protocol.
 
 ## Success criteria
@@ -190,8 +196,7 @@ the worker fails loudly if it is missing.
 **One exception, and it lives here so you meet it where the format is defined:**
 a harden task dispatched from the careful flow for a critical app
 (`update-app/references/critical-app.md`) carries **no `## Change origin` marker
-and no worker gate** (see the critical-app handoff in
-`.agents/shared/worker/references/op-update.md`). That flow already got the
+and no worker gate**. That flow already got the
 user's approval through its live preview loop, so re-arming the gate would ask
 them to approve the same thing twice -- and writing the marker anyway, or
 telling the worker in the task body to follow it, puts the gate back. Every
@@ -217,7 +222,7 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
 ```
 
 Then background-poll (`create_worker.py await --name update-$SLUG --task-file
-... --timeout 90m`, started through `system/scripts/workspace_bare_scripts/run_in_background.py`) and
+... --timeout 90m`, started through `system/scripts/workspace_bare_scripts/run_in_background.py --waiter`) and
 follow `.agents/shared/references/lead-proxy.md`.
 Flow-specific substitutions:
 
@@ -229,7 +234,7 @@ Flow-specific substitutions:
   `final-creation` (both).
 - Terminal statuses: `done` (go live, Step 4); `no-update-needed` (no change --
   close the ticket, destroy the worker per `lead-proxy.md`, no merge); `stuck`
-  (failure flow per `.agents/skills/launch-task/references/worker-failure.md`,
+  (failure flow per `.agents/shared/references/lead-proxy/worker-failure.md`,
   which stops the worker).
 
 ## Step 4: Merge and go live
@@ -252,7 +257,9 @@ in the pass, by its type:
   dependency the merge added. If it is a built-in upstream skill, note the local
   drift to reconcile later via `update-self` / `submit-upstream-changes`.
 - **app**: refresh its window (`uv run --no-sync workspace-layout refresh
-  --app <app-name>`).
+  --app <app-name>`; for an app `build-app` made, `uv run --no-sync
+  .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <app-name>`, which reloads its mock frame while one is
+  up and its own windows otherwise).
 - **service**: it has no window -- restart its programs (`supervisorctl restart
   <program>`): the one named after the package (`host_backup` runs as
   `host-backup`) and any `<program>-<role>` ones. `oom_priority`'s programs

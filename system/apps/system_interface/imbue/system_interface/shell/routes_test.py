@@ -8,7 +8,8 @@ import pytest
 from app_manifest.primitives import AppName
 from flask import Flask
 from flask.testing import FlaskClient
-from workspace_layout.identity import RequestIdentity
+from onboarding_activity.markers import Marker
+from onboarding_activity.markers import is_marked
 from workspace_layout.ops import OpRequester
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
@@ -18,10 +19,13 @@ from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 from workspace_themes.testing import write_standard_theme
 from workspace_themes.testing import write_test_theme
 
+from imbue.app_sdk.identity import ANONYMOUS_OWNER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
 from imbue.system_interface.shell.app_theming import AppThemingStore
+from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
 from imbue.system_interface.shell.errors import LaunchUnavailableError
 from imbue.system_interface.shell.inventory import AppInventory
@@ -52,6 +56,9 @@ from imbue.system_interface.testing import serve_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
 _NOT_LOOPBACK = {"REMOTE_ADDR": "10.0.0.7"}
+# A page's request as a proxy delivers it: the identity header stamped, which is what admits a request from anywhere
+# but loopback (imbue.app_sdk.identity).
+_PAGE_HEADERS = identity_headers(ANONYMOUS_OWNER)
 _BOB_IDENTITY = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
 _TERMINAL_REQUESTER = {"app": "terminal", "marker": "terminal-7"}
 
@@ -135,6 +142,89 @@ def test_every_window_open_is_recorded_in_the_client_activity_log(client: FlaskC
     assert all(event["source"] == "client_activity" and event["event_id"] for event in events)
 
 
+def _heartbeat_with_input(client: FlaskClient, client_id: str | None, input_windows: Any) -> Any:
+    body: dict[str, Any] = {"input_age_seconds": 2.0, "input_windows": input_windows}
+    if client_id is not None:
+        body["client_id"] = client_id
+    return client.post("/api/presence/heartbeat", json=body, headers=identity_headers(_BOB_IDENTITY))
+
+
+def _window_input_events(app: Flask) -> list[tuple[str, str, str, str, str]]:
+    return [
+        (event["client_id"], event["desktop_id"], event["app"], event["window_id"], event["kind"])
+        for event in _shell(app).activity.read_events()
+        if event["type"] == "window_input"
+    ]
+
+
+def test_a_heartbeats_input_reports_are_recorded_as_window_input_events(client: FlaskClient, app: Flask) -> None:
+    """Section 6.3 of the app-usage-signals spec: each reported window becomes one ``window_input`` with the
+    desktop's app and desktop; a window that is gone keeps the reported app when it is registered and takes the
+    client's active desktop; a report of an unregistered app is dropped; a window reported with both kinds in one
+    heartbeat is written once, as input; and a second heartbeat inside the minute writes nothing more."""
+    _register_client(app, "c1", "home")
+    files_window = _open_window(client, "files", "/private/folder/").get_json()["window"]["id"]
+    gone_window = "win-0123456789abcdef"
+    first = _heartbeat_with_input(
+        client,
+        "c1",
+        [
+            {"window_id": files_window, "app": "wrong-name", "kind": "focus"},
+            {"window_id": files_window, "app": "files"},
+            {"window_id": gone_window, "app": "terminal", "kind": "focus"},
+            {"window_id": "win-fedcba9876543210", "app": "never-registered"},
+        ],
+    )
+    assert first.status_code == 200 and first.get_json()["participant"] == "user:user-bob-4471"
+    assert _window_input_events(app) == [
+        ("c1", "home", "files", files_window, "input"),
+        ("c1", "home", "terminal", gone_window, "focus"),
+    ]
+
+    again = _heartbeat_with_input(client, "c1", [{"window_id": files_window, "app": "files"}])
+    assert again.status_code == 200
+    assert len(_window_input_events(app)) == 2
+    assert all("path" not in event for event in _shell(app).activity.read_events())
+
+
+def test_a_heartbeat_is_never_refused_for_its_input_reports(client: FlaskClient, app: Flask) -> None:
+    """A refused heartbeat would record no presence and the page keeps its reports across a failed send, so a page
+    from before the reports (no client id), a client id off the rule, a field off its shape, and an entry off its
+    shape each record presence and drop the reports, never the heartbeat."""
+    _register_client(app, "c1", "home")
+    window_id = _open_window(client, "files", "/").get_json()["window"]["id"]
+    for client_id, input_windows in (
+        (None, [{"window_id": window_id, "app": "files"}]),
+        ("not/a/client", [{"window_id": window_id, "app": "files"}]),
+        ("c1", "not-a-list"),
+        ("c1", [{"window_id": "not-a-window", "app": "files"}, "not-an-object", {"app": "files"}]),
+        ("c1", [{"window_id": window_id, "app": "files", "kind": "unknown"}]),
+    ):
+        response = _heartbeat_with_input(client, client_id, input_windows)
+        assert response.status_code == 200, (client_id, input_windows, response.get_json())
+    assert _window_input_events(app) == []
+    (user,) = client.get("/api/presence").get_json()["users"]
+    assert user["user_id"] == "user-bob-4471" and user["last_input_at"] is not None
+
+
+def test_a_heartbeat_is_not_refused_when_the_desktops_cannot_be_read_for_its_input_reports(
+    client: FlaskClient, app: Flask
+) -> None:
+    """A desktops record the shell cannot bring up to date (here, a directory where the file goes, so the seeding
+    write fails) drops the reports with a warning: presence is recorded and the heartbeat answered as before."""
+    _register_client(app, "c1", "home")
+    desktops_path = _shell(app).desktops.state_directory / DESKTOPS_FILENAME
+    desktops_path.unlink()
+    desktops_path.mkdir()
+
+    response = _heartbeat_with_input(client, "c1", [{"window_id": "win-0123456789abcdef", "app": "files"}])
+
+    assert response.status_code == 200, response.get_json()
+    assert _window_input_events(app) == []
+    (user,) = client.get("/api/presence").get_json()["users"]
+    assert user["user_id"] == "user-bob-4471"
+
+
 def test_an_unplaced_op_open_is_recorded_with_no_client(client: FlaskClient, app: Flask) -> None:
     opened = _op(client, "open", {"app": "files"}, {"app": "chat", "marker": ""})
     assert opened.status_code == 200 and opened.get_json()["client_id"] is None
@@ -188,6 +278,7 @@ def _bubble_body(speaker: str) -> dict[str, Any]:
         "text": "hi all",
         "message_id": "m-1",
         "mentions": ["user:user-josh-0001"],
+        "kind": "message",
     }
 
 
@@ -214,6 +305,8 @@ def test_a_bubble_reaches_every_window_but_the_speakers_own_clients(
         == 403
     )
     assert client.post("/api/bubbles", json={"speaker": "user:x"}).status_code == 400
+    shouted = {**_bubble_body("user:user-bob-4471"), "kind": "shout"}
+    assert client.post("/api/bubbles", json=shouted).status_code == 400
 
 
 def test_the_chats_activity_is_kept_and_broadcast(
@@ -463,8 +556,13 @@ def test_a_client_stored_on_a_desktop_that_does_not_exist_is_listed_on_the_first
 
 
 def _record_shown(client: FlaskClient, client_id: str, window_id: str | None) -> Any:
-    # From an address other than loopback: the phone's own page posts it.
-    return client.post(f"/api/clients/{client_id}/shown", json={"window_id": window_id}, environ_base=_NOT_LOOPBACK)
+    # From an address other than loopback, through a proxy: the phone's own page posts it.
+    return client.post(
+        f"/api/clients/{client_id}/shown",
+        json={"window_id": window_id},
+        headers=_PAGE_HEADERS,
+        environ_base=_NOT_LOOPBACK,
+    )
 
 
 def test_a_client_records_what_its_phone_layout_shows_and_the_inventory_carries_it(
@@ -512,7 +610,12 @@ def test_a_client_records_its_backdrop_size_and_the_listing_and_the_inventory_ca
     _register_client(app, "c1", "home")
     _record_client(app, "c2", "home")
 
-    answer = client.post("/api/clients/c1/viewport", json={"width": 1440, "height": 823.5}, environ_base=_NOT_LOOPBACK)
+    answer = client.post(
+        "/api/clients/c1/viewport",
+        json={"width": 1440, "height": 823.5},
+        headers=_PAGE_HEADERS,
+        environ_base=_NOT_LOOPBACK,
+    )
     assert answer.status_code == 200
     assert answer.get_json()["viewport"] == {"width": 1440.0, "height": 823.5}
     listed = {entry["id"]: entry for entry in client.get("/api/clients").get_json()["clients"]}
@@ -547,6 +650,32 @@ def test_recording_a_window_no_desktop_holds_or_an_unknown_client_is_a_404_and_r
     assert client.post("/api/clients/c1/shown", json={}).status_code == 400
     recorded = _shell(app).clients.get_client("c1")
     assert recorded is not None and recorded.shown_history == ()
+
+
+def test_the_owners_phone_layout_report_sets_the_marker_and_a_visitors_does_not(
+    client: FlaskClient, app: Flask
+) -> None:
+    _register_client(app, "c1", "home")
+    _register_client(app, "c2", "home")
+
+    visitors = client.post(
+        "/api/clients/c2/shown",
+        json={"window_id": None},
+        headers=identity_headers(_BOB_IDENTITY),
+        environ_base=_NOT_LOOPBACK,
+    )
+
+    assert visitors.status_code == 200
+    assert not is_marked(Marker.PHONE_LAYOUT_USED)
+
+    # A report the shell refuses records nothing, the owner's included.
+    assert _record_shown(client, "c1", "win-00000000000000ff").status_code == 404
+    assert not is_marked(Marker.PHONE_LAYOUT_USED)
+
+    assert _record_shown(client, "c1", None).status_code == 200
+
+    assert is_marked(Marker.PHONE_LAYOUT_USED)
+    assert not is_marked(Marker.TOUR_FINISHED)
 
 
 def test_every_way_a_window_closes_drops_it_from_every_clients_shown_history(
@@ -1792,8 +1921,20 @@ def test_every_app_record_the_browser_reads_carries_the_message_handlers_its_row
         "terminal": [],
         "files": [],
         "buddy": [
-            {"type": "minds:focus-chat", "path": "/api/focus-chat", "show": None, "showing": []},
-            {"type": "open:file", "path": None, "show": "{path}?view", "showing": ["{path}/"]},
+            {
+                "type": "minds:focus-chat",
+                "path": "/api/focus-chat",
+                "show": None,
+                "showing": [],
+                "reload_when_raised": False,
+            },
+            {
+                "type": "open:file",
+                "path": None,
+                "show": "{path}?view",
+                "showing": ["{path}/"],
+                "reload_when_raised": False,
+            },
         ],
     }
     listed = client.get("/api/inventory").get_json()["apps"]
@@ -2080,6 +2221,7 @@ def test_a_page_shows_a_path_for_its_own_client_through_the_show_route(
     shown = client.post(
         "/api/clients/c1/show",
         json={"app": "buddy", "path": _SHOW_PATH, "repoint": [_REPOINTABLE_PAGE]},
+        headers=_PAGE_HEADERS,
         environ_base=_NOT_LOOPBACK,
     )
 
@@ -2490,6 +2632,15 @@ _BOB = RequestIdentity(owner=False, user_id="user-bob", email="bob@example.com")
 _OWNER = RequestIdentity(owner=True, user_id="user-owner", email="owner@example.com")
 
 
+def test_a_client_arriving_under_a_user_id_that_could_not_name_a_file_is_refused(client: FlaskClient) -> None:
+    headers = identity_headers(RequestIdentity(owner=False, user_id="bob smith/.."))
+
+    response = client.post("/api/clients/bob-laptop/arrive", headers=headers)
+
+    assert response.status_code == 400
+    assert response.get_json() == {"detail": "invalid user id 'bob smith/..'"}
+
+
 def _arrive(client: FlaskClient, client_id: str, identity: RequestIdentity | None) -> dict[str, Any]:
     headers = {} if identity is None else identity_headers(identity)
     response = client.post(f"/api/clients/{client_id}/arrive", headers=headers)
@@ -2719,6 +2870,27 @@ def test_a_visiting_users_deleted_desktop_is_seeded_again_with_the_old_name_repo
     # A client of hers that had a record was moved along with her.
     record = _shell(app).clients.get_client("c-alice")
     assert record is not None and record.active_desktop == "alice"
+
+
+def test_a_visitor_whose_recorded_desktop_id_now_names_the_owners_desktop_gets_one_of_their_own(
+    client: FlaskClient, app: Flask
+) -> None:
+    # Her record still names "alice" after the owner deletes her desktop, and the owner's next desktop of that name
+    # takes the id: landing her there would leave her viewing the owner's desktop with nowhere to stop viewing to.
+    _arrive(client, "c-alice", _ALICE)
+    assert client.post("/api/desktops/alice/delete").status_code == 200
+    owners = client.post("/api/desktops", json={"name": "alice"})
+    assert owners.status_code == 201 and owners.get_json()["id"] == "alice" and owners.get_json()["owner"] is None
+
+    again = _arrive(client, "c-alice", _ALICE)
+
+    owner_by_id = {desktop["id"]: desktop["owner"] for desktop in client.get("/api/desktops").get_json()["desktops"]}
+    assert owner_by_id[again["desktop_id"]] == "user:user-alice"
+    assert again["created_desktop"]["id"] == again["desktop_id"]
+    assert again["replaced_desktop_name"] == "alice"
+    assert owner_by_id["alice"] is None
+    record = _shell(app).clients.get_client("c-alice")
+    assert record is not None and record.active_desktop == again["desktop_id"]
 
 
 # The update notice
@@ -3325,14 +3497,59 @@ def test_a_themeable_app_turns_its_theming_on_and_off(tmp_path: Path, broadcaste
 
 def test_the_tour_record_round_trips(client: FlaskClient) -> None:
     # A workspace the bootstrap did not mark new is not offered the tour until something asks for it.
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None}
-    assert client.post("/api/tour", json={"is_seen": True}).get_json() == {"is_seen": True, "resume_index": None}
+    unoffered = {"is_seen": True, "resume_index": None, "is_finished": False}
+    assert client.get("/api/tour").get_json() == unoffered
+    assert client.post("/api/tour", json={"is_seen": True}).get_json() == unoffered
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).get_json() == {
         "is_seen": True,
         "resume_index": 3,
+        "is_finished": False,
     }
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3}
-    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {"is_seen": False, "resume_index": None}
+    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3, "is_finished": False}
+    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {
+        "is_seen": False,
+        "resume_index": None,
+        "is_finished": False,
+    }
     assert client.post("/api/tour", json={"is_seen": "not a flag"}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "is_finished": "not a flag"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": "three"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": -1}).status_code == 400
+
+
+def test_a_tour_record_written_finished_sets_the_marker_the_rest_of_the_workspace_reads(client: FlaskClient) -> None:
+    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 2}).status_code == 200
+    assert not is_marked(Marker.TOUR_FINISHED)
+
+    finished = client.post("/api/tour", json={"is_seen": True, "resume_index": None, "is_finished": True})
+
+    assert finished.get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    assert is_marked(Marker.TOUR_FINISHED)
+
+
+def test_the_resource_gauge_settings_round_trip_and_are_the_owners_alone(client: FlaskClient) -> None:
+    view = client.get("/api/resource-gauge").get_json()
+    assert view["settings"] == {
+        "visibility": "when_warning",
+        "disk_warning_free_gb": 5.0,
+        "memory_warning_percent": None,
+        "cpu_warning_percent": 90,
+    }
+    assert set(view["readings"]) == {"cpu", "memory", "disk"}
+    assert view["alerts"] == []
+    assert view["recent_stops"] == []
+    chosen = {
+        "visibility": "always",
+        "disk_warning_free_gb": 2.0,
+        "memory_warning_percent": 95,
+        "cpu_warning_percent": None,
+    }
+    assert client.post("/api/resource-gauge/settings", json=chosen).get_json()["settings"] == chosen
+    assert client.get("/api/resource-gauge").get_json()["settings"] == chosen
+    assert client.post("/api/resource-gauge/settings", json={"disk_warning_free_gb": 0}).status_code == 400
+    assert client.post("/api/resource-gauge/settings", json={"visibility": "sometimes"}).status_code == 400
+    visitor = identity_headers(_BOB_IDENTITY)
+    refused = client.post("/api/resource-gauge/settings", json={"visibility": "when_warning"}, headers=visitor)
+    assert refused.status_code == 403
+    assert client.get("/api/resource-gauge", headers=visitor).get_json()["settings"] == chosen

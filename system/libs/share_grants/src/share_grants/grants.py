@@ -28,6 +28,7 @@ Imbue Studio desktop through ``mngr exec`` -- holds the same ``flock`` on the si
 import fcntl
 import json
 import os
+import re
 import tomllib
 from collections.abc import Generator
 from collections.abc import Set as AbstractSet
@@ -36,6 +37,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from share_grants.json_values import is_json_object
+
+_BARE_TOML_KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class GrantsError(ValueError):
@@ -56,10 +59,14 @@ class GrantList:
         return self.allows_email(email)
 
     def allows_email(self, email: str) -> bool:
-        normalized = email.strip().lower()
-        if normalized in self.emails:
+        if email.strip().lower() in self.emails:
             return True
-        _, at, domain = normalized.rpartition("@")
+        return self.allows_email_domain(email)
+
+    def allows_email_domain(self, email: str) -> bool:
+        """Whether the address's domain is one this scope's ``email_domains`` grants (an exact ``emails`` entry is
+        not a domain match)."""
+        _, at, domain = email.strip().lower().rpartition("@")
         return bool(at) and domain in self.email_domains
 
 
@@ -174,9 +181,8 @@ def _toml_string_array(values: set[str]) -> str:
 
 
 def _toml_key(name: str) -> str:
-    if name.replace("-", "").replace("_", "").isalnum():
-        return name
-    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    """``name`` as a TOML key: bare where TOML allows it (ASCII letters, digits, ``-`` and ``_``), else quoted."""
+    return name if _BARE_TOML_KEY_PATTERN.fullmatch(name) else toml_string(name)
 
 
 def _render_grant_list(grant_list: GrantList) -> list[str]:

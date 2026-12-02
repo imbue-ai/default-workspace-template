@@ -8,9 +8,17 @@ README for details.
 - `app_manifest/` - The app manifest (`system/apps/<package>/app.toml`) and
   app registry (`data/.state/apps.toml`) models every app is described by,
   and the `app-manifest validate-manifest` command.
-- `app_schema/` - An app's self-description: the OpenAPI document of its HTTP
-  API, built from its Flask routes and served at the path its manifest names
-  in `api_schema_path`, and the assertion an app's tests make about it.
+- `app_install/` - The `app-install` command: registers the apps the workspace's
+  agent builds, keeps each one's record under `system/config/apps/`, and
+  generates its supervisord program files and skill links from its manifest.
+- `app_registration/` - Writes an app's row in the app registry: what
+  `system/scripts/forward_port.py` runs, stdlib-only.
+- `app_schema/` - The names of the app SDK (`imbue.app_sdk`, installed from
+  the mngr commit `pyproject.toml` pins) under the package they had before
+  it: an app's request guard, its route helpers, and the OpenAPI document
+  built from its routes. Kept for apps built before the SDK, and as what
+  an app built in the workspace depends on to get the workspace's SDK; a
+  published app depends on the released `imbue-app-sdk` instead.
 - `workspace_layout/` - The shell's layout routes as one typed client the
   apps share, and the agent-facing `uv run --no-sync workspace-layout` command that
   reads and arranges the desktop.
@@ -18,6 +26,10 @@ README for details.
   a member of the npm workspace at `system/package.json`): the design
   system's token layer, the shared components, and the browser-side app
   contract and embed modules the frontends build from.
+- `workspace_voice/` - Dictation for the frontends (source only, a member of
+  the same npm workspace): on-device speech recognition behind one engine
+  interface, the speech detector, the streaming turn, the inference lane, and
+  the engine worker every chat page shares.
 - `latchkey_access/` - The latchkey gateway as a workspace program reaches it: the
   environment and header names of the agent-to-gateway contract, and `GatewayAccess`,
   which reads the environment and builds a request's URL and headers.
@@ -29,10 +41,18 @@ README for details.
   the apps and services.
 - `chat_background_tasks/` - The marker files recording the background tasks
   each chat waits on, and their readers.
+- `disk_headroom/` - How much the workspace can still write to its disk: the
+  filesystem's free space, or the room left under a cloud machine's disk
+  quota when that runs out first, and the agent-facing
+  `uv run --no-sync disk-headroom` command that reports it.
 - `github_sync/` - The opt-in GitHub auto-push wiring (a git hook, not a
   daemon; see the github-sync skill).
 - `mngr_cli_contract/` - Shared validator that checks mngr CLI argvs against
   the live mngr command tree.
+- `onboarding_activity/` - One-way marker files recording what the workspace's
+  owner has already done (finished the tour, used the phone layout, started a
+  second chat), and the four onboarding items the chat's new-chat suggestions
+  and the onboarding checklist show from them.
 - `pytest_executable_tmp/` - Test-only pytest plugin that keeps a session's
   temporary files where a stub executable written there can run, or stops
   the session before any test starts.
@@ -42,6 +62,28 @@ README for details.
   job that runs the suites inside the workspace image sets it).
 - `tk_command_parsing/` - Parsing helpers for the vendored `tk` ticket
   tracker's command output.
+- `workspace_backups/` - What a workspace says of its own backups and does
+  with them: how the backup runs stand (read from the backup service's event
+  log), how often they run, the list of the backups at its destination, and
+  one backup streamed as a zip while the workspace builds it in bounded
+  batches.
+- `workspace_backup_setup/` - A workspace's own setup of its backups: a
+  client names a destination through the shell's backup routes (or the
+  workspace's initial data does), and the supervised `backup-setup` program
+  makes the repository's password, initialises the repository, writes
+  `restic.env` once that is ready, and tries again when it fails. Also what a
+  client reads of the backups.
+- `workspace_initial_data/` - The document a workspace is handed when it is
+  created (its profile snapshot, timezone, update settings and backup
+  destination), the `apply-initial-data` step the boot sequence runs to apply
+  it, and how that stands for the shell's status route.
+- `workspace_update_control/` - A workspace's updates as a client asks for
+  them through the shell's update routes (start one, schedule one, skip a
+  version, write the update settings, read it all), and the dispatcher cron
+  runs every minute through `system/scripts/update_dispatcher_tick.py` to arm
+  an update to the version the workspace's release channel is on, start a
+  scheduled update, and watch over a running one. Stdlib-only, so the tick
+  runs with no venv.
 
 Apps live in `system/apps/`; standalone background services live in
 `system/services/`.

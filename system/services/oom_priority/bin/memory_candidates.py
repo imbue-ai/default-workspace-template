@@ -11,13 +11,17 @@ It joins four sources, each read independently so one failing leaves the others 
 - free memory, read where the memory guard reads it (``oom_priority.meminfo``): the headroom file
   earlyoom runs with while it is fresh, else ``/proc/meminfo``. The output names both the file and
   the field (``MemAvailable``, else ``MemFree``), because under a memory cap the two files disagree
-  and only the guard's own figure says when the next heavy command will be shed;
+  and only the guard's own figure says when the next heavy command will be shed. It also says how
+  much of that is left before the guard acts, at the share of ``MemTotal`` its program line passes
+  as ``-m``: the guard stops processes well before free memory reaches zero;
 - agents, from ``mngr list --provider local`` rendered through a ``--format`` template: a chat
   (``user_created``) or worker (``agent_created``) whose state is ``WAITING``, whose chat is not
   busy, and whose latest activity is at least ``IDLE_AFTER_SECONDS`` old. A chat is busy while a
   background task will wake its agent, which ``chat_background_tasks`` reads from the chats'
   marker files. Its memory is the summed anonymous memory of its process trees, rooted at the pid mngr
-  reports plus every live pid the agent-pid registry holds for it;
+  reports plus every live pid the agent-pid registry holds for it. The workspace's main chat, named
+  by the chat app's ``main_chat.json``, is never one: the chat app starts it again as soon as it
+  stops, so a note names it instead;
 - apps, from the shell's ``GET /api/inventory`` joined to the programs supervisord is running: an
   app the workspace is allowed to stop (with a program of its own that no critical app shares, and
   neither critical nor internal itself), with how many windows show it, since that is what decides
@@ -30,18 +34,20 @@ It joins four sources, each read independently so one failing leaves the others 
 A source that cannot be read is reported as unknown (``null`` candidates plus a note), never as
 "nothing to stop".
 
-``--free-memory`` prints only the free memory and reads nothing else, so it is cheap enough to
-poll while memory is short.
+``--free-memory`` prints only the free memory and reads nothing but the meminfo files and the
+memory guard's program file, so it is cheap enough to poll while memory is short.
 
 Self-contained beyond the stdlib-only ``oom_priority`` and ``chat_background_tasks`` packages
 (imported via ``sys.path`` inserts), so it runs under a plain ``python3``.
 """
 
 import argparse
+import configparser
 import enum
 import http.client
 import json
 import os
+import shlex
 import subprocess
 import sys
 import urllib.error
@@ -51,7 +57,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `chat_background_tasks`
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `chat_background_tasks`
 sys.path.insert(
     0,
     str(Path(__file__).resolve().parents[3] / "libs" / "chat_background_tasks" / "src"),
@@ -83,6 +91,10 @@ IDLE_AGENT_STATE: Final[str] = "WAITING"
 # off; an agent without it is its own chat.
 CHAT_ID_LABEL: Final[str] = "chat_id"
 CHAT_KIND: Final[str] = "chat"
+# The chat app's record of which chat is the workspace's main chat (its ``DEFAULT_CHAT_DATA_DIR`` and
+# ``MAIN_CHAT_FILENAME``), under the main checkout.
+MAIN_CHAT_FILE: Final[Path] = Path("data") / ".apps" / "chat" / "main_chat.json"
+MAIN_CHAT_ID_KEY: Final[str] = "chat_id"
 WORKER_KIND: Final[str] = "worker"
 
 # The fields each listed agent is rendered with, in column order. The display name goes last because
@@ -139,6 +151,13 @@ INVENTORY_ROUTE: Final[str] = "/api/inventory"
 MEMINFO_PREFERRED_FIELD: Final[str] = "MemAvailable"
 MEMINFO_FALLBACK_FIELD: Final[str] = "MemFree"
 MEMINFO_TOTAL_FIELD: Final[str] = "MemTotal"
+# The memory guard's supervisord program, whose ``-m <term>[,<kill>]`` is the share of MemTotal, in
+# percent, at or below which it starts stopping processes.
+EARLYOOM_PROGRAM_CONF: Final[Path] = (
+    Path(__file__).resolve().parents[3] / "supervisord.conf.d" / "earlyoom.conf"
+)
+EARLYOOM_PROGRAM_SECTION: Final[str] = "program:earlyoom"
+EARLYOOM_THRESHOLD_FLAG: Final[str] = "-m"
 KIB_PER_MIB: Final[int] = 1024
 README_SECTION: Final[str] = (
     'system/services/oom_priority/README.md, "Memory candidates"'
@@ -168,6 +187,20 @@ class FreeMemory(NamedTuple):
     field: str
     free_kib: int
     total_kib: int | None
+    # Where the guard starts stopping processes, in percent of MemTotal; None when its program could not be read.
+    shed_percent: float | None
+
+    @property
+    def shed_line_kib(self) -> int | None:
+        if self.shed_percent is None or self.total_kib is None:
+            return None
+        return int(self.total_kib * self.shed_percent / 100)
+
+    @property
+    def room_kib(self) -> int | None:
+        """Free memory above the guard's line: what a command can take before the guard stops something."""
+        shed_line_kib = self.shed_line_kib
+        return None if shed_line_kib is None else max(self.free_kib - shed_line_kib, 0)
 
 
 class ListedAgent(NamedTuple):
@@ -191,6 +224,7 @@ class AgentCandidate(NamedTuple):
 
     name: str
     agent_id: str
+    chat_id: str
     display_name: str | None
     kind: str
     state: str
@@ -282,6 +316,7 @@ class Sources(NamedTuple):
 
     proc_dir: Path
     host_meminfo: Path
+    earlyoom_program_conf: Path
     run_command: RunCommand
     fetch_json: FetchJson
     read_supervised_pids: ReadSupervisedPids
@@ -289,6 +324,7 @@ class Sources(NamedTuple):
     shell_url: str
     now: datetime
     is_chat_busy: IsChatBusy
+    main_chat_file: Path
 
 
 # Free memory
@@ -309,8 +345,29 @@ def _parse_meminfo(path: Path) -> dict[str, int]:
     return values_kib
 
 
+def read_shed_percent(program_conf: Path) -> float | None:
+    """The share of MemTotal, in percent, at which earlyoom's program line has it start stopping processes."""
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read(program_conf)
+        command = parser.get(EARLYOOM_PROGRAM_SECTION, "command")
+    except (configparser.Error, OSError):
+        return None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    if EARLYOOM_THRESHOLD_FLAG not in words[:-1]:
+        return None
+    threshold = words[words.index(EARLYOOM_THRESHOLD_FLAG) + 1]
+    try:
+        return float(threshold.split(",")[0])
+    except ValueError:
+        return None
+
+
 def read_free_memory(
-    proc_meminfo: Path, host_meminfo: Path, now: datetime
+    proc_meminfo: Path, host_meminfo: Path, now: datetime, shed_percent: float | None
 ) -> FreeMemory | None:
     """``MemAvailable`` (else ``MemFree``) and ``MemTotal`` from the file the memory guard acts on.
 
@@ -334,6 +391,7 @@ def read_free_memory(
                     field=field,
                     free_kib=values_kib[field],
                     total_kib=values_kib.get(MEMINFO_TOTAL_FIELD),
+                    shed_percent=shed_percent,
                 )
     return None
 
@@ -488,6 +546,7 @@ def idle_agent_candidates(
             AgentCandidate(
                 name=agent.name,
                 agent_id=agent.agent_id,
+                chat_id=agent.chat_id,
                 display_name=agent.display_name,
                 kind=kind,
                 state=agent.state,
@@ -509,6 +568,25 @@ def idle_agent_candidates(
     )
 
 
+def read_main_chat_id(path: Path) -> tuple[str | None, list[str]]:
+    """The chat id the chat app's main-chat file names, or None when there is no main chat, plus a note when
+    the file is there but cannot be read, since the main chat may then be listed."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, []
+    except (OSError, ValueError) as error:
+        return None, [
+            f"could not read the main chat from {path}, so it may be listed: {error}"
+        ]
+    chat_id = raw.get(MAIN_CHAT_ID_KEY) if isinstance(raw, dict) else ""
+    if chat_id is None:
+        return None, []
+    if not isinstance(chat_id, str) or not chat_id:
+        return None, [f"{path} does not name a chat, so the main chat may be listed"]
+    return chat_id, []
+
+
 def collect_agent_section(sources: Sources) -> AgentSection:
     agents, notes = run_mngr_list(sources.run_command)
     if agents is None:
@@ -517,7 +595,20 @@ def collect_agent_section(sources: Sources) -> AgentSection:
     candidates = idle_agent_candidates(
         agents, registry_pids, sources.proc_dir, sources.now, sources.is_chat_busy
     )
-    return AgentSection(candidates=tuple(candidates), notes=tuple(notes))
+    main_chat_id, main_chat_notes = read_main_chat_id(sources.main_chat_file)
+    notes += main_chat_notes
+    notes += [
+        f"{candidate.name} is the main chat, which the chat app starts again as soon as it stops,"
+        " so it is not listed"
+        for candidate in candidates
+        if candidate.chat_id == main_chat_id
+    ]
+    return AgentSection(
+        candidates=tuple(
+            candidate for candidate in candidates if candidate.chat_id != main_chat_id
+        ),
+        notes=tuple(notes),
+    )
 
 
 # Browsers
@@ -795,7 +886,10 @@ def collect_report(sources: Sources) -> Report:
     return Report(
         generated_at=sources.now,
         free_memory=read_free_memory(
-            sources.proc_dir / "meminfo", sources.host_meminfo, sources.now
+            sources.proc_dir / "meminfo",
+            sources.host_meminfo,
+            sources.now,
+            read_shed_percent(sources.earlyoom_program_conf),
         ),
         agents=collect_agent_section(sources),
         apps=collect_app_section(sources, shell),
@@ -822,6 +916,8 @@ def report_to_json(report: Report) -> dict[str, object]:
             "free_kib": free.free_kib,
             "total_kib": free.total_kib,
             "source": free.source,
+            "shed_line_kib": free.shed_line_kib,
+            "room_kib": free.room_kib,
         },
         "agents": {
             "candidates": None
@@ -909,9 +1005,13 @@ def render_free_memory(free: FreeMemory | None) -> str:
         if free.total_kib is None
         else f"; {MEMINFO_TOTAL_FIELD} {_mib(free.total_kib)}"
     )
-    return (
-        f"Free memory: {_mib(free.free_kib)} ({free.field} from {free.source}{total})"
+    room = (
+        ""
+        if free.room_kib is None
+        else f"; {_mib(free.room_kib)} of it before the memory guard starts stopping processes "
+        f"at {free.shed_percent:g}% of {MEMINFO_TOTAL_FIELD}"
     )
+    return f"Free memory: {_mib(free.free_kib)} ({free.field} from {free.source}{total}){room}"
 
 
 def render_table(report: Report) -> str:
@@ -1048,7 +1148,8 @@ def main() -> None:
         action="store_const",
         dest="output_format",
         const=OutputFormat.FREE_MEMORY,
-        help="Print only the free memory line, reading nothing but the meminfo files",
+        help="Print only the free memory line, reading nothing but the meminfo files and the "
+        "memory guard's program file",
     )
     args = parser.parse_args()
     sys.stdout.write(_render_output(args.output_format))
@@ -1060,7 +1161,12 @@ def _render_output(output_format: OutputFormat) -> str:
         case OutputFormat.FREE_MEMORY:
             return (
                 render_free_memory(
-                    read_free_memory(_PROC_DIR / "meminfo", HOST_MEMINFO_PATH, now)
+                    read_free_memory(
+                        _PROC_DIR / "meminfo",
+                        HOST_MEMINFO_PATH,
+                        now,
+                        read_shed_percent(EARLYOOM_PROGRAM_CONF),
+                    )
                 )
                 + "\n"
             )
@@ -1077,6 +1183,7 @@ def _collect_live_report(now: datetime) -> Report:
         Sources(
             proc_dir=_PROC_DIR,
             host_meminfo=HOST_MEMINFO_PATH,
+            earlyoom_program_conf=EARLYOOM_PROGRAM_CONF,
             run_command=_run_command,
             fetch_json=fetch_json_over_http,
             read_supervised_pids=supervised_pids,
@@ -1084,6 +1191,7 @@ def _collect_live_report(now: datetime) -> Report:
             shell_url=os.environ.get(ENV_SHELL_URL, DEFAULT_SHELL_URL).rstrip("/"),
             now=now,
             is_chat_busy=busy_chat_check(os.environ),
+            main_chat_file=markers.main_checkout(_REPO_ROOT) / MAIN_CHAT_FILE,
         )
     )
 
