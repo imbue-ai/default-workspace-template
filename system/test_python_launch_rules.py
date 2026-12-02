@@ -312,8 +312,8 @@ def _is_scanned(relative: str, suffixes: tuple[str, ...]) -> bool:
 
 
 def _kept_as_it_came(repo_root: Path) -> Callable[[str], bool]:
-    """Whether a file belongs to a skill listed as a third party's, or to an app installed from
-    someone else's repository, each kept as it came: not ours to police.
+    """The check of whether a file belongs to a skill listed as a third party's, or to an app
+    installed from someone else's repository, each kept as it came: not ours to police.
 
     Reads the skill listing and the app records once, since a scan asks this of every tracked file.
     """
