@@ -1939,3 +1939,24 @@ def test_a_marked_recurrences_lead_is_the_agent_that_carries_its_id(
     staged.tick(_IN_WINDOW)
 
     assert (len(staged.chat_creates()) == 1) is is_dispatched_again
+
+
+def test_a_marked_recurrence_whose_only_agent_is_archived_while_its_chat_switches_is_not_dispatched_again(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its lead is not gone while the chat switches agents, however long ago the mark was made."""
+    staged.write_state("schedule.json", _schedule(**_MARK))
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "WAITING"),
+                "chat_id": _UPDATES_CHAT_ID,
+                "recurrence_id": _RUN_RECURRENCE_ID,
+                "archived_at": "2026-10-20T10:00:00Z",
+            }
+        ]
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    assert staged.chat_creates() == []
