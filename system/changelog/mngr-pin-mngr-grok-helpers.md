@@ -1,0 +1,1 @@
+Changed: the mngr pin moves to `f2ced4c5a5`. That mngr adds public helpers to the grok plugin for programs on the agent's host: finding a grok agent's session folders, the name of the file its launch script touches when grok starts, and setting up a grok home with mngr's settings for a sign-in.
