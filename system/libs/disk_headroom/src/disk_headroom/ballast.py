@@ -46,6 +46,8 @@ def keep_ballast(
     is_present = ballast_path.exists()
     if is_present and free_bytes < release_below_bytes:
         ballast_path.unlink(missing_ok=True)
+        # btrfs shows the freed room only once its transaction commits, up to 30 s later.
+        os.sync()
         return BallastAction.RELEASED
     if not is_present and free_bytes > restore_above_bytes:
         _write_ballast(ballast_path, ballast_bytes)
