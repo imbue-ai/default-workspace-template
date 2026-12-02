@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -366,7 +365,7 @@ print(json.dumps({"subtype": "success", "result": json.dumps(observed), "total_c
 """
 
 _SERVICE_CALL = """
-from claude_p import claude_p_completion
+from use_ai_integration_skill.claude_p import claude_p_completion
 print(claude_p_completion("hello", system="Answer briefly.").text)
 """
 
@@ -374,13 +373,11 @@ print(claude_p_completion("hello", system="Answer briefly.").text)
 def _complete_from_a_service(tmp_path: Path, home: Path) -> dict[str, object]:
     """Run one completion the way a supervisord service does; return what claude saw.
 
-    The service imports its own copy of ``claude_p.py``, as the skill tells it to.
     The caller's environment has no ``CLAUDE_CONFIG_DIR``, and its stdin is a pipe
     nothing ever closes.
     """
     service_dir = tmp_path / "service"
     service_dir.mkdir()
-    shutil.copy(claude_p.__file__, service_dir / "claude_p.py")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub = bin_dir / "claude"

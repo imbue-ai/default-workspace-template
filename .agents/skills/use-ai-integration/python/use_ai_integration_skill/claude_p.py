@@ -1,8 +1,7 @@
-"""Self-contained helper for calling headless ``claude -p`` from a service.
+"""The ``claude -p`` runner behind ``use_ai_integration_skill.ai`` on an Anthropic sign-in.
 
-New code calls ``use_ai_integration_skill.ai`` instead, which runs this module's ``claude -p``
-path on an Anthropic sign-in; the file stays self-contained, so copies that services already
-hold keep working.
+Its public names stay: code that update-self's packaging migration and migrate-workspace moved
+onto this package imports them.
 
 It is the **keyless** path for an AI-driven service: with an ``ANTHROPIC_API_KEY``,
 ``use_ai_integration_skill.ai.complete()`` calls litellm with it. With no key, ``claude -p``
