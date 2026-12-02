@@ -269,12 +269,7 @@ export function openEngineWorkerPort(engineId: EngineId): EngineWorkerPort {
       type: "module",
       name: engineWorkerName(engineId),
     });
-    const folded: EngineWorkerPort = {
-      postMessage: (message, transfer) => worker.port.postMessage(message, transfer ?? []),
-      onmessage: null,
-      onmessageerror: null,
-      onerror: null,
-    };
+    const folded = new MadeEnginePort((message, transfer) => worker.port.postMessage(message, transfer ?? []));
     worker.port.onmessage = (event) => folded.onmessage?.(event);
     worker.port.onmessageerror = (event) => folded.onmessageerror?.(event);
     worker.onerror = (event) => folded.onerror?.(event);
