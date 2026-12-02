@@ -1536,10 +1536,12 @@ def create_update_chat(
     account: tuple[bool, Sequence[str]],
     agent_environment: AgentEnvironment,
 ) -> CreateResult:
-    """Create the update chat for a pinned target, record the dispatch, and say how it went.
+    """Start the update for a pinned target as the next recurrence of the Updates chat, or in a chat of its own,
+    record the dispatch, and say how it went. "Update now" and the scheduled tick both start it here.
 
     ``schedule_like`` carries ``ceiling``, ``override_ref`` and ``is_backup_configured``;
-    ``account`` is what ``resolve_account`` answered.
+    ``account`` is what ``resolve_account`` answered. A recent call for the update's recurrence that got no answer
+    is repeated first, as it was sent, and an update it starts is recorded under the release it aimed at.
     """
     ceiling_ref = str(schedule_like.get("ceiling") or "")
     override_ref = str(schedule_like.get("override_ref") or "")
@@ -1596,6 +1598,8 @@ def create_update_chat(
                 override_ref=str(unanswered_recurrence["override_ref"]),
                 started_by=str(unanswered_recurrence["started_by"]),
             )
+    # An Updates chat that became a room or cannot use its pointer file, and a chat app that cannot be reached, leave
+    # the update to a chat of its own, which is not a recurrence.
     if result is None:
         attempt_id = uuid.uuid4().hex
         _write_dispatch_attempt(
