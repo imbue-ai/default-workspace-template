@@ -910,11 +910,13 @@ def _is_lease_holder_there(
     lease: UpdateLease, agents: Sequence[Mapping[str, str]]
 ) -> bool:
     """Whether the agent that took the lease is still there: an agent of the lease's recurrence the chat has not
-    moved on from, when tk stamped one, else an agent the lease names. One that names no holder counts as there."""
+    moved on from, when tk stamped one, or that recurrence while it is between two of its agents; else an agent the
+    lease names. One that names no holder counts as there."""
     recurrence_id = _lease_recurrence_id(lease)
     if recurrence_id:
         holder = _find_recurrence_agent(agents, recurrence_id)
-        return holder is not None and not is_agent_ended(holder)
+        is_holder_live = holder is not None and not is_agent_ended(holder)
+        return is_holder_live or is_recurrence_between_agents(agents, recurrence_id)
     holders = _lease_holders(lease)
     # CLEANUP: match a lease with no recurrence id only to agents with none, as it is then another run's, once
     # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships tk that stamps leases.
