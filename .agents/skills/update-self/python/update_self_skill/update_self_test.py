@@ -2080,6 +2080,13 @@ def _npm_ci_installs(
     return install
 
 
+def _install_from_an_older_lockfile(node_modules: Path) -> None:
+    """What an earlier worker-bundle apply left: a finished install of the lockfile its
+    merge replaced."""
+    _write_npm_lockfile(node_modules.parent, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(node_modules, _LEFT_PAD)
+
+
 def _make_apply_repo(tmp_path: Path) -> Path:
     """A repo root shaped like the live tree: the npm workspace at ``system/`` over every app's frontend."""
     repo_root = tmp_path / "repo"
@@ -3694,9 +3701,9 @@ def _apply_worker_bundles_over_an_older_install(
 ) -> int:
     """Apply the worker's bundles for a merge whose lockfile added a dependency the
     live install lacks."""
-    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
-    _write_npm_lockfile(npm_root, _LEFT_PAD | _QUERY_CORE)
-    _finish_npm_install(npm_root / "node_modules", _LEFT_PAD)
+    _install_from_an_older_lockfile(
+        apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
+    )
     return _apply(
         runner,
         _FakeHttp(_all_healthy),
@@ -3790,8 +3797,7 @@ def test_a_build_over_an_install_from_an_older_lockfile_installs_first(
     # skipped `npm ci` over a merge that added a dependency); a build over it misses
     # that dependency.
     npm_root = apply_repo / update_layout.NPM_ROOT_DIR
-    _write_npm_lockfile(npm_root, _LEFT_PAD | _QUERY_CORE)
-    _finish_npm_install(npm_root / "node_modules", _LEFT_PAD)
+    _install_from_an_older_lockfile(npm_root / "node_modules")
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     runner.on_command = _npm_ci_installs(npm_root, _LEFT_PAD | _QUERY_CORE)
 
@@ -6796,13 +6802,6 @@ def _empty_node_modules(node_modules: Path) -> None:
     """What a dead `npm ci` leaves: it empties node_modules but keeps the directory."""
     shutil.rmtree(node_modules)
     node_modules.mkdir()
-
-
-def _install_from_an_older_lockfile(node_modules: Path) -> None:
-    """What an earlier worker-bundle apply left: a finished install of the lockfile its
-    merge replaced."""
-    _write_npm_lockfile(node_modules.parent, _LEFT_PAD | _QUERY_CORE)
-    _finish_npm_install(node_modules, _LEFT_PAD)
 
 
 @pytest.mark.parametrize(
