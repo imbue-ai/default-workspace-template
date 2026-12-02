@@ -1,14 +1,10 @@
 """What every route of the shell exchanges: the table its API document publishes and every parse and answer is
-checked against (``app_schema``)."""
+checked against (``imbue.app_sdk``)."""
 
 from typing import Final
 
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
 from pydantic import BaseModel
 from workspace_layout.answers import ClientView
 from workspace_layout.answers import ClientsListing
@@ -40,6 +36,10 @@ from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_profile.manifest import KeybindingsMeResponse
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
 from imbue.system_interface.api_models import HeartbeatRequest
 from imbue.system_interface.api_models import HeartbeatResponse
 from imbue.system_interface.api_models import PresenceListing
@@ -108,6 +108,7 @@ from imbue.system_interface.shell.tour import TOUR_ROUTE
 from imbue.system_interface.shell.tour import TourProgress
 from imbue.system_interface.shell.wallpapers import WALLPAPER_ROUTE_PREFIX
 from imbue.system_interface.shell.wallpapers import WallpapersListing
+from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_TABLE
 
 PRESENCE_PATH: Final[str] = "/api/presence"
 PRESENCE_HEARTBEAT_PATH: Final[str] = "/api/presence/heartbeat"
@@ -273,4 +274,6 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", KEYBINDINGS_DELIVER_ROUTE): RouteModels(
         request_model=DeliverKeybindingsRequest, response_model=KeybindingsDeliveryOutcome
     ),
+    # The workspace routes: the state the workspace owns, as a client outside it reads and changes it
+    **WORKSPACE_ROUTE_TABLE,
 }
