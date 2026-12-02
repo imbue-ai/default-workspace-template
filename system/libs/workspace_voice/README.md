@@ -111,6 +111,35 @@ global, `window.imbueStudioVoice`. `src/studioBridge.ts` has its shape and the
 reader, which takes nothing on trust: it accepts only an object whose `version`
 is `1` and whose `describe` and `connect` are functions.
 
+The page looks for the bridge on its own window and then, finding none, up its
+chain of parent windows to the top, and uses the nearest one it can read
+(`findStudioVoiceBridge`):
+
+- It has to look up because the app can leave a page's own window without one.
+  Electron gives a frame no bridge when the frame's parent, a page of the same
+  origin, touched the frame's window before its document had loaded. The chat's
+  root does that to every chat page as it relays messages to the frames it
+  holds, so in the app a chat page has none, and the root above it has.
+- The page's own bridge wins when it has one. A window of another origin cannot
+  be read (the read throws) and counts as having none, and the walk goes on past
+  it. What is on a window but is not a bridge this library reads is passed over.
+- The app decides whom to serve by the frame whose bridge is called. The window
+  the page borrows from is a page of the same origin, and so of the same
+  workspace, so the answer is the one the page would have had.
+- In a plain browser no window has a bridge, and nothing else changes. The walk
+  costs two property reads for each window from the page up to the top (the
+  bridge's name, then the window's parent), once, when the page's speech models
+  are first made.
+- A connection made through another window's bridge is held by that window,
+  which may outlive the page: the chat's root keeps a few chat pages and
+  destroys the rest. So the page closes its connections to the app's engine
+  when it goes, on its own `pagehide`, which a frame's window is told as its
+  iframe is taken out of the document (checked in Electron 45.1.0 and Chrome
+  158, where it also reaches a frame inside the one removed). What was pending
+  on such a connection fails as lost and is not held against the app's engine:
+  no load falls back for it, and no job counts as one the engine lost. A page
+  the browser brings back connects anew.
+
 ```ts
 interface StudioVoiceBridge {
   readonly version: 1;
@@ -146,6 +175,17 @@ interface StudioVoiceBridge {
   the 3 minutes a load may go quiet. The bridge copies audio rather than moving
   it, so a job's samples are still the page's after it is sent, and can be sent
   again.
+- The port is an instance of a class (`MadeEnginePort` in `workerClient.ts`), as
+  is the port the library makes over a SharedWorker, and neither may be turned
+  back into an object literal with `onmessage: null`. A bundler follows a
+  literal's property values, and Rollup (4.63.1) does not take a value handed
+  to a promise, through the `resolve` of its executor or `Promise.resolve`, for
+  one that leaves its sight. The port's factory reached its user through such a
+  promise, so Rollup concluded that nothing ever set the handlers and deleted
+  `port.onmessage?.(...)` and `port.onerror?.(...)` as calls on null. That was
+  in the chat's build the app first ran: the page connected, the app's engine
+  loaded, and the page heard nothing. The source was right, so no test of the
+  source could fail; see [As built](#as-built).
 - The app's service says `loading` as every load starts, and again once the
   files are in hand, where the page's own worker says it once. The page takes
   each for word that the load is alive and nothing more, so both orders draw the
@@ -235,6 +275,26 @@ once connected are each handled as above.
   dictation is a download nobody asked for, which the mic cannot show while it
   is the dictation's own control: the chat's composer says so in a notice over
   itself, sized from that answer, until the model is loaded.
+
+## As built
+
+`src/asBuilt.test.ts` tests the library as a bundler leaves it, because a build
+has removed code that was right in the source (the ports' calls on their
+handlers, above). It builds two entries from `src/testing/` with the Vite the
+chat's frontend uses, set as the chat's build sets it (its tree-shaking and
+minifier as they come, a production build, module workers), imports what comes
+out, and drives that:
+
+- each of the library's own ports, handed on through a promise as the page's
+  speech models once handed one on, which is what made the bundler lose sight
+  of it: a message and a close, or an error, must reach the handlers put on the
+  port. This fails on a port written as an object literal.
+- the page's speech models as a page composes them, with a bridge on the
+  global: a load through the app's service must resolve, and the service's
+  going must be heard. This fails on the library as the app first ran it.
+
+The worker's own bundle is not under test, so the speech runtime is left out of
+it, and the two builds add about 0.7 seconds to the suite.
 
 ```bash
 cd system && npm ci                                    # every frontend's dependencies
