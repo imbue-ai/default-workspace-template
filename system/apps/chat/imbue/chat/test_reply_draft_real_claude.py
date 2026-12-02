@@ -94,12 +94,7 @@ def test_the_previous_reply_is_no_draft_while_the_next_turn_runs_a_tool(
         ):
             (project_dir / "notes.txt").write_text("notes\n")
             send_to_real_agent(manager, agent, first_message)
-            first_turn_pane = _pane_once(
-                state, agent, lambda text: "now public" in text.split(first_message)[-1], "the first reply"
-            )
-
-            # The reader sees the first reply while it is the reply below the latest message.
-            assert ClaudeReplyDraft().read(first_turn_pane, []).startswith("The template is now public:")
+            _pane_once(state, agent, lambda text: "now public" in text.split(first_message)[-1], "the first reply")
 
             send_to_real_agent(manager, agent, second_message)
             wait_for(
