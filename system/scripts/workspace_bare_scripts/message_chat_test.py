@@ -1464,8 +1464,8 @@ def test_a_recurrence_with_no_chat_app_to_reach_exits_two_with_nothing_on_stdout
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Nothing was sent, so nothing started: 2 has the caller take the path it took before the
-    operation, as it does for a script that predates the argument."""
+    """Nothing was sent, so nothing started: 2 means the chat app cannot take the call, and the
+    caller gives the update a chat of its own."""
     _make_the_chat_app_unreachable(tmp_path, monkeypatch)
 
     rc, slept = _run_recurrence("--recurrence-key", "update", "-m", "/update-self")
@@ -1539,8 +1539,8 @@ def test_a_recurrence_answered_not_ready_asks_again_with_the_same_request_id(
 def test_a_recurrence_answered_not_ready_past_its_window_exits_one_with_nothing_on_stdout(
     fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The chat app is up but never got ready, so the call may not be read as an old template's
-    (2), and there is no answer to print."""
+    """The chat app is up but never got ready, so the call may not be read as one the chat app
+    cannot take (2), and there is no answer to print."""
     fake_chat_app.answers = [(503, {"detail": "Agent list not known yet"})]
 
     rc, slept = _run_recurrence(
@@ -1581,8 +1581,8 @@ def test_after_a_dropped_recurrence_request_a_failed_connect_and_a_not_ready_ans
     final_answer: tuple[int, dict[str, object]],
     expected_rc: int,
 ) -> None:
-    """The dropped attempt may have started the recurrence, and 2 would have the caller take its
-    older path and make a second chat; so from then on only an answer ends the call, however long
+    """The dropped attempt may have started the recurrence, and 2 would have the caller give the
+    update a chat of its own beside it; so from then on only an answer ends the call, however long
     the chat app takes to come back."""
     post = _ScriptedPost(
         [
@@ -1653,7 +1653,8 @@ def test_a_recurrence_answer_with_no_outcome_the_script_knows_exits_one_with_not
 def test_a_recurrence_key_the_script_cannot_accept_exits_one_and_sends_nothing(
     fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str], key: str
 ) -> None:
-    """1 and never argparse's 2, which a caller reads as a script that predates the argument."""
+    """1 and never argparse's 2, which means the chat app cannot take the call, and the caller gives
+    the update a chat of its own."""
     rc, _ = _run_recurrence("--recurrence-key", key, "-m", "/update-self")
 
     assert rc == 1
@@ -1712,7 +1713,8 @@ def test_an_argument_error_beside_a_recurrence_key_exits_one_and_sends_nothing(
     argv: list[str],
     complaint: str,
 ) -> None:
-    """Once the script knows the argument, 2 would be read as a script that predates it."""
+    """2 would be read as a chat app that cannot take the call, and the caller would give the update
+    a chat of its own."""
     with pytest.raises(SystemExit) as raised:
         message_chat.main(
             argv, stdin=_Tty(), clock=_FakeClock(0.0), sleep=lambda _: None
@@ -1729,8 +1731,8 @@ def test_an_argument_error_beside_a_recurrence_key_exits_one_and_sends_nothing(
 def test_a_recurrence_answered_404_after_a_dropped_request_exits_one_with_nothing_on_stdout(
     fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The dropped attempt may have started the recurrence, so 2, after which the caller starts
-    it again its older way, is never the answer once an attempt was dropped."""
+    """The dropped attempt may have started the recurrence, so 2, after which the caller gives the
+    update a chat of its own, is never the answer once an attempt was dropped."""
     fake_chat_app.requests_left_to_drop = 1
     fake_chat_app.answers = [(404, {"detail": "Not Found"})]
 

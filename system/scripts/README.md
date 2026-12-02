@@ -64,8 +64,8 @@ needs a directory put on `sys.path`, and each stub says which. See
   route's answer as one JSON line and exits 0 for `started`, 9 for `refused`,
   and 1 for `failed` or `invalid`; it also exits 1, printing nothing, for a key
   it cannot accept, any other argument error, or a call left with no answer.
-  It exits 2, as an older copy of the script does for the argument, when the
-  chat app cannot be reached or has no such route. A request whose connection
+  It exits 2 when the chat app cannot take the call (it cannot be reached or
+  has no such route), and the caller gives the update a chat of its own. A request whose connection
   dropped is repeated with the same request id, and from then on the script
   never exits 2), `rename_chat.py` (rename the
   chat under one title to another through the chat app's rename route, for an
