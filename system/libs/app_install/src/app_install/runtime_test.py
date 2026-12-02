@@ -3,11 +3,18 @@ from pathlib import Path
 
 import pytest
 
+from app_install.conftest import ChatAppStandIn
 from app_install.errors import DevRepositoryError
 from app_install.errors import PublishedNameTakenError
 from app_install.errors import PublishError
+from app_install.interfaces import FirstChatHandover
+from app_install.interfaces import FirstChatHandoverResult
+from app_install.runtime import CHAT_APP_FALLBACK_URL
+from app_install.runtime import FIRST_CHAT_HANDOVER_PATH
 from app_install.runtime import WorkspaceRuntime
+from app_install.runtime import chat_app_url
 from app_install.runtime import has_test_files
+from app_install.testing import register_chat_app
 from app_install.testing import write_workspace_file
 from github_sync.testing import install_fake_latchkey
 
@@ -182,3 +189,97 @@ def test_the_tests_of_the_packages_an_app_installs_are_not_its_own(tmp_path: Pat
     write_workspace_file(tmp_path, "frontend/node_modules/some-package/helper_test.py")
 
     assert not has_test_files(tmp_path)
+
+
+# A loopback port nothing listens on, which refuses a connection at once.
+_NOTHING_LISTENS_URL = "http://127.0.0.1:1"
+
+
+def _impatient_runtime(repo_root: Path) -> WorkspaceRuntime:
+    """A runtime that tries a chat app that is not ready once more, at once, and then gives up."""
+    return WorkspaceRuntime(repo_root=repo_root, chat_app_wait_seconds=0.0, chat_app_retry_seconds=0.0)
+
+
+def test_the_chat_app_is_found_through_its_registry_row_and_else_at_its_fixed_port(tmp_path: Path) -> None:
+    unregistered = chat_app_url(tmp_path)
+    register_chat_app(tmp_path, "http://127.0.0.1:8123/")
+
+    assert unregistered == CHAT_APP_FALLBACK_URL
+    assert chat_app_url(tmp_path) == "http://127.0.0.1:8123"
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (
+            {"outcome": "taken", "chat_id": "agent-1"},
+            FirstChatHandover(result=FirstChatHandoverResult.TAKEN, chat_id="agent-1"),
+        ),
+        ({"outcome": "kept", "chat_id": None}, FirstChatHandover(result=FirstChatHandoverResult.KEPT)),
+        ({"outcome": "not_taken", "chat_id": None}, FirstChatHandover(result=FirstChatHandoverResult.NOT_TAKEN)),
+    ],
+)
+def test_what_is_left_for_the_first_chat_is_posted_to_the_chat_app_and_its_answer_reported(
+    answer: dict[str, object], expected: FirstChatHandover, tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    register_chat_app(tmp_path, chat_app.url)
+    chat_app.answers = [(200, answer)]
+
+    handover = _impatient_runtime(tmp_path).hand_over_to_first_chat("**Notes** is installed.", "/install-app the-url")
+
+    assert handover == expected
+    assert chat_app.posted == [
+        (FIRST_CHAT_HANDOVER_PATH, {"turn_text": "**Notes** is installed.", "first_message": "/install-app the-url"})
+    ]
+
+
+def test_a_chat_app_that_is_not_ready_yet_is_asked_again(tmp_path: Path, chat_app: ChatAppStandIn) -> None:
+    register_chat_app(tmp_path, chat_app.url)
+    not_ready = (503, {"detail": "The chat app has not read its agent list from mngr yet; try again shortly."})
+    chat_app.answers = [not_ready, not_ready, (200, {"outcome": "kept", "chat_id": None})]
+    patient = WorkspaceRuntime(repo_root=tmp_path, chat_app_wait_seconds=30.0, chat_app_retry_seconds=0.0)
+
+    handover = patient.hand_over_to_first_chat("a turn", "/install-app the-url")
+
+    assert handover == FirstChatHandover(result=FirstChatHandoverResult.KEPT)
+    assert len(chat_app.posted) == 3
+
+
+def test_a_chat_app_that_stays_unready_or_does_not_listen_is_reported_as_unreachable(
+    tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    unready_workspace = tmp_path / "unready"
+    register_chat_app(unready_workspace, chat_app.url)
+    chat_app.answers = [(503, {"detail": "not ready"})]
+    silent_workspace = tmp_path / "silent"
+    register_chat_app(silent_workspace, _NOTHING_LISTENS_URL)
+
+    unready = _impatient_runtime(unready_workspace).hand_over_to_first_chat("a turn", "/install-app the-url")
+    silent = _impatient_runtime(silent_workspace).hand_over_to_first_chat("a turn", "/install-app the-url")
+
+    assert unready == FirstChatHandover(result=FirstChatHandoverResult.UNREACHABLE, detail="not ready")
+    assert silent.result is FirstChatHandoverResult.UNREACHABLE
+    assert silent.detail.startswith(f"could not connect to the chat app at {_NOTHING_LISTENS_URL}")
+
+
+@pytest.mark.parametrize(
+    ("answer", "detail"),
+    [
+        ((403, {"detail": "Only a program inside this workspace can call this."}), "Only a program inside"),
+        ((404, None), "the chat app answered HTTP 404"),
+        ((200, {"outcome": "something new"}), "the chat app answered HTTP 200"),
+        ((200, ["not", "an", "object"]), "the chat app answered HTTP 200"),
+    ],
+)
+def test_an_answer_the_installer_does_not_know_is_a_failed_handover_and_is_not_posted_again(
+    answer: tuple[int, object], detail: str, tmp_path: Path, chat_app: ChatAppStandIn
+) -> None:
+    register_chat_app(tmp_path, chat_app.url)
+    chat_app.answers = [answer]
+    patient = WorkspaceRuntime(repo_root=tmp_path, chat_app_wait_seconds=30.0, chat_app_retry_seconds=0.0)
+
+    handover = patient.hand_over_to_first_chat("a turn", "/install-app the-url")
+
+    assert handover.result is FirstChatHandoverResult.FAILED
+    assert handover.detail.startswith(detail)
+    assert len(chat_app.posted) == 1

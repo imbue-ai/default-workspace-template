@@ -21,7 +21,8 @@ def test_the_gateway_and_the_apps_name_the_header_the_same() -> None:
 
 def test_a_person_the_gateway_vouches_for_reads_as_that_person_in_an_app() -> None:
     header = render_identity_header(
-        RequesterIdentity(user_id="user-bob-4471", email="bob@example.com", is_owner=False)
+        RequesterIdentity(user_id="user-bob-4471", email="bob@example.com", is_owner=False),
+        is_from_web_client=False,
     )
 
     parsed = parse_identity_header(header)
@@ -38,7 +39,8 @@ def test_a_person_the_gateway_vouches_for_reads_as_that_person_in_an_app() -> No
 
 def test_the_owner_the_gateway_vouches_for_reads_as_the_owner_in_an_app() -> None:
     header = render_identity_header(
-        RequesterIdentity(user_id="user-owner-9c21", email="owner@example.com", is_owner=True)
+        RequesterIdentity(user_id="user-owner-9c21", email="owner@example.com", is_owner=True),
+        is_from_web_client=False,
     )
 
     assert parse_identity_header(header).owner is True
