@@ -1,0 +1,1 @@
+- The Files app's frontend builds with Vite 8.3.8 (from 6.4.3), bundled by Rolldown and minified by Oxc in place of Rollup and esbuild. Its page and assets are unchanged apart from content hashes. The PDF viewer's two workers still open with `"use strict"`, which their build now asks for, since Rolldown writes it only when told to.
