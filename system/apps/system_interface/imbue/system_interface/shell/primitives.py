@@ -1,5 +1,6 @@
 import re
 import secrets
+import uuid
 from enum import auto
 from typing import Any
 from typing import Final
@@ -13,12 +14,15 @@ from workspace_layout.primitives import WindowId
 
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.primitives import NonEmptyStr
+from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.errors import InvalidShellValueError
 
 _SAVE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^save-[0-9a-f]{16}$")
 _REPORT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^report-[0-9a-f]{16}$")
 _PAGE_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^page-[0-9a-f]{16}$")
 _MINTED_ID_BYTES: Final[int] = 8
+# The UUID version of the client ids the shell derives for a browser's clients (``clients.client_id_of_participant``).
+_DERIVED_ID_UUID_VERSION: Final[int] = 5
 
 # How many glyphs a desktop's ``glyph`` may index: the record keeps the field (the multiplayer spec, S7), though
 # nothing draws it any more.
@@ -69,13 +73,24 @@ class PageId(NonEmptyStr):
         return _string_schema(cls, handler)
 
 
+@pure
+def _is_version_5_uuid(value: str) -> bool:
+    try:
+        return uuid.UUID(value).version == _DERIVED_ID_UUID_VERSION
+    except ValueError:
+        return False
+
+
 class BrowserId(NonEmptyStr):
     """The id a browser keeps for itself in the shell's local storage, which a shell page names itself by to learn
-    which client it is (desktop contracts.md section 1)."""
+    which client it is (desktop contracts.md section 1). Never a version-5 UUID: those are the client ids the shell
+    derives from a browser id, and one taken for a browser's would hand that client's record to whoever sent it."""
 
     def __new__(cls, value: str) -> Self:
         if not FILENAME_SAFE_PATTERN.fullmatch(value):
             raise InvalidShellValueError(f"invalid browser id {value!r}")
+        if _is_version_5_uuid(value):
+            raise InvalidShellValueError(f"{value!r} is a client id the shell derived, not a browser id")
         return super().__new__(cls, value)
 
     @classmethod

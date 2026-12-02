@@ -2755,6 +2755,21 @@ def test_a_page_learns_its_client_without_arriving(client: FlaskClient, app: Fla
     assert refused.status_code == 400 and refused.get_json() == {"detail": "invalid browser id 'c laptop'"}
 
 
+def test_nobody_arrives_as_the_browser_another_persons_client_id_would_name(client: FlaskClient, app: Flask) -> None:
+    """A client id is public (every page reads the clients), so sending a visitor's as a browser id must not hand
+    the owner her record or move it: the shell refuses an id it derived wherever a browser id is read."""
+    alices_client_id = _arrive(client, "c-laptop", _ALICE)["client_id"]
+    _record_client(app, alices_client_id, "home")
+    before = _shell(app).clients.get_client(alices_client_id)
+
+    for identity in (_OWNER, _BOB, _ALICE):
+        headers = identity_headers(identity)
+        assert client.post(f"/api/browsers/{alices_client_id}/arrive", headers=headers).status_code == 400
+        assert client.get(f"/api/browsers/{alices_client_id}/client", headers=headers).status_code == 400
+
+    assert _shell(app).clients.list_clients() == [before]
+
+
 _REPORTS_PATH = StoredWindowPath(path=WindowPath("/reports"), title=WindowTitle("Reports"))
 
 

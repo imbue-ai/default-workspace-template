@@ -17,6 +17,7 @@ Wire spelling is `snake_case` in JSON bodies and files, and `camelCase` in the c
   Renaming the key, keeping the id anywhere else, replacing a stored id, changing the shell's label, or nesting the shell inside another frame of the page would make every Studio window a new client, with every window on its desktops minimized.
 - A **client id** names one person's view of the workspace in one browser, held to the same pattern. The shell derives it from the browser id and the requester's identity, and a page learns its own from its arrival (section 5.5).
   The owner's is the browser id itself, under either of the owner's keys, so sharing a workspace leaves the owner's clients as they were. Anyone else's (a visiting user's, a visiting agent's) is a version-5 UUID of their participant key and the browser id.
+  No browser mints a version-5 UUID for itself, and the shell refuses one as a browser id with `400`, so a client id sent where a browser id is read names no client.
   So each person who signs in on one browser (the accounts of one Imbue Studio, a web browser its user switches accounts in) has a client of their own there, and nobody lands on the desktop, or reads the layout, another left in it.
 - A **save id** is `save-<16 hex>`, minted by a window (browser sense) for each placements save it makes.
 - A **report id** is `report-<16 hex>`, minted by a window for each `client_state` report that moves its client (section 6).
