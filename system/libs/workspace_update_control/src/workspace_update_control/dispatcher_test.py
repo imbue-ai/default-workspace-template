@@ -1494,3 +1494,14 @@ def test_a_run_whose_only_agent_was_archived_for_a_successor_not_yet_there_is_le
         )
         is True
     )
+
+
+def test_a_run_none_of_whose_agents_is_listed_is_closed_out(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state("run.json", {**_RUN_WITH_ID, "worker_agent_name": _WORKER})
+    staged.set_agents([listed_agent(_WORKER, "RUNNING")])
+
+    staged.tick(_IN_WINDOW)
+
+    assert len(staged.tool_calls("update_self.py")) == 1
