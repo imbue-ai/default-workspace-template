@@ -1,0 +1,195 @@
+"""A markdown file's view page, driven in a real browser over the Files server on a temporary folder (see conftest.py).
+
+The page draws the file in a frame of its own that has no origin and no network, so each test reaches into that
+frame to read what it drew.
+"""
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Frame
+from playwright.sync_api import FrameLocator
+from playwright.sync_api import Page
+from playwright.sync_api import expect
+
+pytestmark = [pytest.mark.browser, pytest.mark.timeout(60)]
+
+OpenFilesPage = Callable[..., Page]
+
+# Where ``open_files_page`` puts the Files page when it opens it as the shell does.
+_FRAMED_FILES_PAGE = "iframe#files-page"
+
+_PLAN = """# Plan
+
+Some **bold** words and a [link out](https://example.com/docs).
+
+- [x] done
+- [ ] to do
+
+| Name | Count |
+|------|------:|
+| a    |     1 |
+
+```python
+total = 1 + 2
+```
+"""
+
+_FILLER = "\n\n".join(f"Paragraph {number} of the filler, here to make the page scroll." for number in range(80))
+
+
+def _drawn_markdown(files_page: Page | FrameLocator) -> Frame:
+    """Wait until the Files page's markdown frame has drawn its document, and answer that frame."""
+    handle = files_page.locator("iframe.files-markdown-frame").element_handle()
+    frame = handle.content_frame()
+    assert frame is not None
+    frame.wait_for_selector("article.markdown-body > *")
+    return frame
+
+
+def test_a_markdown_files_view_page_draws_it_formatted(open_files_page: OpenFilesPage, files_root: Path) -> None:
+    (files_root / "plan.md").write_text(_PLAN)
+    page = open_files_page("/plan.md?view")
+    expect(page.locator("iframe.files-markdown-frame")).to_have_attribute("title", "plan.md")
+    frame = _drawn_markdown(page)
+
+    expect(frame.locator("h1")).to_have_text("Plan")
+    expect(frame.locator("strong")).to_have_text("bold")
+    expect(frame.locator("li.task-list-item input")).to_have_count(2)
+    expect(frame.locator("li.task-list-item input:checked")).to_have_count(1)
+    expect(frame.locator("td").first).to_have_text("a")
+    expect(frame.locator("pre code.language-python")).to_have_text("total = 1 + 2")
+    expect(page.locator(".files-file-name")).to_have_text("plan.md")
+    expect(page.locator("textarea.files-editor")).to_have_count(0)
+    expect(page.locator('[data-action="edit"]')).to_be_visible()
+
+
+def test_edit_shows_the_plain_text_to_change_and_done_shows_it_drawn_again(
+    open_files_page: OpenFilesPage, files_root: Path
+) -> None:
+    (files_root / "plan.md").write_text("# Plan\n")
+    page = open_files_page("/plan.md?view")
+    _drawn_markdown(page)
+
+    page.locator('[data-action="edit"]').click()
+    editor = page.locator("textarea.files-editor")
+    expect(editor).to_have_value("# Plan\n")
+    assert page.url.endswith("/plan.md?edit")
+    assert "mono" in editor.evaluate("(element) => getComputedStyle(element).fontFamily").lower()
+    expect(page.locator("iframe.files-markdown-frame")).to_have_count(0)
+
+    editor.fill("# Plan\n\nA new **step**.\n")
+    page.locator('[data-action="save"]').click()
+    expect(page.locator('[data-action="save"]')).to_be_disabled()
+    assert (files_root / "plan.md").read_text() == "# Plan\n\nA new **step**.\n"
+
+    page.locator('[data-action="done"]').click()
+    expect(_drawn_markdown(page).locator("strong")).to_have_text("step")
+
+
+def test_the_markdown_frame_has_no_origin_and_cannot_reach_the_files_server(
+    open_files_page: OpenFilesPage, files_root: Path, files_origin: str
+) -> None:
+    (files_root / "plan.md").write_text(_PLAN)
+    page = open_files_page("/plan.md?view")
+    frame = _drawn_markdown(page)
+
+    assert frame.evaluate("self.origin") == "null"
+    assert frame.evaluate("() => { try { return document.cookie } catch (error) { return error.name } }") == (
+        "SecurityError"
+    )
+    assert frame.evaluate("() => { try { return parent.location.href } catch (error) { return error.name } }") == (
+        "SecurityError"
+    )
+    reached = frame.evaluate(
+        "(url) => fetch(url).then(() => 'reached', (error) => 'blocked: ' + error.name)", f"{files_origin}/notes.txt"
+    )
+    assert reached == "blocked: TypeError"
+
+
+def test_a_markdown_file_runs_none_of_its_own_script(open_files_page: OpenFilesPage, files_root: Path) -> None:
+    (files_root / "hostile.md").write_text(
+        "# Hostile\n\n"
+        "<script>window.ran = 'script'</script>\n\n"
+        '<img src="nothing.png" onerror="window.ran = \'onerror\'">\n\n'
+        "<a href=\"javascript:window.ran = 'link'\">click me</a>\n\n"
+        "<svg><script>window.ran = 'svg'</script></svg>\n\n"
+        "[also me](javascript:window.ran='markdown-link')\n"
+    )
+    page = open_files_page("/hostile.md?view")
+    frame = _drawn_markdown(page)
+
+    frame.get_by_text("click me").click()
+    frame.get_by_text("also me").click()
+    expect(frame.locator("article.markdown-body").locator("script, [onerror], [href^='javascript']")).to_have_count(0)
+    # The frame's own two: its bootstrap, and the viewer's code that runs it.
+    expect(frame.locator("script")).to_have_count(2)
+    assert frame.evaluate("typeof window.ran") == "undefined"
+    assert page.url.endswith("/hostile.md?view")
+
+
+def test_a_link_within_a_markdown_file_moves_within_it(open_files_page: OpenFilesPage, files_root: Path) -> None:
+    (files_root / "long.md").write_text(f"# Top\n\n[Jump to the end](#the-end)\n\n{_FILLER}\n\n## The End\n\nLast.\n")
+    page = open_files_page("/long.md?view")
+    frame = _drawn_markdown(page)
+    assert frame.evaluate("scrollY") == 0
+
+    frame.get_by_text("Jump to the end").click()
+    expect(frame.locator("#user-content-the-end")).to_be_in_viewport()
+    assert frame.evaluate("scrollY") > 0
+    assert page.url.endswith("/long.md?view")
+
+
+def test_a_link_to_another_file_opens_that_files_view_page_at_the_heading_it_names(
+    open_files_page: OpenFilesPage, files_root: Path
+) -> None:
+    (files_root / "docs").mkdir()
+    (files_root / "docs" / "index.md").write_text("# Index\n\n[Install it](setup.md#install)\n")
+    (files_root / "docs" / "setup.md").write_text(f"# Setup\n\n{_FILLER}\n\n## Install\n\nRun it.\n")
+    page = open_files_page("/docs/index.md?view")
+    frame = _drawn_markdown(page)
+
+    frame.get_by_text("Install it").click()
+    page.wait_for_url(re.compile(r"/docs/setup\.md\?view#install$"))
+    setup = _drawn_markdown(page)
+    expect(setup.locator("h1")).to_have_text("Setup")
+    expect(setup.locator("#user-content-install")).to_be_in_viewport()
+
+
+@pytest.mark.frontend
+def test_links_out_of_a_markdown_file_go_to_the_shell(open_files_page: OpenFilesPage, files_root: Path) -> None:
+    (files_root / "plan.md").write_text("[the docs](https://example.com/docs)\n\n[the next file](next.md)\n")
+    (files_root / "next.md").write_text("# Next\n")
+    page = open_files_page("/plan.md?view", in_shell=True)
+    frame = _drawn_markdown(page.frame_locator(_FRAMED_FILES_PAGE))
+
+    frame.get_by_text("the docs").click()
+    page.wait_for_function("() => window.shellMessages.some((message) => message.type === 'shell:open-link')")
+    frame.get_by_text("the next file").click(modifiers=["ControlOrMeta"])
+    page.wait_for_function("() => window.shellMessages.some((message) => message.type === 'shell:open')")
+    opened = [
+        message
+        for message in page.evaluate("window.shellMessages")
+        if message["type"] in ("shell:open-link", "shell:open")
+    ]
+    assert opened == [
+        {"type": "shell:open-link", "url": "https://example.com/docs"},
+        {"type": "shell:open", "path": "/next.md?view", "ifPresent": "focus"},
+    ]
+    # The viewer stays: the frame never left for either link.
+    expect(frame.get_by_text("the docs")).to_be_visible()
+
+
+def test_the_markdown_frame_wears_the_pages_look_and_follows_a_change_of_it(
+    open_files_page: OpenFilesPage, files_root: Path
+) -> None:
+    (files_root / "plan.md").write_text("Some words.\n")
+    page = open_files_page("/plan.md?view")
+    frame = _drawn_markdown(page)
+    accent = "getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim()"
+    assert frame.evaluate(accent) == page.evaluate(accent) != ""
+
+    page.evaluate("document.documentElement.style.setProperty('--c-text-primary', 'rgb(1, 2, 3)')")
+    frame.wait_for_function("() => getComputedStyle(document.querySelector('p')).color === 'rgb(1, 2, 3)'")

@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+
+import { readFrameMessage } from "./protocol";
+
+describe("what the markdown frame may say to the page", () => {
+  it("takes the frame's word that it is listening, and that the document is drawn or could not be", () => {
+    for (const type of ["booted", "ready", "shown", "failed"]) {
+      expect(readFrameMessage({ type, extra: "ignored" })).toEqual({ type });
+    }
+  });
+
+  it("takes a link's address as the file wrote it, and whether a new window was asked for", () => {
+    expect(readFrameMessage({ type: "link", href: "other.md#setup", isNewWindow: true })).toEqual({
+      type: "link",
+      href: "other.md#setup",
+      isNewWindow: true,
+    });
+    expect(readFrameMessage({ type: "link", href: 3, isNewWindow: false })).toBeNull();
+    expect(readFrameMessage({ type: "link", href: "other.md", isNewWindow: "yes" })).toBeNull();
+    expect(readFrameMessage({ type: "link", href: "x".repeat(8193), isNewWindow: false })).toBeNull();
+  });
+
+  it("takes nothing else", () => {
+    expect(readFrameMessage(null)).toBeNull();
+    expect(readFrameMessage("ready")).toBeNull();
+    expect(readFrameMessage({ type: "open-file", path: "/etc/passwd" })).toBeNull();
+  });
+});

@@ -97,9 +97,10 @@ one package of the npm workspace at `system/package.json`. Its vite build writes
 `static/` (gitignored), which the server serves under `/__files/assets/`: the
 files there are named by their content, so a browser keeps them, while
 `index.html`, which names this build's, is read afresh for every page. The PDF
-view is a chunk of its own, and its frame's viewer and PDF.js's worker are built
-as self-contained classic scripts beside it; PDF.js's runtime files keep their
-names under `pdfjs/` and are revalidated. Everything
+view and the markdown view are each a chunk of their own, and the viewer each
+one's frame runs (and PDF.js's worker) is built as a self-contained classic
+script beside it; PDF.js's runtime files keep their names under `pdfjs/` and are
+revalidated. Everything
 after the page goes over the server's HTTP API, which
 `frontend/src/models/server.ts` wraps.
 
@@ -185,7 +186,7 @@ with `ifPresent: "focus"`, so a window already on that page is raised instead of
 a second one opening. Outside the workspace the page opens in place. A file's
 window is for that file alone and is closed when done with: it offers no way
 back to the folder, and deleting the file leaves it saying so. A view page draws images, video, and audio in the browser's own
-viewers, a PDF with PDF.js (below), and text as text; an image zooms around the pointer with a pinch (on a
+viewers, a PDF with PDF.js and markdown formatted (both below), and text as text; an image zooms around the pointer with a pinch (on a
 trackpad, or two fingers on a touch screen) or Ctrl+scroll, and moves by
 dragging while zoomed, never past its own edges (`views/ZoomableImage.ts`, with
 `@panzoom/panzoom`'s own gestures). An edit page is a text editor
@@ -219,6 +220,24 @@ character maps, standard fonts, and image decoders, which the build ships under
 by a password, or not readable from the server) says so and offers Download. The
 browser's own PDF viewer is not used: Chromium does not run it in a sandboxed
 frame, and every Files page sits in two, Imbue Studio's and the shell's.
+
+A markdown file's view page (`.md` or `.markdown`, once the server says it reads as
+text) draws it formatted, as GitHub draws a README (`frontend/src/markdown/`, whose
+code loads only when such a page opens): headings, emphasis, lists and task lists,
+tables, quotes, code blocks (not highlighted), front matter shown as written above
+the document, and the HTML a file carries once DOMPurify has taken out anything
+that runs, restyles the viewer, or sends a form. It wears the page's theme: the
+page reads the theme's values off its own root and hands them over, and again
+whenever the page puts on another theme (`theme.ts`). A link within the document
+moves within it (a heading's id is GitHub's, `user-content-<slug>`); a link to a
+file or folder, by a path relative to the file, an absolute path, or a `file:` URL,
+opens that file's view page, at the heading it names; any other link is followed
+as any link in the page is (the app contract's link rule). A markdown file is text
+nobody vouches for, and drawing it means turning it into HTML, so it is drawn in a
+viewer frame as a PDF is: the page reads the text, as it does for any text file,
+hands it over by message (`protocol.ts`), and resolves every link the frame hands
+back itself (`references.ts`). The Edit icon opens the text in the editor, as for
+any text file, and Done there shows it formatted again.
 
 ## Opening a linked file or folder
 
@@ -255,3 +274,9 @@ with the shell's sandbox list, the PDF frame's lack of an origin and of the netw
 links within and out of a document, the character maps reaching the frame through
 the page, a damaged PDF and a password-protected one, and a large PDF whose first
 page shows after under half of it is read.
+
+`test_files_markdown.py` (marked `browser`) opens markdown files written by the
+test: a document drawn formatted, Edit showing its text and Done showing it drawn
+again, the markdown frame's lack of an origin and of the network, a file's own
+script never running, links within a document, to another file's heading, and out
+of the document to the shell, and the frame wearing the page's theme as it changes.
