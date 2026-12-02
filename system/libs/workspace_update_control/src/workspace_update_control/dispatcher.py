@@ -64,6 +64,7 @@ from workspace_update_control.protocol import (
     OVERRIDE_NOTE_TEMPLATE,
     PINNED_NOTE_TEMPLATE,
     RECURRENCE_ID_ARGUMENT,
+    RECURRENCE_ID_ENV_VAR,
     RECURRENCE_ID_LABEL,
     RUN_RECORD_PATH,
     RUN_RECORD_RECURRENCE_ID_FIELD,
@@ -1858,6 +1859,32 @@ def _is_agent_process(proc_root: str, pid: int, agent_name: str) -> bool:
     return tgid == str(pid) and "MNGR_AGENT_NAME=" + agent_name in environ.split("\0")
 
 
+def _process_recurrence_id(proc_root: str, pid: int) -> str:
+    """The recurrence the chat app started ``pid``'s agent in, from its environment; '' for none, or for a process
+    whose environment cannot be read."""
+    prefix = RECURRENCE_ID_ENV_VAR + "="
+    environ = _read_proc_file(proc_root, pid, "environ") or ""
+    return next(
+        (item[len(prefix) :] for item in environ.split("\0") if item.startswith(prefix)),
+        "",
+    )
+
+
+def _is_run_lead_process(
+    proc_root: str, pid: int, agent_name: str, run: Mapping[str, object]
+) -> bool:
+    """Whether ``pid``, registered as ``agent_name``, belongs to the run's lead: an agent of the run's recurrence when
+    its record has one, which a switch inside the run may have made under another name; else the agent of the name
+    its record holds."""
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    if recurrence_id:
+        return _process_recurrence_id(proc_root, pid) == recurrence_id
+    # CLEANUP: hold by name only a process with no recurrence id, as one with an id is then another run's, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the update skill that stamps
+    # the id.
+    return bool(agent_name) and agent_name == run.get("chat_agent_name")
+
+
 def _oom_score_adj_of(proc_root: str, pid: int) -> int | None:
     text = _read_proc_file(proc_root, pid, "oom_score_adj")
     try:
@@ -1999,11 +2026,16 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
     registers afresh, and is held at the next tick.
     """
     run = read_json_object(RUN_RECORD_PATH)
-    lead_name = ""
-    worker_name = ""
-    if run is not None and _run_verdict(run) is None:
-        lead_name = str(run.get("chat_agent_name") or "")
-        worker_name = str(run.get("worker_agent_name") or "") if lead_name else ""
+    open_run = (
+        run
+        if run is not None
+        and _run_verdict(run) is None
+        and run.get("chat_agent_name")
+        else None
+    )
+    worker_name = (
+        str(open_run.get("worker_agent_name") or "") if open_run is not None else ""
+    )
     try:
         file_names = sorted(os.listdir(agent_pids_dir))
     except FileNotFoundError:
@@ -2023,10 +2055,14 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
             continue
         pid = int(pid_text)
         agent_name = str(entry.get("agent_name") or "")
-        if agent_name and agent_name in (lead_name, worker_name):
-            _hold_update_agent(
-                proc_root, pid, path, agent_name, entry, is_lead=agent_name == lead_name
-            )
+        is_worker = bool(agent_name) and agent_name == worker_name
+        is_lead = (
+            not is_worker
+            and open_run is not None
+            and _is_run_lead_process(proc_root, pid, agent_name, open_run)
+        )
+        if is_worker or is_lead:
+            _hold_update_agent(proc_root, pid, path, agent_name, entry, is_lead=is_lead)
         elif _HELD_AGENT_ID_KEY in entry:
             _release_held_lead(proc_root, pid, path, agent_name, entry)
         else:

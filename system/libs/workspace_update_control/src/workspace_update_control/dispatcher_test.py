@@ -1682,3 +1682,35 @@ def test_the_watchdog_counts_a_runs_idle_ticks_by_its_recurrence_id(
         call for call in staged.tool_calls("message_chat.py") if call[1:2] == ["-m"]
     ]
     assert len(reminders) == reminder_count
+
+
+@pytest.mark.parametrize(
+    ("process_agent_name", "process_recurrence_id", "is_held"),
+    [
+        # The run's lead, which a switch inside the run created under another name.
+        ("my-updates", _RUN_RECURRENCE_ID, True),
+        # Another recurrence's agent, under the name the run's record holds.
+        ("Updates", "recurrence-agent-other", False),
+    ],
+    ids=("its_lead_under_another_name", "another_recurrences_agent_under_its_name"),
+)
+def test_a_run_with_a_recurrence_id_holds_the_processes_of_its_recurrence_and_no_others(
+    staged: StagedUpdateWorkspace,
+    process_agent_name: str,
+    process_recurrence_id: str,
+    is_held: bool,
+) -> None:
+    staged.write_state("run.json", _RUN_WITH_ID)
+    staged.register_agent_process(
+        _LEAD_PID,
+        process_agent_name,
+        is_worker=False,
+        agent_id=_LEAD_ID,
+        oom_score_adj=560,
+        recurrence_id=process_recurrence_id,
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    assert staged.oom_score_adj(_LEAD_PID) == (90 if is_held else 560)
+    assert (_HELD_AGENT_ID_KEY in staged.registry_entry(_LEAD_PID)) is is_held

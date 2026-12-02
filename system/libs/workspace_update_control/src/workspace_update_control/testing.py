@@ -28,6 +28,7 @@ from workspace_update_control.dispatcher import (
 )
 from workspace_update_control.protocol import (
     BACKUP_CREDENTIALS_FILE_PATH,
+    RECURRENCE_ID_ENV_VAR,
     UPDATE_STATE_DIR,
 )
 from workspace_update_control.settings import OWN_SETTING_NAMES
@@ -337,10 +338,12 @@ class StagedUpdateWorkspace(NamedTuple):
         oom_score_adj: int,
         environ_agent_name: str | None = None,
         tgid: int | None = None,
+        recurrence_id: str | None = None,
     ) -> None:
         """A live agent main process as the template's launch wrapper leaves it: its registry entry (with no
         ``agent_id`` key when ``agent_id`` is None) and its ``/proc`` files, whose agent name and thread group
-        default to the entry's own."""
+        default to the entry's own, and whose environment names ``recurrence_id`` as the chat app sets it on an
+        agent of a recurrence."""
         self.agent_pids_dir.mkdir(parents=True, exist_ok=True)
         entry: dict[str, object] = {"agent_name": agent_name, "is_worker": is_worker}
         if agent_id is not None:
@@ -354,6 +357,8 @@ class StagedUpdateWorkspace(NamedTuple):
         environ = (
             f"HOME=/home/user\0MNGR_AGENT_NAME={environ_agent_name or agent_name}\0"
         )
+        if recurrence_id is not None:
+            environ += f"{RECURRENCE_ID_ENV_VAR}={recurrence_id}\0"
         (process_dir / "environ").write_bytes(environ.encode())
         (process_dir / "oom_score_adj").write_text(f"{oom_score_adj}\n")
 
