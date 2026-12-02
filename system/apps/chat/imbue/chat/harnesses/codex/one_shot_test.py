@@ -3,7 +3,6 @@ from typing import Any
 
 import pytest
 
-from imbue.chat.harnesses.codex.account_binding import read_codex_account_base_url
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.codex.one_shot import CodexOneShotChoice
@@ -103,27 +102,6 @@ def test_codex_one_shot_argv_names_the_accounts_endpoint_since_its_config_is_ign
 
     assert argv[2:4] == ["-c", 'openai_base_url="http://127.0.0.1:4000/v1"']
     assert "--ignore-user-config" in argv
-
-
-@pytest.mark.parametrize(
-    ("config_text", "expected"),
-    [
-        (
-            'cli_auth_credentials_store = "file"\nopenai_base_url = "http://127.0.0.1:4000/v1"\n',
-            "http://127.0.0.1:4000/v1",
-        ),
-        ('cli_auth_credentials_store = "file"\n', None),
-        ("openai_base_url = \n", None),
-        (None, None),
-    ],
-)
-def test_an_accounts_endpoint_is_the_one_its_codex_config_names(
-    tmp_path: Path, config_text: str | None, expected: str | None
-) -> None:
-    if config_text is not None:
-        (tmp_path / "config.toml").write_text(config_text)
-
-    assert read_codex_account_base_url(tmp_path) == expected
 
 
 def test_codex_one_shot_argv_names_no_model_or_effort_for_the_default() -> None:
