@@ -148,6 +148,22 @@ say which. Ask for the one that covers the request you are about to make
 `github-read-repos` does not cover either list. Cloning or fetching is not the
 REST API: it is `github-git-read` under the scope `github-git`, above.
 
+### GitHub reaches only where the Imbue Studio app is installed
+
+A request reaches only the accounts and organizations the app is
+installed on. When the permission is granted and GitHub still
+refuses to answer, ask the user to install the app at
+https://github.com/apps/imbue-studio on the account or organization
+that owns the repository, with that repository among the ones it
+may reach, and then retry.
+
+Where the app cannot be installed, or does not allow what the task needs, the
+user can connect GitHub with a personal access token instead: in the
+Permissions tab's "Add connection" (see "Using multiple accounts" below), the
+small arrow beside GitHub's Connect or Add account button opens "Advanced:
+connect with a token", allowing the user to insert a manually
+obtained token.
+
 ### Using multiple accounts
 
 Credentials can be associated with a specific account, and a service can hold
