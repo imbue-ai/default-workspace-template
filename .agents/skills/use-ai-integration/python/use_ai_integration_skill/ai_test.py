@@ -13,6 +13,7 @@ from use_ai_integration_skill.ai import (
     DEFAULT_OPENAI_API_MODEL,
     complete,
     complete_on_account,
+    list_providers,
     pin_anthropic_key_of_account,
     run_task,
     run_task_on_account,
@@ -29,6 +30,7 @@ from use_ai_integration_skill.data_types import (
     LiteLLMRequest,
 )
 from use_ai_integration_skill.errors import (
+    AccountAndProviderBothNamedError,
     EmptySystemPromptError,
     ModelRequiredError,
     NoUsableAccountError,
@@ -602,6 +604,107 @@ def test_complete_runs_codex_on_the_default_openai_account(
     assert result.usage == AIUsage(
         input_tokens=30, output_tokens=6, cache_read_tokens=10, cache_write_tokens=0
     )
+
+
+def test_complete_on_a_provider_runs_on_the_account_list_providers_names_for_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [
+            ("a1", "anthropic", "Anthropic"),
+            ("o1", "openai", "OpenAI"),
+            ("o2", "openai", "OpenAI"),
+        ],
+        mru="o2",
+        default_account="a1",
+    )
+    for account_id in ("o1", "o2"):
+        (root / account_id / "auth.json").write_text(json.dumps(_CHATGPT_AUTH))
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+
+    result = complete(
+        "hello", system="Answer briefly.", provider="openai", timeout_seconds=8.0
+    )
+
+    assert result.account_id == "o2"
+    assert result.provider is AIProvider.OPENAI
+    assert json.loads(result.text)["codex_home"] == str(root / "o2")
+    [openai_listing] = [
+        row for row in list_providers() if row.provider is AIProvider.OPENAI
+    ]
+    assert openai_listing.account_id == result.account_id
+    assert openai_listing.is_default is False
+
+
+def test_run_task_on_a_provider_runs_on_that_providers_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "pi", _STUB_PI)
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [("a1", "anthropic", "Anthropic"), ("p1", "openrouter", "OpenRouter")],
+        default_account="a1",
+    )
+    write_pi_key(root / "p1", "openrouter")
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+
+    result = run_task(
+        "Tidy the notes.",
+        provider=AIProvider.OPENROUTER,
+        cwd=tmp_path,
+        timeout_seconds=8.0,
+    )
+
+    assert result.account_id == "p1"
+    assert json.loads(result.text)["agent_dir"] == str(root / "p1")
+
+
+@pytest.mark.parametrize("call", ["complete", "run_task"])
+def test_a_call_naming_both_an_account_and_a_provider_raises_before_running_anything(
+    call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _MARKING_STUB)
+    marker = tmp_path / "codex-ran"
+    monkeypatch.setenv("STUB_MARKER", str(marker))
+    _openai_sign_in_root(tmp_path, monkeypatch)
+
+    with pytest.raises(
+        AccountAndProviderBothNamedError, match="Pass account= or provider=, not both"
+    ) as raised:
+        if call == "complete":
+            complete(
+                "hello",
+                system="Answer briefly.",
+                account="o1",
+                provider="openai",
+                timeout_seconds=8.0,
+            )
+        else:
+            run_task(
+                "hello",
+                account="o1",
+                provider="openai",
+                cwd=tmp_path,
+                timeout_seconds=8.0,
+            )
+
+    assert isinstance(raised.value, ValueError)
+    assert not marker.exists()
+
+
+def test_complete_on_a_provider_with_no_account_raises_no_usable_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _openai_sign_in_root(tmp_path, monkeypatch)
+
+    with pytest.raises(
+        NoUsableAccountError, match="No Google account is signed in to this workspace"
+    ):
+        complete(
+            "hello", system="Answer briefly.", provider="google", timeout_seconds=8.0
+        )
 
 
 def test_run_task_runs_codex_in_the_given_directory_with_instructions_first(

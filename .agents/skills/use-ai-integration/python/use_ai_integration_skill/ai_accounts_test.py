@@ -7,14 +7,17 @@ import pytest
 from use_ai_integration_skill.ai_accounts import (
     accounts_root,
     list_ai_accounts,
+    list_ai_providers,
     read_ai_credential,
     resolve_ai_account,
+    resolve_provider_account,
 )
 from use_ai_integration_skill.data_types import (
     AIAccount,
     AIBilling,
     AICredentialKind,
     AIProvider,
+    AIProviderListing,
 )
 from use_ai_integration_skill.errors import (
     NoUsableAccountError,
@@ -265,6 +268,239 @@ def test_list_ai_accounts_without_an_index_is_empty(tmp_path: Path) -> None:
         list_ai_accounts(tmp_path, anthropic_snapshot_path=str(tmp_path / "none.env"))
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("default_account", "mru", "expected"),
+    [
+        pytest.param("o3", "o2", "o3", id="pinned-account-of-the-provider"),
+        pytest.param("a1", "o2", "o2", id="most-recent-of-the-provider"),
+        pytest.param("a1", "a1", "o1", id="oldest-of-the-provider"),
+        pytest.param(None, None, "o1", id="nothing-pinned-or-used"),
+    ],
+)
+@pytest.mark.parametrize("provider", [AIProvider.OPENAI, "openai"])
+def test_provider_account_is_chosen_among_that_providers_accounts_like_the_default(
+    tmp_path: Path,
+    provider: AIProvider | str,
+    default_account: str | None,
+    mru: str | None,
+    expected: str,
+) -> None:
+    root = write_ai_accounts(
+        tmp_path,
+        [
+            _ANTHROPIC_ROW,
+            _OPENAI_ROW,
+            ("o2", "openai", "OpenAI"),
+            ("o3", "openai", "OpenAI"),
+        ],
+        mru=mru,
+        default_account=default_account,
+    )
+
+    account = resolve_provider_account(provider, root)
+
+    assert account.account_id == expected
+    assert account.provider is AIProvider.OPENAI
+    assert account.account_dir == root / expected
+
+
+def test_provider_account_on_the_api_key_lane_is_its_most_recent_key(
+    tmp_path: Path,
+) -> None:
+    root = write_ai_accounts(
+        tmp_path,
+        [_KEY_OPTION_ROW, _ANTHROPIC_ROW, _ANTHROPIC_KEY_OPTION_ROW],
+        mru="k1",
+        default_account="a1",
+    )
+
+    assert resolve_provider_account("api-key", root).account_id == "k1"
+
+
+@pytest.mark.parametrize("is_index_written", [True, False])
+def test_provider_without_an_account_raises_no_usable_account_naming_it(
+    tmp_path: Path, is_index_written: bool
+) -> None:
+    root = (
+        write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, _UNKNOWN_ROW], mru="a1")
+        if is_index_written
+        else tmp_path
+    )
+
+    with pytest.raises(
+        NoUsableAccountError,
+        match="^No OpenAI account is signed in to this workspace;",
+    ):
+        resolve_provider_account(AIProvider.OPENAI, root)
+
+
+@pytest.mark.parametrize("provider", ["mistral", "Anthropic", "future-lane"])
+def test_unknown_provider_raises_unsupported_provider_naming_it(
+    tmp_path: Path, provider: str
+) -> None:
+    root = write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, _UNKNOWN_ROW])
+
+    with pytest.raises(
+        UnsupportedProviderError,
+        match=f"no provider called '{provider}'; pass one of anthropic, openai, google, opencode-go, openrouter, api-key",
+    ) as raised:
+        resolve_provider_account(provider, root)
+
+    assert raised.value.lane == provider
+
+
+def _listing_tuples(
+    listing: list[AIProviderListing],
+) -> list[tuple[AIProvider, str, str, AIBilling, bool]]:
+    return [
+        (row.provider, row.label, row.account_id, row.billing, row.is_default)
+        for row in listing
+    ]
+
+
+def test_list_ai_providers_without_an_index_is_empty(tmp_path: Path) -> None:
+    assert (
+        list_ai_providers(tmp_path, anthropic_snapshot_path=str(tmp_path / "none.env"))
+        == []
+    )
+
+
+def test_list_ai_providers_lists_one_provider_with_its_account(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(tmp_path / "accounts", [_ANTHROPIC_ROW])
+    (root / "a1" / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-ant-settings"}})
+    )
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert _listing_tuples(listing) == [
+        (AIProvider.ANTHROPIC, "Anthropic", "a1", AIBilling.API_KEY, True)
+    ]
+
+
+def test_list_ai_providers_lists_every_provider_in_index_order_agreeing_with_provider_calls(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [_GOOGLE_ROW, _ANTHROPIC_ROW, _OPENAI_ROW, _OPENCODE_GO_ROW, _KEY_OPTION_ROW],
+        mru="o1",
+    )
+    write_agy_sign_in(root / "g1")
+    (root / "o1" / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    write_pi_key(root / "c1", "opencode-go")
+    write_pi_key(root / "k2", "groq")
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert _listing_tuples(listing) == [
+        (AIProvider.GOOGLE, "Google", "g1", AIBilling.SUBSCRIPTION, False),
+        (AIProvider.ANTHROPIC, "Anthropic", "a1", AIBilling.SUBSCRIPTION, False),
+        (AIProvider.OPENAI, "OpenAI", "o1", AIBilling.API_KEY, True),
+        (AIProvider.OPENCODE_GO, "Opencode Go", "c1", AIBilling.SUBSCRIPTION, False),
+        (AIProvider.API_KEY, "Groq", "k2", AIBilling.API_KEY, False),
+    ]
+    assert [
+        resolve_provider_account(row.provider, root).account_id for row in listing
+    ] == [row.account_id for row in listing]
+
+
+def test_list_ai_providers_names_the_pinned_second_account_of_a_provider_where_its_first_account_sits(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [_ANTHROPIC_ROW, _OPENAI_ROW, ("a2", "anthropic", "Anthropic")],
+        mru="o1",
+        default_account="a2",
+    )
+    (root / "o1" / "auth.json").write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": "x"}})
+    )
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert _listing_tuples(listing) == [
+        (AIProvider.ANTHROPIC, "Anthropic", "a2", AIBilling.SUBSCRIPTION, True),
+        (AIProvider.OPENAI, "OpenAI", "o1", AIBilling.SUBSCRIPTION, False),
+    ]
+    assert resolve_provider_account("anthropic", root).account_id == "a2"
+
+
+def test_list_ai_providers_skips_an_unknown_lane(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts", [_UNKNOWN_ROW, _ANTHROPIC_ROW], default_account="x1"
+    )
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert _listing_tuples(listing) == [
+        (AIProvider.ANTHROPIC, "Anthropic", "a1", AIBilling.SUBSCRIPTION, True)
+    ]
+
+
+def test_list_ai_providers_skips_a_provider_whose_account_cannot_be_read(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [_OPENAI_ROW, _ANTHROPIC_ROW, _OPENROUTER_ROW],
+        mru="o1",
+    )
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert _listing_tuples(listing) == [
+        (AIProvider.ANTHROPIC, "Anthropic", "a1", AIBilling.SUBSCRIPTION, False)
+    ]
+
+
+def test_list_ai_providers_skips_a_provider_whose_chosen_account_is_signed_out(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [_OPENAI_ROW, ("o2", "openai", "OpenAI"), _ANTHROPIC_ROW],
+        mru="o2",
+    )
+    (root / "o1" / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert [row.provider for row in listing] == [AIProvider.ANTHROPIC]
+    with pytest.raises(NoUsableAccountError, match="signed out"):
+        read_ai_credential(
+            resolve_provider_account("openai", root),
+            anthropic_snapshot_path=anthropic_snapshot_path,
+        )
+
+
+def test_list_ai_providers_labels_the_api_key_lane_by_its_chosen_key_provider(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [_KEY_OPTION_ROW, _ANTHROPIC_KEY_OPTION_ROW],
+        mru="k1",
+    )
+    write_pi_key(root / "k2", "groq")
+    write_pi_key(root / "k1", "anthropic")
+
+    listing = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert _listing_tuples(listing) == [
+        (AIProvider.API_KEY, "Anthropic", "k1", AIBilling.API_KEY, True)
+    ]
 
 
 def test_anthropic_key_in_the_account_settings_is_an_api_key_credential(

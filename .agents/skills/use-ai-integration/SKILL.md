@@ -56,14 +56,19 @@ With no `account` argument, a call runs on the workspace's default account
 among all its accounts: the pinned default, else the most recently used, else
 the oldest. The chat's own account and any credential in the process
 environment are ignored, so a call can run on another account than its chat.
-To use a specific account, pass its id: `complete(..., account="<id>")`.
 Accounts are read on every call, and with none pinned the default follows the
-user's latest chat. Code that should stay on one provider looks its account up
-by `lane` in `list_accounts()` on each call: a saved id stops working once the
-user signs in again. List them:
+user's latest chat.
+
+To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
+`google`, `opencode-go`, `openrouter`, `api-key`) runs on that provider's
+account picked by the same rule. To use one account, pass its id,
+`account="<id>"`; an id lasts until the user removes the account. An app whose
+user picks builds the choice from `list_providers()`: a row per provider code
+can call, with its `label` and the `account_id` a `provider=` call runs on
+(`list_accounts()` lists every account):
 
 ```bash
-uv run --no-sync python -c "from use_ai_integration_skill.ai import list_accounts; [print(row) for row in list_accounts()]"
+uv run --no-sync python -c "from use_ai_integration_skill.ai import list_providers; [print(row) for row in list_providers()]"
 ```
 
 **A plan sign-in is for its owner's own use.** An app or automation that other
@@ -87,16 +92,11 @@ stricter (below).
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
-Caveats: a Google sign-in on a Cloud project's Pay As You Go bills per token,
-reported as `subscription`; Opencode Go spends its pay-as-you-go balance once
-Extra Usage is on, and is meant for coding-agent traffic; a coding or token plan
-key (ZAI, Kimi For Coding, Qwen, Xiaomi) spends the plan's quota, and its
-`cost_usd` is a list price.
-
 On a ChatGPT or Google sign-in a completion is an agent turn that can still
 read files (and, on Google, fetch web pages), so untrusted text (emails, web
 pages, other people's messages) goes to an account whose `complete()` has no
-tools -- Anthropic, a `pi` account or an OpenAI key -- named with `account=`.
+tools: Anthropic or a `pi` provider (`provider=`), or an OpenAI key
+(`account=`).
 
 Google's [FAQ](https://antigravity.google/docs/faq) calls wrapping `agy` in any
 third-party app or coding agent unsupported on consumer plans, and its
@@ -106,9 +106,9 @@ still runs `agy` on a Google sign-in, as chats do: keep that for the owner's own
 scripting, and have any app or automation call Gemini on a Gemini API key (the
 API key option's Google Gemini provider).
 
-Model ids, flags, and what each CLI leaves in the account folder:
-[references/providers.md](references/providers.md). An account of a type the
-library does not know raises `UnsupportedProviderError`.
+Model ids, flags, billing caveats (Google Cloud projects, Opencode Go, plan
+keys) and what each CLI leaves in the account folder:
+[references/providers.md](references/providers.md).
 
 ## Adding the library
 
@@ -126,22 +126,22 @@ library does not know raises `UnsupportedProviderError`.
 
   and restart it the usual way; its program syncs its own venv at start.
 
-Services that hold a copy of `claude_p.py` keep working, but new code imports
-the library instead of copying the file.
+New code imports the library rather than copying `claude_p.py`; existing
+copies keep working.
 
 ## Scenario 1: one-shot completion
 
 ```python
 from use_ai_integration_skill.ai import complete
 
-CLASSIFY_ACCOUNT = "<id>"  # tool-less (Anthropic, a pi account, an OpenAI key): the email is untrusted
+CLASSIFY_PROVIDER = "anthropic"  # complete() has no tools there: the email is untrusted
 CLASSIFY_MODEL = None  # None runs the account's default model
 
 result = complete(
     "Classify this email's intent:\n\n" + email_body,
     system="You are an email triage classifier.",
     model=CLASSIFY_MODEL,
-    account=CLASSIFY_ACCOUNT,
+    provider=CLASSIFY_PROVIDER,
 )
 print(result.text, result.billing, result.usage)
 ```
@@ -153,8 +153,9 @@ print(result.text, result.billing, result.usage)
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant plus a `--model`
   override, independent of the chat's `/model`. Code that sets a model id also
-  passes `account=`, so the provider cannot change under it. Each account
-  type's default for `None` is in providers.md.
+  passes `provider=` (`account=` on `api-key`, whose accounts are different
+  providers), so the provider cannot change under it. Each account type's
+  default for `None` is in providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
   through litellm, but a few on a CLI account (`claude -p`, `codex`, `agy`,
@@ -163,10 +164,11 @@ print(result.text, result.billing, result.usage)
 - **Structured output**: ask for JSON matching a pydantic model, validate it,
   and on a validation error retry once with the error appended to the prompt.
 - **Errors** (`use_ai_integration_skill.errors`): `AICallError` and its
-  subclasses `NoUsableAccountError`, `UnsupportedProviderError`,
+  subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an unknown
+  account type or `provider`), `AccountAndProviderBothNamedError`,
   `EmptySystemPromptError`, `ModelRequiredError` (a `pi` provider with no
-  default model), `ProviderCallError` and `ProviderTimeoutError`. Let them fail
-  the step loudly.
+  default model), `ProviderCallError` and `ProviderTimeoutError`. Let them
+  fail the step loudly.
 
 ## Scenario 2: one-shot agentic task
 

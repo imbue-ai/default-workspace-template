@@ -10,8 +10,10 @@ from use_ai_integration_skill.agy_exec import agy_complete, agy_run_task
 from use_ai_integration_skill.ai_accounts import (
     accounts_root,
     list_ai_accounts,
+    list_ai_providers,
     read_ai_credential,
     resolve_ai_account,
+    resolve_provider_account,
 )
 from use_ai_integration_skill.claude_p import (
     ANTHROPIC_ENV_SNAPSHOT_PATH,
@@ -32,6 +34,7 @@ from use_ai_integration_skill.data_types import (
     AICredential,
     AICredentialKind,
     AIProvider,
+    AIProviderListing,
     AIResult,
     AIUsage,
     CodexExecOutcome,
@@ -40,6 +43,7 @@ from use_ai_integration_skill.data_types import (
     PiRunOutcome,
 )
 from use_ai_integration_skill.errors import (
+    AccountAndProviderBothNamedError,
     EmptySystemPromptError,
     ModelRequiredError,
     NoUsableAccountError,
@@ -99,10 +103,11 @@ def complete(
     system: str,
     model: str | None = None,
     account: str | None = None,
+    provider: AIProvider | str | None = None,
     timeout_seconds: float = DEFAULT_COMPLETION_TIMEOUT_SECONDS,
 ) -> AIResult:
-    """One completion, on the named account or the workspace's default one; tool-less except on a ChatGPT or Google sign-in."""
-    resolved = resolve_ai_account(account, accounts_root())
+    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in."""
+    resolved = _resolve_call_account(account, provider)
     credential = read_ai_credential(
         resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
     )
@@ -123,11 +128,12 @@ def run_task(
     instructions: str | None = None,
     model: str | None = None,
     account: str | None = None,
+    provider: AIProvider | str | None = None,
     cwd: Path | str | None = None,
     timeout_seconds: float = DEFAULT_TASK_TIMEOUT_SECONDS,
 ) -> AIResult:
-    """One agentic task with tools and file access in ``cwd``, on the named account or the default one."""
-    resolved = resolve_ai_account(account, accounts_root())
+    """One agentic task with tools and file access in ``cwd``, on the named account, else the named provider's, else the default."""
+    resolved = _resolve_call_account(account, provider)
     credential = read_ai_credential(
         resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
     )
@@ -147,6 +153,25 @@ def list_accounts() -> list[AIAccountListing]:
     return list_ai_accounts(
         accounts_root(), anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
     )
+
+
+def list_providers() -> list[AIProviderListing]:
+    """The providers a call can name with ``provider=``, each with the account such a call runs on."""
+    return list_ai_providers(
+        accounts_root(), anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
+    )
+
+
+def _resolve_call_account(
+    account: str | None, provider: AIProvider | str | None
+) -> AIAccount:
+    if account is not None and provider is not None:
+        raise AccountAndProviderBothNamedError(
+            f"Pass account= or provider=, not both (got account={account!r}, provider={str(provider)!r})."
+        )
+    if provider is not None:
+        return resolve_provider_account(provider, accounts_root())
+    return resolve_ai_account(account, accounts_root())
 
 
 def pin_anthropic_key(account: str | None = None) -> str:

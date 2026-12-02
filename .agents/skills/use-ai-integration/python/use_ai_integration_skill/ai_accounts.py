@@ -22,6 +22,7 @@ from use_ai_integration_skill.data_types import (
     AICredential,
     AICredentialKind,
     AIProvider,
+    AIProviderListing,
 )
 from use_ai_integration_skill.errors import (
     SIGN_IN_ADVICE,
@@ -138,17 +139,22 @@ def _numbered_labels(rows: Sequence[_IndexRow]) -> dict[str, str]:
     return labels
 
 
-def _choose_default_row(index: _AccountIndex) -> _IndexRow | None:
-    """The pinned default, else the most recently used, else the oldest, among accounts of a known type."""
-    supported = [
-        row for row in index.accounts if row.lane in SUPPORTED_PROVIDER_BY_LANE
+def _choose_row(
+    index: _AccountIndex, *, provider: AIProvider | None
+) -> _IndexRow | None:
+    """The pinned default, else the most recently used, else the oldest, among accounts of a known type, or of ``provider`` when given."""
+    candidates = [
+        row
+        for row in index.accounts
+        if row.lane in SUPPORTED_PROVIDER_BY_LANE
+        and (provider is None or row.lane == provider)
     ]
-    if not supported:
+    if not candidates:
         return None
-    pinned = next((row for row in supported if row.id == index.default_account), None)
+    pinned = next((row for row in candidates if row.id == index.default_account), None)
     if pinned is not None:
         return pinned
-    return next((row for row in supported if row.id == index.mru), supported[0])
+    return next((row for row in candidates if row.id == index.mru), candidates[0])
 
 
 def _only_unsupported_accounts_message(rows: Sequence[_IndexRow]) -> str:
@@ -156,12 +162,34 @@ def _only_unsupported_accounts_message(rows: Sequence[_IndexRow]) -> str:
     return f"None of this workspace's AI accounts can call a model from code ({names}); {SIGN_IN_ADVICE}"
 
 
+def _provider_sign_in_name(provider: AIProvider) -> str:
+    """The provider's name on the chat's sign-in list."""
+    match provider:
+        case AIProvider.ANTHROPIC:
+            return "Anthropic"
+        case AIProvider.OPENAI:
+            return "OpenAI"
+        case AIProvider.GOOGLE:
+            return "Google"
+        case AIProvider.OPENCODE_GO:
+            return "Opencode Go"
+        case AIProvider.OPENROUTER:
+            return "OpenRouter"
+        case AIProvider.API_KEY:
+            return "API key"
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
 def _named_row(index: _AccountIndex, account_id: str) -> _IndexRow:
     row = next((row for row in index.accounts if row.id == account_id), None)
     if row is None:
         raise NoUsableAccountError(f"No signed-in account has the id {account_id!r}.")
     if row.lane not in SUPPORTED_PROVIDER_BY_LANE:
-        raise UnsupportedProviderError(row.lane, _provider_name(row))
+        raise UnsupportedProviderError(
+            row.lane,
+            f"Calling {_provider_name(row)} from code is not supported yet; use another account.",
+        )
     return row
 
 
@@ -188,12 +216,30 @@ def resolve_ai_account(account_id: str | None, root: Path) -> AIAccount:
     if account_id is not None:
         row = _named_row(index, account_id)
     else:
-        default_row = _choose_default_row(index)
+        default_row = _choose_row(index, provider=None)
         if default_row is None:
             raise NoUsableAccountError(
                 _only_unsupported_accounts_message(index.accounts)
             )
         row = default_row
+    return _account_from_row(root, row, _numbered_labels(index.accounts)[row.id])
+
+
+def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccount:
+    """The account a call on ``provider`` runs on, chosen among that provider's accounts as the default is among all."""
+    known_provider = SUPPORTED_PROVIDER_BY_LANE.get(provider)
+    if known_provider is None:
+        raise UnsupportedProviderError(
+            str(provider),
+            f"The library knows no provider called {str(provider)!r}; pass one of {', '.join(AIProvider)}.",
+        )
+    index = _read_index(root) or _AccountIndex()
+    row = _choose_row(index, provider=known_provider)
+    if row is None:
+        raise NoUsableAccountError(
+            f"No {_provider_sign_in_name(known_provider)} account is signed in to this workspace; "
+            "sign in to one, or call another provider."
+        )
     return _account_from_row(root, row, _numbered_labels(index.accounts)[row.id])
 
 
@@ -217,7 +263,62 @@ def list_ai_accounts(
     index = _read_index(root)
     if index is None:
         return []
-    default_row = _choose_default_row(index)
+    return _account_listings(
+        root, index, anthropic_snapshot_path=anthropic_snapshot_path
+    )
+
+
+def list_ai_providers(
+    root: Path, *, anthropic_snapshot_path: str
+) -> list[AIProviderListing]:
+    """Each provider whose chosen account code can call, in the order the providers' first accounts appear."""
+    index = _read_index(root)
+    if index is None:
+        return []
+    listing_by_account_id = {
+        listing.account_id: listing
+        for listing in _account_listings(
+            root, index, anthropic_snapshot_path=anthropic_snapshot_path
+        )
+    }
+    providers_in_index_order = dict.fromkeys(
+        SUPPORTED_PROVIDER_BY_LANE[row.lane]
+        for row in index.accounts
+        if row.lane in SUPPORTED_PROVIDER_BY_LANE
+    )
+    chosen_rows = [
+        row
+        for row in (
+            _choose_row(index, provider=provider)
+            for provider in providers_in_index_order
+        )
+        if row is not None
+    ]
+    provider_listings = (
+        _provider_listing(row, listing_by_account_id[row.id]) for row in chosen_rows
+    )
+    return [listing for listing in provider_listings if listing is not None]
+
+
+def _provider_listing(
+    row: _IndexRow, account_listing: AIAccountListing
+) -> AIProviderListing | None:
+    """The listing of the provider whose calls run on ``row``; None when code cannot call that account."""
+    if account_listing.billing is None:
+        return None
+    return AIProviderListing(
+        provider=SUPPORTED_PROVIDER_BY_LANE[row.lane],
+        label=_provider_name(row),
+        account_id=row.id,
+        billing=account_listing.billing,
+        is_default=account_listing.is_default,
+    )
+
+
+def _account_listings(
+    root: Path, index: _AccountIndex, *, anthropic_snapshot_path: str
+) -> list[AIAccountListing]:
+    default_row = _choose_row(index, provider=None)
     labels = _numbered_labels(index.accounts)
     return [
         AIAccountListing(

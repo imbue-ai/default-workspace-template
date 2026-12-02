@@ -12,14 +12,15 @@ class NoUsableAccountError(AICallError):
 
 
 class UnsupportedProviderError(AICallError):
-    """The account is of a type the library does not know."""
+    """The account or provider named is of a type the library does not know."""
 
-    def __init__(self, lane: str, provider_label: str) -> None:
+    def __init__(self, lane: str, message: str) -> None:
         self.lane = lane
-        self.provider_label = provider_label
-        super().__init__(
-            f"Calling {provider_label} from code is not supported yet; use another account."
-        )
+        super().__init__(message)
+
+
+class AccountAndProviderBothNamedError(AICallError, ValueError):
+    """A call named both an account and a provider."""
 
 
 class EmptySystemPromptError(AICallError, ValueError):

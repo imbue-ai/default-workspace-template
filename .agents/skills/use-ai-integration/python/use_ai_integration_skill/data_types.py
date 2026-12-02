@@ -82,6 +82,22 @@ class AIAccountListing(BaseModel):
     )
 
 
+class AIProviderListing(BaseModel):
+    """One provider a call can name with ``provider=``, with the account such a call runs on."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    provider: AIProvider = Field(description="The value to pass as provider=")
+    label: str = Field(
+        description="The provider's name as the chat shows it, e.g. OpenAI; on the api-key lane, the key provider of that account, e.g. Groq"
+    )
+    account_id: str = Field(description="The account a call with provider= runs on")
+    billing: AIBilling = Field(description="How a call on that account is billed")
+    is_default: bool = Field(
+        description="Whether that account is the one a call that names no account or provider runs on"
+    )
+
+
 class AICredential(BaseModel):
     """How an account authenticates a call, and how that call is billed."""
 
