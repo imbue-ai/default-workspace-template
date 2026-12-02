@@ -548,22 +548,22 @@ of it. A change made only of documentation selects nothing.
 roots: workspace members with their own pytest configuration, which the root
 configuration ignores. Any other directory it ignores (a vendored subtree such
 as `system/vendor/tk`) is no suite, and its tests are never selected. The two
-apps' suites deselect their `browser` (and chat its `real_claude`) tests by
-default. Such an app runs everything (`-m ''`) when its Python changed, its
-default run when it was reached as a consumer, and only its tests marked
-`browser` or `frontend` (`-m 'browser or frontend'`) when only a frontend it
-builds changed; reached both ways, it runs its default run and then only its
-`browser` tests (`-m browser`), since the default run holds the `frontend` ones.
-A changed test file of such an app is not a change to its Python: nothing else
-in the suite imports it, so it runs on its own with every marker (`-m ''`), and
-a marker run beside it leaves it out (`--ignore`) so none of its tests runs twice.
-The selection reads the markers, never the test files. A run of
-only some of such a suite's tests (by marker, or changed test files) passes
-`--no-cov` when the suite measures coverage, since only a whole run can reach
-its coverage floor. When a run includes the chat suite's `test_no_type_errors`,
-the test is deselected and its `ty check` printed as a command of its own, so
-the two memory peaks do not stack; a run of only the marked tests includes
-neither.
+apps' suites deselect their `browser` (and chat its `real_claude` and
+`real_codex`) tests by default. Such an app runs everything (`-m ''`) when its
+Python changed, its default run when it was reached as a consumer, and only its
+tests marked `browser` or `frontend` (`-m 'browser or frontend'`) when only a
+frontend it builds changed; reached both ways, it runs its default run and then
+only its `browser` tests (`-m browser`), since the default run holds the
+`frontend` ones. A changed test file of such an app is not a change to its
+Python: nothing else in the suite imports it, so it runs on its own with every
+marker (`-m ''`), and a marker run beside it leaves it out (`--ignore`) so none
+of its tests runs twice. The selection reads the markers, never the test files.
+A run of only some of such a suite's tests (by marker, or changed test files)
+passes `--no-cov` when the suite measures coverage, since only a whole run can
+reach its coverage floor. When a run includes the chat suite's
+`test_no_type_errors`, the test is deselected and its `ty check` printed as a
+command of its own, so the two memory peaks do not stack; a run of only the
+marked tests includes neither.
 
 A coupling nothing declares (a script run as a subprocess, a service called
 over HTTP, a file one component writes and another reads) is invisible to the
