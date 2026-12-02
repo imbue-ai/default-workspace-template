@@ -99,11 +99,7 @@ def test_the_previous_reply_is_no_draft_while_the_next_turn_runs_a_tool(
             )
 
             # The reader sees the first reply while it is the reply below the latest message.
-            assert (
-                ClaudeReplyDraft()
-                .read(first_turn_pane, [], queued_message_texts=[])
-                .startswith("The template is now public:")
-            )
+            assert ClaudeReplyDraft().read(first_turn_pane, []).startswith("The template is now public:")
 
             send_to_real_agent(manager, agent, second_message)
             wait_for(
@@ -118,6 +114,6 @@ def test_the_previous_reply_is_no_draft_while_the_next_turn_runs_a_tool(
                 "the second message below the first reply",
             )
 
-            assert ClaudeReplyDraft().read(second_turn_pane, [], queued_message_texts=[]) == ""
+            assert ClaudeReplyDraft().read(second_turn_pane, []) == ""
     finally:
         is_test_over.set()
