@@ -1224,6 +1224,73 @@ describe("a page that is going away", () => {
     await expect(again).resolves.toEqual(LOADED);
     expect(pagePorts).toEqual([]);
   });
+
+  it("does not take its own letting go for the app's service failing a load, and loads nothing in the page", async () => {
+    const { models, studio, pagePorts, offer, pageGoes } = studioHarness();
+    await offer();
+    const requested = models.request(OPTIONS).catch((error: unknown) => error);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    pageGoes();
+    expect(await requested).toBeInstanceOf(EngineWorkerLostError);
+    await settled();
+    // A download begun by a page that is leaving would be for nobody.
+    expect(pagePorts).toEqual([]);
+    // And the page, should it come back, is the app's to serve still.
+    void models.request(OPTIONS);
+    await settled();
+    expect(studio.connects.length).toBe(2);
+    expect(pagePorts).toEqual([]);
+  });
+
+  it("does not count a job it let go of against the app's service", async () => {
+    const { models, studio, pagePorts, offer, pageGoes } = studioHarness();
+    await offer();
+    const requested = models.request(OPTIONS);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await requested;
+    const letGo = models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch((error: unknown) => error);
+    await settled();
+    pageGoes();
+    expect(await letGo).toBeInstanceOf(EngineWorkerLostError);
+    // The page comes back, and the service is lost under its next job: that is the first job the service lost.
+    const lost = models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch((error: unknown) => error);
+    await settled();
+    studio.connection().accept();
+    await settled();
+    studio.connection().say(READY);
+    await settled();
+    studio.connection().close("service_exited");
+    expect(await lost).toBeInstanceOf(EngineWorkerLostError);
+    void models
+      .engine(OPTIONS)
+      .transcribe(new Float32Array(4))
+      .catch(() => undefined);
+    await settled();
+    expect(studio.connects.length).toBe(3);
+    expect(pagePorts).toEqual([]);
+  });
+
+  it("leaves the page's own worker alone, which goes with the page", async () => {
+    const { models, ports, port, loadState, pageGoes } = harness();
+    const client = models.engine(OPTIONS);
+    port().say(READY);
+    pageGoes();
+    expect(client.isDead).toBe(false);
+    expect(models.engine(OPTIONS)).toBe(client);
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
+    expect(ports.length).toBe(1);
+  });
 });
 
 /** A workspace: the one worker (the real host, its download in the test's hands), and pages that reach it over
