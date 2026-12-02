@@ -904,35 +904,31 @@ describe("failure toasts", () => {
     return new HttpError(readFailure({ status, body, rawText, requestKind: "change" }));
   }
 
-  it("words an app's refusal of a launch by its display name, with the app's reason behind See details", async () => {
-    const store = await startedStore();
-    api.refusal = refusedWith(400, { detail: "docs refused the launch: no account is signed in" });
-    await store.runLaunch("docs", "new", "new");
+  it.each([
+    [
+      "an app's refusal of a launch",
+      400,
+      "docs refused the launch: no account is signed in",
+      "Docs couldn't open that.",
+    ],
+    [
+      "a launch the app could not answer",
+      502,
+      "docs answered the launch with 500: boom",
+      "Docs couldn't open that. Try again.",
+    ],
+  ] as const)(
+    "words %s by the app's display name, with the app's reason behind See details",
+    async (_name, status, detail, message) => {
+      const store = await startedStore();
+      api.refusal = refusedWith(status, { detail });
+      await store.runLaunch("docs", "new", "new");
 
-    expect(store.toasts.current()).toMatchObject([
-      {
-        message: "Docs couldn't open that.",
-        details: "HTTP 400\ndocs refused the launch: no account is signed in",
-        actions: [],
-        isLasting: true,
-      },
-    ]);
-  });
-
-  it("words a launch the app could not answer as the fallback, the app's reason behind See details", async () => {
-    const store = await startedStore();
-    api.refusal = refusedWith(502, { detail: "docs answered the launch with 500: boom" });
-    await store.runLaunch("docs", "new", "new");
-
-    expect(store.toasts.current()).toMatchObject([
-      {
-        message: "Docs couldn't open that. Try again.",
-        details: "HTTP 502\ndocs answered the launch with 500: boom",
-        actions: [],
-        isLasting: true,
-      },
-    ]);
-  });
+      expect(store.toasts.current()).toMatchObject([
+        { message, details: `HTTP ${status}\n${detail}`, actions: [], isLasting: true },
+      ]);
+    },
+  );
 
   it("shows an app's own sentence as written", async () => {
     const store = await startedStore();
