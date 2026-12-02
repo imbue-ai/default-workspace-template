@@ -1,3 +1,4 @@
+import json
 import os
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler
@@ -24,6 +25,36 @@ class RepositoryHostStandIn(ThreadingHTTPServer):
     @property
     def repository_url(self) -> str:
         return f"http://127.0.0.1:{self.server_port}/someone/notes"
+
+
+class ChatAppStandIn(ThreadingHTTPServer):
+    """A local HTTP server standing in for the workspace's chat app: it keeps the path and JSON body of every
+    post, and answers each with the next of ``answers`` (a status and a JSON body), the last one from then on."""
+
+    answers: list[tuple[int, object]]
+    posted: list[tuple[str, object]]
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
+
+class _ChatAppHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_POST(self) -> None:
+        assert isinstance(self.server, ChatAppStandIn)
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.server.posted.append((self.path, json.loads(body)))
+        answers = self.server.answers
+        status, answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        payload = json.dumps(answer).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
 
 
 class _RepositoryHostHandler(BaseHTTPRequestHandler):
@@ -69,6 +100,21 @@ def repository_host() -> Generator[RepositoryHostStandIn, None, None]:
     server = RepositoryHostStandIn(("127.0.0.1", 0), _RepositoryHostHandler)
     server.status = _HTTP_FORBIDDEN
     server.requested_paths = []
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+    thread.join()
+
+
+@pytest.fixture
+def chat_app() -> Generator[ChatAppStandIn, None, None]:
+    """A running stand-in for the chat app, which keeps every handover for the first chat until a test sets its
+    answers."""
+    server = ChatAppStandIn(("127.0.0.1", 0), _ChatAppHandler)
+    server.answers = [(200, {"outcome": "kept", "chat_id": None})]
+    server.posted = []
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server
