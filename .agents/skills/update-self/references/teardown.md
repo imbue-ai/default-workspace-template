@@ -2,10 +2,12 @@
 
 Every pass that reached Step 3a's bridge ends here, whatever its outcome.
 (One that stopped earlier has nothing to put back: `version-ceiling.md`,
-"When no target resolves", ends it.) "Every ending" runs for all of them, a
-needs-decision ending and a `stuck` one included. Then one of "An
-ending without a landed apply" and "After a landed apply" (an apply that
-exited 0). "Show the user this chat" is last for all of them.
+"When no target resolves", ends it, or `apply-outcomes.md`, "The machine did
+not take its update", when Step 3a's ask of the machine stopped it.) "Every
+ending" runs for all of them, a needs-decision ending and a `stuck` one
+included. Then one of "An ending without a landed apply" and "After a landed
+apply" (an apply that exited 0). "Show the user this chat" is last for all of
+them.
 
 ## Contents
 
