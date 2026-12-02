@@ -1493,3 +1493,20 @@ def test_update_now_on_a_busy_updates_chat_records_chat_busy(
     )
     assert len(staged.recurrence_calls()) == 1
     assert staged.chat_creates() == []
+
+
+def test_update_now_on_a_converging_updates_chat_records_that_an_update_is_already_starting(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="converging", detail="A call is in flight.")]
+    )
+
+    _start(staged)
+
+    last_start = _last_start(staged)
+    assert (last_start["outcome"], last_start["detail"]) == (
+        "ALREADY_RUNNING",
+        "An update is already starting in this workspace.",
+    )
+    assert staged.chat_creates() == []
