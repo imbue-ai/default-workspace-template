@@ -229,10 +229,17 @@ export function connectEngineWorker(
           lose("The speech engine stopped answering");
         }, timeoutMs);
         pending.set(id, { resolve, reject, timer });
-        // The buffer moves to the worker rather than being copied; the caller's view is spent.
-        port.postMessage({ type: "transcribe", id, audio: audio.buffer as ArrayBuffer }, [
-          audio.buffer as ArrayBuffer,
-        ]);
+        // A copy of the samples moves to the worker. The caller's stay whole, because a job that fails is sent
+        // again with them, and a buffer once moved cannot be.
+        const samples = audio.slice().buffer;
+        try {
+          port.postMessage({ type: "transcribe", id, audio: samples }, [samples]);
+        } catch (error) {
+          // Nothing was sent, so no answer will come: left armed, the timer would take a healthy worker for lost.
+          clearTimeout(timer);
+          pending.delete(id);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        }
       });
     },
     onUnloaded(listener) {
