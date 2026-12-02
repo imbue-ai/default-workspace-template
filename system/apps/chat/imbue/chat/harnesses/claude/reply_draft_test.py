@@ -72,6 +72,17 @@ def test_a_stitched_reply_is_no_draft_once_the_pane_shows_none_being_written() -
     assert draft.read(_fixture("pane_previous_reply_above_current_message.txt"), []) == ""
 
 
+def test_rows_that_continue_no_stitched_reply_are_no_draft() -> None:
+    """A tool's output taller than the pane, here an Edit's diff, reads like the tail of a long reply."""
+    draft = ClaudeReplyDraft()
+    assert draft.read(_fixture("pane_new_reply_streaming_below_current_message.txt"), []) != ""
+    diff_row = "     \x1b[2m\x1b[38;5;231m 20 \x1b[0m\x1b[38;5;231m 20\n"
+    spinner_row = "\x1b[38;5;174m✻\x1b[39m \x1b[38;5;174mMusing… \x1b[38;5;246m(3s)\x1b[39m\n"
+    input_box = "\n────────\n❯\xa0\n────────\n"
+
+    assert draft.read(f"{diff_row * 40}\n{spinner_row}{input_box}", []) == ""
+
+
 def test_a_new_reply_streaming_below_the_current_message_is_read_without_the_reply_above_it() -> None:
     draft = ClaudeReplyDraft()
 

@@ -16,7 +16,8 @@ tables, code) are left alone.
 What the pane shows is a draft only while Claude is writing it. Claude keeps finished replies on
 screen, the previous turn's above the message the user last sent and this turn's above its tool
 calls, and mngr's ``extract_message_region`` reads none of them. A read that finds no reply being
-written shows nothing, rather than what was stitched before.
+written shows nothing, rather than what was stitched before, and so does one whose rows continue
+nothing stitched: a tool's output that fills the pane reads like the tail of a long reply.
 
 A reply stays the last thing on screen for a while after it lands (until the next tool call is
 drawn, and while the turn's Stop hooks run), so it is compared with the latest replies of the
@@ -112,7 +113,8 @@ class ClaudeReplyDraft(MutableModel):
         if region is None:
             return ""
         region_lines, has_marker = region
-        self._buffer.ingest_block(convert_block_to_markdown(region_lines), has_marker)
+        if not self._buffer.ingest_block(convert_block_to_markdown(region_lines), has_marker):
+            return ""
         draft_text = "\n".join(unwrap_soft_wrapped_rows(self._buffer.body_lines, pane_width_of(pane_text))).strip()
         if is_landed_reply(draft_text, landed_reply_texts):
             return ""
