@@ -596,6 +596,11 @@ class UpdateRunModel(FrozenModel):
     chat_agent_name: str = Field(description="The name of the run's chat; '' while it is being created")
     chat_id: str = Field(description="That chat's id, for opening it; '' when it is unknown, or the chat is gone")
     is_chat_gone: bool = Field(description="Whether the run's chat was deleted, so there is no chat left to open")
+    recurrence_id: str = Field(
+        description="The recurrence of the Updates chat the run is: its record's, or its dispatch's while it has "
+        "recorded no run. '' while its chat is being created, and for a run outside a recurring chat (a chat of its "
+        "own, or an update started by hand)"
+    )
     started_by: UpdateStartedBy | None = Field(
         description="Whether a schedule or a start now began the run; null when nothing recorded it"
     )

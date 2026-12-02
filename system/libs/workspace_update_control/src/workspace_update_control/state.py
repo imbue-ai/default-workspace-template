@@ -68,6 +68,7 @@ from workspace_update_control.protocol import (
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
     SIGN_IN_REFUSAL_FILE_PATH,
     SKIP_DISPATCH_FAILED,
@@ -195,6 +196,9 @@ class UpdateRun(NamedTuple):
     # '' when it is unknown, and when the chat is gone.
     chat_id: str
     is_chat_gone: bool
+    # The recurrence the run is: its record's, or its dispatch's while it has recorded no run. '' while its chat is
+    # being created, and for a run outside a recurring chat.
+    recurrence_id: str
     started_by: UpdateStartedBy | None
     # The version the run aims at; '' for a run nothing here started, whose aim only its chat knows.
     target_ref: str
@@ -405,6 +409,7 @@ def _starting_view(last_start: Mapping[str, object]) -> _RunView:
             chat_agent_name="",
             chat_id="",
             is_chat_gone=False,
+            recurrence_id="",
             started_by=UpdateStartedBy.IMMEDIATE,
             target_ref=_text(last_start.get("target_ref")),
             override_ref=_text(last_start.get("override_ref")),
@@ -451,6 +456,7 @@ def _unrecorded_dispatch_view(
             chat_agent_name=name,
             chat_id=chat_id,
             is_chat_gone=activity is UpdateActivity.STALLED and lead is None,
+            recurrence_id=unrecorded.recurrence_id,
             started_by=_STARTER_BY_RECORDED_WORD.get(
                 _text(dispatch.get("started_by")).lower()
             ),
@@ -526,6 +532,7 @@ def _recorded_run_view(
             chat_agent_name=_text(run.get("chat_agent_name")),
             chat_id="" if is_chat_gone else chat_id,
             is_chat_gone=is_chat_gone,
+            recurrence_id=_text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD)),
             started_by=_STARTER_BY_RECORDED_WORD.get(started_by.lower()),
             target_ref=target_ref,
             override_ref=override_ref,

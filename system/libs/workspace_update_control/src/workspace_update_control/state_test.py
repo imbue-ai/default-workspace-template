@@ -209,6 +209,7 @@ def test_the_state_as_json_values_spells_every_nested_part_out(
             "chat_agent_name": _LEAD,
             "chat_id": "",
             "is_chat_gone": False,
+            "recurrence_id": "",
             "started_by": None,
             "target_ref": "",
             "override_ref": "",
@@ -242,6 +243,7 @@ def test_a_run_whose_lead_is_working_is_running_with_its_chat(
         chat_agent_name=_LEAD,
         chat_id=_CHAT_ID,
         is_chat_gone=False,
+        recurrence_id="",
         started_by=UpdateStartedBy.SCHEDULED,
         target_ref=_CEILING,
         override_ref="",
@@ -600,6 +602,7 @@ def test_a_run_with_a_verdict_is_idle_and_shows_how_it_ended(
         chat_agent_name=_LEAD,
         chat_id=_CHAT_ID,
         is_chat_gone=False,
+        recurrence_id="",
         # The record's own word outranks the dispatch's.
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref=_CEILING,
@@ -769,6 +772,7 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
         chat_agent_name="",
         chat_id="",
         is_chat_gone=False,
+        recurrence_id="",
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref="minds-v0.8.7",
         override_ref="minds-v0.8.7",
@@ -791,6 +795,7 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
         chat_agent_name="Updates",
         chat_id=str(STAGED_UPDATE_RECURRENCE["chat_id"]),
         is_chat_gone=False,
+        recurrence_id=str(STAGED_UPDATE_RECURRENCE["recurrence_id"]),
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref="minds-v0.8.7",
         override_ref="minds-v0.8.7",
@@ -803,6 +808,44 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
     )
     assert running.last_start is not None
     assert running.last_start["outcome"] == "CREATED"
+
+
+def test_the_run_on_show_carries_its_recurrence_id(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """None while the start creates its chat; the dispatch's while the recurrence has not recorded its run; the
+    record's once it has; and none for a run outside a recurring chat."""
+    staged.write_state("run.json", {**_OPEN_RUN, "verdict": "STUCK"})
+    outside = _read(staged, read_agents=_unreadable_agents)
+    queued: list[Callable[[], None]] = []
+    _start(staged, run_in_background=queued.append)
+    starting = _read(staged)
+    queued[0]()
+    dispatched = _read(staged, read_agents=_unreadable_agents)
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _NOW,
+            "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
+        },
+    )
+    recorded = _read(staged, read_agents=_unreadable_agents)
+
+    assert [
+        state.run.recurrence_id if state.run is not None else None
+        for state in (outside, starting, dispatched, recorded)
+    ] == [
+        "",
+        "",
+        STAGED_UPDATE_RECURRENCE["recurrence_id"],
+        STAGED_UPDATE_RECURRENCE["recurrence_id"],
+    ]
+    assert (dispatched.activity, recorded.activity) == (
+        UpdateActivity.RUNNING,
+        UpdateActivity.RUNNING,
+    )
+    assert recorded.run is not None and recorded.run.started_at == _NOW
 
 
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
