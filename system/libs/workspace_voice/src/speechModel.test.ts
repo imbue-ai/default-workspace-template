@@ -1504,6 +1504,20 @@ describe("the page's own speech models", () => {
     expect(await refused).toBe(deps.pageWorker);
   });
 
+  it("are told the page is going by the page's own pagehide, where the realm is a page's", () => {
+    // What a frame's window is told as its iframe is taken out of the document, and any page as it is left.
+    const listened: [string, () => void][] = [];
+    vi.stubGlobal("addEventListener", (type: string, listener: () => void) => void listened.push([type, listener]));
+    const letGo = vi.fn();
+    defaultSpeechModelsDeps().whenPageGoes(letGo);
+    expect(listened.map(([type]) => type)).toEqual(["pagehide"]);
+    listened[0][1]();
+    expect(letGo).toHaveBeenCalledTimes(1);
+    // A realm with no events to listen for has no page to go.
+    vi.stubGlobal("addEventListener", undefined);
+    expect(() => defaultSpeechModelsDeps().whenPageGoes(letGo)).not.toThrow();
+  });
+
   it("ask the bridge of the window above the page, when the page's own window was given none", async () => {
     // A chat page under the chat's root: the app left the page's window without a bridge, and gave the root one.
     const studio = fakeStudioBridge();

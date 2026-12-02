@@ -122,7 +122,11 @@ export function defaultSpeechModelsDeps(): SpeechModelsDeps {
     connect: connectEngineWorker,
     createChannel: () =>
       typeof BroadcastChannel === "function" ? new BroadcastChannel(SPEECH_MODEL_CHANNEL_NAME) : null,
-    whenPageGoes: () => undefined,
+    // ``pagehide`` is what a frame's own window is told as its iframe is taken out of its parent's document, which
+    // is how the chat's root lets a chat page go, and what any page is told as it is left.
+    whenPageGoes: (letGo) => {
+      if (typeof addEventListener === "function") addEventListener("pagehide", letGo);
+    },
   };
 }
 
