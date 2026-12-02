@@ -11,11 +11,11 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "vite";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { StudioVoiceRequest } from "./studioBridge";
+import type { StudioVoiceRequest } from "./studioVoice";
 import type { PageDictationOptions } from "./support";
 import type * as PortsEntry from "./testing/asBuiltPorts";
 import type * as SpeechModelsEntry from "./testing/asBuiltSpeechModels";
-import { fakeStudioBridge } from "./testing/studioBridge";
+import { fakeStudioService } from "./testing/studioService";
 import type { WorkerMessage } from "./workerProtocol";
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
@@ -96,8 +96,8 @@ describe("the library's own ports, as built", () => {
   }, 60_000);
 
   it("hand what an app's speech service says, and the end of its connection, to the handlers put on the port", async () => {
-    const studio = fakeStudioBridge();
-    const { openPort } = await ports.studioPortSource(studio.bridge, REQUEST);
+    const studio = fakeStudioService();
+    const { openPort } = await ports.studioPortSource(studio.channel, REQUEST);
     const port = openPort("moonshine-base");
     const heard: WorkerMessage[] = [];
     const errors: string[] = [];
@@ -139,17 +139,15 @@ describe("the page's speech models, as built", () => {
     loadPage = await buildEntry<typeof SpeechModelsEntry>(path.join(SRC, "testing/asBuiltSpeechModels.ts"));
   }, 60_000);
 
-  it("load a model through the engine of an app whose bridge is on the window above the page, hear it go, and let go on leaving", async () => {
-    const studio = fakeStudioBridge();
+  it("load a model through the engine of the app that embeds the page, hear it go, and let go on leaving", async () => {
+    const studio = fakeStudioService();
     studio.describeAs({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
-    // As the app leaves a chat page: no bridge on the page's own window, and one on its parent's.
-    const root: Record<string, unknown> = { imbueStudioVoice: studio.bridge };
-    root.parent = root;
-    vi.stubGlobal("parent", root);
     const listeners: [string, () => void][] = [];
     vi.stubGlobal("addEventListener", (type: string, listener: () => void) => void listeners.push([type, listener]));
     vi.stubGlobal("BroadcastChannel", undefined);
     const page = await loadPage("in-the-app");
+    // As the chat's page does, before its speech models are first made.
+    page.offerStudioVoice(studio.access);
     const models = page.getSpeechModels();
     const loadState = () => page.getVoiceQueryClient().getQueryState(models.loadQueryOptions(OPTIONS).queryKey);
     /** The app's service answers the page's newest connection, and loads the model on it. */
@@ -177,7 +175,7 @@ describe("the page's speech models, as built", () => {
     await settled();
     expect(loadState()?.data).toBeUndefined();
 
-    // The page's frame is taken out of the document: the connection its parent's window holds is closed.
+    // The page's frame is taken out of the document: the connection the app holds for it is closed.
     void models.request(OPTIONS);
     await serve();
     expect(studio.connects.length).toBe(2);

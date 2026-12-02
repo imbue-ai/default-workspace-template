@@ -1,19 +1,18 @@
 /**
  * Where the engine protocol (``workerProtocol.ts``) goes: a transport. There are two, the page's own worker and an
- * engine an embedding app hosts and offers over the studio voice bridge (``studioBridge.ts``), and everything
- * above the worker's client is the same on either. A transport says what the page's speech models
- * (``speechModel.ts``) cannot know without it: whether pages share the engine, what a load would cost, whether the
- * engine is loaded already, and how to open a port.
+ * engine an embedding app hosts and offers through the embed contract (``studioVoice.ts``), and everything above
+ * the worker's client is the same on either. A transport says what the page's speech models (``speechModel.ts``)
+ * cannot know without it: whether pages share the engine, what a load would cost, whether the engine is loaded
+ * already, and how to open a port.
  */
 
 import type { EngineDownloadProbe } from "./downloadProbe";
 import type { EngineId } from "./engines";
-import type { StudioVoiceBridge, StudioVoiceOffer, StudioVoiceRequest } from "./studioBridge";
-import { openStudioVoicePort } from "./studioPort";
+import { openStudioVoicePort, studioVoiceLinkOf } from "./studioVoice";
+import type { StudioVoiceAccess, StudioVoiceLink, StudioVoiceOffer, StudioVoiceRequest } from "./studioVoice";
 import type { PageDictationOptions } from "./support";
 import type { PortFactory } from "./workerClient";
 import { ENGINE_PROTOCOL_VERSION } from "./workerProtocol";
-
 /** What a load through a transport would cost the person waiting for it. */
 export interface EngineLoadProbe extends EngineDownloadProbe {
   /** Whether the engine is kept at hand outside the page with nothing to download, so a load is a moment of
@@ -51,8 +50,8 @@ export function pageWorkerTransport(deps: PageWorkerTransportDeps): EngineTransp
 }
 
 export interface ChooseEngineTransportDeps {
-  /** The bridge an embedding app put on the page, or null for a page nothing embeds that way. */
-  bridge: StudioVoiceBridge | null;
+  /** The way to an embedding app's speech service the page's app handed in, or null where there is none. */
+  studio: StudioVoiceAccess | null;
   pageWorker: EngineTransport;
   /** The engine as the page's own registry pins it, which the app must hold the same to serve it. */
   engineIdentity(engineId: EngineId): StudioVoiceRequest["engine"];
@@ -61,8 +60,8 @@ export interface ChooseEngineTransportDeps {
 }
 
 // A page's first ask decides where its engine runs for the page's life, so the wait is long enough to outlast an
-// app that is busy starting up. An app answers in milliseconds otherwise, and a page with no bridge never waits at
-// all.
+// app that is busy starting up. An app answers in milliseconds otherwise, and a page whose app does not offer its
+// service never asks at all.
 export const STUDIO_DESCRIBE_TIMEOUT_MS = 5000;
 
 type StudioVoiceService = Extract<StudioVoiceOffer, { offered: true }>;
@@ -77,28 +76,15 @@ function readServiceOffer(answer: unknown, protocol: number): StudioVoiceService
   return { offered, protocol, isLoaded, downloadBytes };
 }
 
-/** Ask the app whether it would serve the page and what a load would cost: its offer, or null for a refusal, a
- *  failure, an answer of any other shape, or none within ``timeoutMs``. Asking starts nothing in the app. */
-function askService(
-  bridge: StudioVoiceBridge,
+/** Ask the app whether it would serve the page and what a load would cost: its offer, or null for a refusal, an
+ *  answer of any other shape, or none within ``timeoutMs``, since an app that does not answer must not keep the mic
+ *  from being drawn, or a press from being acted on. Asking starts nothing in the app. */
+async function askService(
+  link: StudioVoiceLink,
   request: StudioVoiceRequest,
   timeoutMs: number,
 ): Promise<StudioVoiceService | null> {
-  return new Promise((resolve) => {
-    // An app that does not answer must not keep the mic from being drawn, or a press from being acted on.
-    const timer = setTimeout(() => resolve(null), timeoutMs);
-    const settle = (offer: StudioVoiceService | null): void => {
-      clearTimeout(timer);
-      resolve(offer);
-    };
-    try {
-      Promise.resolve(bridge.describe(request))
-        .then((answer) => readServiceOffer(answer, request.protocol))
-        .then(settle, () => settle(null));
-    } catch {
-      settle(null);
-    }
-  });
+  return readServiceOffer(await link.describe(request, timeoutMs), request.protocol);
 }
 
 /** The app's service as a transport: one engine for every page the app serves. What a load costs and whether the
@@ -106,11 +92,11 @@ function askService(
  *  it go without a word to a page that is not connected. An ask the app refuses, fails or leaves unanswered tells
  *  nothing, for that ask alone: whether the page stays on the service is for a connection to show. */
 export function studioTransport(
-  bridge: StudioVoiceBridge,
+  link: StudioVoiceLink,
   request: StudioVoiceRequest,
   describeTimeoutMs: number = STUDIO_DESCRIBE_TIMEOUT_MS,
 ): EngineTransport {
-  const ask = (): Promise<StudioVoiceService | null> => askService(bridge, request, describeTimeoutMs);
+  const ask = (): Promise<StudioVoiceService | null> => askService(link, request, describeTimeoutMs);
   return {
     kind: "studio",
     isShared: true,
@@ -121,26 +107,33 @@ export function studioTransport(
       return { isDownloaded, totalBytes: offer.downloadBytes, isAtHand: isDownloaded };
     },
     askIsLoaded: async () => (await ask())?.isLoaded ?? false,
-    openPort: () => openStudioVoicePort(bridge, request),
+    openPort: () => openStudioVoicePort(link, request),
   };
 }
 
-/** The transport an engine starts on: the page's own worker, given at once, where no app offers a bridge, and
- *  otherwise whichever the app's answer selects, once it has answered. */
+/** The transport an engine starts on: the page's own worker, given at once, where no app can be reached or the app
+ *  does not offer its service, and otherwise whichever the app's answer selects, once it has answered. A page not
+ *  yet told whether the app offers it waits to be told. */
 export function chooseEngineTransport(
   engineId: EngineId,
   deps: ChooseEngineTransportDeps,
 ): EngineTransport | Promise<EngineTransport> {
-  const { bridge, pageWorker } = deps;
-  if (bridge === null) return pageWorker;
+  const { studio, pageWorker } = deps;
+  if (studio === null) return pageWorker;
   const timeoutMs = deps.describeTimeoutMs ?? STUDIO_DESCRIBE_TIMEOUT_MS;
-  let request: StudioVoiceRequest;
-  try {
-    request = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
-  } catch {
-    return pageWorker;
-  }
-  return askService(bridge, request, timeoutMs).then((offer) =>
-    offer === null ? pageWorker : studioTransport(bridge, request, timeoutMs),
-  );
+  const choose = (isOffered: boolean): EngineTransport | Promise<EngineTransport> => {
+    if (!isOffered) return pageWorker;
+    let request: StudioVoiceRequest;
+    try {
+      request = { protocol: ENGINE_PROTOCOL_VERSION, engine: deps.engineIdentity(engineId) };
+    } catch {
+      return pageWorker;
+    }
+    const link = studioVoiceLinkOf(studio.channel);
+    return askService(link, request, timeoutMs).then((offer) =>
+      offer === null ? pageWorker : studioTransport(link, request, timeoutMs),
+    );
+  };
+  const isOffered = studio.isOffered();
+  return typeof isOffered === "boolean" ? choose(isOffered) : isOffered.then(choose, () => pageWorker);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
 import type { EngineTransport } from "./engineTransport";
 import type { PageDictationOptions } from "./support";
-import { fakeStudioBridge } from "./testing/studioBridge";
+import { fakeStudioService } from "./testing/studioService";
 import type { EngineWorkerPort } from "./workerClient";
 
 const OPTIONS: PageDictationOptions = { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
@@ -41,17 +41,51 @@ function pageWorker(): EngineTransport {
 }
 
 describe("choosing a transport", () => {
-  it("is the page's own worker at once where no app offers a bridge", () => {
+  it("is the page's own worker at once where no app can be reached, or the app does not offer its service", () => {
     const own = pageWorker();
     const engineIdentity = vi.fn(() => IDENTITY);
-    expect(chooseEngineTransport("moonshine-base", { bridge: null, pageWorker: own, engineIdentity })).toBe(own);
+    expect(chooseEngineTransport("moonshine-base", { studio: null, pageWorker: own, engineIdentity })).toBe(own);
+    const unoffered = fakeStudioService(() => false);
+    expect(
+      chooseEngineTransport("moonshine-base", { studio: unoffered.access, pageWorker: own, engineIdentity }),
+    ).toBe(own);
+    expect(unoffered.describes).toEqual([]);
     expect(engineIdentity).not.toHaveBeenCalled();
   });
 
-  it("is the app's service where the app offers it: asked once, with the engine as the registry pins it", async () => {
-    const studio = fakeStudioBridge();
+  it("waits for the page to be told whether the app offers its service, and asks it only on a yes", async () => {
+    const own = pageWorker();
+    let tell: (isOffered: boolean) => void = () => undefined;
+    const told = new Promise<boolean>((resolve) => {
+      tell = resolve;
+    });
+    const studio = fakeStudioService(() => told);
     const chosen = chooseEngineTransport("moonshine-base", {
-      bridge: studio.bridge,
+      studio: studio.access,
+      pageWorker: own,
+      engineIdentity: () => IDENTITY,
+    });
+    await Promise.resolve();
+    expect(studio.describes).toEqual([]);
+    tell(true);
+    await vi.waitFor(() => expect(studio.describes.length).toBe(1));
+    studio.describes[0].answer({ offered: true, protocol: 1, isLoaded: false, downloadBytes: 0 });
+    expect((await chosen).kind).toBe("studio");
+
+    const declined = fakeStudioService(() => Promise.resolve(false));
+    const declinedChoice = chooseEngineTransport("moonshine-base", {
+      studio: declined.access,
+      pageWorker: own,
+      engineIdentity: () => IDENTITY,
+    });
+    expect(await declinedChoice).toBe(own);
+    expect(declined.describes).toEqual([]);
+  });
+
+  it("is the app's service where the app offers it: asked once, with the engine as the registry pins it", async () => {
+    const studio = fakeStudioService();
+    const chosen = chooseEngineTransport("moonshine-base", {
+      studio: studio.access,
       pageWorker: pageWorker(),
       engineIdentity: () => IDENTITY,
     });
@@ -66,6 +100,7 @@ describe("choosing a transport", () => {
     // Choosing starts nothing; only a port connects.
     expect(studio.connects).toEqual([]);
     const port = transport.openPort("moonshine-base");
+    await Promise.resolve();
     await Promise.resolve();
     expect(studio.connects.length).toBe(1);
     expect(studio.connection().request).toEqual({ protocol: 1, engine: IDENTITY });
@@ -89,10 +124,10 @@ describe("choosing a transport", () => {
       "offered",
     ];
     for (const answer of answers) {
-      const studio = fakeStudioBridge();
+      const studio = fakeStudioService();
       const own = pageWorker();
       const chosen = chooseEngineTransport("moonshine-base", {
-        bridge: studio.bridge,
+        studio: studio.access,
         pageWorker: own,
         engineIdentity: () => IDENTITY,
       });
@@ -101,27 +136,29 @@ describe("choosing a transport", () => {
     }
   });
 
-  it("is the page's own worker when asking the app fails, or the engine cannot be named to it", async () => {
-    const rejecting = fakeStudioBridge();
+  it("is the page's own worker when the app cannot be asked, or the engine cannot be named to it", async () => {
     const own = pageWorker();
-    const rejected = chooseEngineTransport("moonshine-base", {
-      bridge: rejecting.bridge,
-      pageWorker: own,
-      engineIdentity: () => IDENTITY,
-    });
-    rejecting.describes[0].reject(new Error("the app went away"));
-    expect(await rejected).toBe(own);
-
-    const throwing = fakeStudioBridge();
-    throwing.bridge.describe = () => {
-      throw new Error("no such channel");
+    const studio = fakeStudioService();
+    const unsendable = {
+      ...studio.access,
+      channel: {
+        ...studio.channel,
+        send: () => {
+          throw new Error("no such channel");
+        },
+      },
     };
-    const deps = { bridge: throwing.bridge, pageWorker: own, engineIdentity: () => IDENTITY };
-    expect(await chooseEngineTransport("moonshine-base", deps)).toBe(own);
+    expect(
+      await chooseEngineTransport("moonshine-base", {
+        studio: unsendable,
+        pageWorker: own,
+        engineIdentity: () => IDENTITY,
+      }),
+    ).toBe(own);
 
-    const unnamed = fakeStudioBridge();
+    const unnamed = fakeStudioService();
     const unnameable = chooseEngineTransport("an-engine-no-registry-has", {
-      bridge: unnamed.bridge,
+      studio: unnamed.access,
       pageWorker: own,
       engineIdentity: () => {
         throw new Error("no engine is registered");
@@ -134,12 +171,12 @@ describe("choosing a transport", () => {
   it("stops waiting for the app's answer after five seconds, and a late answer changes nothing", async () => {
     vi.useFakeTimers();
     try {
-      const studio = fakeStudioBridge();
+      const studio = fakeStudioService();
       const own = pageWorker();
       let chosen: EngineTransport | null = null;
       void Promise.resolve(
         chooseEngineTransport("moonshine-base", {
-          bridge: studio.bridge,
+          studio: studio.access,
           pageWorker: own,
           engineIdentity: () => IDENTITY,
         }),
@@ -155,9 +192,9 @@ describe("choosing a transport", () => {
       expect(chosen).toBe(own);
 
       // An app too busy to answer at once is still the page's for the asking: the choice is for the page's life.
-      const busy = fakeStudioBridge();
+      const busy = fakeStudioService();
       const waitedFor = chooseEngineTransport("moonshine-base", {
-        bridge: busy.bridge,
+        studio: busy.access,
         pageWorker: own,
         engineIdentity: () => IDENTITY,
       });
@@ -166,9 +203,9 @@ describe("choosing a transport", () => {
       expect((await waitedFor).kind).toBe("studio");
 
       // An answer in time leaves no timer behind.
-      const prompt = fakeStudioBridge();
+      const prompt = fakeStudioService();
       const answered = chooseEngineTransport("moonshine-base", {
-        bridge: prompt.bridge,
+        studio: prompt.access,
         pageWorker: own,
         engineIdentity: () => IDENTITY,
       });
@@ -184,9 +221,9 @@ describe("choosing a transport", () => {
 describe("an app's service as a transport", () => {
   /** The service, chosen on the app's offer; what the app says of itself after that is the test's to set. */
   async function chosenService() {
-    const studio = fakeStudioBridge();
+    const studio = fakeStudioService();
     const chosen = chooseEngineTransport("moonshine-base", {
-      bridge: studio.bridge,
+      studio: studio.access,
       pageWorker: pageWorker(),
       engineIdentity: () => IDENTITY,
     });
@@ -212,7 +249,7 @@ describe("an app's service as a transport", () => {
     expect(studio.connects).toEqual([]);
   });
 
-  it("takes a later refusal, failure or silence for nothing known and nothing loaded, for that ask alone", async () => {
+  it("takes a later refusal or silence for nothing known and nothing loaded, for that ask alone", async () => {
     vi.useFakeTimers();
     try {
       const { studio, transport } = await chosenService();
@@ -221,10 +258,6 @@ describe("an app's service as a transport", () => {
       expect(await transport.askIsLoaded?.()).toBe(false);
 
       studio.describeByHand();
-      const failed = transport.probe(OPTIONS);
-      studio.describes[studio.describes.length - 1].reject(new Error("the app went away"));
-      expect(await failed).toBeNull();
-
       let unanswered: unknown = "still asking";
       void transport.askIsLoaded?.().then((isLoaded) => {
         unanswered = isLoaded;

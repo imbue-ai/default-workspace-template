@@ -25,7 +25,7 @@ import type { EngineLoadProbe, EngineTransport } from "./engineTransport";
 import { engineSpec } from "./engines";
 import type { EngineId } from "./engines";
 import type { TranscriptionResult } from "./speechEngine";
-import { findStudioVoiceBridge } from "./studioBridge";
+import type { StudioVoiceAccess } from "./studioVoice";
 import type { PageDictationOptions } from "./support";
 import type { EngineWorkerClient, PortFactory } from "./workerClient";
 import {
@@ -98,20 +98,28 @@ export interface SpeechModelsDeps {
 
 export const SPEECH_MODEL_CHANNEL_NAME = "workspace-voice:speech-model";
 
-/** The page's speech models as a page runs them. This is the one place the library looks at the page's global,
- *  and up from it through the windows the page is framed in, for an embedding app's bridge. */
+let studioVoiceAccess: StudioVoiceAccess | null = null;
+
+/** Hand the page's speech models the way to an embedding app's speech service (``studioVoice.ts``), or none: the
+ *  page's app does this before the models are first made (``getSpeechModels``), which read it then. A page whose
+ *  app hands in none runs every engine in its own worker. */
+export function offerStudioVoice(access: StudioVoiceAccess | null): void {
+  studioVoiceAccess = access;
+}
+
+/** The page's speech models as a page runs them, over what its app handed in with ``offerStudioVoice``. */
 export function defaultSpeechModelsDeps(): SpeechModelsDeps {
   const pageWorker = pageWorkerTransport({
     isShared: isEngineWorkerShared(),
     probeDownload: (options) => probeEngineDownload(options),
     openPort: openEngineWorkerPort,
   });
-  const bridge = findStudioVoiceBridge(globalThis);
+  const studio = studioVoiceAccess;
   return {
     queryClient: getVoiceQueryClient(),
     chooseTransport: (engineId) =>
       chooseEngineTransport(engineId, {
-        bridge,
+        studio,
         pageWorker,
         engineIdentity: (id) => {
           const { repo, commit } = engineSpec(id);
@@ -446,10 +454,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     };
   };
 
-  // A connection to the page's own worker dies with the page. One to an engine an app hosts may have been made
-  // through the bridge of a window above the page (``findStudioVoiceBridge``), which holds it and outlives the
-  // page: nothing there would close it, so the page lets go of each as it goes. A page that comes back knows
-  // nothing of what such an engine holds, and connects anew.
+  // A connection to the page's own worker dies with the page. One to an engine an app hosts is held by the app,
+  // which the page outlives only as far as the relays above it notice it gone, so the page lets go of each as it
+  // goes. A page that comes back knows nothing of what such an engine holds, and connects anew.
   deps.whenPageGoes(() => {
     for (const made of connections.values()) {
       if (made.transport === deps.pageWorker || made.client.isDead) continue;
