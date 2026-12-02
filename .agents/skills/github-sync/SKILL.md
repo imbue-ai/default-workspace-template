@@ -1,6 +1,6 @@
 ---
 name: github-sync
-description: Enable, check, or disable GitHub sync for this workspace. Enabling creates a dedicated PRIVATE GitHub repo via latchkey, points origin at it, and auto-pushes every commit from every checkout. Workspace data under data/ is NOT synced to GitHub (the restic host backup covers it). Use when the user asks to back up / sync the workspace to GitHub, enable auto-push, or asks about GitHub sync status.
+description: Two things, each on its own. (1) Give ONE app a private repository of its own (<name>-dev) holding the app and its history, without syncing the workspace. (2) Enable, check, or disable GitHub sync for the WHOLE workspace, which creates a dedicated PRIVATE repo via latchkey, auto-pushes every commit, and keeps each app's dev repository current. Workspace data under data/ is NOT synced (the restic host backup covers it). Use when the user asks to push or put an app on GitHub, to back up / sync the workspace to GitHub, about GitHub sync status, or to give someone access to an app without publishing it.
 compatibility: Requires latchkey (see the connect-external-service skill) and the user approving GitHub permissions in the Imbue Studio app.
 metadata:
   author: imbue
@@ -20,16 +20,31 @@ enabled, three pieces work together (see `system/libs/github_sync/README.md`):
    checkout -- main repo and worker worktrees -- auto-pushes its branch.
 3. The `[program:github-sync]` service is a watchdog: every 60s it re-applies
    the git wiring (self-healing gateway port changes) and re-verifies the repo
-   stays private, halting the hook's pushes if it ever isn't.
+   stays private, halting the hook's pushes if it ever isn't. The same pass
+   keeps each app's dev repository current.
 
 What is synced is exactly what is committed to git. Workspace data under
 `data/` (memories, tickets, uploads, per-app data) is gitignored and is
 NOT shipped to GitHub -- the restic `host-backup` service covers it.
 
+## One app, or the whole workspace
+
+Two requests, and one never turns on the other:
+
+- **The whole workspace** ("back up my Studio", "sync everything"): "Enable"
+  below.
+- **One app** ("push this app to GitHub"): give that app its own private
+  repository and leave workspace sync off. Follow "One app, without syncing
+  the workspace" in `references/app-dev-repositories.md`, never "Enable".
+
+When the request does not say which, ask first.
+
 ## Contents
 
+- One app, or the whole workspace
 - Hard rules
 - Enable
+- App dev repositories
 - Status
 - Repair (workspace recreated from a synced repo)
 - Disable
@@ -44,6 +59,8 @@ NOT shipped to GitHub -- the restic `host-backup` service covers it.
   token and never embed credentials in URLs or git config.
 - `origin` is reserved for the sync repo. Upstream-template operations keep
   using `system/config/parent.toml` (see the update-self skill) and are unaffected.
+- **A dev repository is private, never a way to publish.** Publishing an
+  app is the `publish-app` skill, which scans and filters what it shares.
 
 ## Enable
 
@@ -54,14 +71,11 @@ NOT shipped to GitHub -- the restic `host-backup` service covers it.
 
 2. **Request GitHub permissions** through latchkey (the
    `connect-external-service` skill has the permission-request
-   mechanics). GitHub exposes two latchkey scopes
-   and a permission request carries exactly one scope, so this is two
-   requests. A request must be the **only** command in its tool call, so these
-   are two calls -- send them back to back; you do not have to wait for the
-   first verdict to file the second.
+   mechanics). GitHub has two latchkey scopes and a request carries one, so
+   this is two requests, each the **only** command in its tool call: send
+   them back to back, without waiting for the first verdict.
    Do both **before any other GitHub call**, and say up front that two
-   approvals are coming so the user is not surprised by the second. Never
-   dribble out further requests later in the flow.
+   approvals are coming. Never ask for more later in the flow.
 
    First call, on its own:
 
@@ -94,23 +108,21 @@ NOT shipped to GitHub -- the restic `host-backup` service covers it.
    - `github-git-read` / `github-git-write` -- clone/fetch and push.
 
    Then **wait for both approval system messages** ("Your permission request
-   for GitHub (git) / (REST API) was granted..."). Those messages are the
-   authoritative signal; they are what tells you to proceed.
+   for GitHub (git) / (REST API) was granted..."): they are the signal to
+   proceed.
 
-   **Do not treat a rejected API call as evidence that a grant is missing.**
+   **A rejected API call is not evidence that a grant is missing.**
    `{"error": "Error: Request not permitted by the user."}` means *that
-   endpoint* is not covered by the granted permissions -- it does not mean
-   the approval failed to arrive. Probing an endpoint outside the set above
-   (e.g. `GET /user/repos`, which needs broader read access) will be rejected
-   even when everything is granted correctly. If you want to sanity-check
-   after the grant messages arrive, the only probe to use is:
+   endpoint* is outside the granted permissions, not that the approval
+   failed to arrive. To sanity-check after the grant messages, the only
+   probe to use is:
 
    ```bash
    latchkey curl -s https://api.github.com/user
    ```
 
-   Never re-ask the user for a permission you have already been told was
-   granted; re-read this list and check *which endpoint* you called instead.
+   Never re-ask for a permission you were told was granted; check *which
+   endpoint* you called instead.
 
 3. **Pick the repo.** Default: create a brand-new private repo named after
    the workspace (`$MINDS_WORKSPACE_NAME`), owned by the authenticated GitHub
@@ -200,13 +212,27 @@ NOT shipped to GitHub -- the restic `host-backup` service covers it.
     config file is gitignored under `data/system/`). The now-active hook pushes
     the commit.
 
-11. **Report**, in plain language (`.agents/shared/references/user-facing-language.md`):
+11. **Give each app its dev repository**: follow "When sync is enabled" in
+    `references/app-dev-repositories.md`.
+
+12. **Report**, in plain language (`.agents/shared/references/user-facing-language.md`):
     where the copy lives (the repo URL, since they may want to open it), that
-    from now on every change you save is copied there automatically, that the
-    files in their workspace folders (uploads, notes, app data) are protected by
-    a separate backup rather than this one, and that if the connection drops
-    the copy catches up on its own. No commits, pushes, hooks, or gateways in
-    the message.
+    from now on every change you save is copied there automatically, that each
+    app they built also has a private copy of its own (name them, with their
+    URLs) and what one holds if they ever share it ("Giving someone access to
+    a dev repository" in `references/app-dev-repositories.md`), that the files
+    in their workspace folders (uploads, notes, app data) are protected by a
+    separate backup rather than this one, and that if the connection drops the
+    copy catches up on its own. No commits, pushes, hooks, or gateways in the
+    message.
+
+## App dev repositories
+
+An app can have a private repository of its own, `<name>-dev`, which
+`uv run --no-sync app-install link <name>` creates and the service keeps
+current. Before you link an app, give one app a repository without syncing
+the workspace, let the user add someone to one, or act on an app's `state` in
+the status, read `references/app-dev-repositories.md`.
 
 ## Status
 
@@ -216,7 +242,9 @@ process; logs are at `/var/log/supervisor/github-sync-*.log` and
 `/tmp/github-sync.log`, hook output at `/tmp/post-commit-push.log`. Explain
 findings in plain language. If `is_push_allowed` is false, the repo is public
 or unverifiable -- tell the user to make it private again; sync resumes
-automatically.
+automatically. Each app's repository is reported under `service.apps` (each
+`state` is in `references/app-dev-repositories.md`); one app's trouble never
+stops the workspace's sync or another app's.
 
 ## Repair (workspace recreated from a synced repo)
 
@@ -246,3 +274,6 @@ repo (recommend keeping it -- it costs nothing and preserves history).
    the repo's GitHub settings page to delete it themselves.
 5. Commit the removal. Note that this commit is NOT auto-pushed (the hook is
    inert again).
+
+The apps' dev repositories stay on GitHub: see "When sync is disabled" in
+`references/app-dev-repositories.md`.

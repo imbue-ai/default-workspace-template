@@ -20,3 +20,7 @@ the same worker as it says. This pass's preconditions, re-taken before the
 
 After the `reply`, `run-status delegate update-self` before the `await` poll,
 as `launching-the-worker.md` (section 5) does.
+
+A pass that ended because the workspace's machine did not take its update is
+not resumed this way: its retry is a new pass from SKILL.md Step 1
+(`apply-outcomes.md`, "The machine did not take its update").

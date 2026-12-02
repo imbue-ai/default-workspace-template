@@ -33,5 +33,9 @@
     "prettier-plugin-tailwindcss": "^0.7.2",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.57.0"
+  },
+  "//": "overrides: @napi-rs/canvas. Pulled in with pdf.js, this is unused so suppressed to save disk space.",
+  "overrides": {
+    "@napi-rs/canvas": "npm:@favware/skip-dependency@1.2.2"
   }
 }

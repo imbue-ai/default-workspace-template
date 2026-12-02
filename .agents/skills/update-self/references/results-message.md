@@ -53,15 +53,20 @@ Write it for a non-technical reader skimming top to bottom, in this order:
    unrelated. When the worker's rule ran none of them (the update touched
    nothing of theirs), say that the release arrived exactly as it was shipped
    and tested -- never that checks ran and passed.
-6. **Your chats** -- only when the worker's Step 4d verdict was `needed`, or the report's
-   **Agent restarts** names a change that reaches only newly created chats. On
-   `needed`, say which chats and background agents were restarted to pick up
-   the new version (if any), that their conversations carry over, and that
-   this chat restarts itself right after this message. A chat the pass paused
+6. **Your chats** -- only when the worker's Step 4d verdict was `needed`,
+   `restart-agents` names any chat, teardown restarts this chat, or the
+   report's **Agent restarts** names a change that reaches only newly created
+   chats. Say which chats and background agents were restarted to pick up the
+   new version (if any), that their conversations carry over, and, when
+   teardown restarts it, that this chat restarts itself right after this
+   message. A chat the pass paused
    and brought back after the update landed started on the new version; it
    belongs under the next item, not here. Name each one that was busy and
    left running, say it is still on the previous version, and ask whether to
-   interrupt and restart it now; name any restart that failed the same way. A
+   interrupt and restart it now; name any restart that failed the same way.
+   Beside them, name each chat `restart-agents` lists under `not_updated`: it
+   was restarted and works as before, but could not be brought fully up to
+   date, and the next update tries again. A
    change that reaches only newly created chats, whatever the verdict, is one
    line with the offer of a fresh chat.
 7. **What I did to make room** -- only if any: every action the pass took on
@@ -107,6 +112,12 @@ List each, in plain terms:
 - **The work-in-progress commit**: that unfinished work from other chats was
   saved as it stood, so nothing was lost, and that you can split it up or put
   it back uncommitted if they prefer.
+- **The machine's software it had updated** (the line Step 3a's
+  `update-machine` printed, when it says the machine updated): that the
+  workspace's machine was updated to that version first, because the release
+  needs it, and that requests to connected services paused for a few seconds
+  while it restarted. There is no undo to offer: a machine does not go back
+  to an older version.
 - **The browser or an app it stopped**: name each one, say it was stopped to
   make room for the update, and that an app is running again or that a browser
   kept its tabs and starts the next time they open it. One whose window they

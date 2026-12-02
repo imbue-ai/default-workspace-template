@@ -59,6 +59,9 @@ either of the two rule records under Validation.
   in the worktree; the lead checks it after the apply", with what your
   research turned up. Only a change whose absence would break the running
   workspace is a `stuck` report.
+- **App follow-ups** (if any): each app Step 4b's "The workspace's apps"
+  could not bring up to the new template, with the command's JSON line. The
+  lead hands each to a repair worker once the update has landed.
 - **Agent restarts**: the 4d verdict, `needed` or `not needed`, with
   `agent-restart-verdict`'s output and any changed file you judged beyond it,
   and, when needed, one plain line naming what the restart picks up (for

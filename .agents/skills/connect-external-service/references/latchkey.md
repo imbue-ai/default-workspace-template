@@ -98,10 +98,13 @@ first call after an approval message, sleep for a few seconds and retry; the
 change can take a moment to propagate. Do not ask the user to tell you when they
 respond; mention that you will continue once they do if you need to wait.
 
-Do not forget to use the `-H 'X-Latchkey-Device: *'` option to send the request
-to all of the user’s available devices. If none are available (usually
-indicated by an HTTP 503 error) or there are connection failures, the request
-will be stored on the outer host and delivered when the user starts Imbue Studio again.
+Do not forget to use the `-H 'X-Latchkey-Device: *'` option, so that the request
+is for every one of the user’s devices. A request is kept for the user whether
+or not an Imbue Studio app is connected, and they see it the next time they
+open one, so a request you filed is filed: wait for the message. The request
+was kept too when the answer is an HTTP 503 or 502 that carries a
+`request_id`, or an HTTP 200 whose `responses` all carry an `error` (no device
+answered): do not file it again.
 
 ### File exactly one permission request per tool call
 
@@ -129,6 +132,21 @@ gated by the `github-git` scope: `github-git-read` covers clone and fetch,
 `github-git-write` covers push. Request them like any other permission. Only
 `https://github.com/<owner>/<repo>[.git]` URLs are supported; prefer one-shot `-c`
 options over persisting the gateway URL or headers into git config.
+
+### Reading from GitHub's REST API
+
+A GitHub read permission covers a set of paths, and its name does not always
+say which. Ask for the one that covers the request you are about to make
+(scope `github-rest-api`):
+
+| To | Request | Permission |
+| --- | --- | --- |
+| list the user's own repositories | `GET /user/repos` | `github-read-user` |
+| read a repository you can name | `GET /repos/<owner>/<repo>/...` | `github-read-repos` |
+| list another account's repositories | `GET /users/<name>/repos` | `github-read-all` |
+
+`github-read-repos` does not cover either list. Cloning or fetching is not the
+REST API: it is `github-git-read` under the scope `github-git`, above.
 
 ### Using multiple accounts
 

@@ -7,6 +7,7 @@ report.
 ## Contents
 
 - Environment gate
+- The workspace's apps
 - Suites, lint, ratchets
 - Isolated-service boots
 - Playwright
@@ -34,6 +35,51 @@ service in the workspace can start. Fix it before running anything else.
   docs that the update's changelog ties to a changed rule: convert or fix it
   as `worker/older-workspaces.md` ("Python from before the packaged layout")
   says.
+
+## The workspace's apps
+
+**Runs on every pass, once the venv is synced** (the skill-exemption block of
+the worker guide's Step 4b syncs it): a change to what is generated for an
+app touches neither a manifest nor a lockfile. Each command prints one JSON
+line whose `result` says what happened.
+
+1. An app the workspace's agent built before apps had records (a directory
+   under `system/apps/` that holds an `app.toml`, has no
+   `system/config/apps/<name>.toml`, and is absent from the target template's
+   tree: `git cat-file -e "$TARGET_REF:system/apps/<package>/app.toml"`
+   fails) is converted with `uv run --no-sync app-install migrate <package>`,
+   after its `--dry-run`, whose output goes in your report. `migrated` moved
+   the app's routines into its directory and wrote its record, which lists
+   what the app's manifest named under `[[references]]`, skills included;
+   commit what it changed (`update-self: convert the <name> app`).
+   `unconverted` changed nothing and lists why under `problems`.
+2. `uv run --no-sync app-install regenerate`, so a change this template made
+   to what is generated reaches every app; commit any file it lists under
+   `changed_paths` (`update-self: regenerate the apps' program files`).
+   `reassigned_ports` names each app that was given a new port because two
+   shared one; say so under **Impact analysis**. `collision` wrote nothing
+   and names, under `problems`, a skill an app carries that would take the
+   place of one the workspace or another app holds.
+3. `uv run --no-sync app-install check`. `inconsistent` names each problem.
+4. For each app `migrate` converted or `regenerate` listed a file of (and for
+   no other), `uv run --no-sync app-install verify <name> --template
+   <target>`, with the version this update brings in
+   (`minds-v<major>.<minor>.<patch>`). It runs the app's own checks and, on
+   `verified`, writes that version to the app's record and commits it.
+   `tests_failed` wrote nothing.
+
+These commits are mechanical, like a relock: they are not edits of your own
+for the review gates of 4c, and an app they changed gets the suites below and
+its isolated boot as any converted package does.
+
+An `unconverted`, a `collision`, an `inconsistent` in an app's own files, a
+`tests_failed`, any other failure of these steps, and a failure in the suites
+of an app they changed are that app's follow-up, never a reason to hold the
+update: the app keeps running as it was. Report each under the report's
+**App follow-ups** with the command's JSON line, and the lead dispatches a repair
+worker for the app once the update has landed. Do not run `app-install link`
+here. It moves the workspace's own branch and is refused in a worktree; the
+lead runs it after the apply (`after-the-apply.md`).
 
 ## Suites, lint, ratchets
 

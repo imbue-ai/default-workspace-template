@@ -213,6 +213,7 @@ commit below.
 |---|---|
 | Environment gate | a manifest or lockfile is in the merged set |
 | Skill exemptions | always |
+| The workspace's apps | always |
 | Suites, lint, ratchets | the merged set, the update's changes to the user's creations, 4a's impacted consumers, or your own edits name any path |
 | Isolated-service boots | a service has a file in the merged set, or 4a found it impacted and it carries local content |
 | Playwright | a web surface needed nontrivial merge work |
@@ -253,6 +254,10 @@ the clean-pull skip in 4c. Never put anything else into it, and never reuse
 the subject. `references/worker/review-gates.md` has the test that tells it
 from an edit.
 
+**The workspace's apps are brought up to the new template on every pass**,
+right after that block: read `references/worker/validation.md` ("The
+workspace's apps") and run it.
+
 On a clean pull with no local footprint and no edits of your own, every other
 condition is false and nothing else here runs. Otherwise read
 `references/worker/validation.md` and run each item whose condition holds.
@@ -289,9 +294,10 @@ commit after it.
 The apply restarts the services, never the agents: every chat and worker keeps
 the harness process it had, which loaded its binary and some of its config
 once, when it started. After a successful apply the lead restarts them all
-(itself last) when the update changes what those processes loaded. **Whether
-that happens is decided by rule**; record the verdict and its evidence in your
-report. The mechanical half is a command, run from the tree the live workspace
+(itself last) when the update changes what those processes loaded, and
+otherwise only those whose mngr-written files the new mngr would rewrite.
+**Whether all of them restart is decided by rule**; record the verdict and its
+evidence in your report. The mechanical half is a command, run from the tree the live workspace
 runs (`footprint-ranges`' `update_base`, the same base Step 4's update range
 reads from) to `HEAD`, wherever 4c's fix commits left it. After a rolled-back
 update that tree is the commit under Step 1's rollback reverts: the reverts,
@@ -341,9 +347,13 @@ A restart is **not needed** for:
   in `.mngr/settings.toml` other than `version`), and files mngr writes into
   an agent's state directory when it creates the agent (a move of the mngr pin
   can change these): mngr records both at create, and a restart replays them
-  unchanged. They reach only agents created after the update. When that
-  matters to the user, say so under **Agent restarts** so the results message
-  can offer a fresh chat.
+  unchanged. A launch command, arguments or environment reach only agents
+  created after the update. The mngr-written files need no verdict here: they
+  reach every existing agent that is stopped when the update lands (the chats
+  the lead pauses among them), and the lead's restarts bring each running one
+  whose files the new mngr would rewrite back on them, whatever this verdict.
+  When a change that reaches only new agents matters to the user, say so under
+  **Agent restarts** so the results message can offer a fresh chat.
 
 When the rule is unclear for a file (a new harness, a config file whose
 loading you cannot place), that is a `question` gate (Step 6), and the
