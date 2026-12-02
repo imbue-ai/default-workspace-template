@@ -461,6 +461,9 @@ def _unrecorded_dispatch_view(
     that ended without one."""
     name, dispatched_chat_id, dispatched_at, recurrence_id = unrecorded
     lead = dispatched_chat_lead(agents, unrecorded) if agents is not None else None
+    if lead is None and agents is not None:
+        # A recurrence whose agents are all archived still has its chat, which another recurrence may run now.
+        lead = next(iter(recurrence_agents(agents, recurrence_id)), None)
     if pending_dispatched_chat(run, agents, now) is not None:
         run_of_dispatch = {
             "chat_agent_name": name,
