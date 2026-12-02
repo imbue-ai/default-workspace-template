@@ -1634,8 +1634,17 @@ that page's own, with the badge and the download it would need. A failure under
 a dictation leaves the mic the dictation's own, so a notice over the composer
 says the speech model is downloading, with its size and a bar of how far it has
 got, until the model is loaded and the words go on. A plain browser and a phone
-are unchanged. The library's README has the bridge and the rules for falling
-back.
+are unchanged.
+
+The app reaches the page through a bridge on a window. A chat page's own window
+has none in the app: the chat root above it touches each chat frame's window as
+it relays messages (`frontend/src/root/framePool.ts`), before the frame's
+document has loaded, and Electron then gives the frame no bridge. So the page
+uses the root's, which the library finds by looking up through the windows the
+page is framed in. A connection made that way is held by the root's window, so
+the page closes it on its own `pagehide`, which is what a chat frame is told
+when the root lets it go. The library's README has the bridge, where it is
+looked for, and the rules for falling back.
 
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
