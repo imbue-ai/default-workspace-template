@@ -92,6 +92,8 @@ export interface SpeechModelsDeps {
   connect(engineId: EngineId, assetBase: string, openPort: PortFactory): EngineWorkerClient;
   /** What every page of the workspace hears a model being asked for on; null where the realm has none. */
   createChannel(): SpeechModelChannel | null;
+  /** Have ``letGo`` called when the page is going away. */
+  whenPageGoes(letGo: () => void): void;
 }
 
 export const SPEECH_MODEL_CHANNEL_NAME = "workspace-voice:speech-model";
@@ -120,6 +122,7 @@ export function defaultSpeechModelsDeps(): SpeechModelsDeps {
     connect: connectEngineWorker,
     createChannel: () =>
       typeof BroadcastChannel === "function" ? new BroadcastChannel(SPEECH_MODEL_CHANNEL_NAME) : null,
+    whenPageGoes: () => undefined,
   };
 }
 
@@ -180,6 +183,8 @@ interface EngineConnection {
   readonly transport: EngineTransport;
   /** Settles once the worker has said what it holds, or is lost before it could. */
   readonly greeted: Promise<void>;
+  /** Have the cache say nothing of what the engine holds, as when the connection is lost. */
+  forget(): void;
 }
 
 export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
@@ -239,8 +244,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     }
   };
 
-  /** Keep the cache saying what the engine's worker says on ``client``. */
-  const mirror = (client: EngineWorkerClient, options: PageDictationOptions): void => {
+  /** Keep the cache saying what the engine's worker says on ``client``; answers the way to have it say nothing. */
+  const mirror = (client: EngineWorkerClient, options: PageDictationOptions): (() => void) => {
     const loadKey = loadQueryKey(options);
     const progressKey = progressQueryKey(options);
     const setProgress = (progress: SpeechModelProgress | null): void => {
@@ -279,6 +284,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       }
     });
     client.onLost(setNotLoaded);
+    return setNotLoaded;
   };
 
   const greeting = (client: EngineWorkerClient): Promise<void> =>
@@ -294,8 +300,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     if (held !== undefined && !held.client.isDead) return held;
     const transport = settledTransport(options.engineId);
     const client = deps.connect(options.engineId, options.assetBase, transport.openPort);
-    mirror(client, options);
-    const made: EngineConnection = { client, transport, greeted: greeting(client) };
+    const forget = mirror(client, options);
+    const made: EngineConnection = { client, transport, greeted: greeting(client), forget };
     connections.set(options.engineId, made);
     if (transport !== deps.pageWorker) lent.add(options.engineId);
     return made;
@@ -429,6 +435,18 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       dispose: () => client.dispose(),
     };
   };
+
+  // A connection to the page's own worker dies with the page. One to an engine an app hosts may have been made
+  // through the bridge of a window above the page (``findStudioVoiceBridge``), which holds it and outlives the
+  // page: nothing there would close it, so the page lets go of each as it goes. A page that comes back knows
+  // nothing of what such an engine holds, and connects anew.
+  deps.whenPageGoes(() => {
+    for (const made of connections.values()) {
+      if (made.transport === deps.pageWorker || made.client.isDead) continue;
+      made.client.dispose();
+      made.forget();
+    }
+  });
 
   return {
     loadQueryOptions,
