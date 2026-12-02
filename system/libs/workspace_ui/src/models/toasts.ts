@@ -81,7 +81,8 @@ export class ToastQueue {
     private readonly durationMs: number = TOAST_DURATION_MS,
   ) {}
 
-  show(message: string, options: ToastOptions = { isLasting: false }): void {
+  /** Put up a toast; answers its id, for a caller that takes it down once what it reports is over. */
+  show(message: string, options: ToastOptions = { isLasting: false }): number {
     const details = options.details ?? null;
     const actions = options.isLasting ? (options.actions ?? []) : [];
     const isHelpOwed = options.isLasting && options.isHelpOwed === true;
@@ -114,6 +115,7 @@ export class ToastQueue {
       );
     }
     this.onChange();
+    return toast.id;
   }
 
   /** Keep a plain note up until it is dismissed: its reader opened its details. */
