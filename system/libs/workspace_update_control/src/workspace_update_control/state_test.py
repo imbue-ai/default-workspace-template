@@ -967,7 +967,11 @@ def test_a_dispatched_recurrence_is_read_from_its_own_agent_and_not_from_another
     )
     own_agent = {
         **_agent(
-            "my-updates", "WAITING", _LEAD_ID, chat_id=_CHAT_ID, turn_ended_at=_NOW - 600.0
+            "my-updates",
+            "WAITING",
+            _LEAD_ID,
+            chat_id=_CHAT_ID,
+            turn_ended_at=_NOW - 600.0,
         ),
         "labels.recurrence_id": _RECURRENCE_ID,
     }
