@@ -611,6 +611,8 @@ export class DesktopStore {
   private showsCoachMarks = false;
   /** Whether the embedder said it relays no provider sign-in; off until it says so, and under one that relays. */
   private declinesProviderRelay = false;
+  /** Whether the embedder transcribes speech for the workspace's pages; off until it says so. */
+  private transcribesSpeech = false;
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
@@ -781,6 +783,17 @@ export class DesktopStore {
    *  hear it as the shell's rebroadcast of that message. */
   setDeclinesProviderRelay(declinesProviderRelay: boolean): void {
     this.declinesProviderRelay = declinesProviderRelay;
+  }
+
+  /** Whether the embedder transcribes speech for the workspace's pages, which each page is told in its handshake. */
+  getTranscribesSpeech(): boolean {
+    return this.transcribesSpeech;
+  }
+
+  /** The embedder said whether it transcribes speech (``minds:embedder-capabilities``). Pages already greeted hear it
+   *  as the shell's rebroadcast of that message. */
+  setTranscribesSpeech(transcribesSpeech: boolean): void {
+    this.transcribesSpeech = transcribesSpeech;
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */

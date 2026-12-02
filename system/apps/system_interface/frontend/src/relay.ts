@@ -9,7 +9,11 @@
  *   shell, so an app page cannot reach it. Any `minds:` message from a child frame in the
  *   workspace origin family is forwarded up to `window.parent`
  *   unchanged, and any message from `window.parent` is rebroadcast to every child frame the
- *   shell created. A frame the shell does not greet (the first run's cover) is created after the
+ *   shell created, but for the voice messages (contract v21), which are routed by id
+ *   (`voiceRoutes.ts`): a describe or a connect is taken only from a frame in the workspace's own
+ *   origin family and noted for it, a send or a close only from the frame that owns its
+ *   connection, and each of the chrome's answers goes to the frame that asked and to nothing else.
+ *   When a frame goes or loads afresh, livePages has its connections closed (`releaseVoiceOf`). A frame the shell does not greet (the first run's cover) is created after the
  *   chrome has said what it can do, so the shell repeats that one message to it when it loads
  *   (`repeatEmbedderCapabilitiesTo`). A chrome message of a type the embed contract does not define (an app
  *   message, such as a notification's destination) is also handed to the app-message handler,
@@ -28,7 +32,8 @@
  */
 
 import { workspaceHostCoordinate } from "@imbue/workspace-ui/src/app_contract";
-import { EMBEDDER_CAPABILITIES, isContractEmbedderMessageType } from "@imbue/workspace-ui/src/embed";
+import { EMBEDDER_CAPABILITIES, VOICE_TYPES, isContractEmbedderMessageType } from "@imbue/workspace-ui/src/embed";
+import { createVoiceRoutes } from "@imbue/workspace-ui/src/voiceRoutes";
 
 export type ChildFrameMessageHandler = (frame: HTMLIFrameElement, payload: Record<string, unknown>) => void;
 /** Takes a chrome message of a type the embed contract does not define: its type beside its fields. */
@@ -42,6 +47,7 @@ let embedderAppMessageHandler: EmbedderAppMessageHandler | null = null;
 // What the chrome last said it can do, as it was sent.
 let embedderCapabilities: unknown = null;
 let isInitialized = false;
+let voiceRoutes = createVoiceRoutes<HTMLIFrameElement>(VOICE_TYPES);
 
 /** Whether an origin belongs to this workspace's origin family: the same coordinate as the shell's own host. */
 export function isWorkspaceFamilyOrigin(origin: string, shellHost: string = window.location.host): boolean {
@@ -80,8 +86,13 @@ function handleMessage(event: MessageEvent): void {
   const type = message.type;
   if (typeof type !== "string") return;
 
-  // Downward: whatever the chrome sends, every frame the shell created gets, unchanged.
+  // Downward: a voice answer goes to the frame that asked alone; whatever else the chrome sends, every frame the
+  // shell created gets, unchanged.
   if (window.parent !== window && event.source === window.parent) {
+    if (voiceRoutes.isAnswer(type)) {
+      voiceRoutes.ownerOf(message)?.contentWindow?.postMessage(data, "*");
+      return;
+    }
     if (type === EMBEDDER_CAPABILITIES) embedderCapabilities = data;
     for (const frame of childFrames()) {
       frame.contentWindow?.postMessage(data, "*");
@@ -92,6 +103,11 @@ function handleMessage(event: MessageEvent): void {
 
   const frame = frameForSource(event.source);
   if (frame === null) return;
+  if (voiceRoutes.isAsk(type)) {
+    if (window.parent === window || !isWorkspaceFamilyOrigin(event.origin)) return;
+    if (voiceRoutes.passesUp(frame, message)) window.parent.postMessage(data, "*");
+    return;
+  }
   if (!isWorkspaceFamilyOrigin(event.origin) && event.origin !== framedOrigin(frame)) return;
   if (type.startsWith(MINDS_TYPE_PREFIX)) {
     // Upward: unchanged, and only when there is a chrome to forward to.
@@ -132,6 +148,13 @@ export function repeatEmbedderCapabilitiesTo(frame: HTMLIFrameElement): void {
   if (embedderCapabilities !== null) frame.contentWindow?.postMessage(embedderCapabilities, "*");
 }
 
+/** The frame went, or loads a fresh page: the chrome is told the voice connections it opened are closed. */
+export function releaseVoiceOf(frame: HTMLIFrameElement): void {
+  const closes = voiceRoutes.release(frame);
+  if (window.parent === window) return;
+  for (const close of closes) window.parent.postMessage(close, "*");
+}
+
 /** Tear the boundary down so the next init rebinds to the current `window`. Test-only. */
 export function resetEmbedderRelayForTesting(): void {
   if (isInitialized) {
@@ -141,4 +164,5 @@ export function resetEmbedderRelayForTesting(): void {
   for (const type of Object.keys(handlerByType)) delete handlerByType[type];
   embedderAppMessageHandler = null;
   embedderCapabilities = null;
+  voiceRoutes = createVoiceRoutes<HTMLIFrameElement>(VOICE_TYPES);
 }

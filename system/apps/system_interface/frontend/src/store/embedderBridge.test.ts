@@ -83,6 +83,14 @@ describe("connectEmbedderToStore", () => {
     expect(store.getDeclinesProviderRelay()).toBe(false);
   });
 
+  it("keeps whether the chrome transcribes speech, off until it says so", () => {
+    expect(store.getTranscribesSpeech()).toBe(false);
+    embedderSays({ type: "minds:embedder-capabilities", canPopOut: false, transcribesSpeech: true });
+    expect(store.getTranscribesSpeech()).toBe(true);
+    embedderSays({ type: "minds:embedder-capabilities", canPopOut: false });
+    expect(store.getTranscribesSpeech()).toBe(false);
+  });
+
   it("lands the chrome's immersive changes in the store, an error as a notice, and drops a malformed one", () => {
     embedderSays({ type: "minds:immersive-changed", on: true, keyboardLocked: true });
     expect(store.getImmersive()).toEqual({ windowId: null, isKeyboardLocked: true });
