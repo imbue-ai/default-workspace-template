@@ -80,7 +80,7 @@ uv run --no-sync python -c "from use_ai_integration_skill.ai import list_provide
 | Anthropic: API key (also through a proxy) | litellm, no tools | `claude -p` on the key | yes | per token |
 | Anthropic: Console sign-in | `claude -p`, no tools | `claude -p` | yes | per token |
 | OpenAI: ChatGPT plan | `codex exec`, an agent | `codex exec` | -- | the plan's usage limits |
-| OpenAI: API key | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
+| OpenAI: API key (also through a proxy) | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
 | Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
