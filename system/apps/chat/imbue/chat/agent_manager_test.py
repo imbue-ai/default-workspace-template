@@ -1071,15 +1071,13 @@ def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_
 ) -> None:
     """A first-run workspace's owner connects a provider and has typed nothing: the agent is started with no
     message, as any seeded chat's is, so it says nothing until the user picks or types. The first send then
-    carries the welcome, what the user told the first run, and where the reply to a start suggestion is written."""
+    carries the welcome and where the reply to a start suggestion is written."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
     try:
-        seeded = manager.seed_chat(
-            "Main", FIRST_RUN_WELCOME, first_run_context="I want to use Studio for: Music.", is_first_run=True
-        )
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
         chat_id = ChatId(seeded.chat_id)
         manager.finish_first_run_provider_step()
         wait_until_true(
@@ -1105,7 +1103,6 @@ def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_
         assert carried.endswith(f"</{SEED_CONTEXT_TAG}>\n{START_FEATURES_LABEL}")
         for turn in FIRST_RUN_WELCOME:
             assert turn.text in carried
-        assert "I want to use Studio for: Music." in carried
         assert FIRST_RUN_SKILL_PATH in carried
         assert _is_seed_pending(store, chat_id) is False
     finally:
@@ -1846,6 +1843,133 @@ def test_a_seeds_first_message_outlives_a_restart_after_its_launch_failed(
     assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
 
 
+_HANDED_OVER_TURN = "**Pantry** is installed in this workspace. Setting it up continues here once you sign in."
+
+
+def test_a_first_run_chat_nobody_has_sent_to_takes_a_turn_and_a_first_message_handed_to_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workspace opened its first chat before the installer finished: the chat gains the installer's turn
+    after its welcome, with the start suggestions under it, and holds the message for its first launch. A reader
+    that held the seed as it was is dropped, and nothing is launched while the provider page is owed."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    evicted: list[str] = []
+    manager.set_watcher_eviction_callback(evicted.append)
+    try:
+        opened = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(opened.chat_id)
+        offered_at_first = manager.get_chat_suggestions(chat_id)
+        assert offered_at_first is not None
+
+        taken_by = manager.hand_over_to_first_run_chat(f"  {_HANDED_OVER_TURN}\n", f" {_SEED_FIRST_MESSAGE}\n")
+
+        assert taken_by == opened
+        chat_dir = _seed_files_root(tmp_path) / chat_id
+        events = read_seed_events(chat_dir)
+        assert [event["text"] for event in events] == [*(turn.text for turn in FIRST_RUN_WELCOME), _HANDED_OVER_TURN]
+        assert [event["event_id"] for event in events] == [seed_event_id(chat_id, index) for index in range(5)]
+        assert events[-1]["type"] == "assistant_message"
+        record = store.read(chat_id)
+        assert record is not None and record.is_seed_only
+        assert record.agents[0].final_event_count == 5
+        assert read_seed_first_message(chat_dir) == _SEED_FIRST_MESSAGE
+        moved = offered_at_first.model_copy_update(
+            to_update(offered_at_first.field_ref().after_event_id, seed_event_id(chat_id, 4))
+        )
+        assert manager.get_chat_suggestions(chat_id) == moved
+        assert manager.get_remembered_suggestions(chat_id) == (moved,)
+        assert evicted == [opened.chat_id]
+        awaiting = manager.get_provisional_chat(opened.chat_id)
+        assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        assert _create_lines(argv_log) == []
+    finally:
+        manager.stop()
+
+
+def test_the_first_launch_of_a_first_run_chat_sends_the_message_handed_to_it_and_its_agent_reads_the_turn(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner leaving the provider page launches the chat, and that launch sends the handed-over command as
+    the user's own. A command goes bare, so the conversation, the handed-over turn in it, rides the next send."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        opened = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        chat_id = ChatId(opened.chat_id)
+        assert manager.hand_over_to_first_run_chat(_HANDED_OVER_TURN, _SEED_FIRST_MESSAGE) is not None
+
+        manager.finish_first_run_provider_step()
+        _wait_until_launched(manager, opened.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        assert f"chat_id={opened.chat_id}" in create_line.split()
+        assert _is_seed_pending(store, chat_id) is True
+        delivered: list[str] = []
+        outcome = manager.carry_pending_seed(
+            chat_id, HarnessType.CLAUDE, "What does it do?", _delivering(delivered, SendOutcome.OK)
+        )
+        assert outcome is SendOutcome.OK
+        (carried,) = delivered
+        assert _HANDED_OVER_TURN in carried and carried.endswith(f"</{SEED_CONTEXT_TAG}>\nWhat does it do?")
+        # The launch took the message: a later handover finds a chat somebody has sent to.
+        assert manager.hand_over_to_first_run_chat("Another turn", "/another") is None
+        assert len(read_seed_events(_seed_files_root(tmp_path) / chat_id)) == 5
+        assert len(_create_lines(argv_log)) == 1
+    finally:
+        manager.stop()
+
+
+def test_a_handover_launches_a_first_run_chat_at_once_when_its_owner_has_left_the_provider_page(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An owner who skipped the provider page and signed in elsewhere left nothing for the message to wait on."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    _sign_out_of_every_account()
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        opened = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        manager.finish_first_run_provider_step()
+        assert _create_lines(argv_log) == []
+        _sign_in()
+
+        assert manager.hand_over_to_first_run_chat("", _SEED_FIRST_MESSAGE) is not None
+        _wait_until_launched(manager, opened.chat_id)
+
+        (create_line,) = _create_lines(argv_log)
+        assert create_line.endswith(f"--message {_SEED_FIRST_MESSAGE}")
+        # No turn was handed over, so the seed is the welcome alone.
+        assert len(read_seed_events(_seed_files_root(tmp_path) / opened.chat_id)) == len(FIRST_RUN_WELCOME)
+    finally:
+        manager.stop()
+
+
+def test_a_handover_is_not_taken_where_there_is_no_first_run_chat_awaiting_its_first_send(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A workspace with no chat, and one whose main chat was seeded on a conversation of a client's own, have no
+    first-run chat to take a handover: nothing is written."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        assert manager.hand_over_to_first_run_chat(_HANDED_OVER_TURN, _SEED_FIRST_MESSAGE) is None
+
+        seeded = manager.seed_chat("Main", _seed_turns())
+        assert manager.hand_over_to_first_run_chat(_HANDED_OVER_TURN, _SEED_FIRST_MESSAGE) is None
+
+        chat_dir = _seed_files_root(tmp_path) / seeded.chat_id
+        assert len(read_seed_events(chat_dir)) == len(_seed_turns())
+        assert read_seed_first_message(chat_dir) == ""
+    finally:
+        manager.stop()
+
+
 def test_the_users_own_first_words_follow_a_seeds_first_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2334,8 +2458,8 @@ def test_a_new_workspace_opens_no_main_chat_of_its_own_and_its_first_chat_takes_
 def test_a_new_workspaces_welcome_chat_is_its_main_chat_and_no_other_opens(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """The seed route answers only once the agent list is known, which is when the upgrade check has already run
-    on a workspace with no chats; the welcome chat seeded after it is the main chat, on disk at once."""
+    """The welcome chat is opened only once the agent list is known, which is when the upgrade check has already
+    run on a workspace with no chats; the welcome chat seeded after it is the main chat, on disk at once."""
     store = InMemoryChatRecordStore()
     manager = _upgrading_manager(broadcaster, tmp_path, store)
     try:
@@ -6814,11 +6938,15 @@ def _recorded_chat(
     mngr_binary: str | None = None,
     store: InMemoryChatRecordStore | None = None,
     archived_state: str = "STOPPED",
+    is_secondary: bool = False,
 ) -> tuple[AgentManager, InMemoryChatRecordStore, str, str]:
     """A manager tracking a chat that moved from ``first`` (archived, ``archived_state``) to ``second`` (running)."""
     store = store if store is not None else InMemoryChatRecordStore()
     manager = AgentManager.build(
-        broadcaster, chat_record_store=store, mngr_binary=mngr_binary if mngr_binary is not None else "mngr"
+        broadcaster,
+        chat_record_store=store,
+        mngr_binary=mngr_binary if mngr_binary is not None else "mngr",
+        is_secondary=is_secondary,
     )
     first, second = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
     seed_agent_state(
@@ -7945,11 +8073,14 @@ def test_letting_go_a_chats_never_reported_active_agent_drops_the_whole_chat(
         state.shutdown()
 
 
-def test_an_archived_member_stopping_evicts_only_its_own_transcript(broadcaster: WebSocketBroadcaster) -> None:
+def test_an_archived_member_stopping_evicts_only_its_own_transcript(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
     """A retiring agent that is still running when it is archived stops a moment later; that
     death is the member's, not the chat's, so the active agent's watcher (which a user may be
     viewing) stays resident."""
-    manager, _store, first, second = _recorded_chat(broadcaster)
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary)
     evicted: list[str] = []
     manager.set_watcher_eviction_callback(evicted.append)
     try:
@@ -7970,6 +8101,101 @@ def test_an_archived_member_stopping_evicts_only_its_own_transcript(broadcaster:
         assert evicted == [first]
     finally:
         manager.stop()
+    # Reported running after its chat moved on, the member is stopped by the manager too.
+    assert _stop_lines(argv_log) == [f"stop archived-1-Chat-1-{first}"]
+
+
+def _stop_lines(argv_log: Path) -> list[str]:
+    return (
+        [line for line in argv_log.read_text().splitlines() if line.startswith("stop ")] if argv_log.exists() else []
+    )
+
+
+def test_a_retired_member_reported_running_is_stopped_and_the_active_agent_is_not(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The handoff's stop of the retiring agent never landed (its tracked state read stopped while a restarted
+    process ran): when the observe stream reports that member running, the manager stops it."""
+    mngr_binary, argv_log, gate = write_gated_mngr_binary(tmp_path)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary)
+    archived_name = f"archived-1-Chat-1-{first}"
+    try:
+        # Every mngr call waits on the gate, so a stop one of these readings started would still be in flight.
+        manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
+        stopped = _agent_details(archived_name, agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED)
+        manager._handle_observe_event(make_agent_state_event(stopped))
+        assert manager._retired_stops_in_flight == set()
+
+        running = stopped.model_copy_update(to_update(stopped.field_ref().state, AgentLifecycleState.RUNNING))
+        manager._handle_observe_event(make_agent_state_event(running))
+        assert manager._retired_stops_in_flight == {first}
+    finally:
+        gate.touch()
+        manager.stop()
+    assert _stop_lines(argv_log) == [f"stop {archived_name}"]
+
+
+@pytest.mark.parametrize("stop_exit_code", [0, 1], ids=["stop-succeeds", "stop-refused"])
+def test_a_retired_member_still_reported_running_after_its_stop_is_stopped_again(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, stop_exit_code: int
+) -> None:
+    """A stop that did not take, or that mngr refused, leaves the member's reading unchanged, so the next report of
+    it running, with no change of state, tries again."""
+    mngr_binary, argv_log, gate = write_gated_mngr_binary(tmp_path, exit_code=stop_exit_code)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary)
+    archived_name = f"archived-1-Chat-1-{first}"
+    running = _agent_details(archived_name, agent_id=MngrAgentId(first))
+    try:
+        manager._handle_observe_event(
+            make_full_agent_state_event([_agent_details("Chat-1", agent_id=MngrAgentId(second)), running])
+        )
+        assert manager._retired_stops_in_flight == {first}
+        gate.touch()
+        wait_for(lambda: manager._retired_stops_in_flight == set(), timeout=15.0)
+
+        relabeled = running.model_copy_update(
+            to_update(running.field_ref().labels, {**running.labels, "display_name": "Chat 1 (archived 1)"})
+        )
+        manager._handle_observe_event(make_agent_state_event(relabeled))
+    finally:
+        gate.touch()
+        manager.stop()
+    assert _stop_lines(argv_log) == [f"stop {archived_name}", f"stop {archived_name}"]
+
+
+@pytest.mark.parametrize(
+    ("state", "is_secondary", "is_stopped"),
+    [
+        (AgentLifecycleState.WAITING, False, True),
+        (AgentLifecycleState.UNKNOWN, False, False),
+        (AgentLifecycleState.WAITING, True, False),
+    ],
+)
+def test_the_first_snapshot_stops_a_retired_member_reading_running_from_the_live_chat_alone(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    state: AgentLifecycleState,
+    is_secondary: bool,
+    is_stopped: bool,
+) -> None:
+    """A member that reads UNKNOWN could not be observed, which says nothing of it running, so it is left alone; a
+    preview leaves the stop to the live chat."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary, is_secondary=is_secondary)
+    archived_name = f"archived-1-Chat-1-{first}"
+    try:
+        manager._handle_observe_event(
+            make_full_agent_state_event(
+                [
+                    _agent_details("Chat-1", agent_id=MngrAgentId(second)),
+                    _agent_details(archived_name, agent_id=MngrAgentId(first), state=state),
+                ]
+            )
+        )
+    finally:
+        manager.stop()
+    # The stop joins every thread the snapshot started, so nothing else is still on its way.
+    assert _stop_lines(argv_log) == ([f"stop {archived_name}"] if is_stopped else [])
 
 
 def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
@@ -7979,7 +8205,9 @@ def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
     try:
         manager.record_presence(ChatId(first), _visible_report())
         manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
-        first_details = _agent_details(f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first))
+        first_details = _agent_details(
+            f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED
+        )
         manager._handle_observe_event(make_agent_state_event(first_details))
         manager._handle_observe_event(
             make_agent_removed_event(first_details.id, first_details.name, first_details.host.id)
@@ -8197,6 +8425,12 @@ def test_a_handoff_moves_the_workspaces_create_defaults_to_the_target_account(
         manager.stop()
 
 
+def _verbs_besides_stops(verbs: list[str]) -> list[str]:
+    """The mngr verbs in order without the retiring agent's stops, which run on a thread of their own beside the
+    create and so land anywhere among the rest."""
+    return [verb for verb in verbs if verb != "stop"]
+
+
 def test_a_model_pick_the_successor_cannot_take_fails_the_switch_at_the_model_step_and_a_retry_adopts_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -8231,22 +8465,23 @@ def test_a_model_pick_the_successor_cannot_take_fails_the_switch_at_the_model_st
         assert snapshot.status is ChatStatus.ERROR and snapshot.handoff is not None
         assert snapshot.handoff.failed_step is HandoffFailedStep.MODEL
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs[0] == "rename" and sorted(verbs[1:]) == ["create", "stop"]
+        assert _verbs_besides_stops(verbs) == ["rename", "create"] and verbs.count("stop") == 1
         # Only the summary request went out: the prompt waits for the pick.
         assert [message_id for _agent, _text, message_id in sent] == [f"handoff-summary-{record.handoff.handoff_id}"]
 
-        # A retry on the same account adopts the successor: no create, the pick fails again the same way.
+        # A retry on the same account adopts the successor: no create, the pick fails again the same way. Each
+        # attempt stops the retiring agent again.
         assert manager.retry_handoff(chat_id, record.handoff.target_account_id) is HandoffPhase.SWITCHING
         wait_for(is_failed, timeout=15.0)
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs[0] == "rename" and sorted(verbs[1:]) == ["create", "stop"]
+        assert _verbs_besides_stops(verbs) == ["rename", "create"] and verbs.count("stop") == 2
 
         # A retry on another account of the same harness keeps the pick, destroys the successor, and
         # creates afresh under the same pre-minted id.
         assert manager.retry_handoff(chat_id, _openai_account()) is HandoffPhase.SWITCHING
         wait_for(is_failed, timeout=15.0)
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs[0] == "rename" and sorted(verbs[1:3]) == ["create", "stop"] and verbs[3:] == ["destroy", "create"]
+        assert _verbs_besides_stops(verbs) == ["rename", "create", "destroy", "create"] and verbs.count("stop") == 3
         assert f"destroy {successor} --force" in argv_log.read_text().splitlines()
         assert argv_log.read_text().splitlines()[-1].split(" ")[3] == successor
         retried = store.read(chat_id)
@@ -8629,7 +8864,7 @@ def test_a_failed_handoff_lists_as_an_error_and_a_retry_creates_the_successor(
         record = _wait_until_settled(store, chat_id)
         assert [entry.agent_id for entry in record.agents] == [first, successor]
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs == ["create"]
+        assert sorted(verbs) == ["create", "stop"]
         assert f"--id {successor}" in argv_log.read_text()
         assert manager.get_chat_snapshot(first) is not None
         with pytest.raises(HandoffError):
@@ -8668,7 +8903,7 @@ def test_an_unfinished_handoff_resumes_when_the_manager_starts(
         manager._resume_handoffs()
         record = _wait_until_settled(store, ChatId(first))
         assert [entry.agent_id for entry in record.agents] == [first, successor]
-        assert [line.split(" ")[0] for line in argv_log.read_text().splitlines()] == ["create"]
+        assert sorted(line.split(" ")[0] for line in argv_log.read_text().splitlines()) == ["create", "stop"]
     finally:
         manager.stop()
 

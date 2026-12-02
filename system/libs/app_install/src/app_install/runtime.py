@@ -1,16 +1,21 @@
 """The installer's hands on the running workspace: supervisorctl, the registration script, git, and latchkey."""
 
 import fnmatch
+import http.client
+import json
 import os
 import shutil
 import socket
 import subprocess
 import threading
 import time
+import urllib.parse
 from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
+
+from pydantic import Field
 
 from app_install.derived import is_python_app
 from app_install.errors import DevRepositoryError
@@ -18,9 +23,12 @@ from app_install.errors import PublishedNameTakenError
 from app_install.errors import PublishError
 from app_install.git import installer_identity_environment
 from app_install.interfaces import CreatedRepository
+from app_install.interfaces import FirstChatHandover
+from app_install.interfaces import FirstChatHandoverResult
 from app_install.interfaces import SecretScan
 from app_install.interfaces import WorkspaceRuntimeInterface
 from app_install.paths import APPS_DIRECTORY
+from app_install.ports import read_registry_rows
 from app_manifest.manifest import EnvironmentNote
 from app_registration import forward_port
 from github_sync.config import GITHUB_URL_PREFIX
@@ -46,6 +54,22 @@ SECRET_SCAN_SCRIPT: Final[Path] = Path(".agents/skills/publish-template/scripts/
 _SECRET_FINDING_MARKER: Final[str] = "SECRET SCAN FINDING "
 # What published apps are found by as a group.
 PUBLISHED_APP_TOPIC: Final[str] = "imbue-studio-app"
+# The chat app's name in the app registry, and the port it has always used, for a registry that does not list it.
+CHAT_APP_NAME: Final[str] = "chat"
+CHAT_APP_FALLBACK_URL: Final[str] = "http://127.0.0.1:8010"
+FIRST_CHAT_HANDOVER_PATH: Final[str] = "/api/chats/first-chat-handover"
+# How long a chat app that is not listening yet, or has not read its agent list (503), is waited for: at the end
+# of a workspace's creation it starts beside the shell and reads that list a few seconds later.
+_CHAT_APP_WAIT_SECONDS: Final[float] = 120.0
+_CHAT_APP_RETRY_SECONDS: Final[float] = 1.0
+_CHAT_APP_CONNECT_TIMEOUT_SECONDS: Final[float] = 3.0
+_CHAT_APP_ANSWER_TIMEOUT_SECONDS: Final[float] = 60.0
+_HTTP_SERVICE_UNAVAILABLE: Final[int] = 503
+_DETAIL_MAX_CHARS: Final[int] = 1000
+# The answers of the chat app's route, which the results of the same names stand for.
+_CHAT_APP_OUTCOMES: Final[frozenset[str]] = frozenset(
+    {FirstChatHandoverResult.TAKEN, FirstChatHandoverResult.KEPT, FirstChatHandoverResult.NOT_TAKEN}
+)
 
 
 def has_test_files(directory: Path) -> bool:
@@ -60,8 +84,72 @@ def has_test_files(directory: Path) -> bool:
     return False
 
 
+def chat_app_url(repo_root: Path) -> str:
+    """The chat app's address from its row in the app registry, else its fixed port."""
+    for row in read_registry_rows(repo_root):
+        url = row.get("url")
+        if row.get("name") == CHAT_APP_NAME and isinstance(url, str) and url:
+            return url.rstrip("/")
+    return CHAT_APP_FALLBACK_URL
+
+
+def _post_first_chat_handover(base_url: str, body: Mapping[str, str]) -> FirstChatHandover:
+    """Post the handover to the chat app once. ``UNREACHABLE`` is a post nothing acted on (the chat app was not
+    listening, or said it was not ready), so it is safe to post again; ``FAILED`` is not."""
+    parsed = urllib.parse.urlsplit(base_url)
+    connection = http.client.HTTPConnection(
+        parsed.hostname or "127.0.0.1", parsed.port or 80, timeout=_CHAT_APP_CONNECT_TIMEOUT_SECONDS
+    )
+    try:
+        connection.connect()
+    except OSError as e:
+        return FirstChatHandover(
+            result=FirstChatHandoverResult.UNREACHABLE, detail=f"could not connect to the chat app at {base_url}: {e}"
+        )
+    try:
+        if connection.sock is not None:
+            connection.sock.settimeout(_CHAT_APP_ANSWER_TIMEOUT_SECONDS)
+        connection.request(
+            "POST", FIRST_CHAT_HANDOVER_PATH, body=json.dumps(body), headers={"Content-Type": "application/json"}
+        )
+        response = connection.getresponse()
+        status = response.status
+        raw = response.read()
+    except (OSError, http.client.HTTPException) as e:
+        return FirstChatHandover(
+            result=FirstChatHandoverResult.FAILED, detail=f"the chat app dropped the request: {e}"
+        )
+    finally:
+        connection.close()
+    try:
+        parsed_answer = json.loads(raw) if raw else None
+    except ValueError:
+        parsed_answer = None
+    answer: dict[str, object] = parsed_answer if isinstance(parsed_answer, dict) else {}
+    said = answer.get("detail")
+    detail = (said if isinstance(said, str) and said else f"the chat app answered HTTP {status}")[:_DETAIL_MAX_CHARS]
+    if status == _HTTP_SERVICE_UNAVAILABLE:
+        return FirstChatHandover(result=FirstChatHandoverResult.UNREACHABLE, detail=detail)
+    outcome = answer.get("outcome")
+    if not 200 <= status < 300 or not isinstance(outcome, str) or outcome not in _CHAT_APP_OUTCOMES:
+        return FirstChatHandover(result=FirstChatHandoverResult.FAILED, detail=detail)
+    chat_id = answer.get("chat_id")
+    return FirstChatHandover(
+        result=FirstChatHandoverResult(outcome), chat_id=chat_id if isinstance(chat_id, str) else ""
+    )
+
+
 class WorkspaceRuntime(WorkspaceRuntimeInterface):
     """The real workspace, reached through the commands an agent would run."""
+
+    chat_app_wait_seconds: float = Field(
+        default=_CHAT_APP_WAIT_SECONDS,
+        frozen=True,
+        description="How long a chat app that is not listening or not ready yet is waited for",
+    )
+    chat_app_retry_seconds: float = Field(
+        default=_CHAT_APP_RETRY_SECONDS, frozen=True, description="The pause between tries of such a chat app"
+    )
 
     def _run(self, argv: Sequence[str]) -> str | None:
         """The failure's text, or None when the command succeeded."""
@@ -127,6 +215,16 @@ class WorkspaceRuntime(WorkspaceRuntimeInterface):
             if failure is not None:
                 unresolved.append(f"{label} ({failure.splitlines()[-1] if failure else 'failed'})")
         return tuple(unresolved)
+
+    def hand_over_to_first_chat(self, turn_text: str, first_message: str) -> FirstChatHandover:
+        base_url = chat_app_url(self.repo_root)
+        body = {"turn_text": turn_text, "first_message": first_message}
+        deadline = time.monotonic() + self.chat_app_wait_seconds
+        handover = _post_first_chat_handover(base_url, body)
+        while handover.result is FirstChatHandoverResult.UNREACHABLE and time.monotonic() < deadline:
+            threading.Event().wait(self.chat_app_retry_seconds)
+            handover = _post_first_chat_handover(base_url, body)
+        return handover
 
     def restart_programs(self, programs: Sequence[str]) -> str | None:
         return self._run(["supervisorctl", "restart", *programs])
