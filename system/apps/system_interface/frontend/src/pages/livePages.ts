@@ -81,7 +81,7 @@ import {
   isAppShownStopped,
 } from "../reducers/desktopState";
 import type { DesktopState } from "../reducers/desktopState";
-import { sendToChildFrame, setChildFrameMessageHandler } from "../relay";
+import { releaseVoiceOf, sendToChildFrame, setChildFrameMessageHandler } from "../relay";
 import type { DesktopStore, EmbedderMessage, PageDriver } from "../store/DesktopStore";
 import {
   currentTheme,
@@ -944,6 +944,8 @@ export class LivePagesLayer implements PageDriver {
       page.lastSentVisibility = null;
       // Before the greeting, which a page answers by saying again what still holds.
       this.forgetPageReports(page);
+      // The page that opened them is gone; a fresh one opens its own.
+      releaseVoiceOf(frame);
       this.greet(page);
       this.syncVisibility(page, this.isShown(page));
     });
@@ -957,6 +959,7 @@ export class LivePagesLayer implements PageDriver {
     this.pages.delete(page.windowId);
     page.wrapper.remove();
     this.forgetPageReports(page);
+    releaseVoiceOf(page.frame);
   }
 
   private position(page: LivePage, box: HostRect): void {
@@ -1048,6 +1051,7 @@ export class LivePagesLayer implements PageDriver {
       opensWorkspaceSettings: this.store.getOpensWorkspaceSettings(),
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
+      transcribesSpeech: this.store.getTranscribesSpeech(),
       isViewing,
     });
     page.greetedDesktopId = desktopId;

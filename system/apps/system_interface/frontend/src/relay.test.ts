@@ -5,9 +5,11 @@
 // window with real iframes for the panes, and stand in the chrome as a spy parent.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MAX_VOICE_ROUTES } from "@imbue/workspace-ui/src/voiceRoutes";
 import {
   initEmbedderRelay,
   isWorkspaceFamilyOrigin,
+  releaseVoiceOf,
   repeatEmbedderCapabilitiesTo,
   resetEmbedderRelayForTesting,
   sendToChildFrame,
@@ -218,5 +220,126 @@ describe("the shell side of the app contract", () => {
     const spy = vi.spyOn(frameWindow(frame), "postMessage");
     sendToChildFrame(frame, "shell:handshake", { clientId: "client-1", tabId: "tab-1" });
     expect(spy).toHaveBeenCalledWith({ type: "shell:handshake", clientId: "client-1", tabId: "tab-1" }, "*");
+  });
+});
+
+describe("the voice messages", () => {
+  const CONNECTION_ID = "0123456789abcdef0123456789abcdef";
+  const OTHER_ID = "fedcba9876543210fedcba9876543210";
+  const CHROME_ORIGIN = "https://chrome.example";
+  const REQUEST = { protocol: 1, engine: { id: "moonshine-base", repo: "r/r", commit: "c" } };
+
+  function connect(frame: HTMLIFrameElement, connectionId: string, origin: string = SHELL_ORIGIN): void {
+    post({ type: "minds:voice-connect", connectionId, request: REQUEST }, origin, frameWindow(frame));
+  }
+
+  it("delivers an answer to the frame that asked and to no other frame, nor to the app-message handler", () => {
+    const chrome = framedUnderChrome();
+    const asker = mountFrame();
+    const bystander = mountFrame();
+    const askerSpy = vi.spyOn(frameWindow(asker), "postMessage");
+    const bystanderSpy = vi.spyOn(frameWindow(bystander), "postMessage");
+    const appHandler = vi.fn();
+    setEmbedderAppMessageHandler(appHandler);
+
+    connect(asker, CONNECTION_ID);
+    expect(chrome.postMessage).toHaveBeenCalledWith(expect.objectContaining({ connectionId: CONNECTION_ID }), "*");
+    const words = {
+      type: "minds:voice-message",
+      connectionId: CONNECTION_ID,
+      message: { type: "result", id: 1, text: "hi", words: null },
+    };
+    post({ type: "minds:voice-connected", connectionId: CONNECTION_ID, ok: true }, CHROME_ORIGIN, chrome);
+    post(words, CHROME_ORIGIN, chrome);
+
+    expect(askerSpy.mock.calls.map((call) => (call[0] as { type: string }).type)).toEqual([
+      "minds:voice-connected",
+      "minds:voice-message",
+    ]);
+    expect(bystanderSpy).not.toHaveBeenCalled();
+    expect(appHandler).not.toHaveBeenCalled();
+  });
+
+  it("drops an answer for an id no frame owns", () => {
+    const chrome = framedUnderChrome();
+    const frame = mountFrame();
+    const spy = vi.spyOn(frameWindow(frame), "postMessage");
+    post({ type: "minds:voice-closed", connectionId: CONNECTION_ID, reason: "idle" }, CHROME_ORIGIN, chrome);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("passes a send or a close up only from the frame that owns the connection", () => {
+    const chrome = framedUnderChrome();
+    const owner = mountFrame();
+    const other = mountFrame();
+    connect(owner, CONNECTION_ID);
+    chrome.postMessage.mockClear();
+
+    post(
+      { type: "minds:voice-send", connectionId: CONNECTION_ID, message: { type: "load" } },
+      SHELL_ORIGIN,
+      frameWindow(other),
+    );
+    post({ type: "minds:voice-close", connectionId: CONNECTION_ID }, SHELL_ORIGIN, frameWindow(other));
+    expect(chrome.postMessage).not.toHaveBeenCalled();
+    post(
+      { type: "minds:voice-send", connectionId: CONNECTION_ID, message: { type: "load" } },
+      SHELL_ORIGIN,
+      frameWindow(owner),
+    );
+    expect(chrome.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a connect under an id another frame owns", () => {
+    const chrome = framedUnderChrome();
+    const owner = mountFrame();
+    const other = mountFrame();
+    connect(owner, CONNECTION_ID);
+    connect(other, CONNECTION_ID);
+    expect(chrome.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes no voice message from a frame outside the workspace's origin family, though it takes its other minds: messages", () => {
+    const chrome = framedUnderChrome();
+    const frame = mountFrame();
+    frame.src = "http://127.0.0.1:7001/";
+    connect(frame, CONNECTION_ID, "http://127.0.0.1:7001");
+    post(
+      { type: "minds:voice-describe", callId: OTHER_ID, request: REQUEST },
+      "http://127.0.0.1:7001",
+      frameWindow(frame),
+    );
+    expect(chrome.postMessage).not.toHaveBeenCalled();
+    post({ type: "minds:open-help" }, "http://127.0.0.1:7001", frameWindow(frame));
+    expect(chrome.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the connections of a frame released for going or loading afresh, and no other frame's", () => {
+    const chrome = framedUnderChrome();
+    const leaving = mountFrame();
+    const staying = mountFrame();
+    connect(leaving, CONNECTION_ID);
+    connect(staying, OTHER_ID);
+    chrome.postMessage.mockClear();
+
+    releaseVoiceOf(leaving);
+    releaseVoiceOf(leaving);
+
+    expect(chrome.postMessage.mock.calls).toEqual([[{ type: "minds:voice-close", connectionId: CONNECTION_ID }, "*"]]);
+  });
+
+  it(`holds at most ${MAX_VOICE_ROUTES} ids`, () => {
+    const chrome = framedUnderChrome();
+    const frame = mountFrame();
+    for (let index = 0; index <= MAX_VOICE_ROUTES; index += 1) connect(frame, index.toString(16).padStart(32, "0"));
+    expect(chrome.postMessage).toHaveBeenCalledTimes(MAX_VOICE_ROUTES);
+  });
+
+  it("passes nothing up and notes nothing on a top-level page", () => {
+    const frame = mountFrame();
+    const selfSpy = vi.spyOn(window, "postMessage");
+    connect(frame, CONNECTION_ID);
+    releaseVoiceOf(frame);
+    expect(selfSpy).not.toHaveBeenCalled();
   });
 });

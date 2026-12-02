@@ -853,6 +853,7 @@ describe("the contract", () => {
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        transcribesSpeech: false,
         isViewing: false,
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
@@ -876,6 +877,7 @@ describe("the contract", () => {
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        transcribesSpeech: false,
         isViewing: false,
       },
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false },
@@ -938,6 +940,13 @@ describe("the contract", () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
     expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, declinesProviderRelay: true });
+  });
+
+  it("tells a page in its handshake whether the embedder transcribes speech", () => {
+    store.setTranscribesSpeech(true);
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, transcribesSpeech: true });
   });
 
   it("greets a page reloaded while hidden with its own desktop, not the active one", async () => {
@@ -2404,5 +2413,42 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     pastThePromptSettle();
     window.dispatchEvent(new Event("blur"));
     expect(pendingInputReportsForTesting()).toEqual([{ window_id: "win-1", app: "docs", kind: "focus" }]);
+  });
+});
+
+describe("the voice connections of a page", () => {
+  const CONNECTION_ID = "0123456789abcdef0123456789abcdef";
+  const REQUEST = { protocol: 1, engine: { id: "moonshine-base", repo: "r/r", commit: "c" } };
+  let chrome: { postMessage: ReturnType<typeof vi.fn> };
+
+  /** What the shell sent the chrome for the connection, by type. */
+  function sentUpFor(connectionId: string): string[] {
+    return chrome.postMessage.mock.calls
+      .map((call) => call[0] as { type: string; connectionId?: string })
+      .filter((message) => message.connectionId === connectionId)
+      .map((message) => message.type);
+  }
+
+  beforeEach(() => {
+    chrome = { postMessage: vi.fn() };
+    Object.defineProperty(window, "parent", { value: chrome, configurable: true });
+    messageFromPage("win-1", { type: "minds:voice-connect", connectionId: CONNECTION_ID, request: REQUEST });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
+  });
+
+  it("are closed when the page's frame loads again", () => {
+    load("win-1");
+    expect(sentUpFor(CONNECTION_ID)).toEqual(["minds:voice-connect", "minds:voice-close"]);
+    load("win-1");
+    expect(sentUpFor(CONNECTION_ID)).toEqual(["minds:voice-connect", "minds:voice-close"]);
+  });
+
+  it("are closed when the page's window closes", async () => {
+    await store.closeWindow("win-1");
+    layer.reconcile();
+    expect(sentUpFor(CONNECTION_ID)).toEqual(["minds:voice-connect", "minds:voice-close"]);
   });
 });
