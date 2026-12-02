@@ -18,31 +18,30 @@ work unmodified.
 """
 
 import os
-import re
 from pathlib import Path
 from typing import Final
 
 from flask import Flask
 from flask import Response
 from flask import send_file
-from flask import send_from_directory
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import ValidationError
 from werkzeug.serving import run_simple
 
+from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import register_api_schema_route
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.imbue_common.ids import InvalidRandomIdError
 from imbue.imbue_common.logging import setup_logging
 from routines.data_types import RoutineDetail
@@ -52,8 +51,11 @@ from routines.data_types import RunDetail
 from routines.data_types import RunStartReceipt
 from routines.data_types import ScheduleChange
 from routines.definitions import describe_validation_error
+from routines.errors import AppOwnedRoutineError
+from routines.errors import BrokenDefinitionError
 from routines.errors import DefinitionCommitError
 from routines.errors import DefinitionValidationError
+from routines.errors import DuplicateRoutineError
 from routines.errors import InvalidRoutineIdError
 from routines.errors import RoutineNotFoundError
 from routines.errors import RunInFlightError
@@ -63,9 +65,11 @@ from routines.fix_brief import build_fix_brief
 from routines.fix_brief import fix_chat_name
 from routines.paths import RoutinesPaths
 from routines.paths import paths_from_environment
+from routines.presentation import is_schedule_only
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.registry import CHAT_APP_NAME
+from routines.schedule import schedule_of
 from routines.service import RoutinesService
 from routines.service import build_service
 from routines_app.data_types import EnabledRequest
@@ -86,9 +90,6 @@ APP_DESCRIPTION: Final[str] = (
     "reschedule and fix controls."
 )
 STATIC_DIR: Final[Path] = Path(__file__).parent / "static"
-# A bundle file Vite named from its content, which may be cached for good; the rest is checked on every load.
-_HASHED_ASSET: Final[re.Pattern[str]] = re.compile(r"-[A-Za-z0-9_-]{8}\.(js|css)$")
-_A_YEAR_IN_SECONDS: Final[int] = 365 * 24 * 60 * 60
 PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
 HEALTH_PATH: Final[str] = "/api/health"
 
@@ -126,6 +127,7 @@ ROUTE_TABLE: RouteTable = {
     ("PUT", "/api/routines/{routine_id}/schedule"): RouteModels(
         request_model=ScheduleChange, response_model=RoutineRow
     ),
+    ("DELETE", "/api/routines/{routine_id}/schedule"): RouteModels(response_model=RoutineRow),
     ("POST", "/api/routines/{routine_id}/fix"): RouteModels(response_model=FixChatResponse),
     ("DELETE", "/api/routines/{routine_id}"): RouteModels(response_model=None, success_status=HTTP_NO_CONTENT),
 }
@@ -191,13 +193,7 @@ def create_app(
     @app.get("/assets/<path:filename>")
     def asset(filename: str) -> ResponseReturnValue:
         """One file of the pages' built bundle, by name; one named from its content is cached for good."""
-        is_hashed = _HASHED_ASSET.search(filename) is not None
-        response = send_from_directory(
-            (static_directory / "assets").absolute(), filename, max_age=_A_YEAR_IN_SECONDS if is_hashed else None
-        )
-        if not is_hashed:
-            response.headers["Cache-Control"] = "no-cache"
-        return response
+        return send_built_asset((static_directory / "assets").absolute(), filename)
 
     @app.get(HEALTH_PATH)
     def health() -> ResponseReturnValue:
@@ -208,14 +204,14 @@ def create_app(
 
     @app.get("/api/routines")
     def listing() -> ResponseReturnValue:
-        """Every routine with its health, schedule, next run and last run, problems first."""
+        """Every routine with its health, schedule, next run, last run and owning app, problems first."""
         response = model_response(service.listing())
         response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.get("/api/routines/<routine_id>")
     def detail(routine_id: str) -> ResponseReturnValue:
-        """One routine with its definition and recent runs."""
+        """One routine with its owning app, its definition and recent runs."""
         wanted = _routine_id(routine_id)
         if wanted is None:
             return not_found(routine_id)
@@ -294,7 +290,8 @@ def create_app(
 
     @app.put("/api/routines/<routine_id>/schedule")
     def set_schedule(routine_id: str) -> ResponseReturnValue:
-        """Change when the routine runs; 400 with the reason when the schedule does not validate."""
+        """Change when the routine runs; 400 with the reason when the schedule does not validate. A routine an
+        app owns keeps the new schedule in its state, and its definition file stays as the app has it."""
         wanted = _routine_id(routine_id)
         if wanted is None:
             return not_found(routine_id)
@@ -312,6 +309,32 @@ def create_app(
             return error_response(str(e), HTTP_BAD_REQUEST)
         except DefinitionCommitError as e:
             return error_response(str(e), HTTP_CONFLICT)
+
+    @app.delete("/api/routines/<routine_id>/schedule")
+    def clear_schedule(routine_id: str) -> ResponseReturnValue:
+        """Go back to the schedule the routine's app gives it, dropping the one the user gave it; answers the
+        routine as the list shows it, the same when there was none to drop. 409 for a routine no app owns, whose
+        file's schedule is the only one it has, and 400 for one whose definition does not load."""
+        wanted = _routine_id(routine_id)
+        if wanted is None:
+            return not_found(routine_id)
+        if is_preview:
+            return error_response(PREVIEW_REFUSAL, HTTP_FORBIDDEN)
+        try:
+            loaded = service.definitions.load(wanted)
+            if not is_schedule_only(loaded):
+                return error_response(
+                    f"{wanted} belongs to no app, so the schedule in its file is the only one it has.", HTTP_CONFLICT
+                )
+            if loaded.definition is None:
+                return error_response(str(BrokenDefinitionError(wanted, loaded.error)), HTTP_BAD_REQUEST)
+            # Rescheduling to exactly the file's schedule is how the service drops the user's.
+            service.change_schedule(wanted, schedule_of(loaded.definition))
+            return model_response(service.row(wanted))
+        except RoutineNotFoundError:
+            return not_found(routine_id)
+        except DefinitionValidationError as e:
+            return error_response(str(e), HTTP_BAD_REQUEST)
 
     @app.post("/api/routines/<routine_id>/fix")
     def fix(routine_id: str) -> ResponseReturnValue:
@@ -336,7 +359,8 @@ def create_app(
 
     @app.delete("/api/routines/<routine_id>")
     def remove(routine_id: str) -> ResponseReturnValue:
-        """Remove the routine: its definition and state go, its runs stay in the ledger; 409 while one is going."""
+        """Remove the routine: its definition and state go, its runs stay in the ledger; 409 while one is going,
+        and for a routine whose file is not the workspace's to delete (an app's, or one of several with the id)."""
         wanted = _routine_id(routine_id)
         if wanted is None:
             return not_found(routine_id)
@@ -346,7 +370,7 @@ def create_app(
             service.remove(wanted)
         except RoutineNotFoundError:
             return not_found(routine_id)
-        except RunInFlightError as e:
+        except (RunInFlightError, AppOwnedRoutineError, DuplicateRoutineError) as e:
             return error_response(str(e), HTTP_CONFLICT)
         except StateRemovalError as e:
             return error_response(str(e), HTTP_INTERNAL_SERVER_ERROR)
