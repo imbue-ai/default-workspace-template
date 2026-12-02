@@ -44,7 +44,7 @@ Do not hand-roll the `uv tool install`: installing under the wrong `$HOME`, or w
 
 ## A `test_no_type_errors` failure that looks spurious
 
-Run `uv sync --all-packages` and re-run the test. If it still fails, the error is real: fix it.
+Sync the environment the test runs in, then re-run it: `uv sync --all-packages` at the repo root, or, for a user-built app, service or lib under `system/` (its own uv project), `uv sync` in its own directory (`.agents/shared/references/running-python.md`). If it still fails, the error is real: fix it.
 
 ## A commit that fails the first time
 
