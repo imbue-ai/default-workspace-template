@@ -230,8 +230,6 @@ _FIRST_WAVE_PROGRAMS: frozenset[str] = frozenset(
         "system_interface",
         "chat",
         "agent-observer",
-        "owner-exec",
-        "vm-exec-register",
         "share-gateway",
         "earlyoom",
         "oom-tag-backstop",
