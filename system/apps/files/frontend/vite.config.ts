@@ -17,10 +17,11 @@ export default defineConfig({
   // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3).
   plugins: [tailwindcss(), themeBoot(), pdfRuntimeAssets()],
   // The PDF frame's viewer and PDF.js's worker are imported as workers (`?worker&url`): each a self-contained
-  // classic script, which the frame, having no origin, can run from a `blob:` URL.
+  // classic script, which the frame, having no origin, can run from a `blob:` URL. A classic script runs in sloppy
+  // mode unless it opens with "use strict", which the bundler writes only when told to.
   worker: {
     format: "iife",
-    rollupOptions: { output: { banner: PDFJS_BANNER } },
+    rolldownOptions: { output: { banner: PDFJS_BANNER, strict: true } },
   },
   root: ".",
   resolve: {
