@@ -21,7 +21,8 @@ export interface VoiceMessageTypes {
   readonly closed: string;
 }
 
-/** How many ids a relay holds at once; an ask for one more is dropped. */
+/** How many ids a relay holds at once. An ask for one more takes the place of the oldest unanswered describe, and is
+ *  dropped when every id is a connection's. */
 export const MAX_VOICE_ROUTES = 64;
 
 // As the contract's VOICE_ID_PATTERN: 128 random bits the page draws, in hex.
@@ -56,12 +57,24 @@ export function createVoiceRoutes<Owner>(types: VoiceMessageTypes): VoiceRoutes<
   const asks = new Set([types.describe, types.connect, types.send, types.close]);
   const answers = new Set([types.offer, types.connected, types.message, types.closed]);
 
-  // A describe or a connect: noted for its frame, unless another frame owns the id or the relay is full.
+  // Full, the oldest describe still awaiting its answer gives way, since an answer that never comes would hold its
+  // place for ever; a connection never does. Answers whether there is room now.
+  const makeRoom = (): boolean => {
+    if (routes.size < MAX_VOICE_ROUTES) return true;
+    for (const [id, held] of routes) {
+      if (held.isConnection) continue;
+      routes.delete(id);
+      return true;
+    }
+    return false;
+  };
+
+  // A describe or a connect: noted for its frame, unless another frame owns the id or no room can be made.
   const open = (owner: Owner, id: string | null, isConnection: boolean): boolean => {
     if (id === null) return false;
     const held = routes.get(id);
     if (held !== undefined) return held.owner === owner;
-    if (routes.size >= MAX_VOICE_ROUTES) return false;
+    if (!makeRoom()) return false;
     routes.set(id, { owner, isConnection });
     return true;
   };
