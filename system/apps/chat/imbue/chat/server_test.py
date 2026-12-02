@@ -9182,8 +9182,8 @@ def test_an_intake_that_is_not_an_app_ask_is_sent_as_it_arrived_though_it_names_
 
 def test_an_app_ask_for_a_chat_about_the_app_still_being_created_is_held_for_it(tmp_path: Path) -> None:
     """A second ask while the first one's chat is still being created waits for that chat rather than going
-    elsewhere: it is held for the root, as a send to any chat that is not yet an agent is. A root that applies it
-    while the create is still running is handed the text for that chat's composer, unsent."""
+    elsewhere: it is kept for the agent the create lands as, as any send to a chat being created is, and nothing is
+    delivered yet."""
     messenger = RecordingMngrMessenger()
     app = _peopled_app(tmp_path, messenger)
     manager = state_of(app).agent_manager
@@ -9193,18 +9193,11 @@ def test_an_app_ask_for_a_chat_about_the_app_still_being_created_is_held_for_it(
     response = _ask_about_docs(client)
 
     assert response.status_code == 200, response.get_json()
-    path = response.get_json()["path"]
-    assert _chat_id_of(path) == _DOCS_CHAT_ID
-    held = client.get(f"/api/chats/intakes/{_token_of(path)}").get_json()
-    assert (held["chat_id"], held["message"], held["is_draft"]) == (_DOCS_CHAT_ID, _ASK, False)
-    applied = client.post(f"/api/chats/intakes/{_token_of(path)}/apply", json={}).get_json()
-    assert (applied["chat_id"], applied["composer_text"], applied["first_message"]) == (
-        _DOCS_CHAT_ID,
-        _ASK,
-        None,
-    )
+    assert response.get_json() == {"path": f"/?chat={_DOCS_CHAT_ID}"}
+    creating = manager.get_provisional_chat(_DOCS_CHAT_ID)
+    assert creating is not None and creating.phase is ProvisionalChatPhase.CREATING
+    assert [held.text for held in creating.held_sends] == [_ASK]
     assert messenger.sent == []
-    assert [chat.chat_id for chat in manager.get_provisional_chats()] == [ChatId(_DOCS_CHAT_ID)]
 
 
 def test_an_app_ask_with_no_chat_about_the_app_creates_it_with_the_ask_as_its_first_message(
