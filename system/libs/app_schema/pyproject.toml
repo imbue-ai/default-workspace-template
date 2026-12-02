@@ -1,24 +1,26 @@
 [project]
 name = "app-schema"
 version = "0.1.0"
-description = "An app's self-description: the OpenAPI document for its HTTP API, built from its Flask routes"
+description = "The names of the app SDK (imbue-app-sdk) under their old package, for apps written before it"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    # The test helper reads the app's manifest to learn the schema path, title and description.
-    "app-manifest",
-    "flask>=3.0",
+    # Everything this package offers is the SDK's.
+    "imbue-app-sdk",
+    # An app built in the workspace resolves its own imbue-common requirement to the workspace's pin through
+    # this package's sources.
     "imbue-common",
-    "loguru>=0.7",
-    "pydantic>=2.0",
-    # The request guard reads the identity header and the provenance rules every app shares.
+    # CLEANUP: drop the two below once no supported workspace holds an app written before the SDK that has
+    # not been published since: such an app imports workspace_layout.identity and reaches app-manifest
+    # through this package, and publishing it is what moves it to the SDK's names.
+    "app-manifest",
     "workspace-layout",
 ]
 
 [project.optional-dependencies]
 # What assert_api_schema_describes_app validates a served document with; an app's test suite
 # depends on app-schema[testing], its runtime on app-schema alone.
-testing = ["openapi-spec-validator>=0.7"]
+testing = ["imbue-app-sdk[testing]"]
 
 [build-system]
 requires = ["hatchling"]
