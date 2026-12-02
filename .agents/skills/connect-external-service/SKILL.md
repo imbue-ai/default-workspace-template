@@ -33,8 +33,9 @@ first, then look at the service's docs for the shape its API takes. Row 2's
 test is two credential-free `curl`s of the server's metadata, which say
 whether it registers clients itself; the docs rarely do. Do not run the whole
 table when an earlier row is plainly workable. The one test the docs do not
-answer is row 4's: when they rule out a key, ask what the service's own website
-calls once you are signed in, which they never mention.
+answer is row 4's: when they rule out a key, or the API cannot do the task, ask
+what the service's own website calls once you are signed in, which they never
+mention.
 
 A row is ruled out by what its test says, not by a probe you ran without the
 credential: a `403` from a plain `curl` says nothing about the same request
