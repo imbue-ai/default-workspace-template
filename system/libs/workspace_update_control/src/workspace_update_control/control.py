@@ -859,14 +859,9 @@ def start_update(
             "An update is already running in this workspace.",
             str(run["chat_agent_name"]),
             chat_id_of(lead) if lead else "",
+            recurrence_id=str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or ""),
         )
-        return {
-            **already_running,
-            "run_started_at": run_started_at(run),
-            DISPATCH_RECURRENCE_ID_FIELD: str(
-                run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or ""
-            ),
-        }
+        return {**already_running, "run_started_at": run_started_at(run)}
     if is_update_lease_held(agents, agent_environment):
         return {
             **create_result(
@@ -881,12 +876,9 @@ def start_update(
             "An update is already starting in this workspace.",
             pending.chat_agent_name,
             pending.chat_id,
+            recurrence_id=pending.recurrence_id,
         )
-        return {
-            **starting,
-            "run_started_at": pending.dispatched_at,
-            DISPATCH_RECURRENCE_ID_FIELD: pending.recurrence_id,
-        }
+        return {**starting, "run_started_at": pending.dispatched_at}
     fields: dict[str, object] = {
         "ceiling": started_ceiling,
         "override_ref": override_ref,

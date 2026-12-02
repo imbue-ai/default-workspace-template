@@ -33,7 +33,8 @@ sys.exit(int(os.environ.get("STUB_EXIT_" + command.upper(), "0")))
 """
 
 # A stand-in for a template script: records its argv (and the text of a --message-file) and answers with the
-# next scripted answer, or the last one once the script runs out.
+# next scripted answer, or the last one once the script runs out. A call with ``--recurrence-key`` takes its
+# answers from a script of its own.
 STUB_TOOL_SOURCE: Final[str] = r"""#!/usr/bin/env python3
 import json, os, sys
 argv = sys.argv[1:]
@@ -43,7 +44,8 @@ if "--message-file" in argv:
         message = handle.read()
 with open(os.environ["STUB_CALLS_LOG"], "a") as log:
     log.write(json.dumps([os.path.basename(sys.argv[0])] + argv + ([message] if message else [])) + "\n")
-answers_path = sys.argv[0] + ".answers.json"
+is_recurrence_call = "--recurrence-key" in argv
+answers_path = sys.argv[0] + (".recurrence-answers.json" if is_recurrence_call else ".answers.json")
 with open(answers_path) as handle:
     answers = json.load(handle)
 answer = answers.pop(0) if len(answers) > 1 else answers[0]

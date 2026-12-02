@@ -20,6 +20,9 @@ from workspace_update_control.dispatcher import (
 )
 from workspace_update_control.testing import (
     STAGED_CREATED_CHAT,
+    STAGED_UPDATE_RECURRENCE,
+    STAGED_UPDATE_RECURRENCE_ID,
+    UPDATES_CHAT_IS_A_ROOM,
     RecordingFeed,
     ScriptedToolAnswer,
     StagedUpdateWorkspace,
@@ -364,18 +367,28 @@ def test_a_tick_inside_the_window_starts_the_run_once_and_marks_the_file(
 ) -> None:
     staged.write_state("schedule.json", _schedule())
     staged.tick(_IN_WINDOW)
-    staged.set_agents([listed_agent(_LEAD, "RUNNING")])
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "RUNNING"),
+                "recurrence_id": STAGED_UPDATE_RECURRENCE_ID,
+            }
+        ]
+    )
     staged.tick(_IN_WINDOW + 60)
 
-    creates = staged.chat_creates()
-    assert len(creates) == 1
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
     # A scheduled run surfaces no window of its own.
     assert not any(
-        label.startswith(("assist=", "auto_open=")) for label in labels_of(creates[0])
+        label.startswith(("assist=", "auto_open=")) for label in labels_of(calls[0])
     )
     schedule = staged.read_state("schedule.json")
     assert schedule is not None
-    assert (schedule["marked_chat"], schedule["marked_at"]) == (_LEAD, _IN_WINDOW)
+    assert (schedule["marked_chat"], schedule["marked_at"]) == (
+        "Updates",
+        _IN_WINDOW,
+    )
     dispatch = staged.read_state("last-dispatch.json")
     assert dispatch is not None and dispatch["started_by"] == "scheduled"
 
@@ -423,7 +436,7 @@ def test_a_tick_held_back_logs_why_once_until_the_reason_changes(
         if "held the scheduled update back" in line
     ]
     assert held == ["LEASE_HELD", "DISPATCH_FAILED"]
-    assert len(staged.chat_creates()) == 1
+    assert len(staged.update_starts()) == 1
 
 
 @pytest.mark.parametrize(
@@ -444,7 +457,7 @@ def test_a_lease_counts_as_held_only_while_its_holder_is_there(
 
     schedule = staged.read_state("schedule.json")
     assert schedule is not None
-    assert len(staged.chat_creates()) == (1 if is_dispatched else 0)
+    assert len(staged.update_starts()) == (1 if is_dispatched else 0)
     assert schedule["pending_skip_reason"] == ("" if is_dispatched else "LEASE_HELD")
 
 
@@ -458,7 +471,7 @@ def test_a_sign_in_refusal_at_dispatch_time_is_the_windows_skip_reason(
 
     schedule = staged.read_state("schedule.json")
     assert schedule is not None and schedule["pending_skip_reason"] == "NEEDS_SIGN_IN"
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_a_tick_retires_the_schedule_once_its_run_has_a_verdict(
@@ -496,12 +509,19 @@ def test_a_schedule_armed_again_between_a_ticks_read_and_its_retiring_stays_arme
 def _messenger_that_first(
     staged: StagedUpdateWorkspace, change_to_schedule: str, exit_code: int
 ) -> None:
-    """A chat messenger whose create first changes the schedule file, as a request served meanwhile would."""
+    """A chat messenger whose call for the update's recurrence first changes the schedule file, as a request served
+    meanwhile would, and then prints the chat app's ``started`` answer, or its ``failed`` one for a non-zero
+    ``exit_code``."""
+    answer = (
+        STAGED_UPDATE_RECURRENCE
+        if exit_code == 0
+        else {"outcome": "failed", "detail": "The next agent could not be created."}
+    )
     (staged.root / "system" / "scripts" / "message_chat.py").write_text(
         "import json, os, sys\n"
         "path = 'data/.state/update-apply/schedule.json'\n"
         f"{change_to_schedule}\n"
-        f"print(json.dumps({STAGED_CREATED_CHAT!r}))\n"
+        f"print(json.dumps({answer!r}))\n"
         f"sys.exit({exit_code})\n"
     )
 
@@ -529,7 +549,7 @@ def test_a_refresh_that_lands_while_a_tick_creates_the_chat_keeps_the_clients_fi
 
     schedule = staged.read_state("schedule.json")
     assert schedule is not None
-    assert (schedule["ceiling"], schedule["marked_chat"]) == ("minds-v0.9.1", _LEAD)
+    assert (schedule["ceiling"], schedule["marked_chat"]) == ("minds-v0.9.1", "Updates")
 
 
 def test_a_re_arm_that_lands_while_a_tick_creates_the_chat_keeps_only_the_marks(
@@ -547,7 +567,7 @@ def test_a_re_arm_that_lands_while_a_tick_creates_the_chat_keeps_only_the_marks(
 
     schedule = staged.read_state("schedule.json")
     assert schedule is not None
-    assert (schedule["marked_chat"], schedule["marked_at"]) == (_LEAD, _IN_WINDOW)
+    assert (schedule["marked_chat"], schedule["marked_at"]) == ("Updates", _IN_WINDOW)
     assert schedule["armed_at"] == _IN_WINDOW - 1
     assert schedule["next_attempt_at"] is None
 
@@ -613,7 +633,7 @@ def test_a_run_whose_chat_was_renamed_is_neither_closed_out_nor_counted_as_over(
     assert staged.tool_calls("update_self.py") == []
     assert ["stop", _WORKER] not in staged.recorded_calls()
     assert (answer["outcome"], answer["chat_id"]) == ("ALREADY_RUNNING", _LEAD_ID)
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_a_close_out_leaves_alone_a_record_a_new_lead_wrote_meanwhile(
@@ -726,6 +746,7 @@ def test_a_failed_create_that_made_no_chat_is_tried_again_at_the_next_tick(
     staged: StagedUpdateWorkspace,
 ) -> None:
     staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -750,6 +771,7 @@ def test_a_chat_a_failed_create_left_behind_is_adopted_rather_than_made_again(
 ) -> None:
     """A create can fail or time out after its chat exists; the chat carries the attempt's label."""
     staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -790,6 +812,7 @@ def test_a_failed_create_is_not_made_again_while_the_chats_cannot_be_listed_to_f
     staged: StagedUpdateWorkspace,
 ) -> None:
     staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -824,6 +847,7 @@ def test_a_left_behind_chat_from_another_target_an_old_attempt_or_ended_is_not_a
     leftover_state: str,
 ) -> None:
     staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     old_attempt_id = uuid4().hex
     staged.write_state(
         "dispatch-attempt.json",
@@ -875,7 +899,7 @@ def test_a_tick_leaves_alone_a_chat_an_immediate_start_made_moments_ago(
 
     staged.tick(_IN_WINDOW)
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
     schedule = staged.read_state("schedule.json")
     assert (
         schedule is not None and schedule["pending_skip_reason"] == "UPDATE_IN_FLIGHT"
@@ -887,20 +911,28 @@ def test_a_lead_that_ends_before_recording_a_start_is_not_replaced_every_minute(
 ) -> None:
     staged.write_state("schedule.json", _schedule())
     staged.tick(_IN_WINDOW)
-    staged.set_agents([listed_agent(_LEAD, "DONE")])
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "DONE"),
+                "recurrence_id": STAGED_UPDATE_RECURRENCE_ID,
+            }
+        ]
+    )
 
     for minute in range(1, 6):
         staged.tick(_IN_WINDOW + 60 * minute)
-    assert len(staged.chat_creates()) == 1
+    assert len(staged.recurrence_calls()) == 1
 
     staged.tick(_IN_WINDOW + 16 * 60)
-    assert len(staged.chat_creates()) == 2
+    assert len(staged.recurrence_calls()) == 2
 
 
 def test_a_chat_the_chat_app_is_still_creating_is_not_dispatched_again_before_it_is_listed(
     staged: StagedUpdateWorkspace,
 ) -> None:
     staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -1938,7 +1970,7 @@ def test_a_marked_recurrences_lead_is_the_agent_that_carries_its_id(
 
     staged.tick(_IN_WINDOW)
 
-    assert (len(staged.chat_creates()) == 1) is is_dispatched_again
+    assert (len(staged.recurrence_calls()) == 1) is is_dispatched_again
 
 
 def test_a_marked_recurrence_whose_only_agent_is_archived_while_its_chat_switches_is_not_dispatched_again(
@@ -1959,7 +1991,7 @@ def test_a_marked_recurrence_whose_only_agent_is_archived_while_its_chat_switche
 
     staged.tick(_IN_WINDOW)
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_a_re_arm_that_lands_while_a_tick_works_keeps_the_recurrence_the_tick_marked(
@@ -1978,3 +2010,43 @@ def test_a_re_arm_that_lands_while_a_tick_works_keeps_the_recurrence_the_tick_ma
         _RUN_RECURRENCE_ID,
     )
     assert saved["armed_at"] == _IN_WINDOW - 1
+
+
+def _request_ids(staged: StagedUpdateWorkspace) -> list[str]:
+    return [call[call.index("--request-id") + 1] for call in staged.recurrence_calls()]
+
+
+def test_a_scheduled_tick_starts_the_update_as_the_next_recurrence_of_the_updates_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """No interrupt, no account, and none of the labels that ask for a new chat's window: the chat app shows the
+    chat at every recurrence, and a busy chat refuses rather than being interrupted."""
+    staged.write_state("schedule.json", _schedule())
+
+    staged.tick(_IN_WINDOW)
+
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
+    attempt_id = _request_ids(staged)[0]
+    assert calls[0][:-2] == [
+        "--recurrence-key",
+        "update",
+        "--name",
+        "Updates",
+        "--template",
+        "chat",
+        "--label",
+        f"update_dispatch_attempt={attempt_id}",
+        "--request-id",
+        attempt_id,
+        "--message-file",
+    ]
+    assert attempt_id
+    assert "- Target: minds-v0.9.0" in calls[0][-1]
+    schedule = staged.read_state("schedule.json")
+    assert schedule is not None
+    assert (schedule["marked_chat"], schedule["marked_recurrence_id"]) == (
+        "Updates",
+        STAGED_UPDATE_RECURRENCE_ID,
+    )
+    assert staged.chat_creates() == []

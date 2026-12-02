@@ -45,6 +45,23 @@ _SERVICES_AGENT: Final[dict[str, str]] = {
     "is_primary": "true",
 }
 
+STAGED_UPDATE_RECURRENCE_ID: Final[str] = f"recurrence-agent-{uuid4().hex}"
+
+# What the staged chat messenger prints for the chat app's ``started`` answer to the update's recurrence, until a
+# test scripts otherwise.
+STAGED_UPDATE_RECURRENCE: Final[dict[str, object]] = {
+    "outcome": "started",
+    "chat_id": f"agent-{uuid4().hex}",
+    "agent_id": f"agent-{uuid4().hex}",
+    "recurrence": 3,
+    "recurrence_id": STAGED_UPDATE_RECURRENCE_ID,
+    "is_chat_created": False,
+    "is_busy_replaced": False,
+    "opening_event_id": None,
+    "name": "Updates",
+    "display_name": "Updates",
+}
+
 # What the staged chat messenger answers a create with, until a test scripts otherwise.
 STAGED_CREATED_CHAT: Final[dict[str, str]] = {
     "chat_id": f"agent-{uuid4().hex}",
@@ -176,6 +193,25 @@ class ScriptedToolAnswer(NamedTuple):
     stderr: str = ""
 
 
+def recurrence_answer(**fields: object) -> ScriptedToolAnswer:
+    """The messenger's line and status for a recurrence the chat app answered with ``fields``, a refusal unless
+    they say otherwise."""
+    answer = {"outcome": "refused", **fields}
+    exit_code = {"started": 0, "refused": 9}.get(str(answer["outcome"]), 1)
+    return ScriptedToolAnswer(exit_code=exit_code, stdout=json.dumps(answer) + "\n")
+
+
+# The chat app's refusal of the update's recurrence for an Updates chat that became a room, and the messenger's
+# status for a chat app it cannot reach: each gives the update a chat of its own.
+UPDATES_CHAT_IS_A_ROOM: Final[ScriptedToolAnswer] = recurrence_answer(
+    reason="room", detail="The Updates chat is a room."
+)
+CHAT_APP_CANNOT_TAKE_THE_RECURRENCE: Final[ScriptedToolAnswer] = ScriptedToolAnswer(
+    exit_code=2,
+    stderr="The chat app cannot take the recurrence: connection refused\n",
+)
+
+
 def _write_executable(path: Path, text: str) -> None:
     path.write_text(text)
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -239,6 +275,13 @@ class StagedUpdateWorkspace(NamedTuple):
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_scripted_tool(path, answers)
 
+    def script_update_recurrence(self, answers: Sequence[ScriptedToolAnswer]) -> None:
+        """What the stubbed chat messenger answers ``--recurrence-key`` calls with, in order."""
+        path = self.root / "system/scripts/message_chat.py"
+        path.with_name(path.name + ".recurrence-answers.json").write_text(
+            json.dumps([answer._asdict() for answer in answers])
+        )
+
     def script_program_on_path(
         self, name: str, answers: Sequence[ScriptedToolAnswer]
     ) -> None:
@@ -265,6 +308,19 @@ class StagedUpdateWorkspace(NamedTuple):
             for call in self.tool_calls("message_chat.py")
             if call[:1] == ["--create"]
         ]
+
+    def recurrence_calls(self) -> list[list[str]]:
+        """Every recurrence the stubbed messenger was asked to start; the message text is the last item of each."""
+        return [
+            call
+            for call in self.tool_calls("message_chat.py")
+            if call[:1] == ["--recurrence-key"]
+        ]
+
+    def update_starts(self) -> list[list[str]]:
+        """Every start of an update the stub tools were asked for: a recurrence of the Updates chat, a chat of its
+        own through the messenger, or a bare ``mngr create``."""
+        return self.recurrence_calls() + self.chat_creates() + self.bare_creates()
 
     def bare_creates(self) -> list[list[str]]:
         """Every ``mngr create`` the stub mngr was asked for, as argv from ``create`` on."""
@@ -377,12 +433,15 @@ def stage_update_workspace(
     is_signed_in: bool = True,
     has_cron: bool = True,
     has_message_chat: bool = True,
+    default_account_id: str = "",
 ) -> StagedUpdateWorkspace:
     """Lay out a workspace under ``tmp_path``, cd into it, and put stub tools first on PATH.
 
     The environment reads as the shell's (``MNGR_HOST_DIR`` set), so the library uses it as is. The template's
-    chat messenger (unless ``has_message_chat`` is False) creates every chat it is asked for, and its
-    update-self recorder records every verdict, until a test scripts otherwise.
+    chat messenger (unless ``has_message_chat`` is False) starts every recurrence and creates every chat it is
+    asked for, and its update-self recorder records every verdict, until a test scripts otherwise. A signed-in
+    workspace's local settings name ``default_account_id`` as the default account, as the chat app writes it, when
+    it is not ''.
     """
     root = tmp_path / "workspace"
     (root / ".mngr").mkdir(parents=True)
@@ -394,8 +453,13 @@ def stage_update_workspace(
             "# update-self\n"
         )
     if is_signed_in:
+        account_line = (
+            f'label__extend = ["account={default_account_id}"]\n'
+            if default_account_id
+            else ""
+        )
         (root / ".mngr" / "settings.local.toml").write_text(
-            '[commands.create]\ntype = "claude"\n'
+            f'[commands.create]\ntype = "claude"\n{account_line}'
         )
     bin_dir = tmp_path / "stub-bin"
     bin_dir.mkdir()
@@ -424,6 +488,9 @@ def stage_update_workspace(
         staged.script_tool(
             "system/scripts/message_chat.py",
             [ScriptedToolAnswer(stdout=json.dumps(STAGED_CREATED_CHAT) + "\n")],
+        )
+        staged.script_update_recurrence(
+            [recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
         )
     if has_skill:
         staged.script_tool(

@@ -473,7 +473,7 @@ def test_a_request_that_reads_the_new_channels_version_cancels_the_schedule_arme
     )
     staged.tick(_INSIDE_THE_WINDOW + 60)
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_a_schedule_somebody_asked_for_stands_when_the_workspace_leaves_its_channel(
@@ -892,13 +892,13 @@ def test_a_self_armed_update_starts_inside_the_window_and_not_outside_it(
 
     staged.tick(_OUTSIDE_THE_WINDOW + 60)
 
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
     staged.tick(_INSIDE_THE_WINDOW)
 
-    creates = staged.chat_creates()
-    assert len(creates) == 1
-    assert f"- Target: {_ON_THE_CHANNEL}" in creates[0][-1]
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
+    assert f"- Target: {_ON_THE_CHANNEL}" in calls[0][-1]
     dispatch = staged.read_state("last-dispatch.json")
     assert dispatch is not None
     assert (dispatch["target_ref"], dispatch["started_by"]) == (
@@ -1252,9 +1252,9 @@ def test_a_client_whose_newest_version_the_workspace_is_not_behind_leaves_the_wo
 
     staged.tick(_INSIDE_THE_WINDOW)
 
-    creates = staged.chat_creates()
-    assert len(creates) == 1
-    assert f"- Target: {_ON_THE_CHANNEL}" in creates[0][-1]
+    calls = staged.recurrence_calls()
+    assert len(calls) == 1
+    assert f"- Target: {_ON_THE_CHANNEL}" in calls[0][-1]
 
 
 def test_a_client_that_names_no_release_holds_arming_back_altogether(

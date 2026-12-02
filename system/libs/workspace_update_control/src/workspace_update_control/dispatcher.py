@@ -64,6 +64,7 @@ from workspace_update_control.protocol import (
     OUTCOME_NEEDS_SIGN_IN,
     OVERRIDE_NOTE_TEMPLATE,
     PINNED_NOTE_TEMPLATE,
+    RECURRENCE_ID_ANSWER_FIELD,
     RECURRENCE_ID_ARGUMENT,
     RECURRENCE_ID_ENV_VAR,
     RECURRENCE_ID_LABEL,
@@ -102,6 +103,10 @@ _SKILL_PATH: Final[str] = ".agents/skills/update-self/SKILL.md"
 _UPDATE_SELF_SCRIPT: Final[str] = ".agents/skills/update-self/scripts/update_self.py"
 # own-process: other-tree -- the shell imported its code when it started, so an import would create and message chats with the messenger from before an update the shell did not restart for
 _MESSAGE_CHAT_SCRIPT: Final[str] = "system/scripts/message_chat.py"
+# What every update asks the chat app for: the next recurrence of the one recurring chat under this key.
+_UPDATE_RECURRENCE_KEY: Final[str] = "update"
+_UPDATE_CHAT_TITLE: Final[str] = "Updates"
+_UPDATE_CHAT_TEMPLATE: Final[str] = "chat"
 # The template's env wrapper, the first that exists.
 # CLEANUP: drop the automations path once update-self's floor, the oldest release the app updates from,
 # keeps the wrapper under system/libs/routines.
@@ -253,6 +258,8 @@ class CreateResult(TypedDict):
     detail: str
     chat_agent_name: str
     chat_id: str
+    # The recurrence the chat app started the update in; '' for a chat of its own.
+    recurrence_id: str
 
 
 class DispatchedChat(NamedTuple):
@@ -1017,13 +1024,18 @@ def _render_update_message(
 
 
 def create_result(
-    outcome: str, detail: str = "", chat_agent_name: str = "", chat_id: str = ""
+    outcome: str,
+    detail: str = "",
+    chat_agent_name: str = "",
+    chat_id: str = "",
+    recurrence_id: str = "",
 ) -> CreateResult:
     return {
         "outcome": outcome,
         "detail": detail,
         "chat_agent_name": chat_agent_name,
         "chat_id": chat_id,
+        "recurrence_id": recurrence_id,
     }
 
 
@@ -1202,6 +1214,69 @@ def _create_through_mngr(
     return create_result(OUTCOME_CREATED, "", name, _created_agent_id(created.stdout))
 
 
+def _recurrence_answer_line(stdout: str) -> dict[str, object] | None:
+    """The last line of the messenger's stdout that is an object with an ``outcome``; None for none."""
+    for line in reversed(stdout.splitlines()):
+        try:
+            parsed: object = json.loads(line)
+        except ValueError:
+            continue
+        answer = as_json_object(parsed)
+        if answer is not None and "outcome" in answer:
+            return answer
+    return None
+
+
+def _start_update_recurrence(
+    target_ref: str, message: str, now: float, agent_environment: AgentEnvironment
+) -> tuple[str, CreateResult | None]:
+    """``(attempt id, result)``: the update started as the next recurrence of the Updates chat, or None to give it a
+    chat of its own."""
+    attempt_id = uuid.uuid4().hex
+    write_json_atomically(
+        _DISPATCH_ATTEMPT_PATH,
+        {
+            "schema": UPDATE_PROGRAM_SCHEMA,
+            "attempt_id": attempt_id,
+            "target_ref": target_ref,
+            "attempted_at": now,
+        },
+    )
+    message_path = _write_message_file(message)
+    try:
+        called = run_command(
+            [
+                sys.executable or "python3",
+                _MESSAGE_CHAT_SCRIPT,
+                "--recurrence-key",
+                _UPDATE_RECURRENCE_KEY,
+                "--name",
+                _UPDATE_CHAT_TITLE,
+                "--template",
+                _UPDATE_CHAT_TEMPLATE,
+                "--label",
+                "%s=%s" % (_DISPATCH_ATTEMPT_LABEL, attempt_id),
+                "--request-id",
+                attempt_id,
+                "--message-file",
+                message_path,
+            ],
+            _CHAT_CREATE_TIMEOUT_SECONDS,
+            env=agent_environment.variables(),
+        )
+    finally:
+        os.unlink(message_path)
+    answer = _recurrence_answer_line(called.stdout) or {}
+    if answer.get("outcome") != "started":
+        return attempt_id, None
+    return attempt_id, create_result(
+        OUTCOME_CREATED,
+        chat_agent_name=str(answer.get("name") or ""),
+        chat_id=str(answer.get("chat_id") or ""),
+        recurrence_id=str(answer.get(RECURRENCE_ID_ANSWER_FIELD) or ""),
+    )
+
+
 def _recent_unreported_attempt_id(target_ref: str, now: float) -> str:
     """The id of the last create of an update chat for ``target_ref`` when it is recent and was not reported
     as made (it failed or timed out, perhaps after its chat existed); '' otherwise.
@@ -1269,6 +1344,7 @@ def create_update_chat(
     )
     attempt_id = _recent_unreported_attempt_id(target_ref, now)
     leftover = _find_attempt_chat(agents or [], attempt_id) if attempt_id else None
+    result: CreateResult | None
     if leftover is not None:
         result = create_result(
             OUTCOME_CREATED, "", str(leftover.get("name") or ""), chat_id_of(leftover)
@@ -1278,6 +1354,10 @@ def create_update_chat(
         detail = "Could not list this workspace's chats to look for one the last attempt may have made."
         result = create_result(OUTCOME_CREATE_FAILED, detail)
     else:
+        attempt_id, result = _start_update_recurrence(
+            target_ref, message, now, agent_environment
+        )
+    if result is None:
         attempt_id = uuid.uuid4().hex
         write_json_atomically(
             _DISPATCH_ATTEMPT_PATH,
@@ -1614,6 +1694,7 @@ def _dispatch_scheduled(
     )
     if result["outcome"] == OUTCOME_CREATED:
         schedule["marked_chat"] = result["chat_agent_name"]
+        schedule[SCHEDULE_MARKED_RECURRENCE_ID_FIELD] = result["recurrence_id"]
         return None
     if result["outcome"] == OUTCOME_NEEDS_SIGN_IN:
         return SKIP_NEEDS_SIGN_IN
