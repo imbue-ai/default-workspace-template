@@ -755,6 +755,7 @@ When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `r
         "started_by": "immediate",
         "ceiling": _CEILING,
         "target_ref": _CEILING,
+        "override_ref": "",
         "dispatched_at": _NOW,
         "attempt_id": attempt["attempt_id"],
     }
