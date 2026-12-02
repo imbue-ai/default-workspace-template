@@ -2197,3 +2197,29 @@ def test_a_recurrence_that_got_no_answer_is_asked_again_under_the_same_id_and_on
     assert repeat == first
     assert after_answer != repeat
     assert staged.chat_creates() == []
+
+
+def test_an_unanswered_recurrence_is_never_adopted_by_its_label_nor_moved_to_a_chat_of_its_own_while_recent(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its chat app may settle the call at its restart, so the agent carrying its label may be undone, and a chat of
+    its own would double it."""
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([_NO_ANSWER, _CHAT_APP_GONE])
+    staged.tick(_IN_WINDOW)
+    attempt_id = _request_ids(staged)[0]
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "RUNNING", _LEAD_ID),
+                "update_dispatch_attempt": attempt_id,
+            }
+        ]
+    )
+
+    staged.tick(_IN_WINDOW + 60)
+    staged.tick(_IN_WINDOW + 14 * 60)
+
+    assert _request_ids(staged) == [attempt_id] * 3
+    assert staged.chat_creates() == []
+    assert staged.read_state("last-dispatch.json") is None

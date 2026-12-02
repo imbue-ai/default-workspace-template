@@ -1401,7 +1401,9 @@ def _start_update_recurrence(
 
     ``attempt`` is a recent attempt sent this way that got no answer, which is repeated under its own id, as the
     call may have started; otherwise a new attempt is minted. An attempt ends with an answer, and a call that got
-    none keeps it for the next dispatch to repeat.
+    none keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a chat of
+    its own when the chat app cannot be reached: that create could double a recurrence the chat app settles at its
+    restart. The update waits instead.
     """
     if attempt is not None:
         attempt_id = str(attempt["attempt_id"])
@@ -1426,7 +1428,9 @@ def _start_update_recurrence(
             _end_dispatch_attempt()
             return attempt_id, _result_of_recurrence_answer(call["answer"])
         case RecurrenceReach.NOT_TAKEN:
-            return attempt_id, None
+            if attempt is None:
+                return attempt_id, None
+            return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
         case RecurrenceReach.NO_ANSWER:
             # The call may have started the recurrence: its attempt is kept for the next dispatch to repeat.
             return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
