@@ -2285,3 +2285,27 @@ def test_a_repeated_recurrence_that_starts_is_recorded_as_the_dispatch_of_its_ow
         "minds-v0.8.0",
         "minds-v0.8.0",
     )
+
+
+def test_once_a_repeated_recurrence_is_answered_the_next_dispatch_is_for_the_new_target(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state("schedule.json", _schedule(ceiling="minds-v0.8.0"))
+    staged.script_update_recurrence(
+        [_NO_ANSWER, _BUSY, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
+    )
+    staged.tick(_IN_WINDOW)
+    _refresh_schedule_ceiling(staged, "minds-v0.9.0")
+
+    staged.tick(_IN_WINDOW + 60)
+    staged.tick(_IN_WINDOW + 120)
+
+    first, repeat, after_answer = _request_ids(staged)
+    assert repeat == first and after_answer != first
+    targets = [
+        call[-1].split("- Target: ")[1].split("\n")[0]
+        for call in staged.recurrence_calls()
+    ]
+    assert targets == ["minds-v0.8.0", "minds-v0.8.0", "minds-v0.9.0"]
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None and dispatch["target_ref"] == "minds-v0.9.0"
