@@ -39,6 +39,10 @@ backend decides it (``active_agent.is_connecting`` on the chat's snapshot), from
 lifecycle and the harness's own signal that it accepts input; the frontend only renders it. A
 message sent to a chat still being created is waiting on the same thing and reads the same way:
 that chat has no snapshot yet, so the frontend reads the wait off the create's reported phase.
+Likewise a message sent to a chat whose snapshot already says its agent is stopped reads "Waking
+up…" from the moment it leaves the composer, until the backend's own report of the wait arrives;
+this names the wait the Sending placeholder already stands for and decides nothing about the
+message.
 Connecting is not a separate state for conservation: the message is Sending throughout.
 
 **Conservation:** a message is always in exactly one state; every transition is explicit and

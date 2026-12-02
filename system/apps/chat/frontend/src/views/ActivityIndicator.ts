@@ -23,7 +23,7 @@
  * Before the agent's turn starts, the row stands for the user's send (contract A1/A2): a send
  * waiting on the agent to come up says "Connecting to <model> on <provider>…" (the backend's
  * ``is_connecting``), or "Waking up <model> on <provider>…" when the send is starting a stopped
- * agent (``is_waking_up``), and any other send still in flight shows the row's dot at once, captioned
+ * agent (``is_waking_up``, or at once for a send to a chat the snapshot shows stopped), and any other send still in flight shows the row's dot at once, captioned
  * "Sending to <harness>…" only if it is still in flight after `SENDING_LABEL_AFTER_MS`. Both
  * are the Sending state drawn on the agent's side; neither resolves anything, and both give way
  * as soon as the backend reports the turn. Once the agent's turn ends the row goes, though its
@@ -57,7 +57,7 @@ import { getChatById, getQueuedMessagesForChat } from "../models/Chats";
 import { getEventsForChat, hasMoreAfter } from "../models/Response";
 import { getOutgoingMessages, opensTurnWithHeldSends, sentAtOfArrival } from "../models/OutgoingMessages";
 import { BackgroundTasksLine } from "./BackgroundTasksLine";
-import { connectingLabel, isChatConnecting } from "./ConnectingIndicator";
+import { connectingLabel, isChatConnecting, isChatWakingUp } from "./ConnectingIndicator";
 import { harnessLabel } from "./harness-labels";
 import { heldSendsShownElsewhere } from "./HeldSendView";
 import { railNodeAttrs } from "./agent-rail";
@@ -417,7 +417,7 @@ export function ActivityIndicator(): m.Component<ActivityIndicatorAttrs> {
   /** The row of a send not yet in a turn: waiting on the agent to come up, or still on its way. Null for neither. */
   const sendStrip = (chatId: string, columnClass: string, now: number): m.Vnode | null => {
     const sentAt = oldestSendingAt(chatId);
-    if (isChatConnecting(chatId)) {
+    if (isChatConnecting(chatId) || isChatWakingUp(chatId)) {
       if (sentAt !== null) scheduleTick(sentAt, now);
       // The amber dot: the agent is not up yet, which is a wait of its own rather than work.
       return renderStrip(connectingLabel(chatId), CONNECTING_STATE, columnClass, elapsedSince(sentAt, now), "warning");
