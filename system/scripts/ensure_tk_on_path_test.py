@@ -78,3 +78,47 @@ def test_a_link_left_dangling_by_a_removed_worktree_is_repointed(
 
     assert os.readlink(local_bin / "tk") == str(script)
     assert os.readlink(local_bin / "ticket") == str(script)
+
+
+def test_the_plugins_are_linked_when_nothing_on_path_answers(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    _checkout_with_tk(tmp_path / "workspace")
+    plugins = tmp_path / "workspace" / "system" / "vendor" / "tk" / "plugins"
+    plugins.mkdir()
+    plugin = plugins / "ticket-ls"
+    plugin.write_text("#!/bin/sh\necho ls\n")
+    plugin.chmod(0o755)
+
+    _run_hook(tmp_path / "workspace", home, "/usr/bin:/bin")
+
+    assert os.readlink(home / ".local" / "bin" / "ticket-ls") == str(plugin)
+
+
+def test_tk_ls_runs_after_the_hook_on_the_real_vendored_tk(tmp_path: Path) -> None:
+    # tk treats `ls` as a plugin; this fails with "Unknown command: ls" unless
+    # the hook put the vendored ticket-ls on PATH next to tk.
+    repo_root = _HOOK.parents[2]
+    home = tmp_path / "home"
+    home.mkdir()
+    tickets = tmp_path / "tickets"
+    tickets.mkdir()
+    local_bin = home / ".local" / "bin"
+    path = f"{local_bin}:/usr/bin:/bin"
+
+    env = {**os.environ, "HOME": str(home), "PATH": path, "TICKETS_DIR": str(tickets)}
+
+    _run_hook(repo_root, home, path)
+    subprocess.run(
+        ["tk", "create", "Listed ticket"],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    result = subprocess.run(
+        ["tk", "ls"], env=env, capture_output=True, text=True, timeout=30
+    )
+
+    assert "Listed ticket" in result.stdout, result.stderr
