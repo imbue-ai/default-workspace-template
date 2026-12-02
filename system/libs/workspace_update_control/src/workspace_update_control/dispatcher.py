@@ -1370,18 +1370,20 @@ def call_for_update_recurrence(
 def _write_dispatch_attempt(
     attempt_id: str,
     target_ref: str,
+    ceiling_ref: str,
     message: str,
     now: float,
     is_sent_as_recurrence: bool,
 ) -> None:
-    """Record the attempt before it is sent, with the message it carries, for an unanswered call to be repeated as it
-    was."""
+    """Record the attempt before it is sent, with the release it aims at and the message it carries, for an
+    unanswered call to be repeated as it was."""
     write_json_atomically(
         _DISPATCH_ATTEMPT_PATH,
         {
             "schema": UPDATE_PROGRAM_SCHEMA,
             "attempt_id": attempt_id,
             "target_ref": target_ref,
+            "ceiling": ceiling_ref,
             "message": message,
             "attempted_at": now,
             "is_sent_as_recurrence": is_sent_as_recurrence,
@@ -1392,6 +1394,7 @@ def _write_dispatch_attempt(
 def _start_update_recurrence(
     attempt: Mapping[str, object] | None,
     target_ref: str,
+    ceiling_ref: str,
     message: str,
     now: float,
     agent_environment: AgentEnvironment,
@@ -1412,7 +1415,12 @@ def _start_update_recurrence(
     else:
         attempt_id = uuid.uuid4().hex
         _write_dispatch_attempt(
-            attempt_id, target_ref, message, now, is_sent_as_recurrence=True
+            attempt_id,
+            target_ref,
+            ceiling_ref,
+            message,
+            now,
+            is_sent_as_recurrence=True,
         )
     message_path = _write_message_file(message)
     try:
@@ -1560,6 +1568,7 @@ def create_update_chat(
     attempt_id = str(attempt["attempt_id"]) if attempt and is_created_attempt else ""
     leftover = _find_attempt_chat(agents or [], attempt_id) if attempt_id else None
     result: CreateResult | None
+    dispatched_target_ref, dispatched_ceiling_ref = target_ref, ceiling_ref
     if leftover is not None:
         result = create_result(
             OUTCOME_CREATED, "", str(leftover.get("name") or ""), chat_id_of(leftover)
@@ -1570,12 +1579,26 @@ def create_update_chat(
         result = create_result(OUTCOME_CREATE_FAILED, detail)
     else:
         attempt_id, result = _start_update_recurrence(
-            unanswered_recurrence, target_ref, message, now, agent_environment
+            unanswered_recurrence,
+            target_ref,
+            ceiling_ref,
+            message,
+            now,
+            agent_environment,
         )
+        if unanswered_recurrence is not None and result is not None:
+            # A repeat carried the attempt's own message, so what it started is the update of the attempt's release.
+            dispatched_target_ref = str(unanswered_recurrence["target_ref"])
+            dispatched_ceiling_ref = str(unanswered_recurrence["ceiling"])
     if result is None:
         attempt_id = uuid.uuid4().hex
         _write_dispatch_attempt(
-            attempt_id, target_ref, message, now, is_sent_as_recurrence=False
+            attempt_id,
+            target_ref,
+            ceiling_ref,
+            message,
+            now,
+            is_sent_as_recurrence=False,
         )
         labels = {label: "true" for label in _AUTO_OPEN_LABELS} if is_auto_open else {}
         labels[_DISPATCH_ATTEMPT_LABEL] = attempt_id
@@ -1600,8 +1623,8 @@ def create_update_chat(
                 "agent_id": result["agent_id"],
                 DISPATCH_RECURRENCE_ID_FIELD: result["recurrence_id"],
                 "started_by": started_by,
-                "ceiling": ceiling_ref,
-                "target_ref": target_ref,
+                "ceiling": dispatched_ceiling_ref,
+                "target_ref": dispatched_target_ref,
                 "dispatched_at": now,
                 "attempt_id": attempt_id,
             },
@@ -1609,7 +1632,7 @@ def create_update_chat(
         how = "adopted" if leftover is not None else "created"
         write_log_line(
             "%s update chat %s (%s, target %s)"
-            % (how, result["chat_agent_name"], started_by, target_ref)
+            % (how, result["chat_agent_name"], started_by, dispatched_target_ref)
         )
     else:
         write_log_line(
