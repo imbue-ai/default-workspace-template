@@ -254,8 +254,8 @@ def shell_guard_payload(command: str, is_background: bool) -> dict[str, object]:
 def run_script(
     script: str, stdin_text: str, context: DispatchContext
 ) -> subprocess.CompletedProcess[str] | None:
-    """Run one script beside this file under bash, or return None (and log why) when it could not
-    run to completion within the budget."""
+    """Run one script from ``context.scripts_dir`` under bash, or return None (and log why) when it
+    could not run to completion within the budget."""
     path = context.scripts_dir / script
     if not path.is_file():
         note(context.state_dir, f"{script} is missing; skipping it")
