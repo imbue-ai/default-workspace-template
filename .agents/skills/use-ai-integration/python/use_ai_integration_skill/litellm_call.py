@@ -2,8 +2,12 @@ from collections.abc import Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from use_ai_integration_skill.claude_p import Usage
-from use_ai_integration_skill.data_types import AIProvider, LiteLLMReply, LiteLLMRequest
+from use_ai_integration_skill.data_types import (
+    AIProvider,
+    AIUsage,
+    LiteLLMReply,
+    LiteLLMRequest,
+)
 from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
 
 LiteLLMCaller = Callable[[LiteLLMRequest], LiteLLMReply]
@@ -130,7 +134,7 @@ def litellm_reply_from_response(
     details = parsed.usage.prompt_tokens_details or _PromptTokensDetails()
     cache_read = details.cached_tokens or 0
     cache_write = details.cache_creation_tokens or 0
-    usage = Usage(
+    usage = AIUsage(
         input_tokens=max(parsed.usage.prompt_tokens - cache_read - cache_write, 0),
         output_tokens=parsed.usage.completion_tokens,
         cache_read_tokens=cache_read,

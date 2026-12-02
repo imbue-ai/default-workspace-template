@@ -2,14 +2,13 @@ from pathlib import Path
 
 import pytest
 
-from use_ai_integration_skill.claude_p import Usage
 from use_ai_integration_skill.codex_exec import (
     CODEX_TASK_SANDBOX,
     codex_exec_argv,
     codex_exec_environment,
     parse_codex_exec_output,
 )
-from use_ai_integration_skill.data_types import CodexSandboxMode
+from use_ai_integration_skill.data_types import AIUsage, CodexSandboxMode
 from use_ai_integration_skill.errors import ProviderCallError
 
 _SUCCESS_OUTPUT = """\
@@ -87,7 +86,7 @@ def test_parse_returns_the_last_agent_message_and_its_usage() -> None:
     outcome = parse_codex_exec_output(_SUCCESS_OUTPUT)
 
     assert outcome.text == "billing"
-    assert outcome.usage == Usage(
+    assert outcome.usage == AIUsage(
         input_tokens=1080,
         output_tokens=12,
         cache_read_tokens=1024,

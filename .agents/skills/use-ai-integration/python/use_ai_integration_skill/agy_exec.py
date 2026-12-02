@@ -8,8 +8,8 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from use_ai_integration_skill.claude_p import Usage, run_in_own_process_group
-from use_ai_integration_skill.data_types import AgyRunOutcome
+from use_ai_integration_skill.claude_p import run_in_own_process_group
+from use_ai_integration_skill.data_types import AgyRunOutcome, AIUsage
 from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
 
 _HOME_ENV_VAR: Final = "HOME"
@@ -170,7 +170,7 @@ def parse_agy_output(stdout: str) -> AgyRunOutcome:
         )
     if not envelope.response.strip():
         raise ProviderCallError("agy gave no answer")
-    usage = Usage(
+    usage = AIUsage(
         input_tokens=max(
             envelope.usage.input_tokens - envelope.usage.cache_read_tokens, 0
         ),

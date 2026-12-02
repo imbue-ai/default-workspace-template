@@ -4,8 +4,6 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
-from use_ai_integration_skill.claude_p import Usage
-
 
 class AIProvider(StrEnum):
     """The kind of account a call runs on; the value is the chat app's lane id."""
@@ -125,6 +123,23 @@ class AICredential(BaseModel):
         return self
 
 
+class AIUsage(BaseModel):
+    """Token counts of one model call."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    input_tokens: int = Field(
+        description="Input tokens, excluding cache reads and writes"
+    )
+    output_tokens: int = Field(description="Output tokens")
+    cache_read_tokens: int = Field(
+        default=0, description="Input tokens read from the prompt cache"
+    )
+    cache_write_tokens: int = Field(
+        default=0, description="Input tokens written to the prompt cache"
+    )
+
+
 class AIResult(BaseModel):
     """The answer to one model call from code."""
 
@@ -136,7 +151,7 @@ class AIResult(BaseModel):
     model: str | None = Field(
         description="The model that ran; None when the account's default ran unreported"
     )
-    usage: Usage | None = Field(
+    usage: AIUsage | None = Field(
         description="Token counts; input_tokens excludes cache reads and writes"
     )
     billing: AIBilling = Field(description="How the call is paid for")
@@ -160,7 +175,7 @@ class CodexExecOutcome(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     text: str = Field(description="The last agent message")
-    usage: Usage = Field(description="Token counts from the completed turn")
+    usage: AIUsage = Field(description="Token counts from the completed turn")
     events: list[dict[str, object]] = Field(description="Every JSONL event, in order")
 
 
@@ -170,7 +185,9 @@ class PiRunOutcome(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     text: str = Field(description="The last assistant message's text")
-    usage: Usage = Field(description="Token counts summed over every assistant message")
+    usage: AIUsage = Field(
+        description="Token counts summed over every assistant message"
+    )
     cost_usd: float = Field(
         description="Dollars pi priced the run at, summed over every assistant message"
     )
@@ -183,7 +200,7 @@ class AgyRunOutcome(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     text: str = Field(description="The response")
-    usage: Usage = Field(
+    usage: AIUsage = Field(
         description="Token counts; output_tokens includes thinking tokens"
     )
     envelope: dict[str, object] = Field(
@@ -214,7 +231,7 @@ class LiteLLMReply(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     text: str = Field(description="The model's answer")
-    usage: Usage = Field(
+    usage: AIUsage = Field(
         description="Token counts; input_tokens excludes cache reads and writes"
     )
     cost_usd: float | None = Field(

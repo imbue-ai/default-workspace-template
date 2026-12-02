@@ -7,8 +7,12 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from use_ai_integration_skill.claude_p import Usage, run_in_own_process_group
-from use_ai_integration_skill.data_types import CodexExecOutcome, CodexSandboxMode
+from use_ai_integration_skill.claude_p import run_in_own_process_group
+from use_ai_integration_skill.data_types import (
+    AIUsage,
+    CodexExecOutcome,
+    CodexSandboxMode,
+)
 from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
 
 # codex's own sandbox cannot run inside the workspace container, which is the isolation boundary
@@ -144,7 +148,7 @@ def parse_codex_exec_output(stdout: str) -> CodexExecOutcome:
     if not answers or not answers[-1].strip():
         raise ProviderCallError("codex exec gave no answer")
     codex_usage = completed[-1].usage or _CodexUsage()
-    usage = Usage(
+    usage = AIUsage(
         input_tokens=max(
             codex_usage.input_tokens
             - codex_usage.cached_input_tokens

@@ -5,8 +5,7 @@ import openai
 import pytest
 from pydantic import SecretStr
 
-from use_ai_integration_skill.claude_p import Usage
-from use_ai_integration_skill.data_types import AIProvider, LiteLLMRequest
+from use_ai_integration_skill.data_types import AIProvider, AIUsage, LiteLLMRequest
 from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
 from use_ai_integration_skill.litellm_call import (
     call_litellm_with,
@@ -158,7 +157,7 @@ def test_call_raises_provider_call_error_on_an_api_error() -> None:
 def test_reply_splits_anthropic_cached_tokens_out_of_the_input() -> None:
     reply = litellm_reply_from_response(_response(), cost_usd=None)
 
-    assert reply.usage == Usage(
+    assert reply.usage == AIUsage(
         input_tokens=100, output_tokens=7, cache_read_tokens=30, cache_write_tokens=20
     )
 
@@ -173,7 +172,7 @@ def test_reply_counts_openai_cached_input() -> None:
 
     reply = litellm_reply_from_response(response, cost_usd=None)
 
-    assert reply.usage == Usage(
+    assert reply.usage == AIUsage(
         input_tokens=500, output_tokens=40, cache_read_tokens=1500, cache_write_tokens=0
     )
 

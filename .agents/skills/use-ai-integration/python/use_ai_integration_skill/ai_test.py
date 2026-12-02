@@ -18,13 +18,13 @@ from use_ai_integration_skill.ai import (
     run_task_on_account,
 )
 from use_ai_integration_skill.ai_accounts import read_ai_credential, resolve_ai_account
-from use_ai_integration_skill.claude_p import Usage
 from use_ai_integration_skill.data_types import (
     AIAccount,
     AIBilling,
     AICredential,
     AIProvider,
     AIResult,
+    AIUsage,
     LiteLLMReply,
     LiteLLMRequest,
 )
@@ -245,7 +245,7 @@ def _recording_litellm(
         requests.append(request)
         return LiteLLMReply(
             text="billing",
-            usage=Usage(input_tokens=9, output_tokens=2),
+            usage=AIUsage(input_tokens=9, output_tokens=2),
             cost_usd=0.003,
             raw={},
         )
@@ -599,7 +599,7 @@ def test_complete_runs_codex_on_the_default_openai_account(
     assert result.billing is AIBilling.SUBSCRIPTION
     assert result.cost_usd is None
     assert result.model is None
-    assert result.usage == Usage(
+    assert result.usage == AIUsage(
         input_tokens=30, output_tokens=6, cache_read_tokens=10, cache_write_tokens=0
     )
 
@@ -807,7 +807,7 @@ def test_complete_runs_pi_on_a_key_account_with_its_provider_and_default_model(
     assert result.billing is AIBilling.API_KEY
     assert result.cost_usd == 0.0042
     assert result.model == "openai/gpt-oss-120b"
-    assert result.usage == Usage(
+    assert result.usage == AIUsage(
         input_tokens=11, output_tokens=4, cache_read_tokens=2, cache_write_tokens=0
     )
 
@@ -986,7 +986,7 @@ def test_complete_runs_agy_on_the_google_accounts_home(
     assert result.billing is AIBilling.SUBSCRIPTION
     assert result.cost_usd is None
     assert result.model is None
-    assert result.usage == Usage(
+    assert result.usage == AIUsage(
         input_tokens=12, output_tokens=8, cache_read_tokens=8, cache_write_tokens=0
     )
     assert result.raw["conversation_id"] == "c1"

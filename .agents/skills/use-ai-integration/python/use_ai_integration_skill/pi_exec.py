@@ -8,8 +8,8 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from use_ai_integration_skill.claude_p import Usage, run_in_own_process_group
-from use_ai_integration_skill.data_types import PiRunOutcome
+from use_ai_integration_skill.claude_p import run_in_own_process_group
+from use_ai_integration_skill.data_types import AIUsage, PiRunOutcome
 from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
 
 PI_AGENT_DIR_ENV_VAR: Final = "PI_CODING_AGENT_DIR"
@@ -252,7 +252,7 @@ def parse_pi_json_output(stdout: str) -> PiRunOutcome:
     text = _message_text(last)
     if not text.strip():
         raise ProviderCallError("pi gave no answer")
-    usage = Usage(
+    usage = AIUsage(
         input_tokens=sum(message.usage.input for message in assistant_messages),
         output_tokens=sum(message.usage.output for message in assistant_messages),
         cache_read_tokens=sum(

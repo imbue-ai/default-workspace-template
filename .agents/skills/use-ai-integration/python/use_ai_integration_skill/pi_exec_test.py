@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from use_ai_integration_skill.claude_p import Usage
+from use_ai_integration_skill.data_types import AIUsage
 from use_ai_integration_skill.errors import ProviderCallError
 from use_ai_integration_skill.pi_exec import (
     parse_pi_json_output,
@@ -227,7 +227,7 @@ def test_parse_returns_the_answer_usage_and_cost_of_a_single_message() -> None:
     outcome = parse_pi_json_output(stdout)
 
     assert outcome.text == "billing"
-    assert outcome.usage == Usage(
+    assert outcome.usage == AIUsage(
         input_tokens=812, output_tokens=3, cache_read_tokens=0, cache_write_tokens=0
     )
     assert outcome.cost_usd == pytest.approx(0.0000618)
@@ -296,7 +296,7 @@ def test_parse_sums_usage_and_cost_over_every_assistant_message() -> None:
     outcome = parse_pi_json_output(stdout)
 
     assert outcome.text == "first\nsecond"
-    assert outcome.usage == Usage(
+    assert outcome.usage == AIUsage(
         input_tokens=130, output_tokens=24, cache_read_tokens=110, cache_write_tokens=7
     )
     assert outcome.cost_usd == pytest.approx(0.75)

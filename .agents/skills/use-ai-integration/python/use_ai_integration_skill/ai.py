@@ -1,4 +1,5 @@
 import contextlib
+import dataclasses
 import tempfile
 from collections.abc import Generator, Mapping
 from pathlib import Path
@@ -32,6 +33,7 @@ from use_ai_integration_skill.data_types import (
     AICredentialKind,
     AIProvider,
     AIResult,
+    AIUsage,
     CodexExecOutcome,
     CodexSandboxMode,
     LiteLLMRequest,
@@ -400,7 +402,7 @@ def ai_result_from_claude(
         provider=account.provider,
         account_id=account.account_id,
         model=model,
-        usage=result.usage,
+        usage=AIUsage(**dataclasses.asdict(result.usage)),
         billing=billing,
         cost_usd=result.cost_usd if billing is AIBilling.API_KEY else None,
         raw=result.raw,

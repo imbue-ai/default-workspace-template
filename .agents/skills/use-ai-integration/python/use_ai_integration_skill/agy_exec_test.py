@@ -12,7 +12,7 @@ from use_ai_integration_skill.agy_exec import (
     agy_task_argv,
     parse_agy_output,
 )
-from use_ai_integration_skill.claude_p import Usage
+from use_ai_integration_skill.data_types import AIUsage
 from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
 
 _SUCCESS_ENVELOPE = {
@@ -142,7 +142,7 @@ def test_parse_returns_the_response_and_its_usage() -> None:
     outcome = parse_agy_output(_envelope())
 
     assert outcome.text == "billing"
-    assert outcome.usage == Usage(
+    assert outcome.usage == AIUsage(
         input_tokens=2302,
         output_tokens=1273,
         cache_read_tokens=8113,
