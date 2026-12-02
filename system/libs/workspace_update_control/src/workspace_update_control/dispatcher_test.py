@@ -1454,3 +1454,43 @@ def test_a_runs_live_agent_with_no_recurrence_id_leads_it_when_only_archived_age
     ]
 
     assert dispatcher.find_run_lead(agents, _RUN_WITH_ID) is agents[1]
+
+
+def _held_by(holder: str) -> str:
+    """A lease's text after its title, naming ``holder`` as the update-self skill does."""
+    return f"\nHeld by {holder} across the update-self pass.\n"
+
+
+@pytest.mark.parametrize(
+    "retiring_state",
+    ["WAITING", "STOPPED"],
+    ids=("successor_not_listed_yet", "failed_handoff_waiting_for_the_user"),
+)
+def test_a_run_whose_only_agent_was_archived_for_a_successor_not_yet_there_is_left_alone(
+    staged: StagedUpdateWorkspace, retiring_state: str
+) -> None:
+    """While the chat switches agents, the retiring agent is archived before its successor is listed, and a failed
+    handoff leaves it archived until the user answers. The run is still the chat's current recurrence: in flight,
+    with no verdict recorded, no worker stopped, no lease released, and no archived agent started again."""
+    staged.write_state("run.json", {**_RUN_WITH_ID, "worker_agent_name": _WORKER})
+    retiring = {
+        **listed_agent("Updates", retiring_state),
+        "chat_id": _UPDATES_CHAT_ID,
+        "recurrence_id": _RUN_RECURRENCE_ID,
+        "archived_at": "2026-10-20T10:00:00Z",
+    }
+    staged.set_agents([retiring, listed_agent(_WORKER, "RUNNING")])
+    staged.write_lease("w-1", _held_by("Updates"), recurrence_id=_RUN_RECURRENCE_ID)
+
+    staged.tick(_IN_WINDOW)
+
+    assert staged.tool_calls("update_self.py") == []
+    assert ["stop", _WORKER] not in staged.recorded_calls()
+    assert [call for call in staged.recorded_calls() if call[:1] == ["close"]] == []
+    assert staged.tool_calls("message_chat.py") == []
+    assert (
+        dispatcher.is_run_in_flight(
+            _RUN_WITH_ID, staged.read_listed_agents(), is_stopped_lead_revived=False
+        )
+        is True
+    )

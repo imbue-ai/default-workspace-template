@@ -314,12 +314,16 @@ class StagedUpdateWorkspace(NamedTuple):
         log_path = self.state_path("dispatcher.log")
         return log_path.read_text().splitlines() if log_path.exists() else []
 
-    def write_lease(self, lease_id: str, text_after_title: str = "") -> Path:
-        """An open ``updating workspace`` lease as tk writes one; ``text_after_title`` is the rest of its file."""
+    def write_lease(
+        self, lease_id: str, text_after_title: str = "", *, recurrence_id: str = ""
+    ) -> Path:
+        """An open ``updating workspace`` lease as tk writes one; ``text_after_title`` is the rest of its file, and
+        ``recurrence_id`` the recurrence tk stamps on it ('' for none)."""
         lease = self.root / "data" / ".tickets" / f"{lease_id}.md"
         lease.parent.mkdir(parents=True, exist_ok=True)
+        stamp = f"recurrence_id: {recurrence_id}\n" if recurrence_id else ""
         lease.write_text(
-            f"---\nid: {lease_id}\nstatus: in_progress\n---\n# updating workspace\n{text_after_title}"
+            f"---\nid: {lease_id}\nstatus: in_progress\n{stamp}---\n# updating workspace\n{text_after_title}"
         )
         return lease
 
