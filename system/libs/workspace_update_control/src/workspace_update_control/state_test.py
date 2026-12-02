@@ -24,7 +24,8 @@ from workspace_update_control.state import (
     read_update_state,
 )
 from workspace_update_control.testing import (
-    STAGED_CREATED_CHAT,
+    STAGED_UPDATE_RECURRENCE,
+    UPDATES_CHAT_IS_A_ROOM,
     RecordingFeed,
     ScriptedToolAnswer,
     StagedUpdateWorkspace,
@@ -787,8 +788,8 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
     assert running.activity is UpdateActivity.RUNNING
     assert running.run == UpdateRun(
         started_at=_NOW,
-        chat_agent_name=STAGED_CREATED_CHAT["name"],
-        chat_id=STAGED_CREATED_CHAT["chat_id"],
+        chat_agent_name="Updates",
+        chat_id=str(STAGED_UPDATE_RECURRENCE["chat_id"]),
         is_chat_gone=False,
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref="minds-v0.8.7",
@@ -959,6 +960,8 @@ def test_a_chat_made_long_ago_that_never_recorded_a_run_is_no_run(
 
 
 def _fail_the_create(staged: StagedUpdateWorkspace, stderr: str) -> None:
+    """The update gets a chat of its own, its Updates chat being a room, and the chat app refuses that create."""
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [ScriptedToolAnswer(exit_code=1, stderr=stderr)],

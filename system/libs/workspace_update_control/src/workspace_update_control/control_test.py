@@ -15,7 +15,10 @@ from workspace_update_control import control
 from workspace_update_control.agents import read_observed_agents
 from workspace_update_control.dispatcher import AgentEnvironment
 from workspace_update_control.testing import (
+    CHAT_APP_CANNOT_TAKE_THE_RECURRENCE,
     STAGED_CREATED_CHAT,
+    STAGED_UPDATE_RECURRENCE,
+    UPDATES_CHAT_IS_A_ROOM,
     RecordingFeed,
     ScriptedToolAnswer,
     StagedUpdateWorkspace,
@@ -511,6 +514,7 @@ def test_starting_an_update_answers_at_once_and_records_how_the_create_went(
         "detail": "",
         "chat_agent_name": "",
         "chat_id": "",
+        "recurrence_id": "",
         "attempt_id": attempt_id,
     }
     under_way = {
@@ -528,7 +532,7 @@ def test_starting_an_update_answers_at_once_and_records_how_the_create_went(
         "override_ref": "",
     }
     assert control.read_last_start(str(staged.proc_root)) == under_way
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
     # The watchdog's cron line is in place before the chat it watches over exists.
     assert _live_cron_file(staged).read_text() == _expected_cron_line(staged)
 
@@ -538,11 +542,12 @@ def test_starting_an_update_answers_at_once_and_records_how_the_create_went(
     assert control.read_last_start(str(staged.proc_root)) == {
         **under_way,
         "outcome": "CREATED",
-        "chat_agent_name": STAGED_CREATED_CHAT["name"],
-        "chat_id": STAGED_CREATED_CHAT["chat_id"],
+        "chat_agent_name": "Updates",
+        "chat_id": STAGED_UPDATE_RECURRENCE["chat_id"],
+        "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
         "finished_at": _FINISHED_AT,
     }
-    assert len(staged.chat_creates()) == 1
+    assert len(staged.recurrence_calls()) == 1
 
 
 def test_a_second_start_while_the_first_is_creating_its_chat_answers_the_first_attempt(
@@ -558,6 +563,7 @@ def test_a_second_start_while_the_first_is_creating_its_chat_answers_the_first_a
         "detail": "An update is already starting in this workspace.",
         "chat_agent_name": "",
         "chat_id": "",
+        "recurrence_id": "",
         "attempt_id": first["attempt_id"],
     }
     assert len(queued) == 1
@@ -638,7 +644,7 @@ def test_a_create_that_ends_after_a_later_attempt_began_leaves_that_attempts_rec
 
     queued[0]()
 
-    assert len(staged.chat_creates()) == 1
+    assert len(staged.update_starts()) == 1
     assert _last_start(staged) == under_way
     assert under_way["attempt_id"] == second["attempt_id"]
     assert under_way["outcome"] is None
@@ -691,7 +697,7 @@ def test_a_create_that_cannot_write_its_record_closes_its_attempt_out_with_the_r
     ) == (answer["attempt_id"], "CREATE_FAILED", _FINISHED_AT)
     assert last_start["detail"].startswith("The update's chat could not be created: ")
     assert "dispatch-attempt.json" in last_start["detail"]
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
     assert any(
         "the start of an update failed" in line
         for line in staged.dispatcher_log_lines()
@@ -701,6 +707,9 @@ def test_a_create_that_cannot_write_its_record_closes_its_attempt_out_with_the_r
 def test_starting_creates_the_chat_through_the_templates_messenger_with_the_pinned_message(
     staged: StagedUpdateWorkspace,
 ) -> None:
+    """An update the Updates chat cannot take (here, a room) gets a chat of its own, which asks for its window."""
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
+
     answer = _start(staged)
 
     assert answer["outcome"] == "STARTING"
@@ -744,6 +753,8 @@ When you resolve the target in Step 2, append `--ceiling minds-v0.9.0` to the `r
 def test_an_override_without_backups_carries_both_notes_and_names_the_chat_for_the_override(
     staged: StagedUpdateWorkspace,
 ) -> None:
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
+
     _start(staged, override_ref="upstream/main", is_backup_configured=False)
 
     create = staged.chat_creates()[0]
@@ -797,10 +808,11 @@ def test_starting_refuses_a_workspace_with_no_skill_or_no_account_before_anythin
         "detail": detail,
         "chat_agent_name": "",
         "chat_id": "",
+        "recurrence_id": "",
     }
     assert queued == []
     assert control.read_last_start(str(staged.proc_root)) is None
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_starting_needs_no_cron(
@@ -836,6 +848,7 @@ def test_a_messenger_whose_own_bare_create_refuses_the_title_hands_the_create_to
 ) -> None:
     """A released messenger behind an unreachable chat app runs ``mngr create`` under the title it was given, which
     no mngr name can hold; the library's own bare create names the agent so mngr takes it."""
+    staged.script_update_recurrence([CHAT_APP_CANNOT_TAKE_THE_RECURRENCE])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -865,6 +878,7 @@ def test_a_messenger_whose_own_bare_create_refuses_the_title_hands_the_create_to
 def test_a_chat_app_and_a_bare_create_that_both_fail_read_as_the_chat_app_unreachable(
     staged: StagedUpdateWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    staged.script_update_recurrence([CHAT_APP_CANNOT_TAKE_THE_RECURRENCE])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -892,6 +906,7 @@ def test_a_taken_chat_name_gets_the_next_free_suffix(
 ) -> None:
     """Earlier runs' chats stay as history, so a second update to the same release needs its own name."""
     staged.set_agents([listed_agent("Update-to-v090", "WAITING")])
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [
@@ -933,7 +948,7 @@ def test_starting_answers_a_run_already_under_way_with_its_chat_and_its_start(
         # A run outside a recurring chat has no recurrence.
         "recurrence_id": "",
     }
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
     assert control.read_last_start(str(staged.proc_root)) is None
 
 
@@ -952,7 +967,7 @@ def test_starting_counts_a_run_as_under_way_while_the_agents_cannot_be_read(
         _RUNNING_CHAT,
         "",
     )
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 def test_starting_reads_the_run_under_way_from_the_observers_events_file(
@@ -1029,8 +1044,9 @@ def test_starting_is_held_back_by_an_update_lease_only_while_its_holder_is_there
             "detail": "Another update flow is working in this workspace.",
             "chat_agent_name": "",
             "chat_id": "",
+            "recurrence_id": "",
         }
-        assert staged.chat_creates() == []
+        assert staged.update_starts() == []
         assert control.read_last_start(str(staged.proc_root)) is None
 
 
@@ -1070,7 +1086,7 @@ def test_starting_answers_a_chat_dispatched_moments_ago_that_has_not_recorded_it
         # A dispatch of a chat of its own started no recurrence.
         "recurrence_id": "",
     }
-    assert staged.chat_creates() == []
+    assert staged.update_starts() == []
 
 
 _RECURRENCE_ID = "recurrence-agent-" + "7" * 32
@@ -1232,7 +1248,7 @@ def test_starting_counts_a_chat_dispatched_moments_ago_only_while_it_can_still_b
     answer = _start(staged)
 
     assert answer["outcome"] == outcome
-    assert len(staged.chat_creates()) == (1 if outcome == "STARTING" else 0)
+    assert len(staged.update_starts()) == (1 if outcome == "STARTING" else 0)
 
 
 def test_a_chat_dispatched_long_ago_that_never_recorded_a_run_does_not_hold_a_start_back(
@@ -1311,6 +1327,7 @@ def test_starting_counts_a_stopped_lead_as_under_way_only_where_the_watchdog_rev
 def test_a_create_the_chat_app_refused_is_recorded_as_the_refusal_it_was(
     staged: StagedUpdateWorkspace, stderr: str, outcome: str
 ) -> None:
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [ScriptedToolAnswer(exit_code=1, stderr=stderr)],
