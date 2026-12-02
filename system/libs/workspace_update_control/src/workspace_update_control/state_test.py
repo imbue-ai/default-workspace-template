@@ -1388,6 +1388,7 @@ def test_a_schedule_names_the_window_open_now_or_the_next_to_open(
         is_auto_armed=True,
         window_opens_at=epoch_at(opens_at),
         window_closes_at=epoch_at(opens_at) + 3 * 3600.0,
+        last_skip_code="",
         last_skip_reason=None,
     )
     assert UpdateAction.CANCEL_SCHEDULE in state.allowed_actions
@@ -1433,6 +1434,42 @@ def test_a_schedule_with_no_skip_or_one_this_template_does_not_know_names_none(
 
     assert state.schedule is not None
     assert state.schedule.last_skip_reason is None
+
+
+def test_a_window_skipped_for_a_busy_updates_chat_carries_its_code_and_no_closed_reason(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The closed list is kept for clients that read nothing else, and none of them knows CHAT_BUSY."""
+    staged.write_state(
+        "schedule.json",
+        armed_schedule(_NOW, last_skip_reason="CHAT_BUSY", last_skip_at=_NOW - 60.0),
+    )
+
+    state = _read(staged)
+
+    assert state.schedule is not None
+    assert (state.schedule.last_skip_code, state.schedule.last_skip_reason) == (
+        "CHAT_BUSY",
+        None,
+    )
+
+
+@pytest.mark.parametrize("reason", list(UpdateSkipReason))
+def test_a_window_skipped_for_a_reason_every_client_knows_carries_it_as_its_code_and_its_reason(
+    staged: StagedUpdateWorkspace, reason: UpdateSkipReason
+) -> None:
+    staged.write_state(
+        "schedule.json",
+        armed_schedule(_NOW, last_skip_reason=reason.value, last_skip_at=_NOW - 60.0),
+    )
+
+    state = _read(staged)
+
+    assert state.schedule is not None
+    assert (state.schedule.last_skip_code, state.schedule.last_skip_reason) == (
+        reason.value,
+        reason,
+    )
 
 
 def test_a_schedule_at_a_version_the_user_named_goes_to_that_version(
