@@ -39,7 +39,6 @@ from auth_sandbox.primitives import (
     VENV_DIRNAME,
 )
 from auth_sandbox.runtime_files import SandboxPaths
-from auth_sandbox.screen_browser import LatchkeyScreenBrowser
 from auth_sandbox.screen_probe import HttpScreenProbe
 from auth_sandbox.service import (
     ServiceSettings,
@@ -83,8 +82,7 @@ def _build_sign_in_dependencies(
     The binary is only looked up, not run: the wrapper would let a missing one escape its flows as a process
     error rather than a ``LatchkeyError``, and the image build has already checked its version.
     """
-    latchkey_executable = shutil.which(latchkey_binary)
-    if latchkey_executable is None:
+    if shutil.which(latchkey_binary) is None:
         raise MissingMaterialError(f"no latchkey at {latchkey_binary}")
     _apply_sign_in_environment(environment)
     return SignInDependencies(
@@ -92,16 +90,10 @@ def _build_sign_in_dependencies(
             latchkey=Latchkey(
                 latchkey_binary=latchkey_binary,
                 latchkey_directory=paths.latchkey_directory,
-            ),
-            screen_browser=LatchkeyScreenBrowser(
-                latchkey_executable=Path(latchkey_executable),
-                latchkey_directory=paths.latchkey_directory,
-                environment=environment,
-            ),
+            )
         ),
         runner=SubprocessLatchkeyRunner(),
         environment=environment,
-        clock=SystemClock(),
     )
 
 
