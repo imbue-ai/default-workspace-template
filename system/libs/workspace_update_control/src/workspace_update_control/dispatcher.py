@@ -167,6 +167,21 @@ _MAX_NAME_SUFFIX: Final[int] = 20
 DISPATCHER_LOG_MAX_BYTES: Final[int] = 256 * 1024
 # The chat app's create waits up to 300s for mngr, after up to 30s of not-ready retries.
 _CHAT_CREATE_TIMEOUT_SECONDS: Final[float] = 360
+# The longest the chat app takes to answer a recurrence call: the sum of its own bounds, each named below with its
+# file, plus a margin for the steps that take seconds.
+_RECURRENCE_CALL_TIMEOUT_SECONDS: Final[float] = (
+    # The messenger's not-ready retries: NOT_READY_RETRY_WINDOW_SECONDS in
+    # system/scripts/workspace_bare_scripts/message_chat.py
+    30
+    # The previous agent's stop: DESTROY_TIMEOUT_SECONDS in system/apps/chat/imbue/chat/agent_manager.py
+    + 120
+    # The next agent's create: _CREATE_TIMEOUT_SECONDS in system/apps/chat/imbue/chat/chat_handoffs.py
+    + 300
+    # The next agent taking the opening message: OPENING_ACCEPTANCE_SECONDS in
+    # system/apps/chat/imbue/chat/chat_recurrences.py
+    + 120
+    + 60
+)
 _MNGR_LIST_TIMEOUT_SECONDS: Final[float] = 180
 _MNGR_CREATE_TIMEOUT_SECONDS: Final[float] = 300
 _SHORT_COMMAND_TIMEOUT_SECONDS: Final[float] = 60
@@ -188,9 +203,13 @@ _WORKER_OOM_SCORE_ADJ: Final[int] = 600
 _HELD_AGENT_ID_KEY: Final[str] = "agent_id_held_by_update_dispatcher"
 
 # Exit statuses of the template's chat messenger: delivered, refused, and no verdict at all
-# (python's own status for a missing script, argparse's for an argument the script lacks).
+# (python's own status for a missing script, argparse's for an argument the script lacks). With
+# ``--recurrence-key``, a refusal is its own status, and no verdict means the chat app cannot be
+# connected to or has no route for recurrences: nothing started.
 _MESSAGE_CHAT_DELIVERED: Final[int] = 0
+_MESSAGE_CHAT_FAILED: Final[int] = 1
 _MESSAGE_CHAT_NO_VERDICT: Final[int] = 2
+_MESSAGE_CHAT_RECURRENCE_REFUSED: Final[int] = 9
 # ``mngr message`` delivered the message, but the agent is left on a dialog it could not resolve.
 _MNGR_MESSAGE_DELIVERED_BUT_BLOCKED: Final[int] = 7
 _SIGN_IN_REFUSALS: Final[tuple[str, ...]] = (
@@ -278,6 +297,29 @@ class DispatchedChat(NamedTuple):
     dispatched_at: float
     # '' for a dispatch that started no recurrence: a chat of its own.
     recurrence_id: str
+
+
+class RecurrenceReach(StrEnum):
+    """How far one call for the update's recurrence got."""
+
+    ANSWERED = auto()
+    # The chat app could not be reached or has no route for recurrences: nothing started.
+    NOT_TAKEN = auto()
+    # The call may have started a recurrence, and nothing said so.
+    NO_ANSWER = auto()
+
+
+# Runs a command to completion, within the given seconds, in the environment it is bound to.
+CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
+
+
+class RecurrenceCall(TypedDict):
+    """One call for the update's recurrence: how far it got, the chat app's answer, and what the messenger said."""
+
+    reach: RecurrenceReach
+    # The answer's object when ANSWERED; {} otherwise.
+    answer: dict[str, object]
+    detail: str
 
 
 class UpdateLease(TypedDict):
@@ -1239,6 +1281,55 @@ def _recurrence_answer_line(stdout: str) -> dict[str, object] | None:
     return None
 
 
+def _run_recurrence_call(
+    argv: Sequence[str], run_in_agent_environment: CommandRunner
+) -> RecurrenceCall:
+    called = run_in_agent_environment(argv, _RECURRENCE_CALL_TIMEOUT_SECONDS)
+    detail = (
+        _bounded_detail(called.stderr)
+        or "the chat messenger exited %d" % called.returncode
+    )
+    if called.returncode == _MESSAGE_CHAT_NO_VERDICT:
+        return {"reach": RecurrenceReach.NOT_TAKEN, "answer": {}, "detail": detail}
+    answer = _recurrence_answer_line(called.stdout)
+    is_answer_status = called.returncode in (
+        _MESSAGE_CHAT_DELIVERED,
+        _MESSAGE_CHAT_RECURRENCE_REFUSED,
+        _MESSAGE_CHAT_FAILED,
+    )
+    if answer is None or not is_answer_status:
+        return {"reach": RecurrenceReach.NO_ANSWER, "answer": {}, "detail": detail}
+    return {"reach": RecurrenceReach.ANSWERED, "answer": answer, "detail": detail}
+
+
+def call_for_update_recurrence(
+    attempt_id: str, message_path: str, run_in_agent_environment: CommandRunner
+) -> RecurrenceCall:
+    """Ask the chat app, through the template's messenger, to start the update as the next recurrence of its chat.
+
+    The attempt's id is both the request's id, so a repeat gets the first call's answer, and the label a chat of its
+    own is created with. No account is named, so a move the user made of the Updates chat to another account is
+    kept.
+    """
+    argv = [
+        sys.executable or "python3",
+        _MESSAGE_CHAT_SCRIPT,
+        "--recurrence-key",
+        _UPDATE_RECURRENCE_KEY,
+        "--name",
+        _UPDATE_CHAT_TITLE,
+        "--template",
+        _UPDATE_CHAT_TEMPLATE,
+        "--label",
+        "%s=%s" % (_DISPATCH_ATTEMPT_LABEL, attempt_id),
+        "--request-id",
+        attempt_id,
+    ]
+    return _run_recurrence_call(
+        argv + ["--message-file", message_path], run_in_agent_environment
+    )
+
+
 def _start_update_recurrence(
     target_ref: str, message: str, now: float, agent_environment: AgentEnvironment
 ) -> tuple[str, CreateResult | None]:
@@ -1256,33 +1347,23 @@ def _start_update_recurrence(
     )
     message_path = _write_message_file(message)
     try:
-        called = run_command(
-            [
-                sys.executable or "python3",
-                _MESSAGE_CHAT_SCRIPT,
-                "--recurrence-key",
-                _UPDATE_RECURRENCE_KEY,
-                "--name",
-                _UPDATE_CHAT_TITLE,
-                "--template",
-                _UPDATE_CHAT_TEMPLATE,
-                "--label",
-                "%s=%s" % (_DISPATCH_ATTEMPT_LABEL, attempt_id),
-                "--request-id",
-                attempt_id,
-                "--message-file",
-                message_path,
-            ],
-            _CHAT_CREATE_TIMEOUT_SECONDS,
-            env=agent_environment.variables(),
+        call = call_for_update_recurrence(
+            attempt_id,
+            message_path,
+            lambda argv, timeout_seconds: run_command(
+                argv, timeout_seconds, env=agent_environment.variables()
+            ),
         )
     finally:
         os.unlink(message_path)
-    answer = _recurrence_answer_line(called.stdout)
-    if answer is None:
-        return attempt_id, None
-    _end_dispatch_attempt()
-    return attempt_id, _result_of_recurrence_answer(answer)
+    match call["reach"]:
+        case RecurrenceReach.ANSWERED:
+            _end_dispatch_attempt()
+            return attempt_id, _result_of_recurrence_answer(call["answer"])
+        case RecurrenceReach.NOT_TAKEN | RecurrenceReach.NO_ANSWER:
+            return attempt_id, None
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult | None:

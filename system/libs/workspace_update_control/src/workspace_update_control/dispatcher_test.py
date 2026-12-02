@@ -2,8 +2,9 @@
 
 import json
 import shutil
+import subprocess
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -2138,3 +2139,31 @@ def test_a_converging_updates_chat_reads_as_an_update_in_flight(
         schedule is not None and schedule["pending_skip_reason"] == "UPDATE_IN_FLIGHT"
     )
     assert staged.chat_creates() == []
+
+
+# The longest the template's chat app can take to answer a recurrence call: the messenger's retries while the chat app
+# is not ready, the previous agent's stop, the next agent's create, and the wait for it to take the opening message.
+_CHAT_APP_LONGEST_RECURRENCE_ANSWER_SECONDS = 30 + 120 + 300 + 120
+
+
+def test_a_recurrence_call_waits_longer_than_the_chat_app_can_take_to_answer_it(
+    staged: StagedUpdateWorkspace, tmp_path: Path
+) -> None:
+    """A call cut off while the chat app is still on its way to ``started`` reads as an update that did not start."""
+    bounds: list[float] = []
+
+    def answer_started(
+        argv: Sequence[str], timeout_seconds: float
+    ) -> subprocess.CompletedProcess[str]:
+        bounds.append(timeout_seconds)
+        return subprocess.CompletedProcess(
+            list(argv), 0, stdout=json.dumps(STAGED_UPDATE_RECURRENCE) + "\n", stderr=""
+        )
+
+    call = dispatcher.call_for_update_recurrence(
+        uuid4().hex, str(tmp_path / "opening.md"), answer_started
+    )
+
+    assert call["answer"] == STAGED_UPDATE_RECURRENCE
+    assert len(bounds) == 1
+    assert bounds[0] > _CHAT_APP_LONGEST_RECURRENCE_ANSWER_SECONDS
