@@ -134,6 +134,7 @@ def test_the_read_tells_a_run_under_way_from_the_run_record_and_the_observers_li
         "chat_agent_name": "Update-to-v0110",
         "chat_id": "chat-of-the-update",
         "is_chat_gone": False,
+        "recurrence_id": "",
         "started_by": None,
         "target_ref": "",
         "override_ref": "",
