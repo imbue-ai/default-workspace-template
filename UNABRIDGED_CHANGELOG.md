@@ -4,6 +4,12 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-01
+
+### system
+
+`tk ls` (and `tk list`, `tk edit`, `tk query`) works in workspaces. tk runs those commands only as plugins (`ticket-<cmd>` programs on PATH), and the build and the `ensure_tk_on_path.sh` SessionStart hook linked only the core `ticket` script, so `tk ls` failed with `Unknown command: ls` although AGENTS.md tells agents to use it. The build now links every vendored plugin into `/usr/local/bin`, and the hook links any plugin missing from PATH into `~/.local/bin`, which fixes workspaces built before this change.
+
 ## 2026-11-29
 
 ### .agents
