@@ -467,7 +467,10 @@ def test_a_request_that_reads_the_new_channels_version_cancels_the_schedule_arme
     assert staged.read_state("schedule-origin.json") is None
 
     # The window is open, and the dispatcher's minute starts nothing for the channel left.
-    assert control.cancel_schedule_armed_for_a_channel_left(_INSIDE_THE_WINDOW + 60) is False
+    assert (
+        control.cancel_schedule_armed_for_a_channel_left(_INSIDE_THE_WINDOW + 60)
+        is False
+    )
     staged.tick(_INSIDE_THE_WINDOW + 60)
 
     assert staged.chat_creates() == []
