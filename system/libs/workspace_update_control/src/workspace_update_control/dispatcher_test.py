@@ -1664,6 +1664,18 @@ def test_a_lease_with_a_recurrence_id_is_held_only_while_an_unarchived_agent_of_
     assert dispatcher.is_update_lease_held(agents, AgentEnvironment()) is is_held
 
 
+def test_a_lease_of_a_recurrence_between_two_of_its_agents_counts_as_held(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its chat is switching agents, as a run between agents is in flight: the next agent carries the lease on."""
+    staged.write_lease("w-1", _held_by("Updates"), recurrence_id=_RUN_RECURRENCE_ID)
+    retiring = _listed(
+        "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+    )
+
+    assert dispatcher.is_update_lease_held([retiring], AgentEnvironment()) is True
+
+
 @pytest.mark.parametrize(
     ("record", "is_closed_out"),
     [
