@@ -53,6 +53,7 @@ from typing import Final, TypedDict, assert_never
 from workspace_update_control.protocol import (
     ARCHIVED_AT_LABEL,
     LAST_DISPATCH_FILE_PATH,
+    LEASE_RECURRENCE_ID_KEY,
     NO_BACKUP_NOTE,
     OLD_STEP_ONE_INSTRUCTION,
     OLD_STEP_TWO_INSTRUCTION_TEMPLATE,
@@ -62,6 +63,7 @@ from workspace_update_control.protocol import (
     OUTCOME_NEEDS_SIGN_IN,
     OVERRIDE_NOTE_TEMPLATE,
     PINNED_NOTE_TEMPLATE,
+    RECURRENCE_ID_ARGUMENT,
     RECURRENCE_ID_LABEL,
     RUN_RECORD_PATH,
     RUN_RECORD_RECURRENCE_ID_FIELD,
@@ -788,6 +790,11 @@ def _lease_holders(lease: UpdateLease) -> set[str]:
     if creator:
         holders.add(creator)
     return holders
+
+
+def _lease_recurrence_id(lease: UpdateLease) -> str:
+    """The recurrence tk stamped on the lease, from its creator's environment; '' for a lease with none."""
+    return lease["frontmatter"].get(LEASE_RECURRENCE_ID_KEY) or ""
 
 
 def is_update_lease_held(
@@ -1607,7 +1614,11 @@ def _send_to_chat(
 def _record_stuck_verdict(
     run: Mapping[str, object], detail: str, agent_environment: AgentEnvironment
 ) -> bool:
-    """Record STUCK on the run through the template's own recorder, the record's one writer; whether it landed."""
+    """Record STUCK on the run through the template's own recorder, the record's one writer; whether it landed.
+
+    A record with a recurrence id is named by it, so the recorder writes nothing over a newer run's record.
+    """
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
     recorded = run_command(
         [
             sys.executable or "python3",
@@ -1619,7 +1630,8 @@ def _record_stuck_verdict(
             str(run.get("chat_agent_name")),
             "--detail",
             detail,
-        ],
+        ]
+        + ([RECURRENCE_ID_ARGUMENT, recurrence_id] if recurrence_id else []),
         _SHORT_COMMAND_TIMEOUT_SECONDS,
         env=agent_environment.variables(),
     )
@@ -1631,17 +1643,35 @@ def _record_stuck_verdict(
     return recorded.returncode == 0
 
 
+def _is_lease_of_run(
+    lease: UpdateLease, run: Mapping[str, object], lead: Mapping[str, str]
+) -> bool:
+    """Whether the gone run took the lease: by its recurrence id when its record has one, else by its lead, through
+    the creator tk stamped or the lease's own words.
+
+    In the Updates chat every lease says ``Held by Updates``, so the match by holders never reaches a lease of
+    a recurrence.
+    """
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    if recurrence_id:
+        return _lease_recurrence_id(lease) == recurrence_id
+    return not _lease_recurrence_id(lease) and bool(
+        _lease_holders(lease) & _agent_identities(lead)
+    )
+
+
 def _release_leases_of(
-    lead: Mapping[str, str], agent_environment: AgentEnvironment
+    run: Mapping[str, object],
+    lead: Mapping[str, str],
+    agent_environment: AgentEnvironment,
 ) -> None:
-    """Close the update leases the gone lead created, matched by the creator tk stamped or the lease's own words."""
-    owners = _agent_identities(lead)
+    """Close the update leases the gone run took."""
     tk = (
         shutil.which("tk", path=agent_environment.variables().get("PATH"))
         or "system/vendor/tk/ticket"
     )
     for lease in _open_update_leases(agent_environment):
-        if not _lease_holders(lease) & owners:
+        if not _is_lease_of_run(lease, run, lead):
             continue
         closed = run_command(
             [
@@ -1702,7 +1732,7 @@ def close_out_run(
             "stopped worker %s, keeping its branch: exit %d"
             % (worker_name, stopped.returncode)
         )
-    _release_leases_of(lead, agent_environment)
+    _release_leases_of(run, lead, agent_environment)
     write_log_line("closed out run %s: its lead is gone" % lead_name)
 
 

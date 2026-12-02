@@ -1505,3 +1505,40 @@ def test_a_run_none_of_whose_agents_is_listed_is_closed_out(
     staged.tick(_IN_WINDOW)
 
     assert len(staged.tool_calls("update_self.py")) == 1
+
+
+def test_closing_out_a_run_with_a_recurrence_id_closes_only_its_own_leases_and_names_its_record(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The next update's lease says ``Held by Updates`` too, and stays open, as does one with no recurrence id."""
+    staged.write_state("run.json", {**_RUN_WITH_ID, "worker_agent_name": _WORKER})
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates-archived", "STOPPED"),
+                "chat_id": _UPDATES_CHAT_ID,
+                "recurrence_id": _RUN_RECURRENCE_ID,
+                "archived_at": "1",
+            },
+            {
+                **listed_agent("Updates", "RUNNING"),
+                "chat_id": _UPDATES_CHAT_ID,
+                "recurrence_id": "recurrence-agent-next",
+            },
+        ]
+    )
+    staged.write_lease("w-1", _held_by("Updates"), recurrence_id=_RUN_RECURRENCE_ID)
+    staged.write_lease(
+        "w-2", _held_by("Updates"), recurrence_id="recurrence-agent-next"
+    )
+    staged.write_lease("w-3", _held_by("Updates"))
+
+    staged.tick(_IN_WINDOW)
+
+    recorded = staged.tool_calls("update_self.py")
+    assert [call[:5] for call in recorded] == [
+        ["run-status", "verdict", "STUCK", "--chat", "Updates"]
+    ]
+    assert recorded[0][recorded[0].index("--recurrence-id") + 1] == _RUN_RECURRENCE_ID
+    closes = [call[1] for call in staged.recorded_calls() if call[:1] == ["close"]]
+    assert closes == ["w-1"]
