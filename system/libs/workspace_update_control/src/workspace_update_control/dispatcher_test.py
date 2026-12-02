@@ -1630,3 +1630,55 @@ def test_a_close_out_goes_ahead_only_while_the_record_carries_its_runs_recurrenc
     dispatcher.close_out_run(_RUN_WITH_ID, [], AgentEnvironment())
 
     assert len(staged.tool_calls("update_self.py")) == (1 if is_closed_out else 0)
+
+
+@pytest.mark.parametrize(
+    ("later_name", "later_recurrence_id", "reminder_count"),
+    [
+        # The run's own record, rewritten under the chat's new name: its idle ticks carry on.
+        ("my-updates", _RUN_RECURRENCE_ID, 1),
+        # Another recurrence's record, under the same name and start: its idle ticks start over.
+        ("Updates", "recurrence-agent-other", 0),
+    ],
+    ids=("the_same_recurrence_renamed", "another_recurrence"),
+)
+def test_the_watchdog_counts_a_runs_idle_ticks_by_its_recurrence_id(
+    staged: StagedUpdateWorkspace,
+    later_name: str,
+    later_recurrence_id: str,
+    reminder_count: int,
+) -> None:
+    staged.write_state("run.json", _RUN_WITH_ID)
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "WAITING", _LEAD_ID),
+                "recurrence_id": _RUN_RECURRENCE_ID,
+            }
+        ]
+    )
+    staged.tick(_IN_WINDOW)
+    staged.tick(_IN_WINDOW + 60)
+    staged.write_state(
+        "run.json",
+        {
+            **_RUN_WITH_ID,
+            "chat_agent_name": later_name,
+            "recurrence_id": later_recurrence_id,
+        },
+    )
+    staged.set_agents(
+        [
+            {
+                **listed_agent(later_name, "WAITING", _LEAD_ID),
+                "recurrence_id": later_recurrence_id,
+            }
+        ]
+    )
+
+    staged.tick(_IN_WINDOW + 120)
+
+    reminders = [
+        call for call in staged.tool_calls("message_chat.py") if call[1:2] == ["-m"]
+    ]
+    assert len(reminders) == reminder_count
