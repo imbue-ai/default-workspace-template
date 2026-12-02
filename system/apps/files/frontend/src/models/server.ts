@@ -80,7 +80,8 @@ export function downloadUrlOf(path: string, isFolder: boolean): string {
   return `${urlOf(path)}?${isFolder ? "zip" : "download"}`;
 }
 
-async function failureOf(response: Response, what: string): Promise<ServerError> {
+/** What the server said in refusing, as an error that starts with `what`. */
+export async function failureOf(response: Response, what: string): Promise<ServerError> {
   let detail: string;
   try {
     detail = (await response.text()).trim();
