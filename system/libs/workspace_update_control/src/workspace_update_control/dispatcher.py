@@ -120,6 +120,8 @@ _AGENT_ENV_WRAPPERS: Final[tuple[str, ...]] = (
 _HOST_ENV_FILE: Final[str] = "/home/user/.mngr/env"
 _LOCAL_SETTINGS_PATH: Final[str] = ".mngr/settings.local.toml"
 _ACCOUNT_RESOLVER_SCRIPT: Final[str] = "system/scripts/default_account_args.py"
+# The label under which the chat app names the workspace's default account in the local settings' create labels.
+_ACCOUNT_LABEL: Final[str] = "account"
 _TICKETS_DIR_DEFAULT: Final[str] = "data/.tickets"
 _MNGR_LIST_FIELD_SEPARATOR: Final[str] = "|"
 _MNGR_LIST_FIELDS: Final[tuple[str, ...]] = (
@@ -750,15 +752,30 @@ def is_cron_available(live_cron_dir: str) -> bool:
     ) and os.path.isdir(live_cron_dir)
 
 
-def _do_local_settings_name_a_create_type() -> bool:
+def _local_create_settings() -> dict[str, object]:
+    """The ``[commands.create]`` table of the workspace's local settings, which the chat app writes; {} for none."""
     try:
         with open(_LOCAL_SETTINGS_PATH, "rb") as handle:
             settings = tomllib.load(handle)
     except (OSError, ValueError):
-        return False
+        return {}
     create = settings.get("commands", {}).get("create", {})
-    agent_type = create.get("type") if isinstance(create, dict) else None
+    return as_json_object(create) or {}
+
+
+def _do_local_settings_name_a_create_type() -> bool:
+    agent_type = _local_create_settings().get("type")
     return isinstance(agent_type, str) and bool(agent_type)
+
+
+def _local_settings_default_account_id() -> str:
+    """The workspace's default account, as the chat app names it in the create's ``account=`` label; '' for none."""
+    labels = _local_create_settings().get("label__extend")
+    for label in labels if isinstance(labels, list) else []:
+        key, separator, value = str(label).partition("=")
+        if separator and key == _ACCOUNT_LABEL:
+            return value
+    return ""
 
 
 def _is_create_gated_on_an_account() -> bool:
@@ -1316,7 +1333,9 @@ def call_for_update_recurrence(
 
     The attempt's id is both the request's id, so a repeat gets the first call's answer, and the label a chat of its
     own is created with. No account is named, so a move the user made of the Updates chat to another account is
-    kept.
+    kept; only when that account was signed out is the call made once more on the workspace's default account,
+    which moves the chat to it. A refusal is not kept, so the same request id makes that a new call, and its answer
+    is final.
     """
     argv = [
         sys.executable or "python3",
@@ -1332,8 +1351,19 @@ def call_for_update_recurrence(
         "--request-id",
         attempt_id,
     ]
-    return _run_recurrence_call(
+    call = _run_recurrence_call(
         argv + ["--message-file", message_path], run_in_agent_environment
+    )
+    is_signed_out = (
+        call["answer"].get("outcome") == "refused"
+        and call["answer"].get("reason") == "signed_out"
+    )
+    account_id = _local_settings_default_account_id() if is_signed_out else ""
+    if not account_id:
+        return call
+    return _run_recurrence_call(
+        argv + ["--account", account_id, "--message-file", message_path],
+        run_in_agent_environment,
     )
 
 

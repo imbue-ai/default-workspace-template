@@ -1586,3 +1586,39 @@ def test_an_update_the_updates_chat_cannot_take_gets_a_chat_of_its_own(
         "CREATED",
         STAGED_CREATED_CHAT["name"],
     )
+
+
+_SIGNED_OUT = recurrence_answer(
+    reason="signed_out", detail="The chat's account is signed out."
+)
+
+
+@pytest.mark.parametrize(
+    ("second_answer", "outcome"),
+    [
+        (recurrence_answer(**STAGED_UPDATE_RECURRENCE), "CREATED"),
+        (_SIGNED_OUT, "NEEDS_SIGN_IN"),
+    ],
+    ids=("started", "signed_out_again"),
+)
+def test_a_signed_out_updates_chat_is_asked_once_more_on_the_workspaces_default_account(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    second_answer: ScriptedToolAnswer,
+    outcome: str,
+) -> None:
+    """The repeat names the default account the chat app wrote into the workspace's settings, and its answer is
+    final."""
+    staged = stage_update_workspace(
+        tmp_path, monkeypatch, default_account_id="acct-default"
+    )
+    staged.script_update_recurrence([_SIGNED_OUT, second_answer])
+
+    _start(staged)
+
+    assert _last_start(staged)["outcome"] == outcome
+    first, second = staged.recurrence_calls()
+    assert _flag(first, "--account") is None
+    assert _flag(second, "--account") == "acct-default"
+    assert _flag(second, "--request-id") == _flag(first, "--request-id")
+    assert staged.chat_creates() == []
