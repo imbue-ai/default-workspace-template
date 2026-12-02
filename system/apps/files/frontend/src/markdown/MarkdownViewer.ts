@@ -4,7 +4,7 @@
  * Why a frame with no origin and no network (`viewerFrame/`): a markdown file is text nobody vouches for (an agent may
  * have fetched it from the web), drawing it means turning it into HTML, and the Files origin can read, change and
  * delete the whole workspace. So this page alone talks to the Files server and follows links (`session.ts`), and the
- * frame gets the file's text, and the page's look, by message.
+ * frame gets the file's text, the page's look, and the bytes of the pictures it shows, by message.
  */
 
 import m from "mithril";
@@ -60,6 +60,7 @@ export function MarkdownViewer(): m.Component<MarkdownViewerAttrs> {
         send: (message, transfer) => frame?.post(message, transfer),
         loadCode: () => frameCodeOf(viewerCodeUrl, "Couldn't load the markdown viewer"),
         theme: () => themeValuesOf(document),
+        fetch: (url, init) => fetch(url, init),
         followLink,
         onChange: () => m.redraw(),
       });

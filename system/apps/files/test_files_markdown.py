@@ -4,6 +4,7 @@ The page draws the file in a frame of its own that has no origin and no network,
 frame to read what it drew.
 """
 
+import base64
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -36,6 +37,18 @@ Some **bold** words and a [link out](https://example.com/docs).
 total = 1 + 2
 ```
 """
+
+# A one-pixel PNG, and a 40 by 30 SVG of a filled rectangle.
+_PIXEL_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+)
+_RECTANGLE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>'
+
+# Whether the frame's picture described as ``alt`` has been drawn from bytes.
+_PICTURE_DRAWN_JS = """(alt) => {
+    const picture = Array.from(document.images).find((image) => image.alt === alt);
+    return picture !== undefined && picture.complete && picture.naturalWidth > 0;
+}"""
 
 _FILLER = "\n\n".join(f"Paragraph {number} of the filler, here to make the page scroll." for number in range(80))
 
@@ -193,3 +206,32 @@ def test_the_markdown_frame_wears_the_pages_look_and_follows_a_change_of_it(
 
     page.evaluate("document.documentElement.style.setProperty('--c-text-primary', 'rgb(1, 2, 3)')")
     frame.wait_for_function("() => getComputedStyle(document.querySelector('p')).color === 'rgb(1, 2, 3)'")
+
+
+def test_a_markdown_file_draws_the_workspaces_pictures_and_says_why_it_shows_no_others(
+    open_files_page: OpenFilesPage, files_root: Path, files_origin: str
+) -> None:
+    (files_root / "report" / "charts").mkdir(parents=True)
+    (files_root / "report" / "charts" / "q4.png").write_bytes(_PIXEL_PNG)
+    (files_root / "logo.svg").write_text(_RECTANGLE_SVG)
+    (files_root / "report" / "summary.md").write_text(
+        "![Quarterly chart](charts/q4.png)\n\n"
+        "![The logo](/logo.svg)\n\n"
+        "![The logo again](file:///logo.svg)\n\n"
+        "![Revenue](https://example.com/revenue.png)\n\n"
+        "![](charts/gone.png)\n"
+    )
+    page = open_files_page("/notes.txt?view")
+    asked: list[str] = []
+    page.on("request", lambda request: asked.append(request.url))
+    page.goto(f"{files_origin}/report/summary.md?view")
+    frame = _drawn_markdown(page)
+
+    for alt in ("Quarterly chart", "The logo", "The logo again"):
+        frame.wait_for_function(_PICTURE_DRAWN_JS, arg=alt)
+    assert frame.evaluate("Array.from(document.images).find((image) => image.alt === 'The logo').naturalWidth") == 40
+    expect(frame.locator(".markdown-picture-refused")).to_have_text(
+        ["Revenue: pictures from the web aren't shown here.", "gone.png: this picture isn't there."]
+    )
+    assert f"{files_origin}/report/charts/q4.png" in asked
+    assert not [url for url in asked if "example.com" in url], asked

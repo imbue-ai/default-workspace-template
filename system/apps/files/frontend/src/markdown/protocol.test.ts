@@ -20,6 +20,18 @@ describe("what the markdown frame may say to the page", () => {
     expect(readFrameMessage({ type: "link", href: "x".repeat(8193), isNewWindow: false })).toBeNull();
   });
 
+  it("takes a request for a picture's bytes, by a whole-number id and the address the file wrote", () => {
+    expect(readFrameMessage({ type: "picture", id: 3, source: "charts/q4.png" })).toEqual({
+      type: "picture",
+      id: 3,
+      source: "charts/q4.png",
+    });
+    expect(readFrameMessage({ type: "picture", id: 1.5, source: "a.png" })).toBeNull();
+    expect(readFrameMessage({ type: "picture", id: -1, source: "a.png" })).toBeNull();
+    expect(readFrameMessage({ type: "picture", id: 1, source: null })).toBeNull();
+    expect(readFrameMessage({ type: "picture", id: 1, source: "x".repeat(8193) })).toBeNull();
+  });
+
   it("takes nothing else", () => {
     expect(readFrameMessage(null)).toBeNull();
     expect(readFrameMessage("ready")).toBeNull();

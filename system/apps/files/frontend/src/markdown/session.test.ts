@@ -5,8 +5,18 @@ import { MarkdownSession, type MarkdownSessionOptions } from "./session";
 
 const THEME = { "--c-text-primary": "#202020", "--c-accent": "#2f6b4f" };
 
+/** A Files server holding one picture, at /home/user/workspace/notes/charts/q4.png. */
+function serverFetch() {
+  return vi.fn(async (url: string) =>
+    url === "/home/user/workspace/notes/charts/q4.png"
+      ? new Response(Uint8Array.of(1, 2, 3), { headers: { "Content-Type": "image/png" } })
+      : new Response("There's nothing here.", { status: 404 }),
+  );
+}
+
 function sessionOver(options: Partial<MarkdownSessionOptions> = {}) {
   const sent: PageMessage[] = [];
+  const transfers: Transferable[][] = [];
   const followLink = vi.fn();
   const onChange = vi.fn();
   const session = new MarkdownSession({
@@ -14,14 +24,18 @@ function sessionOver(options: Partial<MarkdownSessionOptions> = {}) {
     text: "# Plan\n",
     origin: "http://files.localhost:8300",
     fragment: "",
-    send: (message) => sent.push(message),
+    send: (message, transfer = []) => {
+      sent.push(message);
+      transfers.push(transfer);
+    },
     loadCode: async () => "viewer code",
     theme: () => THEME,
+    fetch: serverFetch(),
     followLink,
     onChange,
     ...options,
   });
-  return { session, sent, followLink, onChange };
+  return { session, sent, transfers, followLink, onChange };
 }
 
 describe("a markdown file's session with its frame", () => {
@@ -91,6 +105,41 @@ describe("a markdown file's session with its frame", () => {
       ["https://example.com/docs", false],
       ["slack://open", true],
     ]);
+  });
+
+  it("answers a picture of the workspace with its bytes, handed over rather than copied", async () => {
+    const { session, sent, transfers } = sessionOver();
+    await session.receive({ type: "ready" });
+    await session.receive({ type: "picture", id: 7, source: "charts/q4.png" });
+    const answer = sent[sent.length - 1];
+    if (answer.type !== "picture-data") throw new Error(`sent ${answer.type}`);
+    expect(answer.id).toBe(7);
+    expect(new Uint8Array(answer.bytes)).toEqual(Uint8Array.of(1, 2, 3));
+    expect(answer.mediaType).toBe("image/png");
+    expect(transfers[transfers.length - 1]).toEqual([answer.bytes]);
+  });
+
+  it("refuses a picture from the web without reading it, one that leads nowhere, and one that isn't there", async () => {
+    const fetch = serverFetch();
+    const { session, sent } = sessionOver({ fetch });
+    await session.receive({ type: "ready" });
+    await session.receive({ type: "picture", id: 1, source: "https://example.com/q4.png" });
+    await session.receive({ type: "picture", id: 2, source: "javascript:alert(1)" });
+    expect(fetch).not.toHaveBeenCalled();
+    await session.receive({ type: "picture", id: 3, source: "charts/gone.png" });
+    expect(sent.slice(2)).toEqual([
+      { type: "picture-refused", id: 1, refusal: "elsewhere" },
+      { type: "picture-refused", id: 2, refusal: "unreadable" },
+      { type: "picture-refused", id: 3, refusal: "missing" },
+    ]);
+  });
+
+  it("reads no picture before the viewer has the document", async () => {
+    const fetch = serverFetch();
+    const { session, sent } = sessionOver({ fetch });
+    await session.receive({ type: "picture", id: 1, source: "charts/q4.png" });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
   });
 
   it("follows no link that leads nowhere", async () => {

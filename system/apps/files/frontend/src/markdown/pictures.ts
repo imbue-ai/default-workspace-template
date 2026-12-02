@@ -1,0 +1,63 @@
+/**
+ * Reading a picture a markdown file shows, for its frame, which can read nothing itself: only a file the Files server
+ * serves (the workspace's, or a computer's share), only by a name that is a picture's, and no more of it than a
+ * picture would hold.
+ */
+
+import { hasImageThumbnail } from "../models/fileKinds";
+import { nameOf } from "../models/paths";
+import { urlOf } from "../models/server";
+import type { PictureRefusal } from "./protocol";
+
+type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** The most of one picture the page reads: far past a chart or a photo, well short of a file that would only fill
+ *  the frame's memory. */
+export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
+
+export type PictureAnswer =
+  { readonly bytes: ArrayBuffer; readonly mediaType: string } | { readonly refusal: PictureRefusal };
+
+export async function readPicture(path: string, fetchFn: Fetch): Promise<PictureAnswer> {
+  if (!hasImageThumbnail(nameOf(path))) return { refusal: "not-a-picture" };
+  try {
+    const response = await fetchFn(urlOf(path));
+    if (response.status === 404) return { refusal: "missing" };
+    if (!response.ok) return { refusal: "unreadable" };
+    if (Number(response.headers.get("Content-Length") ?? "0") > MAX_PICTURE_BYTES) {
+      void response.body?.cancel();
+      return { refusal: "too-large" };
+    }
+    const bytes = await bytesUpTo(response, MAX_PICTURE_BYTES);
+    if (bytes === null) return { refusal: "too-large" };
+    const mediaType = (response.headers.get("Content-Type") ?? "").split(";")[0].trim();
+    return { bytes, mediaType: mediaType.startsWith("image/") ? mediaType : "" };
+  } catch {
+    return { refusal: "unreadable" };
+  }
+}
+
+/** A response's body, or null once it runs past `limit` bytes, which stops the read there. */
+async function bytesUpTo(response: Response, limit: number): Promise<ArrayBuffer | null> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return new ArrayBuffer(0);
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes.buffer;
+}

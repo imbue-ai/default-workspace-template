@@ -1,18 +1,26 @@
 /**
  * The markdown viewer inside its frame (see `viewerFrame/frameDocument.ts`): it draws the document the page sends
- * (`render.ts`) in the page's own look, follows a link within the document itself, and hands every other link to the
- * page, which alone may go anywhere: the frame has no origin and no network.
+ * (`render.ts`) in the page's own look, with the pictures the page hands it (`pictures.ts`), follows a link within the
+ * document itself, and hands every other link to the page, which alone may go anywhere: the frame has no origin and
+ * no network.
  *
  * Built as a self-contained classic script, which the frame's bootstrap runs from a `blob:` URL.
  */
 
 import type { FrameMessage, PageMessage, ThemeValues } from "../protocol";
-import { renderMarkdown } from "./render";
+import { FramePictures } from "./pictures";
+import { renderMarkdown, type Rendered } from "./render";
 import styles from "./markdown.css?inline";
 
 function post(message: FrameMessage): void {
   parent.postMessage(message, "*");
 }
+
+const pictures = new FramePictures({
+  ask: (id, source) => post({ type: "picture", id, source }),
+  urlOf: (blob) => URL.createObjectURL(blob),
+  revoke: (url) => URL.revokeObjectURL(url),
+});
 
 const style = document.createElement("style");
 style.textContent = styles;
@@ -50,12 +58,15 @@ function goTo(fragment: string): void {
 }
 
 function show(text: string, fragment: string): void {
+  let rendered: Rendered;
   try {
-    article.replaceChildren(renderMarkdown(text).fragment);
+    rendered = renderMarkdown(text);
   } catch {
     post({ type: "failed" });
     return;
   }
+  article.replaceChildren(rendered.fragment);
+  pictures.ask(rendered.images);
   post({ type: "shown" });
   if (fragment !== "") goTo(fragment);
 }
@@ -69,6 +80,12 @@ addEventListener("message", (event: MessageEvent) => {
       return;
     case "render":
       show(message.text, message.fragment);
+      return;
+    case "picture-data":
+      pictures.show(message.id, message.bytes, message.mediaType);
+      return;
+    case "picture-refused":
+      pictures.refuse(message.id, message.refusal);
       return;
   }
 });

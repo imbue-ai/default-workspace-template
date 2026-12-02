@@ -236,7 +236,12 @@ as any link in the page is (the app contract's link rule). A markdown file is te
 nobody vouches for, and drawing it means turning it into HTML, so it is drawn in a
 viewer frame as a PDF is: the page reads the text, as it does for any text file,
 hands it over by message (`protocol.ts`), and resolves every link the frame hands
-back itself (`references.ts`). The Edit icon opens the text in the editor, as for
+back itself (`references.ts`). The frame cannot read a picture either, so the page
+reads each one the file shows that Files serves (by a path relative to the file, an
+absolute path, or a `file:` URL; only a name that is a picture's, and at most
+20 MB: `pictures.ts`) and hands over its bytes; a picture on the web is not
+fetched, and it, like one that is missing or too large, shows its description and
+why it isn't shown in its place. The Edit icon opens the text in the editor, as for
 any text file, and Done there shows it formatted again.
 
 ## Opening a linked file or folder
@@ -279,4 +284,6 @@ page shows after under half of it is read.
 test: a document drawn formatted, Edit showing its text and Done showing it drawn
 again, the markdown frame's lack of an origin and of the network, a file's own
 script never running, links within a document, to another file's heading, and out
-of the document to the shell, and the frame wearing the page's theme as it changes.
+of the document to the shell, the frame wearing the page's theme as it changes, and
+the workspace's pictures drawn while one from the web, and one missing, say why
+they are not.

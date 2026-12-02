@@ -198,6 +198,16 @@ img {
   box-sizing: content-box;
 }
 
+/* A picture the page did not hand over: its description, and why it isn't shown. */
+.markdown-picture-refused {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: var(--font-size-helper, 12px);
+  color: var(--c-text-secondary, #666666);
+  border: 1px dashed var(--c-border, #e4e3df);
+  border-radius: var(--radius-md, 6px);
+}
+
 summary {
   cursor: pointer;
 }
