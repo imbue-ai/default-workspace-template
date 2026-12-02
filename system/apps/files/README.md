@@ -205,9 +205,10 @@ view (a field to jump to another), the page count, and the zoom (out, fit to wid
 in); a pinch or Ctrl+scroll zooms around the pointer, as on an image. A link within
 the document moves within it, and a link out of it is followed as any link in the
 page is (the app contract's link rule). PDF.js parses bytes nobody vouches for, and
-the Files origin can change the whole workspace, so PDF.js runs in a frame
-sandboxed with `allow-scripts` alone, which has no origin, under a policy that
-reaches no network (`frameDocument.ts`), and never runs a PDF's own JavaScript. The
+the Files origin can change the whole workspace, so PDF.js runs in a viewer frame
+(`frontend/src/viewerFrame/`): sandboxed with `allow-scripts` alone, which has no
+origin, under a policy that reaches no network (`viewerFrame/frameDocument.ts`, with
+what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript. The
 page alone talks to the server (`session.ts`): it reads the file in ranges
 (`ranges.ts`: its length from the first answer's `Content-Range`, each later range
 of that same version, by `If-Range`), so a large PDF's first page shows without
