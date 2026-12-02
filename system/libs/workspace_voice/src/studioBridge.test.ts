@@ -78,4 +78,55 @@ describe("findStudioVoiceBridge", () => {
     expect(findStudioVoiceBridge(plainTop)).toBeNull();
     expect(findStudioVoiceBridge(frame(undefined, frame(undefined, plainTop)))).toBeNull();
   });
+
+  /** A window of another origin: a page may read which window is its parent, and nothing else of it. */
+  function crossOriginFrame(parent?: object): object {
+    const made = {};
+    Object.defineProperty(made, "imbueStudioVoice", {
+      get: () => {
+        throw new Error("Blocked a frame from accessing a cross-origin frame.");
+      },
+    });
+    Object.defineProperty(made, "parent", { value: parent ?? made });
+    return made;
+  }
+
+  it("takes a window of another origin for one with no bridge, and looks on past it", () => {
+    const top = frame(bridgeOf("the top window"));
+    expect(findStudioVoiceBridge(frame(undefined, crossOriginFrame(top)))).toBe(top.imbueStudioVoice);
+    // The page of a shared workspace in a browser: every window above it is another origin's.
+    expect(findStudioVoiceBridge(frame(undefined, crossOriginFrame(crossOriginFrame())))).toBeNull();
+  });
+
+  it("passes over what is not a bridge it can read, on the page or on the way up", () => {
+    const top = frame(bridgeOf("the top window"));
+    const newer = { version: 2, describe: describeService, connect };
+    expect(findStudioVoiceBridge(frame(undefined, frame(newer, top)))).toBe(top.imbueStudioVoice);
+    expect(findStudioVoiceBridge(frame("not a bridge", top))).toBe(top.imbueStudioVoice);
+    expect(findStudioVoiceBridge(frame(newer))).toBeNull();
+  });
+
+  it("stops where there is no parent to be read", () => {
+    // A realm that is no window at all, and a window whose parent is gone.
+    expect(findStudioVoiceBridge({})).toBeNull();
+    expect(findStudioVoiceBridge({ parent: null })).toBeNull();
+    expect(findStudioVoiceBridge(undefined)).toBeNull();
+    const unreadable = Object.defineProperty({}, "parent", {
+      get: () => {
+        throw new Error("not for this page");
+      },
+    });
+    expect(findStudioVoiceBridge(unreadable)).toBeNull();
+  });
+
+  it("gives up on a chain longer than any page is nested in, rather than follow one that might never end", () => {
+    let deep: Record<string, unknown> = frame(bridgeOf("a window a hundred up"));
+    for (let depth = 0; depth < 100; depth += 1) deep = frame(undefined, deep);
+    expect(findStudioVoiceBridge(deep)).toBeNull();
+    // Deeper than pages are nested in practice is still well within reach.
+    let nested: Record<string, unknown> = frame(bridgeOf("a window ten up"));
+    const far = nested.imbueStudioVoice;
+    for (let depth = 0; depth < 10; depth += 1) nested = frame(undefined, nested);
+    expect(findStudioVoiceBridge(nested)).toBe(far);
+  });
 });
