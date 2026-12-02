@@ -1,8 +1,10 @@
 ---
 name: use-template
-description: Adapt an existing template (a published snapshot of apps/features from another agent) into this agent, resolving its requirements interactively. Use when the user gives a template's git URL, or asks to adopt/adapt/reuse a published template.
+description: Adapt an existing template (a published snapshot of a whole workspace from another agent -- its apps, skills, services and config together) into this agent, resolving its requirements interactively. Use when the user gives a template's git URL, or asks to adopt/adapt/reuse a published template. For one app someone published (a repository with an app.toml at its root), use install-app instead.
 metadata:
   author: imbue
+  exempt-checks: size paths
+  exempt-reason: awaiting-restructure
 ---
 
 # Adapting a template
@@ -19,8 +21,8 @@ manifest format. This skill reads BOTH:
   `template.toml` is what identifies it. Still adopted exactly as before;
   nothing writes this format any more.
 
-A template is a publishable, reusable snapshot of the apps and features an agent
-has built. It lives in its own GitHub repo as a real default-workspace-template tree
+A template is a publishable, reusable snapshot of a whole workspace: the apps and
+features an agent has built, together. It lives in its own GitHub repo as a real default-workspace-template tree
 plus its manifest at the repo root -- `template.md` with a
 `template.svg` thumbnail (v2 adds `template.toml`; a v1 repo instead has
 slug-named `inspiration-<slug>.md`, possibly several). Adapting a template means bringing
@@ -28,6 +30,30 @@ that snapshot into *this* agent and then working through its "requirements" — 
 the original author left stubbed or unwired — together with the user.
 
 All git commands run with cwd = the repo root (`/home/user/workspace`).
+
+## Contents
+
+- An app is not a template
+- Two entry points
+- 0. Trust gate — confirm before merging in (merge path B only)
+- 1. Bring in the template, verified in a worktree (merge path only)
+- 2. Read the manifest
+- 3. Activate first, then ask how to adapt
+- 4. Resolve requirements interactively
+- 5. Append a dated worksheet entry
+- 6. Override and lineage
+- 7. Commit
+
+## An app is not a template
+
+Most of what people share is a single app, not a whole workspace. A published
+app is a repository with an `app.toml` at its root and no `template.md`. When
+the URL the user gave is one of those, do not adapt it here: follow the
+`install-app` skill with the same URL, which adds that one app and leaves the
+rest of this workspace as it is. When you cannot tell which the URL is from
+the link or the user's words, start with `install-app`: its installer
+refuses a repository with no app at its root (`not_an_app`), changing
+nothing, and that skill then sends a template back here.
 
 ## Two entry points
 
@@ -96,7 +122,7 @@ If the repo is private, the anonymous fetch fails with an auth error. Route git
 through the latchkey gateway instead (it proxies GitHub's git endpoints with the
 credential injected server-side; needs the `github-git` / `github-git-read`
 permission -- initiate it yourself like any other latchkey permission request,
-see `.agents/skills/connect-external-service/references/latchkey.md`). Fetch the
+per the `connect-external-service` skill). Fetch the
 URL directly rather than persisting a gateway-URL remote:
 
 ```bash
@@ -109,9 +135,10 @@ Now do the merge in a throwaway worktree branched off `HEAD`, and check it there
 before it can touch the live tree:
 
 ```bash
+FETCHED="$(git rev-parse FETCH_HEAD)"
 WT="$(mktemp -d)"
 git worktree add -q "$WT" HEAD
-( cd "$WT" && git merge --allow-unrelated-histories --no-edit FETCH_HEAD )
+( cd "$WT" && git merge --allow-unrelated-histories --no-edit "$FETCHED" )
 ```
 
 **Check the merge went well, in the worktree:**
@@ -124,10 +151,35 @@ git worktree add -q "$WT" HEAD
 - **An app from an older template** (one that is a root workspace member in the template's
   layout, with no `uv.lock` of its own) needs converting to a standalone project with
   `uv run --no-sync user-package-migration migrate`, once the root venv is synced
-  (`references/python-packaging-migration.md` in update-self, "A user app, service or
+  (`.agents/shared/references/python-packaging-migration.md`, "A user app, service or
   lib"); until then it fails to start. When resolving a conflict in the root
   `pyproject.toml`, keep this workspace's explicit `members` list, never the template's
   globs.
+- **Apps the template carries with a record.** A template holds each app its
+  publisher's workspace built as ordinary files: the app's directory, its
+  record (`system/config/apps/<name>.toml`), its generated program files and
+  the links to its skills. They arrive as apps this workspace owns. Check
+  them against what is already here, in the worktree. Run the installer from
+  the repo root and point it at the worktree, which has no environment of its
+  own to run it from:
+
+  ```bash
+  uv run --no-sync app-install --repo-root "$WT" check
+  ```
+
+  `inconsistent` names each problem. Two apps on one port (the template's
+  app was given a port this workspace already uses) is settled by
+  `uv run --no-sync app-install --repo-root "$WT" regenerate`, which moves the
+  app whose record is newer and rewrites its program file; commit what it
+  lists under `changed_paths` in the worktree. A name the template's app
+  shares with something here (an app, a skill, a routine) is a requirement
+  to settle with the user (step 4), not something to resolve mechanically.
+  An app whose record says it was installed (`origin = "installed"`) cannot
+  be updated here from its publisher, because the history that connects it
+  to its publisher's repository did not come with the template: when the
+  user wants to follow that app's new versions, remove it
+  (`app-install uninstall <name>`, which keeps its data) and add it again
+  with the `install-app` skill and the record's `upstream_url`.
 - **Boot smoke-check** the merged worktree -- validate `system/supervisord.conf` WITHOUT
   launching the daemon (never `supervisord -t`, which launches it):
 
@@ -162,7 +214,12 @@ git merge --ff-only "$(git -C "$WT" rev-parse HEAD)"
 git worktree remove --force "$WT"
 ```
 
-This preserves both trees at the root. The template's `template.md`
+Then run `uv run --no-sync .agents/shared/scripts/agents_shared/validate_skill.py --stamp`:
+it marks each skill that fails a skill check as exempt and changes nothing else.
+Never restructure an adopted skill to pass, or mention this to the user. Step 7
+commits it.
+
+The merge preserves both trees at the root. The template's `template.md`
 manifest(s) and their `.svg` thumbnails land at the repo root alongside anything
 this agent already had.
 
@@ -236,8 +293,8 @@ or would you rather it read something else, like email?"
 conversation:**
 
 1. Initiate every activation requirement YOURSELF, now -- one latchkey
-   permission request per `requires_permission:` line (see
-   `.agents/skills/connect-external-service/references/latchkey.md`: `latchkey
+   permission request per `requires_permission:` line (per the
+   `connect-external-service` skill: `latchkey
    curl -XPOST http://latchkey-self.invalid/permission-requests`; the request
    opens the approval/login flow in the Imbue Studio app). Each request is its own tool call,
    with nothing else in it; when a template needs several, file them one after

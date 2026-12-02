@@ -14,6 +14,16 @@ uses_microphone = true
 # rather than offering it up front.
 system = true
 
+# The workspace's two suggestion switches are this app's settings. The shell's workspace routes
+# (/api/workspace/suggestions) pass a client's read and write to this path, so the switches keep their one lock
+# and every open chat page hears of a change.
+suggestion_settings_path = "/api/settings/suggestions"
+
+# This app's own send route. The shell's workspace route for a message to a chat
+# (/api/workspace/chats/<chat id>/message) passes its owner's message here, since a client outside the workspace
+# cannot call this app itself.
+chat_message_path = "/api/chats/{chat_id}/message"
+
 # A desktop shortcut opens the chat list; a chat is created only from inside it, or through the
 # intake route below.
 [default_shortcut]
@@ -149,6 +159,13 @@ note = "Writes the resume note whose tag and outcomes harnesses/message_display.
 [[message_handlers]]
 type = "minds:focus-chat"
 path = "/api/focus-chat"
+
+# Another app's ask to point the user at the chat list's New chat button (the onboarding checklist's first entry):
+# the shell posts it here, and this app has the shell bring the chat root forward at a path that tells the root to
+# draw its coach mark.
+[[message_handlers]]
+type = "onboarding:show-new-chat-pointer"
+path = "/api/show-new-chat-pointer"
 
 # A chat preview is a secondary chat: it follows the live observer and reads the
 # live accounts, but writes nothing the live chat owns. It opens on the chat list

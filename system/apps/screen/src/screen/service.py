@@ -21,6 +21,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import SecretStr
 
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.event_envelope import parse_iso_timestamp
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
@@ -28,6 +29,7 @@ from screen.band_sweep import BandSweeper
 from screen.broadcast import ViewerBroadcaster
 from screen.browser_fleet import Browser
 from screen.browser_fleet import BrowserFleet
+from screen.cli_sessions import CliSessionReaper
 from screen.connect_info import ConnectInfoAggregator
 from screen.control import ScreenControl
 from screen.data_types import AcquireStatus
@@ -35,6 +37,7 @@ from screen.data_types import AddedMode
 from screen.data_types import ChromiumView
 from screen.data_types import ControlView
 from screen.data_types import Controller
+from screen.data_types import DisplaySettings
 from screen.data_types import Lifecycle
 from screen.data_types import NekoSecrets
 from screen.data_types import NekoSession
@@ -76,7 +79,6 @@ from screen.windows import find_file_manager_window
 from screen.xclipboard import ClipboardContents
 from screen.xclipboard import ClipboardMonitor
 from screen.xclipboard import XClipboard
-from workspace_layout.identity import RequestIdentity
 
 # How long a disconnected human session is kept before the reaper deletes it (spec section 6.3).
 SESSION_REAP_AFTER: Final[timedelta] = timedelta(minutes=10)
@@ -185,6 +187,12 @@ class ScreenService(MutableModel):
     connectivity: ConnectInfoAggregator = Field(
         frozen=True, description="Answers connect-info from the brokers (spec section 5.2)"
     )
+    display_settings: DisplaySettings = Field(
+        default_factory=DisplaySettings,
+        frozen=True,
+        description="The codec, any fixed size (which size reports then leave alone, spec section 7.2) and any pinned "
+        "video profile (spec section 8.1)",
+    )
     broadcaster: ViewerBroadcaster = Field(default_factory=ViewerBroadcaster, description="The viewers' event fan-out")
     is_event_subscription_enabled: bool = Field(
         default=True, frozen=True, description="Whether to follow neko's WebSocket (off under a fake neko)"
@@ -202,6 +210,7 @@ class ScreenService(MutableModel):
     _control: ScreenControl | None = PrivateAttr(default=None)
     _fleet: BrowserFleet | None = PrivateAttr(default=None)
     _band_sweeper: BandSweeper | None = PrivateAttr(default=None)
+    _cli_session_reaper: CliSessionReaper | None = PrivateAttr(default=None)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _sessions: dict[NekoSessionId, NekoSession] = PrivateAttr(default_factory=dict)
     _service_session: NekoSession | None = PrivateAttr(default=None)
@@ -232,13 +241,21 @@ class ScreenService(MutableModel):
             clock=self.clock,
         )
         self._modes_ledger = ModesLedger(path=self.state_dir / MODES_RECORD_FILENAME)
+        if self.display_settings.pinned_video_id is not None:
+            self.video_id = self.display_settings.pinned_video_id
 
     def attach_stack(self, stack: ScreenStack) -> None:
         self._stack = stack
 
-    def attach_fleet(self, fleet: BrowserFleet, band_sweeper: BandSweeper | None) -> None:
+    def attach_fleet(
+        self,
+        fleet: BrowserFleet,
+        band_sweeper: BandSweeper | None,
+        cli_session_reaper: CliSessionReaper | None,
+    ) -> None:
         self._fleet = fleet
         self._band_sweeper = band_sweeper
+        self._cli_session_reaper = cli_session_reaper
 
     @property
     def stack(self) -> ScreenStack:
@@ -412,6 +429,9 @@ class ScreenService(MutableModel):
         while not self._stop.wait(_REAP_INTERVAL_SECONDS):
             if self.stack.lifecycle == Lifecycle.RUNNING:
                 self.reap_disconnected_sessions(datetime.now(timezone.utc))
+            # Whatever the stack's state: a stopped stack's browsers are gone, and so is every use of their sessions.
+            if self._cli_session_reaper is not None:
+                self._cli_session_reaper.sweep()
 
     def reap_disconnected_sessions(self, now: datetime) -> int:
         """Delete every human session disconnected for ten minutes; returns how many went."""
@@ -582,11 +602,16 @@ class ScreenService(MutableModel):
         )
 
     def refresh_profile(self) -> str:
-        """Re-choose the video id from the aggregate state; a change is announced to every viewer. A stack that is
-        not running has no encoder to choose for, so the id rests at ``watch`` until the next start."""
-        chosen = (
-            choose_video_id(self.profile_inputs()) if self.stack.lifecycle == Lifecycle.RUNNING else VIDEO_ID_WATCH
-        )
+        """Re-choose the video id from the aggregate state; a change is announced to every viewer. A pinned profile
+        is the id whatever the state. A stack that is not running has no encoder to choose for, so the id rests at
+        ``watch`` until the next start."""
+        pinned = self.display_settings.pinned_video_id
+        if pinned is not None:
+            chosen = pinned
+        elif self.stack.lifecycle == Lifecycle.RUNNING:
+            chosen = choose_video_id(self.profile_inputs())
+        else:
+            chosen = VIDEO_ID_WATCH
         with self._lock:
             is_changed = chosen != self.video_id
             self.video_id = chosen

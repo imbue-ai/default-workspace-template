@@ -3,11 +3,18 @@ from pathlib import Path
 from flask import Flask
 from flask import current_app
 from pydantic import Field
+from workspace_backup_setup.state import backup_lease_path
+from workspace_backups.exports import BackupExports
+from workspace_backups.exports import DEFAULT_EXPORT_SCRATCH_ROOT
+from workspace_backups.snapshots import BackupSnapshotLister
+from workspace_update_control.channel import ChannelFileFetcher
+from workspace_update_control.channel import fetch_channel_file
+from workspace_update_control.protocol import LIVE_CRON_DIRECTORY
 
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.system_interface.config import Config
+from imbue.system_interface.presence import PresenceAnnouncer
 from imbue.system_interface.presence import PresenceStore
-from imbue.system_interface.presence import PresenceSweep
 from imbue.system_interface.profiles import ProfileResolver
 from imbue.system_interface.roster import RosterAnnouncer
 from imbue.system_interface.roster import RosterSource
@@ -44,8 +51,9 @@ class SystemInterfaceState(MutableModel):
     shell: ShellState
     # Who is connected right now: the per-user files under data/.state/presence.
     presence: PresenceStore
-    # The periodic check that notices a silent departure and tells the windows.
-    presence_sweep: PresenceSweep
+    # How the connected set reaches the windows, one announcement at a time, and the periodic check that notices a
+    # silent departure.
+    presence_announcer: PresenceAnnouncer
     # Each account's display name and avatar, from imbue_cloud through the on-disk cache.
     profiles: ProfileResolver
     # Everyone who may be here, computed from the grants, presence, and the profiles.
@@ -71,10 +79,34 @@ class SystemInterfaceState(MutableModel):
     # live state: it refuses the verbs that would reach the live workspace (an app's stop
     # and start, the update notice's), tells its page so, and raises no staleness banner.
     is_preview: bool = Field(default=False, description="Whether this shell is a preview of a proposed change")
+    live_cron_directory: Path = Field(
+        default=Path(LIVE_CRON_DIRECTORY),
+        description="The directory the cron daemon reads its drop-ins from, where the update routes install the "
+        "dispatcher's line; another one only where a test stands in for it",
+    )
+    backup_lease_path: Path = Field(
+        default_factory=backup_lease_path,
+        description="The file the backup lease is kept in, which keeps two backup operations apart; another one only "
+        "where a test stands in for /run",
+    )
+    backup_snapshots: BackupSnapshotLister = Field(
+        default_factory=BackupSnapshotLister,
+        description="Lists the workspace's backups, keeping the last listing while nothing has changed it",
+    )
+    backup_exports: BackupExports = Field(
+        default_factory=lambda: BackupExports(scratch_root=DEFAULT_EXPORT_SCRATCH_ROOT),
+        description="Reserves and runs the exports of the workspace's backups, one at a time; staged under "
+        "another directory only where a test stands in for /var/tmp",
+    )
+    channel_file_fetcher: ChannelFileFetcher = Field(
+        default=fetch_channel_file,
+        description="Reads a release channel's file off the feed, for an update request that names no version in a "
+        "workspace that has read none yet; another one only where a test stands in for the feed",
+    )
 
     def shutdown(self) -> None:
         """Tear down every owned resource. Idempotent."""
-        self.presence_sweep.stop()
+        self.presence_announcer.stop()
         self.roster_watch.stop()
         self.shell.broadcaster.shutdown()
         self.shell.stop()

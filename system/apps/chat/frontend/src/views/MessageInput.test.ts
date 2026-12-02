@@ -143,7 +143,7 @@ const mocks = vi.hoisted(() => {
       onProblem(problem: unknown): void;
     },
     // What the probe at mount says of the speech model: on this device unless a test says otherwise.
-    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" })),
+    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
     // The page's speech models: a real query client and a stand-in for the models over it, both made afresh
     // for each dictation test.
@@ -320,7 +320,7 @@ vi.mock("@imbue/workspace-voice/src/support", async (importOriginal) => ({
   isDictationSupported: () => mocks.isDictationSupported,
   pageDictationOptions: (_storage: unknown, _basePath: string, _pageUrl: string, deviceClass: string) => {
     mocks.dictationDeviceClasses.push(deviceClass);
-    return { engineId: "moonshine-base", preferredDevice: null, assetBase: "https://chat.test/assets/voice/" };
+    return { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
   },
 }));
 vi.mock("@imbue/workspace-voice/src/downloadProbe", () => ({
@@ -330,12 +330,15 @@ vi.mock("@imbue/workspace-voice/src/readyChime", () => ({ createReadyChime: () =
 
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { jsonBlock } from "@imbue/workspace-ui/src/element_reference";
+import type { SpeechModel } from "@imbue/workspace-voice/src/speechModel";
 import { isApplePlatform } from "@imbue/workspace-voice/src/support";
 import { EngineLoadError } from "@imbue/workspace-voice/src/workerClient";
 import { handoffStateFixture } from "../models/chatSnapshotFixture";
+import { toggleComposerFragment } from "../models/ComposerDraft";
 import { DICTATION_NOTE, hasDictatedSpeech, withDictationNote } from "../models/dictationNote";
 import { setMentionsForTesting } from "../models/Mentions";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
+import { setSwitchSending } from "../models/PendingLane";
 import {
   MAX_TEXTAREA_HEIGHT_PX,
   MessageInput,
@@ -344,6 +347,7 @@ import {
   restoreComposerDraft,
   setComposerHint,
   stopDictationWhenHidden,
+  submitSuggestion,
   takeComposerDraft,
 } from "./MessageInput";
 
@@ -353,11 +357,11 @@ type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unk
  *  the test's client, which the test settles through ``loads``; discovery answers when the test says. */
 interface FakeSpeechModels {
   /** Every load a request started, in order, each for the test to settle. */
-  readonly loads: { resolve(model: { device: "wasm" }): void; reject(error: Error): void }[];
+  readonly loads: { resolve(model: SpeechModel): void; reject(error: Error): void }[];
   finishDiscovery(): void;
-  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<{ device: "wasm" }> };
+  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<SpeechModel> };
   progressQueryKey(): readonly unknown[];
-  request: ReturnType<typeof vi.fn<() => Promise<{ device: "wasm" }>>>;
+  request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
 
@@ -2436,6 +2440,174 @@ describe("setComposerHint", () => {
   });
 });
 
+describe("a draft changed from outside the composer", () => {
+  const CHAT = "agent-picking";
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("is taken up on the composer's next pass, over what the composer held", () => {
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: CHAT } } as never);
+    const textarea = findByTag(render(), "textarea");
+    (textarea?.attrs?.oninput as (event: unknown) => void)({
+      target: { value: "dog training", style: {}, scrollHeight: 10 },
+    });
+
+    toggleComposerFragment(CHAT, "Money");
+
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe("dog training, Money, ");
+    toggleComposerFragment(CHAT, "Money");
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe("dog training, ");
+  });
+});
+
+describe("submitSuggestion", () => {
+  const CHAT = "agent-suggested";
+
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.launchChat.mockClear();
+    mocks.switchChat.mockClear();
+    mocks.openProviderChooser.mockReset();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.isChatRegistered = true;
+    mocks.provisional = undefined;
+    mocks.selectedAccount = null;
+    mocks.switching.target = null;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    setSwitchSending(CHAT, false);
+  });
+
+  const render = (component: m.Component<{ chatId: string | null }>) =>
+    component.view!({ attrs: { chatId: CHAT } } as never);
+
+  function typeDraft(component: m.Component<{ chatId: string | null }>, text: string): void {
+    const textarea = findByTag(render(component), "textarea");
+    (textarea?.attrs?.oninput as (event: unknown) => void)({ target: { value: text, style: {}, scrollHeight: 10 } });
+  }
+
+  /** Pick a suggestion and let the composer take it in on its next pass, as the redraw the pick asks for does. */
+  async function pick(component: m.Component<{ chatId: string | null }>, label: string): Promise<unknown> {
+    submitSuggestion(CHAT, label);
+    render(component);
+    await flushAsync();
+    return render(component);
+  }
+
+  it("sends the label alone from an empty composer, and leaves the composer empty", async () => {
+    const component = MessageInput();
+    const after = await pick(component, "See what Studio can do");
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
+    expect(localStorage.getItem(`message-text:${CHAT}`)).toBeNull();
+  });
+
+  it("sends the draft, a newline, and the label when something is typed, with what is attached", async () => {
+    const component = MessageInput();
+    typeDraft(component, "It is for my bakery");
+    mocks.getComposerAttachments.mockReturnValue([
+      { localId: "a1", fileName: "menu.pdf", status: "ready", uploaded: { path: "/uploads/menu.pdf" } },
+    ]);
+
+    await pick(component, "Describe what you want to make");
+
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      CHAT,
+      "It is for my bakery\nDescribe what you want to make + /uploads/menu.pdf",
+      expect.stringMatching(/^m-/),
+    );
+    expect(mocks.clearComposerAttachments).toHaveBeenCalledWith(CHAT);
+  });
+
+  it("sends each pick once: a later pass of the composer sends nothing more", async () => {
+    const component = MessageInput();
+    await pick(component, "More ideas");
+    render(component);
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("launches a seeded chat awaiting its first send with the label as its first message", async () => {
+    mocks.isChatRegistered = false;
+    mocks.provisional = {
+      chat_id: CHAT,
+      name: "Getting started",
+      account_id: "",
+      phase: "awaiting_first_send",
+      error: null,
+      is_seeded: true,
+      held_sends: [],
+    };
+    mocks.selectedAccount = { id: "acct-1" };
+
+    await pick(MessageInput(), "See what Studio can do");
+
+    expect(mocks.launchChat).toHaveBeenCalledWith(CHAT, "acct-1", "See what Studio can do", "agent");
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("carries an armed switch out with the label as its message", async () => {
+    mocks.switching.target = { id: "acct-openai", harness: "codex", label: "OpenAI (Codex)" };
+
+    await pick(MessageInput(), "Go with your recommendations");
+
+    expect(mocks.switchChat).toHaveBeenCalledWith(
+      CHAT,
+      "acct-openai",
+      "Go with your recommendations",
+      expect.stringMatching(/^m-/),
+      null,
+    );
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("opens the provider chooser instead, keeping the draft, in a chat with no provider to start on", async () => {
+    mocks.isChatRegistered = false;
+    mocks.provisional = {
+      chat_id: CHAT,
+      name: "Welcome",
+      account_id: "",
+      phase: "awaiting_first_send",
+      error: null,
+      is_seeded: true,
+      held_sends: [],
+    };
+    mocks.selectedAccount = null;
+    localStorage.setItem(`message-text:${CHAT}`, "half a thought");
+
+    const after = await pick(MessageInput(), "See what Studio can do");
+
+    expect(mocks.openProviderChooser).toHaveBeenCalledTimes(1);
+    expect(mocks.launchChat).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("half a thought");
+    expect(localStorage.getItem(`message-text:${CHAT}`)).toBe("half a thought");
+  });
+
+  it("sends nothing and keeps the draft while a switch request is out", async () => {
+    const component = MessageInput();
+    typeDraft(component, "half a thought");
+    setSwitchSending(CHAT, true);
+
+    const after = await pick(component, "More ideas");
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.switchChat).not.toHaveBeenCalled();
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("half a thought");
+  });
+});
+
 describe("prependToComposer with an element reference", () => {
   const REFERENCE_ID = "REF-aaaaaaaaaaa";
   // The fields the chat reads off a reference; the rest of a real one locates nothing here.
@@ -2807,9 +2979,9 @@ describe("MessageInput on a chat whose account was signed out", () => {
 
 describe("MessageInput dictation", () => {
   const CHAT = "agent-dictating";
-  const LOAD_KEY = ["speech-model", "moonshine-base", null];
-  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base", null];
-  const LOADED = { device: "wasm" } as const;
+  const LOAD_KEY = ["speech-model", "moonshine-base"];
+  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base"];
+  const LOADED: SpeechModel = { engineId: "moonshine-base" };
 
   /** The page's speech models over the test's query client, standing in for the worker. */
   function fakeSpeechModels(): FakeSpeechModels {
@@ -2821,7 +2993,7 @@ describe("MessageInput dictation", () => {
     const loadQueryOptions = () => ({
       queryKey: LOAD_KEY,
       queryFn: () =>
-        new Promise<{ device: "wasm" }>((resolve, reject) => {
+        new Promise<SpeechModel>((resolve, reject) => {
           loads.push({ resolve, reject });
         }),
     });
@@ -2842,7 +3014,7 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
     const { createVoiceQueryClient } = await vi.importActual<typeof import("@imbue/workspace-voice/src/speechModel")>(
@@ -2897,7 +3069,7 @@ describe("MessageInput dictation", () => {
   /** A composer on a page whose speech model is not loaded, once the page knows it: the probe has answered
    *  (``isDownloaded``), and so has discovery unless ``isDiscovered`` is false. */
   async function composerWithoutModel({ isDownloaded = false, isDiscovered = true } = {}) {
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 66_910_619 });
     const mounted = unmountedComposer();
     putOnPage(mounted.render);
     await settled();
@@ -3677,7 +3849,7 @@ describe("MessageInput dictation", () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
       stopDictationWhenHidden();
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
 
       const tree = render();
@@ -3693,7 +3865,7 @@ describe("MessageInput dictation", () => {
     it("takes a failed load's notice down once the model is seen loaded", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(render(), "message-input-dictation-notice")!.attrs!["data-dictation-problem"]).toBe("engine");
       // What the worker's word that another panel's load finished does to the page's cache.
@@ -3789,7 +3961,7 @@ describe("MessageInput dictation", () => {
       expect(isLoadShown(asking.render())).toBe(true);
       expect(isLoadShown(other.render())).toBe(false);
       expect(micState(other.render())).toBe("load-needed");
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(asking.render(), "message-input-dictation-notice")).toBeDefined();
       expect(findByClass(other.render(), "message-input-dictation-notice")).toBeUndefined();

@@ -21,8 +21,8 @@ both offer the verbs `sources.py` names. For either:
 
 - a folder, or a file's `?view` / `?edit` page, is the frontend's `index.html`
   with the path's page data filled in (base64 JSON in `#index-data`: a folder's
-  entries, or whether the file is small and reads as text), and `?json` is that
-  data alone;
+  entries, or whether the file is small and reads as text and its size in bytes,
+  which its page shows without asking again), and `?json` is that data alone;
 - a file's plain GET is its bytes (a `Range` honoured), `?download` the same
   bytes saved under the file's name, and `?zip` a folder as a zip, written as
   it is sent (linked folders are not followed, and what can't be read is left
@@ -84,7 +84,7 @@ what its grants match); one that predates that serves them with no id
 `X-Latchkey-Device` header, which routes the request to it.
 
 `/__files/api/schema` is the OpenAPI document of the app's routes, built from its
-url map (`system/libs/app_schema`); the manifest's `api_schema_path`, which the
+url map (the app SDK, `imbue.app_sdk`); the manifest's `api_schema_path`, which the
 visiting-agent primer links. The server's route table says what each route
 exchanges: the connections listing answers the `Connections` model and refuses
 with `{"detail": ...}`; the file routes serve files of any kind, so they are

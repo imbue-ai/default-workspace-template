@@ -1,50 +1,32 @@
 # Apply outcomes, records, and rollbacks
 
-What `update_self.py apply` leaves behind on each exit, what to tell the user,
-and how to act on the records it writes under `data/.state/update-apply/`.
+What this pass does on each exit of `update_self.py apply`, what to tell the
+user, and which verdict ends the pass. What each exit means for any caller of
+the apply (the closing stderr lines and their follow-ups, the
+`provision-incomplete` and `emergency.json` records, an interrupted apply, the
+phase timings line) is in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`.
+Each exit's section below opens by naming the part of it to read first.
 
 ## Exit 0 -- applied
 
-The update is landed, recorded in `docs/VERSION_HISTORY.md`, and the live
-workspace confirmed healthy; the environment advanced to the merged apt
-snapshot (summarize the env-converge delta in plain language). Read the
-closing stderr lines before signing off:
+First read "Exit 0: applied" in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`:
+three closing lines change what this exit means, and each names a follow-up.
 
-- A workspace whose frontend was already broken beforehand still lands and
-  still exits 0, but the final line names the breakage instead of confirming
-  health. Pass it on as a separate problem; never repackage it as success.
-- A non-fatal warning (the ledger could not be committed, `env-converge
-  upgrade` failed) rides on stderr with its own follow-up; carry it out or
-  surface it.
-- **`applied with incomplete provisioning`**: a provisioner run
-  (`system/scripts/setup_system.sh`) that fails does not roll the update back
-  on its own -- a failed tool install leaves the tree and services consistent,
-  so the apply carries on to the restart and the probes, and a load-bearing
-  provisioner change still fails those and still rolls back. When the probes
-  pass over a failed provisioner, the gap is recorded at
-  `data/.state/update-apply/provision-incomplete.json` (reason, merge, agent).
-  That record is yours to close: diagnose the failure from the stderr excerpt
-  (often no network, or a download that never completed), fix the cause, and
-  re-run `bash system/scripts/setup_system.sh` by hand (idempotent). Only an
-  apply's own successful provisioner run clears the record automatically, so
-  once your manual run exits 0, `rm` it yourself. Tell the user the update is
-  in and working but one tool-install step is still pending -- never that
-  everything completed.
-
-Every apply also prints one `apply phase timings:` line -- per-phase durations
-from the apply marker, the benchmarking input for the apply's poll and step
-budgets. When an apply took unusually long, quote it rather than guessing
-which step was slow.
+The update is landed and recorded in `docs/VERSION_HISTORY.md`, and the
+environment advanced to the merged apt snapshot (summarize the env-converge
+delta in plain language). A warning that the ledger could not be committed, or
+that `env-converge upgrade` failed, is one of the non-fatal warnings that
+section describes: carry out its follow-up or surface it.
 
 ## Exit 2 -- automatically rolled back
 
-The apply reverted the **entire landed merge -- every class, not just the
-failing one** -- as a forward revert commit, restored the pre-apply state, and
-confirmed the workspace healthy on the previous revision. The update did not
-land. A forward step that outlived its wall-clock budget (`<step> did not
-finish within <N>s`) is one cause: the apply never waits open-endedly on a
-hung `npm ci`, build, refresh, provisioner or restart, so treat that message
-as "it hung", with the timings line saying where.
+First read "Exit 2: automatically rolled back" and "The phase timings line"
+in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`.
+
+The update did not land.
 
 **You judge the retry; nobody is there to ask.** Read the cause from the
 stderr and the `apply phase timings:` line, then:
@@ -83,48 +65,29 @@ safe** ("the update hit a problem while being applied, so I automatically
 undid it -- everything is back exactly as it was, and nothing is broken");
 **what failed**, in plain terms, at whatever level of cause the stderr
 established, with what you already tried; and **the way forward**: what would
-have to change before another attempt can succeed. If the closing line said the
-frontend was already broken beforehand, report that alongside.
+have to change before another attempt can succeed.
 
-Because the rollback is a forward revert, the merge stays in history while its
-content does not, and re-running the apply of that same merge is refused. The
-worker's retry -- like any later pass, to this release or a newer one -- reverts
-the rollback commit on its branch (the worker reference says how): git counts
-the reverted content as already merged, so a plain merge lands only what the
-target changed since. The apply refuses a merge ref that leaves the rollback in
-place (exit 1, nothing changed), naming the commits to revert.
+The rolled-back merge cannot be applied again, so the worker's retry -- like
+any later pass, to this release or a newer one -- reverts the rollback commit
+on its branch (the worker reference says how): git counts the reverted content
+as already merged, so a plain merge lands only what the target changed since.
+The apply refuses a merge ref that leaves the rollback in place (exit 1,
+nothing changed), naming the commits to revert.
 
 ## Exit 3 -- emergency
 
-Even the rollback could not restore a healthy workspace. Escalate immediately.
-The pre-apply copies are kept under `data/.state/update-apply/snapshots/`, and
-when the apply touched the frontend the stderr names the bundle copy --
-putting that one back is a plain file copy needing neither npm nor a registry,
-so pass the path on. Read the stderr rather than assuming a path is there;
-after a backend-only or provisioner-only apply it names none.
+First read "Exit 3: emergency" in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`:
+it says where the pre-apply copies are, and that clearing `emergency.json` is
+part of the repair.
 
-The apply leaves `data/.state/update-apply/emergency.json` beside the marker
-naming the reason, the driving agent, and where the copies are; the system
-interface shows a banner keyed off its mere presence. Nothing takes the record
-down by itself, so **clearing it is part of the repair**. Only an outcome that
-ends with the live workspace *confirmed healthy*, frontend included, clears it:
-a later update that lands over a UI it could confirm, or a `recover` of a
-*new* interruption that probes the workspace afterwards. Neither is the
-ordinary case -- the boot-time recovery runs before anything is up and has
-nothing to probe, and an apply over a UI that was already broken exits 0
-naming that breakage rather than confirming health. This exit already cleared
-the marker and its rollback already put the tree content back, so a bare
-`recover` finds nothing to do and re-running the same `apply` is refused. When
-the repair was by hand: verify the workspace is actually healthy, then delete
-`emergency.json` and tell the user what happened. Leaving it in place means a
-workspace that is fine goes on telling its user it may be broken.
+Escalate immediately, and repair as that section says. The pass ends `STUCK`.
 
 ## Exit 1 -- precondition; nothing changed
 
-A dirty tree; a refused fast-forward (`HEAD` moved under the pass); another
-apply in flight; an interrupted apply of a *different* merge that needs
-`recover` first; or this merge having already been landed **and rolled back**
-(see exit 2).
+First read "Exit 1: precondition, nothing changed" in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`:
+the stderr says which precondition failed.
 
 With the other chats paused, a dirty tree or a refused fast-forward means
 something wrote after the pause (the user, or a chat they woke). Neither makes
@@ -140,6 +103,10 @@ back, as the refusal says: either has likely moved `HEAD`, so come back
 through 5b's fast-forward check. A merge already landed and rolled back, or
 one that leaves an earlier update's rollback in place, goes back to the worker
 as a retry does (exit 2).
+
+One exit 1 is not a wait: an `error:` saying the workspace's machine did not
+take the release's software ends the pass. See "The machine did not take its
+update" below.
 
 ## Needs a decision -- nothing applied
 
@@ -159,17 +126,103 @@ catching the worker up first when the workspace moved on meanwhile. A later
 update started before they answer sets the kept pass aside (Step 3b archives
 its branch), and the decision is then that update's to ask again.
 
+## The machine did not take its update -- nothing changed
+
+A release names the version of the doorway it was released with, in its
+`system/config/doorway.toml`. The doorway is the software of the workspace's
+machine that serves the workspace's gateway, and it runs outside the
+workspace. SKILL.md Step 3a's `update-machine` asks the machine for that
+version before the pass changes anything in the workspace, and the apply asks
+the same way before it lands an update, so a pass that skipped Step 3a still
+lands nothing. When the machine does not take the version, either command
+exits non-zero and the pass ends:
+
+- **Nothing in the workspace was changed.** No part of the release was merged,
+  installed or restarted, and the workspace runs the template it had.
+- **The verdict is already recorded.** The command recorded `STUCK`, with the
+  reason as its detail: the version the machine was asked for, what the
+  machine answered, and the end of its log. The user reads it where they read
+  how any update ended. Record no other verdict.
+- **The command's `error:` text is the same reason**, with the end of the
+  machine's log in full below it.
+
+What the machine has done by itself depends on what it answered. The reason
+quotes the machine's own words:
+
+| The reason says | What happened on the machine | The machine now |
+|---|---|---|
+| `ROLLED_BACK` | The install of the version failed part-way, or it installed the version and the new doorway did not come up serving as the one before it had. | Put its previous version back by itself, and runs it. |
+| `FAILED` with `REPOSITORY_NOT_REACHED`, `REPOSITORY_REFUSED`, `VERSION_NOT_FOUND` or `INSTALL_FAILED` | It could not read its package repository, the repository's signature did not verify, the workspace's release channel does not list the version, or the install failed before it changed anything. | Installed nothing, and runs the version it had. |
+| `FAILED` with `NO_WAY_BACK` | The new version did not install whole or did not come up, and the previous one could not be put back, or was put back and did not come up either. | Holds the new version, the previous one, or neither whole, and may serve this workspace nothing, so requests to connected services may fail. A newer release of the machine's software fixes it, or a repair from Imbue Studio on a computer. |
+| no outcome in ten minutes | Its update is still going, or stopped part-way (`STALLED`). | Finishes by itself where it can. A later update of the workspace takes a stalled one up again. |
+| it refused, installing another version | Another update of the machine was under way. | That update ends by itself. |
+| it could not be reached | No request reached the machine's gateway for a minute, which is longer than its restart takes. | Not known from here. |
+| its gateway did not say which version it runs | The gateway answered the first read with something other than how the update stands, which is a failure to ask: a missing or wrong gateway password (HTTP 401), or a failure of the gateway's own. | As it was: nothing was asked of it. |
+| the release does not say which version | The release's `system/config/doorway.toml` is neither a version nor none, so the machine was asked for nothing. | As it was. The release is at fault: report it. |
+| it did not start that update, or any other word | The machine refused the request or failed to start its updater (the HTTP status and what it said are quoted), or a newer machine used a word this release of the skill does not know. | Not known from here: pass what it said on as it is. |
+
+In every row but `NO_WAY_BACK` and the two "not known", the workspace keeps
+working on the template and the machine software it had.
+
+A gateway that refuses the read as not permitted (HTTP 403) or has no such
+route (HTTP 404) is not in this table: it is the gateway of a machine that
+does not update itself, and the command goes on. So it does for a workspace
+whose gateway is the Imbue Studio app's when that gateway does not answer.
+The app serves the workspaces on the user's own computer and those in a Modal
+sandbox, none of which has a machine that updates itself, and one of them can
+be up while the app is not: a Modal sandbox once the app quit, or a local
+workspace once the app crashed.
+
+**End the pass**, each command on its own:
+
+1. When it was the apply that stopped (5b), bring the paused chats back
+   (`run-status resume-chats`, without `--landed`, and with `--wip-commit <sha>`
+   when 5b's save made a commit), release the `editing critical app` leases
+   you took, and stop the worker, keeping its branch (`mngr stop update-self`).
+2. Run SKILL.md Step 6's opening commands, then release the `updating
+   workspace` lease (`tk close "$UPDATE_LEASE_ID" "The machine did not take its
+   update."`) and close the tracking ticket if Step 3b opened one.
+3. Tell the user, as `results-message.md` has it for a `stuck` result: that
+   the update did not start on the workspace and nothing in it was changed,
+   what the machine did (the row above, in plain words), and a technical
+   block with the `error:` text verbatim. Then show them this chat, as Step 6
+   ends.
+
+**What happens next is the user's and yours to decide together**; the pass
+does neither by itself:
+
+- **Try again.** A retry is a new pass from SKILL.md Step 1, never a re-run
+  of the command inside this one: it asks the machine again, and each ask has
+  the machine install again. It is worth it once the cause is gone: the
+  repository can be reached, the other update has ended. The workspace's own
+  schedule does not try a release again after an update it started for that
+  release failed, so a retry starts when the user asks for one, here or with
+  "Update now".
+- **Look into why.** The machine answers how its last update went to any
+  agent in the workspace, whenever it is asked:
+
+  ```bash
+  curl -sS -H "X-Latchkey-Gateway-Password: $LATCHKEY_GATEWAY_PASSWORD" \
+      "$LATCHKEY_GATEWAY/machine/update"
+  ```
+
+  `last_run` holds the outcome, the reason, and `log_tail`, which is what the
+  machine's package tools printed. The workspace's Updates tab in Imbue Studio
+  shows the user the machine's version and how its last update ended. The
+  machine's software lives outside the workspace and cannot be repaired from
+  inside it. A cause in the release itself (its doorway does not start on
+  this machine, or its release channel does not list the version it names) is
+  a defect in built-in code: report it per
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/report-built-in-issues.md`.
+
 ## An interrupted apply
 
-Nothing is stranded. The apply writes its marker under
-`data/.state/update-apply/` before the merge, updates it per phase, and every
-step tolerates re-entry -- so when you come back, **re-run the exact same
-`apply` command**; it resumes from the recorded state. If nobody comes back
-the workspace heals itself: bootstrap rolls a stale marker back at the next
-container start, and a recovery cron (`recover --if-stale`) does the same
-within minutes for a kill without a restart. Both leave the tree matching the
-pre-update revision with the worker branch intact; as above, that is a forward
-revert, so a retry goes back to the worker as after exit 2.
+First read "An interrupted apply" in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`.
+
+Re-run the exact same `apply` command, as that section says. When the
+workspace healed itself instead, the rollback it made is a forward revert, so
+a retry goes back to the worker as after exit 2.
 
 One carve-out, exactly once per workspace: both unattended triggers live in the
 *running* container, not in the merge being applied. On the very first apply
@@ -265,11 +318,13 @@ reports the workspace by it. Choose it by what happened:
   best effort at a retry is spent.
 - `STUCK`: a fault stopped the pass and you could not recover from it. The
   worker reported `stuck` for any other reason, a dead worker did not come
-  back through `.agents/skills/launch-task/references/dead-worker-recovery.md`,
+  back through `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy/dead-worker-recovery.md`,
   a step the update depends on failed, the apply ended in an emergency
   (exit 3), Step 2 reported a fault, or this chat keeps stopping for a reason
   you cannot find or fix (`resuming-after-a-restart.md`). The watchdog
-  records it for a lead whose chat was deleted.
+  records it for a lead whose chat was deleted, and `update-machine` and the
+  apply record it themselves for a machine that did not take the release's
+  software ("The machine did not take its update").
 
 `STUCK` and `REFUSED` say different things to the user, but the app reports
 both, and `NEEDS_RECREATION`, as failures. `NEEDS_DECISION` is not a failure:
