@@ -61,9 +61,11 @@ export interface StudioVoiceChannel {
 /** What the page's app hands its speech models (``offerStudioVoice`` in ``speechModel.ts``). */
 export interface StudioVoiceAccess {
   readonly channel: StudioVoiceChannel;
-  /** Whether the app offers its service: that it said so, and that the contract module the page was built with
-   *  knows the voice types. A promise while the page has not yet been told. */
-  isOffered(): boolean | Promise<boolean>;
+  /** Whether the app has said it offers its service, and the contract module the page was built with knows the
+   *  voice types. A page can learn it late: the chrome says what it can do only once the workspace is up. */
+  isOffered(): boolean;
+  /** Have ``listener`` called when ``isOffered`` turns true. */
+  onOffered(listener: () => void): void;
 }
 
 /** What the app answered a connect with. */

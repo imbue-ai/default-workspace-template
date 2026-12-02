@@ -49,6 +49,8 @@ export interface FakeStudioDescribe {
 export interface FakeStudioService {
   /** What the page is handed: the channel, and the app's word that it offers the service. */
   readonly access: StudioVoiceAccess;
+  /** The app's word that it offers the service arrives, late. */
+  becomeOffered(): void;
   readonly channel: StudioVoiceChannel;
   readonly describes: FakeStudioDescribe[];
   readonly connects: FakeStudioConnect[];
@@ -63,8 +65,10 @@ export interface FakeStudioService {
 
 type Message = Record<string, unknown>;
 
-/** ``isOffered`` is what the page is told of whether the app offers the service; it offers it unless a test says. */
-export function fakeStudioService(isOffered: () => boolean | Promise<boolean> = () => true): FakeStudioService {
+/** ``isOffered`` is whether the app has said it offers the service, as the page starts; it has unless a test says. */
+export function fakeStudioService(isOffered: boolean = true): FakeStudioService {
+  let isOfferedNow = isOffered;
+  const offeredListeners: (() => void)[] = [];
   const describes: FakeStudioDescribe[] = [];
   const connects: FakeStudioConnect[] = [];
   const handlerByType = new Map<string, (message: Message) => void>();
@@ -114,7 +118,16 @@ export function fakeStudioService(isOffered: () => boolean | Promise<boolean> = 
     },
   };
   return {
-    access: { channel, isOffered },
+    access: {
+      channel,
+      isOffered: () => isOfferedNow,
+      onOffered: (listener) => void offeredListeners.push(listener),
+    },
+    becomeOffered: () => {
+      if (isOfferedNow) return;
+      isOfferedNow = true;
+      for (const listener of offeredListeners) listener();
+    },
     channel,
     describes,
     connects,

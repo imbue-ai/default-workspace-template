@@ -508,21 +508,23 @@ describe("whether the chrome said it relays no provider sign-in", () => {
 describe("whether the chrome said it transcribes speech", () => {
   const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
 
-  it("is waited for until a handshake says, and follows the chrome's own word after it", async () => {
+  it("is no until a handshake says yes, which may come later than the first, and follows the chrome's own word after", async () => {
     const parent = framed();
     vi.resetModules();
     const shell = await import("./shell");
     const voice = await import("./models/voiceService");
     connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
-    const offered = voice.isStudioVoiceOffered(true, true);
-    expect(offered).toBeInstanceOf(Promise);
-
-    deliver({ ...HANDSHAKE, transcribesSpeech: true }, parent);
-    expect(await offered).toBe(true);
-
-    deliver(CAPABILITIES, parent);
     expect(voice.isStudioVoiceOffered(true, true)).toBe(false);
 
+    // A page under the chat root is greeted before the chrome said what it can do, and again once it has.
+    deliver(HANDSHAKE, parent);
+    expect(voice.isStudioVoiceOffered(true, true)).toBe(false);
+    deliver({ ...HANDSHAKE, transcribesSpeech: true }, parent);
+    expect(voice.isStudioVoiceOffered(true, true)).toBe(true);
+
+    // A page the shell frames directly hears the chrome's word as the shell passes it on.
+    deliver(CAPABILITIES, parent);
+    expect(voice.isStudioVoiceOffered(true, true)).toBe(false);
     deliver({ ...CAPABILITIES, transcribesSpeech: true }, parent);
     expect(voice.isStudioVoiceOffered(true, true)).toBe(true);
   });
