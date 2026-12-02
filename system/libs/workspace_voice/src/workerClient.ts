@@ -7,7 +7,7 @@
  * model another page loaded.
  */
 
-import type { Device, EngineId } from "./engines";
+import type { EngineId } from "./engines";
 import type { TranscriptionResult } from "./speechEngine";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
@@ -43,8 +43,8 @@ export class EngineLoadError extends Error {
 export interface EngineWorkerClient {
   readonly engineId: EngineId;
   readonly isDead: boolean;
-  /** Have the worker load the engine (a download the first time); resolves with the device it runs on. */
-  load(preferredDevice: Device | null, onProgress: (loadedBytes: number, totalBytes: number) => void): Promise<Device>;
+  /** Have the worker load the engine (a download the first time); resolves once it is loaded. */
+  load(onProgress: (loadedBytes: number, totalBytes: number) => void): Promise<void>;
   transcribe(audio: Float32Array): Promise<TranscriptionResult>;
   /** Called when the worker let the engine go. */
   onUnloaded(listener: () => void): void;
@@ -77,7 +77,7 @@ interface PendingTranscription {
 }
 
 interface PendingLoad {
-  resolve(device: Device): void;
+  resolve(): void;
   reject(error: Error): void;
   onProgress(loadedBytes: number, totalBytes: number): void;
 }
@@ -151,7 +151,7 @@ export function connectEngineWorker(
         armStallTimer();
         break;
       case "ready":
-        settleLoads((load) => load.resolve(message.device));
+        settleLoads((load) => load.resolve());
         break;
       case "load-error":
         settleLoads((load) => load.reject(new EngineLoadError(message.message, message.filePath)));
@@ -186,12 +186,12 @@ export function connectEngineWorker(
     get isDead() {
       return isDead;
     },
-    load(preferredDevice, onProgress) {
+    load(onProgress) {
       if (isDead) return Promise.reject(new EngineWorkerLostError("The speech engine worker is gone"));
-      return new Promise<Device>((resolve, reject) => {
+      return new Promise<void>((resolve, reject) => {
         pendingLoads.push({ resolve, reject, onProgress });
         armStallTimer();
-        port.postMessage({ type: "load", engineId, preferredDevice, assetBase });
+        port.postMessage({ type: "load", engineId, assetBase });
       });
     },
     transcribe(audio) {

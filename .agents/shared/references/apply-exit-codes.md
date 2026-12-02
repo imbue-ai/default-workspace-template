@@ -95,6 +95,13 @@ refused because `HEAD` moved; another apply in flight; an interrupted apply of
 a *different* merge, which needs `recover` first; or this merge having already
 been landed **and rolled back** (exit 2). The stderr says which.
 
+The apply of a workspace update (`--target-ref`) has one more: before it lands
+anything it asks the workspace's machine to run the version of its software
+the release names (`system/config/doorway.toml` at the target), and a machine
+that does not take it refuses the apply. The stderr then gives the version
+asked for, what the machine answered and the end of its log, and the run's
+`STUCK` verdict is already recorded with that reason.
+
 ## An interrupted apply
 
 Nothing is stranded. The apply writes its marker under
