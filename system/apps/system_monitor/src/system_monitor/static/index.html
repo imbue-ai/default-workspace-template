@@ -150,13 +150,13 @@
   /* The Stop button at the end of a row: shown when the pointer is over the row (always where
      there is no pointer to hover with), and replaced by a question before anything stops. */
   td.act, th.act { width: 28px; padding-left: 8px; text-align: right; white-space: nowrap; }
-  td.act.asking { width: auto; }
+  td.act.asking { width: 50%; white-space: normal; }
   .stop { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--c-text-faint); font: inherit; font-size: 16px; line-height: 1; cursor: pointer; opacity: 0; transition: background-color var(--dur-base), opacity var(--dur-base); }
   tr:hover .stop, .stop:focus-visible { opacity: 1; }
   .stop:hover, .stop:focus-visible { background: var(--c-fill-hover); color: var(--c-danger); outline: none; }
   @media (hover: none), (max-width: 480px) { .stop { opacity: 1; } }
-  .confirm { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-helper); color: var(--c-text-secondary); white-space: nowrap; }
-  .confirm .btn { height: 22px; padding: 0 8px; font-size: var(--font-size-helper); }
+  .confirm { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; max-width: 24em; font-size: var(--font-size-helper); color: var(--c-text-secondary); text-align: left; }
+  .confirm .btn { height: 22px; padding: 0 8px; font-size: var(--font-size-helper); white-space: nowrap; }
   .confirm .btn.danger { color: var(--c-danger); }
   .confirm .btn.danger:hover { background: color-mix(in srgb, var(--c-danger) 10%, var(--c-surface)); }
   .confirm .err { color: var(--c-danger-hover); }

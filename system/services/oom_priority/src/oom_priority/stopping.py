@@ -120,15 +120,15 @@ class StopVerdict(NamedTuple):
 STOPPABLE: Final[StopVerdict] = StopVerdict(StopAllowance.YES, None)
 CHECKS_VERDICT: Final[StopVerdict] = StopVerdict(
     StopAllowance.IN_USE,
-    "a test run or code check in progress: the agent that started it sees it fail",
+    "a test or check in progress: the agent sees it fail",
 )
 UNREAD_AGENTS_VERDICT: Final[StopVerdict] = StopVerdict(
     StopAllowance.IN_USE,
-    "the chat app could not be read, so whether it is mid-turn is unknown",
+    "the chat app did not answer, so it may be mid-turn",
 )
 UNREAD_SCREEN_VERDICT: Final[StopVerdict] = StopVerdict(
     StopAllowance.IN_USE,
-    "the Screen could not be read, so whether an agent is using it is unknown",
+    "the Screen did not answer, so an agent may be using it",
 )
 
 
@@ -163,7 +163,7 @@ def agent_verdict(agent: AgentFacts) -> StopVerdict:
     if agent.is_busy:
         return StopVerdict(
             StopAllowance.IN_USE,
-            "mid-turn or waiting on a background task: stopping it interrupts that work",
+            "mid-turn or waiting on a background task",
         )
     return STOPPABLE
 

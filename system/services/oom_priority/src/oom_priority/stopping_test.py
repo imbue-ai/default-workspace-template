@@ -170,7 +170,7 @@ def test_a_busy_chat_or_worker_stops_only_when_forced_and_the_main_chat_and_serv
         stopping.stop(StopKind.CHAT, "main", tmp_path, is_forced=True)
     stopping.stop(StopKind.CHAT, "busy-chat", tmp_path, is_forced=True)
 
-    in_use = "In use: mid-turn or waiting on a background task: stopping it interrupts that work"
+    in_use = "In use: mid-turn or waiting on a background task"
     assert refusals == [
         (StopNeedsForceError, 409, in_use),
         (StopNeedsForceError, 409, in_use),
@@ -220,8 +220,8 @@ def test_an_owner_that_cannot_be_read_leaves_its_stop_needing_force(
         details.append(refused.value.detail)
 
     assert details == [
-        "In use: the chat app could not be read, so whether it is mid-turn is unknown",
-        "In use: the Screen could not be read, so whether an agent is using it is unknown",
+        "In use: the chat app did not answer, so it may be mid-turn",
+        "In use: the Screen did not answer, so an agent may be using it",
     ]
     assert owners.asked == []
 
@@ -328,7 +328,7 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     with pytest.raises(StopNeedsForceError) as refused:
         stopping.stop(StopKind.CHECKS, "agent-abc", tmp_path)
     assert refused.value.detail == (
-        "In use: a test run or code check in progress: the agent that started it sees it fail"
+        "In use: a test or check in progress: the agent sees it fail"
     )
 
 

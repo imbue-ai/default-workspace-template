@@ -217,7 +217,7 @@ def test_the_stop_endpoint_stops_through_the_owner_and_relays_a_refusal(
     assert (in_use.status_code, in_use.get_json()) == (
         409,
         {
-            "detail": "In use: mid-turn or waiting on a background task: stopping it interrupts that work",
+            "detail": "In use: mid-turn or waiting on a background task",
             "needs_force": True,
         },
     )

@@ -34,9 +34,7 @@ _SHELL_URL = "http://shell.test"
 _AGENTS_URL = f"{_CHAT_URL}{owners.AGENTS_ROUTE}"
 _SCREEN_STATE_URL = f"{_SCREEN_URL}{owners.SCREEN_STATE_ROUTE}"
 _PROFILE_ROOT = "/home/user/.mngr/browser-profiles"
-_IN_USE_AGENT = (
-    "mid-turn or waiting on a background task: stopping it interrupts that work"
-)
+_IN_USE_AGENT = "mid-turn or waiting on a background task"
 
 
 def _fake_process(
@@ -1213,7 +1211,7 @@ def test_the_list_holds_everything_using_memory_and_adds_up_to_what_is_in_use(
         == "not in the chat app's list of this workspace's agents"
     )
     assert by_kind_and_name[("checks", "trip-plan")] == (
-        "a test run or code check in progress: the agent that started it sees it fail; "
+        "a test or check in progress: the agent sees it fail; "
         "test runs and code checks it started"
     )
     # 3000 MiB in use: 1726 held by processes, none shared, 50 in /tmp, and the rest the system's.
@@ -1278,8 +1276,8 @@ def test_show_prints_one_row_with_its_processes_or_one_process_with_its_row(
         "Process 101: pytest",
         "  Memory: 100 MiB (its own anonymous memory; resident size 300 MiB)",
         "  Band: 900 (oom_score_adj; a higher band is stopped sooner)",
-        "  Belongs to: checks trip-plan (Trip plan); can stop: with --force (a test run or code check in progress: "
-        "the agent that started it sees it fail; test runs and code checks it started)",
+        "  Belongs to: checks trip-plan (Trip plan); can stop: with --force (a test or check in progress: "
+        "the agent sees it fail; test runs and code checks it started)",
     ]
 
     # An agent's command line carries its whole prompt, so a command is printed on one line, cut short.
