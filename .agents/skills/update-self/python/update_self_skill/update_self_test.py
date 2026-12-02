@@ -3861,6 +3861,19 @@ _MEMBER_PACKAGE = {"apps/chat/frontend": {"name": "chat-frontend", "version": "0
             False,
             id="links-the-workspace-members",
         ),
+        # The check runs after the update has landed, where it must not raise.
+        pytest.param(
+            _LEFT_PAD,
+            {"node_modules/left-pad": "1.3.0"},
+            True,
+            id="records-an-entry-it-cannot-read",
+        ),
+        pytest.param(
+            _LEFT_PAD | {"node_modules/odd": "1.0.0"},
+            _LEFT_PAD,
+            False,
+            id="asks-for-an-entry-it-cannot-read",
+        ),
     ],
 )
 def test_an_install_is_stale_when_it_lags_its_lockfile(
@@ -8920,12 +8933,13 @@ def _apply_keeping_the_rollback_point(
     runner: _RecordingRunner,
     repo_root: Path,
     pass_scope: Sequence[update_apply.PassCreation] = (),
+    worker_bundles: dict[str, str] | None = None,
 ) -> int:
     return update_apply.apply_update(
         _MERGE_REF,
         repo_root,
         ff_only=False,
-        worker_bundles=None,
+        worker_bundles=worker_bundles,
         target_ref=None,
         runner=runner,
         http=_FakeHttp(_all_healthy),
@@ -8969,6 +8983,37 @@ def test_an_apply_keeps_its_rollback_point_only_when_asked(apply_repo: Path) -> 
     # The next apply, kept or not, replaces the point: the old record and copies are gone.
     assert _rollback_point(apply_repo) is None
     assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+
+
+def test_a_kept_rollback_point_is_offered_only_once_the_install_has_caught_up(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # The record is what lets a rollback start, and a rollback restoring node_modules
+    # while `npm ci` rewrites them would leave a mixed tree, so the install catches up
+    # with the moved lockfile before the record is written.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    is_point_offered_during_install: list[bool] = []
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            is_point_offered_during_install.append(
+                _rollback_point(apply_repo) is not None
+            )
+            _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
+
+    runner.on_command = install
+
+    code = _apply_keeping_the_rollback_point(
+        runner,
+        apply_repo,
+        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+    )
+
+    assert code == 0
+    assert is_point_offered_during_install == [False]
+    assert _rollback_point(apply_repo) is not None
 
 
 def test_the_record_names_every_critical_app_the_apply_touched(

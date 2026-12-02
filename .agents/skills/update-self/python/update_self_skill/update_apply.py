@@ -782,12 +782,14 @@ def _is_npm_install_stale(npm_root: Path) -> bool:
     if wanted is None:
         return False
     for location, entry in wanted.items():
-        if "node_modules/" not in location:
+        if "node_modules/" not in location or not isinstance(entry, dict):
             continue
         found = installed.get(location)
         if found is None:
             if entry.get("optional") or entry.get("devOptional"):
                 continue
+            return True
+        if not isinstance(found, dict):
             return True
         if (found.get("version"), found.get("resolved")) != (
             entry.get("version"),
@@ -1576,6 +1578,9 @@ def apply_update(
             )
             discard_snapshots(repo_root)
         elif keep_rollback_point:
+            # Before the record: it is what lets a rollback start, and a rollback
+            # restoring node_modules while `npm ci` rewrites them leaves a mixed tree.
+            _reinstall_stale_npm_dependencies(repo_root, runner, expend)
             # The copies stay where they are, and the record says what this apply
             # touched, so the shell can offer the previous version back until a
             # person confirms the update or the next apply replaces the point.
@@ -1762,8 +1767,10 @@ def apply_update(
             sys.stdout.write(converge.stdout)
 
     # After the bookkeeping: it is optional and can run for minutes, so an apply cut
-    # off during it has still recorded the update.
-    _reinstall_stale_npm_dependencies(repo_root, runner, expend)
+    # off during it has still recorded the update. An apply that kept a rollback
+    # point has already run it.
+    if not (keep_rollback_point and name_status):
+        _reinstall_stale_npm_dependencies(repo_root, runner, expend)
 
     if provisioner_failure is not None:
         sys.stderr.write(
