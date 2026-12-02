@@ -1960,3 +1960,21 @@ def test_a_marked_recurrence_whose_only_agent_is_archived_while_its_chat_switche
     staged.tick(_IN_WINDOW)
 
     assert staged.chat_creates() == []
+
+
+def test_a_re_arm_that_lands_while_a_tick_works_keeps_the_recurrence_the_tick_marked(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.write_state("schedule.json", _schedule(armed_at=_IN_WINDOW - 1))
+
+    dispatcher._save_schedule_marks(
+        _schedule(**_MARK, window_seen_open_at=_WINDOW_OPENED)
+    )
+
+    saved = staged.read_state("schedule.json")
+    assert saved is not None
+    assert (saved["marked_chat"], saved["marked_recurrence_id"]) == (
+        "Updates",
+        _RUN_RECURRENCE_ID,
+    )
+    assert saved["armed_at"] == _IN_WINDOW - 1
