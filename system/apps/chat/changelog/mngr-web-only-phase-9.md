@@ -1,0 +1,1 @@
+The manifest declares the app's send route as `chat_message_path` (`/api/chats/{chat_id}/message`). The shell's new workspace route `POST /api/workspace/chats/<chat id>/message` passes the owner's message there, which is how the hosted web client tells an agent the verdict on a permission request. The send route itself is unchanged.
