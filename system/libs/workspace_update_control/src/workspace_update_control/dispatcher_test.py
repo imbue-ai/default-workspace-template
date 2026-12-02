@@ -2262,3 +2262,26 @@ def test_an_unanswered_recurrence_is_repeated_as_it_was_whatever_the_target_has_
     assert _request_ids(staged)[3] != first_id
     creates = staged.chat_creates()
     assert len(creates) == 1 and "- Target: minds-v0.9.0" in creates[0][-1]
+
+
+def test_a_repeated_recurrence_that_starts_is_recorded_as_the_dispatch_of_its_own_target(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The run it started installs the release its message names, not the one the schedule names now."""
+    staged.write_state("schedule.json", _schedule(ceiling="minds-v0.8.0"))
+    staged.script_update_recurrence(
+        [_NO_ANSWER, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
+    )
+    staged.tick(_IN_WINDOW)
+    _refresh_schedule_ceiling(staged, "minds-v0.9.0")
+
+    staged.tick(_IN_WINDOW + 60)
+
+    first, repeat = _request_ids(staged)
+    assert repeat == first
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None
+    assert (dispatch["target_ref"], dispatch["ceiling"]) == (
+        "minds-v0.8.0",
+        "minds-v0.8.0",
+    )
