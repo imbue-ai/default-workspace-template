@@ -51,6 +51,7 @@ _NOTHING_IN_THE_WAY = ArmingFacts(
     is_run_in_flight=False,
     shown_verdict="",
     run_chat_agent_name="",
+    run_recurrence_id="",
     skipped_target_ref="",
     last_dispatch=None,
 )
@@ -58,7 +59,7 @@ _UPDATE_CHAT = "update-to-minds-v0-4-1"
 
 
 def _dispatch_to(target_ref: str, chat: str = _UPDATE_CHAT) -> LastDispatch:
-    return LastDispatch(target_ref=target_ref, chat_agent_name=chat)
+    return LastDispatch(target_ref=target_ref, chat_agent_name=chat, recurrence_id="")
 
 
 def _offered() -> bool:
@@ -165,6 +166,29 @@ def test_the_release_on_the_channel_is_armed_after_a_run_to_a_version_the_user_n
     )
 
     assert should_auto_arm(facts, "minds-v0.4.1", _offered) is True
+
+
+@pytest.mark.parametrize(
+    ("run_recurrence_id", "is_armed"),
+    [("recurrence-agent-run", True), ("recurrence-agent-earlier", False)],
+    ids=("the_dispatchs_failure", "an_earlier_failure_in_the_same_chat"),
+)
+def test_auto_arming_tells_the_last_dispatchs_failure_by_its_recurrence_id(
+    run_recurrence_id: str, is_armed: bool
+) -> None:
+    """A failure the last dispatch did not make says nothing of what it aimed at, though its chat was Updates too."""
+    facts = _NOTHING_IN_THE_WAY._replace(
+        shown_verdict="STUCK",
+        run_chat_agent_name="Updates",
+        run_recurrence_id=run_recurrence_id,
+        last_dispatch=LastDispatch(
+            target_ref="minds-v0.3.15",
+            chat_agent_name="Updates",
+            recurrence_id="recurrence-agent-run",
+        ),
+    )
+
+    assert should_auto_arm(facts, "minds-v0.4.1", _offered) is is_armed
 
 
 def _stage_a_workspace_behind_its_channel(
