@@ -54,12 +54,13 @@ needs. Pick the weakest -- it is cheaper, faster, and simpler.
 
 With no `account` argument, a call runs on the workspace's default account
 among all its accounts: the pinned default, else the most recently used, else
-the oldest. Neither the current chat's own account nor a credential in the
-calling process's environment is consulted, so a call made from inside a chat
-can run on a different account than the chat does. To use a specific account,
-pass its id: `complete(..., account="<id>")`. Accounts are read on every
-call, and with none pinned the default follows the user's latest chat. List
-them, with the default and each one's billing:
+the oldest. The chat's own account and any credential in the process
+environment are ignored, so a call can run on another account than its chat.
+To use a specific account, pass its id: `complete(..., account="<id>")`.
+Accounts are read on every call, and with none pinned the default follows the
+user's latest chat. Code that should stay on one provider looks its account up
+by `lane` in `list_accounts()` on each call: a saved id stops working once the
+user signs in again. List them:
 
 ```bash
 uv run --no-sync python -c "from use_ai_integration_skill.ai import list_accounts; [print(row) for row in list_accounts()]"
