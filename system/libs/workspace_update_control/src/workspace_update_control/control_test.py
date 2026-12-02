@@ -1657,3 +1657,29 @@ def test_the_chat_apps_own_error_fails_the_start_with_its_words_and_keeps_the_at
     assert attempt["attempt_id"] == _flag(staged.recurrence_calls()[0], "--request-id")
     assert staged.chat_creates() == []
     assert staged.read_state("last-dispatch.json") is None
+
+
+_NO_ANSWER = ScriptedToolAnswer(
+    exit_code=1, stderr="The chat app gave the recurrence no answer: 503\n"
+)
+
+
+def test_an_update_now_after_a_start_left_unanswered_repeats_its_attempt_under_the_same_request_id(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The first call may have started the recurrence, and the chat app answers the same request id with that
+    start; the second press waits as long as its call takes, as the first did."""
+    staged.script_update_recurrence(
+        [_NO_ANSWER, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
+    )
+    _start(staged)
+    unanswered = _last_start(staged)
+
+    _start(staged)
+
+    first, repeat = (_flag(call, "--request-id") for call in staged.recurrence_calls())
+    assert repeat == first
+    assert unanswered["outcome"] == "CREATE_FAILED"
+    assert _last_start(staged)["outcome"] == "CREATED"
+    first_message, repeated_message = (call[-1] for call in staged.recurrence_calls())
+    assert repeated_message == first_message
