@@ -16,14 +16,15 @@ from workspace_bare_scripts import user_packages
 # config ignores them and each runs from its own directory.
 FORTRESS_CHROMIUM_PATH = Path("/opt/fortress/tilion-fortress/tilion")
 
-# A user package is a standalone project whose tests run from its own directory and
-# venv; collected here they would import packages the root venv does not have. A user
-# app that is no Python project has no venv at all, and a test file it holds was
-# written for its publisher's environment.
+# A user package, and a built-in package the root workspace excludes, is a standalone
+# project whose tests run from its own directory and venv; collected here they would
+# import packages the root venv does not have. A user app that is no Python project has
+# no venv at all, and a test file it holds was written for its publisher's environment.
 _UNCOLLECTED_DIRECTORIES: Final[tuple[Path, ...]] = tuple(
     (Path(__file__).parent / relative).resolve()
     for relative in (
         *user_packages.user_packages(Path(__file__).parent),
+        *user_packages.built_in_standalone_projects(Path(__file__).parent),
         *read_projectless_user_apps(Path(__file__).parent),
     )
 )

@@ -94,13 +94,13 @@ the mock converges.
 - **Name.** Kebab-case: lowercase letters and digits with single hyphens,
   starting with a letter, at most 32 characters. It seeds the hostname label of
   the app's origin, so it must not start with `host-` or `agent-` (workspace
-  hostname coordinates) or be `localhost` or `auth`. It must not be the first
-  label of a standalone service (`share`, `app`, `owner`, `vm`, `host`, `env`,
-  `agent`, `github`), which would claim that service as the app's sidecar. Nor
-  may it be a name the template uses (`system-interface`, `terminal`,
-  `bootstrap` and the like), one another app or program holds, or one that
-  differs from another app's only by a hyphenated suffix. The scaffolder
-  refuses all of these.
+  hostname coordinates) or be `localhost`, `auth` or `machine` (the row of the
+  workspace's machine). It must not be the first label of a standalone service
+  (`share`, `app`, `owner`, `vm`, `host`, `env`, `agent`, `github`), which
+  would claim that service as the app's sidecar. Nor may it be a name the
+  template uses (`system-interface`, `terminal`, `bootstrap` and the like),
+  one another app or program holds, or one that differs from another app's
+  only by a hyphenated suffix. The scaffolder refuses all of these.
 - **Icon.** Draw one specific to what this app does, to the rules in
   `docs/system/app-icons.md`: a 216 by 216 two-layer SVG tile with one
   fill-only glyph, coloured from that doc's palette. A brand-new registration
@@ -217,17 +217,13 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart
 ```
 
 - `.agents/shared/references/apps/verify.md` has the call's other forms (an app already on screen
-  is refreshed, not opened; a framed app takes neither flag) and the manual
-  checks. Always refresh after a change, so the user sees it.
+  is refreshed, not opened; a framed app takes neither flag), the manual
+  checks, and the window commands after a check done another way. Always
+  refresh after a change, so the user sees it.
 - For a symptom in the window (stuck on the loading page, broken WebSockets),
   read `.agents/shared/references/apps/gotchas.md`.
 
 Skip the window only for an app with no UI (a JSON API, a webhook receiver).
-When the check was done another way, the window commands are
-`uv run --no-sync workspace-layout open <name> --beside` (drop `--beside` only
-for an app the user wanted running, not shown) and
-`uv run --no-sync workspace-layout refresh --app <name>`. Everything else about
-windows is the `manage-desktop` skill.
 
 Then stop and hand the running app to the user: ask a plain "this generally
 looks good?". The test gate for the change (`uv run --no-sync app-manifest

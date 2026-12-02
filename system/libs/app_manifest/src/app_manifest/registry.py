@@ -26,6 +26,7 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppDescription
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
+from app_manifest.primitives import ChatMessagePath
 from app_manifest.primitives import DisplayName
 from app_manifest.primitives import LaunchParamName
 from app_manifest.primitives import LaunchPathId
@@ -173,6 +174,16 @@ class RegistryRow(FrozenModel):
         default=None,
         description="Where the shell posts a closed window of the app; absent means no post",
     )
+    suggestion_settings_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app reads and changes the workspace's suggestion switches; absent on every app "
+        "but the one that holds them",
+    )
+    chat_message_path: ChatMessagePath | None = Field(
+        default=None,
+        description="Where the app takes a message for one of the workspace's chats, with {chat_id} for the chat; "
+        "absent on every app but the one that holds the chats",
+    )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),
         description="The messages the app takes and where the shell posts each; absent means none",
@@ -194,7 +205,8 @@ class RegistryRow(FrozenModel):
 
 
 def read_registry(path: Path) -> list[RegistryRow]:
-    """Every valid row of the registry at ``path``, in file order; a row that fails validation is logged and skipped.
+    """Every valid row of the registry at ``path``, in file order; a row that fails validation is logged and skipped,
+    and the machine origin's row is left out, since it is no app.
 
     Raises RegistryReadError when the file itself cannot be read or parsed. A missing file is an empty registry.
     """
@@ -213,6 +225,9 @@ def read_registry(path: Path) -> list[RegistryRow]:
         raise RegistryReadError(f"registry {path} has an 'apps' key that is not an array of tables")
     rows: list[RegistryRow] = []
     for row_idx, raw_row in enumerate(raw_rows):
+        # The machine origin's row names an origin of the share and no app, under a name no app may take.
+        if isinstance(raw_row, dict) and raw_row.get("name") == forward_port.MACHINE_ORIGIN_NAME:
+            continue
         try:
             rows.append(RegistryRow.model_validate(raw_row))
         except ValidationError as e:

@@ -3,7 +3,7 @@
 Usage, from the workspace repo's root::
 
     uv run --no-sync app-install add <package> [--port <n>]
-    uv run --no-sync app-install install <url> [--branch <ref>]
+    uv run --no-sync app-install install <url> [--branch <ref>] [--hand-over-to-first-chat]
     uv run --no-sync app-install update <name> [--branch <ref>] [--continue]
     uv run --no-sync app-install regenerate [<name>]
     uv run --no-sync app-install uninstall <name>
@@ -47,6 +47,8 @@ from app_install.errors import PublishedNameTakenError
 from app_install.errors import PushRefusedError
 from app_install.errors import RepositoryUnreachableError
 from app_install.errors import SecretsFoundError
+from app_install.first_chat import InstallResult
+from app_install.first_chat import build_install_handover
 from app_install.installing import InstallOutcome
 from app_install.installing import install_app
 from app_install.linking import link_app
@@ -181,24 +183,48 @@ def _install_fields(outcome: InstallOutcome) -> dict[str, object]:
     }
 
 
+def _install(
+    repo_root: Path, url: str, ref: str | None, runtime: WorkspaceRuntime
+) -> tuple[InstallResult, dict[str, object]]:
+    """Install the app published at ``url``; what it came to, and the fields of its result line."""
+    with install_lock(repo_root):
+        try:
+            outcome = install_app(repo_root, url, ref, runtime, is_port_bound)
+        except CollisionError as e:
+            return InstallResult.COLLISION, {"url": url, "problems": list(e.problems)}
+        except NotAnAppError as e:
+            return InstallResult.NOT_AN_APP, {"url": url, "detail": str(e)}
+        except RepositoryUnreachableError as e:
+            result = InstallResult.NEEDS_GITHUB_ACCESS if e.is_access_needed else InstallResult.UNREACHABLE
+            return result, {"url": url, "detail": str(e)}
+        except (AppInstallError, AppManifestError) as e:
+            return InstallResult.REFUSED, {"url": url, "detail": str(e)}
+    return InstallResult.INSTALLED, _install_fields(outcome)
+
+
 @main.command("install")
 @click.argument("url")
 @click.option("--branch", "ref", default=None, help="The tag or branch to install; the latest version otherwise")
+@click.option(
+    "--hand-over-to-first-chat",
+    "is_handed_over_to_first_chat",
+    is_flag=True,
+    help="For the install at the end of a workspace's creation: leave what it came to, and /install-app URL as "
+    "the message to send first, for the workspace's first chat",
+)
 @click.pass_obj
-def install_command(repo_root: Path, url: str, ref: str | None) -> None:
+def install_command(repo_root: Path, url: str, ref: str | None, is_handed_over_to_first_chat: bool) -> None:
     """Install the app published at URL: add it to the workspace, register it, and start its programs."""
-    with install_lock(repo_root):
-        try:
-            outcome = install_app(repo_root, url, ref, WorkspaceRuntime(repo_root=repo_root), is_port_bound)
-        except CollisionError as e:
-            _refuse("collision", url=url, problems=list(e.problems))
-        except NotAnAppError as e:
-            _refuse("not_an_app", url=url, detail=str(e))
-        except RepositoryUnreachableError as e:
-            _refuse("needs_github_access" if e.is_access_needed else "unreachable", url=url, detail=str(e))
-        except (AppInstallError, AppManifestError) as e:
-            _refuse("refused", url=url, detail=str(e))
-    _emit("installed", **_install_fields(outcome))
+    runtime = WorkspaceRuntime(repo_root=repo_root)
+    result, fields = _install(repo_root, url, ref, runtime)
+    if is_handed_over_to_first_chat:
+        # Outside the installer's lock: a chat app that is still starting is waited for.
+        handover = build_install_handover(url, result, fields)
+        taken = runtime.hand_over_to_first_chat(handover.turn_text, handover.first_message)
+        fields = {**fields, "first_chat_handover": taken.model_dump(mode="json")}
+    if result is not InstallResult.INSTALLED:
+        _refuse(result.value, **fields)
+    _emit(result.value, **fields)
 
 
 def _update_fields(outcome: UpdateOutcome) -> dict[str, object]:
