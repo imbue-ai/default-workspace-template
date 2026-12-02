@@ -1397,8 +1397,11 @@ def _start_update_recurrence(
         case RecurrenceReach.ANSWERED:
             _end_dispatch_attempt()
             return attempt_id, _result_of_recurrence_answer(call["answer"])
-        case RecurrenceReach.NOT_TAKEN | RecurrenceReach.NO_ANSWER:
+        case RecurrenceReach.NOT_TAKEN:
             return attempt_id, None
+        case RecurrenceReach.NO_ANSWER:
+            # The call may have started the recurrence: its attempt is kept for the next dispatch to repeat.
+            return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
         case _ as unreachable:
             assert_never(unreachable)
 
