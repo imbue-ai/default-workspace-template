@@ -88,7 +88,7 @@ import { requestTailEvents } from "../models/Response";
 import { makeNewChatPointerAsk, showNewChatCoachMark } from "./newChatCoachMark";
 import { InnerFramePool } from "./framePool";
 import { TranscriptPrefetch } from "./transcriptPrefetch";
-import { startInnerFrameRelay } from "./relay";
+import { handshakeWithCapabilities, startInnerFrameRelay } from "./relay";
 import type { InnerFrameRelay } from "./relay";
 import { getMentionedChatIds, watchPendingMentions } from "../models/Mentions";
 import { ensureParticipants } from "../models/Participants";
@@ -532,15 +532,22 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetAgentWorking(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => {
+                relay?.forgetAgentWorking(inner);
+                relay?.releaseVoice(inner);
+              });
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
               pool.show(selectedChatId);
             },
             onremove: () => {
-              // The frames go with their container, and what their pages said of an agent working with them.
-              for (const inner of pool?.innerWindows() ?? []) relay?.forgetAgentWorking(inner);
+              // The frames go with their container, and what their pages said of an agent working and the voice
+              // connections they opened with them.
+              for (const inner of pool?.innerWindows() ?? []) {
+                relay?.forgetAgentWorking(inner);
+                relay?.releaseVoice(inner);
+              }
               pool = null;
             },
             onbeforeupdate: () => false,
@@ -677,12 +684,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
   // only through the handshake the root hands them, so the root keeps that up to date.
   setEmbedderMessageHandler(EMBEDDER_CAPABILITIES, (message) => {
     if (handshake === null) return;
-    handshake = {
-      ...handshake,
-      opensWorkspaceSettings: message.opensWorkspaceSettings === true,
-      showsCoachMarks: message.showsCoachMarks === true,
-      declinesProviderRelay: message.declinesProviderRelay === true,
-    };
+    handshake = handshakeWithCapabilities(handshake, message);
     noteProviderRelayDeclined(handshake.declinesProviderRelay);
     pool?.setHandshake(handshake);
   });
