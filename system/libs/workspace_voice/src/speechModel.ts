@@ -205,6 +205,9 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   const jobsLostInARow = new Map<EngineId, number>();
   // How many jobs such an engine has in hand: waiting for the model, or with the engine.
   const jobsInHand = new Map<EngineId, number>();
+  // The connections the page itself let go of as it went. What was pending on one fails as lost, which says
+  // nothing against the engine it went to.
+  const letGoByPage = new WeakSet<EngineConnection>();
   let channel: SpeechModelChannel | null = null;
 
   const transportOf = (engineId: EngineId): EngineTransport | Promise<EngineTransport> => {
@@ -342,7 +345,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       .then(
         () => ({ engineId: options.engineId }),
         (error: unknown) => {
-          if (made.transport === deps.pageWorker) throw error;
+          if (made.transport === deps.pageWorker || letGoByPage.has(made)) throw error;
           fallBack(made, options);
           return load(options);
         },
@@ -406,7 +409,8 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       jobsLostInARow.delete(options.engineId);
       return result;
     } catch (error) {
-      if (error instanceof EngineWorkerLostError && made.transport !== deps.pageWorker) {
+      const isLostByEngine = error instanceof EngineWorkerLostError && !letGoByPage.has(made);
+      if (isLostByEngine && made.transport !== deps.pageWorker) {
         const lost = (jobsLostInARow.get(options.engineId) ?? 0) + 1;
         jobsLostInARow.set(options.engineId, lost);
         if (lost >= JOBS_LOST_BEFORE_FALLING_BACK) fallBack(made, options);
@@ -447,6 +451,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
   deps.whenPageGoes(() => {
     for (const made of connections.values()) {
       if (made.transport === deps.pageWorker || made.client.isDead) continue;
+      letGoByPage.add(made);
       made.client.dispose();
       made.forget();
     }
