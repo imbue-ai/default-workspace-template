@@ -1262,9 +1262,10 @@ def test_a_start_the_converging_updates_chat_refused_says_an_update_is_already_s
     )
 
 
-def test_a_start_whose_process_is_gone_is_told_as_a_failed_create(
+def test_a_start_whose_process_is_gone_is_told_as_no_answer(
     staged: StagedUpdateWorkspace, exited_pid: int
 ) -> None:
+    """The process making the call died mid-call: the update may have started, as after a call cut off."""
     attempt_id = _start(staged, run_in_background=lambda work: None)["attempt_id"]
     record = staged.read_state("last-start.json")
     assert record is not None
@@ -1276,7 +1277,7 @@ def test_a_start_whose_process_is_gone_is_told_as_a_failed_create(
     assert state.start_failure is not None
     assert (state.start_failure.attempt_id, state.start_failure.code) == (
         attempt_id,
-        UpdateStartFailureCode.CREATE_FAILED,
+        UpdateStartFailureCode.NO_ANSWER,
     )
 
 

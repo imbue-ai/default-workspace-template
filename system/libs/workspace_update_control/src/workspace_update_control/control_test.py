@@ -571,7 +571,7 @@ def test_a_second_start_while_the_first_is_creating_its_chat_answers_the_first_a
     assert _last_start(staged)["attempt_id"] == first["attempt_id"]
 
 
-def test_an_attempt_whose_process_is_gone_reads_as_failed_and_lets_the_next_start_through(
+def test_an_attempt_whose_process_is_gone_reads_as_no_answer_and_lets_the_next_start_through(
     staged: StagedUpdateWorkspace, exited_pid: int
 ) -> None:
     abandoned = {
@@ -590,7 +590,7 @@ def test_an_attempt_whose_process_is_gone_reads_as_failed_and_lets_the_next_star
 
     assert control.read_last_start(str(staged.proc_root)) == {
         **abandoned,
-        "outcome": "CREATE_FAILED",
+        "outcome": "NO_ANSWER",
         "detail": "The process that was starting the update is gone.",
     }
     # Reading says so and leaves the record as the gone process wrote it.
@@ -614,7 +614,7 @@ def _write_process_start_time(
     (process_dir / "stat").write_text(f"{pid} (odd (name) 9 8) {' '.join(fields)}\n")
 
 
-def test_an_attempt_whose_pid_now_belongs_to_another_process_reads_as_failed(
+def test_an_attempt_whose_pid_now_belongs_to_another_process_reads_as_no_answer(
     staged: StagedUpdateWorkspace,
 ) -> None:
     """A pid is reused; the time its process started tells the starter from a later process."""
@@ -627,7 +627,7 @@ def test_an_attempt_whose_pid_now_belongs_to_another_process_reads_as_failed(
     _write_process_start_time(staged, os.getpid(), "991377")
 
     assert (_last_start(staged)["outcome"], _last_start(staged)["attempt_id"]) == (
-        "CREATE_FAILED",
+        "NO_ANSWER",
         first["attempt_id"],
     )
     assert _start(staged, run_in_background=queued.append)["outcome"] == "STARTING"

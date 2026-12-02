@@ -76,6 +76,7 @@ from workspace_update_control.protocol import (
     OUTCOME_ARMED,
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
+    OUTCOME_NO_ANSWER,
     OUTCOME_NO_CHANNEL_VERSION,
     OUTCOME_NO_CRON,
     OUTCOME_NO_UPDATE_SETTINGS,
@@ -725,16 +726,12 @@ def _is_starter_live(record: Mapping[str, object], proc_root: str) -> bool:
 
 
 def read_last_start(proc_root: str) -> dict[str, object] | None:
-    """The last start attempt; one with no outcome whose process is gone reads as ``CREATE_FAILED``."""
+    """The last start attempt; one with no outcome whose process is gone got no answer, and reads as ``NO_ANSWER``."""
     record = read_json_object(LAST_START_FILE_PATH)
     if record is None:
         return None
     if record.get("outcome") is None and not _is_starter_live(record, proc_root):
-        return {
-            **record,
-            "outcome": OUTCOME_CREATE_FAILED,
-            "detail": _GONE_STARTER_DETAIL,
-        }
+        return {**record, "outcome": OUTCOME_NO_ANSWER, "detail": _GONE_STARTER_DETAIL}
     return record
 
 
