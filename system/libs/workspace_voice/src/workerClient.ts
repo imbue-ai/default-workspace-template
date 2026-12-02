@@ -24,6 +24,26 @@ export interface EngineWorkerPort {
 
 export type PortFactory = (engineId: EngineId) => EngineWorkerPort;
 
+/**
+ * An ``EngineWorkerPort`` the library makes itself, over something that is not one. Its handlers are fields of a
+ * class instance and not properties of an object literal, and that is deliberate. A literal born with
+ * ``onmessage: null`` is a value a bundler follows, and Rollup, where it loses sight of who the port is handed to,
+ * concludes that nothing ever sets the handler and deletes ``port.onmessage?.(...)`` as a call on null. It did
+ * that in the chat's build, and a port to an app's speech service heard nothing the service said. No test of the
+ * source can see it, since the source is right: ``asBuilt.test.ts`` builds the library to catch it. A bundler does
+ * not follow the fields of an instance, so written this way it has nothing to conclude from.
+ */
+export class MadeEnginePort implements EngineWorkerPort {
+  onmessage: EngineWorkerPort["onmessage"] = null;
+  onmessageerror: EngineWorkerPort["onmessageerror"] = null;
+  onerror: EngineWorkerPort["onerror"] = null;
+
+  constructor(
+    readonly postMessage: EngineWorkerPort["postMessage"],
+    readonly close?: () => void,
+  ) {}
+}
+
 /** The worker went away mid-job: nothing answered. The client is dead; the next start connects again. */
 export class EngineWorkerLostError extends Error {
   constructor(message: string) {

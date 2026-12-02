@@ -7,6 +7,7 @@
 
 import { describeError } from "./download";
 import type { StudioVoiceBridge, StudioVoiceConnection, StudioVoiceRefusal, StudioVoiceRequest } from "./studioBridge";
+import { MadeEnginePort } from "./workerClient";
 import type { EngineWorkerPort } from "./workerClient";
 import { isWorkerMessage } from "./workerProtocol";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
@@ -67,19 +68,18 @@ export function openStudioVoicePort(
     }
   };
 
-  const port: EngineWorkerPort = {
+  // A ``MadeEnginePort`` and not an object literal with its handlers born null: a build deleted the two calls on
+  // such a literal's handlers below, and this port then heard nothing (see the class, in ``workerClient.ts``).
+  const port = new MadeEnginePort(
     // The transfer list is the page's word that it is done with a buffer. The bridge copies what it is handed
     // and moves nothing, so the list has nothing to do here, and the buffer stays whole on the page.
-    postMessage: (message) => {
+    (message) => {
       if (isOver) return;
       if (connection === null) waiting.push(message);
       else send(connection, message);
     },
-    onmessage: null,
-    onmessageerror: null,
-    onerror: null,
-    close: () => end(),
-  };
+    () => end(),
+  );
 
   const end = (): void => {
     isOver = true;
