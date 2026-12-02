@@ -36,6 +36,11 @@
  * ``shell:keybindings-changed`` (each inner page re-fetches its resolved chords). Everything else
  * the chrome sends is the root's own to handle.
  *
+ * The voice messages (contract v21) are routed by id, as the shell routes them (``voiceRoutes.ts``):
+ * a page's describe or connect goes up and is noted for that page, its send or close goes up only for
+ * a connection it owns, and each of the chrome's answers goes down to the page that asked alone. A
+ * page that is gone, or a fresh page now, has its connections closed (``releaseVoice``).
+ *
  * Trust: a message going up counts only when its source is one of the root's own inner frames,
  * and is forwarded only to ``window.parent``; a message going down counts only when its source is
  * ``window.parent``, and is forwarded only to the root's inner frames.
@@ -54,7 +59,8 @@ import {
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
-import { PERMISSION_RESOLUTIONS, PROVIDER_SIGN_IN_ACK } from "@imbue/workspace-ui/src/embed";
+import { PERMISSION_RESOLUTIONS, PROVIDER_SIGN_IN_ACK, VOICE_TYPES } from "@imbue/workspace-ui/src/embed";
+import { createVoiceRoutes } from "@imbue/workspace-ui/src/voiceRoutes";
 import { makeAgentWorkingReports } from "./agentWorkingReports";
 import { selectionFromSearch } from "./selection";
 
@@ -116,6 +122,8 @@ export interface InnerFrameRelay {
   forgetAgentWorking(inner: MessageEventSource): void;
   /** The shell greeted the root, having forgotten what the root said: an agent still working is told again. */
   repeatAgentWorking(): void;
+  /** The page in ``inner`` is gone, or is a fresh page now: the voice connections it opened are closed. */
+  releaseVoice(inner: MessageEventSource): void;
 }
 
 /** Whether an inner page's ``shell:agent-working`` says an agent is working; null for any other message, and for
@@ -140,13 +148,26 @@ export function startInnerFrameRelay(
     if (window.parent !== window) window.parent.postMessage({ type: SHELL_AGENT_WORKING, isWorking }, "*");
   };
   const agentWorking = makeAgentWorkingReports<MessageEventSource>(tellShellAgentWorking);
+  const voiceRoutes = createVoiceRoutes<MessageEventSource>(VOICE_TYPES);
   window.addEventListener("message", (event: MessageEvent) => {
+    const voiceMessage = voiceMessageOf(event.data, voiceRoutes);
     if (window.parent !== window && event.source === window.parent) {
+      if (voiceMessage !== null) {
+        // Every owner is one of the root's inner frames' windows, which ``isInnerWindow`` admitted.
+        (voiceRoutes.ownerOf(voiceMessage) as Window | null)?.postMessage(event.data, "*");
+        return;
+      }
       if (!isForwardedToInnerFrames(event.data)) return;
       for (const inner of innerWindows()) inner.postMessage(event.data, "*");
       return;
     }
     if (event.source === null || !isInnerWindow(event.source)) return;
+    if (voiceMessage !== null) {
+      if (window.parent !== window && voiceRoutes.passesUp(event.source, voiceMessage)) {
+        window.parent.postMessage(event.data, "*");
+      }
+      return;
+    }
     const isAgentWorking = agentWorkingReportOf(event.data);
     if (isAgentWorking !== null) {
       agentWorking.note(event.source, isAgentWorking);
@@ -165,6 +186,38 @@ export function startInnerFrameRelay(
     repeatAgentWorking: () => {
       if (agentWorking.isAnyWorking()) tellShellAgentWorking(true);
     },
+    releaseVoice: (inner) => {
+      const closes = voiceRoutes.release(inner);
+      if (window.parent === window) return;
+      for (const close of closes) window.parent.postMessage(close, "*");
+    },
+  };
+}
+
+/** ``data`` when it is one of the eight voice messages, else null. */
+function voiceMessageOf(
+  data: unknown,
+  voiceRoutes: ReturnType<typeof createVoiceRoutes<MessageEventSource>>,
+): Record<string, unknown> | null {
+  if (data === null || typeof data !== "object") return null;
+  const message = data as Record<string, unknown>;
+  const { type } = message;
+  if (typeof type !== "string") return null;
+  return voiceRoutes.isAsk(type) || voiceRoutes.isAnswer(type) ? message : null;
+}
+
+/** The handshake the root hands its pages, brought up to date with what the chrome now says it can do
+ *  (``minds:embedder-capabilities``): a page under the root hears the chrome only through it. */
+export function handshakeWithCapabilities(
+  handshake: ShellHandshake,
+  capabilities: Record<string, unknown>,
+): ShellHandshake {
+  return {
+    ...handshake,
+    opensWorkspaceSettings: capabilities.opensWorkspaceSettings === true,
+    showsCoachMarks: capabilities.showsCoachMarks === true,
+    declinesProviderRelay: capabilities.declinesProviderRelay === true,
+    transcribesSpeech: capabilities.transcribesSpeech === true,
   };
 }
 

@@ -7,7 +7,13 @@
  * root's own inner frames counts.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isForwardedToInnerFrames, isForwardedToShell, rootOpenDecision, startInnerFrameRelay } from "./relay";
+import {
+  handshakeWithCapabilities,
+  isForwardedToInnerFrames,
+  isForwardedToShell,
+  rootOpenDecision,
+  startInnerFrameRelay,
+} from "./relay";
 
 /** Frame this window under a spy parent for the duration of the test. */
 function framed(): { postMessage: ReturnType<typeof vi.fn> } {
@@ -286,5 +292,133 @@ describe("passing the chrome's answers down", () => {
     expect(pageA.postMessage.mock.calls).toEqual([[ack, "*"]]);
     expect(pageB.postMessage.mock.calls).toEqual([[ack, "*"]]);
     expect(parent.postMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("the voice messages", () => {
+  const CONNECTION_ID = "0123456789abcdef0123456789abcdef";
+  const OTHER_ID = "fedcba9876543210fedcba9876543210";
+  const REQUEST = { protocol: 1, engine: { id: "moonshine-base", repo: "r/r", commit: "c" } };
+
+  /** A root holding two chat pages, which can be posted to, and a window that is none of its own. */
+  function rootWithTwoPages() {
+    const parent = framed();
+    const pageA = { postMessage: vi.fn() };
+    const pageB = { postMessage: vi.fn() };
+    const stranger = { postMessage: vi.fn() };
+    const relay = startInnerFrameRelay(
+      (source) =>
+        source === (pageA as unknown as MessageEventSource) || source === (pageB as unknown as MessageEventSource),
+      () => [pageA, pageB] as unknown as Window[],
+      () => undefined,
+    );
+    const connect = (page: unknown, connectionId: string): void =>
+      deliver({ type: "minds:voice-connect", connectionId, request: REQUEST }, page);
+    return { parent, pageA, pageB, stranger, relay, connect };
+  }
+
+  it("passes a page's connect up, and delivers the chrome's answers to that page and to no other", () => {
+    const { parent, pageA, pageB, connect } = rootWithTwoPages();
+    connect(pageA, CONNECTION_ID);
+    expect(parent.postMessage).toHaveBeenCalledWith(
+      { type: "minds:voice-connect", connectionId: CONNECTION_ID, request: REQUEST },
+      "*",
+    );
+
+    const connected = { type: "minds:voice-connected", connectionId: CONNECTION_ID, ok: true };
+    const heard = {
+      type: "minds:voice-message",
+      connectionId: CONNECTION_ID,
+      message: { type: "hello", loaded: null },
+    };
+    deliver(connected, parent);
+    deliver(heard, parent);
+
+    expect(pageA.postMessage.mock.calls).toEqual([
+      [connected, "*"],
+      [heard, "*"],
+    ]);
+    expect(pageB.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("drops an answer for an id no page owns, and one that does not come from the parent", () => {
+    const { parent, pageA, pageB, stranger, connect } = rootWithTwoPages();
+    deliver({ type: "minds:voice-closed", connectionId: CONNECTION_ID, reason: "idle" }, parent);
+    connect(pageA, CONNECTION_ID);
+    deliver({ type: "minds:voice-closed", connectionId: CONNECTION_ID, reason: "idle" }, stranger);
+    expect(pageA.postMessage).not.toHaveBeenCalled();
+    expect(pageB.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("passes a send or a close up only from the page that owns the connection, and nothing from a stranger", () => {
+    const { parent, pageA, pageB, stranger, connect } = rootWithTwoPages();
+    connect(pageA, CONNECTION_ID);
+    connect(stranger, OTHER_ID);
+    parent.postMessage.mockClear();
+
+    deliver({ type: "minds:voice-send", connectionId: CONNECTION_ID, message: { type: "load" } }, pageB);
+    deliver({ type: "minds:voice-close", connectionId: CONNECTION_ID }, pageB);
+    expect(parent.postMessage).not.toHaveBeenCalled();
+    deliver({ type: "minds:voice-close", connectionId: CONNECTION_ID }, pageA);
+    expect(parent.postMessage.mock.calls).toEqual([[{ type: "minds:voice-close", connectionId: CONNECTION_ID }, "*"]]);
+  });
+
+  it("drops a connect under an id another page owns", () => {
+    const { parent, pageA, pageB, connect } = rootWithTwoPages();
+    connect(pageA, CONNECTION_ID);
+    connect(pageB, CONNECTION_ID);
+    expect(parent.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes the connections of a page that is gone, or a fresh page now, and no other page's", () => {
+    const { parent, pageA, pageB, relay, connect } = rootWithTwoPages();
+    connect(pageA, CONNECTION_ID);
+    connect(pageB, OTHER_ID);
+    parent.postMessage.mockClear();
+
+    relay.releaseVoice(pageA as unknown as MessageEventSource);
+    relay.releaseVoice(pageA as unknown as MessageEventSource);
+
+    expect(parent.postMessage.mock.calls).toEqual([[{ type: "minds:voice-close", connectionId: CONNECTION_ID }, "*"]]);
+  });
+
+  it("passes nothing up from a root opened on its own", () => {
+    const pageA = { postMessage: vi.fn() };
+    const selfSpy = vi.spyOn(window, "postMessage");
+    const relay = startInnerFrameRelay(
+      (source) => source === (pageA as unknown as MessageEventSource),
+      () => [pageA] as unknown as Window[],
+      () => undefined,
+    );
+    deliver({ type: "minds:voice-connect", connectionId: CONNECTION_ID, request: REQUEST }, pageA);
+    relay.releaseVoice(pageA as unknown as MessageEventSource);
+    expect(selfSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("handshakeWithCapabilities", () => {
+  it("keeps the handshake's own fields and takes what the chrome now says it can do", () => {
+    const handshake = {
+      clientId: "client-1",
+      windowId: "win-1",
+      desktopId: "home",
+      app: "chat",
+      path: "/",
+      opensLocalFiles: true,
+      opensWorkspaceSettings: false,
+      showsCoachMarks: false,
+      declinesProviderRelay: false,
+      transcribesSpeech: false,
+      isViewing: false,
+    };
+    expect(
+      handshakeWithCapabilities(handshake, {
+        opensWorkspaceSettings: true,
+        showsCoachMarks: "yes",
+        declinesProviderRelay: true,
+        transcribesSpeech: true,
+      }),
+    ).toEqual({ ...handshake, opensWorkspaceSettings: true, declinesProviderRelay: true, transcribesSpeech: true });
+    expect(handshakeWithCapabilities({ ...handshake, transcribesSpeech: true }, {}).transcribesSpeech).toBe(false);
   });
 });
