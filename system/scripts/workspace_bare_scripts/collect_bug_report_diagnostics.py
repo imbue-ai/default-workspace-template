@@ -106,16 +106,6 @@ TRANSCRIPT_RECENCY_WINDOW_SECONDS = 2 * 60 * 60
 # reconstruct from anything else. A workspace with fewer chats sends them all.
 MIN_TRANSCRIPT_COUNT = 5
 
-# Where an agent's conversation stream sits under its state dir, by the rule mngr
-# itself finds it with: any events source ending in ``common_transcript`` (so
-# ``events/claude/common_transcript/``, whatever the harness), outside
-# ``events/logs/``, as ``events.jsonl`` and its rotated ``events.jsonl.<stamp>``
-# segments. Read only for when the stream was last written, to decide which
-# chats are worth asking mngr for -- never for what was said.
-TRANSCRIPT_EVENTS_DIR = "events"
-TRANSCRIPT_STREAM_GLOB = os.path.join("**", "common_transcript", "events.jsonl*")
-CONVERTER_LOG_SOURCE = "logs"
-
 # An image inlined as a ``data:`` URL into anything the report collects (codex
 # keeps the screenshots and generated images its tools return that way, in its
 # transcript and its logs). These are most of a busy codex chat's bytes, and long
@@ -622,6 +612,17 @@ class ListedAgent(NamedTuple):
     chat_seq: int
     # mngr's lifecycle state for the agent (``RUNNING``, ``STOPPED``, ...).
     state: str
+    # When mngr last saw the agent's conversation stream written, as an epoch;
+    # None when mngr reports none (no stream yet, or an mngr that predates the field).
+    transcript_updated_at: float | None
+
+
+def parse_listed_time(raw: str) -> float | None:
+    """An epoch from a datetime ``mngr list`` printed; None when it printed nothing or something unreadable."""
+    try:
+        return datetime.fromisoformat(raw).timestamp()
+    except ValueError:
+        return None
 
 
 def parse_chat_seq(raw: str) -> int:
@@ -677,9 +678,9 @@ def newest_event_time(events: str) -> float:
     """When this conversation was last written to, as an epoch; 0.0 when unknown.
 
     Read from the events themselves rather than mngr's ``user_activity_time``,
-    which is unpopulated on the agents this runs against. The stream's mtime only
-    decides which chats are fetched (``Collector.select_chats_to_read``); this is
-    what ranks the ones that were.
+    which is unpopulated on the agents this runs against. mngr's
+    ``transcript_updated_time`` only decides which chats are fetched
+    (``Collector.select_chats_to_read``); this is what ranks the ones that were.
     """
     newest = 0.0
     for line in events.splitlines():
@@ -1312,7 +1313,9 @@ class Collector:
         the json path fails outright on that where the template still answers from
         local state. A label the agent does not carry renders empty rather than
         failing the listing, so the chat columns cost nothing in a workspace whose
-        agents have none.
+        agents have none. ``transcript_updated_time`` is when mngr last saw each
+        agent's conversation stream written, which is what picks the chats worth
+        fetching.
         """
         if self._listed_agents is not None:
             return self._listed_agents
@@ -1322,7 +1325,7 @@ class Collector:
                 "--provider",
                 "local",
                 "--format",
-                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}",
+                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{transcript_updated_time}",
             ],
             timeout,
         )
@@ -1332,16 +1335,22 @@ class Collector:
         agents: list[ListedAgent] = []
         for line in listed.splitlines():
             parts = line.split("|")
-            if len(parts) != 6:
+            if len(parts) != 7:
                 continue
-            name, agent_id, target, chat_id, chat_seq, state = (
+            name, agent_id, target, chat_id, chat_seq, state, transcript_updated = (
                 p.strip() for p in parts
             )
             if not name or not agent_id or not target:
                 continue
             agents.append(
                 ListedAgent(
-                    name, agent_id, target, chat_id, parse_chat_seq(chat_seq), state
+                    name,
+                    agent_id,
+                    target,
+                    chat_id,
+                    parse_chat_seq(chat_seq),
+                    state,
+                    parse_listed_time(transcript_updated),
                 )
             )
         self._listed_agents = tuple(agents)
@@ -1380,35 +1389,6 @@ class Collector:
             return None
         return stub_inline_images(events)
 
-    def transcript_written_at(self, agent_id: str) -> float | None:
-        """When this agent's conversation stream was last written, or None when it cannot be found.
-
-        Read from the stream's own files (see TRANSCRIPT_STREAM_GLOB) because mngr
-        reports no recency an agent of every harness carries: its activity times
-        are unset on codex and antigravity agents, and its turn end on antigravity.
-        This is the one place the collector reads mngr's layout for chats, and only
-        to choose which chats to ask mngr for: what was said still comes from
-        ``mngr transcript``. A stream not found here reads as unknown, which costs
-        a fetch rather than the chat, so a layout this does not recognize degrades
-        to asking mngr about every agent instead of to an archive with no chats.
-        """
-        if not self.agents_dir:
-            return None
-        events_dir = os.path.join(self.agents_dir, agent_id, TRANSCRIPT_EVENTS_DIR)
-        newest: float | None = None
-        for path in glob.glob(
-            os.path.join(events_dir, TRANSCRIPT_STREAM_GLOB), recursive=True
-        ):
-            source_root = os.path.relpath(path, events_dir).split(os.sep, 1)[0]
-            if source_root == CONVERTER_LOG_SOURCE:
-                continue
-            try:
-                written_at = os.path.getmtime(path)
-            except OSError:
-                continue
-            newest = written_at if newest is None else max(newest, written_at)
-        return newest
-
     def select_chats_to_read(
         self, chats: Sequence[Sequence[ListedAgent]]
     ) -> list[Sequence[ListedAgent]]:
@@ -1416,23 +1396,24 @@ class Collector:
 
         Each fetch is a whole mngr CLI start, and a busy workspace holds far more
         chats than a report keeps, so the selection ``collect_transcript_members``
-        makes is applied here first, by when each chat's streams were last written:
-        every chat inside the recency window, and the newest up to the floor. A
-        stream is written no earlier than the newest event in it, so every chat
-        inside the window by its events is among these; the floor is filled in
-        mtime order, which is the events' order as long as each stream was last
+        makes is applied here first, by when mngr last saw each chat's streams
+        written: every chat inside the recency window, and the newest up to the
+        floor. A stream is written no earlier than the newest event in it, so every
+        chat inside the window by its events is among these; the floor is filled in
+        write order, which is the events' order as long as each stream was last
         written when its newest event was.
 
-        A chat any of whose segments has no stream this can find is always fetched:
-        its recency is unknown, and mngr is the authority on whether it has one.
+        A chat any of whose segments mngr reports no write time for is always
+        fetched: its recency is unknown, and ``mngr transcript`` is the authority on
+        whether it has a conversation.
         """
         known: list[tuple[float, int]] = []
         unknown: set[int] = set()
         for index, segments in enumerate(chats):
             written = [
-                stamp
-                for stamp in (self.transcript_written_at(s.agent_id) for s in segments)
-                if stamp is not None
+                s.transcript_updated_at
+                for s in segments
+                if s.transcript_updated_at is not None
             ]
             if len(written) < len(segments):
                 unknown.add(index)

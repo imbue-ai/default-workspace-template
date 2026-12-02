@@ -206,6 +206,7 @@ def _write_mngr_stub(
     panes_by_agent: Mapping[str, str] | None = None,
     chat_of_agent: Mapping[str, tuple[str, int]] | None = None,
     stopped_agents: Sequence[str] = (),
+    transcript_updated_by_agent: Mapping[str, float] | None = None,
     transcript_rendezvous_dir: Path | None = None,
     exit_code: int = 0,
     hanging_subcommands: Sequence[str] = (),
@@ -215,7 +216,7 @@ def _write_mngr_stub(
     The collector asks mngr three things -- which agents exist, what was said in
     one, and what is on one's pane -- so the stub answers exactly those three
     shapes: the pipe template
-    ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}``
+    ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{transcript_updated_time}``
     for ``list``, raw JSONL for ``transcript``, and pane text for ``capture``. Both
     per-agent targets arrive as the pinned ``id@host-id.provider`` form the
     listing handed out, so the stub keys its canned answers by the id in front
@@ -225,7 +226,9 @@ def _write_mngr_stub(
     ``chat_of_agent`` maps an agent name to the ``(chat id, sequence)`` it is a
     segment of; an agent absent from it lists with both label columns empty,
     which is what mngr prints for an agent carrying neither. Every agent lists as
-    ``RUNNING`` but those in ``stopped_agents``, which list as ``STOPPED``.
+    ``RUNNING`` but those in ``stopped_agents``, which list as ``STOPPED``. An
+    agent in ``transcript_updated_by_agent`` lists that epoch as its transcript
+    time, rendered to the second as mngr renders a datetime; any other lists none.
 
     With a ``transcript_rendezvous_dir``, each ``transcript`` call announces itself
     there and waits (up to five seconds) for a second call to be in flight before
@@ -245,13 +248,17 @@ def _write_mngr_stub(
     for agent_name, pane in (panes_by_agent or {}).items():
         (panes_dir / _agent_id_for(agent_name)).write_text(pane, encoding="utf-8")
     chat_labels = chat_of_agent or {}
+    transcript_times = transcript_updated_by_agent or {}
     listing = "".join(
-        "{}|{}|{}|{}|{}|{}\n".format(
+        "{}|{}|{}|{}|{}|{}|{}\n".format(
             name,
             _agent_id_for(name),
             _target_for(name),
             *(chat_labels.get(name) or ("", "")),
             "STOPPED" if name in stopped_agents else "RUNNING",
+            datetime.fromtimestamp(int(transcript_times[name]), tz=timezone.utc)
+            if name in transcript_times
+            else "",
         )
         for name in agents
     )
@@ -601,6 +608,7 @@ def test_every_agent_is_a_transcript_candidate(
     stub = _write_mngr_stub(
         tmp_path,
         agents=("chatty", "system-services", "worker"),
+        transcript_updated_by_agent={"chatty": 1767355200},
     )
     collector = _collector(mngr_binary=stub)
 
@@ -612,6 +620,7 @@ def test_every_agent_is_a_transcript_candidate(
             "",
             1,
             "RUNNING",
+            1767355200.0,
         ),
         (
             "system-services",
@@ -620,6 +629,7 @@ def test_every_agent_is_a_transcript_candidate(
             "",
             1,
             "RUNNING",
+            None,
         ),
         (
             "worker",
@@ -628,6 +638,7 @@ def test_every_agent_is_a_transcript_candidate(
             "",
             1,
             "RUNNING",
+            None,
         ),
     ]
 
@@ -869,31 +880,6 @@ def test_an_idle_workspace_still_carries_its_most_recent_chats(
     ]
 
 
-def _write_transcript_stream(
-    agents_dir: Path,
-    agent_name: str,
-    *,
-    mtime: float,
-    relative_source: str = "claude/common_transcript",
-) -> Path:
-    """An agent's conversation stream file at the layout mngr reads it from, last written at ``mtime``.
-
-    Its content is not what the collector reads -- that comes from ``mngr
-    transcript`` -- so only its place and its mtime matter here.
-    """
-    path = (
-        agents_dir
-        / _agent_id_for(agent_name)
-        / "events"
-        / relative_source
-        / "events.jsonl"
-    )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("{}\n", encoding="utf-8")
-    os.utime(path, (mtime, mtime))
-    return path
-
-
 def _fetched_transcripts(tmp_path: Path) -> set[str]:
     """The agent names the stub was asked for a transcript of."""
     invocations = (tmp_path / "stub-argv.log").read_text(encoding="utf-8")
@@ -908,28 +894,24 @@ def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
     """Every fetch is a whole mngr CLI start, so a busy workspace's chats past the
     window and the floor are never asked for."""
     now = time.time()
-    agents_dir = tmp_path / "agents"
     events_by_agent = {
         "fresh": _transcript_events("fresh", timestamp=_stamp_seconds_ago(60))
     }
-    _write_transcript_stream(agents_dir, "fresh", mtime=now - 60)
+    transcript_updated_by_agent = {"fresh": now - 60}
     for index in range(6):
         name = f"stale-{index}"
         age = 10_000 + 100 * index
         events_by_agent[name] = _transcript_events(
             name, timestamp=_stamp_seconds_ago(age)
         )
-        _write_transcript_stream(agents_dir, name, mtime=now - age)
-    # The converter's own output under events/logs/ is written as the harness
-    # runs, and says nothing about when the conversation was: it must not make
-    # the oldest chat look like the newest.
-    _write_transcript_stream(
-        agents_dir, "stale-5", mtime=now, relative_source="logs/common_transcript"
-    )
+        transcript_updated_by_agent[name] = now - age
     stub = _write_mngr_stub(
-        tmp_path, agents=tuple(events_by_agent), events_by_agent=events_by_agent
+        tmp_path,
+        agents=tuple(events_by_agent),
+        events_by_agent=events_by_agent,
+        transcript_updated_by_agent=transcript_updated_by_agent,
     )
-    collector = _collector(mngr_binary=stub, agents_dir=agents_dir)
+    collector = _collector(mngr_binary=stub)
 
     members = collector.collect_transcript_members(5.0)
 
@@ -946,29 +928,29 @@ def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
     }
 
 
-def test_a_chat_with_a_segment_whose_stream_cannot_be_found_is_still_fetched(
+def test_a_chat_with_a_segment_mngr_reports_no_transcript_time_for_is_still_fetched(
     tmp_path: Path,
 ) -> None:
-    """Recency read off the files is only a shortcut: a segment whose stream is not
-    where the collector looks (a harness that writes elsewhere) leaves its chat's
-    recency unknown, and an unknown chat is asked for rather than lost. Here the
-    chat's archived segment is the oldest stream in the workspace, so ranking the
-    chat by the segments that were found would drop the conversation the user is
-    holding right now."""
+    """The listed transcript time is only a shortcut: a segment mngr gives none for
+    (an mngr that predates the field, or a stream it has not seen) leaves its
+    chat's recency unknown, and an unknown chat is asked for rather than lost.
+    Here the chat's archived segment is the oldest stream in the workspace, so
+    ranking the chat by the segments that had a time would drop the conversation
+    the user is holding right now."""
     now = time.time()
-    agents_dir = tmp_path / "agents"
     events_by_agent = {}
+    transcript_updated_by_agent = {}
     for index in range(5):
         name = f"stale-{index}"
         age = 10_000 + 100 * index
         events_by_agent[name] = _transcript_events(
             name, timestamp=_stamp_seconds_ago(age)
         )
-        _write_transcript_stream(agents_dir, name, mtime=now - age)
+        transcript_updated_by_agent[name] = now - age
     events_by_agent["handed-off-archived"] = _transcript_events(
         "before the handoff", timestamp=_stamp_seconds_ago(90_000)
     )
-    _write_transcript_stream(agents_dir, "handed-off-archived", mtime=now - 90_000)
+    transcript_updated_by_agent["handed-off-archived"] = now - 90_000
     events_by_agent["handed-off-live"] = _transcript_events(
         "after the handoff", timestamp=_stamp_seconds_ago(30), source="codex"
     )
@@ -980,8 +962,9 @@ def test_a_chat_with_a_segment_whose_stream_cannot_be_found_is_still_fetched(
             "handed-off-archived": ("chat-h", 1),
             "handed-off-live": ("chat-h", 2),
         },
+        transcript_updated_by_agent=transcript_updated_by_agent,
     )
-    collector = _collector(mngr_binary=stub, agents_dir=agents_dir)
+    collector = _collector(mngr_binary=stub)
 
     members = collector.collect_transcript_members(5.0)
 
@@ -3110,5 +3093,5 @@ def test_a_whole_collection_asks_mngr_for_the_agent_listing_once(
     list_calls = [line for line in invocations.splitlines() if line.startswith("list ")]
     assert list_calls == [
         "list --provider local --format "
-        "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}"
+        "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{transcript_updated_time}"
     ], invocations

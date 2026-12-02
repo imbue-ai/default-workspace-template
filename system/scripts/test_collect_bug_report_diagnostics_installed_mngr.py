@@ -179,8 +179,8 @@ def test_transcripts_are_fetched_through_the_installed_mngr(
 class _FetchRecordingCollector(Collector):
     """The collector, recording which agents it asked the installed mngr for a transcript of."""
 
-    def __init__(self, *, mngr_binary: str, agents_dir: str) -> None:
-        super().__init__(mngr_binary=mngr_binary, agents_dir=agents_dir)
+    def __init__(self, *, mngr_binary: str) -> None:
+        super().__init__(mngr_binary=mngr_binary)
         self.fetched_agent_ids: set[str] = set()
 
     def fetch_transcript(self, target: str, timeout: float) -> str | None:
@@ -192,10 +192,10 @@ class _FetchRecordingCollector(Collector):
 def test_only_the_chats_a_report_keeps_are_fetched_through_the_installed_mngr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The collector picks which chats to ask mngr for by when each stream was last
-    written, read from where the streams sit; the installed mngr then has to answer
-    for exactly those from the same place. A layout mngr no longer reads would fail
-    the content assertion here rather than leave archives with the wrong chats."""
+    """The collector picks which chats to ask mngr for by the transcript time the
+    installed mngr lists for each, then asks it for exactly those. An mngr that
+    stopped listing the time would fetch every chat, and one that read it from
+    somewhere other than the stream would keep the wrong ones."""
     host_dir = _workspace_shaped_host_dir(tmp_path)
     now = datetime.now(timezone.utc)
     ids_by_name: dict[str, str] = {}
@@ -211,9 +211,7 @@ def test_only_the_chats_a_report_keeps_are_fetched_through_the_installed_mngr(
         os.utime(stream, (written.timestamp(), written.timestamp()))
         ids_by_name[name] = events_dir.parents[2].name
     mngr_binary = _use_installed_mngr(host_dir, tmp_path, monkeypatch)
-    collector = _FetchRecordingCollector(
-        mngr_binary=mngr_binary, agents_dir=str(host_dir / "agents")
-    )
+    collector = _FetchRecordingCollector(mngr_binary=mngr_binary)
 
     started = time.monotonic()
     members = collector.collect_transcript_members(60.0)
