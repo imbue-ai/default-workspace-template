@@ -1,0 +1,1 @@
+The sign-in sandbox installs mngr's `imbue-common` and `imbue-mngr-latchkey` from the same mngr commit as the rest of the template: a public export of the paired mngr branch, until that branch merges and the pin moves to the mirror of mngr `main`. Nothing in the sandbox changes otherwise.
