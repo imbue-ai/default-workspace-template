@@ -1,7 +1,8 @@
 /** The strip above the stage (spec sections 4.2, 4.3 and 5.4): who has control, Take control, Give control back, the
  *  queue, the media path's status (loud when the picture is the screencast, with Retry), a Details toggle for the
  *  path's particulars, the mute control (audio is off per session until unmuted), and the pointer-lock control where
- *  it applies (spec section 12). */
+ *  it applies (spec section 12). As a banner (the viewer's ``strip=off``, section 4.2) it sits over the stage and
+ *  carries the mute control, always, and the alert with Retry and the notices while they apply. */
 
 import type { ControlDocument } from "./state";
 import { describeController, isOwnSessionController, isUnclaimedHandoff } from "./state";
@@ -32,6 +33,39 @@ export interface StripActions {
   onRetry: () => void;
   /** The Details panel opened (true) or closed. */
   onToggleDetails: (isOpen: boolean) => void;
+  /** Whether the strip is the banner over the stage rather than the control row above it. */
+  isBanner: boolean;
+}
+
+/** What the stage the banner sits over would send to the Screen as input, were it to see them on the banner. A
+ *  press's release is held back with it, wherever it lands; a release whose press began on the stage is not, or the
+ *  Screen's button would stay down. A key is not among them: the stage hears keys before the banner does, so one
+ *  pressed with a banner button focused is the Screen's. */
+const STAGE_MOTION_EVENTS = ["pointermove", "mousemove", "wheel", "contextmenu"] as const;
+const STAGE_PRESS_EVENTS = [
+  { press: "pointerdown", releases: ["pointerup", "pointercancel"] },
+  { press: "mousedown", releases: ["mouseup"] },
+] as const;
+
+/** Keep what is done on ``banner`` from reaching the stage as input, a finger's press above all: the stage
+ *  captures one, and the banner's button would then never see its click. */
+function keepInputFromStage(banner: HTMLElement): void {
+  const stop = (event: Event) => event.stopPropagation();
+  for (const type of STAGE_MOTION_EVENTS) banner.addEventListener(type, stop);
+  for (const { press, releases } of STAGE_PRESS_EVENTS) {
+    let isReleaseAwaited = false;
+    const onRelease = (event: Event) => {
+      event.stopPropagation();
+      isReleaseAwaited = false;
+      for (const type of releases) window.removeEventListener(type, onRelease, true);
+    };
+    banner.addEventListener(press, (event) => {
+      event.stopPropagation();
+      if (isReleaseAwaited) return;
+      isReleaseAwaited = true;
+      for (const type of releases) window.addEventListener(type, onRelease, true);
+    });
+  }
 }
 
 export class Strip {
@@ -46,12 +80,14 @@ export class Strip {
   private readonly takeButton = document.createElement("button");
   private readonly returnButton = document.createElement("button");
   private readonly muteButton = document.createElement("button");
+  private readonly isBanner: boolean;
   private transientStatus = "";
   private streamStatusText = "";
   private isDetailsOpen = false;
 
   constructor(actions: StripActions) {
-    this.element.className = "screen-strip";
+    this.isBanner = actions.isBanner;
+    this.element.className = this.isBanner ? "screen-strip screen-strip--banner" : "screen-strip";
     this.element.dataset.screenStrip = "true";
     this.who.className = "screen-strip__who";
     this.who.dataset.screenController = "true";
@@ -88,6 +124,12 @@ export class Strip {
     this.muteButton.dataset.screenMute = "true";
     this.muteButton.addEventListener("click", () => actions.onToggleAudio());
     this.setAudioEnabled(false);
+    if (this.isBanner) {
+      this.element.append(this.alert, this.status, this.muteButton);
+      keepInputFromStage(this.element);
+      this.syncBanner();
+      return;
+    }
     this.element.append(
       this.who,
       this.waiting,
@@ -113,6 +155,15 @@ export class Strip {
   showStatus(message: string): void {
     this.transientStatus = message;
     this.status.textContent = message || this.streamStatusText;
+    this.syncBanner();
+  }
+
+  /** The banner's line shows while it has something to say (a notice or transient line), as its alert does; with
+   *  neither, the banner is the mute control alone and draws itself fainter. */
+  private syncBanner(): void {
+    if (!this.isBanner) return;
+    this.status.hidden = !this.status.textContent;
+    this.element.classList.toggle("screen-strip--banner-quiet", this.alert.hidden && this.status.hidden);
   }
 
   update(
@@ -131,7 +182,8 @@ export class Strip {
     const isScreencast = streamStatus === "screencast";
     this.alert.hidden = !isScreencast;
     this.alertText.textContent = isScreencast ? describeStreamStatus(streamStatus) : "";
-    this.streamStatusText = isScreencast ? "" : describeStreamStatus(streamStatus);
+    // The banner leaves the quiet statuses to the overlays, which say the same over the stage.
+    this.streamStatusText = isScreencast || this.isBanner ? "" : describeStreamStatus(streamStatus);
     this.status.textContent = notice ?? (this.transientStatus || this.streamStatusText);
     this.status.classList.toggle("screen-strip__status--notice", notice !== null);
     this.status.dataset.screenStreamStatus = streamStatus;
@@ -140,5 +192,6 @@ export class Strip {
     // for a handoff nobody has claimed, so the agent can be resumed without first taking the Screen.
     const mayGiveBack = isOwn || (isUnclaimedHandoff(control) && isOwner && ownSessionId !== null);
     this.returnButton.hidden = !(mayGiveBack && control.waiting.length > 0);
+    this.syncBanner();
   }
 }
