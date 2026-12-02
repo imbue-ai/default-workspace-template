@@ -15,25 +15,35 @@ report.
 
 ## Environment gate
 
-**Runs when a manifest or lockfile is in the merged set. First.**
+**First.** It has two checks, and each has its own condition.
 
-- At the root: `uv lock --check`, then `uv sync --all-packages`.
-- For each user package (`python3
-  system/scripts/workspace_bare_scripts/user_packages.py list`; each is a
-  standalone project with its own lock): `uv lock --check --project
-  <package>`.
+**The root, when a manifest or lockfile is in the merged set**: `uv lock
+--check`, then `uv sync --all-packages`. A failure here is a precise blocker:
+an unparseable root lock means no service in the workspace can start. Fix it
+before running anything else.
 
-A failure here is a precise blocker: an unparseable root lock means no
-service in the workspace can start. Fix it before running anything else.
+**The user packages, when the merge changed any `pyproject.toml` or `uv.lock`
+at all, merged or pulled in.** A user package (an app, service or library the
+workspace built) is a standalone project with its own lock, and that lock
+resolves the shared libraries and the mngr pin. A clean pull that moves
+either leaves it stale, and the package's program, which syncs `--locked`,
+would not start once the update is applied.
 
-- A user package whose lock is stale after the merge (a shared library it
-  uses or the mngr pin moved) is relocked with `uv run --no-sync
-  user-package-migration relock <package>`, never by hand-editing its lock.
-- A user package that is not a standalone project
-  (`system/test_user_packages_are_standalone.py` names it), or a failure here
-  or in the suites below on the workspace's own skills, apps, services or
-  docs that the update's changelog ties to a changed rule: convert or fix it
-  as `worker/older-workspaces.md` ("Python from before the packaged layout")
+```bash
+python3 system/scripts/workspace_bare_scripts/user_packages.py check --lock
+```
+
+It prints one line for each user package with a problem, and nothing when
+they are all sound or the workspace has none.
+
+- A lock that is out of date: sync the venv if the root check did not (`uv
+  sync --all-packages --frozen`), relock the package with `uv run --no-sync
+  user-package-migration relock <package>`, never by hand-editing its lock,
+  and commit the lock.
+- A user package that is not a standalone project, or a failure here or in
+  the suites below on the workspace's own skills, apps, services or docs that
+  the update's changelog ties to a changed rule: convert or fix it as
+  `worker/older-workspaces.md` ("Python from before the packaged layout")
   says.
 
 ## The workspace's apps

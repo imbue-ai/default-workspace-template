@@ -211,7 +211,7 @@ commit below.
 
 | Item | Runs when |
 |---|---|
-| Environment gate | a manifest or lockfile is in the merged set |
+| Environment gate | a manifest or lockfile is in the merged set (the root), or the merge changed one at all (the user packages) |
 | Skill exemptions | always |
 | The workspace's apps | always |
 | Suites, lint, ratchets | the merged set, the update's changes to the user's creations, 4a's impacted consumers, or your own edits name any path |
@@ -219,9 +219,11 @@ commit below.
 | Playwright | a web surface needed nontrivial merge work |
 | Customization survival | the update touches a user creation |
 
-When the environment gate's condition holds, read
+When either of the environment gate's conditions holds, read
 `references/worker/validation.md` ("Environment gate") and run that gate
-before the block below.
+before the block below. On a clean pull the second one is the one that
+holds: a release that moves a shared library or the mngr pin changes a
+manifest, and every app the workspace built then needs its lock checked.
 
 **Skill exemptions run on every pass.** First sync the venv if the merge
 changed a `pyproject.toml` or `uv.lock` at all, merged or pulled in:
