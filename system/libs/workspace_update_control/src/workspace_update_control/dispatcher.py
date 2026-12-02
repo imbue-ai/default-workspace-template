@@ -4,25 +4,35 @@ The workspace's cron runs it every minute, flock-serialized, from the workspace 
 
 - **dispatches** an armed schedule inside its window (a UTC start minute and a length a client
   wrote, from the user's local hours) when no run has started since the window opened: it checks that no
-  run is in flight and no ``updating workspace`` lease is held, creates the update chat through
-  the chat app's create route (a bare ``mngr create`` behind a chat app with none), and marks the
-  file with the chat. A window that closes without a start records why in the file. A run with
-  a verdict retires the file;
+  run is in flight and no ``updating workspace`` lease is held, starts the update as the next recurrence of
+  the Updates chat through the chat app's recurring-chat route, and marks the file with the chat and its
+  recurrence. An Updates chat that cannot take the update (it became a room, or the chat app cannot use its
+  pointer file) and a chat app that cannot be reached give it a chat of its own instead, through the chat
+  app's create route or a bare ``mngr create``. A call that got no answer is repeated as it was sent, under
+  the same request id, until it is answered or fifteen minutes old. A window that closes without a start
+  records why in the file. A run with a verdict retires the file;
 - **watches** any run whose record has no verdict: a lead that is gone is closed out (``STUCK``,
   its worker stopped with its branch kept, its leases released), and a lead that sits idle with an
   idle worker is reminded that it owes a verdict;
 - **holds** the run's lead and worker out of the memory guard's way while the run has no verdict,
   and hands them back to the template's own banding once it has one.
 
-This module also holds what the workspace's update routes (``control``) share with the tick: the
-state files, the agents listing, the account check, and the update chat's create. What arms a
-schedule with no client present is the tick's other half, ``arming``.
+Every update in the Updates chat has the same name, so a run is told from the next by its recurrence id: a
+run's dispatch, record, lead, leases, hold and schedule mark match by the id when both sides carry one, and by
+the chat's name for a run outside a recurring chat.
 
-It is a port of the dispatcher the Imbue Studio desktop app ships into a workspace
-(``workspace_programs/update_dispatcher.py`` in the mngr repository). A desktop from before the
-workspace's update routes still points the cron line at its own copy, so the two must act the same
-on the same files: the formats under ``data/.state/update-apply/`` keep ``UPDATE_PROGRAM_SCHEMA``,
-and a fix here is made there too, until no supported desktop ships that program.
+This module also holds what the workspace's update routes (``control``) share with the tick: the
+state files, the agents listing, the account check, and the start of an update (``create_update_chat``), which
+"Update now" and the tick both use. What arms a schedule with no client present is the tick's other half,
+``arming``.
+
+The Imbue Studio desktop app ships an update program of its own into a workspace
+(``workspace_programs/update_dispatcher.py`` in the mngr repository). A desktop from before the workspace's
+update routes points the cron line at that program's dispatcher, which reads and writes the same files and
+creates a chat for each update: the recurrence client is this library's alone. The formats under
+``data/.state/update-apply/`` keep ``UPDATE_PROGRAM_SCHEMA``, and the fields this library adds to them (the
+dispatch's recurrence id, agent, shown name and named version, and the schedule's marked recurrence) are
+additive, which that program ignores.
 
 Everything here is standard library only and runs with no venv: the tick is the watchdog of a
 running update, which may have broken the venv.

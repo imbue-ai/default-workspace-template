@@ -10,10 +10,12 @@ values keeps them current (``refresh_followed_schedule``, which the dispatcher r
 with a client's values is that client's to refresh.
 
 They are the modes of the update program the Imbue Studio desktop app ships into a workspace
-(``workspace_programs/update_workspace.py`` in the mngr repository), with three differences: nothing is copied
+(``workspace_programs/update_workspace.py`` in the mngr repository), with four differences: nothing is copied
 into the workspace, since the dispatcher is this tree's own code; reading changes nothing, since the refresh, the
-skip and the dismissals each have an operation of their own; and starting an update answers at once, with the
-create of the update's chat recorded in ``last-start.json`` when it ends.
+skip and the dismissals each have an operation of their own; starting an update answers at once, with how the
+start went recorded in ``last-start.json`` when it ends; and an update starts as the dispatcher starts one, as
+the next recurrence of the Updates chat (``dispatcher.create_update_chat``), where that program creates a chat
+for each update.
 
 Like the dispatcher, they act on the workspace whose root is the current directory.
 """
@@ -99,7 +101,7 @@ from workspace_update_control.settings import (
 # The workspace's agents as a caller reads them (``agents.read_observed_agents``, or the dispatcher's own
 # listing): asked only when an operation turns on them, and None when they cannot be read.
 AgentsReader = Callable[[], Sequence[Mapping[str, str]] | None]
-# Runs the create of the update's chat off the caller's thread; a test passes one that runs it in place.
+# Runs the start of the update off the caller's thread; a test passes one that runs it in place.
 BackgroundRunner = Callable[[Callable[[], None]], None]
 
 # The entry cron runs the tick through, relative to the workspace root.
@@ -773,7 +775,7 @@ def _finish_start(
     agent_environment: AgentEnvironment,
     clock: Callable[[], float],
 ) -> None:
-    """Create the update's chat and record how it went, unless a later attempt has replaced this one's record."""
+    """Start the update and record how it went, unless a later attempt has replaced this one's record."""
     # What the record says when the create raises: left with no outcome, this live process would hold every
     # later start back as one still under way.
     created = create_result(OUTCOME_CREATE_FAILED, _FAILED_CREATE_DETAIL)
@@ -819,11 +821,11 @@ def start_update(
     clock: Callable[[], float],
     fetch_channel_file: ChannelFileFetcher,
 ) -> dict[str, object]:
-    """Start an update now: write the cron line, make the quick checks, and begin creating the update's chat.
+    """Start an update now: write the cron line, make the quick checks, and set the update's start going.
 
     Answers a refusal (the skill is missing, no account is signed in, no version was named and the workspace has
     read none for its channel, an update is running or about to) as its outcome. Otherwise answers ``STARTING``
-    with the attempt's id, and the create runs on through ``run_in_background``; ``last-start.json`` holds how it
+    with the attempt's id, and the start runs on through ``run_in_background``; ``last-start.json`` holds how it
     went once it ends.
 
     A ``ceiling`` passed as None is the channel's version, and an ``is_backup_configured`` passed as None is
