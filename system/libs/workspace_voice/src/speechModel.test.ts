@@ -3,7 +3,6 @@ import type { QueryClient } from "@tanstack/query-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_FILE_STORE } from "./fileStore";
 import {
-  SPEECH_MODEL_CHANNEL_NAME,
   createSpeechModels,
   createVoiceQueryClient,
   defaultSpeechModelsDeps,
@@ -18,12 +17,9 @@ import { createWorkerHost } from "./workerHost";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
 const ENGINE_ID = "moonshine-base";
-const OPTIONS: PageDictationOptions = {
-  engineId: ENGINE_ID,
-  preferredDevice: null,
-  assetBase: "https://chat.test/assets/voice/",
-};
-const READY: WorkerMessage = { type: "ready", engineId: ENGINE_ID, device: "wasm" };
+const OPTIONS: PageDictationOptions = { engineId: ENGINE_ID, assetBase: "https://chat.test/assets/voice/" };
+const READY: WorkerMessage = { type: "ready", engineId: ENGINE_ID };
+const LOADED: SpeechModel = { engineId: ENGINE_ID };
 
 // TanStack takes a window-less realm for a server, where it never collects a query; these tests are a page's.
 environmentManager.setIsServer(() => false);
@@ -121,15 +117,13 @@ describe("the page's speech models", () => {
     expect(ports).toEqual([]);
     const requested = models.request(OPTIONS);
     expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
-    expect(port().sent).toEqual([
-      { type: "load", engineId: ENGINE_ID, preferredDevice: null, assetBase: OPTIONS.assetBase },
-    ]);
-    port().say({ type: "ready", engineId: ENGINE_ID, device: "webgpu" });
-    await expect(requested).resolves.toEqual({ device: "webgpu" });
+    expect(port().sent).toEqual([{ type: "load", engineId: ENGINE_ID, assetBase: OPTIONS.assetBase }]);
+    port().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
     expect(observer.getCurrentResult()).toMatchObject({
       status: "success",
       fetchStatus: "idle",
-      data: { device: "webgpu" },
+      data: LOADED,
     });
     expect(seen[0]).toBe("pending/fetching");
     expect(seen[seen.length - 1]).toBe("success/idle");
@@ -141,24 +135,17 @@ describe("the page's speech models", () => {
     const second = models.request({ ...OPTIONS });
     expect(port().loadsAsked()).toBe(1);
     port().say(READY);
-    await expect(first).resolves.toEqual({ device: "wasm" });
-    await expect(second).resolves.toEqual({ device: "wasm" });
-    await expect(models.request(OPTIONS)).resolves.toEqual({ device: "wasm" });
+    await expect(first).resolves.toEqual(LOADED);
+    await expect(second).resolves.toEqual(LOADED);
+    await expect(models.request(OPTIONS)).resolves.toEqual(LOADED);
     expect(ports.length).toBe(1);
     expect(port().loadsAsked()).toBe(1);
   });
 
-  it("asks the worker for the device the page prefers, under keys of that engine's and device's own", async () => {
-    const { models, port } = harness();
-    const preferring: PageDictationOptions = { ...OPTIONS, preferredDevice: "wasm" };
-    expect(models.loadQueryOptions(preferring).queryKey).toEqual(["speech-model", ENGINE_ID, "wasm"]);
-    expect(models.progressQueryKey(preferring)).toEqual(["speech-model-progress", ENGINE_ID, "wasm"]);
-    const requested = models.request(preferring);
-    expect(port().sent).toEqual([
-      { type: "load", engineId: ENGINE_ID, preferredDevice: "wasm", assetBase: OPTIONS.assetBase },
-    ]);
-    port().say(READY);
-    await requested;
+  it("keeps an engine's load and its progress under keys of that engine's own", () => {
+    const { models } = harness();
+    expect(models.loadQueryOptions(OPTIONS).queryKey).toEqual(["speech-model", ENGINE_ID]);
+    expect(models.progressQueryKey(OPTIONS)).toEqual(["speech-model-progress", ENGINE_ID]);
   });
 
   it("manages each engine's load apart, on a port of its own", async () => {
@@ -170,13 +157,11 @@ describe("the page's speech models", () => {
     expect(queryClient.getQueryState(models.loadQueryOptions(other).queryKey)).toBeUndefined();
     const requestedOther = models.request(other);
     expect(ports.length).toBe(2);
-    expect(ports[1].sent).toEqual([
-      { type: "load", engineId: "another-engine", preferredDevice: null, assetBase: OPTIONS.assetBase },
-    ]);
+    expect(ports[1].sent).toEqual([{ type: "load", engineId: "another-engine", assetBase: OPTIONS.assetBase }]);
     expect(models.engine(other)).not.toBe(models.engine(OPTIONS));
-    ports[1].say({ type: "ready", engineId: "another-engine", device: "webgpu" });
-    await expect(requestedOther).resolves.toEqual({ device: "webgpu" });
-    await expect(models.request(OPTIONS)).resolves.toEqual({ device: "wasm" });
+    ports[1].say({ type: "ready", engineId: "another-engine" });
+    await expect(requestedOther).resolves.toEqual({ engineId: "another-engine" });
+    await expect(models.request(OPTIONS)).resolves.toEqual(LOADED);
   });
 
   it("rejects a request with why the load failed, leaves the load in error, and loads again when asked again", async () => {
@@ -196,7 +181,7 @@ describe("the page's speech models", () => {
     expect(port().loadsAsked()).toBe(2);
     expect(loadState()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
     port().say(READY);
-    await expect(retried).resolves.toEqual({ device: "wasm" });
+    await expect(retried).resolves.toEqual(LOADED);
   });
 
   it("keeps the progress of the load the worker is running, until the load ends or the engine is let go", () => {
@@ -215,13 +200,13 @@ describe("the page's speech models", () => {
     const { queryClient, models, port } = harness();
     const { observer } = observe(queryClient, models);
     models.engine(OPTIONS);
-    port().say({ type: "ready", engineId: ENGINE_ID, device: "webgpu" });
+    port().say(READY);
     expect(observer.getCurrentResult()).toMatchObject({
       status: "success",
       fetchStatus: "idle",
-      data: { device: "webgpu" },
+      data: LOADED,
     });
-    await expect(models.request(OPTIONS)).resolves.toEqual({ device: "webgpu" });
+    await expect(models.request(OPTIONS)).resolves.toEqual(LOADED);
     expect(port().loadsAsked()).toBe(0);
   });
 
@@ -238,7 +223,7 @@ describe("the page's speech models", () => {
     expect(ports.length).toBe(1);
     expect(port().loadsAsked()).toBe(2);
     port().say(READY);
-    await expect(again).resolves.toEqual({ device: "wasm" });
+    await expect(again).resolves.toEqual(LOADED);
   });
 
   it("keeps a load in flight when the worker lets another engine go to make room for it", async () => {
@@ -246,7 +231,7 @@ describe("the page's speech models", () => {
     const requested = models.request(OPTIONS);
     port().say({ type: "unloaded" });
     port().say(READY);
-    await expect(requested).resolves.toEqual({ device: "wasm" });
+    await expect(requested).resolves.toEqual(LOADED);
   });
 
   it("takes the model for not loaded when the worker is lost, and connects anew when next asked for its port", () => {
@@ -280,7 +265,7 @@ describe("the page's speech models", () => {
     expect(ports.length).toBe(2);
     expect(port().loadsAsked()).toBe(1);
     port().say(READY);
-    await expect(retried).resolves.toEqual({ device: "wasm" });
+    await expect(retried).resolves.toEqual(LOADED);
   });
 
   it("takes a hello naming a loaded engine for the model being loaded, and a hello naming none for nothing", () => {
@@ -292,8 +277,8 @@ describe("the page's speech models", () => {
 
     const holding = harness();
     holding.models.engine(OPTIONS);
-    holding.port().say({ type: "hello", loaded: { engineId: ENGINE_ID, device: "webgpu" } });
-    expect(holding.loadState()).toMatchObject({ status: "success", data: { device: "webgpu" } });
+    holding.port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
+    expect(holding.loadState()).toMatchObject({ status: "success", data: LOADED });
   });
 });
 
@@ -320,9 +305,9 @@ describe("discovering what the workspace's worker holds", () => {
     // Finding out asks the worker to load nothing.
     expect(port().sent).toEqual([]);
     expect(isKnown).toBe(false);
-    port().say({ type: "hello", loaded: { engineId: ENGINE_ID, device: "webgpu" } });
+    port().say({ type: "hello", loaded: { engineId: ENGINE_ID } });
     await discovered;
-    expect(loadState()).toMatchObject({ status: "success", data: { device: "webgpu" } });
+    expect(loadState()).toMatchObject({ status: "success", data: LOADED });
     // What the page has already heard it knows at once, on the connection it has.
     await models.discover(OPTIONS, true);
     expect(ports.length).toBe(1);
@@ -356,7 +341,7 @@ describe("discovering what the workspace's worker holds", () => {
     expect(progress()).toEqual({ loadedBytes: 40, totalBytes: 100 });
     expect(observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "idle" });
     port().say(READY);
-    expect(observer.getCurrentResult()).toMatchObject({ status: "success", data: { device: "wasm" } });
+    expect(observer.getCurrentResult()).toMatchObject({ status: "success", data: LOADED });
     // Connected already, the page has nothing to do when the model is asked for again.
     channel.hear({ type: "speech-model-requested", engineId: ENGINE_ID });
     expect(ports.length).toBe(1);
@@ -386,12 +371,12 @@ describe("discovering what the workspace's worker holds", () => {
     const own = dedicated.models.request(OPTIONS);
     expect(dedicated.createChannel).not.toHaveBeenCalled();
     dedicated.port().say(READY);
-    await expect(own).resolves.toEqual({ device: "wasm" });
+    await expect(own).resolves.toEqual(LOADED);
 
     const withoutChannel = harness({ hasChannel: false });
     const quiet = withoutChannel.models.request(OPTIONS);
     withoutChannel.port().say(READY);
-    await expect(quiet).resolves.toEqual({ device: "wasm" });
+    await expect(quiet).resolves.toEqual(LOADED);
   });
 });
 
@@ -403,7 +388,6 @@ function workspace() {
   const loadsStarted = vi.fn();
   const host = createWorkerHost({
     loadEngine: async () => ({ transcribe: async () => ({ text: "", words: null }), dispose: async () => undefined }),
-    pickDevice: async () => "wasm",
     download: async (_spec, files, options = {}) => {
       loadsStarted();
       reportProgress = options.onProgress ?? reportProgress;
@@ -476,14 +460,14 @@ describe("the pages of a workspace", () => {
     await settled();
     expect(watching.observer.getCurrentResult()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
     finishDownload();
-    await expect(requested).resolves.toEqual({ device: "wasm" });
-    await expect(joined).resolves.toEqual({ device: "wasm" });
+    await expect(requested).resolves.toEqual(LOADED);
+    await expect(joined).resolves.toEqual(LOADED);
     await settled();
     for (const page of [asking, watching]) {
       expect(page.observer.getCurrentResult()).toMatchObject({
         status: "success",
         fetchStatus: "idle",
-        data: { device: "wasm" },
+        data: LOADED,
       });
       expect(page.progress()).toBeNull();
     }
@@ -491,8 +475,8 @@ describe("the pages of a workspace", () => {
     // A page opened once the model is on the device finds it loaded without asking, and asking loads nothing.
     const opened = openPage();
     await opened.models.discover(OPTIONS, true);
-    expect(opened.observer.getCurrentResult()).toMatchObject({ status: "success", data: { device: "wasm" } });
-    await expect(opened.models.request(OPTIONS)).resolves.toEqual({ device: "wasm" });
+    expect(opened.observer.getCurrentResult()).toMatchObject({ status: "success", data: LOADED });
+    await expect(opened.models.request(OPTIONS)).resolves.toEqual(LOADED);
     expect(loadsStarted).toHaveBeenCalledTimes(1);
   });
 });
@@ -505,7 +489,7 @@ describe("the voice query client", () => {
     expect(ports.length).toBe(1);
     expect(loadState()?.fetchStatus).toBe("fetching");
     port().say(READY);
-    await expect(requested).resolves.toEqual({ device: "wasm" });
+    await expect(requested).resolves.toEqual(LOADED);
   });
 
   it("tells a failed load once rather than asking the worker again by itself", async () => {
@@ -526,7 +510,7 @@ describe("the voice query client", () => {
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     const aDayOn = models.request(OPTIONS);
     expect(port().loadsAsked()).toBe(1);
-    await expect(aDayOn).resolves.toEqual({ device: "wasm" });
+    await expect(aDayOn).resolves.toEqual(LOADED);
   });
 });
 
@@ -537,7 +521,7 @@ describe("the page's own speech models", () => {
     expect(defaultSpeechModelsDeps().queryClient).toBe(getVoiceQueryClient());
   });
 
-  it("hear the workspace on a channel of their own, where the realm has one", () => {
+  it("hear the workspace on a channel of their own, where the realm has one, under the name every build shares", () => {
     const opened: string[] = [];
     vi.stubGlobal(
       "BroadcastChannel",
@@ -548,7 +532,9 @@ describe("the page's own speech models", () => {
       },
     );
     expect(defaultSpeechModelsDeps().createChannel()).not.toBeNull();
-    expect(opened).toEqual([SPEECH_MODEL_CHANNEL_NAME]);
+    // Pages of two builds of the chat are open at once during an update: each build has a worker of its own, but
+    // they hear each other on this channel, so its name and its message keep their shape.
+    expect(opened).toEqual(["workspace-voice:speech-model"]);
     vi.stubGlobal("BroadcastChannel", undefined);
     expect(defaultSpeechModelsDeps().createChannel()).toBeNull();
   });

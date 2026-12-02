@@ -187,6 +187,27 @@ def test_the_startup_seed_holds_every_undelivered_chat_the_ledger_does_not_name(
     assert shell.shows == [_shown("waiting", "c1")]
 
 
+def test_a_chat_owed_its_window_stays_owed_across_restarts_until_it_is_shown(tmp_path: Path) -> None:
+    """The chat carries no auto-open label, so nothing but the ledger tells a restarted app that it is owed a window."""
+    path = tmp_path / "ledger.json"
+    first = _reactor(FakeShell(), AutoOpenLedger(path=path))
+    first.seed_at_startup({})
+    first.request_open(ChatId("chat-1"))
+
+    shell = FakeShell()
+    second = _reactor(shell, AutoOpenLedger(path=path))
+    second.seed_at_startup({ChatId("chat-1"): {"user_created": "true"}})
+    assert second.pending_chat_ids() == {ChatId("chat-1")}
+    shell.clients = [connected_client("c1")]
+    second.flush()
+
+    third = _reactor(shell, AutoOpenLedger(path=path))
+    third.seed_at_startup({ChatId("chat-1"): {"user_created": "true"}})
+    third.flush()
+    assert shell.shows == [_shown("chat-1", "c1")]
+    assert third.pending_chat_ids() == set()
+
+
 def test_a_workspace_with_no_ledger_adopts_what_it_already_has_instead_of_popping_every_window(
     tmp_path: Path,
 ) -> None:
@@ -225,9 +246,11 @@ def test_a_fresh_workspace_adopting_nothing_still_leaves_a_ledger_behind(tmp_pat
     assert AutoOpenLedger(path=path).is_history_known
 
 
-def test_a_removed_chat_is_forgotten_everywhere() -> None:
-    ledger = AutoOpenLedger(path=None)
+def test_a_removed_chat_is_forgotten_everywhere(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.json"
+    ledger = AutoOpenLedger(path=path)
     reactor = _reactor(FakeShell(), ledger)
+    reactor.seed_at_startup({})
     reactor.note_appeared(ChatId("pending"), _LABELED)
     ledger.mark_delivered(ChatId("done"))
 
@@ -236,17 +259,26 @@ def test_a_removed_chat_is_forgotten_everywhere() -> None:
 
     assert reactor.pending_chat_ids() == set()
     assert not ledger.is_delivered(ChatId("done"))
+    reloaded = AutoOpenLedger(path=path)
+    assert reloaded.owed_chat_ids() == set()
+    assert not reloaded.is_delivered(ChatId("done"))
 
 
+@pytest.mark.parametrize(
+    "contents",
+    [["chat-1"], {"delivered": ["chat-1"], "owed": "chat-2"}],
+    ids=["not_an_object", "owed_not_a_list"],
+)
 def test_a_ledger_of_the_wrong_shape_starts_empty_and_says_its_history_is_gone(
-    tmp_path: Path, loguru_records: list[str]
+    contents: object, tmp_path: Path, loguru_records: list[str]
 ) -> None:
     """Reading it as an empty history rather than a lost one re-pops every window it named."""
     path = tmp_path / "ledger.json"
-    path.write_text(json.dumps(["chat-1"]))
+    path.write_text(json.dumps(contents))
 
     ledger = AutoOpenLedger(path=path)
 
     assert not ledger.is_delivered(ChatId("chat-1"))
+    assert ledger.owed_chat_ids() == set()
     assert not ledger.is_history_known
     assert any("wrong shape" in record for record in loguru_records)
