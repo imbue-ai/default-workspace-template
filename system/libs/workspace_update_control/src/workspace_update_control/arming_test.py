@@ -203,6 +203,7 @@ def test_a_workspace_behind_its_channel_arms_its_own_update_with_no_client_prese
         "schema": 1,
         "armed_at": _NOW,
         "marked_chat": "",
+        "marked_recurrence_id": "",
         "marked_at": None,
         "window_seen_open_at": None,
         "pending_skip_reason": "",

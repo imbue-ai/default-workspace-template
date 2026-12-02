@@ -78,6 +78,7 @@ from workspace_update_control.protocol import (
     OUTCOME_TOO_OLD_TO_UPDATE,
     RUN_RECORD_PATH,
     SCHEDULE_FILE_PATH,
+    SCHEDULE_MARKED_RECURRENCE_ID_FIELD,
     SCHEDULE_ORIGIN_FILE_PATH,
     SIGN_IN_REFUSAL_FILE_PATH,
     SKIPPED_TARGET_FILE_PATH,
@@ -350,6 +351,9 @@ def arm_schedule(
             "schema": UPDATE_PROGRAM_SCHEMA,
             "armed_at": now,
             "marked_chat": existing.get("marked_chat", ""),
+            SCHEDULE_MARKED_RECURRENCE_ID_FIELD: existing.get(
+                SCHEDULE_MARKED_RECURRENCE_ID_FIELD, ""
+            ),
             "marked_at": existing.get("marked_at"),
             "window_seen_open_at": existing.get("window_seen_open_at"),
             "pending_skip_reason": "",
