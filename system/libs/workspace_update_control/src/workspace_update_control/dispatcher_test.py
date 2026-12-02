@@ -1725,13 +1725,20 @@ def test_the_watchdog_counts_a_runs_idle_ticks_by_its_recurrence_id(
         ("my-updates", _RUN_RECURRENCE_ID, True),
         # Another recurrence's agent, under the name the run's record holds.
         ("Updates", "recurrence-agent-other", False),
+        # An agent with no recurrence id under the record's name, which no process of the run's recurrence is beside:
+        # the run's lead, as an older build's switch after a rollback leaves it.
+        ("Updates", None, True),
     ],
-    ids=("its_lead_under_another_name", "another_recurrences_agent_under_its_name"),
+    ids=(
+        "its_lead_under_another_name",
+        "another_recurrences_agent_under_its_name",
+        "an_agent_with_no_id_under_its_name",
+    ),
 )
 def test_a_run_with_a_recurrence_id_holds_the_processes_of_its_recurrence_and_no_others(
     staged: StagedUpdateWorkspace,
     process_agent_name: str,
-    process_recurrence_id: str,
+    process_recurrence_id: str | None,
     is_held: bool,
 ) -> None:
     staged.write_state("run.json", _RUN_WITH_ID)
