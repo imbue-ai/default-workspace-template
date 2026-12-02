@@ -1395,3 +1395,49 @@ def test_a_recurrence_is_between_agents_only_while_every_agent_of_it_is_archived
         dispatcher.is_recurrence_between_agents(agents, _RUN_RECURRENCE_ID)
         is is_between
     )
+
+
+_RUN_WITH_ID = {
+    "chat_agent_name": "Updates",
+    "started_at": _IN_WINDOW,
+    "recurrence_id": _RUN_RECURRENCE_ID,
+}
+
+
+@pytest.mark.parametrize(
+    ("agents", "action"),
+    [
+        # The run's agent was archived, and the chat now runs the next update's recurrence under the same name.
+        (
+            [
+                _listed(
+                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+                ),
+                _listed("Updates", "RUNNING", "recurrence-agent-next"),
+            ],
+            WatchdogAction.CLOSE_OUT,
+        ),
+        # The user switched the chat's account mid-run; the successor carries the run's id under another name.
+        (
+            [
+                _listed(
+                    "Updates-archived", "STOPPED", _RUN_RECURRENCE_ID, is_archived=True
+                ),
+                _listed("my-updates", "RUNNING", _RUN_RECURRENCE_ID),
+            ],
+            WatchdogAction.RESET,
+        ),
+        # A stopped lead that carries the run's id and was not archived is brought back.
+        ([_listed("Updates", "STOPPED", _RUN_RECURRENCE_ID)], WatchdogAction.REVIVE),
+    ],
+    ids=("archived_and_another_recurrence", "switched_under_another_name", "stopped"),
+)
+def test_a_run_with_a_recurrence_id_is_led_by_the_unarchived_agent_that_carries_it(
+    agents: list[dict[str, str]], action: WatchdogAction
+) -> None:
+    assert (
+        dispatcher.decide_watchdog_action(
+            _RUN_WITH_ID, agents, _NOTHING_BUSY, {}, _IN_WINDOW
+        )
+        is action
+    )

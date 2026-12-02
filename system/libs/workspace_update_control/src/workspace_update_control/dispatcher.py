@@ -64,6 +64,7 @@ from workspace_update_control.protocol import (
     PINNED_NOTE_TEMPLATE,
     RECURRENCE_ID_LABEL,
     RUN_RECORD_PATH,
+    RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
     SKIP_DISPATCH_FAILED,
     SKIP_LEASE_HELD,
@@ -562,9 +563,28 @@ def _dispatched_chat_id(name: str) -> str:
 def find_run_lead(
     agents: Sequence[Mapping[str, str]], run: Mapping[str, object]
 ) -> Mapping[str, str] | None:
-    """The run's lead: by the name its record holds, else by the chat id the last dispatch gave that name."""
+    """The run's lead: the agent of the run's recurrence, when its record names one; else by the name its record
+    holds, or the chat id the last dispatch gave that name.
+
+    An agent of another recurrence is never the lead: in the Updates chat every run has the same name. A record
+    and an agent that both carry no recurrence id are a run outside a recurring chat, whose names are unique.
+    """
     name = str(run.get("chat_agent_name") or "")
-    return find_chat(agents, name, _dispatched_chat_id(name))
+    recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    lead = _find_recurrence_agent(agents, recurrence_id) if recurrence_id else None
+    if lead is not None:
+        return lead
+    # CLEANUP: drop the lookup by name between a record and an agent of which only one carries a recurrence id
+    # (for a record with an id, an older build's switch in the run's chat after a rollback), so that a record
+    # with an id is looked up by its id alone and one with none among agents with none, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the update skill that stamps
+    # the id; then such a pair is two runs.
+    candidates = (
+        [agent for agent in agents if not recurrence_id_of(agent)]
+        if recurrence_id
+        else agents
+    )
+    return find_chat(candidates, name, _dispatched_chat_id(name))
 
 
 def busy_chat_rows(agent_environment: AgentEnvironment) -> list[dict[str, object]]:
