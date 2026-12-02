@@ -2032,7 +2032,7 @@ def _write_app(
 
 
 def _finish_npm_install(
-    node_modules: Path, packages: Mapping[str, Mapping[str, object]] | None = None
+    node_modules: Path, packages: Mapping[str, object] | None = None
 ) -> None:
     """Leave ``node_modules`` as a completed npm install of ``packages`` does: holding
     npm's hidden lockfile, which records the tree it installed."""
@@ -2059,7 +2059,7 @@ _QUERY_CORE = {
 
 
 def _write_npm_lockfile(
-    npm_root: Path, packages: Mapping[str, Mapping[str, object]]
+    npm_root: Path, packages: Mapping[str, object]
 ) -> None:
     (npm_root / "package-lock.json").write_text(
         json.dumps(
@@ -2069,7 +2069,7 @@ def _write_npm_lockfile(
 
 
 def _npm_ci_installs(
-    npm_root: Path, packages: Mapping[str, Mapping[str, object]]
+    npm_root: Path, packages: Mapping[str, object]
 ) -> Callable[[list[str]], None]:
     """An ``on_command`` that makes ``npm ci`` leave a finished install of ``packages``."""
 
@@ -3878,8 +3878,8 @@ _MEMBER_PACKAGE = {"apps/chat/frontend": {"name": "chat-frontend", "version": "0
 )
 def test_an_install_is_stale_when_it_lags_its_lockfile(
     tmp_path: Path,
-    lockfile: Mapping[str, Mapping[str, object]],
-    installed: Mapping[str, Mapping[str, object]],
+    lockfile: Mapping[str, object],
+    installed: Mapping[str, object],
     is_stale: bool,
 ) -> None:
     _write_npm_lockfile(tmp_path, lockfile)

@@ -753,7 +753,7 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _read_lockfile_packages(path: Path) -> dict[str, dict] | None:
+def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
     """The ``packages`` map of an npm lockfile, or ``None`` when there is no readable one."""
     try:
         packages = json.loads(path.read_text()).get("packages", {})
