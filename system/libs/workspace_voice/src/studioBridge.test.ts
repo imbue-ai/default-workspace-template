@@ -64,4 +64,18 @@ describe("findStudioVoiceBridge", () => {
     const root = frame(bridgeOf("the chat root"));
     expect(findStudioVoiceBridge(frame(undefined, root))).toBe(root.imbueStudioVoice);
   });
+
+  it("finds the nearest bridge up the chain of parents, the page's own first, and none where no window has one", () => {
+    const top = frame(bridgeOf("the top window"));
+    const shell = frame(bridgeOf("the workspace's shell"), top);
+    const bare = frame(undefined, shell);
+    // Past a parent that has none, to the first window that has one, and no further.
+    expect(findStudioVoiceBridge(frame(undefined, bare))).toBe(shell.imbueStudioVoice);
+    const own = frame(bridgeOf("the page itself"), shell);
+    expect(findStudioVoiceBridge(own)).toBe(own.imbueStudioVoice);
+    // A page in a plain browser, however it is framed.
+    const plainTop = frame(undefined);
+    expect(findStudioVoiceBridge(plainTop)).toBeNull();
+    expect(findStudioVoiceBridge(frame(undefined, frame(undefined, plainTop)))).toBeNull();
+  });
 });
