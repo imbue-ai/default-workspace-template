@@ -21,6 +21,7 @@ import {
   type ContractMessage,
 } from "@minds/embed-contract";
 import * as embedContract from "@minds/embed-contract";
+import type { VoiceMessageTypes } from "./voiceRoutes";
 
 // A named import of an export the embed_contract snapshot lacks fails
 // the rollup build (this repo does not edit system/vendor by hand; the snapshot
@@ -93,9 +94,10 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay? }: whether it takes OPEN_EXTERNAL, custom-scheme links there,
-// OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
-// OPEN_SHARE_SETTINGS asks for, and whether it relays no provider sign-in (contract v20), so that none is asked of it.
+// showsCoachMarks?, declinesProviderRelay?, transcribesSpeech? }: whether it takes OPEN_EXTERNAL, custom-scheme links
+// there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
+// OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of it,
+// and whether it takes the voice asks below (contract v21).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -156,11 +158,55 @@ export const IMMERSIVE_REQUEST: "minds:immersive-request" =
 export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
   "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
 
+// The voice service's eight types (contract v21; the voice-over-embed-contract design in the mngr repository),
+// probed the same way. A page asks the chrome, through the relays above it, to transcribe audio it supplies; each id
+// is one the page draws, and each relay delivers an answer to the frame that drew its id (``voiceRoutes.ts``).
+// Workspace -> embedder: would the service serve this page, and what would a load cost. Payload: { callId, request }.
+export const VOICE_DESCRIBE: "minds:voice-describe" =
+  "VOICE_DESCRIBE" in embedContract ? embedContract.VOICE_DESCRIBE : "minds:voice-describe";
+// Workspace -> embedder: open a connection under the id the page drew. Payload: { connectionId, request }.
+export const VOICE_CONNECT: "minds:voice-connect" =
+  "VOICE_CONNECT" in embedContract ? embedContract.VOICE_CONNECT : "minds:voice-connect";
+// Workspace -> embedder: one engine-protocol message for the service. Payload: { connectionId, message }.
+export const VOICE_SEND: "minds:voice-send" =
+  "VOICE_SEND" in embedContract ? embedContract.VOICE_SEND : "minds:voice-send";
+// Workspace -> embedder: done with the connection. Payload: { connectionId }.
+export const VOICE_CLOSE: "minds:voice-close" =
+  "VOICE_CLOSE" in embedContract ? embedContract.VOICE_CLOSE : "minds:voice-close";
+// Embedder -> workspace: the answer to VOICE_DESCRIBE. Payload: { callId, offer }.
+export const VOICE_OFFER: "minds:voice-offer" =
+  "VOICE_OFFER" in embedContract ? embedContract.VOICE_OFFER : "minds:voice-offer";
+// Embedder -> workspace: the answer to VOICE_CONNECT. Payload: { connectionId, ok, reason? }.
+export const VOICE_CONNECTED: "minds:voice-connected" =
+  "VOICE_CONNECTED" in embedContract ? embedContract.VOICE_CONNECTED : "minds:voice-connected";
+// Embedder -> workspace: one engine-protocol message from the service. Payload: { connectionId, message }.
+export const VOICE_MESSAGE: "minds:voice-message" =
+  "VOICE_MESSAGE" in embedContract ? embedContract.VOICE_MESSAGE : "minds:voice-message";
+// Embedder -> workspace: the connection ended and the page did not end it. Payload: { connectionId, reason }.
+export const VOICE_CLOSED: "minds:voice-closed" =
+  "VOICE_CLOSED" in embedContract ? embedContract.VOICE_CLOSED : "minds:voice-closed";
+// Whether the contract module this page was built with knows the voice types: one that does not drops their answers
+// at its validators, so a page built with it asks nothing.
+export const IS_VOICE_CONTRACT_KNOWN: boolean = "VOICE_DESCRIBE" in embedContract;
+export const VOICE_TYPES: VoiceMessageTypes = {
+  describe: VOICE_DESCRIBE,
+  connect: VOICE_CONNECT,
+  send: VOICE_SEND,
+  close: VOICE_CLOSE,
+  offer: VOICE_OFFER,
+  connected: VOICE_CONNECTED,
+  message: VOICE_MESSAGE,
+  closed: VOICE_CLOSED,
+};
+// The chrome's answers to a page's voice asks, which carry what a person said.
+const VOICE_ANSWER_TYPES: readonly string[] = [VOICE_OFFER, VOICE_CONNECTED, VOICE_MESSAGE, VOICE_CLOSED];
+
 type EmbedderMessageHandler = (message: ContractMessage) => void;
 
 // Every embedder->workspace type the contract defines: the endpoint dispatches
 // only the types it is handed a handler for, and each of these reaches its own
-// handler and then the observer. A type outside this list the endpoint drops
+// handler and then the observer, but for the voice answers, which reach their handler alone: an observer relays
+// what it sees to the apps registered for its type. A type outside this list the endpoint drops
 // (the contract's tolerant policy), so an app message the chrome posts beside
 // the contract's own (a notification's destination, `minds:show-routine`, say)
 // never reaches the observer: the shell's relay.ts hands those on itself.
@@ -175,6 +221,7 @@ const EMBEDDER_TO_WORKSPACE_TYPES: readonly string[] = [
   PROVIDER_SIGN_IN_ACK,
   OPEN_LINK,
   IMMERSIVE_CHANGED,
+  ...VOICE_ANSWER_TYPES,
 ];
 
 // One replaceable handler per embedder->workspace type, registered by the
@@ -187,7 +234,7 @@ let messageObserver: EmbedderMessageHandler | null = null;
 
 function dispatchEmbedderMessage(message: ContractMessage): void {
   handlerByType[message.type]?.(message);
-  messageObserver?.(message);
+  if (!VOICE_ANSWER_TYPES.includes(message.type)) messageObserver?.(message);
 }
 
 // Created on first use rather than at import time so importing this module
@@ -222,7 +269,7 @@ export function setEmbedderMessageHandler(type: string, handler: EmbedderMessage
   handlerByType[type] = handler;
 }
 
-/** Observe every embedder->workspace message of a type the contract defines,
+/** Observe every embedder->workspace message of a type the contract defines but the voice answers,
  * after its type's own handler (replaces any prior observer). */
 export function setEmbedderMessageObserver(observer: EmbedderMessageHandler): void {
   getEndpoint();

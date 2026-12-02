@@ -57,6 +57,17 @@ declare module "@minds/embed-contract" {
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.
   export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings";
+  // The voice service's eight types and their bounds (contract v21). Probed like the ones above.
+  export const VOICE_DESCRIBE: "minds:voice-describe";
+  export const VOICE_CONNECT: "minds:voice-connect";
+  export const VOICE_SEND: "minds:voice-send";
+  export const VOICE_CLOSE: "minds:voice-close";
+  export const VOICE_OFFER: "minds:voice-offer";
+  export const VOICE_CONNECTED: "minds:voice-connected";
+  export const VOICE_MESSAGE: "minds:voice-message";
+  export const VOICE_CLOSED: "minds:voice-closed";
+  export const VOICE_ID_PATTERN: RegExp;
+  export const MAX_VOICE_AUDIO_BYTES: number;
 
   export const REQUEST_ID_PATTERN: RegExp;
   export const AGENT_ID_PATTERN: RegExp;
