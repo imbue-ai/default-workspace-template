@@ -70,15 +70,39 @@ export function readStudioVoiceBridge(host: unknown): StudioVoiceBridge | null {
   }
 }
 
-/** The bridge a page may use: its own window's, or else that of the nearest window up its chain of parents that
- *  has one. The top window is its own parent, which is where the chain ends. */
+// Far more windows than a page is ever nested in. The chain of a real page ends at the top window long before;
+// this only keeps the walk from following one that does not end.
+const MAX_WINDOWS_WALKED = 32;
+
+function parentOf(frame: unknown): unknown {
+  try {
+    return isObject(frame) ? frame.parent : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The bridge a page may use: its own window's, or else that of the nearest window up its chain of parents that
+ * has one it can read. The top window is its own parent, which is where the chain ends.
+ *
+ * The page looks past its own window because an app can leave it without a bridge: Electron gives a frame none
+ * when the frame's parent, a page of the same origin, touched the frame's window before its document had loaded,
+ * as a page that relays messages to the frames it holds does. The parent has one, and the app decides whom to
+ * serve by the frame whose bridge is called, which for two pages of one workspace is the same answer. A window of
+ * another origin cannot be read at all (the read throws), and so counts as having none.
+ *
+ * What is opened through another window's bridge is held by that window, which may outlive the page: the page has
+ * to close it as it goes (``SpeechModelsDeps.whenPageGoes``).
+ */
 export function findStudioVoiceBridge(page: unknown): StudioVoiceBridge | null {
   let frame = page;
-  for (;;) {
+  for (let walked = 0; walked < MAX_WINDOWS_WALKED; walked += 1) {
     const bridge = readStudioVoiceBridge(frame);
     if (bridge !== null) return bridge;
-    const parent = isObject(frame) ? frame.parent : null;
+    const parent = parentOf(frame);
     if (!isObject(parent) || parent === frame) return null;
     frame = parent;
   }
+  return null;
 }
