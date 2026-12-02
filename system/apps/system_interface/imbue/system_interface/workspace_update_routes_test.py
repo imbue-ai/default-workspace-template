@@ -17,9 +17,11 @@ from workspace_update_control.testing import STAGED_UPDATE_RECURRENCE
 from workspace_update_control.testing import ScriptedToolAnswer
 from workspace_update_control.testing import StagedUpdateWorkspace
 from workspace_update_control.testing import UPDATES_CHAT_IS_A_ROOM
+from workspace_update_control.testing import armed_schedule
 from workspace_update_control.testing import full_state_line
 from workspace_update_control.testing import observed_agent
 from workspace_update_control.testing import observed_services_agent
+from workspace_update_control.testing import recurrence_answer
 from workspace_update_control.testing import stage_checkout_at
 from workspace_update_control.testing import stage_update_workspace
 from workspace_update_control.testing import the_accounts_settings
@@ -292,6 +294,49 @@ def test_a_start_is_answered_at_once_and_the_state_then_follows_the_chat_it_make
     assert again.status_code == 200
     assert again.get_json()["outcome"] == "ALREADY_RUNNING"
     assert again.get_json()["state"]["run"]["chat_id"] == STAGED_UPDATE_RECURRENCE["chat_id"]
+
+
+def test_the_update_read_answers_the_runs_recurrence_id(
+    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
+) -> None:
+    client = _client(update_workspace_app)
+    now = time.time()
+    staged_update_workspace.write_state(
+        "run.json", {"chat_agent_name": "Updates", "started_at": now - 600.0, "recurrence_id": "recurrence-agent-lead"}
+    )
+    lead = observed_agent(
+        "agent-lead", "Updates", "RUNNING", chat_id="the-updates-chat", recurrence_id="recurrence-agent-lead"
+    )
+    write_event_lines(staged_update_workspace.events_path, [full_state_line([observed_services_agent(), lead], now)])
+
+    run = _state(client)["run"]
+
+    assert (run["recurrence_id"], run["chat_id"]) == ("recurrence-agent-lead", "the-updates-chat")
+
+
+def test_a_start_the_busy_updates_chat_refused_is_told_as_a_chat_busy_start_failure(
+    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
+) -> None:
+    client = _client(update_workspace_app)
+    staged_update_workspace.script_update_recurrence([recurrence_answer(reason="busy", detail="The chat is working.")])
+
+    attempt_id = client.post(UPDATE_START_ROUTE, json=_START_REQUEST).get_json()["attempt_id"]
+    failed = _await_the_chat(client)
+
+    assert failed["start_failure"] == {"attempt_id": attempt_id, "code": "CHAT_BUSY", "detail": "The chat is working."}
+
+
+def test_the_update_read_answers_a_skipped_windows_code_beside_the_closed_reason(
+    update_workspace_app: Flask, staged_update_workspace: StagedUpdateWorkspace
+) -> None:
+    """A client from before last_skip_code reads the closed reason, which has no CHAT_BUSY."""
+    staged_update_workspace.write_state(
+        "schedule.json", armed_schedule(time.time(), last_skip_reason="CHAT_BUSY", last_skip_at=time.time())
+    )
+
+    schedule = _state(_client(update_workspace_app))["schedule"]
+
+    assert (schedule["last_skip_code"], schedule["last_skip_reason"]) == ("CHAT_BUSY", None)
 
 
 def test_a_start_that_makes_no_chat_is_told_by_the_state_until_it_is_dismissed(
