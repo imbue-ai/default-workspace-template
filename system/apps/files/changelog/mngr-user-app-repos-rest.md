@@ -1,1 +1,0 @@
-The Files app's manifest declares the port its server listens on (8300) as a fixed port, so `app-install` gives it to no user app and reports a user app that holds it. Files registers the port from its own entry point, so no program file named it.
