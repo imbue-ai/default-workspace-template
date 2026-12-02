@@ -21,8 +21,8 @@ both offer the verbs `sources.py` names. For either:
 
 - a folder, or a file's `?view` / `?edit` page, is the frontend's `index.html`
   with the path's page data filled in (base64 JSON in `#index-data`: a folder's
-  entries, or whether the file is small and reads as text), and `?json` is that
-  data alone;
+  entries, or whether the file is small and reads as text and its size in bytes,
+  which its page shows without asking again), and `?json` is that data alone;
 - a file's plain GET is its bytes (a `Range` honoured), `?download` the same
   bytes saved under the file's name, and `?zip` a folder as a zip, written as
   it is sent (linked folders are not followed, and what can't be read is left

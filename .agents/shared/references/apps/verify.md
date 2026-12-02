@@ -44,6 +44,12 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker 
   registered app to appear in `data/.state/apps.toml`, so it is safe right
   after a start. For an app already on the user's screen use `--refresh` and
   drop `--screenshot`.
+- After a check done another way, show the app by hand:
+  `uv run --no-sync workspace-layout open <name> --beside` (drop `--beside`
+  only for an app the user wanted running, not shown), or
+  `uv run --no-sync workspace-layout refresh --app <name>` for one already on
+  the user's screen. Everything else about windows is the `manage-desktop`
+  skill.
 - While the app is still framed as a mock, drop `--open` and `--refresh` and
   end the call with a `mock_frame.py` command (`mock-frame.md`).
 - When a changed API route needs exercising, append one `curl` of it to the
