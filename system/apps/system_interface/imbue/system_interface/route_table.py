@@ -53,6 +53,7 @@ from imbue.system_interface.documents import MANIFEST_PATH
 from imbue.system_interface.documents import THEME_GALLERY_ROUTE
 from imbue.system_interface.documents import TOUCH_ICON_PATH
 from imbue.system_interface.shell.api_models import AppRunningState
+from imbue.system_interface.shell.api_models import BrowserClientResponse
 from imbue.system_interface.shell.api_models import ClientArrivalResponse
 from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
@@ -192,7 +193,8 @@ SHELL_ROUTE_TABLE: RouteTable = {
         request_model=PlacementsSaveRequest, response_model=PlacementsSavedResponse
     ),
     # Section 5.5: the arrival, the clients, wallpapers, and the inventory document
-    ("POST", "/api/clients/{client_id}/arrive"): RouteModels(response_model=ClientArrivalResponse),
+    ("POST", "/api/browsers/{browser_id}/arrive"): RouteModels(response_model=ClientArrivalResponse),
+    ("GET", "/api/browsers/{browser_id}/client"): RouteModels(response_model=BrowserClientResponse),
     ("GET", CLIENTS_ROUTE): RouteModels(response_model=ClientsListing),
     ("POST", "/api/clients/{client_id}/entries/{app}"): RouteModels(
         request_model=EntryPresentation, response_model=ClientView

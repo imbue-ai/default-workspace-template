@@ -60,6 +60,8 @@ export class FakeDesktopApi implements DesktopApi {
    *  is told (null for the workspace owner's). */
   participant: string | null = null;
   workspaceName = "Test workspace";
+  /** The client the page under test is, as the shell would name it. */
+  ownClientId = "client-1";
   /** What the next arrival answers beyond the client's recorded desktop: a desktop seeded for the user (added to
    *  the desktops as the shell would), and the name of the one it replaced. */
   arrival: Pick<ClientArrival, "created_desktop" | "replaced_desktop_name"> = {
@@ -539,15 +541,16 @@ export class FakeDesktopApi implements DesktopApi {
       .updated_at;
   }
 
-  async arriveClient(clientId: string): Promise<ClientArrival> {
-    this.calls.push(`arriveClient:${clientId}`);
+  async arrive(): Promise<ClientArrival> {
+    this.calls.push("arrive");
     this.refuse();
     const created = this.arrival.created_desktop;
     if (created !== null && !this.desktops.some((desktop) => desktop.id === created.id)) {
       this.desktops = [...this.desktops, created];
     }
-    const recorded = this.clients.find((client) => client.id === clientId)?.active_desktop ?? null;
+    const recorded = this.clients.find((client) => client.id === this.ownClientId)?.active_desktop ?? null;
     return {
+      client_id: this.ownClientId,
       desktop_id: created?.id ?? recorded ?? this.desktops[0]?.id ?? null,
       created_desktop: created,
       replaced_desktop_name: this.arrival.replaced_desktop_name,

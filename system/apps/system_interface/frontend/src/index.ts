@@ -1,7 +1,7 @@
 import m from "mithril";
 
 import { SHELL_FIRST_RUN_PROVIDER_STEP } from "@imbue/workspace-ui/src/app_contract";
-import { getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
+import { getBrowserId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { CLOSE_ACTIVE_TAB } from "@minds/embed-contract";
 import {
   DETACHED_WINDOWS,
@@ -27,6 +27,8 @@ import * as api from "./model/api";
 import { isDeepLinkEmpty, parseDeepLink, stripDeepLinkParams } from "./model/deepLinks";
 import type { DeepLink } from "./model/deepLinks";
 import { connectEmbedderToStore, firstRunChrome, immersiveBridge } from "./store/embedderBridge";
+import { settleOwnClient } from "./model/ownClient";
+import type { OwnClient } from "./model/ownClient";
 import { parseSoloMode } from "./model/soloMode";
 import { applyFirstRunProviderStep, isFirstRunProviderStepPending } from "./model/firstRunCover";
 import { isPreviewShell } from "./model/PreviewShell";
@@ -102,8 +104,8 @@ const outsideLinks: OutsideLinkOpener = {
   launchInSystemApp: (url) => window.location.assign(url),
 };
 
-function bootstrap(): void {
-  const clientId = getClientId();
+function bootstrap(own: OwnClient): void {
+  const clientId = own.clientId;
   // Read and left in the URL, unlike the deep link: a reload of a pulled-out window's page must come back as it.
   const solo = parseSoloMode(window.location.search);
   const root = document.documentElement;
@@ -117,7 +119,7 @@ function bootstrap(): void {
       if (store === null) {
         store = new DesktopStore({
           clientId,
-          api,
+          api: { ...api, arrive: own.arrive },
           socket: new ShellSocket(clientId),
           metrics,
           modes,
@@ -260,4 +262,10 @@ function bootstrap(): void {
   );
 }
 
-window.addEventListener("load", bootstrap);
+// Asked as the script starts rather than at the load event, so the answer is usually in by the time the page boots.
+const ownClient = settleOwnClient(
+  getBrowserId(),
+  api,
+  (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
+);
+window.addEventListener("load", () => void ownClient.then(bootstrap));

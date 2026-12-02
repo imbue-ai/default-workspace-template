@@ -1,6 +1,7 @@
 """Client records: ``clients.json`` (desktop contracts.md section 4.3), the active desktop, the last-seen stamp, and the
-signed-in user, per browser context."""
+signed-in user, per client: one person's view in one browser."""
 
+import uuid
 from collections.abc import Callable
 from collections.abc import Collection
 from collections.abc import Mapping
@@ -26,6 +27,9 @@ from workspace_layout.records import ClientRecord
 from workspace_layout.records import EntryPresentation
 from workspace_layout.records import Viewport
 
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
@@ -33,6 +37,7 @@ from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.data_types import ClientReportOutcome
 from imbue.system_interface.shell.data_types import ClientStateReport
 from imbue.system_interface.shell.errors import ClientNotFoundError
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import PageId
 from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 from imbue.system_interface.shell.state_files import parse_versioned_document
@@ -55,6 +60,10 @@ _FLOATING_DEFAULT_CLIENTS_FILE_VERSION: Final[int] = 2
 
 # A client unseen for this long is dropped, together with every layout it owns.
 CLIENT_RETENTION: Final[timedelta] = timedelta(days=90)
+
+# The namespace of the ids the shell makes for a browser's clients other than the owner's. A different value would
+# make every such client a new one, with none of its layouts.
+_BROWSER_CLIENT_NAMESPACE: Final[uuid.UUID] = uuid.UUID("ceab5443-c104-4f7f-a220-fb32bf360f03")
 
 # The entry a client's shown history records for its home grid, beside the window ids it records for its windows.
 SHOWN_HOME_ENTRY: Final[str] = "home"
@@ -123,6 +132,24 @@ def _record_of(client_id: ClientId, stored: _StoredClient) -> ClientRecord:
         desktop_revision=stored.desktop_revision,
         viewport=stored.viewport,
     )
+
+
+@pure
+def client_id_of_participant(browser_id: BrowserId, participant: ParticipantKey) -> ClientId:
+    """The client a browser is for a participant other than the workspace's owner: an id of that pair's own, the
+    same every time."""
+    return ClientId(str(uuid.uuid5(_BROWSER_CLIENT_NAMESPACE, f"{participant}/{browser_id}")))
+
+
+@pure
+def client_id_of_browser(browser_id: BrowserId, identity: RequestIdentity) -> ClientId:
+    """The client a browser is for the requester (desktop contracts.md section 1). One browser can hold several
+    people's sessions over time (the accounts of one Imbue Studio, a web browser its user switches accounts in), and
+    a client record is one person's view, so each person gets a client of their own there. The owner's is the
+    browser's id itself, under either of the owner's keys, so a workspace keeps its clients when it is first shared."""
+    if is_owner_participant(identity):
+        return ClientId(str(browser_id))
+    return client_id_of_participant(browser_id, participant_key_of(identity))
 
 
 @pure
@@ -399,6 +426,22 @@ class ClientStore(MutableModel):
                 to_update(previous.field_ref().last_seen, stamped),
             ),
         )
+
+    def move_client(self, previous_id: ClientId, current_id: ClientId) -> bool:
+        """Store the record of ``previous_id`` under ``current_id``, and answer whether it moved: a record already
+        under ``current_id`` stays, and the one under ``previous_id`` is dropped. Raises ClientNotFoundError when
+        there is none under ``previous_id``."""
+        with STATE_FILES_LOCK:
+            document = self._read_unlocked()
+            previous = document.clients.get(str(previous_id))
+            if previous is None:
+                raise ClientNotFoundError(f"No client record for {previous_id!r}")
+            is_moved = str(current_id) not in document.clients
+            clients = {client_id: stored for client_id, stored in document.clients.items() if client_id != previous_id}
+            if is_moved:
+                clients[str(current_id)] = previous
+            self._write_unlocked(document.model_copy_update(to_update(document.field_ref().clients, clients)))
+        return is_moved
 
     def drop_windows(self, window_ids: Collection[WindowId]) -> None:
         """Drop closed windows from every client's shown history; writes only when a history named one."""

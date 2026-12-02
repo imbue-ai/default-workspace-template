@@ -8,6 +8,7 @@ from typing import Self
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema
 from pydantic_core import core_schema
+from workspace_layout.primitives import FILENAME_SAFE_PATTERN
 from workspace_layout.primitives import WindowId
 
 from imbue.imbue_common.enums import LowerCaseStrEnum
@@ -61,6 +62,20 @@ class PageId(NonEmptyStr):
     def __new__(cls, value: str) -> Self:
         if not _PAGE_ID_PATTERN.fullmatch(value):
             raise InvalidShellValueError(f"invalid page id {value!r}")
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return _string_schema(cls, handler)
+
+
+class BrowserId(NonEmptyStr):
+    """The id a browser keeps for itself in the shell's local storage, which a shell page names itself by to learn
+    which client it is (desktop contracts.md section 1)."""
+
+    def __new__(cls, value: str) -> Self:
+        if not FILENAME_SAFE_PATTERN.fullmatch(value):
+            raise InvalidShellValueError(f"invalid browser id {value!r}")
         return super().__new__(cls, value)
 
     @classmethod

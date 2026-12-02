@@ -213,7 +213,7 @@ class Viewport(FrozenModel):
 
 
 class ClientRecord(FrozenModel):
-    """What the shell keeps about one browser context (desktop contracts.md section 4.3)."""
+    """What the shell keeps about one client (desktop contracts.md section 4.3)."""
 
     id: ClientId = Field(description="The client's stored id")
     active_desktop: DesktopId | None = Field(default=None, description="The desktop the client is on")
