@@ -8,11 +8,16 @@ With `--announce` it also appends the row's `service_registered` event to the
 services stream (`announcement`), which the shell's and the chat app's program
 lines use so both are routable before either app has imported.
 
+One row is no app: the machine origin, named `machine`, which the workspace's boot
+writes with `register_machine_origin` and removes with `remove_machine_origin`. The
+name is reserved, so the command and `register` refuse it for every app.
+
 ## Consumers
 
 - `system/scripts/forward_port.py` -- the command app program lines run before
   their app starts, and that update-self and agents run by path to remove an app.
 - `app_manifest.registry.register_app` -- an app's entry point registering itself.
+- `bootstrap.manager` -- the workspace's boot, writing the machine origin's row.
 - `system/apps/datalib/launch_datalib_http.py` -- Datalib's launcher.
 - The isolated-instance, preview and scaffold code under `.agents/`.
 

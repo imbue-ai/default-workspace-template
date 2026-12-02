@@ -66,6 +66,8 @@ const mocks = vi.hoisted(() => {
     launchAwaitingChatAsRoom: vi.fn(async (_chatId: string) => {}),
     // What the composer registered to hear of a model pick the chat app refused.
     modelChoiceFailureListener: null as ((chatId: string, detail: string) => void) | null,
+    // What the composer registered to hear of a held send that never reached its agent.
+    heldSendFailedListener: null as ((chatId: string, messageId: string, detail: string, kind: string) => void) | null,
     // The account ids that read as signed out; empty at rest.
     signedOutAccountIds: new Set<string>(),
     loadAccounts: vi.fn(async () => {}),
@@ -75,6 +77,9 @@ const mocks = vi.hoisted(() => {
     getComposerAttachments: vi.fn(() => [] as unknown[]),
     clearComposerAttachments: vi.fn(),
     uploadDescribedFileToComposer: vi.fn(),
+    uploadFilesToComposer: vi.fn(),
+    stagePastedText: vi.fn(),
+    unstagePastedText: vi.fn(async (_chatId: string, _localId: string): Promise<string | null> => ""),
     // Resolved at once by default: no upload in flight. A test of a send waiting on one swaps in a
     // deferred promise.
     waitForComposerUploads: vi.fn(async (_chatId: string) => {}),
@@ -82,6 +87,8 @@ const mocks = vi.hoisted(() => {
     // Whether the agent's turn for a message has reached the transcript; none has, at rest.
     hasUserTurnLandedSince: vi.fn((_chatId: string, _text: string, _priorTurnIds: ReadonlySet<string>) => false),
     openProviderChooser: vi.fn(),
+    // The chat root framing the page, null for a page no root frames (the shell's own frame, a direct visit).
+    framingRoot: null as { chooseProviderForFirstSend: ReturnType<typeof vi.fn> } | null,
     // Resolved at once by default: the agent exists. A test of a chat still being created
     // swaps in a deferred promise.
     whenChatRegistered: vi.fn(async (_chatId: string) => {}),
@@ -97,6 +104,7 @@ const mocks = vi.hoisted(() => {
     selectedAccount: null as { id: string } | null,
     // Whether this page has read the account list; until it has, no account reads as missing.
     accountsLoaded: true,
+    isFirstRunProviderStepPending: false,
     listeners,
     agent,
     // Whether the page offers dictation, and the dictation the composer made: a stand-in whose state the test
@@ -135,7 +143,7 @@ const mocks = vi.hoisted(() => {
       onProblem(problem: unknown): void;
     },
     // What the probe at mount says of the speech model: on this device unless a test says otherwise.
-    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" })),
+    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
     // The page's speech models: a real query client and a stand-in for the models over it, both made afresh
     // for each dictation test.
@@ -186,8 +194,10 @@ vi.mock("../models/ComposerAttachments", () => ({
   hasReadyAttachments: () => false,
   removeComposerAttachment: vi.fn(),
   restoreComposerAttachments: vi.fn(),
+  stagePastedText: mocks.stagePastedText,
+  unstagePastedText: mocks.unstagePastedText,
   uploadDescribedFileToComposer: mocks.uploadDescribedFileToComposer,
-  uploadFilesToComposer: vi.fn(),
+  uploadFilesToComposer: mocks.uploadFilesToComposer,
   waitForComposerUploads: (chatId: string) => mocks.waitForComposerUploads(chatId),
 }));
 vi.mock("../models/attachments", () => ({
@@ -200,6 +210,7 @@ vi.mock("@imbue/workspace-ui/src/models/request-error", () => ({
   describeRequestErrorKind: (e: unknown) =>
     typeof e === "object" && e !== null && "kind" in e ? (e as { kind: string }).kind : "unknown",
   isUnansweredRequest: (e: unknown) => typeof e === "object" && e !== null && (e as { code?: unknown }).code === 0,
+  sendFailureKindOf: (kind: unknown) => (typeof kind === "string" ? kind : "unknown"),
 }));
 vi.mock("../models/ModelSettings", () => ({
   addModelChoiceFailureListener: (listener: (chatId: string, detail: string) => void) => {
@@ -262,6 +273,9 @@ vi.mock("../models/Chats", async (importOriginal) => ({
   getChatById: () =>
     mocks.isChatRegistered ? { active_agent: mocks.agent, handoff: mocks.switching.handoff } : undefined,
   getProvisionalChat: () => mocks.provisional,
+  addHeldSendFailedListener: (listener: (chatId: string, messageId: string, detail: string, kind: string) => void) => {
+    mocks.heldSendFailedListener = listener;
+  },
   isLaunchInFlight: () => mocks.isLaunchInFlight,
   isRoomChat: () => mocks.isRoom,
   launchChat: (chatId: string, accountId: string, message?: string, kind?: string) =>
@@ -274,11 +288,13 @@ vi.mock("../models/Providers", () => ({
   // The seeded chats these tests launch name no account of their own, so the selected one decides.
   accountForFirstSend: () => mocks.selectedAccount,
   areAccountsLoaded: () => mocks.accountsLoaded,
+  isFirstRunProviderStepPending: () => mocks.isFirstRunProviderStepPending,
   isAccountSignedOut: (accountId: string | null | undefined) =>
     !!accountId && mocks.signedOutAccountIds.has(accountId),
   loadAccounts: () => mocks.loadAccounts(),
   whenAccountsReadyToChoose: () => Promise.resolve(),
 }));
+vi.mock("../embedApi", () => ({ framingChatRoot: () => mocks.framingRoot }));
 vi.mock("@imbue/workspace-voice/src/dictation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@imbue/workspace-voice/src/dictation")>();
   return {
@@ -304,7 +320,7 @@ vi.mock("@imbue/workspace-voice/src/support", async (importOriginal) => ({
   isDictationSupported: () => mocks.isDictationSupported,
   pageDictationOptions: (_storage: unknown, _basePath: string, _pageUrl: string, deviceClass: string) => {
     mocks.dictationDeviceClasses.push(deviceClass);
-    return { engineId: "moonshine-base", preferredDevice: null, assetBase: "https://chat.test/assets/voice/" };
+    return { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
   },
 }));
 vi.mock("@imbue/workspace-voice/src/downloadProbe", () => ({
@@ -314,12 +330,15 @@ vi.mock("@imbue/workspace-voice/src/readyChime", () => ({ createReadyChime: () =
 
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { jsonBlock } from "@imbue/workspace-ui/src/element_reference";
+import type { SpeechModel } from "@imbue/workspace-voice/src/speechModel";
 import { isApplePlatform } from "@imbue/workspace-voice/src/support";
 import { EngineLoadError } from "@imbue/workspace-voice/src/workerClient";
 import { handoffStateFixture } from "../models/chatSnapshotFixture";
+import { toggleComposerFragment } from "../models/ComposerDraft";
 import { DICTATION_NOTE, hasDictatedSpeech, withDictationNote } from "../models/dictationNote";
 import { setMentionsForTesting } from "../models/Mentions";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
+import { setSwitchSending } from "../models/PendingLane";
 import {
   MAX_TEXTAREA_HEIGHT_PX,
   MessageInput,
@@ -328,6 +347,7 @@ import {
   restoreComposerDraft,
   setComposerHint,
   stopDictationWhenHidden,
+  submitSuggestion,
   takeComposerDraft,
 } from "./MessageInput";
 
@@ -337,11 +357,11 @@ type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unk
  *  the test's client, which the test settles through ``loads``; discovery answers when the test says. */
 interface FakeSpeechModels {
   /** Every load a request started, in order, each for the test to settle. */
-  readonly loads: { resolve(model: { device: "wasm" }): void; reject(error: Error): void }[];
+  readonly loads: { resolve(model: SpeechModel): void; reject(error: Error): void }[];
   finishDiscovery(): void;
-  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<{ device: "wasm" }> };
+  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<SpeechModel> };
   progressQueryKey(): readonly unknown[];
-  request: ReturnType<typeof vi.fn<() => Promise<{ device: "wasm" }>>>;
+  request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
 
@@ -603,6 +623,59 @@ describe("MessageInput send guard", () => {
   });
 });
 
+describe("MessageInput Enter during an input-method composition", () => {
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    localStorage.clear();
+  });
+
+  function typeDraft(component: m.Component<{ chatId: string | null }>, text: string): void {
+    const textarea = findByTag(component.view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    (textarea?.attrs?.oninput as (event: unknown) => void)({ target: { value: text, style: {}, scrollHeight: 10 } });
+  }
+
+  function pressEnter(component: m.Component<{ chatId: string | null }>, init: Record<string, unknown>) {
+    const textarea = findByTag(component.view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    const preventDefault = vi.fn();
+    (textarea?.attrs?.onkeydown as (event: unknown) => void)({
+      key: "Enter",
+      ctrlKey: false,
+      altKey: false,
+      shiftKey: false,
+      metaKey: false,
+      preventDefault,
+      ...init,
+    });
+    return preventDefault;
+  }
+
+  it("neither sends nor takes the keystroke from the input method", async () => {
+    const component = MessageInput();
+    typeDraft(component, "share the wo'r'k's'pa'ce");
+
+    const preventDefault = pressEnter(component, { isComposing: true });
+    await flushAsync();
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("sends the finished draft once, on the Enter that follows the composition", async () => {
+    const component = MessageInput();
+    typeDraft(component, "share the wo'r'k's'pa'ce");
+    pressEnter(component, { isComposing: true });
+    typeDraft(component, "share the workspace");
+
+    pressEnter(component, {});
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
+  });
+});
+
 describe("MessageInput placeholder", () => {
   beforeEach(() => {
     mocks.agent.activity_state = undefined;
@@ -722,6 +795,157 @@ describe("MessageInput attachment chips", () => {
     expect(findByTag(failed, "img")).toBeUndefined();
     expect(renderedText(failed)).toContain("Upload failed");
     expect(findByAttr(failed, "aria-label", "Remove attachment")).toBeDefined();
+  });
+});
+
+describe("MessageInput long paste", () => {
+  const LONG_PASTE = "a pasted line\n".repeat(400) + "the last line";
+  const PASTED_SUMMARY = "Pasted text, 401 lines";
+
+  function readyChip(localId: string, fileName: string, summary?: string) {
+    return {
+      localId,
+      fileName,
+      isImage: false,
+      status: "ready",
+      summary,
+      uploaded: { path: `/uploads/${localId}`, name: fileName, size: 9, isImage: false, url: `/f/${localId}` },
+    };
+  }
+
+  beforeEach(() => {
+    mocks.agent.activity_state = undefined;
+    mocks.stagePastedText.mockClear();
+    mocks.uploadFilesToComposer.mockClear();
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.getComposerAttachments.mockReturnValue([]);
+  });
+
+  function paste(component: m.Component<{ chatId: string | null }>, text: string, files: File[] = []) {
+    const textarea = findByTag(component.view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    const preventDefault = vi.fn();
+    const items = files.map((file) => ({ kind: "file", getAsFile: () => file }));
+    (textarea?.attrs?.onpaste as (event: unknown) => void)({
+      preventDefault,
+      clipboardData: { items, getData: (type: string) => (type === "text/plain" ? text : "") },
+    });
+    return preventDefault;
+  }
+
+  it("stages a long paste as an attachment instead of putting it in the box", () => {
+    const preventDefault = paste(MessageInput(), LONG_PASTE);
+    expect(preventDefault).toHaveBeenCalled();
+    expect(mocks.stagePastedText).toHaveBeenCalledWith("agent-1", LONG_PASTE);
+  });
+
+  it("leaves a short paste to the box as typed text", () => {
+    const preventDefault = paste(MessageInput(), "a short note");
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(mocks.stagePastedText).not.toHaveBeenCalled();
+  });
+
+  it("attaches a pasted image as an image, not its text", () => {
+    const image = new File(["px"], "shot.png", { type: "image/png" });
+    paste(MessageInput(), LONG_PASTE, [image]);
+    expect(mocks.uploadFilesToComposer).toHaveBeenCalledWith("agent-1", [image]);
+    expect(mocks.stagePastedText).not.toHaveBeenCalled();
+  });
+
+  it("offers to put a pasted-text chip back as text, and only on such a chip", () => {
+    mocks.getComposerAttachments.mockReturnValue([
+      readyChip("p1", "pasted-text-1.txt", PASTED_SUMMARY),
+      readyChip("n1", "notes.txt"),
+      readyChip("f1", "pasted-text-2.txt"),
+    ]);
+    const tree = MessageInput().view!({ attrs: { chatId: "agent-1" } } as never);
+    expect(renderedText(tree)).toContain(PASTED_SUMMARY);
+    const putBackButtons = flatten(tree).filter((vnode) => vnode.attrs?.["aria-label"] === "Paste as text");
+    expect(putBackButtons).toHaveLength(1);
+  });
+
+  it("puts the text back into the box where the caret is", async () => {
+    mocks.getComposerAttachments.mockReturnValue([readyChip("p1", "pasted-text-1.txt", PASTED_SUMMARY)]);
+    mocks.unstagePastedText.mockResolvedValueOnce(LONG_PASTE);
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+    const oninput = findByTag(render(), "textarea")?.attrs?.oninput as (event: unknown) => void;
+    oninput({ target: { value: "Summarize this: ", style: {}, scrollHeight: 10 } });
+    (findByAttr(render(), "aria-label", "Paste as text")?.attrs?.onclick as () => void)();
+    await flushAsync();
+    expect(mocks.unstagePastedText).toHaveBeenCalledWith("agent-1", "p1");
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe(`Summarize this: ${LONG_PASTE}`);
+  });
+
+  it("puts the text back once when the button is clicked again while it is read back", async () => {
+    mocks.getComposerAttachments.mockReturnValue([readyChip("p1", "pasted-text-1.txt", PASTED_SUMMARY)]);
+    mocks.unstagePastedText.mockClear();
+    mocks.unstagePastedText.mockResolvedValue(LONG_PASTE);
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+    const putBack = findByAttr(render(), "aria-label", "Paste as text")?.attrs?.onclick as () => void;
+    putBack();
+    putBack();
+    await flushAsync();
+    expect(mocks.unstagePastedText).toHaveBeenCalledTimes(1);
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe(LONG_PASTE);
+    mocks.unstagePastedText.mockReset();
+  });
+
+  it("adds the text to its own chat's saved draft when the user moved to another chat meanwhile", async () => {
+    mocks.getComposerAttachments.mockReturnValue([readyChip("p1", "pasted-text-1.txt", PASTED_SUMMARY)]);
+    localStorage.setItem("message-text:agent-1", "Summarize this:");
+    let finishReading: (text: string) => void = () => undefined;
+    mocks.unstagePastedText.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finishReading = resolve;
+        }),
+    );
+    const component = MessageInput();
+    const render = (chatId: string) => component.view!({ attrs: { chatId } } as never);
+    (findByAttr(render("agent-1"), "aria-label", "Paste as text")?.attrs?.onclick as () => void)();
+    mocks.getComposerAttachments.mockReturnValue([]);
+    render("agent-2");
+    finishReading(LONG_PASTE);
+    await flushAsync();
+    expect(localStorage.getItem("message-text:agent-1")).toBe(`Summarize this:\n\n${LONG_PASTE}`);
+    expect(findByTag(render("agent-2"), "textarea")?.attrs?.value).toBe("");
+  });
+
+  it("keeps the text when a hand-back is waiting for the chat the user moved away from", async () => {
+    mocks.getComposerAttachments.mockReturnValue([readyChip("p1", "pasted-text-1.txt", PASTED_SUMMARY)]);
+    let finishReading: (text: string) => void = () => undefined;
+    mocks.unstagePastedText.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finishReading = resolve;
+        }),
+    );
+    const component = MessageInput();
+    const render = (chatId: string) => component.view!({ attrs: { chatId } } as never);
+    (findByAttr(render("agent-1"), "aria-label", "Paste as text")?.attrs?.onclick as () => void)();
+    mocks.getComposerAttachments.mockReturnValue([]);
+    render("agent-2");
+    prependToComposer("agent-1", "Handed back");
+    finishReading(LONG_PASTE);
+    await flushAsync();
+    expect(findByTag(render("agent-1"), "textarea")?.attrs?.value).toBe(`Handed back\n\n${LONG_PASTE}`);
+  });
+
+  it("says so, and keeps the attachment, when the text cannot be put back", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mocks.getComposerAttachments.mockReturnValue([readyChip("p1", "pasted-text-1.txt", PASTED_SUMMARY)]);
+    mocks.unstagePastedText.mockRejectedValueOnce(new Error("HTTP 404"));
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+    (findByAttr(render(), "aria-label", "Paste as text")?.attrs?.onclick as () => void)();
+    await flushAsync();
+    expect(renderedText(render())).toContain("Couldn't paste the text back");
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe("");
+    vi.mocked(console.warn).mockRestore();
   });
 });
 
@@ -1117,6 +1341,34 @@ describe("MessageInput send to a chat still being created", () => {
     expect(text).toContain("mngr create exited with code 3");
     expect(localStorage.getItem("message-text:agent-1")).toContain("hello");
   });
+
+  it("hands a held send back to the composer with the reason when the chat app reports it never landed", async () => {
+    mocks.sendMessage.mockResolvedValueOnce("held");
+    const component = MessageInput();
+    await typeAndSend(component, "agent-1", "held hello");
+    const messageId = (mocks.sendMessage.mock.calls[0] as unknown as [string, string, string])[2];
+
+    mocks.heldSendFailedListener!("agent-1", messageId, "The agent didn't take the message.", "failed");
+
+    const after = component.view!({ attrs: { chatId: "agent-1" } } as never);
+    const text = renderedText(after);
+    expect(text).toContain("Couldn't send your message");
+    expect(text).toContain("The agent didn't take the message.");
+    expect(localStorage.getItem("message-text:agent-1")).toContain("held hello");
+    expect(getOutgoingMessages("agent-1").map((outgoing) => outgoing.content)).not.toContain(
+      expect.stringContaining("held hello"),
+    );
+  });
+
+  it("ignores a report of a held send this page did not send", async () => {
+    const component = MessageInput();
+
+    mocks.heldSendFailedListener!("agent-1", "someone-elses-message", "refused", "input_blocked");
+
+    const text = renderedText(component.view!({ attrs: { chatId: "agent-1" } } as never));
+    expect(text).not.toContain("Couldn't send your message");
+    expect(localStorage.getItem("message-text:agent-1")).toBeNull();
+  });
 });
 
 describe("MessageInput first send of a seeded chat", () => {
@@ -1270,6 +1522,20 @@ describe("MessageInput first send of a chat with no seed", () => {
     expect(mocks.launchChat).toHaveBeenCalledWith("agent-1", "acct-1", "", "agent");
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
     expect(mocks.sendMessage.mock.calls[0]).toEqual(expect.arrayContaining(["agent-1", "Plan my week"]));
+  });
+
+  it("hands the first send back to the composer when the chat app reports it never reached the new agent", async () => {
+    mocks.sendMessage.mockResolvedValueOnce("held");
+    const component = MessageInput();
+    await typeAndSend(component, "agent-1", "Plan my month");
+    const messageId = (mocks.sendMessage.mock.calls[0] as unknown as [string, string, string])[2];
+
+    mocks.heldSendFailedListener!("agent-1", messageId, "The agent didn't take the message.", "not_ready");
+
+    expect(renderedText(component.view!({ attrs: { chatId: "agent-1" } } as never))).toContain(
+      "Couldn't send your message",
+    );
+    expect(localStorage.getItem("message-text:agent-1")).toContain("Plan my month");
   });
 
   it("drops the bubble of a first send that Stop took back, which no turn will retire", async () => {
@@ -2069,6 +2335,15 @@ describe("MessageInput switching harness", () => {
     expect(findByAttr(rendered, "aria-label", "Cancel switch")).toBeUndefined();
   });
 
+  it("offers Stop for the successor's turn once the handoff has landed, with the ordinary placeholder", () => {
+    mocks.agent.activity_state = "THINKING";
+    mocks.switching.handoff = handoffStateFixture({ phase: "switching", has_landed: true });
+    const rendered = MessageInput().view!({ attrs: { chatId: "agent-1" } } as never);
+    expect(findByAttr(rendered, "aria-label", "Interrupt agent")).toBeDefined();
+    expect(findByAttr(rendered, "aria-label", "Cancel switch")).toBeUndefined();
+    expect(findByTag(rendered, "textarea")?.attrs?.placeholder).toBe("Type to queue more messages...");
+  });
+
   it("gives its draft up to a sibling that takes it, attachments and all, and comes back empty", async () => {
     mocks.getComposerAttachments.mockReturnValue([
       { localId: "a1", fileName: "plan.pdf", status: "ready", uploaded: { path: "/uploads/plan.pdf" } },
@@ -2162,6 +2437,174 @@ describe("setComposerHint", () => {
     localStorage.setItem("composer-hint:agent-4", "How do you want to change Notes?");
     const textarea = findByTag(MessageInput().view!({ attrs: { chatId: "agent-4" } } as never), "textarea");
     expect(textarea?.attrs?.placeholder).toBe("How do you want to change Notes?");
+  });
+});
+
+describe("a draft changed from outside the composer", () => {
+  const CHAT = "agent-picking";
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("is taken up on the composer's next pass, over what the composer held", () => {
+    const component = MessageInput();
+    const render = () => component.view!({ attrs: { chatId: CHAT } } as never);
+    const textarea = findByTag(render(), "textarea");
+    (textarea?.attrs?.oninput as (event: unknown) => void)({
+      target: { value: "dog training", style: {}, scrollHeight: 10 },
+    });
+
+    toggleComposerFragment(CHAT, "Money");
+
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe("dog training, Money, ");
+    toggleComposerFragment(CHAT, "Money");
+    expect(findByTag(render(), "textarea")?.attrs?.value).toBe("dog training, ");
+  });
+});
+
+describe("submitSuggestion", () => {
+  const CHAT = "agent-suggested";
+
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.launchChat.mockClear();
+    mocks.switchChat.mockClear();
+    mocks.openProviderChooser.mockReset();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.isChatRegistered = true;
+    mocks.provisional = undefined;
+    mocks.selectedAccount = null;
+    mocks.switching.target = null;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    setSwitchSending(CHAT, false);
+  });
+
+  const render = (component: m.Component<{ chatId: string | null }>) =>
+    component.view!({ attrs: { chatId: CHAT } } as never);
+
+  function typeDraft(component: m.Component<{ chatId: string | null }>, text: string): void {
+    const textarea = findByTag(render(component), "textarea");
+    (textarea?.attrs?.oninput as (event: unknown) => void)({ target: { value: text, style: {}, scrollHeight: 10 } });
+  }
+
+  /** Pick a suggestion and let the composer take it in on its next pass, as the redraw the pick asks for does. */
+  async function pick(component: m.Component<{ chatId: string | null }>, label: string): Promise<unknown> {
+    submitSuggestion(CHAT, label);
+    render(component);
+    await flushAsync();
+    return render(component);
+  }
+
+  it("sends the label alone from an empty composer, and leaves the composer empty", async () => {
+    const component = MessageInput();
+    const after = await pick(component, "See what Studio can do");
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
+    expect(localStorage.getItem(`message-text:${CHAT}`)).toBeNull();
+  });
+
+  it("sends the draft, a newline, and the label when something is typed, with what is attached", async () => {
+    const component = MessageInput();
+    typeDraft(component, "It is for my bakery");
+    mocks.getComposerAttachments.mockReturnValue([
+      { localId: "a1", fileName: "menu.pdf", status: "ready", uploaded: { path: "/uploads/menu.pdf" } },
+    ]);
+
+    await pick(component, "Describe what you want to make");
+
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      CHAT,
+      "It is for my bakery\nDescribe what you want to make + /uploads/menu.pdf",
+      expect.stringMatching(/^m-/),
+    );
+    expect(mocks.clearComposerAttachments).toHaveBeenCalledWith(CHAT);
+  });
+
+  it("sends each pick once: a later pass of the composer sends nothing more", async () => {
+    const component = MessageInput();
+    await pick(component, "More ideas");
+    render(component);
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("launches a seeded chat awaiting its first send with the label as its first message", async () => {
+    mocks.isChatRegistered = false;
+    mocks.provisional = {
+      chat_id: CHAT,
+      name: "Getting started",
+      account_id: "",
+      phase: "awaiting_first_send",
+      error: null,
+      is_seeded: true,
+      held_sends: [],
+    };
+    mocks.selectedAccount = { id: "acct-1" };
+
+    await pick(MessageInput(), "See what Studio can do");
+
+    expect(mocks.launchChat).toHaveBeenCalledWith(CHAT, "acct-1", "See what Studio can do", "agent");
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("carries an armed switch out with the label as its message", async () => {
+    mocks.switching.target = { id: "acct-openai", harness: "codex", label: "OpenAI (Codex)" };
+
+    await pick(MessageInput(), "Go with your recommendations");
+
+    expect(mocks.switchChat).toHaveBeenCalledWith(
+      CHAT,
+      "acct-openai",
+      "Go with your recommendations",
+      expect.stringMatching(/^m-/),
+      null,
+    );
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("opens the provider chooser instead, keeping the draft, in a chat with no provider to start on", async () => {
+    mocks.isChatRegistered = false;
+    mocks.provisional = {
+      chat_id: CHAT,
+      name: "Welcome",
+      account_id: "",
+      phase: "awaiting_first_send",
+      error: null,
+      is_seeded: true,
+      held_sends: [],
+    };
+    mocks.selectedAccount = null;
+    localStorage.setItem(`message-text:${CHAT}`, "half a thought");
+
+    const after = await pick(MessageInput(), "See what Studio can do");
+
+    expect(mocks.openProviderChooser).toHaveBeenCalledTimes(1);
+    expect(mocks.launchChat).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("half a thought");
+    expect(localStorage.getItem(`message-text:${CHAT}`)).toBe("half a thought");
+  });
+
+  it("sends nothing and keeps the draft while a switch request is out", async () => {
+    const component = MessageInput();
+    typeDraft(component, "half a thought");
+    setSwitchSending(CHAT, true);
+
+    const after = await pick(component, "More ideas");
+
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.switchChat).not.toHaveBeenCalled();
+    expect(findByTag(after, "textarea")?.attrs?.value).toBe("half a thought");
   });
 });
 
@@ -2265,6 +2708,20 @@ describe("MessageInput on a chat awaiting its first send with nothing signed in"
     expect(mocks.openProviderChooser).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the chooser shut as the notice appears while the first run's provider page is owed, its button still opening it", () => {
+    mocks.isFirstRunProviderStepPending = true;
+    try {
+      mocks.openProviderChooser.mockClear();
+      const tree = MessageInput().view!({ attrs: { chatId: "agent-first-7731" } } as never);
+
+      expect(findByClass(tree, "message-input-no-provider")!.attrs!.oncreate).toBeUndefined();
+      (findButton(tree, "Choose a provider")!.attrs!.onclick as () => void)();
+      expect(mocks.openProviderChooser).toHaveBeenCalledTimes(1);
+    } finally {
+      mocks.isFirstRunProviderStepPending = false;
+    }
+  });
+
   it("launches the awaiting chat with no message as the chooser's sign-in completes, from the button or on appearing", async () => {
     mocks.launchChat.mockClear();
     const tree = MessageInput().view!({ attrs: { chatId: "agent-first-7731" } } as never);
@@ -2347,6 +2804,35 @@ describe("MessageInput on a chat awaiting its first send with nothing signed in"
 
     expect(findByTag(tree, "textarea")?.attrs?.disabled).toBe(false);
     expect(renderedText(tree)).not.toContain("Connect an AI provider");
+  });
+
+  describe("in a chat root's frame", () => {
+    beforeEach(() => {
+      mocks.framingRoot = { chooseProviderForFirstSend: vi.fn() };
+    });
+
+    afterEach(() => {
+      mocks.framingRoot = null;
+    });
+
+    it("leaves opening the chooser to the root as the notice appears", () => {
+      const tree = MessageInput().view!({ attrs: { chatId: "agent-first-7731" } } as never);
+
+      const notice = findByClass(tree, "message-input-no-provider");
+      expect(renderedText(tree)).toContain("Connect an AI provider to start chatting.");
+      expect(notice!.attrs!.oncreate).toBeUndefined();
+      expect(mocks.framingRoot!.chooseProviderForFirstSend).not.toHaveBeenCalled();
+      expect(mocks.openProviderChooser).not.toHaveBeenCalled();
+    });
+
+    it("asks the root for its chooser from the notice's button, opening none of its own", () => {
+      const tree = MessageInput().view!({ attrs: { chatId: "agent-first-7731" } } as never);
+
+      (findButton(tree, "Choose a provider")!.attrs!.onclick as () => void)();
+
+      expect(mocks.framingRoot!.chooseProviderForFirstSend).toHaveBeenCalledTimes(1);
+      expect(mocks.openProviderChooser).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -2493,9 +2979,9 @@ describe("MessageInput on a chat whose account was signed out", () => {
 
 describe("MessageInput dictation", () => {
   const CHAT = "agent-dictating";
-  const LOAD_KEY = ["speech-model", "moonshine-base", null];
-  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base", null];
-  const LOADED = { device: "wasm" } as const;
+  const LOAD_KEY = ["speech-model", "moonshine-base"];
+  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base"];
+  const LOADED: SpeechModel = { engineId: "moonshine-base" };
 
   /** The page's speech models over the test's query client, standing in for the worker. */
   function fakeSpeechModels(): FakeSpeechModels {
@@ -2507,7 +2993,7 @@ describe("MessageInput dictation", () => {
     const loadQueryOptions = () => ({
       queryKey: LOAD_KEY,
       queryFn: () =>
-        new Promise<{ device: "wasm" }>((resolve, reject) => {
+        new Promise<SpeechModel>((resolve, reject) => {
           loads.push({ resolve, reject });
         }),
     });
@@ -2528,7 +3014,7 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
     const { createVoiceQueryClient } = await vi.importActual<typeof import("@imbue/workspace-voice/src/speechModel")>(
@@ -2583,7 +3069,7 @@ describe("MessageInput dictation", () => {
   /** A composer on a page whose speech model is not loaded, once the page knows it: the probe has answered
    *  (``isDownloaded``), and so has discovery unless ``isDiscovered`` is false. */
   async function composerWithoutModel({ isDownloaded = false, isDiscovered = true } = {}) {
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 66_910_619 });
     const mounted = unmountedComposer();
     putOnPage(mounted.render);
     await settled();
@@ -3363,7 +3849,7 @@ describe("MessageInput dictation", () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
       stopDictationWhenHidden();
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
 
       const tree = render();
@@ -3379,7 +3865,7 @@ describe("MessageInput dictation", () => {
     it("takes a failed load's notice down once the model is seen loaded", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(render(), "message-input-dictation-notice")!.attrs!["data-dictation-problem"]).toBe("engine");
       // What the worker's word that another panel's load finished does to the page's cache.
@@ -3475,7 +3961,7 @@ describe("MessageInput dictation", () => {
       expect(isLoadShown(asking.render())).toBe(true);
       expect(isLoadShown(other.render())).toBe(false);
       expect(micState(other.render())).toBe("load-needed");
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(asking.render(), "message-input-dictation-notice")).toBeDefined();
       expect(findByClass(other.render(), "message-input-dictation-notice")).toBeUndefined();

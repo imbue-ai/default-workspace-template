@@ -1,4 +1,5 @@
 import os
+import socket
 from typing import Final
 
 from flask import Flask
@@ -84,14 +85,7 @@ def make_threaded_server(host: str, port: int, app: Flask) -> BaseWSGIServer:
     imported are answered rather than refused; it must be on ``host``:``port``.
     """
     inherited_fd = os.environ.pop(INHERITED_SOCKET_ENV, None)
-    server = make_server(
-        host,
-        port,
-        app,
-        threaded=True,
-        request_handler=Http11RequestHandler,
-        fd=int(inherited_fd) if inherited_fd is not None else None,
-    )
+    server = _threaded_http11_server(host, port, app, fd=int(inherited_fd) if inherited_fd is not None else None)
     if inherited_fd is not None:
         # werkzeug serves on a duplicate of the descriptor, so the inherited one is closed here.
         os.close(int(inherited_fd))
@@ -102,3 +96,14 @@ def make_threaded_server(host: str, port: int, app: Flask) -> BaseWSGIServer:
                 f"the inherited socket listens on {bound_host}:{bound_port}, not {host}:{port}"
             )
     return server
+
+
+def make_threaded_server_on(listener: socket.socket, app: Flask) -> BaseWSGIServer:
+    """The same server, serving on ``listener``, already bound and listening, instead of binding a socket of its
+    own."""
+    host, port = listener.getsockname()[:2]
+    return _threaded_http11_server(host, port, app, fd=listener.fileno())
+
+
+def _threaded_http11_server(host: str, port: int, app: Flask, fd: int | None) -> BaseWSGIServer:
+    return make_server(host, port, app, threaded=True, request_handler=Http11RequestHandler, fd=fd)
