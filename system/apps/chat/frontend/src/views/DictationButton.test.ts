@@ -5,6 +5,8 @@ import m from "mithril";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import { hoverTooltipText } from "@imbue/workspace-ui/src/testing/tooltip";
 import type { DictationProblem } from "@imbue/workspace-voice/src/dictation";
+import { probeEngineDownload } from "@imbue/workspace-voice/src/downloadProbe";
+import { NO_FILE_STORE } from "@imbue/workspace-voice/src/fileStore";
 import { DictationButton, dictationNotice, dictationProgressPercent, dictationTooltip } from "./DictationButton";
 import type { DictationButtonAttrs, DictationButtonState } from "./DictationButton";
 
@@ -51,6 +53,14 @@ describe("dictationTooltip", () => {
       "Downloading speech model, 44% of 64 MB",
     );
     expect(dictationProgressPercent({ loadedBytes: 5, totalBytes: 0 })).toBe(0);
+  });
+
+  it("names the download a desktop's first load is as the probe sizes it: Moonshine Base's 8-bit weights", async () => {
+    const assetBase = "https://chat.test/assets/voice/";
+    const probe = await probeEngineDownload({ engineId: "moonshine-base", assetBase }, { store: NO_FILE_STORE });
+    expect(dictationTooltip("load-needed", null, "Cmd+Shift+M", { totalBytes: probe.totalBytes })).toBe(
+      "Dictate after a one-time 64 MB download (Cmd+Shift+M)",
+    );
   });
 
   it("says what a press sets up while the model is not loaded: a download, sized when known, or a load", () => {

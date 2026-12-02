@@ -1,6 +1,6 @@
 ---
 name: update-self
-description: Safely pull updates from the upstream template repo (default target is the release the running Imbue Studio app was built against). Use when you want to incorporate upstream skills, script fixes, or config improvements. For pushing local improvements back upstream, use the `submit-upstream-changes` skill instead.
+description: Safely pull updates from the upstream template repo (default target is the release the workspace's release channel is on). Use when you want to incorporate upstream skills, script fixes, or config improvements. For pushing local improvements back upstream, use the `submit-upstream-changes` skill instead.
 metadata:
   author: imbue
   exempt-checks: size paths contents
@@ -29,9 +29,9 @@ launch, while they are present). An update that cannot keep something they
 built does not wait: the pass ends with a decision for them (Step 4), and
 their answer, whenever it comes, re-lands it.
 
-The default target is **the release the Imbue Studio app driving this workspace was
-built against**, and only that one: the template ships the code that app talks
-to, and no other pairing was verified. See `references/version-ceiling.md`. Once the target is resolved,
+The default target is **the release this workspace's release channel is on**,
+and only that one. The workspace reads that version itself, so a pass needs no
+Imbue Studio app to be running. See `references/version-ceiling.md`. Once the target is resolved,
 the pass **re-points itself at the target version's own copy of this skill**
 (Step 2a) and runs the rest -- lead and worker -- from the fixed staging path
 `data/.tasks/update-self/skill-at-target/.agents/skills/update-self`, so fixes
@@ -156,8 +156,8 @@ message.
 **A pinned update.** When the message that started this pass pins the update,
 set `PINNED_CEILING` below to its `Ceiling:`, and `PINNED_OVERRIDE` to its
 `Target:` when the message says the user chose that version. `resolve-target`
-then never asks the app, and an app this pass cannot reach is not a fault.
-Otherwise leave both empty.
+then takes the ceiling from the message. Otherwise leave both empty, and it
+takes the release the workspace last read for its release channel.
 
 Ensure the remote exists, heal a shallow clone, fetch with tags, and resolve:
 
@@ -191,8 +191,8 @@ exit 1` leaves a refusal's `error:` line as the last thing printed. The output
 carries `ref`, `kind`, `ceiling` and `exceeds_ceiling`; an upstream branch name
 such as `main` resolves to `upstream/main`.
 Tell the user which version you are updating to, and never mention a release
-above `ceiling` that they did not ask for by name: the Imbue Studio app announces its
-own updates.
+above `ceiling` that they did not ask for by name: the workspace's release
+channel has not reached it.
 
 **If the command exits non-zero, stop.** Its single `error:` line says why no
 target could be chosen. Relay it in plain terms, offer the next step, and
@@ -201,9 +201,10 @@ record the verdict it calls for -- never resolve a ref by hand:
 - **Already on the release it may take.** Nothing is wrong with the workspace:
   `run-status verdict ALREADY_CURRENT`.
 - **A fault**: the ceiling names a release the upstream does not carry, or no
-  release at all, or, on a pass with no pin, the app could not be reached or is
-  too old to report its version. A pinned pass never asks the app for its
-  version, so an app it cannot reach is never a fault for it. Say so plainly and
+  release at all, or, on a pass with no pin, the workspace has read no version
+  for its release channel (it holds no update settings yet, or the channel's
+  file could not be read). A pinned pass takes its ceiling from its message, so
+  that is never a fault for it. Say so plainly and
   record `run-status verdict STUCK --detail "<the error line, in plain
   terms>"`. Do **not** pick another release; only a version the user names
   becomes an `--override`, as an operator testing a dev build would.
@@ -211,7 +212,7 @@ record the verdict it calls for -- never resolve a ref by hand:
   plain terms>"`.
 
 **`"exceeds_ceiling": true`** means the user's `--override` names a version
-this app cannot vouch for. Do not dispatch on it silently: tell them what it
+past the ceiling, or one that cannot be compared with it. Do not dispatch on it silently: tell them what it
 risks and get an explicit go-ahead, unless the message that started this pass
 already carries that confirmation (the Imbue Studio app's "Update to a specific
 version" prompt says so). While you wait for their answer, record the wait, so
@@ -280,7 +281,8 @@ cat /tmp/update-self-recheck.json
 ```
 
 Set `PINNED_CEILING` as Step 2 does: the `Ceiling:` of a message that pinned
-the update, else empty, so a pinned pass never asks the app here either.
+the update, else empty, so the re-check holds the target to the ceiling Step 2
+used.
 
 **If it exits non-zero, stop** and follow what it printed: an `error:` line is
 handled as a Step 2 error, and exit code 75 (a system Python too old for the
@@ -302,6 +304,45 @@ capped ref, and record the wait with Step 2's `run-status hold` and `resume`,
 run from the staged copy's `update_self.py`. If they take the capped ref, set
 `$REF` to it and re-run §2a the same way. If they decline every option, record
 `run-status verdict REFUSED --detail "..."`.
+
+**Then ask this workspace's machine for the software the release names**, once
+`$REF` is settled and before anything else in this pass: nothing of the release
+has reached the workspace yet. A release names the version of the doorway (the
+machine's software that serves this workspace's gateway) it was released with,
+and a machine that updates itself has to run that version before the workspace
+takes the release:
+
+```bash
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    update-machine --ref "$REF"
+```
+
+It reads the version from `$REF`'s own `system/config/doorway.toml`, asks the
+machine through the gateway, and waits for the machine's update to end. Where
+there is nothing to ask it returns at once. An update of the machine stops this
+workspace's requests to connected services for a few seconds while the doorway
+restarts, and the command waits at most a minute for the machine to answer
+and ten more for its update to end. Run it in the foreground with the longest
+time limit your harness gives a command. If the harness cuts it off before it
+prints a result, run it again: the machine's update goes on without it, and the
+command reads the machine first, so it waits for the update under way and
+starts no second one.
+
+Exit 0 means the pass goes on, and the one line it prints says why: the release
+names no version, the workspace's machine does not update itself (the user's
+own computer, an older machine), the machine already runs the version or a
+later one, or the machine updated to it. Keep the line for the results message
+only when it says the machine updated.
+
+**If it exits non-zero, the update stops here.** The machine did not take the
+version, or could not be asked, and the workspace must not take the release
+without it. The command has already recorded the run's `STUCK` verdict with the
+reason, so record no other, and do not run it again in this pass: each run asks
+the machine to install again. Its `error:` text is that reason, with the end of
+the machine's log below it. Follow `references/apply-outcomes.md`, "The machine
+did not take its update". (An `error:` line saying `$REF` names no commit is
+the one exception: nothing was asked or recorded, and it is handled as a Step 2
+error.)
 
 **Then bridge an old workspace to the target's history.** The template's
 history was rewritten once, so a workspace created before that shares no commit
@@ -788,8 +829,13 @@ are installed instead of a live build; the apply installs them only as a set (on
 
 That one command is the whole landing: it fast-forwards to the worker's
 branch, refreshes, rebuilds and restarts what the update changed, probes the
-workspace's health, and reverts the entire merge on any failure. What each
-exit code means is in
+workspace's health, and reverts the entire merge on any failure. Once an update
+that re-synced the workspace venv has landed, it also rewrites the mngr-written
+files of every chat and background agent that is stopped then, the ones you
+paused included, so the resume below starts them on files that match the new
+mngr; a chat that something starts while it runs can be restarted by it. The
+running ones get theirs from §5c's restarts. Its `agent upgrade:` lines say
+what it did. What each exit code means is in
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`,
 and what this pass does on each in `references/apply-outcomes.md`:
 
@@ -810,7 +856,11 @@ and what this pass does on each in `references/apply-outcomes.md`:
   to undo a rollback) can take far longer than an apply, so bring the chats
   back first (`run-status resume-chats`, without `--landed`, and with
   `--wip-commit <sha>` when 5b's save made a commit) and let the next 5b pause
-  them again.
+  them again. One refusal ends the pass instead: the apply asks the machine as
+  Step 3a's `update-machine` does before it lands anything, and an `error:`
+  saying the workspace's machine did not take the release's software has
+  recorded the `STUCK` verdict. Follow `references/apply-outcomes.md`, "The
+  machine did not take its update".
 
 **Right after an apply that exits 0, 2 or 3, bring back what you paused**,
 naming the release when it landed (exit 0) and the commit that saved the
@@ -923,18 +973,30 @@ app the report's follow-ups name (below):
   that outlives the window, an API another agent drives with no window),
   add `stop_when_no_windows = false` with a comment saying why, so the next
   pass does not ask again. Name each decision in the results message.
-- **Agent restarts** -- when the report's §4d verdict is `needed` (a harness
-  upgrade, new pi extensions, other config a harness loads once at start),
-  every running chat and background agent is still on what it loaded before
-  the apply. Restart the idle ones now; a restart keeps each conversation.
-  This chat and the update's worker are left out (this chat restarts last, in
-  §6), and so is every chat and background agent 5b paused and brought back
-  after the update landed, which started on what it installed, and every chat
-  room, whose agent runs no harness:
+- **Agent restarts** -- after every apply that exits 0. Every running chat
+  and background agent is still on what it loaded before the apply, and on
+  the mngr-written files it was created with. When the report's §4d verdict
+  is `needed` (a harness upgrade, new pi extensions, other config a harness
+  loads once at start), restart all the idle ones; otherwise
+  `--only-out-of-date` restarts only those whose mngr-written files the new
+  mngr would rewrite (mngr says which; none when the update left mngr as it
+  was). A restart keeps each conversation and, unless `upgrade_agents =
+  false` in `system/config/updates.toml`, rewrites the agent's mngr-written
+  files while it is down; with that switch off, `--only-out-of-date`
+  restarts nothing. This chat and the update's worker are left out (this
+  chat restarts last, in §6), and so is every chat and background agent 5b
+  paused and brought back after the update landed, which started on what it
+  installed, and every chat room, whose agent runs no harness. It restarts the
+  chats one at a time and waits for each to come back, up to about a minute
+  per chat, so run it with a 10-minute timeout:
 
   ```bash
+  # §4d verdict `needed`:
   python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
       restart-agents > data/.tasks/update-self/agent-restarts.json
+  # Otherwise:
+  python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+      restart-agents --only-out-of-date > data/.tasks/update-self/agent-restarts.json
   cat data/.tasks/update-self/agent-restarts.json
   ```
 
@@ -942,17 +1004,23 @@ app the report's follow-ups name (below):
   app found it busy (`busy_with` says with what: working, waiting on a dialog,
   switching to another agent, receiving a message, holding queued messages,
   waiting on background work, or in a state the chat app cannot read), and
-  what `failed`. The chat app checks each chat at the moment of its restart,
-  so a chat mid-turn is left running, and so is one waiting on its harness's
-  own background work (a background shell, a subagent), which a restart would
-  end with no report. A restart does end a `run_in_background.py` command an
-  idle chat was waiting on; the command's runner outlives the restart and
-  sends the chat its report saying it was killed, so it can run it again. The
-  results message names each chat left running or failed, says it is still on
-  the previous version, and asks the user whether to interrupt and restart it
-  (`python3 system/scripts/message_chat.py <chat-id> --interrupt` on a yes). A
-  non-zero exit with no JSON means no chat was restarted; say so in the same
-  place.
+  what `failed`. `not_updated` lists the restarted chats whose files could not
+  be rewritten (each runs as before, and the next update tries again), and
+  `own_chat_out_of_date` says whether this chat's files would be rewritten
+  (§6). Its `agent upgrade:` lines on stderr name the agents mngr has no
+  upgrade for, which are left as they are. The chat app checks each chat at
+  the moment of its restart, so a chat mid-turn is left running, and so is one
+  waiting on its harness's own background work (a background shell, a
+  subagent), which a restart would end with no report. A restart does end a
+  `run_in_background.py` command an idle chat was waiting on; the command's
+  runner outlives the restart and sends the chat its report saying it was
+  killed, so it can run it again. The results message names each chat left
+  running or failed, says it is still on the previous version, and asks the
+  user whether to interrupt and restart it
+  (`python3 system/scripts/message_chat.py <chat-id> --interrupt` on a yes,
+  which rewrites its files the same way and says on stderr when it could not);
+  beside them it names each `not_updated` chat. A non-zero exit with no JSON
+  means no chat was restarted; say so in the same place.
 
 ### 5d. Escalate the built-in defects this pass found
 
@@ -982,6 +1050,9 @@ Each of these has its own reference, read only in its situation:
   `references/stopping-when-asked.md`.
 - The update cannot be applied in place: `references/apply-outcomes.md`,
   "Migration-required updates".
+- The workspace's machine did not take the software the release names (Step
+  3a's `update-machine` or the apply says so): `references/apply-outcomes.md`,
+  "The machine did not take its update".
 
 ## 6. Teardown
 
@@ -1065,14 +1136,17 @@ finished."`), then `tk close <ticket-id> "Updated to <ref> -- worker branch
 merged and applied."`, adding the `archive/update-self-<timestamp>` name when
 Step 3b set a previous branch aside.
 
-**When the §4d verdict was `needed`, restart this chat too** -- even when §5c
+**When the §4d verdict was `needed`, or §5c's report has
+`own_chat_out_of_date` true, restart this chat too** -- even when §5c
 restarted no other chat -- after everything above, before showing the user this
 chat and ending the turn with the results message. It detaches a helper that
-waits for this turn to end, restarts this chat, and sends it a note asking you
+waits for this turn to end, restarts this chat (rewriting its files as §5c's
+restarts do), and sends it a note asking you
 to confirm the restart to the user (and to repeat the offer for any chat left
 running or whose restart failed); when the restart does not happen, its note
 says so instead. `--reason` is the report's one-line **Agent restarts** summary
-of what the restart picks up, and `--restart-report` is the file §5c's
+of what the restart picks up, or `the update's new agent files` when only
+`own_chat_out_of_date` calls for the restart, and `--restart-report` is the file §5c's
 `restart-agents` wrote (the note says the other chats were not restarted when
 it holds no report):
 

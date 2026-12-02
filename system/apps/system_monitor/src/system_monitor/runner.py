@@ -29,7 +29,6 @@ from pathlib import Path
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.registry import SHELL_MODULE_PATHS
 from flask import Flask, Response, abort, request, send_file, send_from_directory
-from host_backup.config import get_events_dir
 from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
     AlternateResponse,
@@ -42,6 +41,7 @@ from imbue.app_sdk.api_schema import (
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import model_response, parse_request_body
 from werkzeug.serving import run_simple
+from workspace_backups.runs import backup_events_directory
 from workspace_themes.flask_routes import (
     THEME_STATIC_ROUTE_TABLE,
     register_workspace_theme_route,
@@ -244,7 +244,7 @@ def get_disk() -> Response:
         DiskResponse.model_validate(
             {
                 "disk": memory.disk(stats.WORKSPACE_DIR),
-                "backups": backups.summarize(get_events_dir()),
+                "backups": backups.summarize(backup_events_directory(os.environ)),
                 "scan": DISK_SCANNER.snapshot(),
             }
         )

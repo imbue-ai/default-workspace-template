@@ -20,6 +20,7 @@ import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
 import { childPath, nameOf, parentOf } from "../models/paths";
+import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
@@ -31,6 +32,8 @@ export interface FilePageOptions {
   page: "view" | "edit";
   /** The server's word that the file is small and reads as text. */
   isText: boolean;
+  /** The file's size in bytes, as the server's page data gives it. */
+  size: number | null;
 }
 
 type TextState = { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; error: string };
@@ -41,10 +44,12 @@ export class FilePageModel {
   isSaving = false;
   readonly toasts = new ToastQueue(() => m.redraw());
   isDeleted = false;
-  size: number | null = null;
+  size: number | null;
   readonly dialogs = new Dialogs();
 
-  constructor(readonly options: FilePageOptions) {}
+  constructor(readonly options: FilePageOptions) {
+    this.size = options.size;
+  }
 
   get isDirty(): boolean {
     return this.text.status === "ready" && this.draft !== this.text.saved;
@@ -55,13 +60,6 @@ export class FilePageModel {
   }
 
   async load(): Promise<void> {
-    void fetch(server.urlOf(this.options.path), { method: "HEAD" })
-      .then((response) => {
-        const length = response.headers.get("content-length");
-        this.size = length === null ? null : Number(length);
-        m.redraw();
-      })
-      .catch(() => undefined);
     if (!this.showsText) return;
     try {
       const text = await server.readText(this.options.path);
@@ -155,7 +153,7 @@ function body(page: FilePageModel): m.Children {
         m("audio", { src: url, controls: true, class: "w-[min(480px,100%)]" }),
       ]);
     case "pdf":
-      return m("iframe.files-file-frame", { src: url, title: name, class: "h-full w-full border-0" });
+      return m(LazyPdfViewer, { path, onDownload: () => downloadFile(page, path) });
     case "text": {
       const text = page.text;
       if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
@@ -225,7 +223,7 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
             page.isDirty ? m("span.files-file-dirty", { class: "type-caption text-content-faint" }, "Edited") : null,
             page.size === null
               ? null
-              : m("span", { class: "shrink-0 type-caption text-content-faint" }, formatSize(page.size)),
+              : m("span.files-file-size", { class: "shrink-0 type-caption text-content-faint" }, formatSize(page.size)),
           ]),
           kind === "edit"
             ? [

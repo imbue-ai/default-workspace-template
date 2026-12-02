@@ -682,6 +682,28 @@ def test_a_text_file_is_edited_and_saved_from_its_page(open_files_page: OpenFile
     assert (files_root / "notes.txt").read_text() == "rewritten\n"
 
 
+def test_a_files_page_shows_its_size_on_first_open_without_asking_the_server_for_it_again(
+    module_browser: Browser, files_origin: str
+) -> None:
+    """The size comes with the page: a HEAD for the file reads a length of 0 through mngr forward, which a first
+    open then shows."""
+    context = module_browser.new_context(viewport={"width": 1200, "height": 760})
+    try:
+        page = context.new_page()
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.method))
+        page.goto(f"{files_origin}/notes.txt?edit")
+        expect(page.locator(".files-editor")).to_have_value("first line\nsecond line\n")
+        expect(page.locator(".files-file-size")).to_have_text("23 bytes")
+        assert "HEAD" not in asked
+
+        page.locator(".files-editor").fill("rewritten\n")
+        page.locator('[data-action="save"]').click()
+        expect(page.locator(".files-file-size")).to_have_text("10 bytes")
+    finally:
+        context.close()
+
+
 def test_an_image_page_draws_the_image(open_files_page: OpenFilesPage) -> None:
     page = open_files_page("/photos/sunset.png?view")
     image = page.locator(".files-file-image")
