@@ -820,8 +820,9 @@ def _reinstall_stale_npm_dependencies(
         )
     except ApplyFailed as exc:
         sys.stderr.write(
-            f"warning: {NPM_ROOT_DIR}/node_modules does not match the landed package-lock.json, "
-            f"and reinstalling it failed ({exc}). The update is applied and serving; the next "
+            f"warning: {NPM_ROOT_DIR}/node_modules did not match the landed package-lock.json, "
+            f"and reinstalling it failed ({exc}), which can leave it empty: a frontend build "
+            f"there fails until it is reinstalled. The update is applied and serving; the next "
             f"apply reinstalls it before any build, or run `npm ci` in {NPM_ROOT_DIR}/ once "
             "the cause is fixed.\n"
         )
