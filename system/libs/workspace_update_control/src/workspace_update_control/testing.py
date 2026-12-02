@@ -496,7 +496,14 @@ def stage_template_upstream(
     checkout's history whose head carries ``release_tags``, which the checkout's ``parent.toml`` names. The
     checkout itself holds none of the tags, as one made from a published copy of the template does not."""
     subprocess.run(
-        ["git", "clone", "--quiet", "--no-tags", str(checkout_root), str(upstream_root)],
+        [
+            "git",
+            "clone",
+            "--quiet",
+            "--no-tags",
+            str(checkout_root),
+            str(upstream_root),
+        ],
         check=True,
         capture_output=True,
     )

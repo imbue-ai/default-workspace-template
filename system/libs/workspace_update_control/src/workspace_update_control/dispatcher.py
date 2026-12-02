@@ -1955,7 +1955,11 @@ def _process_recurrence_id(proc_root: str, pid: int) -> str:
     prefix = RECURRENCE_ID_ENV_VAR + "="
     environ = _read_proc_file(proc_root, pid, "environ") or ""
     return next(
-        (item[len(prefix) :] for item in environ.split("\0") if item.startswith(prefix)),
+        (
+            item[len(prefix) :]
+            for item in environ.split("\0")
+            if item.startswith(prefix)
+        ),
         "",
     )
 
@@ -2118,9 +2122,7 @@ def _tick_update_agent_hold(proc_root: str, agent_pids_dir: str) -> None:
     run = read_json_object(RUN_RECORD_PATH)
     open_run = (
         run
-        if run is not None
-        and _run_verdict(run) is None
-        and run.get("chat_agent_name")
+        if run is not None and _run_verdict(run) is None and run.get("chat_agent_name")
         else None
     )
     worker_name = (

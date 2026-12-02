@@ -402,7 +402,10 @@ def tick_self_arming(
     if answer.get("outcome") != OUTCOME_ARMED:
         # Said in the minute the channel's version was read, which comes once an hour, and not in each of the
         # minutes between. A schedule that stands says so itself where it is found.
-        if answer.get("outcome") != OUTCOME_ALREADY_ARMED and is_channel_read_this_minute:
+        if (
+            answer.get("outcome") != OUTCOME_ALREADY_ARMED
+            and is_channel_read_this_minute
+        ):
             write_log_line(
                 "did not arm the update to %s for the workspace itself: %s (%s)"
                 % (target_ref, answer.get("outcome"), answer.get("detail"))
