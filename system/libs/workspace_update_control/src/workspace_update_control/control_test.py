@@ -1204,6 +1204,33 @@ def test_reading_looks_up_the_chat_of_a_run_whose_recurrence_the_last_dispatch_d
     assert asked == ([] if chat_id is None else ["agents"])
 
 
+def test_reading_finds_the_chat_of_a_finished_recurrence_whose_agents_are_all_archived(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Every finished update's agent is archived once the next recurrence starts, and its chat is still there."""
+    chat_id = f"agent-{uuid4().hex}"
+    archived = {
+        **listed_agent("Updates-archived", "STOPPED"),
+        "chat_id": chat_id,
+        "recurrence_id": _RECURRENCE_ID,
+        "archived_at": "2026-10-20T10:00:00Z",
+    }
+    staged.set_agents([archived])
+
+    looked_up = control.run_chat_id(
+        {
+            "chat_agent_name": "Updates",
+            "started_at": 1.0,
+            "recurrence_id": _RECURRENCE_ID,
+            "verdict": "STUCK",
+        },
+        {"chat_agent_name": "Updates", "recurrence_id": "recurrence-agent-next"},
+        staged.read_listed_agents,
+    )
+
+    assert looked_up == chat_id
+
+
 _DISPATCHED_CHAT_ID = f"agent-{uuid4().hex}"
 
 
