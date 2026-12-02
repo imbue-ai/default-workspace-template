@@ -4,9 +4,13 @@ import tomllib
 from pathlib import Path
 from typing import Final
 
+from loguru import logger as _loguru_logger
+
 from imbue.chat.harnesses.account_binding import CredentialLinkAccountBinding
 from imbue.mngr_codex.codex_config import get_codex_auth_path
 from imbue.mngr_codex.codex_config import get_codex_home
+
+logger = _loguru_logger
 
 # codex keys its secret by a hash of the canonical CODEX_HOME unless the credential store is
 # pinned to `file`. Without this pin a sign-in against an account dir can land in an OS
@@ -25,9 +29,13 @@ def read_codex_account_base_url(account_dir: Path) -> str | None:
 
     A call that runs codex on the account with its config ignored passes this on itself: a key that is
     only valid at a proxy is refused anywhere else."""
+    config_path = account_dir / _CODEX_CONFIG_FILENAME
     try:
-        config = tomllib.loads((account_dir / _CODEX_CONFIG_FILENAME).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        logger.warning("Could not read the codex config {}, so its account is called at OpenAI: {}", config_path, e)
         return None
     base_url = config.get(_CODEX_BASE_URL_KEY)
     return base_url.strip() if isinstance(base_url, str) and base_url.strip() else None
