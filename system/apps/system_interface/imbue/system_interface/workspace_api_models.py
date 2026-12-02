@@ -634,7 +634,7 @@ class UpdateStartFailureModel(FrozenModel):
     attempt_id: str = Field(description="The attempt, which the start answered, and which a dismissal names")
     code: UpdateStartFailureCode = Field(
         description="Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not "
-        "start"
+        "start. ALREADY_RUNNING: another update was already starting there, as the detail says"
     )
     detail: str = Field(description="What the create said, or '' when it said nothing")
 
