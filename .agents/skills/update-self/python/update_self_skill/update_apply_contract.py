@@ -24,7 +24,7 @@ ENV_DRI_AGENT = "MNGR_AGENT_NAME"
 
 # A recurring chat's recurrence id, which tells one update from the next in the one Updates
 # chat: the variable every agent of the recurrence carries it in, and the field the run record
-# and the app's last dispatch carry it under. The chat app keeps both names in
+# and the template's update dispatcher's last dispatch carry it under. The chat app keeps both names in
 # system/apps/chat/imbue/chat/primitives.py, which this package cannot import, so a renaming
 # changes both places.
 ENV_RECURRENCE_ID = "MINDS_RECURRENCE_ID"

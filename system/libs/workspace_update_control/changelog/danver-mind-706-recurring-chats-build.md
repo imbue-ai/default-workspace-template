@@ -2,4 +2,4 @@
 
 - A run is told from the next by its recurrence id wherever both sides carry one: its dispatch, record, lead, leases, memory hold, idle count and the schedule's mark. A run between two agents of its recurrence (a switch, or a failed handoff waiting for the user) stays in flight. The watchdog's STUCK verdict names the record with `--recurrence-id`. A run outside a recurring chat is matched by its chat's name, as before.
 
-- The update read reports the run's `recurrence_id`, the start failures `CHAT_BUSY` and `ALREADY_RUNNING`, and the schedule's `last_skip_code`, an open string for every skip, beside `last_skip_reason`, whose closed list now reads null for `CHAT_BUSY`.
+- The update read reports the run's `recurrence_id`, the start failures `CHAT_BUSY`, `ALREADY_RUNNING` and `NO_ANSWER` (the call was cut off, or the process making it is gone, and the update may have started; the next start repeats the call), and the schedule's `last_skip_code`, an open string for every skip, beside `last_skip_reason`, whose closed list now reads null for `CHAT_BUSY`.
