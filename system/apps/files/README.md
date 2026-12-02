@@ -248,10 +248,11 @@ to hold a slash, a dot name, or an empty one before the last would name another
 place once written back into an address (`//host` is another host), so it leads
 nowhere. The frame cannot read a picture either, so the page
 reads each one the file shows that Files serves (by a path relative to the file, an
-absolute path, or a `file:` URL; only a name that is a picture's, and at most
-20 MB: `pictures.ts`) and hands over its bytes; a picture on the web is not
-fetched, and it, like one that is missing or too large, shows its description and
-why it isn't shown in its place. The Edit icon opens the text in the editor, as for
+absolute path, or a `file:` URL; only a name that is a picture's, at most 20 MB of
+one, one picture at a time, and none once a document's have passed 256 MB:
+`pictures.ts`) and hands over its bytes, asked for once however many places show
+it; a picture on the web is not fetched, and it, like one that is missing or too
+large, shows its description and why it isn't shown in its place. The Edit icon opens the text in the editor, as for
 any text file, and Done there shows it formatted again.
 
 ## Opening a linked file or folder

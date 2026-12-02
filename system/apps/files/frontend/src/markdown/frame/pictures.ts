@@ -1,7 +1,8 @@
 /**
  * The pictures of the document the frame draws. The frame can read nothing itself, so it asks the page for each
- * picture's bytes by the address the file wrote, and draws those it is handed from `blob:` URLs of its own; a picture
- * the page does not hand over gives its place to its description and the reason it isn't shown.
+ * picture's bytes by the address the file wrote, once however many places show it, and draws those it is handed from
+ * `blob:` URLs of its own; a picture the page does not hand over gives each of its places to its description and the
+ * reason it isn't shown.
  */
 
 import type { PictureRefusal } from "../protocol";
@@ -19,6 +20,7 @@ const REFUSAL_WORDS: Readonly<Record<PictureRefusal, string>> = {
   missing: "this picture isn't there.",
   "not-a-picture": "this isn't a picture.",
   "too-large": "this picture is too large to show here.",
+  "too-many": "this file shows more pictures than can be drawn here.",
   unreadable: "this picture couldn't be read.",
 };
 
@@ -34,7 +36,8 @@ function shortNameOf(source: string): string {
 }
 
 export class FramePictures {
-  private waiting = new Map<number, RenderedImage>();
+  /** The places each asked-for picture is shown, by the id it was asked for by. */
+  private waiting = new Map<number, RenderedImage[]>();
   private urls: string[] = [];
   private nextId = 0;
 
@@ -45,36 +48,41 @@ export class FramePictures {
     for (const url of this.urls) this.options.revoke(url);
     this.urls = [];
     this.waiting = new Map();
+    const bySource = new Map<string, RenderedImage[]>();
     for (const image of images) {
+      const places = bySource.get(image.source);
+      if (places === undefined) bySource.set(image.source, [image]);
+      else places.push(image);
+    }
+    for (const [source, places] of bySource) {
       const id = this.nextId++;
-      this.waiting.set(id, image);
-      this.options.ask(id, image.source);
+      this.waiting.set(id, places);
+      this.options.ask(id, source);
     }
   }
 
   show(id: number, bytes: ArrayBuffer, mediaType: string): void {
-    const image = this.take(id);
-    if (image === null) return;
+    const places = this.take(id);
+    if (places.length === 0) return;
     const url = this.options.urlOf(new Blob([bytes], mediaType === "" ? {} : { type: mediaType }));
     this.urls.push(url);
-    image.element.src = url;
+    for (const { element } of places) element.src = url;
   }
 
   refuse(id: number, refusal: PictureRefusal): void {
-    const image = this.take(id);
-    if (image === null) return;
-    const { element, source } = image;
-    const note = element.ownerDocument.createElement("span");
-    note.className = "markdown-picture-refused";
-    note.title = source;
-    note.textContent = `${element.alt.trim() || shortNameOf(source)}: ${REFUSAL_WORDS[refusal]}`;
-    element.replaceWith(note);
+    for (const { element, source } of this.take(id)) {
+      const note = element.ownerDocument.createElement("span");
+      note.className = "markdown-picture-refused";
+      note.title = source;
+      note.textContent = `${element.alt.trim() || shortNameOf(source)}: ${REFUSAL_WORDS[refusal]}`;
+      element.replaceWith(note);
+    }
   }
 
-  /** The picture `id` asks for, once: null for one of a document drawn before, or one answered already. */
-  private take(id: number): RenderedImage | null {
-    const image = this.waiting.get(id) ?? null;
+  /** The places of the picture `id` asks for, once: none for one of a document drawn before, or one answered already. */
+  private take(id: number): readonly RenderedImage[] {
+    const places = this.waiting.get(id) ?? [];
     this.waiting.delete(id);
-    return image;
+    return places;
   }
 }

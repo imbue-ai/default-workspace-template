@@ -15,6 +15,10 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
  *  the frame's memory. */
 export const MAX_PICTURE_BYTES = 20 * 1024 * 1024;
 
+/** The most picture bytes the page hands one document's frame: dozens of photos, short of what a file naming many
+ *  large pictures, or one under many addresses, would make the frame hold. */
+export const MAX_DOCUMENT_PICTURE_BYTES = 256 * 1024 * 1024;
+
 export type PictureAnswer =
   { readonly bytes: ArrayBuffer; readonly mediaType: string } | { readonly refusal: PictureRefusal };
 

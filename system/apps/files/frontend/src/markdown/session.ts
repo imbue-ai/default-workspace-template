@@ -8,7 +8,7 @@
  */
 
 import { pageUrlOf } from "../models/server";
-import { readPicture, type PictureAnswer } from "./pictures";
+import { MAX_DOCUMENT_PICTURE_BYTES, readPicture, type PictureAnswer } from "./pictures";
 import type { FrameMessage, PageMessage, ThemeValues } from "./protocol";
 import { referenceOf } from "./references";
 
@@ -28,6 +28,8 @@ export interface MarkdownSessionOptions {
   /** The page's look now. */
   theme(): ThemeValues;
   fetch: Fetch;
+  /** The most picture bytes to hand the frame for this document (`MAX_DOCUMENT_PICTURE_BYTES` unless given). */
+  pictureBudget?: number;
   /** Follow a link as a link in the page itself would be. */
   followLink(url: string, isNewWindow: boolean): void;
   onChange(): void;
@@ -41,6 +43,10 @@ export class MarkdownSession {
   state: MarkdownViewState = { status: "loading" };
   /** Whether the viewer's code runs, and so hears what the page sends. */
   private isListening = false;
+  /** The picture being read, if any: pictures are read one at a time, so the page holds at most one. */
+  private reading: Promise<void> = Promise.resolve();
+  /** The picture bytes handed to the frame so far. */
+  private pictureBytes = 0;
 
   constructor(private readonly options: MarkdownSessionOptions) {}
 
@@ -61,9 +67,12 @@ export class MarkdownSession {
       case "link":
         this.follow(message.href, message.isNewWindow);
         return;
-      case "picture":
-        await this.answerPicture(message.id, message.source);
+      case "picture": {
+        const answered = this.reading.then(() => this.answerPicture(message.id, message.source));
+        this.reading = answered.catch(() => undefined);
+        await answered;
         return;
+      }
     }
   }
 
@@ -93,21 +102,32 @@ export class MarkdownSession {
     }
   }
 
-  /** Hand the frame a picture's bytes, read only once the frame has the document that shows it. */
+  /** Hand the frame a picture's bytes, read only once the frame has the document that shows it, and only while the
+   *  document's pictures are within its budget (which the last one handed over may pass, by one picture at most). */
   private async answerPicture(id: number, source: string): Promise<void> {
-    if (!this.isListening) return;
+    if (!this.isListening || this.hasFailed()) return;
+    if (this.pictureBytes >= (this.options.pictureBudget ?? MAX_DOCUMENT_PICTURE_BYTES)) {
+      this.options.send({ type: "picture-refused", id, refusal: "too-many" });
+      return;
+    }
     const reference = referenceOf(source, this.options.path, this.options.origin);
     const answer: PictureAnswer =
       reference.kind === "path"
         ? await readPicture(reference.path, this.options.fetch)
         : { refusal: reference.kind === "elsewhere" ? "elsewhere" : "unreadable" };
-    if (this.state.status === "failed") return;
+    // The frame may have left while the picture was read.
+    if (this.hasFailed()) return;
     if ("bytes" in answer) {
       const { bytes, mediaType } = answer;
+      this.pictureBytes += bytes.byteLength;
       this.options.send({ type: "picture-data", id, bytes, mediaType }, [bytes]);
     } else {
       this.options.send({ type: "picture-refused", id, refusal: answer.refusal });
     }
+  }
+
+  private hasFailed(): boolean {
+    return this.state.status === "failed";
   }
 
   private fail(message: string): void {

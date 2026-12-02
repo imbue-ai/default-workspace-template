@@ -13,8 +13,9 @@ const MAX_ADDRESS_LENGTH = 8192;
 export type ThemeValues = Readonly<Record<string, string>>;
 
 /** Why the page hands the frame no bytes for a picture: it is on the web (or leads nowhere the page reads), it isn't
- *  there, its name isn't a picture's, it is past the most the page reads (`pictures.ts`), or it could not be read. */
-export type PictureRefusal = "elsewhere" | "missing" | "not-a-picture" | "too-large" | "unreadable";
+ *  there, its name isn't a picture's, it is past the most the page reads of one picture or of one document's
+ *  (`pictures.ts`), or it could not be read. */
+export type PictureRefusal = "elsewhere" | "missing" | "not-a-picture" | "too-large" | "too-many" | "unreadable";
 
 /** Frame to page. */
 export type FrameMessage =

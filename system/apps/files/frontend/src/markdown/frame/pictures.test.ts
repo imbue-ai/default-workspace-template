@@ -56,6 +56,23 @@ describe("the pictures of a drawn markdown file", () => {
     expect(notes[0].getAttribute("title")).toBe("https://example.com/q4.png");
   });
 
+  it("asks once for a picture shown in several places, and draws it, or says why not, in each", () => {
+    const { pictures, asked } = picturesOver();
+    const { article, images } = drawn("![a](chart.png) ![b](chart.png) ![c](gone.png) ![d](gone.png)");
+    pictures.ask(images);
+    expect(asked.map(({ source }) => source)).toEqual(["chart.png", "gone.png"]);
+    pictures.show(asked[0].id, new ArrayBuffer(4), "image/png");
+    pictures.refuse(asked[1].id, "missing");
+    expect(Array.from(article.querySelectorAll("img"), (image) => image.getAttribute("src"))).toEqual([
+      "blob:null/1",
+      "blob:null/1",
+    ]);
+    expect(Array.from(article.querySelectorAll(".markdown-picture-refused"), (note) => note.textContent)).toEqual([
+      "c: this picture isn't there.",
+      "d: this picture isn't there.",
+    ]);
+  });
+
   it("lets go of the pictures of the document drawn before, and takes no late answer for them", () => {
     const { pictures, asked, revoke } = picturesOver();
     const first = drawn("![one](a.png) ![two](b.png)");

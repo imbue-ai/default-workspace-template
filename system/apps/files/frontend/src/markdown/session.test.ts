@@ -127,6 +127,39 @@ describe("a markdown file's session with its frame", () => {
     ]);
   });
 
+  it("reads one picture at a time, in the order they were asked for", async () => {
+    let reading = 0;
+    let most = 0;
+    const read: string[] = [];
+    const fetch = vi.fn(async (url: string) => {
+      reading += 1;
+      most = Math.max(most, reading);
+      read.push(url);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      reading -= 1;
+      return new Response(Uint8Array.of(1), { headers: { "Content-Type": "image/png" } });
+    });
+    const { session, sent } = sessionOver({ fetch });
+    await session.receive({ type: "ready" });
+    await Promise.all([1, 2, 3].map((id) => session.receive({ type: "picture", id, source: `charts/${id}.png` })));
+    expect(most).toBe(1);
+    expect(read).toEqual([1, 2, 3].map((id) => `/home/user/workspace/notes/charts/${id}.png`));
+    expect(sent.slice(2).map((message) => message.type === "picture-data" && message.id)).toEqual([1, 2, 3]);
+  });
+
+  it("hands over no more of a document's pictures once their bytes pass its budget, reading none past it", async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array(600), { headers: { "Content-Type": "image/png" } }));
+    const { session, sent } = sessionOver({ fetch, pictureBudget: 1000 });
+    await session.receive({ type: "ready" });
+    for (const id of [1, 2, 3]) await session.receive({ type: "picture", id, source: `charts/${id}.png` });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(sent.slice(2)).toEqual([
+      expect.objectContaining({ type: "picture-data", id: 1 }),
+      expect.objectContaining({ type: "picture-data", id: 2 }),
+      { type: "picture-refused", id: 3, refusal: "too-many" },
+    ]);
+  });
+
   it("reads no picture before the viewer has the document", async () => {
     const fetch = serverFetch();
     const { session, sent } = sessionOver({ fetch });
