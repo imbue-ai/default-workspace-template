@@ -45,6 +45,7 @@ export function connectEmbedderToStore(store: DesktopStore): void {
     store.setShowsCoachMarks(message.showsCoachMarks === true);
     store.setDeclinesProviderRelay(message.declinesProviderRelay === true);
     store.setCanImmerse(message.immersive === true);
+    store.setCanReportBug(message.opensHelp === true);
     store.setEmbedderPresent(true);
     noteChromeWashesExit(message.washesFirstRunExit === true, firstRunChrome);
   });
