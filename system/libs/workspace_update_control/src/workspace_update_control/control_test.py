@@ -1510,3 +1510,79 @@ def test_update_now_on_a_converging_updates_chat_records_that_an_update_is_alrea
         "An update is already starting in this workspace.",
     )
     assert staged.chat_creates() == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome"),
+    [
+        (
+            recurrence_answer(
+                reason="account_unavailable", detail="The account is not ready."
+            ),
+            "NEEDS_SIGN_IN",
+        ),
+        (
+            recurrence_answer(reason="no_account", detail="No account is signed in."),
+            "NEEDS_SIGN_IN",
+        ),
+        (
+            recurrence_answer(
+                outcome="failed", detail="The next agent could not be created."
+            ),
+            "CREATE_FAILED",
+        ),
+        (
+            recurrence_answer(outcome="invalid", detail="Unknown template: worker"),
+            "CREATE_FAILED",
+        ),
+        (
+            recurrence_answer(reason="a_reason_from_a_newer_chat_app", detail="Not now."),
+            "CREATE_FAILED",
+        ),
+    ],
+    ids=("account_unavailable", "no_account", "failed", "invalid", "unknown_reason"),
+)
+def test_a_refused_or_failed_recurrence_reads_as_a_sign_in_or_a_failed_start_with_its_detail(
+    staged: StagedUpdateWorkspace, answer: ScriptedToolAnswer, outcome: str
+) -> None:
+    staged.script_update_recurrence([answer])
+
+    _start(staged)
+
+    last_start = _last_start(staged)
+    assert (last_start["outcome"], last_start["detail"]) == (
+        outcome,
+        json.loads(answer.stdout)["detail"],
+    )
+    assert len(staged.recurrence_calls()) == 1
+    assert staged.chat_creates() == []
+
+
+@pytest.mark.parametrize(
+    "recurrence_answer_given",
+    [
+        CHAT_APP_CANNOT_TAKE_THE_RECURRENCE,
+        UPDATES_CHAT_IS_A_ROOM,
+        recurrence_answer(reason="unavailable", detail="No pointer file."),
+    ],
+    ids=("no_chat_app", "room", "unavailable"),
+)
+def test_an_update_the_updates_chat_cannot_take_gets_a_chat_of_its_own(
+    staged: StagedUpdateWorkspace, recurrence_answer_given: ScriptedToolAnswer
+) -> None:
+    """No chat app, an Updates chat that became a room, or a chat app that cannot use its pointer file each give the
+    update a chat of its own, with the release's title and the labels that ask for its window."""
+    staged.script_update_recurrence([recurrence_answer_given])
+
+    _start(staged)
+
+    assert len(staged.recurrence_calls()) == 1
+    creates = staged.chat_creates()
+    assert len(creates) == 1
+    assert _flag(creates[0], "--name") == "Update to v0.9.0"
+    assert labels_of(creates[0])[:2] == ["assist=true", "auto_open=true"]
+    last_start = _last_start(staged)
+    assert (last_start["outcome"], last_start["chat_agent_name"]) == (
+        "CREATED",
+        STAGED_CREATED_CHAT["name"],
+    )
