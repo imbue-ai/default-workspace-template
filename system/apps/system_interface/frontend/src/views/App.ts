@@ -106,6 +106,7 @@ import { UpdateNoticeBanner } from "./UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "./UpdateStalenessBanner";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import {
+  isAppShareable,
   MENU_MIN_WIDTH,
   openShareSettings,
   enableThemingPrompt,
@@ -202,6 +203,8 @@ export interface AppAttrs {
   readonly gestures: GestureSource;
   /** The show-around tour: what it shows, and the row that runs it. */
   readonly tour: TourController;
+  /** Told whether any page the shell frames says an agent is working in it (``shell:agent-working``). */
+  readonly notePagesAgentWorking: (isWorking: boolean) => void;
   /** The shell document's host and protocol, which every page URL derives from. */
   readonly host: string;
   readonly protocol: string;
@@ -396,7 +399,19 @@ export function App(): m.Component<AppAttrs> {
   /** Build the live-pages layer over ``host`` once the render that made the host is over (the window chrome is
    *  in the DOM), and place the pages now: when every load had already landed no further redraw follows. */
   function startPagesLayer(current: DesktopStore, host: HTMLElement, attrs: AppAttrs): void {
-    pages = new LivePagesLayer(host, current, { host: attrs.host, protocol: attrs.protocol });
+    pages = new LivePagesLayer(host, current, {
+      host: attrs.host,
+      protocol: attrs.protocol,
+      showCoachCard: (text, place) => {
+        // Only the desktop layout draws the tour's box. A card taken anywhere else would ring the chrome's control
+        // with no words beside it and no button to take the ring down.
+        if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
+        attrs.tour.showCoachCard(text, place);
+      },
+      notePagesAgentWorking: attrs.notePagesAgentWorking,
+      notePagesFirstConversationPending: (isPending, isSaidByPage) =>
+        attrs.tour.noteFirstConversationPending(isPending, isSaidByPage),
+    });
     // Before the first reconcile: under the desktop's policy a phone's first pass would create a page for every
     // window its layout shows, only for the next pass to destroy them.
     pages.setMountPolicy(mountPolicyOf(current));
@@ -677,7 +692,7 @@ export function App(): m.Component<AppAttrs> {
           ? () => (isImmersive ? current.leaveImmersive(windowId) : current.requestImmersive(windowId))
           : null,
       },
-      share: app === undefined || app.critical ? null : () => openShareSettings(app),
+      share: isAppShareable(app) ? () => openShareSettings(app) : null,
       quit: app !== undefined && current.canStopApp(app) ? () => void current.quitApp(app.name) : null,
       popOut: current.getCanPopOut() ? () => void current.detachWindow(windowId) : null,
       close: () => void current.closeOrMinimizeWindow(windowId),
@@ -1282,7 +1297,7 @@ export function App(): m.Component<AppAttrs> {
     }
   }
 
-  /** The tour's card or exit badge over the desktop, while one is shown. */
+  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
     return m(TourCard, {
@@ -1303,18 +1318,27 @@ export function App(): m.Component<AppAttrs> {
     if (row !== null) runLauncherRow(current, row);
   }
 
+  /** A press on a control the size menu hangs off acts on the window at once, which moves the window out from under
+   *  the menu: the menu goes with the press rather than staying where the control was, over whatever lands there. */
+  function closeSizeMenuOf(windowId: string): void {
+    if (openMenu?.kind === "size" && openMenu.windowId === windowId) menu.close();
+  }
+
   function onWindowControl(current: DesktopStore, windowId: string, control: WindowControl, event: MouseEvent): void {
     switch (control) {
       case "minimize":
         current.minimizeWindow(windowId);
         return;
       case "maximize":
+        closeSizeMenuOf(windowId);
         current.setWindowState(windowId, "MAXIMIZED");
         return;
       case "fullscreen":
+        closeSizeMenuOf(windowId);
         current.toggleFullscreen(windowId);
         return;
       case "restore":
+        closeSizeMenuOf(windowId);
         current.toggleMaximized(windowId);
         return;
       case "close":
@@ -1326,6 +1350,13 @@ export function App(): m.Component<AppAttrs> {
       case "app-chat":
         void current.openAppChat(windowId);
         return;
+      case "share": {
+        const state = current.getState();
+        const window = activeDesktop(state)?.windows.find((candidate) => candidate.id === windowId);
+        const app = window === undefined ? undefined : appByName(state, window.app);
+        if (isAppShareable(app)) openShareSettings(app);
+        return;
+      }
       case "menu":
         // A press while this menu is up lands on the menu's own sheet and closes it there, so the
         // click that reaches the kebab is almost always the opening one; the toggle stands for the
@@ -1513,6 +1544,7 @@ export function App(): m.Component<AppAttrs> {
                     onEntryClick,
                     onEntryContextMenu,
                     isOverlayOpen: isShieldingOverlayOpen(),
+                    isAppShareOffered: current.getIsEmbedderPresent() && isViewerOwner(),
                     onSelectShortcut: (key) => {
                       selectedShortcutKey = key;
                     },
