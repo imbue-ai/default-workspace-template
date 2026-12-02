@@ -424,11 +424,22 @@ def add_content_security_policy(response: Response) -> Response:
     return response
 
 
+# Keep this viewport tag on every page: it is what lays the page out at a phone's width, lets it draw
+# under the status bar (pad with env(safe-area-inset-*)), and shrinks the page above the soft keyboard.
+# Size a full-height layout with 100svh, never 100vh or 100dvh (.agents/shared/references/phone-layout.md).
+VIEWPORT_TAG = (
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, '
+    'interactive-widget=resizes-content">'
+)
+
+
 @app.route("/")
 def index() -> Response:
     """The app's page."""
     return Response(
-        "<!doctype html><html><head><title>{name}</title></head><body>"
+        "<!doctype html><html><head><title>{name}</title>"
+        + VIEWPORT_TAG
+        + "</head><body>"
         "<h1>{name}</h1>"
         "<p>{description}</p>"
         + SHELL_PAGE_SCRIPT

@@ -21,6 +21,9 @@ it with `werkzeug.serving.run_simple(..., threaded=True)`. A freshly scaffolded
 one has `GET /` (a placeholder page, which the app's own routes replace) and
 `GET /health` (returns `{"status": "ok"}`).
 
+- **Keep the starter's viewport tag** (`VIEWPORT_TAG`) in every page's
+  `<head>`, and size a full-height layout with `100svh`: what a phone needs
+  is in `.agents/shared/references/phone-layout.md`.
 - **Use sync handlers** (`def`, not `async def`). The threaded Werkzeug server
   handles concurrent requests on separate threads, so no asyncio is needed.
 - **`HOST` and `PORT`** are read from the `<PACKAGE_UPPER>_HOST` env var
