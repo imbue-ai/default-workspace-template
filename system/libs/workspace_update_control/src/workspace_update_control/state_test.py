@@ -49,6 +49,7 @@ _CEILING = "minds-v0.9.0"
 _LEAD = "update-to-minds-v0-9-0"
 _LEAD_ID = f"agent-{uuid4().hex}"
 _CHAT_ID = f"agent-{uuid4().hex}"
+_RECURRENCE_ID = f"recurrence-{_LEAD_ID}"
 _WORKER = "update-self-worker"
 _WORKER_ID = f"agent-{uuid4().hex}"
 _RUN_STARTED_AT = _NOW - 600.0
@@ -478,6 +479,23 @@ def test_a_run_between_two_agents_of_its_recurrence_reads_as_running_not_stalled
     assert state.activity is UpdateActivity.RUNNING
 
 
+def test_a_run_between_two_agents_of_its_recurrence_keeps_its_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its chat was not deleted: it is switching agents, and stays the chat to open."""
+    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": _RECURRENCE_ID})
+    retiring = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": _RECURRENCE_ID,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+
+    state = _read(staged, read_agents=_listing(retiring))
+
+    assert state.run is not None
+    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
+
+
 def test_a_stalled_run_the_user_dismissed_is_idle_with_nothing_to_show(
     staged: StagedUpdateWorkspace,
 ) -> None:
@@ -847,9 +865,6 @@ def test_the_run_on_show_carries_its_recurrence_id(
         UpdateActivity.RUNNING,
     )
     assert recorded.run is not None and recorded.run.started_at == _NOW
-
-
-_RECURRENCE_ID = f"recurrence-{_LEAD_ID}"
 
 
 def test_a_dispatch_is_the_runs_by_its_recurrence_id_whatever_its_times(

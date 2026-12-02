@@ -605,6 +605,17 @@ def _find_recurrence_agent(
     return candidates[0] if candidates else None
 
 
+def recurrence_agents(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> list[Mapping[str, str]]:
+    """Every listed agent of the recurrence, archived or not; none for ''."""
+    return [
+        agent
+        for agent in agents
+        if recurrence_id and recurrence_id_of(agent) == recurrence_id
+    ]
+
+
 def is_recurrence_between_agents(
     agents: Sequence[Mapping[str, str]], recurrence_id: str
 ) -> bool:
@@ -616,11 +627,7 @@ def is_recurrence_between_agents(
     though there is no lead to act on. It has ended once its chat runs another recurrence, or once no agent of
     it is listed.
     """
-    members = [
-        agent
-        for agent in agents
-        if recurrence_id and recurrence_id_of(agent) == recurrence_id
-    ]
+    members = recurrence_agents(agents, recurrence_id)
     if not members or not all(_is_agent_archived(agent) for agent in members):
         return False
     chat_ids = {chat_id_of(agent) for agent in members}

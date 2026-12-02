@@ -50,10 +50,12 @@ from workspace_update_control.dispatcher import (
     epoch_or_none,
     find_run_lead,
     is_cron_available,
+    is_recurrence_between_agents,
     is_run_in_flight,
     next_window,
     pending_dispatched_chat,
     read_json_object,
+    recurrence_agents,
     resolve_account,
     run_started_at,
     schedule_window,
@@ -528,6 +530,14 @@ def _recorded_run_view(
         ):
             return _NO_RUN
         lead = find_run_lead(agents, run) if agents is not None else None
+        recurrence_id = _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD))
+        if (
+            lead is None
+            and agents is not None
+            and is_recurrence_between_agents(agents, recurrence_id)
+        ):
+            # A run between two agents of its recurrence has no lead, and its chat is its archived agents'.
+            lead = recurrence_agents(agents, recurrence_id)[0]
         is_chat_gone = agents is not None and lead is None
         chat_id = chat_id_of(lead) if lead is not None else dispatched_chat_id
         verdict = None
