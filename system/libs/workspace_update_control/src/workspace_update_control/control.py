@@ -801,7 +801,14 @@ def _finish_start(
             if record is not None and record.get("attempt_id") == attempt_id:
                 write_json_atomically(
                     LAST_START_FILE_PATH,
-                    {**record, **created, "finished_at": finished_at},
+                    {
+                        **record,
+                        "outcome": created["outcome"],
+                        "detail": created["detail"],
+                        "chat_agent_name": created["chat_agent_name"],
+                        "chat_id": created["chat_id"],
+                        "finished_at": finished_at,
+                    },
                 )
         if created["outcome"] == OUTCOME_NEEDS_SIGN_IN:
             _record_sign_in_refusal(finished_at)
