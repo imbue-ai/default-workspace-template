@@ -1144,6 +1144,41 @@ def test_update_now_names_the_recurrence_of_a_dispatch_that_has_not_recorded_its
     )
 
 
+@pytest.mark.parametrize(
+    ("dispatch_recurrence_id", "chat_id"),
+    [(_RECURRENCE_ID, None), ("recurrence-agent-other", "")],
+    ids=("the_dispatchs_run", "another_recurrences_run"),
+)
+def test_reading_looks_up_the_chat_of_a_run_whose_recurrence_the_last_dispatch_did_not_start(
+    dispatch_recurrence_id: str, chat_id: str | None
+) -> None:
+    """Every update's chat is named Updates, so the name says nothing of which dispatch the run is. The chat of the
+    dispatch's own run is the one the dispatch names; another's is looked up, and here none is listed."""
+    asked: list[str] = []
+
+    def read_agents() -> list[dict[str, str]]:
+        asked.append("agents")
+        return []
+
+    looked_up = control.run_chat_id(
+        {
+            "chat_agent_name": "Updates",
+            "started_at": 1.0,
+            "recurrence_id": _RECURRENCE_ID,
+            "verdict": "STUCK",
+        },
+        {
+            "chat_agent_name": "Updates",
+            "chat_id": "agent-x",
+            "recurrence_id": dispatch_recurrence_id,
+        },
+        read_agents,
+    )
+
+    assert looked_up == chat_id
+    assert asked == ([] if chat_id is None else ["agents"])
+
+
 _DISPATCHED_CHAT_ID = f"agent-{uuid4().hex}"
 
 

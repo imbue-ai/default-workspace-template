@@ -936,6 +936,20 @@ def start_update(
     return {**create_result(OUTCOME_STARTING), "attempt_id": attempt_id}
 
 
+def _is_last_dispatchs_run(
+    run: Mapping[str, object], last_dispatch: Mapping[str, object]
+) -> bool:
+    """Whether the run is the last dispatch's: by their recurrence ids when both have one, else by name."""
+    run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
+    dispatch_recurrence_id = str(last_dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or "")
+    if run_recurrence_id and dispatch_recurrence_id:
+        return run_recurrence_id == dispatch_recurrence_id
+    # CLEANUP: drop the match by name for a record and a dispatch of which only one carries a recurrence id, as
+    # they are then two runs, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and
+    # the update skill that stamps the id.
+    return last_dispatch.get("chat_agent_name") == run.get("chat_agent_name")
+
+
 def run_chat_id(
     run: Mapping[str, object] | None,
     last_dispatch: Mapping[str, object] | None,
@@ -948,8 +962,9 @@ def run_chat_id(
     """
     if run is None:
         return None
-    chat_name = run.get("chat_agent_name")
-    if not chat_name or (last_dispatch or {}).get("chat_agent_name") == chat_name:
+    if not run.get("chat_agent_name") or _is_last_dispatchs_run(
+        run, last_dispatch or {}
+    ):
         return None
     agents = read_agents()
     if agents is None:
