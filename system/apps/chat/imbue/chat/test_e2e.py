@@ -66,6 +66,7 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
+from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.chat.primitives import ChatId
@@ -2564,7 +2565,7 @@ def test_a_chat_awaiting_its_first_send_with_nothing_signed_in_offers_a_provider
 def test_the_provider_chooser_stays_up_when_the_seeded_welcome_chat_arrives_over_an_awaiting_chat(
     tmp_path: Path, page: Page
 ) -> None:
-    """The welcome chat the Imbue Studio app seeds can arrive after the chat list has opened a chat awaiting its first
+    """The welcome chat can arrive after the chat list has opened a chat awaiting its first
     send, and its window moves the list onto it. The chooser the list opened is the same one throughout, so a
     sign-in the user has started is neither lost nor redrawn, and the welcome chat's page opens no second one."""
     with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
@@ -2607,18 +2608,18 @@ _RECORD_CHOOSER_REPORTS_SCRIPT = """
 })();
 """
 
-_WELCOME_TURNS = {"turns": [{"role": "assistant", "text": "Your workspace is ready! How would you like to start?"}]}
+_WELCOME_TURNS = (SeedTurn(role=SeedRole.ASSISTANT, text="Your workspace is ready! How would you like to start?"),)
 
 
 def _seed_welcome_chat(page: Page, server: RunningWorkspace) -> str:
-    """Seed the welcome chat and show it, as the Imbue Studio app does once the seed answers; its id."""
-    seeded = _post_chat_json(server, "/api/chats/seed", _WELCOME_TURNS, expected_status=201)
+    """Open a welcome chat on its turns and show it; its id."""
+    seeded = server.chat_state.agent_manager.seed_chat(MAIN_CHAT_NAME, _WELCOME_TURNS)
     _post_chat_json(
         server,
         "/api/focus-chat",
-        {"type": "minds:focus-chat", "client_id": _client_id(page), "chatId": seeded["chat_id"]},
+        {"type": "minds:focus-chat", "client_id": _client_id(page), "chatId": seeded.chat_id},
     )
-    return str(seeded["chat_id"])
+    return str(seeded.chat_id)
 
 
 def _enter_new_workspace(page: Page, server: RunningWorkspace) -> Locator:
@@ -4494,6 +4495,9 @@ def _put_an_agent_to_work(server: RunningWorkspace) -> None:
         stream.writelines(json.dumps(line) + "\n" for line in lines)
 
 
+# Flaky: in CI the tour's first card once never appeared within 10 s of the first-run tree ending, with the cause not
+# yet found (MIND-835); the same code passed every local run.
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tour_waits_for_the_first_conversation_to_leave_its_tree_and_starts_as_it_does(
     tmp_path: Path, page: Page

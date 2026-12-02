@@ -7,6 +7,8 @@ from app_install.errors import DevRepositoryError
 from app_install.errors import PublishedNameTakenError
 from app_install.errors import PublishError
 from app_install.interfaces import CreatedRepository
+from app_install.interfaces import FirstChatHandover
+from app_install.interfaces import FirstChatHandoverResult
 from app_install.interfaces import SecretScan
 from app_install.interfaces import WorkspaceRuntimeInterface
 from app_install.runtime import WorkspaceRuntime
@@ -55,6 +57,10 @@ class RecordingRuntime(WorkspaceRuntimeInterface):
     def install_environment(self, environment: EnvironmentNote) -> tuple[str, ...]:
         self.calls.append(f"install_environment apt={list(environment.apt)}")
         return self.unresolved_environment
+
+    def hand_over_to_first_chat(self, turn_text: str, first_message: str) -> FirstChatHandover:
+        self.calls.append(f"hand_over_to_first_chat {turn_text!r} {first_message!r}")
+        return FirstChatHandover(result=FirstChatHandoverResult.KEPT)
 
     def restart_programs(self, programs: Sequence[str]) -> str | None:
         self.calls.append(f"restart_programs {list(programs)}")
