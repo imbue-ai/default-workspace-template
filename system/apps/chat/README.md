@@ -37,7 +37,7 @@ observe`, its own supervised service) writes, and serves:
   composer, which stays in view (holding any draft) but disabled. The root opens
   the provider chooser over everything it frames as soon as the chat it shows is
   in that state, once per chat, and also once with no chat to show while nothing
-  is signed in (a new workspace before its welcome chat is seeded or its agents
+  is signed in (a new workspace before its welcome chat is opened or its agents
   are first listed); the first chat it shows after that counts as opened for, so
   a chooser the user closed stays closed when the welcome chat arrives. The
   notice's button, and the empty list's, open the root's chooser again
@@ -111,7 +111,9 @@ observe`, its own supervised service) writes, and serves:
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
   `/api/chats/<chat-id>/agents/<agent-id>/subagents/<session-id>/`),
-  `/api/chats/create`, `/api/chats/awaiting` (the chat an empty chat list opens on), `/api/chats`,
+  `/api/chats/create`, `/api/chats/awaiting` (the chat an empty chat list opens on),
+  `/api/chats/first-chat-handover` (what a program inside the workspace leaves for the workspace's
+  first chat; see "The first chat's handover"), `/api/chats`,
   `/api/harnesses`, `/api/suggestions/new-chat` (the things to try in Studio on a chat nobody
   has spoken in), `/api/uploads` (and a chat's own uploads under
   `/api/chats/<chat-id>/uploads`),
@@ -121,6 +123,21 @@ observe`, its own supervised service) writes, and serves:
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone.
+- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
+  `mngr start --restart --no-resume` (each harness resumes its own session),
+  refusing the services agent and a chat that is converging. Its optional body
+  (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
+  has not ended its turn running and answers 409 with what it is doing
+  (`busy_with`); `keep_queue` resends what was queued for the agent as one turn
+  after the restart; `upgrade_agent_files` (what `update-self`'s restarts and
+  `message_chat.py --interrupt` send) runs the restart as `mngr upgrade
+  <agent> --force`, which stops the agent, rewrites its mngr-written files with
+  the workspace's mngr and starts it again under one hold of mngr's host lock,
+  so no send or other start brings it up in between, and answers what it did
+  with them (`agent_files`: `upgraded`, `current`, `unsupported` or `failed`,
+  with `agent_files_detail` saying why for the last two). When that leaves the
+  agent unrestarted (current, unsupported, or failed) the plain restart
+  follows, so the chat always comes back.
 - `/api/ws`: the chat pages' socket, carrying `chats_updated` (a `ChatSnapshot`
   per chat, the agent-level facts under `active_agent` and the epoch seconds of
   its last message as `last_messaged_at`, which the chat root's list orders on;
@@ -156,7 +173,7 @@ observe`, its own supervised service) writes, and serves:
   whether lifecycle events are actually reaching this instance; `status` stays
   `ok` either way.
 - `GET /api/schema`: the OpenAPI document of these routes, built from the app's url map
-  (`system/libs/app_schema`), with the request and response models of the routes that
+  (the app SDK, `imbue.app_sdk`), with the request and response models of the routes that
   validate with pydantic published as schemas; the manifest's `api_schema_path`, which the
   visiting-agent primer links.
 - Agent-authored files by their absolute on-disk path (`file_serving.py`), so a
@@ -322,6 +339,8 @@ creates the successor under a pre-minted id with the chat's name, the account's
 binding and `chat_id`/`chat_seq` labels, carrying no message of its own, and
 records the retiring segment's length once the stop is done (switching); the prompt filled in from
 `.agents/shared/references/continue-chat.md` follows through the send path. The
+switch stops the retiring agent whatever its tracked state reads, and the app stops
+any member whose entry has ended that the observe stream reports running. The
 prompt carries the summary in full when it is 64 KB or under
 (`INLINE_SUMMARY_MAX_BYTES`) and otherwise only its path, which the successor is
 told to read before anything else. Every step is recorded on the chat record's `handoff` entry and
@@ -439,6 +458,13 @@ client-activity report. The route answers 503 until
 the agent list has been read from mngr once, so a send during the app's first
 seconds is retried rather than mistaken for an unknown chat. See `docs/system/blueprint/chat-agent-split/`.
 
+A client outside the workspace cannot call the send route, since the app admits
+a request from no other site. The manifest names the route as
+`chat_message_path` (`/api/chats/{chat_id}/message`), and the shell's workspace
+route `POST /api/workspace/chats/<chat-id>/message` passes the owner's message
+there with the identity the request arrived under; the hosted web client tells
+an agent the verdict on a permission request that way.
+
 A send naming its send-time id (`message_id`) goes through `send_ledger.py`: a
 page whose request got no answer sends it again under the same id, marked
 `is_repeat`, and the repeat gets the first send's answer, a refusal included
@@ -503,7 +529,13 @@ answers the pure path the shell opens or navigates a window at: `/?chat=<id>` fo
 a send or a create it finished on the server (a send is delivered in the
 background unless `is_delivery_awaited`), `/?chat=<id>&intake=<token>` for a
 draft or a first message the page has to finish, and `/?intake=<token>` for a
-choice. A pending intake (`chat_intakes.py`) is held in memory under its one-time
+choice. A text sent to a chat whose first agent is still being created (the main
+chat in the seconds after its owner leaves the first run's provider page, which
+starts that agent) is kept for the agent as a send from the chat's own page is:
+it is listed on the chat's provisional record, every page shows it, the agent
+receives it as it lands, and the route answers `/?chat=<id>`. Applying a pending
+intake does the same for a chat whose create began after the intake was held.
+A pending intake (`chat_intakes.py`) is held in memory under its one-time
 token for fifteen minutes: `GET /api/chats/intakes/<token>` says what the root has
 to do, `POST /api/chats/intakes/<token>/apply` (with the picked `chat_id` when a
 pick was needed) consumes it and answers the chat plus either `composer_text` or
@@ -557,11 +589,11 @@ route, and one whose create route predates these fields, which it tells apart by
 the 400 naming the field it does not know (a workspace that has taken a template
 update and has not restarted its chat app yet).
 
-A chat can also start from a conversation that happened before the workspace
-existed. `POST /api/chats/seed` (`chat_seed.py`; the Imbue Studio app runs
-`system/scripts/seed_welcome_chat.py` through `mngr exec` the moment a
-workspace is ready) takes a title and the turns of the onboarding conversation
-and opens a chat on them: the turns are written as the chat's first segment
+A chat can also open on turns no agent wrote, its seed (`chat_seed.py`): the
+first chat of a new workspace and the main chat of a workspace updated from
+before there was one, both below, and, in a workspace made by an earlier Imbue
+Studio app, the onboarding conversation that app handed over. The turns are
+written as the chat's first segment
 (`data/.apps/chat/chats/<chat-id>/seed.jsonl`, read through the `seed`
 pseudo-harness like any archived segment), the record names the seed as its
 first member, and the chat is listed as a provisional chat in the
@@ -580,46 +612,107 @@ carries it in that message; a launch by the sign-in marks the seed as pending
 on the record (`is_seed_pending`), and the first send since carries it
 (`carry_pending_seed`), the seed counting as delivered only once the harness
 took that send, so a send it refused or could not take yet leaves the
-conversation for the next. The page strips that context block
+conversation for the next. A send the chat app kept while that launch's create
+ran is the first send since, and carries it as the agent lands. The page strips that context block
 and shows the user's own words alone (`prompt_with_context` in
 `harnesses/message_display.py`). A message that is a slash command goes
 out as typed, since a harness runs a command only when the slash leads the
 message, and leaves a pending seed for the next message. The seed survives a restart of this app because
 the record does; discarding the chat before its first send drops both.
 
-A new workspace's first chat is seeded by the chat app's own words rather than the Imbue Studio
-app's: a seed request with `is_first_run` and no turns opens the chat on `FIRST_RUN_WELCOME`
-(the agent introducing itself, what Studio is for, and "**How do you want to start?**"), owes the
+A new workspace opens its own first chat, with no client asking (`first_boot_welcome.py`): the
+bootstrap leaves `data/.state/chat/owes_welcome_chat` on a workspace's first boot, and this app,
+once it has read its agent list, opens the first-run chat below and removes the file. A workspace
+that already existed when it took this build is owed none. Where a chat already wears the main
+chat's name, this app reads that as the chat having been opened, and removes the file.
+
+**The first chat's handover.** A program inside the workspace can leave something for that first
+chat after it was opened, or before: `POST /api/chats/first-chat-handover` takes
+`{"turn_text": "...", "first_message": "..."}`, one assistant turn (markdown) and a message the
+chat sends as the user's own when its first agent launches, either of which may be left out. The
+installer posts one at the end of a workspace created with an app (`app-install install
+--hand-over-to-first-chat`): a turn saying what the install came to, and `/install-app <url>`. The
+answer is `{"outcome", "chat_id"}`:
+
+- `taken`: the first-run chat is open and nobody has sent to it (it is the main chat, provisional,
+  awaiting its first send). The turn is written after the chat's seeded turns, the start
+  suggestions move under it, and the first message is kept beside the seed
+  (`seed_first_message.txt`, below), where the launch of the chat's first agent sends it.
+  `chat_id` names the chat. With the provider page already left, the chat is launched for the
+  message at once, as a seed's first message launches one. A page that was already showing the
+  chat reads the new turn when it next loads the transcript, which it does when the chat's first
+  agent lands.
+- `kept`: the chat is still owed (`data/.state/chat/owes_welcome_chat` is there). The handover is
+  written beside it (`data/.state/chat/first_chat_handover.json`), so it outlives a restart of
+  this app, and the chat is opened on it: the welcome, then the turn, with the first message held.
+  A later handover replaces one that is kept.
+- `not_taken`: anything else (somebody has sent to the first chat or its first agent has been
+  launched, or the workspace has no first-run chat and is owed none). Nothing is changed, and the
+  caller does something else with what it had.
+
+The route answers only a program inside the workspace: a request a proxy stamped with an identity
+header, the owner's included, is answered 403, so no page can call it. Like every create it
+answers 503 until the agent list has been read from mngr once, and a body with neither field is a 400.
+
+A seeded chat can hold a first message, a message it sends as the user's own
+when its first agent launches (the installer's handover leaves `/install-app
+<url>` for a workspace created with an app, so the agent's first turn sets
+the app up). It is kept in a file of its own beside the seed
+(`data/.apps/chat/chats/<chat-id>/seed_first_message.txt`), so it survives a
+restart of this app before the launch, and the chat's record
+stays the one a seed without it writes. A first-run chat's waits for the
+provider page, below; with nothing signed in the chat waits like any
+seeded chat, and the launch the sign-in makes sends it. Whoever launches the
+chat first sends it: when the user signed in elsewhere and typed before
+anything had launched the chat, the seed's message rides the create and the
+user's words follow it through the send path once the agent is up. It is
+sent once. It is read only by the launch of a chat whose record names no agent
+yet, and that launch names one before its create starts, so no later launch,
+restart, or handoff sends it again; a create that fails takes its agent back
+off the record, which leaves the message for the page's "Try again" or for the
+launch after a restart. It reaches the agent as the user's
+first words would, the seeded conversation ahead of it, except that a slash
+command goes as it is and leaves the conversation pending for the first send
+after it: the words the launch itself brought, when it brought any, and
+otherwise the next message, one that waited while the agent was being created
+included. A chat launched as a room is not sent it: a room has no agent to act
+on one.
+
+A new workspace's first chat opens on the chat app's own words, `FIRST_RUN_WELCOME`
+(the agent introducing itself, what Studio is for, and "**How do you want to start?**"). Opening it owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
 (below), "Describe what you want to make", "Get ideas for what to make" and "See what Studio can
-do", under the welcome's last turn, with the step its first conversation stands at (the tree,
-below). The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) lists what is connected
+do", under the last seeded turn, with the step its first conversation stands at (the tree,
+below). The turn a handover brings follows the welcome, so the suggestions sit under it. A first-run
+chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
+launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
+The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
+start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) lists what is connected
 under its lanes; the first account connected there is pinned as the workspace's default (see
 "Provider accounts"), and with two or more connected the page marks the default's row "Default"
 and gives every other row a button that pins that account instead. Every row ends in Remove, which
 asks first (the chat's own remove-account dialog) and then signs the account out; with the last
 one removed the page offers Skip again and holds Next. The dialogs the page opens, that one and
-the provider chooser a tile opens, wear the page's cream and brown ink whatever theme the
-workspace wears, where the chooser opened from anywhere else wears the workspace's look. Leaving
+the provider chooser a tile opens, are white cards in the standard look's regular ink over the
+page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
+the chooser opened from anywhere else wears the workspace's look. Leaving
 the provider page with a provider connected starts the chat's agent at once, on the default account and with no
 message, as any sign-in's launch does: the agent says nothing until the user picks a suggestion or
-types, and that first send carries the welcome. For this chat the context block also says that
+types, and that first send carries the welcome (a seed's `first_message` is the one thing this
+launch sends, as above). For this chat the context block also says that
 this is the user's first conversation in a new workspace and that the agent reads
 `.agents/skills/first-run-onboarding/SKILL.md` before replying; the skill holds the reply to each
 start suggestion word for word, the questions and idea lists that follow "Get ideas for what to
-make", and has the agent treat anything else as an ordinary request. An
-Imbue Studio app that still asks what type of studio the user wants sends the answer as `context`:
-it is kept beside the seed in `first_run_context.txt` (the file that marks the chat as the first
-run's, empty when nothing was said), rides the same block without being shown, and is taken again
-from a first-run seed posted before the chat's first agent is launched, which answers the same
-chat rather than opening a second. Earlier versions started this chat's agent with a note of the
+make", and has the agent treat anything else as an ordinary request. The chat is marked as the
+first run's by a file beside its seed, `first_run_context.txt`, of which only the presence is read.
+Earlier versions started this chat's agent with a note of the
 chat app's own (`<first-run-kickoff>`); the page still hides it in the transcripts that hold one.
 
 The workspace has one **main chat**, where a text with no chat of its own goes
 (`main_chat.py`). It is a pointer, like a star on one chat, kept in
 `data/.apps/chat/main_chat.json`; no chat is special in itself, so a handoff, a
-crash, or a relaunch leaves it where it is. The seeded chat takes it first, named
-"Main" (`MAIN_CHAT_NAME`) whatever title the Mind app sent, and a chat's "Make main chat" menu row (`POST
+crash, or a relaunch leaves it where it is. The welcome chat a new workspace opens takes it first, named
+"Main" (`MAIN_CHAT_NAME`), and a chat's "Make main chat" menu row (`POST
 /api/chats/<chat-id>/make-main`, 409 for a helper another agent started) moves it there.
 A workspace that had chats before there was a main chat (one updated from an earlier
 version) gets a new one instead: when the app first reads the agent list and finds chats
@@ -629,8 +722,8 @@ last (often the one that ran the update) and of an older app's "Welcome" chat. I
 chat before `main_chat.json`, so a "Main" chat left by an opening the app was stopped in the
 middle of is made the main chat on the next start rather than opened again. The seeded
 welcome chat goes the other way round: it is recorded in `main_chat.json` before its own files
-are written. Both happen in the same step that makes the agent list known, before the seed
-route answers anything but 503, so the two never race.
+are written. The update's main chat is opened in the same step that makes the agent list known, which the
+opener of a new workspace's welcome chat waits for, so the two never race.
 When the chat it names is deleted, another takes it at once: the chat
 messaged most recently, never a helper another agent started; with no chat left, the
 chat the list opens (one awaiting its first send) takes it. Every `chats_updated` push
@@ -749,11 +842,12 @@ file is pushed as `suggestions_updated`, and a page showing the chat reads the r
 chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
-(`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group set
-in 16px from the column's right edge, and a label too long for the column wrapping inside its
-pill. A pill has a dashed outline, small corners, the body text size, a light shadow and a solid
-fill, the chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the
-first) is green. The pills rise into place over 150 ms.
+(`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
+ending at the column's right edge (where the composer's box ends) with each label set in 16px, as
+a bubble sets in its text, and a label too long for the column wrapping inside its pill. A pill
+has a dashed outline, small corners, the body text size, a light shadow and a solid fill, the
+chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the first) is
+green. The pills rise into place over 150 ms.
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -789,8 +883,10 @@ from the page), which is how a first-run chat's start suggestions stay shown whi
 provider page started comes up. A generated set arrives a few seconds after its reply, with the
 push. Once a set is taken up, the line says "See N suggestions" ("See 1 suggestion" for one) at
 its right end, as quietly as a strip's disable link. A click shows the pills above the line and
-turns the words into "Hide suggestions", which hides them again; while they are shown the line
-carries "disable suggestions" immediately left of that, 16px away, for the workspace's owner.
+turns the words into "Hide", which hides them again; while they are shown the line carries
+"Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
+full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
+line's words end 16px in from the column's edge, in line with the pills' labels.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.
@@ -807,7 +903,7 @@ The suggestions belong to the reply they were made for. When a message is sent, 
 or by typing, or a turn starts from anywhere else, the set leaves the composer at once and is
 drawn in the transcript under the assistant message it follows
 (`views/AnsweredReplySuggestions.ts`): the same line, "See N suggestions", always hidden to
-begin with, whose click shows the pills under it and turns it into "Hide suggestions". A pill
+begin with, whose click shows the pills under it and turns it into "Hide". A pill
 clicked there is sent now, through the composer like any other, and the line stays. It offers
 no way to switch the placement off. Every answered reply the page knows a set for keeps its
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
@@ -990,16 +1086,18 @@ composer and the lines in the transcript, and the new-chat switch what
 `GET /api/suggestions/new-chat` answers. `PUT /api/settings` replaces the settings whole, so a
 writer that knows fewer fields would reset the rest; `PUT /api/settings/suggestions` takes
 either switch or both, changes only those (one left out or null stays as it is), and answers
-the settings as `GET /api/settings` does. The settings file and both routes drop a field the
+the settings as `GET /api/settings` does. `GET /api/settings/suggestions` reads them at the same
+path, which the manifest names as `suggestion_settings_path`: the shell's workspace routes
+(`GET` and `PUT /api/workspace/suggestions`) pass a client's read and write there. The settings file and both `PUT` routes drop a field the
 settings do not hold, so a file or a writer that carries one keeps every other value. Each
-placement's strip shows the workspace's owner its own link on its line ("disable suggestions"
-on the next-step line while its pills are shown, "disable new chat suggestions" on the
-new-chat strip's), which switches that placement off through that route: the strip goes, a
+placement's strip shows the workspace's owner its own link on its line ("Disable", named "Disable
+suggestions", on the next-step line while its pills are shown, "Disable new chat suggestions" on
+the new-chat strip's), which switches that placement off through that route: the strip goes, a
 notice with "Undo" takes its place for a few seconds, and where the Imbue Studio app says it
 opens workspace settings the link opens them on their Suggestions group, whose switches write
 through the same route. Every write through either settings route is pushed to every page as
-`settings_updated` on `/api/ws`, and each page reads the settings again, so a strip switched
-off on one page goes at once on all of them.
+`settings_updated` on `/api/ws`, and each page reads the settings again, so a strip switched off
+on one page goes at once on all of them.
 
 ## Telling the shell a reply is under way
 
@@ -1217,14 +1315,17 @@ the pair replaces it. The state comes from two signals:
   state dir, and `PostCompact` removes it and writes `last_compaction.json`. The
   chat app polls the marker every second. This covers every compaction of a
   Claude chat: the sweep's, a `/compact` typed in the composer or the terminal,
-  and Claude's own. mngr writes hooks only when it creates an agent, so only
-  Claude agents created after the workspace's mngr gained these hooks have them
-  (a handoff's successor is a new agent; a rebind keeps the old one).
+  and Claude's own. mngr writes these hooks when it creates an agent, and an
+  update that moves mngr writes them into an older Claude agent that is stopped
+  when the update lands or that the update restarts (`update-self`); until then
+  an older agent lacks them (a handoff's successor is a new agent; a rebind
+  keeps the old one).
 - The chat app's own requests: the sweep's and a composer `/compact`'s, on every
   harness mngr can compact.
 
 So the status does not show for a Codex or Pi chat's own compaction, or for an
-older Claude agent's own compaction or a `/compact` typed in its terminal. It
+older Claude agent's own compaction or a `/compact` typed in its terminal until
+that upgrade has reached it. It
 clears when the compaction finishes: the "Context was compacted" event arrives,
 or for Claude the marker goes or `last_compaction.json` records a finish after
 the request, or for Pi a user turn starts after it. One that never reports completion (cancelled, failed, or crashed)
@@ -1390,6 +1491,24 @@ ports in all before it falls back as below. A fresh sign-in that lands on a
 port already found taken falls back at once: ChatGPT's CLI (codex) listens on a
 fixed port, so a ChatGPT sign-in whose port is taken is started only once more.
 
+A chrome with no computer behind it, as Imbue Studio in a browser, cannot listen
+on a port of the user's machine, and says so before any sign-in
+(`declinesProviderRelay` in `minds:embedder-capabilities`, which reaches a page
+in the shell's handshake, and the first run's provider page, which the shell
+greets with none, as that message itself, repeated to it once it has loaded).
+Under such a chrome the chooser asks for no relay. It opens a browser tab at
+the click that asks for the sign-in, which is when a browser allows one, and
+shows the sign-in's page in it once the sign-in has started and says where that
+is; the chooser is then on the step that takes the code. A click outside the
+chooser that opens it on one sign-in (a tile of the first run's provider page,
+"Sign in again" in a chat's notice) opens that tab itself and hands it over
+(`signInTab` in the chooser's intent), since the chooser loads its lanes before
+it starts the sign-in. That click goes by the lanes itself, to open no tab for
+a pasted key, and a chat's page otherwise loads them only with its chooser: it
+asks for them when it draws the notice. A sign-in that does not start closes
+the tab, and a browser that opens none leaves the link to the page as the first
+step.
+
 Every way in stays reachable. With no desktop app to relay, Claude falls back to
 pasting the code its page shows, and ChatGPT to its one-time-code login. While
 the browser is out ("Finish signing in to <provider> in your browser", with
@@ -1448,11 +1567,12 @@ A chat created from outside the workspace with an `auto_open` or `assist` label
 the chat root on the chat in every connected client, allowing no other window to
 be moved to it, so the shell raises a window already showing the chat, else
 points this app's pinned window (the avatar's chat) at it, else opens a chat root
-window. It holds the request until a client is connected if none is, and records
-the delivery under
-`data/.apps/chat/auto_opened_chats.json` so a restart never re-pops a window.
-The open is held for as long as the chat exists, so a chat started while nobody
-was connected still gets its window whenever someone finally connects. The one
+window. It holds the request until a client is connected if none is, and keeps
+both the chats still owed a window and the ones already shown in
+`data/.apps/chat/auto_opened_chats.json`, so a restart neither re-pops a window
+nor loses one still owed. The open is held for as long as the chat exists, so a
+chat started while nobody was connected still gets its window whenever someone
+finally connects. The one
 exception is a workspace with no ledger to read (its chats predate this app
 keeping one, or the file was lost): every labeled chat it already has is adopted
 as shown, since a window for each is worse than missing one.
@@ -1462,17 +1582,16 @@ as shown, since a window for each is worse than missing one.
 The composer dictates (the workspace-voice-input spec in the mngr repository):
 a mic button left of Send, and Cmd+Shift+M (Ctrl+Shift+M off a Mac) anywhere in
 the chat page, turn speech into text on the user's own device. The speech model
-(Moonshine Base on a desktop; Moonshine Tiny, lighter and a third of the
-download, on a phone or tablet, told by a finger being the primary pointer) is
-downloaded by the page from Hugging Face at a pinned commit, checked against its
-size and SHA-256, kept in the browser's Cache Storage for the workspace's origin
-(one checked copy, which the browser evicts under storage pressure like any
-site's and which is checked again on every read), and run in a SharedWorker
-every chat page of the workspace shares for as long as any of them is open; the
-workspace stores and runs nothing for voice. A phone or tablet also runs the
-model on WebAssembly's quantized weights even where it has WebGPU: the
-full-precision ones take three times the memory, more than a phone's browser
-gives a page. While a dictation runs or the model's load is shown, the page holds a screen wake lock
+(Moonshine Base on a desktop; Moonshine Tiny, lighter and half the download, on
+a phone or tablet, told by a finger being the primary pointer) is downloaded by
+the page from Hugging Face at a pinned commit, checked against its size and
+SHA-256, kept in the browser's Cache Storage for the workspace's origin (one
+checked copy, which the browser evicts under storage pressure like any site's
+and which is checked again on every read), and run in a SharedWorker every chat
+page of the workspace shares for as long as any of them is open; the workspace
+stores and runs nothing for voice. Every device runs the model's 8-bit weights
+on WebAssembly, on the CPU: 66.9 MB for Moonshine Base and 32 MB for Moonshine
+Tiny. While a dictation runs or the model's load is shown, the page holds a screen wake lock
 (`frontend/src/models/screenWakeLock.ts`), so a phone's screen does not dim and
 lock mid-sentence while the person speaks without touching it; the lock is best
 effort, asked for again when the page comes back into view, and nothing is said
@@ -1494,9 +1613,9 @@ nothing itself. The mic shows one of six states, named by its
 - `load-needed`: the model is not loaded. The glyph sits faint with a warning
   badge on its corner, and the tooltip says what a press has to do before it
   dictates: the one-time download with its size, when the page's own Cache
-  Storage does not hold the files of the variant this device runs, or the load
-  of files already here. A press means the whole of it: it asks for the model,
-  shows its load, and goes on to dictate when the load ends.
+  Storage does not hold the model's files, or the load of files already here.
+  A press means the whole of it: it asks for the model, shows its load, and
+  goes on to dictate when the load ends.
 - `loading`: the load is shown. The mic eases into a `Loading voice model` label
   with the download's progress as a bar under it. The box around it is left as
   it is: the text box stays live, so a press or a tap in it sets where the
@@ -1533,8 +1652,7 @@ WebAssembly (`'wasm-unsafe-eval'`) and Hugging Face's hosts (see
 `create_application`), the manifest declares `uses_microphone`, and the root's
 inner frames allow the microphone. For a side-by-side evaluation, a browser's
 `localStorage` may name another registered engine under
-`workspace-voice:engine` and insist on a device (`webgpu` or `wasm`) under
-`workspace-voice:device`.
+`workspace-voice:engine`.
 
 Speech recognition mishears, so a message sent from a draft that dictation wrote
 into tells the model so: it ends with a dictation note, a short paragraph in a
@@ -1585,10 +1703,10 @@ refuses the update when it cannot come up.
 `--secondary` is a second chat beside the live one, the preview of a proposed
 change: it follows the same observer, reads the live accounts, and tracks every
 agent the live chat tracks, but reconciles no accounts, writes no memory scores,
-runs no automatic compaction, resumes no unfinished switch, opens no windows,
-reports no client activity to the shell, marks no chat read in the Imbue Studio
-app, and registers nothing. Sends from it are
-real, but a switch to another account is refused, since it would write the chat's
+runs no automatic compaction, resumes no unfinished switch, stops no archived
+agent it finds running, opens no windows, reports no client activity to the
+shell, marks no chat read in the Imbue Studio app, and registers nothing. Sends
+from it are real, but a switch to another account is refused, since it would write the chat's
 record into the scratch copy only, and so is an answer to a secret card, since the
 answer belongs to the live chat. Point `CHAT_DATA_DIR` at a scratch copy of
 `data/.apps/chat/` so its writes (the message stamps, settings, chat records, and
@@ -1603,6 +1721,7 @@ workspace every frontend belongs to.
 Each chat page reports its presence to `POST /api/chats/<chat-id>/presence`
 (`presence.py`; the contract is `docs/system/blueprint/desktop-interface/contracts.md`
 section 7, "Chat presence"): whether it is shown, whether its document has focus,
+and, at most every 20 seconds, that a person pressed a key or the pointer in it,
 keyed by an instance id the page mints once per load, so two pages of one chat never
 overwrite each other, and numbered in the order the page sent them, so a report that
 arrives after a later one from its page is dropped. A page is *watching* its chat
@@ -1617,14 +1736,14 @@ agent, off the request thread).
 ## Who said what
 
 Every request reaches the chat app with the shell's `X-Imbue-Identity` header
-(`identity.py`; the keys are `workspace_layout.identity`): the owner, a signed-in
+(`identity.py`; the keys are `imbue.app_sdk.identity`): the owner, a signed-in
 person the workspace is shared with (`user:<id>`), or a visiting agent
 (`agent:<id>`). A present header that does not parse is refused with 400; only a
 missing or blank one reads as the owner (an in-workspace caller, such as a
 script), and only from loopback under a loopback `Host`, since the workspace's
 own browser is on loopback too; a request a browser marks as a page of another
 origin's is refused with 403 before any route runs (the request guard every app
-installs, `app_schema.request_guard`). Every route that delivers a person's words attributes them the same
+installs, `imbue.app_sdk.request_guard`). Every route that delivers a person's words attributes them the same
 way: the message route, a new chat's first message (the create's and the
 new-chat intake's), and the message that confirms a switch. A send from anyone but the owner is delivered
 to the harness as `[from: <name>] <text>` when the harness the words are for reads

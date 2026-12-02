@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { probeEngineDownload } from "./downloadProbe";
-import { engineSpec, engineVariant, pinnedFileUrl, variantBytes, variantFiles } from "./engines";
+import { engineSpec, pinnedFileUrl } from "./engines";
 import type { PinnedFileStore } from "./fileStore";
 
 const SPEC = engineSpec("moonshine-base");
-const OPTIONS = { engineId: SPEC.id, preferredDevice: null, assetBase: "https://chat.test/assets/voice/" };
+const OPTIONS = { engineId: SPEC.id, assetBase: "https://chat.test/assets/voice/" };
+const URLS = SPEC.files.map((file) => pinnedFileUrl(SPEC, file));
 
 /** A store that says it keeps exactly ``urls``, and records what it was asked for. */
 function storeKeeping(urls: Iterable<string>): PinnedFileStore & { asked: string[] } {
@@ -22,44 +23,33 @@ function storeKeeping(urls: Iterable<string>): PinnedFileStore & { asked: string
   };
 }
 
-function urlsOf(device: "webgpu" | "wasm"): string[] {
-  return variantFiles(SPEC, engineVariant(SPEC, device)!).map((file) => pinnedFileUrl(SPEC, file));
-}
-
 describe("probeEngineDownload", () => {
-  it("finds the device's variant downloaded when the store keeps every one of its files", async () => {
-    const store = storeKeeping(urlsOf("webgpu"));
-    const probe = await probeEngineDownload(OPTIONS, {
-      store,
-      navigator: { gpu: { requestAdapter: async () => ({}) } },
-    });
-    expect(probe).toEqual({
-      isDownloaded: true,
-      totalBytes: variantBytes(SPEC, engineVariant(SPEC, "webgpu")!),
-      device: "webgpu",
-    });
-    expect(store.asked.sort()).toEqual(urlsOf("webgpu").sort());
+  it("finds the engine downloaded when the store keeps every one of its 8-bit files, and sizes them", async () => {
+    const store = storeKeeping(URLS);
+    expect(await probeEngineDownload(OPTIONS, { store })).toEqual({ isDownloaded: true, totalBytes: 66_910_619 });
+    expect(store.asked.sort()).toEqual([...URLS].sort());
   });
 
-  it("finds it not downloaded when one file is missing, and sizes the download the device would run", async () => {
-    const [, ...allButFirst] = urlsOf("wasm");
-    const probe = await probeEngineDownload(OPTIONS, { store: storeKeeping(allButFirst), navigator: {} });
-    expect(probe).toEqual({
+  it("finds it not downloaded when one file is missing, and sizes the download a first load is", async () => {
+    const [, ...allButFirst] = URLS;
+    expect(await probeEngineDownload(OPTIONS, { store: storeKeeping(allButFirst) })).toEqual({
       isDownloaded: false,
-      totalBytes: variantBytes(SPEC, engineVariant(SPEC, "wasm")!),
-      device: "wasm",
+      totalBytes: 66_910_619,
     });
-    // The WebGPU variant being kept says nothing about a device that runs WebAssembly.
-    const other = await probeEngineDownload(OPTIONS, { store: storeKeeping(urlsOf("webgpu")), navigator: {} });
-    expect(other.isDownloaded).toBe(false);
   });
 
-  it("asks about the variant the page insists on", async () => {
-    const probe = await probeEngineDownload(
-      { ...OPTIONS, preferredDevice: "wasm" },
-      { store: storeKeeping(urlsOf("wasm")), navigator: { gpu: { requestAdapter: async () => ({}) } } },
+  it("finds it not downloaded where the browser keeps only the full-precision files from before the update", async () => {
+    const fullPrecision = ["onnx/encoder_model.onnx", "onnx/decoder_model_merged.onnx"].map((path) =>
+      pinnedFileUrl(SPEC, { path, sha256: "", bytes: 1 }),
     );
-    expect(probe.device).toBe("wasm");
-    expect(probe.isDownloaded).toBe(true);
+    const keptBefore = [...URLS.filter((url) => !url.includes("/onnx/")), ...fullPrecision];
+    const probe = await probeEngineDownload(OPTIONS, { store: storeKeeping(keptBefore) });
+    expect(probe).toEqual({ isDownloaded: false, totalBytes: 66_910_619 });
+  });
+
+  it("sizes Moonshine Tiny, a touch device's engine, at its own 8-bit files", async () => {
+    const tiny = engineSpec("moonshine-tiny");
+    const probe = await probeEngineDownload({ ...OPTIONS, engineId: tiny.id }, { store: storeKeeping([]) });
+    expect(probe).toEqual({ isDownloaded: false, totalBytes: 32_079_632 });
   });
 });
