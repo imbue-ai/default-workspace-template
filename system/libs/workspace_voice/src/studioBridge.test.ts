@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readStudioVoiceBridge } from "./studioBridge";
+import { findStudioVoiceBridge, readStudioVoiceBridge } from "./studioBridge";
 
 const describeService = async () => ({ offered: false, reason: "disabled" });
 const connect = async () => ({ ok: false, reason: "disabled" });
@@ -43,5 +43,25 @@ describe("readStudioVoiceBridge", () => {
     expect(readStudioVoiceBridge(guardedGlobal)).toBeNull();
     const guardedBridge = Object.defineProperty({ describe: describeService, connect }, "version", { get: thrower });
     expect(readStudioVoiceBridge({ imbueStudioVoice: guardedBridge })).toBeNull();
+  });
+});
+
+/** A bridge an app might have put on a window, told apart by ``who``. */
+function bridgeOf(who: string) {
+  return { version: 1, describe: describeService, connect, who };
+}
+
+/** A window as the lookup reads one: the bridge on it, if any, and its parent. The top window is its own parent. */
+function frame(bridge: unknown, parent?: object): Record<string, unknown> {
+  const made: Record<string, unknown> = {};
+  if (bridge !== undefined) made.imbueStudioVoice = bridge;
+  made.parent = parent ?? made;
+  return made;
+}
+
+describe("findStudioVoiceBridge", () => {
+  it("finds the bridge on the page's parent when the page's own window has none", () => {
+    const root = frame(bridgeOf("the chat root"));
+    expect(findStudioVoiceBridge(frame(undefined, root))).toBe(root.imbueStudioVoice);
   });
 });

@@ -69,3 +69,8 @@ export function readStudioVoiceBridge(host: unknown): StudioVoiceBridge | null {
     return null;
   }
 }
+
+/** The bridge a page may use: its own window's, or else its parent window's. */
+export function findStudioVoiceBridge(page: unknown): StudioVoiceBridge | null {
+  return readStudioVoiceBridge(page) ?? readStudioVoiceBridge(isObject(page) ? page.parent : null);
+}
