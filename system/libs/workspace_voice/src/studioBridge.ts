@@ -70,7 +70,15 @@ export function readStudioVoiceBridge(host: unknown): StudioVoiceBridge | null {
   }
 }
 
-/** The bridge a page may use: its own window's, or else its parent window's. */
+/** The bridge a page may use: its own window's, or else that of the nearest window up its chain of parents that
+ *  has one. The top window is its own parent, which is where the chain ends. */
 export function findStudioVoiceBridge(page: unknown): StudioVoiceBridge | null {
-  return readStudioVoiceBridge(page) ?? readStudioVoiceBridge(isObject(page) ? page.parent : null);
+  let frame = page;
+  for (;;) {
+    const bridge = readStudioVoiceBridge(frame);
+    if (bridge !== null) return bridge;
+    const parent = isObject(frame) ? frame.parent : null;
+    if (!isObject(parent) || parent === frame) return null;
+    frame = parent;
+  }
 }
