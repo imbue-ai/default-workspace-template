@@ -1186,7 +1186,7 @@ def test_a_launch_into_an_app_that_is_not_running_says_so_and_offers_an_agent_to
     path about an app, naming the stopped app, the note staying up."""
     ghost_row = registry_row_toml(
         "ghost",
-        f"http://127.0.0.1:{find_free_port()}",
+        "http://127.0.0.1:1",
         display_name="Ghost",
         default_shortcuts=[("new", "new")],
         launch_paths=(("new", "New ghost", "/new"),),
