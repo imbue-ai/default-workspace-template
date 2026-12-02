@@ -74,6 +74,7 @@ from workspace_update_control.protocol import (
     OUTCOME_CREATE_FAILED,
     OUTCOME_CREATED,
     OUTCOME_NEEDS_SIGN_IN,
+    OUTCOME_NO_ANSWER,
     OVERRIDE_NOTE_TEMPLATE,
     PINNED_NOTE_TEMPLATE,
     RECURRENCE_ID_ANSWER_FIELD,
@@ -321,8 +322,10 @@ class RecurrenceReach(StrEnum):
     ANSWERED = auto()
     # The chat app could not be reached or has no route for recurrences: nothing started.
     NOT_TAKEN = auto()
-    # The call may have started a recurrence, and nothing said so.
+    # The messenger ended with no answer to print (the chat app's own error): the call may have started a recurrence.
     NO_ANSWER = auto()
+    # The messenger did not end by itself (cut off at the call's bound): the call may have started a recurrence.
+    CUT_OFF = auto()
 
 
 # Runs a command to completion, within the given seconds, in the environment it is bound to.
@@ -1334,13 +1337,15 @@ def _run_recurrence_call(
     )
     if called.returncode == _MESSAGE_CHAT_NO_VERDICT:
         return {"reach": RecurrenceReach.NOT_TAKEN, "answer": {}, "detail": detail}
-    answer = _recurrence_answer_line(called.stdout)
     is_answer_status = called.returncode in (
         _MESSAGE_CHAT_DELIVERED,
         _MESSAGE_CHAT_RECURRENCE_REFUSED,
         _MESSAGE_CHAT_FAILED,
     )
-    if answer is None or not is_answer_status:
+    if not is_answer_status:
+        return {"reach": RecurrenceReach.CUT_OFF, "answer": {}, "detail": detail}
+    answer = _recurrence_answer_line(called.stdout)
+    if answer is None:
         return {"reach": RecurrenceReach.NO_ANSWER, "answer": {}, "detail": detail}
     return {"reach": RecurrenceReach.ANSWERED, "answer": answer, "detail": detail}
 
@@ -1465,9 +1470,11 @@ def _start_update_recurrence(
             if attempt is None:
                 return attempt_id, None
             return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
+        # The call may have started the recurrence: its attempt is kept for the next dispatch to repeat.
         case RecurrenceReach.NO_ANSWER:
-            # The call may have started the recurrence: its attempt is kept for the next dispatch to repeat.
             return attempt_id, create_result(OUTCOME_CREATE_FAILED, call["detail"])
+        case RecurrenceReach.CUT_OFF:
+            return attempt_id, create_result(OUTCOME_NO_ANSWER, call["detail"])
         case _ as unreachable:
             assert_never(unreachable)
 

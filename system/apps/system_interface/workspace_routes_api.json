@@ -1884,7 +1884,7 @@
                 "type": "null"
               }
             ],
-            "description": "CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY or ALREADY_RUNNING once the attempt has ended, and any a later template adds; null while the chat is being created",
+            "description": "CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY, ALREADY_RUNNING or NO_ANSWER once the attempt has ended, and any a later template adds; null while the chat is being created",
             "title": "Outcome"
           },
           "started_at": {
@@ -1914,7 +1914,8 @@
           "CREATE_FAILED",
           "CHAT_APP_UNREACHABLE",
           "CHAT_BUSY",
-          "ALREADY_RUNNING"
+          "ALREADY_RUNNING",
+          "NO_ANSWER"
         ],
         "title": "UpdateStartFailureCode",
         "type": "string"
@@ -1930,7 +1931,7 @@
           },
           "code": {
             "$ref": "#/components/schemas/UpdateStartFailureCode",
-            "description": "Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not start. ALREADY_RUNNING: another update was already starting there, as the detail says"
+            "description": "Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not start. ALREADY_RUNNING: another update was already starting there, as the detail says. NO_ANSWER: the start got no answer in time (its call was cut off, or the process making it is gone); the update may have started, and starting again repeats the call"
           },
           "detail": {
             "description": "What the create said, or '' when it said nothing",

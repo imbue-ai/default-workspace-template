@@ -72,6 +72,7 @@ from workspace_update_control.protocol import (
     OUTCOME_CHAT_BUSY,
     OUTCOME_CREATE_FAILED,
     OUTCOME_NEEDS_SIGN_IN,
+    OUTCOME_NO_ANSWER,
     RUN_RECORD_PATH,
     RUN_RECORD_RECURRENCE_ID_FIELD,
     SCHEDULE_FILE_PATH,
@@ -151,6 +152,8 @@ class UpdateStartFailureCode(StrEnum):
     CHAT_BUSY = OUTCOME_CHAT_BUSY
     # Another update was already starting in the Updates chat, though none was in flight when this one began.
     ALREADY_RUNNING = OUTCOME_ALREADY_RUNNING
+    # The start got no answer; the update may have started, and the next start repeats the call.
+    NO_ANSWER = OUTCOME_NO_ANSWER
 
 
 class UpdateSkipReason(StrEnum):

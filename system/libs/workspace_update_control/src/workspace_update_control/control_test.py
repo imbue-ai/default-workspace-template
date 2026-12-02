@@ -1702,24 +1702,23 @@ _CUT_OFF = ScriptedToolAnswer(
 
 
 @pytest.mark.parametrize(
-    "unanswered", [_CUT_OFF, _NO_ANSWER], ids=("cut_off", "chat_apps_own_error")
+    ("unanswered", "outcome"),
+    [(_CUT_OFF, "NO_ANSWER"), (_NO_ANSWER, "CREATE_FAILED")],
+    ids=("cut_off", "chat_apps_own_error"),
 )
 def test_an_attempt_never_answered_ends_its_start_and_after_fifteen_minutes_the_next_press_mints_a_new_one(
-    staged: StagedUpdateWorkspace, unanswered: ScriptedToolAnswer
+    staged: StagedUpdateWorkspace, unanswered: ScriptedToolAnswer, outcome: str
 ) -> None:
-    """No client cuts "Update now" off, so the start's own record ends with its call: the outcome says the start
-    failed, in the words of what happened, and the start no longer reads as under way. The attempt stays for fifteen
-    minutes, and the next press after them mints a new one."""
+    """No client cuts "Update now" off, so the start's own record ends with its call: a call cut off at its bound is
+    NO_ANSWER, the chat app's own error a failed create in its words, and the start no longer reads as under way.
+    The attempt stays for fifteen minutes, and the next press after them mints a new one."""
     staged.script_update_recurrence([unanswered])
 
     _start(staged)
     ended = _last_start(staged)
     _start(staged, now=_NOW + 16 * 60)
 
-    assert (ended["outcome"], ended["detail"]) == (
-        "CREATE_FAILED",
-        unanswered.stderr.strip(),
-    )
+    assert (ended["outcome"], ended["detail"]) == (outcome, unanswered.stderr.strip())
     first, after_fifteen_minutes = (
         _flag(call, "--request-id") for call in staged.recurrence_calls()
     )
