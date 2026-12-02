@@ -14,7 +14,7 @@ This spec covers two pieces:
 Facts this design builds on, as of `main` at `2cf9763de7` (2026-10-20).
 
 - The app (`system/apps/system_monitor`) is one plain HTML page with no build step, polling `/api/stats` every 5 s; every open window shares one snapshot taken at most every 4 s (`stats.SharedSnapshot`).
-  The snapshot reads every process's `/proc/<pid>/status`, `cmdline` and `smaps_rollup`, supervisord's control socket, the app registry, the chat records, the memory guard's agent-pid registry, its shed ledger and the guard's log.
+  The snapshot reads every process's `/proc/<pid>/status`, `cmdline` and `smaps_rollup` (`smaps` under gVisor, which has no rollup), supervisord's control socket, the app registry, the chat records, the memory guard's agent-pid registry, its shed ledger and the guard's log.
   The app writes nothing to disk and keeps only the memory graph's last 10 minutes, sampled by a thread of its own, so the graph starts over whenever the app restarts, and the shell stops the app a minute after its last window closes (`stop_when_no_windows = true`).
 - Measured in a local gVisor container (`runsc`, `--cpus=2`) on 2026-10-20: `/sys/fs/cgroup/cpu.max` and `cpu.stat` do not exist, `/proc/stat` reports every CPU counter as 0, `/proc/loadavg` reports `0.00 0.00 0.00`, and `os.cpu_count()` reports the quota (2).
   Per-process counters are real: `/proc/<pid>/stat` fields 14 to 17 (`utime`, `stime`, `cutime`, `cstime`) moved by the expected amounts for a 1 s own burn (93 ticks) and a reaped 2 s child (187 child ticks), at `CLK_TCK` 100.
@@ -163,7 +163,7 @@ A stretch still open when the sampler stops is lost; the next start begins calm.
 
 ### 3.5 Who holds the memory
 
-Memory is credited to the same roots as CPU (a registered agent's main pid or a supervised program's pid, every other process rolled up through its ppids), by each process's anonymous memory: the `Anonymous` lines of `/proc/<pid>/smaps_rollup`, or of `smaps` under gVisor (`meminfo.read_process_anonymous_kib`).
+Memory is credited to the same roots as CPU (a registered agent's main pid or a supervised program's pid, every other process rolled up through its ppids), by each process's anonymous memory: the `Anonymous` lines of `/proc/<pid>/smaps_rollup`, or of `smaps` under gVisor (`processes.read_rollup`, else `processes.read_smaps`).
 That is roughly what stopping the process frees, and the figure earlyoom weighs under gVisor; resident sizes are not used, since gVisor counts the whole span of every mapping a process touched.
 Measured on gen-2 slices on 2026-11-23, reading it for every process (35 to 53 of them) takes 0.06 to 0.13 s.
 
@@ -193,7 +193,7 @@ Memory: the 10-minute ring (120 samples) and the per-pid dictionaries, under 100
 | `GET /api/history?span=1h\|24h` | both histories over the span from `history.jsonl`: 1-minute points for an hour, 5-minute means for a day |
 | `GET /api/disk` | the disk's figures, the backups summary, and the last on-demand breakdown with its state |
 | `POST /api/disk/scan` | starts a breakdown unless one is running; answers the state |
-| `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a chat's code checkers, or one of the user's apps; 400 for a body that names nothing, else the refusal's status and reason |
+| `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a worker, a chat's code helpers or its tests and checks, an app's program, or a browser; 409 with `needs_force` for something in use not forced, 400 for a body that names nothing, else the refusal's status and reason |
 | `GET /_static/<basename>`, `/health`, `/api/schema` | as today |
 
 Moving between views is a real navigation (`location.href`), so the shell's handshake reports the new path and a reopened window lands on the same view.
@@ -209,13 +209,14 @@ Moving between views is a real navigation (`location.href`), so the shell's hand
   The System row's share is what the other rows together fall short of the whole (the sampler leaves shares under a tenth of a percent out of its file), so the column adds up to the tile; without a reading it is null like the rest.
   It is the sum over the group's processes of the sampler's `by_pid` shares, joined by pid with the snapshot's own process walk and rolled up by the same owner walk memory uses.
   A reaped child's time sits in its parent's counters, so it lands with the parent's group without any extra work.
-- The Workspace row lists the workspace's own programs as items: each supervised program that is not one of the user's apps, named by its registry row (an app) or by a short table in `programs.PROGRAM_NAMES` (a service: "Memory guard", "Backups", "Agent manager", "Sharing"); what no program started is "SSH access" (sshd and its sessions), "Internal system" (tini, the bootstrap and its uv wrapper, supervisord, the services agent's tmux and shell) or "Other", by its command (`usage.UNOWNED_ITEMS`).
+- The Workspace row lists the workspace's own programs as items: each supervised program that is not one of the user's apps, named by its registry row (an app) or by a short table in `programs.PROGRAM_NAMES` (a service: "Memory guard", "Backups", "Agent manager", "Sharing"); each browser on the Screen is its own item, "Browser", or "Browser (<name>)" when there are several, apart from the Screen's service that starts them; what no program started is "SSH access" (sshd and its sessions), "Internal system" (tini, the bootstrap and its uv wrapper, supervisord, the services agent's tmux and shell) or "Other", by its command (`oom_priority.processes.UNOWNED_ITEMS`).
 - Where the kernel reports `smaps_rollup`, a group's memory is its programs' anonymous memory (what they made for themselves, which stopping them frees; the file pages they map are cache the kernel drops under pressure and the guard's own figure of what is in use leaves out), the Shared row is the shared memory segments programs map (the sum of `Pss_Shmem`), and the System row is the rest, so the rows add up to the memory in use.
-  Under gVisor (resident sizes shrunk by one factor) a System row holds whatever the programs do not account for, so both modes have the same rows.
-- Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the agent id whose code checkers, or the app's program; null for the workspace's own programs, which cannot be stopped from here.
+  Under gVisor, which has no `smaps_rollup` and reports every page as private (`Pss` equals `Rss`), the same figures come from `smaps`: each process's `Anonymous` lines, and each shared memory segment (a memfd, a `/dev/shm` file, a System V segment) counted once, at the largest resident size any process that maps it reports (each one's covers only the pages it touched). A whole-workspace pass reads about 260 processes' `smaps` in about 0.6 s there (measured 2026-11-25 on a loaded production workspace).
+  Where neither file can be read (resident sizes shrunk by one factor) a System row holds whatever the programs do not account for, so both modes have the same rows.
+- Every `UsageItem` carries `stop`, the target of its Stop button (section 4.6): the chat's id, the worker's agent name, the agent id whose code helpers or tests and checks, the app's program (a built-in app the workspace may quit included), or the browser's name; null for the workspace's other programs, which cannot be stopped from here.
 - `events`: stops (as today's `stops`, kept for the memory view) and the stretches of the last 24 hours from the sampler's events file, each with `at`, `kind` (`stop` or `busy`), `what` in plain words, and for a stretch its `duration_seconds` and `top` with agent ids resolved to chat names.
 
-The approximate-usage mode under gVisor (`usage_mode`) is unchanged and applies to memory only; CPU shares are exact where the sampler's file is fresh.
+The approximate-usage mode (`usage_mode`), used only where no process's own memory can be read, applies to memory only; CPU shares are exact where the sampler's file is fresh.
 
 ### 4.3 The views
 
@@ -229,7 +230,7 @@ Each view is drawn from the readings above.
   No per-core graphs (the sampler does not read them) and no load average (it does not exist under gVisor).
 - **Memory.** Everything the shipped page shows, with the 90% guard mark on the bar and the chart and the span switch: the headline, the warning note from 80% with its advice, the breakdown with the temporary-files tooltip, and the stops with their Details toggles.
 - **Disk.** The headline and bar from `disk_headroom` (decision 7); then "What's using the disk" with a "See what's using the disk" button that posts to `/api/disk/scan`, polls `/api/disk` while scanning, and then shows the rows with "as of" the scan's time and a button to run it again; then the Backups section.
-  A row that lists nothing and holds nothing (Code checkers, Your apps) is left out of every breakdown until something runs under it.
+  A row that lists nothing and holds nothing (Code helpers, Tests and checks, Your apps) is left out of every breakdown until something runs under it.
 
 Under 480 px the tiles stack, each a row with the number on the left and the sparkline on the right, and the breakdown hides its grey hints.
 The header carries no "updated N s ago": as today, it speaks only when a refresh fails.
@@ -268,13 +269,15 @@ The link opens `system/services/host_backup/README.md` in Files through the app 
 
 ### 4.6 Stop actions
 
-Every item a chat, a code checker or one of the user's apps owns ends in a Stop button (an "×", shown while the pointer is over the row, and always where there is no pointer to hover with). Clicking it turns the cell into a question ("Stop this chat? Its next message starts it again." / "Quit this app? Opening it starts it again.") with the action and Cancel; the action posts `{kind, id}` to `POST /api/stop` and the next refresh shows the row gone, or the refusal in the cell until the row is next rebuilt. The route (`actions`) does one of:
+Every item a chat, a worker, a chat's code helpers or tests and checks, an app the workspace may quit or a browser owns ends in a Stop button (an "×", shown while the pointer is over the row, and always where there is no pointer to hover with). A worker is an agent another chat launched (its record carries `agent_created=true`); it sits under Chats like a chat. Each browser on the Screen is its own Workspace item, "Browser", or "Browser (<name>)" when there are several. Clicking the button turns the cell into a question ("Stop this chat? Its next message starts it again." / "Quit this app? Its windows close, and opening it starts it again.") with the action and Cancel; the action posts `{kind, id}` to `POST /api/stop` and the next refresh shows the row gone, or the refusal in the cell until the row is next rebuilt. The route hands `{kind, id, force}` to `oom_priority.stopping`, which the workspace memory command's `stop` shares, and relays its refusal with its status. Its rule decides from the owners' facts when the stop runs: something in use (a chat or worker the chat app reports busy, a test or check, the Screen or its browser while an agent drives the Screen) answers 409 with `needs_force` and what it is doing, and the cell asks again ("<what it is doing>. Stop it anyway?"), whose answer posts the stop with `force`; the main chat, the services agent and a room's reader answer 403 even forced.
 
-- `chat`: `POST /api/chats/<id>/stop` on the chat app (its URL from the app registry), the reversible `mngr stop` the chat's own Stop runs; the chat app's refusal (converging, unknown) is relayed with its status.
-- `checkers`: `SIGTERM` to the code checkers the chat's agent started, found by a fresh walk of `/proc` through the same owner walk as the breakdown; 404 when it has none.
-- `app`: supervisord's `stopProcess` over its socket (`supervisor_rpc.stop_program`), only for a program the registry lists in the user band; anything else is 403. The shell starts the app again when a window opens it.
+- `chat`: `POST /api/chats/<id>/stop` on the chat app (its URL from the app registry), the reversible `mngr stop` the chat's own Stop runs; the chat app's refusal (the services agent, converging, unknown) is relayed with its status.
+- `worker`: `create_worker.py stop --name <name>` from the repo root, which stops the worker and the workers under it with `mngr stop --archive`, so their lead takes them for stopped on purpose rather than crashed.
+- `code-helpers`, `checks`: `SIGTERM` to every process of the code helpers (the language servers), or of the tests and checks, the chat's agent started, found by a fresh walk of `/proc` through the same owner walk as the breakdown (`oom_priority.processes.place`); 404 when it has none.
+- `app`: the shell's `POST /api/apps/<name>/quit` for each registered app the program runs, only for a program an app the workspace may stop runs on (`oom_priority.app_registry.is_stoppable_app`, the rule the memory command's listing uses: not critical, not internal, and not sharing a critical app's program), whether the user built it or it is built in such as Files; anything else is 403. Such a built-in app is a Workspace item with a Quit button of its own. Quitting closes the app's windows and stops the program: a window left open would wake the parked app on its next request. Opening the app starts it again.
+- `browser`: the Screen service's `POST /browsers/<name>/stop`, which ends its Chromium and keeps its tabs for the next start.
 
-The workspace's own programs carry no target: nothing on the page can stop the chat app, the desktop, or a service.
+The workspace's other programs carry no target: nothing on the page can stop the chat app, the desktop, or a service.
 
 ### 4.7 Startup and failure
 
@@ -297,7 +300,7 @@ The workspace's own programs carry no target: nothing on the page can stop the c
 - `oom_priority/resource_sampler_test.py`: the stat parser; the busy-ticks sum over a fake `/proc` with a new, a gone and a reaped process; usage and per-pid shares with a fake clock and tick rate; cores from `cpu.max`, `max`, and no file; the recent file written and read back; the minute lines and the rewrite past two days; the stretch state machine (open after 60 s, not after 55 s, close with hysteresis, the 2-minute minimum, attribution with a root that exits mid-stretch); memory rolled up to its roots, largest first; the memory stretch (open after a minute at 85%, the opening event written at once, held through 82%, a dip under 80% it climbed back from counted in its figures, closed with the holders from its peak); the sampler's holders every ten minutes and a memory stretch's opening event over a fake `/proc`.
 - `oom_priority/bin/resource_sampler_test.py`: one `--once` round under a bare `python3` against a fake `/proc`, writing the recent file.
 - `oom_priority/meminfo_test.py`: the reader's cases, moved from the app's `memory_test.py`.
-- The app: `cpu_test.py` (recent file, history spans and downsampling, stretch events into plain words), `disk_test.py` (the buckets over a temporary tree, a missing bucket, the scan state), `backups_test.py` (each state from a written events file), `usage_test.py` (CPU shares rolled up by group, the System row's remainder, the stop targets, a chat's checkers by pid), `actions_test.py` (a stand-in chat app, a real process to signal, a fake supervisord socket), and `runner_test.py` for the routes and the API document.
+- The app: `cpu_test.py` (recent file, history spans and downsampling, stretch events into plain words), `disk_test.py` (the buckets over a temporary tree, a missing bucket, the scan state), `backups_test.py` (each state from a written events file), `usage_test.py` (CPU shares rolled up by group, the System row's remainder, the stop targets), and `runner_test.py` for the routes, the API document, and a stop through a stand-in chat app; the stops themselves are `oom_priority`'s `stopping_test.py`, and a chat's code helpers and tests by pid its `processes_test.py`.
 - `system/test_app_manifests.py` and `test_supervisord_layout.py` as they are, with the new program.
 
 ## 7. Later

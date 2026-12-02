@@ -359,6 +359,47 @@ def test_the_agent_and_chat_listings_carry_each_chats_busy_verdict_and_pending_t
     ]
 
 
+def test_the_tracked_agent_listing_says_what_each_agent_is_and_when_its_chat_was_last_engaged_with(
+    config: Config, tmp_path: Path
+) -> None:
+    """What the workspace memory command reads instead of running ``mngr list`` itself: each agent's kind, its title,
+    whether it is the main chat's, and the engagement clock the chat's memory priority ages on."""
+    manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    state = build_test_state(config=config, agent_manager=manager)
+    manager.note_agent_list_known()
+    seed_agent_state(manager, "agent-main", name="main", state="WAITING", labels={"user_created": "true"})
+    seed_agent_state(
+        manager,
+        "agent-trip",
+        name="trip",
+        state="WAITING",
+        labels={"user_created": "true", "display_name": "Trip plan"},
+    )
+    seed_agent_state(manager, "agent-worker", name="fix-login", state="WAITING", labels={"agent_created": "true"})
+    seed_agent_state(manager, "agent-services", name="services", state="WAITING", labels={"is_primary": "true"})
+    seed_agent_state(manager, "agent-room", name="lounge", state="WAITING", harness=HarnessType.ROOM)
+    assert manager.make_main_chat(ChatId("agent-main"))
+    before = time.time()
+    manager.record_message_sent(ChatId("agent-trip"))
+    client = create_application(state).test_client()
+    try:
+        payload = client.get("/api/agents?tracked=true").get_json()
+    finally:
+        state.shutdown()
+
+    by_id = {agent["id"]: agent for agent in payload["agents"]}
+    assert {agent_id: (agent["kind"], agent["title"], agent["is_main_chat"]) for agent_id, agent in by_id.items()} == {
+        "agent-main": ("chat", "main", True),
+        "agent-trip": ("chat", "Trip plan", False),
+        "agent-worker": ("worker", "fix-login", False),
+        "agent-services": ("primary", "services", False),
+        "agent-room": ("room", "lounge", False),
+    }
+    # Only the messaged chat has an engagement stamp; none of them has a live process to floor the others.
+    assert by_id["agent-trip"]["last_engaged_at"] >= before
+    assert [agent_id for agent_id, agent in by_id.items() if agent["last_engaged_at"] is not None] == ["agent-trip"]
+
+
 def test_the_tracked_agent_listing_waits_for_the_agent_list(config: Config) -> None:
     """Before the app has read its agent list, the tracked view has nothing true to say; the CLI reads the files."""
     client = create_application(build_test_state(config=config)).test_client()

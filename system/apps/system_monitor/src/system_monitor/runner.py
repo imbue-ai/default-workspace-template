@@ -22,7 +22,6 @@ anything.
 """
 
 import os
-from collections.abc import Callable
 from pathlib import Path
 
 from app_manifest.registry import SHELL_MODULE_PATHS
@@ -38,16 +37,18 @@ from imbue.app_sdk.api_schema import (
 )
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import model_response, parse_request_body
+from oom_priority import stopping
 from werkzeug.serving import run_simple
 from workspace_backups.runs import backup_events_directory
 
-from system_monitor import actions, backups, cpu, disk, memory, stats
+from system_monitor import backups, cpu, disk, memory, stats
 from system_monitor.data_types import (
     DiskResponse,
     HealthResponse,
     HistoryResponse,
     ScanResponse,
     StatsResponse,
+    StopInUseResponse,
     StopRequest,
     StopResponse,
 )
@@ -103,9 +104,6 @@ DISK_SCANNER = disk.DiskScanner(
     lambda: disk.scan(memory.disk(stats.WORKSPACE_DIR)["used"])
 )
 
-# What a Stop button's request runs (kind, id); tests put a stand-in here.
-STOP: Callable[[str, str], None] = actions.stop
-
 # What every route exchanges, which the app's API document publishes and every answer is checked against.
 ROUTE_TABLE: RouteTable = {
     ("GET", "/"): SchemalessRoute(reason="the System Monitor page, on its overview"),
@@ -128,7 +126,9 @@ ROUTE_TABLE: RouteTable = {
         ),
     ),
     ("POST", "/api/stop"): RouteModels(
-        request_model=StopRequest, response_model=StopResponse
+        request_model=StopRequest,
+        response_model=StopResponse,
+        alternate_responses=(AlternateResponse(status=409, model=StopInUseResponse),),
     ),
     ("GET", "/_static/{basename}"): SchemalessRoute(
         reason="a browser-side module the shell builds"
@@ -235,12 +235,18 @@ def start_disk_scan() -> Response:
 
 @app.route("/api/stop", methods=["POST"])
 def stop_item() -> Response:
-    """Stop what one of the breakdown's Stop buttons names: a chat's agent, a chat's code checkers, or one of the
-    user's apps; 400 for a body that names nothing, else the refusal's own status and reason."""
+    """Stop what one of the breakdown's Stop buttons names (``oom_priority.stopping``): a chat's agent, a worker, a
+    chat's code helpers or its test runs, an app's program, or a browser; 409 with ``needs_force`` for something
+    in use that was not forced, 400 for a body that names nothing, else the refusal's own status and reason."""
     body = parse_request_body(StopRequest)
     try:
-        STOP(body.kind, body.id)
-    except actions.StopRefusedError as refused:
+        # supervisord runs the app from the repo root, the main checkout whose app registry is the live one.
+        stopping.stop(body.kind, body.id, Path.cwd(), is_forced=body.force)
+    except stopping.StopNeedsForceError as in_use:
+        return model_response(
+            StopInUseResponse(detail=in_use.detail, needs_force=True), in_use.status
+        )
+    except stopping.StopRefusedError as refused:
         return model_response(ErrorResponse(detail=refused.detail), refused.status)
     return model_response(StopResponse(status="ok"))
 

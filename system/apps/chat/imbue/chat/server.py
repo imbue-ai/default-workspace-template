@@ -90,6 +90,7 @@ from imbue.chat.agent_discovery import start_agent
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
+from imbue.chat.agent_manager import agent_kind
 from imbue.chat.api_models import HarnessCatalogEntry
 from imbue.chat.api_models import HarnessCatalogsResponse
 from imbue.chat.attachments import delete_upload
@@ -2805,7 +2806,8 @@ def _discover_with_filters() -> list[AgentInfo]:
 
 
 def _list_agents_endpoint() -> Response:
-    """List all mngr-managed agents, each with its chat, whether it is busy, and its chat's pending background tasks.
+    """List all mngr-managed agents, each with its chat, whether it is busy, its chat's pending background tasks, what
+    kind of agent it is, and when its chat was last engaged with.
 
     By default a fresh discovery, under the app's agent filters: the loopback callers that wait on an
     agent's lifecycle (the evals bridge, the deployment tests) read its state from mngr itself, and see an
@@ -2818,11 +2820,16 @@ def _list_agents_endpoint() -> Response:
     if request.args.get("tracked") == "true":
         if not agent_manager.is_agent_list_known():
             return _agent_list_not_known_response()
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in agent_manager.get_agents()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in agent_manager.get_agents()
+        ]
     else:
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in _discover_with_filters()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in _discover_with_filters()
+        ]
+    main_chat_id = agent_manager.get_main_chat_id()
     items: list[AgentListItem] = []
-    for agent_id, name, state, labels in listed:
+    for agent_id, name, state, labels, harness in listed:
         busy = agent_manager.busy_state_of_agent(agent_id, labels)
         items.append(
             AgentListItem(
@@ -2832,6 +2839,10 @@ def _list_agents_endpoint() -> Response:
                 chat_id=busy.chat_id,
                 is_busy=busy.is_busy,
                 background_tasks=busy.background_tasks,
+                kind=agent_kind(labels, harness),
+                title=labels.get("display_name") or name,
+                is_main_chat=busy.chat_id == main_chat_id,
+                last_engaged_at=agent_manager.last_engaged_at_of_chat(busy.chat_id),
             )
         )
     return model_response(AgentListResponse(agents=items))
