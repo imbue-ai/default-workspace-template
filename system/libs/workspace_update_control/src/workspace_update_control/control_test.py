@@ -1067,6 +1067,8 @@ def test_starting_answers_a_chat_dispatched_moments_ago_that_has_not_recorded_it
         "chat_id": chat_id,
         # The dispatch's time, not the earlier run's start the record still holds.
         "run_started_at": _NOW - 120,
+        # A dispatch of a chat of its own started no recurrence.
+        "recurrence_id": "",
     }
     assert staged.chat_creates() == []
 
@@ -1089,6 +1091,46 @@ def test_update_now_names_the_recurrence_of_the_run_already_under_way(
         [
             {
                 **listed_agent("Updates", "RUNNING"),
+                "recurrence_id": _RECURRENCE_ID,
+            }
+        ]
+    )
+
+    answer = _start(staged)
+
+    assert (answer["outcome"], answer["recurrence_id"]) == (
+        "ALREADY_RUNNING",
+        _RECURRENCE_ID,
+    )
+
+
+def test_update_now_names_the_recurrence_of_a_dispatch_that_has_not_recorded_its_run_yet(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    chat_id = f"agent-{uuid4().hex}"
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _NOW - 86400,
+            "recurrence_id": "recurrence-agent-1",
+            "verdict": "UPDATED",
+        },
+    )
+    staged.write_state(
+        "last-dispatch.json",
+        {
+            "chat_agent_name": "Updates",
+            "chat_id": chat_id,
+            "recurrence_id": _RECURRENCE_ID,
+            "started_by": "scheduled",
+            "dispatched_at": _NOW - 120,
+        },
+    )
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates", "RUNNING", chat_id),
                 "recurrence_id": _RECURRENCE_ID,
             }
         ]
