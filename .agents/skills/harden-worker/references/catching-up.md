@@ -34,8 +34,12 @@ work stands; extend it to the new base rather than starting over.
    need nothing from you. When the reply names creations to add to the pass
    (another chat's change reached past what yours covers), add each to the
    `creations` line of your task file's frontmatter (`$TASK_FILE`), so every
-   later parse includes it, load its type's reference if no creation of that
-   type was in the pass, and harden it as part of the change.
+   later parse includes it, and harden it as part of the change. Then check
+   the load tables in the `harden-worker` skill's Step 2 again, against what
+   came in and each creation you added, and read what they now call for: the
+   type reference of a creation whose type was not in the pass, and
+   `data-and-storage.md` when what came in makes a creation fetch, work
+   through many items, capture data or keep anything on disk.
 4. **Re-run the test gate over what the catch-up changed for the pass**,
    after committing. Not over everything since `$PRE`, your branch's tip
    before the catch-up merge: in a shared workspace most of what came in is

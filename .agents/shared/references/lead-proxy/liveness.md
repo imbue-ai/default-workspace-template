@@ -5,10 +5,12 @@
 If the timeout trips without a report appearing, the worker may still be
 alive and working. Long-running stages (the test gate, large
 implementations) can legitimately exceed 30 minutes on a healthy worker.
-Before invoking the failure flow, check the worker session:
+Before invoking the failure flow, save the worker's pane to a file and read
+its last lines:
 
 ```bash
-mngr capture <WORKER_NAME> --full --no-start | tail -40
+mngr capture <WORKER_NAME> --full --no-start > /tmp/worker-pane.txt
+tail -40 /tmp/worker-pane.txt
 ```
 
 If the output shows ongoing tool use, an active spinner / "Running…" line,

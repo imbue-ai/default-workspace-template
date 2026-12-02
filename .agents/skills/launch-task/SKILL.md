@@ -200,7 +200,8 @@ report's frontmatter (`type` + `name`), deciding whether to answer a
 gate yourself vs. escalate to the user, re-arming the poll after a gate
 (the report is already archived), and acting on terminal statuses
 (`done` -> merge the worker's branch; `stuck` or 30m timeout without a
-report -> diagnose worker liveness, then surface to the user per
+report -> diagnose worker liveness per
+`.agents/shared/references/lead-proxy/liveness.md`, then surface to the user per
 `.agents/shared/references/lead-proxy/worker-failure.md` if the worker is genuinely wedged).
 
 Flow-specific substitutions when reading `lead-proxy.md`:

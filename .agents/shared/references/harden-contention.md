@@ -27,6 +27,11 @@ Three principles drive every rule below:
 - Before merge: lease, freshness, conflicts
 - Catching up a stale pass
 
+When your skill sent you here to take over a pass whose holder is gone, read
+`.agents/shared/references/harden-contention/takeover.md`; to supersede one
+whose worker is gone too, read
+`.agents/shared/references/harden-contention/supersede.md`.
+
 ## Before dispatch: one pass per creation (single-flight)
 
 At most one harden pass per creation may be in flight, under either operation
@@ -213,6 +218,6 @@ worker does, and what happens to its next `done`.
 
 A pass with no worker left to catch up (one stopped after a failure the user
 did not override, say) is superseded instead: replace it with **one** new pass
-that carries whatever work the old one left unmerged, as `supersede.md` in the
-same directory says. That work is never dropped, so read it before you destroy
-anything.
+that carries whatever work the old one left unmerged, as
+`.agents/shared/references/harden-contention/supersede.md` says. That work is
+never dropped, so read it before you destroy anything.

@@ -18,9 +18,7 @@ per creation, the checks before a merge, catching a stale pass up) and
 - The task file
 - Launching the worker
 - Polling and proxying
-- Before the merge
 - Merge, then go live by type
-- Closing the ticket
 
 ## Names and paths
 
@@ -86,8 +84,10 @@ chats:
 - The **description** names the worker (`Worker: <worker name>`), which is what
   that check's lookup of the pass's holder and worker needs.
 
-Keep the ticket's id: you close it at the end of the pass ("Closing the
-ticket"), not when the worker reports.
+Keep the ticket's id: your skill's last step closes it, once every creation in
+the pass is live, not when the worker reports. A pass that ends with nothing
+to merge (`no-update-needed`) closes it after destroying the worker, and a
+`stuck` pass leaves it open.
 
 ## The task file
 
@@ -134,45 +134,21 @@ no extra flag.
 
 ## Polling and proxying
 
-Arm the poll with your skill's `await` command, which starts it through
-`system/scripts/workspace_bare_scripts/run_in_background.py` and returns at
-once. Then end your turn; never wait on the worker any other way. The one
-reason not to end the turn is work that is already yours to do: later steps of
-a skill that invoked yours (`fetch-process-show` goes on to build its
-surfaces), or something else the user asked for. Each report arrives in your
-chat as a message that starts your next turn; handle it then.
+`lead-proxy.md` has the flow for every report. This section has what it leaves
+to a harden lead:
 
-You own this poll for as long as the worker runs, even if you reached this step
-from another skill and moved on to other work: without it, gate reports never
-reach the user and the worker deadlocks.
-
-Handle every report as `lead-proxy.md` says: the "do not interrupt more
-recent user work" rule, gate decisions, milestones, terminal statuses, and a
-poll that ends without a report. Re-arm the poll after every gate and every
-milestone. Your skill lists the gates and terminal statuses its operation
-produces. On `stuck`, follow the failure flow in
-`.agents/shared/references/lead-proxy/worker-failure.md`, which stops the
-worker and leaves the ticket open with a note. The stopped worker stays until
-the user overrides the failure, which resumes it, or a later pass over the
-same creations supersedes this one (`harden-contention/supersede.md`).
-
-The pass is non-blocking for the user: their request was already delivered
-before you dispatched, and the worker produces a quieter follow-up commit.
-
-## Before the merge
-
-Before any merge from the worker's branch (the merge on `done`, or a
-provisional milestone merge), run the three checks in `harden-contention.md`
-("Before merge: lease, freshness, conflicts"), in order:
-
-1. Wait out any foreground editing lease on an app or service in the pass.
-2. Confirm the branch is still fresh: no creation's footprint has changed since
-   the worker branched.
-3. Never resolve a conflicted merge yourself.
-
-A stale or conflicted pass goes back to its worker to catch up to your `HEAD`
-("Catching up a stale pass" there), and its next `done` comes back through
-these same checks.
+- **The names it asks for** are in "Names and paths" above: the worker, its
+  branch and the reports dir.
+- **You own the poll for as long as the worker runs**, even if you reached
+  your skill from another one and moved on to other work: without it, gate
+  reports never reach the user and the worker deadlocks. Re-arm it after every
+  gate and every milestone. End your turn once it is armed, unless work that
+  is already yours remains: later steps of a skill that invoked yours
+  (`fetch-process-show` goes on to build its surfaces), or something else the
+  user asked for.
+- **A worker stopped on `stuck` stays** until the user overrides the failure,
+  which resumes it, or a later pass over the same creations supersedes this
+  one (`.agents/shared/references/harden-contention/supersede.md`).
 
 ## Merge, then go live by type
 
@@ -207,9 +183,6 @@ live for each creation in the pass, by its type:
   reaches. A service with no program of its own (the Caretaker's check, which a
   routine runs) has nothing to restart: its next run reads the merged code.
 
-## Closing the ticket
-
-Close the ticket once every creation in the pass is live, with a summary that
-names them (`tk close "$TICKET_ID" "<what was done to> $CREATIONS -- worker
-branch merged."`). A pass that ends with nothing to merge (`no-update-needed`)
-closes it too, after destroying the worker. A `stuck` pass leaves it open.
+If this pass superseded another and its task body named branches under
+`## Carried work`, delete each one now that your branch holds its commits, as
+step 5 of `.agents/shared/references/harden-contention/supersede.md` says.

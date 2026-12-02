@@ -16,14 +16,17 @@ still there. `lead-proxy.md` below is
    `.agents/shared/references/harden-contention/supersede.md` and supersede
    the pass instead as it says, although its worker is still there. An
    update or heal pass's `creations` are the `$CREATIONS` you lead it with.
-2. Move the ticket to yourself, and say why on it:
+2. Move the ticket to yourself, and say why on it. When commits of your own
+   brought you here, the note also names them and the creations they change,
+   which may reach past the pass's own; with none of your own, leave that
+   sentence out:
 
    ```bash
    tk assign <their-ticket-id>
    ```
 
    ```bash
-   tk add-note <their-ticket-id> "Holder <holder> is gone; taken over by $MNGR_AGENT_NAME. Commits <range> also change $CREATIONS."
+   tk add-note <their-ticket-id> "Holder <holder> is gone; taken over by $MNGR_AGENT_NAME. Commits <range> also change <the creations your commits change>."
    ```
 
    Then label the worker as yours. The `lead_agent` label is how the
@@ -36,7 +39,8 @@ still there. `lead-proxy.md` below is
 
    From here you follow the dispatching skill's steps with the pass's names
    in place of the ones that skill derives: `<their-ticket-id>` is the ticket
-   it closes (its `$TICKET_ID`), and `<worker-name>` the worker whose branch
+   it closes when the pass ends (`$TICKET_ID` in `update-creation` and
+   `heal-creation`), and `<worker-name>` the worker whose branch
    (`mngr/<worker-name>`) it merges and which it destroys.
 3. Find what the worker last said. A report waiting at the task file's
    `finish_report_path` is unread, and the poll in step 4 hands it to you.
@@ -67,11 +71,13 @@ still there. `lead-proxy.md` below is
      says. A `final-creation` gate goes to the user, with a sentence saying
      it comes from an earlier check of this creation that has been waiting on
      them.
-   - A `done` was never merged: take the dispatching skill's step for `done`
-     now, to its end (Step 4 of `update-creation` and `heal-creation`): its
-     checks before merge ("Before merge: lease, freshness, conflicts" in
-     `harden-contention.md`), which catch the pass up when your commits moved
-     its base, then the merge, the go-live, and closing the ticket.
+   - A `done` was never merged: take the dispatching skill's own step for
+     `done` now, to its end. In `update-creation` and `heal-creation` that is
+     Step 4: its checks before merge ("Before merge: lease, freshness,
+     conflicts" in `harden-contention.md`), which catch the pass up when your
+     commits moved its base, then the merge, the go-live, and closing the
+     ticket. `update-self` and `migrate-workspace` each end a pass in steps of
+     their own.
    - For a `no-update-needed` or `stuck`, read `lead-proxy.md` ("Terminal
      status: act and stop polling") and handle it as it says.
 

@@ -43,7 +43,7 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 Ask only the questions whose answers change what you do next; zero is fine.
 For a choice the user has not constrained, pick the simplest conventional
 default, say it in one line and move on: build for the one person you are
-talking to and the data you have. Then a small research pass and a proposed
+talking to and the data you have, unless the task clearly implies more. Then a small research pass and a proposed
 plan, with these data specifics:
 
 For external services, load the `connect-external-service` skill first (it routes

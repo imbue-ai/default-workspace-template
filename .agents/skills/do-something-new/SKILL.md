@@ -46,7 +46,8 @@ Pick the flow that fits the ask:
   fetch or a web view. Run the same loop yourself, in this order:
   1. Ask only the questions whose answers change what you do next, in the
      user's terms; zero is fine. Default everything else to the simplest
-     choice, for one user and the data at hand, and say so in a line.
+     choice, for one user and the data at hand unless the task clearly
+     implies more, and say so in a line.
   2. A fast feasibility pass: a few minutes, enough to know the task is
      possible.
   3. Propose a small plan (the approach, and what they will see at the end)

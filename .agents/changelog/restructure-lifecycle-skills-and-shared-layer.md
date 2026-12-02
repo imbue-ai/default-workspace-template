@@ -1,6 +1,6 @@
 The lifecycle skills, the harden worker and the shared references they rest on follow the skill authoring guide, and none of `crystallize-creation`, `update-creation`, `heal-creation`, `harden-worker`, `launch-task` and `fetch-process-show` carries an exemption.
 
-- **`harden-lead.md`** (new, under `.agents/shared/references/`) holds the dispatch steps the three lifecycle skills each spelled out: names and paths, the single-flight check, what the ticket's title and description are for, the task-file fields, the launch rules, polling, the checks before a merge, and the go-live by creation type.
+- **`harden-lead.md`** (new, under `.agents/shared/references/`) holds the dispatch steps the three lifecycle skills each spelled out: names and paths, the single-flight check, what the ticket's title and description are for, the task-file fields, the launch rules, what holds for a harden lead while the worker runs, and the go-live by creation type.
 
 - **`crystallize-creation`, `update-creation`, `heal-creation`** are checklists: standing instructions, what to settle before starting, a numbered step list, each step's own commands and task-file template, and the shared section the step needs. Naming the pass is part of the step that opens its ticket, and `crystallize-creation`'s Step 1 carries the pointer to `when-to-crystallize.md` that a section restating the description used to. `update-creation`'s critical-app carve-outs moved to `references/critical-app-handoff.md`, which only a lead sent by `update-app`'s careful flow reads. Where these skills sent their reader into `update-app`'s critical-app reference, they name the `update-app` skill. Step numbers and the sections other skills cite are unchanged.
 
@@ -14,7 +14,7 @@ The lifecycle skills, the harden worker and the shared references they rest on f
 
 - **Each step says what to read before it acts.** In the lead skills, the harden worker's references and these shared references, a file a step cannot be done without is an instruction at that step ("Before you act on the poll's first message, read `lead-proxy.md`"), not a citation ("as `lead-proxy.md` says"). `update-creation` names `critical-app-handoff.md` at the top of Step 1.
 
-- **Checking whether a worker is alive** uses `mngr capture <worker> --full --no-start`, which reads the agent's pane on any harness and does not start a stopped one.
+- **Checking whether a worker is alive** uses `mngr capture <worker> --full --no-start`, which reads the agent's pane on any harness and does not start a stopped one. The pane is saved to a file and its last lines read from there: the workspace's hook refuses a pipe into `tail`, which the old `tmux capture-pane` line used.
 
 - **`launch-task`** has a numbered step list, with its guidelines above it. **`fetch-process-show`** is under the 14,000-byte cap.
 
@@ -24,6 +24,6 @@ The lifecycle skills, the harden worker and the shared references they rest on f
 
 - **Descriptions.** `crystallize-creation`, `update-creation` and `heal-creation` are in the third person, with their triggers unchanged.
 
-- **Wording.** A worker's own workers are called that, not sub-workers or siblings; a service is no longer said to have a tab; stale lines in `post-crystallize-migration.md` (a PR description, a missing `tk` list command) are corrected.
+- **Wording.** A worker's own workers are called that, not sub-workers or siblings; a service is no longer said to have a tab; stale lines in `post-crystallize-migration.md` (a PR description, a missing `tk` list command) are corrected; `type-skill.md` gives SKILL.md's limits as the guide does, 14,000 bytes and 500 body lines.
 
 The exemptions of `do-something-new`, `migrate-workspace` and `publish-template` lose the checks these shared files were the only cause of.

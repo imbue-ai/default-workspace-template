@@ -1644,7 +1644,7 @@ def await_report(
 
     Returns 0 after writing the report contents to ``out`` (default stdout);
     returns ``_AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
-    on stderr so the caller diagnoses worker liveness per lead-proxy.md rather
+    on stderr so the caller diagnoses worker liveness per lead-proxy/liveness.md rather
     than treating the timeout as a terminal failure.
 
     A collected report is *consumed*, not just printed: it is moved into
@@ -1763,7 +1763,7 @@ def await_report(
             print(
                 f"create_worker: timed out after {timeout_seconds:g}s waiting for "
                 f"{report_path}; the worker may still be alive -- diagnose liveness "
-                f"per lead-proxy.md before invoking the failure flow",
+                f"per lead-proxy/liveness.md before invoking the failure flow",
                 file=sys.stderr,
             )
             return _AWAIT_TIMEOUT_RC

@@ -23,5 +23,6 @@ worker. Four rules are yours alone.
   worker of yours left in WAITING still reads as a live worker of yours, which
   keeps you counted as busy after you have finished, while a STOPPED one does
   not.
-- **Await your workers with a shorter timeout than your own lead awaits you
-  with** (`--timeout 60m` under a lead's 90m), so yours ends inside its window.
+- **Await your workers with `--timeout 60m`**, which fits inside the 90m a
+  harden lead awaits you with. Under a lead that awaits you for less, use a
+  shorter one, so yours ends inside its window.

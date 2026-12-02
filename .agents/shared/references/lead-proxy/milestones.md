@@ -33,10 +33,12 @@ what is usable, what `## Tested` covers at that commit, and what is
 
 Before merging, read `.agents/shared/references/lead-proxy.md` ("Before a
 merge") and run its two checks, and any your skill adds to them, exactly as
-for `done`. A milestone whose merge conflicts is never resolved,
-whatever your skill: abort the merge and leave the milestone unmerged. Do not
-re-run a check `## Tested` names as passing at this commit; you may run ones
-it does not name.
+for `done`. A milestone whose merge conflicts is never resolved by hand
+and never sent back to its worker, whatever your skill: abort the merge and
+leave the milestone unmerged, unless one of your skill's checks settles that
+conflict with no choice of yours (regenerating a generated lockfile, where
+your skill has that rule). Do not re-run a check `## Tested` names as passing
+at this commit; you may run ones it does not name.
 
 Merge the **pinned sha, never the branch tip** (the tip keeps moving):
 

@@ -26,7 +26,9 @@ Resolve a conflict as a catch-up does (step 2 of "Catching up to a moved
 base", in `catching-up.md` beside this file), except that here your side is the
 newer one: the carried commits are older work to fit around what the user has
 done since. Then harden them under the whole harden contract like the rest of
-the change. Keep each one that still holds, fix one that does not, and `git
+the change, reading `data-and-storage.md` (beside this file) when a carried
+commit makes a creation fetch, work through many items, capture data or keep
+anything on disk. Keep each one that still holds, fix one that does not, and `git
 revert` one the current base has made wrong, so every carried commit ends up
 merged either way. From then on they are commits on your branch, so the scope
 file's diff and the test gate cover them with nothing extra. Your `done` report

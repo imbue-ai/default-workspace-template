@@ -190,7 +190,9 @@ a milestone's. Your skill may add checks of its own, and says where they run.
   merge itself conflicts and your skill says how a worker catches its branch
   up, `git merge --abort` and follow that rule: the worker resolves the
   conflict on its own branch and verifies the result, so the resolution lands
-  tested. With no such rule, resolve the conflict manually.
+  tested. With no such rule, resolve the conflict manually on `done`; a
+  milestone's conflicted merge is aborted and left unmerged
+  (`.agents/shared/references/lead-proxy/milestones.md`).
 
 ## Terminal status: act and stop polling
 

@@ -227,8 +227,10 @@ python3 system/scripts/workspace_bare_scripts/run_in_background.py --description
 ```
 
 Before you act on the poll's first message, read
-`.agents/shared/references/lead-proxy.md`. Handle each report as it says, and
-re-arm this poll after every gate. For an update:
+`.agents/shared/references/lead-proxy.md` and
+`.agents/shared/references/harden-lead.md` ("Polling and proxying"), which has
+the names the first asks you for. Handle each report as they say, and re-arm
+this poll after every gate. For an update:
 
 - Gates: `outline-approval` (emergent only -- the design gate) and
   `final-creation` (both). A `question` gate can arrive at any point.

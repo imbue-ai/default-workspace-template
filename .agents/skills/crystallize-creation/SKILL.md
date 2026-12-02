@@ -227,7 +227,9 @@ python3 system/scripts/workspace_bare_scripts/run_in_background.py --description
 ```
 
 Before you act on the poll's first message, read
-`.agents/shared/references/lead-proxy.md`. Handle each report as it says (gate
+`.agents/shared/references/lead-proxy.md` and
+`.agents/shared/references/harden-lead.md` ("Polling and proxying"), which has
+the names the first asks you for. Handle each report as they say (gate
 decisions, the "do not interrupt more recent user work" rule, terminal
 statuses), and re-arm this poll after every gate and every milestone. For a
 crystallize pass:
