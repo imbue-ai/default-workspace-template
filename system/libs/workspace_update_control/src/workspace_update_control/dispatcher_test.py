@@ -1603,3 +1603,30 @@ def test_a_lease_with_a_recurrence_id_is_held_only_while_an_unarchived_agent_of_
     staged.write_lease("w-1", _held_by("Updates"), recurrence_id=lease_recurrence_id)
 
     assert dispatcher.is_update_lease_held(agents, AgentEnvironment()) is is_held
+
+
+@pytest.mark.parametrize(
+    ("record", "is_closed_out"),
+    [
+        # Another recurrence's record, under the same name and start.
+        ({**_RUN_WITH_ID, "recurrence_id": "recurrence-agent-other"}, False),
+        # The run's own record, rewritten under the chat's new name and a later start.
+        (
+            {
+                **_RUN_WITH_ID,
+                "chat_agent_name": "my-updates",
+                "started_at": _IN_WINDOW + 60,
+            },
+            True,
+        ),
+    ],
+    ids=("another_recurrence", "the_same_recurrence_renamed"),
+)
+def test_a_close_out_goes_ahead_only_while_the_record_carries_its_runs_recurrence_id(
+    staged: StagedUpdateWorkspace, record: dict[str, Any], is_closed_out: bool
+) -> None:
+    staged.write_state("run.json", record)
+
+    dispatcher.close_out_run(_RUN_WITH_ID, [], AgentEnvironment())
+
+    assert len(staged.tool_calls("update_self.py")) == (1 if is_closed_out else 0)
