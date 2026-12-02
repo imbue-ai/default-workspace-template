@@ -43,16 +43,11 @@ the worker guide's Step 4b syncs it): a change to what is generated for an
 app touches neither a manifest nor a lockfile. Each command prints one JSON
 line whose `result` says what happened.
 
-1. An app the workspace's agent built before apps had records (a directory
-   under `system/apps/` that holds an `app.toml`, has no
+1. A directory under `system/apps/` that holds an `app.toml`, has no
    `system/config/apps/<name>.toml`, and is absent from the target template's
-   tree: `git cat-file -e "$TARGET_REF:system/apps/<package>/app.toml"`
-   fails) is converted with `uv run --no-sync app-install migrate <package>`,
-   after its `--dry-run`, whose output goes in your report. `migrated` moved
-   the app's routines into its directory and wrote its record, which lists
-   what the app's manifest named under `[[references]]`, skills included;
-   commit what it changed (`update-self: convert the <name> app`).
-   `unconverted` changed nothing and lists why under `problems`.
+   tree (`git cat-file -e "$TARGET_REF:system/apps/<package>/app.toml"`
+   fails) is converted first: `worker/older-workspaces.md` ("Apps from
+   before app records").
 2. `uv run --no-sync app-install regenerate`, so a change this template made
    to what is generated reaches every app; commit any file it lists under
    `changed_paths` (`update-self: regenerate the apps' program files`).
