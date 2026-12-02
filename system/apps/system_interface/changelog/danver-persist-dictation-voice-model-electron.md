@@ -1,0 +1,3 @@
+- The shell's handshake tells each page whether the Imbue Studio chrome transcribes speech for the workspace's pages (`transcribesSpeech`, embed contract version 21). The chat's dictation reads it.
+
+- The shell routes the embed contract's voice messages by the ids pages draw, where it passes the chrome's other messages to every frame: a frame's voice asks go up only from a frame on the workspace's own origin family and, for a connection, only from the frame that opened it, and each answer, which carries what a person said, goes to the frame that asked alone and never to an app registered for its type. A page whose frame loads again or whose window closes has its voice connections closed.
