@@ -115,7 +115,6 @@ Improve yourself: update this file when you find better ways to operate, add scr
 
 # Using crystallized skills
 
-- **A message that is exactly `/name`** (maybe with arguments) means: read `.agents/skills/<name>/SKILL.md` and follow it as the user's instruction, silently, replying only as the skill says. Never narrate the mechanism. (Some harnesses expand the command first; if you see the raw `/name`, the expansion is yours.)
 - **Prefer an applicable skill over reinventing**, matching descriptions by purpose, not name.
 - **Run the creation, don't redo its job.** When an app or skill already does what is asked, run it, or extend it and run it: a result made by hand beside it leaves it untested on the real case and two sources of truth.
 - **Run a skill's steps one at a time in chat.** With per-step subcommands plus `run all`, drive the subcommands and surface their results, pausing only at `[prose]` steps; `run all` is for headless or scheduled runs.
