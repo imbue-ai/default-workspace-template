@@ -2002,8 +2002,9 @@ class AgentManager:
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
     # the file reader suppresses them (Fix 1), so this is how a ledger-owned user-turn reaches the
-    # UI. Set once at composition (``set_transcript_broadcaster``) because the manager is built
-    # before the event-queue fan-out exists; ``None`` (tests) makes ledger user-turns a no-op.
+    # UI. Keyed by agent id: the app state streams to the chat whose transcript holds the agent. Set
+    # once at composition (``set_transcript_broadcaster``) because the manager is built before the
+    # event-queue fan-out exists; ``None`` (tests) makes ledger user-turns a no-op.
     _transcript_broadcaster: Callable[[str, list[dict[str, Any]]], None] | None
     # Runs a switch's append of its successor to the record and streams the chat's transcript from the switch on (the
     # app state holds the streams and the read). Set once at composition (``set_switch_publisher``); ``None`` (tests)
@@ -8769,7 +8770,7 @@ class AgentManager:
         The manager is built before the event-queue fan-out exists, so the codex ledger's live
         user-turn broadcast (Fix 1) is injected here rather than at ``build``. A codex agent's
         ledger emits each committed user-turn through :meth:`_broadcast_codex_user_turn`, which
-        routes to this. Keyed by chat id (as a string), like every transcript fan-out."""
+        routes to this. Keyed by agent id: it streams to the chat whose transcript holds the agent."""
         self._transcript_broadcaster = broadcaster
 
     def set_switch_publisher(self, publisher: Callable[[ChatId, int, Callable[[], object]], None]) -> None:
@@ -8825,13 +8826,16 @@ class AgentManager:
         (tests) so the ledger stays independently testable."""
         if self._transcript_broadcaster is None:
             return
+        # The successor a switch is still making is streamed from its switch on, from its transcript: noting the
+        # turn would keep the transcript's copy off the stream.
+        if self.transcript_chat_of_agent(agent_id) is None:
+            return
         # Recorded BEFORE the broadcast, so the file watcher's conditional suppression
         # (codex/watcher._filter_broadcast) can never race a turn the ledger is
         # mid-broadcasting into a duplicate.
         note_live_user_turn(agent_id, str(event.get("event_id", "")))
         # Every event on the wire names its agent; the ledger's copy bypasses the store's stamp.
-        # The fan-out is keyed by chat, so a page keeps its stream across a handoff.
-        self._transcript_broadcaster(str(self.chat_id_of_agent(agent_id)), [{**event, "agent_id": agent_id}])
+        self._transcript_broadcaster(agent_id, [{**event, "agent_id": agent_id}])
 
     def _model_options_for(self, agent_state: AgentStateItem) -> tuple[ModelOption, ...]:
         """The option set an agent's live identity matches against (chip-match + switch-validation).

@@ -149,6 +149,7 @@ from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
+from imbue.chat.harnesses.codex.live_user_turns import was_live_user_turn_broadcast
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
@@ -15586,6 +15587,39 @@ def test_a_recurrence_undone_before_its_commit_streams_nothing_of_its_next_agent
 
     (next_id,) = (agent_id for agent_id in streamed_chat.transcripts if agent_id != chat.chat_id)
     assert [event["event_id"] for event in streamed if event.get("agent_id") == next_id] == []
+
+
+def test_a_codex_ledgers_user_turn_reaches_the_stream_only_once_the_chats_transcript_holds_its_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ledger's copy of a user turn goes the way of every streamed event: the chat's agent's is streamed, and
+    counted as streamed so its transcript's copy is not streamed again; the next agent's, while the switch to it is
+    being made, is neither, so its transcript's copy reaches the stream with the switch."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    streamed_chat = _streamed_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat = streamed_chat.chat
+    archive = f"rename {chat.chat_id} archived-1-"
+    mngr.hold("archive", archive)
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, archive)
+        record = chat.record_store.read(chat.chat_id)
+        assert record is not None and record.handoff is not None
+        next_id = record.handoff.next_agent_id
+        for agent_id in (chat.chat_id, next_id):
+            chat.manager._broadcast_codex_user_turn(
+                agent_id, {"type": "user_message", "event_id": f"ledger-turn-of-{agent_id}", "content": "hi"}
+            )
+        streamed = _streamed_so_far(streamed_chat.stream)
+        mngr.release("archive")
+        _started(answer.result(timeout=30))
+    finally:
+        streamed_chat.state.shutdown()
+        pool.shutdown()
+
+    assert [event["event_id"] for event in streamed] == [f"ledger-turn-of-{chat.chat_id}"]
+    assert was_live_user_turn_broadcast(chat.chat_id, f"ledger-turn-of-{chat.chat_id}")
+    assert not was_live_user_turn_broadcast(next_id, f"ledger-turn-of-{next_id}")
 
 
 def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(

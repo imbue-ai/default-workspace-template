@@ -1482,8 +1482,6 @@ def build_test_state(
     # Match production: a secondary chat feeds no tray and makes no Lounge (the multiplayer spec, section 11).
     tray_feed = None if is_secondary else TrayFeed(shell=shell if shell is not None else DisconnectedShell())
     lounge = None if is_secondary else LoungeKeeper(agent_manager=manager)
-    # Match production: route the codex ledger's live user-turns onto the event fan-out.
-    manager.set_transcript_broadcaster(event_queues.broadcast_batch)
     state = ChatAppState(
         # Never the production probe: it shells out to whatever claude/codex/agy/pi this
         # machine happens to have, over the network, from any test that reaches a sign-in
@@ -1527,6 +1525,8 @@ def build_test_state(
     manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     manager.set_session_watcher_check(state.has_watcher)
     manager.set_chat_stream_ender(state.event_queues.end_streams)
+    # Match production: route the codex ledger's live user-turns onto the event fan-out.
+    manager.set_transcript_broadcaster(state.stream_agent_events)
     manager.set_switch_publisher(
         lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
     )

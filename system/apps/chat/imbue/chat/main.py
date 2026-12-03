@@ -174,11 +174,7 @@ def build_production_state(
         # Which chat each recurring chat's key names, beside the main chat's pointer.
         recurring_chats_store=FileRecurringChatsStore(path=data_dir / RECURRING_CHATS_FILENAME),
     )
-    # The codex ledger owns live user-turns; route each committed user-turn it emits onto
-    # the same per-chat event fan-out the session watchers use. Wired here (not at manager build)
-    # because the manager is constructed before its event-queue collaborator.
     event_queues = AgentEventQueues()
-    agent_manager.set_transcript_broadcaster(event_queues.broadcast_batch)
     # The shell's tray hears every message and every chat-list change from here; a secondary's are a preview's.
     tray_feed = None if is_secondary else TrayFeed(shell=shell)
     if tray_feed is not None:
@@ -243,6 +239,10 @@ def build_production_state(
     agent_manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     agent_manager.set_session_watcher_check(state.has_watcher)
     agent_manager.set_chat_stream_ender(state.event_queues.end_streams)
+    # The codex ledger owns live user-turns; route each committed user-turn it emits onto the same
+    # stream the session watchers' events take. Wired here (not at manager build) because the manager
+    # is constructed before the state that holds the streams.
+    agent_manager.set_transcript_broadcaster(state.stream_agent_events)
     agent_manager.set_switch_publisher(
         lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
     )
