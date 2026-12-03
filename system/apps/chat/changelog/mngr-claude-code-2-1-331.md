@@ -1,0 +1,1 @@
+The baked Claude model catalog and the list of Claude model ids are read from the Claude Code 2.1.331 executable. Its models, display names, aliases and fast-mode support are the same as 2.1.323's, so the model bar offers the same models.
