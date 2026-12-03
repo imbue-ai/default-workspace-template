@@ -58,7 +58,7 @@ EventSource = tuple[Path, int, int]
 _MIN_EMIT_CYCLE_INTERVAL_SECONDS: Final[float] = 0.25
 
 # How far back a reply draft is compared with the replies that landed: the latest few, so the
-# last reply of the previous turn, and the reply that landed just before a tool call, both count.
+# reply that landed just before a tool call counts.
 _LANDED_REPLIES_COMPARED: Final[int] = 3
 _LANDED_REPLY_LOOKBACK_EVENTS: Final[int] = 60
 
