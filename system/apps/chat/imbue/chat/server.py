@@ -614,9 +614,9 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent_for_send`` returns once mngr has launched the
-# session WITHOUT awaiting the daemon handshake (codex readiness is only awaited on
-# create), so the daemon needs a few more seconds before the session can connect.
+# A NOT_READY send's revive budget. ``start_agent_for_send`` waits for codex's daemon and, on a
+# local host, for its TUI to open its conversation, but goes ahead without a TUI that never does,
+# so a send can still find the agent not ready once the start returns.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
 
 
@@ -639,7 +639,7 @@ def _revive_and_retry_send(
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
     supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
     before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
-    in its session, a no-op when it is already running), then retry while the daemon comes up.
+    in its session, a no-op when it is already running), then retry while the agent comes up.
     Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
     NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
     from a retry propagates to the caller's handler like a first-attempt one.
