@@ -1,0 +1,1 @@
+The creation principles are read from `AGENTS.md`, which states them, so `build-app` step 1, `fetch-process-show` and `do-something-new` no longer open a separate file before shaping a creation. `crystallize-creation`, `harden-creation.md` and `apps/code.md` name `AGENTS.md` for the naming rule and the preserve-and-surface principle.
