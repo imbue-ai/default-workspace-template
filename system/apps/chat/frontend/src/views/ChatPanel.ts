@@ -427,10 +427,17 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
    *  transcript's own empty list, so a new chat is ready to type into at once. ``stateClass`` names
    *  the state for tests and styles; ``nodes`` are messages already on their way (a send typed while
    *  the chat is created), laid out where the transcript will put them. ``status`` is one quiet line
-   *  over an empty list saying where the chat stands; it gives way to the first message. */
-  function renderEmptyConversation(stateClass: string, nodes: m.Children[], status: string | null = null): m.Vnode {
+   *  over an empty list saying where the chat stands; it gives way to the first message. ``notice`` is a
+   *  strip above the list. */
+  function renderEmptyConversation(
+    stateClass: string,
+    nodes: m.Children[],
+    status: string | null = null,
+    notice: m.Children = null,
+  ): m.Vnode {
     const isStatusShown = status !== null && nodes.length === 0;
     return m("div", { class: `message-list-wrapper ${stateClass}` }, [
+      notice,
       isStatusShown ? m("p", { class: EMPTY_CONVERSATION_STATUS_CLASS }, status) : null,
       m("div", { class: MESSAGE_LIST_CLASS }, nodes),
     ]);
@@ -835,13 +842,12 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // An empty chat can still be busy (a compaction, a switch, a background task): the status row
         // says so in place of the ready line.
         const nodes = isAgentBusy(chatId) ? turnStatusNodes(chatId, events) : [];
-        if (historyMissingNotice !== null) {
-          return m("div", { class: "message-list-wrapper message-list-empty" }, [
-            historyMissingNotice,
-            m("div", { class: MESSAGE_LIST_CLASS }, nodes),
-          ]);
-        }
-        return renderEmptyConversation("message-list-empty", nodes, READY_STATUS);
+        return renderEmptyConversation(
+          "message-list-empty",
+          nodes,
+          historyMissingNotice === null ? READY_STATUS : null,
+          historyMissingNotice,
+        );
       }
       return m("div", { class: "message-list-wrapper" }, [
         failedReloadNotice,
