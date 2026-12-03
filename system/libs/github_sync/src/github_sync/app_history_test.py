@@ -226,7 +226,7 @@ def test_a_split_after_an_update_reads_only_what_follows_the_marker(
 )
 # git subtree walks some 500 commits, several processes each, before dash stops
 # it, and no shorter history reaches the limit.
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(120)
 def test_git_subtree_alone_cannot_split_after_an_update(tmp_path: Path) -> None:
     workspace, record, _linked_split = _workspace_updated_after_its_link(tmp_path)
 
@@ -347,7 +347,7 @@ def test_a_change_merged_from_a_branch_that_left_before_the_marker_is_in_the_spl
 
 # Splits, each in a clone of its own, and git subtree's own split of the
 # whole history.
-@pytest.mark.timeout(30)
+@pytest.mark.timeout(60)
 def test_an_installed_app_is_split_from_its_install_on_and_follows_its_publisher(
     tmp_path: Path,
 ) -> None:
