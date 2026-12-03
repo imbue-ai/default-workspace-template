@@ -27,8 +27,7 @@ logger = _loguru_logger
 SESSION_ID_HISTORY_FILENAME: Final = "claude_session_id_history"
 PROJECTS_DIRNAME: Final = "projects"
 # Listing a project dir costs a few syscalls to a stat's one, so a scan for more ids than this lists
-# each dir once rather than checking it for every id. Measured on a gVisor workspace with 3214 project
-# dirs: one id took about 1s by stat and 2.4s by listing, nine ids 6.5-8s by stat and 3-4s by listing.
+# each dir once rather than checking it for every id.
 _MAX_IDS_CHECKED_BY_STAT: Final = 2
 
 
