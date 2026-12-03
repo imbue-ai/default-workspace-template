@@ -54,8 +54,9 @@ it fails the same way on the workspace before the update or on the release
 alone, and the worker asks because neither reproduced the failure. Decide
 from what it ran. When that shows the failure comes from something the merge
 did not change (the test failing another way before the merge, or a cause
-outside the merged files that the worker names and shows), answer that the
-test is pre-existing and goes in the report as one, with that evidence.
+outside every file the merge changed, pulled-in ones included, that the
+worker names and shows), answer that the test is pre-existing and goes in the
+report as one, with that evidence.
 Otherwise answer that the failure holds: the worker fixes it or reports
 `stuck`. Where the evidence leaves it open, it holds.
 
