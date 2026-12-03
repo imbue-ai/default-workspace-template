@@ -1694,7 +1694,7 @@ out by its tags.
 
 # Tests
 cd system/apps/chat
-uv run --no-sync pytest                   # skips the browser and real_claude tests
+uv run --no-sync pytest                   # skips the browser, real_claude and real_codex tests
 uv run --no-sync pytest -m ''             # everything, as CI runs it
 uv run --no-sync pytest --no-cov -m browser   # just the browser tests
 ```
