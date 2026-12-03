@@ -138,7 +138,8 @@ def find_session_files(projects_dir: Path, session_ids: Collection[str]) -> dict
 def _names_in(directory: str) -> set[str]:
     try:
         return set(os.listdir(directory))
-    except OSError:
+    except OSError as e:
+        logger.debug("Could not list project dir {}: {}", directory, e)
         return set()
 
 
