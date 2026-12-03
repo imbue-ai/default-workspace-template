@@ -2,18 +2,24 @@ import json
 import os
 import subprocess
 from collections.abc import Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from model_calls.claude_p import run_in_own_process_group
-from model_calls.data_types import (
-    AIUsage,
-    CodexExecOutcome,
-    CodexSandboxMode,
-)
+from model_calls.data_types import AIUsage
 from model_calls.errors import ProviderCallError, ProviderTimeoutError
+
+
+class CodexSandboxMode(StrEnum):
+    """The values of ``codex exec --sandbox``."""
+
+    READ_ONLY = "read-only"
+    WORKSPACE_WRITE = "workspace-write"
+    DANGER_FULL_ACCESS = "danger-full-access"
+
 
 # codex's own sandbox cannot run inside the workspace container, which is the isolation boundary
 CODEX_TASK_SANDBOX: Final = CodexSandboxMode.DANGER_FULL_ACCESS
@@ -30,6 +36,16 @@ _ITEM_COMPLETED_EVENT: Final = "item.completed"
 _TURN_COMPLETED_EVENT: Final = "turn.completed"
 _TURN_FAILED_EVENT: Final = "turn.failed"
 _AGENT_MESSAGE_ITEM: Final = "agent_message"
+
+
+class CodexExecOutcome(BaseModel):
+    """What one ``codex exec --json`` run answered."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str = Field(description="The last agent message")
+    usage: AIUsage = Field(description="Token counts from the completed turn")
+    events: list[dict[str, object]] = Field(description="Every JSONL event, in order")
 
 
 class _CodexUsage(BaseModel):

@@ -1,14 +1,42 @@
 from collections.abc import Callable, Mapping
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
-from model_calls.data_types import (
-    AIProvider,
-    AIUsage,
-    LiteLLMReply,
-    LiteLLMRequest,
-)
+from model_calls.data_types import AIProvider, AIUsage
 from model_calls.errors import ProviderCallError, ProviderTimeoutError
+
+
+class LiteLLMRequest(BaseModel):
+    """One litellm completion, fully specified."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    model: str = Field(
+        description="The provider-prefixed model, e.g. anthropic/claude-haiku-4-5"
+    )
+    system: str = Field(description="The system prompt")
+    prompt: str = Field(description="The user prompt")
+    api_key: SecretStr = Field(description="The API key")
+    api_base: str | None = Field(
+        description="The base URL, for a proxy; None for the provider's own"
+    )
+    timeout_seconds: float = Field(description="How long the call may take")
+
+
+class LiteLLMReply(BaseModel):
+    """What one litellm completion answered."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str = Field(description="The model's answer")
+    usage: AIUsage = Field(
+        description="Token counts; input_tokens excludes cache reads and writes"
+    )
+    cost_usd: float | None = Field(
+        description="Dollars litellm prices the call at; None when unpriced"
+    )
+    raw: dict[str, object] = Field(description="The response, as litellm returned it")
+
 
 LiteLLMCaller = Callable[[LiteLLMRequest], LiteLLMReply]
 

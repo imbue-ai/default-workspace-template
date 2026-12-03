@@ -9,7 +9,7 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from model_calls.claude_p import run_in_own_process_group
-from model_calls.data_types import AgyRunOutcome, AIUsage
+from model_calls.data_types import AIUsage
 from model_calls.errors import ProviderCallError, ProviderTimeoutError
 
 _HOME_ENV_VAR: Final = "HOME"
@@ -52,6 +52,20 @@ _SCRATCH_PARENT: Final = Path("/tmp")
 _PROJECT_LINK_NAME: Final = "workspace"
 _STDERR_DETAIL_CHARS: Final = 500
 _LINE_DETAIL_CHARS: Final = 200
+
+
+class AgyRunOutcome(BaseModel):
+    """What one ``agy --output-format json`` run answered."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str = Field(description="The response")
+    usage: AIUsage = Field(
+        description="Token counts; output_tokens includes thinking tokens"
+    )
+    envelope: dict[str, object] = Field(
+        description="The JSON result agy printed, verbatim"
+    )
 
 
 class _AgyUsage(BaseModel):

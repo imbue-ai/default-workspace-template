@@ -4,11 +4,12 @@ import pytest
 
 from model_calls.codex_exec import (
     CODEX_TASK_SANDBOX,
+    CodexSandboxMode,
     codex_exec_argv,
     codex_exec_environment,
     parse_codex_exec_output,
 )
-from model_calls.data_types import AIUsage, CodexSandboxMode
+from model_calls.data_types import AIUsage
 from model_calls.errors import ProviderCallError
 
 _SUCCESS_OUTPUT = """\

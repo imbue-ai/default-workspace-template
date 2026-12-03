@@ -1,4 +1,4 @@
-"""The public API of ``model_calls.ai``, ``model_calls.data_types`` and ``model_calls.errors`` keeps everything it was frozen with."""
+"""The public API of ``model_calls.ai``, ``data_types`` and ``errors``, and the ``claude_p`` names the skill re-exports, keep everything they were frozen with."""
 
 import enum
 import inspect
@@ -6,10 +6,10 @@ from collections.abc import Callable, Mapping, Sequence
 from types import ModuleType
 from typing import Final, NamedTuple
 
-import pydantic
 import pytest
 
 import model_calls.ai
+import model_calls.claude_p
 import model_calls.data_types
 import model_calls.errors
 
@@ -31,8 +31,15 @@ def _p(name: str, kind: str, has_default: bool = False) -> _Parameter:
     return _Parameter(name, kind, has_default)
 
 
-# Each public function's parameters, in order.
-_FROZEN_FUNCTIONS: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...]]]] = {
+# Modules whose public functions and classes are all frozen; model_calls.claude_p freezes only the names the skill re-exports.
+_FULLY_FROZEN_MODULES: Final = (
+    model_calls.ai,
+    model_calls.data_types,
+    model_calls.errors,
+)
+
+# The parameters of each public function, and of each public model's or dataclass's constructor, in order.
+_FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...]]]] = {
     model_calls.ai: {
         "complete": (
             _p("prompt", _POSITIONAL),
@@ -54,94 +61,88 @@ _FROZEN_FUNCTIONS: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...]
         "list_accounts": (),
         "list_providers": (),
         "pin_anthropic_key": (_p("account", _POSITIONAL, True),),
-        "resolve_anthropic_pin_account": (
-            _p("account", _POSITIONAL),
-            _p("root", _POSITIONAL),
-        ),
-        "pin_anthropic_key_of_account": (
-            _p("account", _POSITIONAL),
-            _p("anthropic_snapshot_path", _KEYWORD),
-        ),
-        "complete_on_account": (
-            _p("prompt", _POSITIONAL),
-            _p("system", _KEYWORD),
-            _p("model", _KEYWORD),
-            _p("account", _KEYWORD),
-            _p("credential", _KEYWORD),
-            _p("timeout_seconds", _KEYWORD),
-            _p("litellm_caller", _KEYWORD),
-        ),
-        "run_task_on_account": (
-            _p("prompt", _POSITIONAL),
-            _p("instructions", _KEYWORD),
-            _p("model", _KEYWORD),
-            _p("account", _KEYWORD),
-            _p("credential", _KEYWORD),
-            _p("working_dir", _KEYWORD),
-            _p("timeout_seconds", _KEYWORD),
-        ),
-        "ai_result_from_claude": (
-            _p("result", _POSITIONAL),
-            _p("account", _KEYWORD),
-            _p("model", _KEYWORD),
+    },
+    model_calls.data_types: {
+        "AIAccountListing": (
+            _p("account_id", _KEYWORD),
+            _p("lane", _KEYWORD),
+            _p("label", _KEYWORD),
+            _p("is_supported", _KEYWORD),
+            _p("is_default", _KEYWORD),
             _p("billing", _KEYWORD),
         ),
-        "ai_result_from_codex": (
-            _p("outcome", _POSITIONAL),
-            _p("account", _KEYWORD),
-            _p("model", _KEYWORD),
+        "AIProviderListing": (
+            _p("provider", _KEYWORD),
+            _p("label", _KEYWORD),
+            _p("account_id", _KEYWORD),
             _p("billing", _KEYWORD),
+            _p("is_default", _KEYWORD),
         ),
-        "ai_result_from_pi": (
-            _p("outcome", _POSITIONAL),
-            _p("account", _KEYWORD),
-            _p("model", _KEYWORD),
-            _p("billing", _KEYWORD),
+        "AIUsage": (
+            _p("input_tokens", _KEYWORD),
+            _p("output_tokens", _KEYWORD),
+            _p("cache_read_tokens", _KEYWORD, True),
+            _p("cache_write_tokens", _KEYWORD, True),
         ),
-        "ai_result_from_agy": (
-            _p("outcome", _POSITIONAL),
-            _p("account", _KEYWORD),
+        "AIResult": (
+            _p("text", _KEYWORD),
+            _p("provider", _KEYWORD),
+            _p("account_id", _KEYWORD),
             _p("model", _KEYWORD),
+            _p("usage", _KEYWORD),
             _p("billing", _KEYWORD),
+            _p("cost_usd", _KEYWORD),
+            _p("raw", _KEYWORD),
         ),
     },
-}
-
-# Each public pydantic model's fields.
-_FROZEN_MODELS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
-    model_calls.data_types: {
-        "AIAccount": frozenset({"account_id", "provider", "account_dir", "label"}),
-        "AIAccountListing": frozenset(
-            {"account_id", "lane", "label", "is_supported", "is_default", "billing"}
+    model_calls.claude_p: {
+        "claude_p_completion": (
+            _p("prompt", _POSITIONAL),
+            _p("system", _KEYWORD),
+            _p("model", _KEYWORD, True),
+            _p("strip_mngr_agent_vars", _KEYWORD, True),
+            _p("account_dir", _KEYWORD, True),
+            _p("timeout_seconds", _KEYWORD, True),
+            _p("is_prompt_text_outside_argv", _KEYWORD, True),
         ),
-        "AIProviderListing": frozenset(
-            {"provider", "label", "account_id", "billing", "is_default"}
+        "claude_p_task": (
+            _p("prompt", _POSITIONAL),
+            _p("system", _KEYWORD, True),
+            _p("append_system", _KEYWORD, True),
+            _p("model", _KEYWORD, True),
+            _p("permission_mode", _KEYWORD, True),
+            _p("strip_mngr_agent_vars", _KEYWORD, True),
+            _p("account_dir", _KEYWORD, True),
+            _p("api_credentials", _KEYWORD, True),
+            _p("cwd", _KEYWORD, True),
+            _p("timeout_seconds", _KEYWORD, True),
+            _p("is_prompt_text_outside_argv", _KEYWORD, True),
         ),
-        "AICredential": frozenset(
-            {"kind", "billing", "api_key", "api_base", "pi_provider_id"}
+        "read_workspace_ai_credentials": (
+            _p("snapshot_path", _POSITIONAL, True),
+            _p("account_dir", _KEYWORD, True),
         ),
-        "AIUsage": frozenset(
-            {"input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"}
+        "write_anthropic_env_snapshot": (
+            _p("snapshot_path", _POSITIONAL, True),
+            _p("account_dir", _KEYWORD, True),
         ),
-        "AIResult": frozenset(
-            {
-                "text",
-                "provider",
-                "account_id",
-                "model",
-                "usage",
-                "billing",
-                "cost_usd",
-                "raw",
-            }
+        "ClaudeResult": (
+            _p("text", _POSITIONAL),
+            _p("cost_usd", _POSITIONAL),
+            _p("usage", _POSITIONAL),
+            _p("raw", _POSITIONAL),
         ),
-        "CodexExecOutcome": frozenset({"text", "usage", "events"}),
-        "PiRunOutcome": frozenset({"text", "usage", "cost_usd", "events"}),
-        "AgyRunOutcome": frozenset({"text", "usage", "envelope"}),
-        "LiteLLMRequest": frozenset(
-            {"model", "system", "prompt", "api_key", "api_base", "timeout_seconds"}
+        "Usage": (
+            _p("input_tokens", _POSITIONAL),
+            _p("output_tokens", _POSITIONAL),
+            _p("cache_read_tokens", _POSITIONAL, True),
+            _p("cache_write_tokens", _POSITIONAL, True),
         ),
-        "LiteLLMReply": frozenset({"text", "usage", "cost_usd", "raw"}),
+        "WorkspaceAICredentials": (
+            _p("api_key", _POSITIONAL),
+            _p("base_url", _POSITIONAL),
+            _p("oauth_token", _POSITIONAL),
+        ),
     },
 }
 
@@ -157,19 +158,6 @@ _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
             "API_KEY": "api-key",
         },
         "AIBilling": {"SUBSCRIPTION": "subscription", "API_KEY": "api_key"},
-        "AICredentialKind": {
-            "ANTHROPIC_API_KEY": "anthropic_api_key",
-            "ANTHROPIC_SIGN_IN": "anthropic_sign_in",
-            "OPENAI_API_KEY": "openai_api_key",
-            "OPENAI_SIGN_IN": "openai_sign_in",
-            "GOOGLE_SIGN_IN": "google_sign_in",
-            "PI_KEY": "pi_key",
-        },
-        "CodexSandboxMode": {
-            "READ_ONLY": "read-only",
-            "WORKSPACE_WRITE": "workspace-write",
-            "DANGER_FULL_ACCESS": "danger-full-access",
-        },
     },
 }
 
@@ -184,6 +172,10 @@ _FROZEN_ERRORS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
         "ModelRequiredError": frozenset({"AICallError"}),
         "ProviderCallError": frozenset({"AICallError"}),
         "ProviderTimeoutError": frozenset({"AICallError", "TimeoutError"}),
+    },
+    model_calls.claude_p: {
+        "ClaudeCLIError": frozenset({"RuntimeError"}),
+        "ClaudeCLITimeoutError": frozenset({"ClaudeCLIError", "RuntimeError"}),
     },
 }
 
@@ -202,14 +194,14 @@ def _ids[T](entries: Sequence[tuple[ModuleType, str, T]]) -> list[str]:
     return [f"{module.__name__}.{name}" for module, name, _ in entries]
 
 
-def _parameters_of(function: Callable[..., object]) -> tuple[_Parameter, ...]:
+def _parameters_of(callee: Callable[..., object]) -> tuple[_Parameter, ...]:
     return tuple(
         _Parameter(
             parameter.name,
             parameter.kind.name,
             parameter.default is not inspect.Parameter.empty,
         )
-        for parameter in inspect.signature(function).parameters.values()
+        for parameter in inspect.signature(callee).parameters.values()
     )
 
 
@@ -244,36 +236,46 @@ def _breaking_changes(
     return problems
 
 
-_FUNCTION_ENTRIES: Final = _entries(_FROZEN_FUNCTIONS)
+_SIGNATURE_ENTRIES: Final = _entries(_FROZEN_SIGNATURES)
 
 
 @pytest.mark.parametrize(
-    ("module", "name", "frozen"), _FUNCTION_ENTRIES, ids=_ids(_FUNCTION_ENTRIES)
+    ("module", "name", "frozen"), _SIGNATURE_ENTRIES, ids=_ids(_SIGNATURE_ENTRIES)
 )
-def test_a_frozen_function_still_takes_every_call_it_took(
+def test_a_frozen_function_or_class_still_takes_every_call_it_took(
     module: ModuleType, name: str, frozen: tuple[_Parameter, ...]
 ) -> None:
-    function = getattr(module, name, None)
+    callee = getattr(module, name, None)
 
-    assert inspect.isfunction(function), f"{name} is gone"
-    assert _breaking_changes(frozen, _parameters_of(function)) == []
+    assert inspect.isfunction(callee) or inspect.isclass(callee), f"{name} is gone"
+    assert _breaking_changes(frozen, _parameters_of(callee)) == []
 
 
-_MODEL_ENTRIES: Final = _entries(_FROZEN_MODELS)
+def _public_definitions(module: ModuleType) -> set[str]:
+    return {
+        name
+        for name, value in vars(module).items()
+        if not name.startswith("_")
+        and (inspect.isfunction(value) or inspect.isclass(value))
+        and value.__module__ == module.__name__
+    }
+
+
+def _frozen_names(module: ModuleType) -> set[str]:
+    return {
+        *_FROZEN_SIGNATURES.get(module, {}),
+        *_FROZEN_ENUMS.get(module, {}),
+        *_FROZEN_ERRORS.get(module, {}),
+    }
 
 
 @pytest.mark.parametrize(
-    ("module", "name", "fields"), _MODEL_ENTRIES, ids=_ids(_MODEL_ENTRIES)
+    "module", _FULLY_FROZEN_MODULES, ids=[m.__name__ for m in _FULLY_FROZEN_MODULES]
 )
-def test_a_frozen_model_keeps_every_field(
-    module: ModuleType, name: str, fields: frozenset[str]
+def test_every_public_function_and_class_of_a_fully_frozen_module_is_frozen(
+    module: ModuleType,
 ) -> None:
-    model = getattr(module, name, None)
-
-    assert inspect.isclass(model) and issubclass(model, pydantic.BaseModel), (
-        f"{name} is gone"
-    )
-    assert sorted(fields - set(model.model_fields)) == []
+    assert sorted(_public_definitions(module) - _frozen_names(module)) == []
 
 
 _ENUM_ENTRIES: Final = _entries(_FROZEN_ENUMS)

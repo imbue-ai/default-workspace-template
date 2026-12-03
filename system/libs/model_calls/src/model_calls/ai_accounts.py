@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
+from enum import StrEnum
 from pathlib import Path
-from typing import Final, assert_never
+from typing import Final, Self, assert_never
 
 from pydantic import (
     BaseModel,
@@ -9,18 +10,17 @@ from pydantic import (
     RootModel,
     SecretStr,
     ValidationError,
+    model_validator,
 )
 
 from model_calls.claude_p import (
     minds_accounts_root,
     read_workspace_ai_credentials,
+    write_anthropic_env_snapshot,
 )
 from model_calls.data_types import (
-    AIAccount,
     AIAccountListing,
     AIBilling,
-    AICredential,
-    AICredentialKind,
     AIProvider,
     AIProviderListing,
 )
@@ -47,6 +47,75 @@ _PI_API_KEY_ENTRY_TYPE: Final = "api_key"
 _ANTHROPIC_PI_PROVIDER_ID: Final = "anthropic"
 _CLAUDE_SUBSCRIPTION_TOKEN_MARKER: Final = "sk-ant-oat"
 _NO_ACCOUNT_MESSAGE: Final = "No AI account is signed in to this workspace; sign in to one to call a model from code."
+
+
+class AICredentialKind(StrEnum):
+    """What an account holds, which decides how it is called."""
+
+    ANTHROPIC_API_KEY = "anthropic_api_key"
+    ANTHROPIC_SIGN_IN = "anthropic_sign_in"
+    OPENAI_API_KEY = "openai_api_key"
+    OPENAI_SIGN_IN = "openai_sign_in"
+    GOOGLE_SIGN_IN = "google_sign_in"
+    PI_KEY = "pi_key"
+
+
+class AIAccount(BaseModel):
+    """A signed-in account a call can run on."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    account_id: str = Field(
+        description="The account's id, which is also its folder's name"
+    )
+    provider: AIProvider = Field(
+        description="The kind of account, named by the chat lane it was added through"
+    )
+    account_dir: Path = Field(description="The account's folder")
+    label: str = Field(
+        description="The user's name for the account, else its provider's, numbered like the chat's picker, e.g. Anthropic 2"
+    )
+
+
+class AICredential(BaseModel):
+    """How an account authenticates a call, and how that call is billed."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: AICredentialKind = Field(description="What the account holds")
+    billing: AIBilling = Field(description="How a call on this credential is paid for")
+    api_key: SecretStr | None = Field(
+        description="The API key, for the API-key kinds only"
+    )
+    api_base: str | None = Field(
+        description="The base URL an Anthropic key is sent to, for a proxy"
+    )
+    pi_provider_id: str | None = Field(
+        description="pi's id of the provider the account's key is for, e.g. groq; for a pi key only"
+    )
+
+    @model_validator(mode="after")
+    def _check_fields_match_kind(self) -> Self:
+        is_api_key_kind = self.kind in (
+            AICredentialKind.ANTHROPIC_API_KEY,
+            AICredentialKind.OPENAI_API_KEY,
+        )
+        if is_api_key_kind != (self.api_key is not None):
+            raise ValueError(
+                f"a {self.kind} credential holds an API key exactly when it is a key kind"
+            )
+        if (
+            self.api_base is not None
+            and self.kind is not AICredentialKind.ANTHROPIC_API_KEY
+        ):
+            raise ValueError(f"a {self.kind} credential has no API base URL")
+        if is_api_key_kind and self.billing is not AIBilling.API_KEY:
+            raise ValueError(f"a {self.kind} credential is billed per token")
+        if (self.kind is AICredentialKind.PI_KEY) != (self.pi_provider_id is not None):
+            raise ValueError(
+                f"a {self.kind} credential names a pi provider exactly when it is a pi key"
+            )
+        return self
 
 
 class _IndexRow(BaseModel):
@@ -522,3 +591,25 @@ def read_ai_credential(
             return _read_pi_credential(account, billing=AIBilling.API_KEY)
         case _ as unreachable:
             assert_never(unreachable)
+
+
+def resolve_anthropic_pin_account(account: str | None, root: Path) -> AIAccount:
+    """The named account, else the one a ``provider="anthropic"`` call runs on."""
+    if account is not None:
+        return resolve_ai_account(account, root)
+    return resolve_provider_account(AIProvider.ANTHROPIC, root)
+
+
+def pin_anthropic_key_of_account(
+    account: AIAccount, *, anthropic_snapshot_path: str
+) -> str:
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=anthropic_snapshot_path
+    )
+    if credential.kind is not AICredentialKind.ANTHROPIC_API_KEY:
+        raise NoUsableAccountError(
+            f"The account {account.label} is not an Anthropic account with an API key; there is no key to pin."
+        )
+    return write_anthropic_env_snapshot(
+        anthropic_snapshot_path, account_dir=str(account.account_dir)
+    )

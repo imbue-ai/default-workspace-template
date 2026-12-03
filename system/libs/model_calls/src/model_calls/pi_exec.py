@@ -9,7 +9,7 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from model_calls.claude_p import run_in_own_process_group
-from model_calls.data_types import AIUsage, PiRunOutcome
+from model_calls.data_types import AIUsage
 from model_calls.errors import ProviderCallError, ProviderTimeoutError
 
 PI_AGENT_DIR_ENV_VAR: Final = "PI_CODING_AGENT_DIR"
@@ -86,6 +86,21 @@ _CREDENTIAL_ENVIRONMENT_VARIABLES: Final = frozenset(
 _STRIPPED_ENVIRONMENT_VARIABLES: Final = _CREDENTIAL_ENVIRONMENT_VARIABLES | {
     "MNGR_AGENT_STATE_DIR"
 }
+
+
+class PiRunOutcome(BaseModel):
+    """What one ``pi --mode json`` run answered."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str = Field(description="The last assistant message's text")
+    usage: AIUsage = Field(
+        description="Token counts summed over every assistant message"
+    )
+    cost_usd: float = Field(
+        description="Dollars pi priced the run at, summed over every assistant message"
+    )
+    events: list[dict[str, object]] = Field(description="Every JSONL event, in order")
 
 
 class _PiCost(BaseModel):

@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from model_calls.ai_accounts import (
+    AIAccount,
+    AICredentialKind,
     accounts_root,
     list_ai_accounts,
     list_ai_providers,
@@ -12,13 +14,7 @@ from model_calls.ai_accounts import (
     resolve_ai_account,
     resolve_provider_account,
 )
-from model_calls.data_types import (
-    AIAccount,
-    AIBilling,
-    AICredentialKind,
-    AIProvider,
-    AIProviderListing,
-)
+from model_calls.data_types import AIBilling, AIProvider, AIProviderListing
 from model_calls.errors import (
     NoUsableAccountError,
     UnsupportedProviderError,
