@@ -1,12 +1,10 @@
 [project]
 name = "use-ai-integration-skill"
 version = "0.1.0"
-description = "Calls a model through the workspace's signed-in AI accounts"
+description = "The claude -p runner's names under the skill's package, for code that imports them from here"
 requires-python = ">=3.12"
 dependencies = [
-    "litellm>=1.88.1",
-    "openai>=2",
-    "pydantic>=2",
+    "model-calls",
 ]
 
 [build-system]

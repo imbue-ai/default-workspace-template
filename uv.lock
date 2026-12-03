@@ -53,6 +53,7 @@ members = [
     "launch-task-skill",
     "migrate-workspace-skill",
     "mngr-cli-contract",
+    "model-calls",
     "notify-user-skill",
     "onboarding-activity",
     "onboarding-checklist",
@@ -2543,6 +2544,31 @@ requires-dist = [
 dev = [{ name = "ty", specifier = "==0.0.87" }]
 
 [[package]]
+name = "model-calls"
+version = "0.1.0"
+source = { editable = "system/libs/model_calls" }
+dependencies = [
+    { name = "litellm" },
+    { name = "openai" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "litellm", specifier = ">=1.88.1" },
+    { name = "openai", specifier = ">=2" },
+    { name = "pydantic", specifier = ">=2" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==0.0.87" }]
+
+[[package]]
 name = "multidict"
 version = "6.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -4755,17 +4781,11 @@ name = "use-ai-integration-skill"
 version = "0.1.0"
 source = { editable = ".agents/skills/use-ai-integration/python" }
 dependencies = [
-    { name = "litellm" },
-    { name = "openai" },
-    { name = "pydantic" },
+    { name = "model-calls" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "litellm", specifier = ">=1.88.1" },
-    { name = "openai", specifier = ">=2" },
-    { name = "pydantic", specifier = ">=2" },
-]
+requires-dist = [{ name = "model-calls", editable = "system/libs/model_calls" }]
 
 [[package]]
 name = "watchdog"
