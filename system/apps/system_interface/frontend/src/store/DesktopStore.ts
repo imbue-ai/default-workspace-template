@@ -240,7 +240,8 @@ export interface DesktopApi {
    *  the backdrop size their client arranged it in. */
   fetchOwnerPlacements(desktopId: string): Promise<OwnerLayout>;
   savePlacements(desktopId: string, request: PlacementsSaveRequest): Promise<string | null>;
-  arriveClient(clientId: string): Promise<ClientArrival>;
+  /** This page's arrival at the shell: where its client lands, with a desktop seeded for a visitor who has none. */
+  arrive(): Promise<ClientArrival>;
   fetchClients(): Promise<ClientRecord[]>;
   /** Record what this client's phone layout shows: a window, or the home grid for null. */
   recordShown(clientId: string, windowId: string | null): Promise<ClientRecord>;
@@ -1315,7 +1316,7 @@ export class DesktopStore {
     // The arrival comes first: it may seed a desktop for this user, which the inventory read then includes.
     let arrival: ClientArrival | null;
     try {
-      arrival = await this.deps.api.arriveClient(this.deps.clientId);
+      arrival = await this.deps.api.arrive();
     } catch (error) {
       console.warn("[si] the shell could not settle where this client lands", error);
       arrival = null;
@@ -1936,7 +1937,7 @@ export class DesktopStore {
   private async arriveAgain(): Promise<string | null> {
     let arrival: ClientArrival;
     try {
-      arrival = await this.deps.api.arriveClient(this.deps.clientId);
+      arrival = await this.deps.api.arrive();
     } catch (error) {
       console.warn("[si] the shell could not settle where this client lands", error);
       return null;
