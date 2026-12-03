@@ -157,8 +157,11 @@ def test_the_raw_copy_search_finds_ids_wherever_they_fall_including_across_a_rea
     """The raw copy runs to many megabytes and is read in chunks; an id split across two of them still counts."""
     near_start, straddling, absent = uuid4().hex, uuid4().hex, uuid4().hex
     raw_copy = tmp_path / "events.jsonl"
-    padding = "x" * ((1 << 20) - 40)
-    raw_copy.write_text(f'{{"sessionId": "{near_start}"}}\n{padding}{{"sessionId": "{straddling}"}}\n')
+    first_line = f'{{"sessionId": "{near_start}"}}\n'
+    key = '{"sessionId": "'
+    # The straddling id starts 16 bytes before the first 1 MiB read ends.
+    padding = "x" * ((1 << 20) - len(first_line) - len(key) - 16)
+    raw_copy.write_text(f'{first_line}{padding}{key}{straddling}"}}\n')
 
     assert session_ids_in_file(raw_copy, [near_start, straddling, absent]) == {near_start, straddling}
     assert session_ids_in_file(tmp_path / "missing.jsonl", [near_start]) == set()
