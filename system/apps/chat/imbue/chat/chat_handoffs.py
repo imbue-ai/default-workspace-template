@@ -60,10 +60,7 @@ from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import is_seed_entry
-from imbue.chat.chat_transcript import TranscriptSegment
-from imbue.chat.chat_transcript import agent_switch_event
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
-from imbue.chat.chat_transcript import recurrence_start_of_switch
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
@@ -538,7 +535,9 @@ class ReplacementDeps(FrozenModel):
     note_agent_created: Callable[[AgentStateItem], None]
     build_create_command: Callable[[SuccessorCreateSpec], list[str]]
     get_autocompact_state: Callable[[ChatId], ChatAutocompactState]
-    broadcast_transcript_events: Callable[[ChatId, list[dict[str, Any]]], None]
+    # Run the given append of a switch's successor to the record, then stream the chat's transcript from the switch
+    # after the retiring agent of the given seq on: the successor's events reach a chat's stream from then.
+    publish_switch: Callable[[ChatId, int, Callable[[], object]], None]
     now: Callable[[], datetime]
     sleep: Callable[[float], None]
 
@@ -793,67 +792,22 @@ class ReplacementSteps:
     def adopt_successor(
         self, chat_id: ChatId, transition_id: str, retiring: ChatAgentEntry, successor: ChatAgentEntry
     ) -> None:
-        """Make the tracked successor the chat's agent: append its entry to the record, then broadcast the event
-        that marks the switch between the two segments.
+        """Make the tracked successor the chat's agent: append its entry to the record, and publish the switch, which
+        streams the chat's transcript from the switch's marker on, the divider included where a recurrence begins.
 
         The record has to carry the switch ``transition_id`` names, with ``retiring``, closed, as its last entry.
-        Where the successor begins a recurrence the event carries its divider, decided as a read of the chat decides
-        it, from the record's agents still tracked.
         """
-        record = self._deps.update_record(
+        self._deps.publish_switch(
             chat_id,
-            transition_id,
-            lambda current: current.model_copy_update(
-                to_update(current.field_ref().agents, (*current.agents, successor))
+            retiring.seq,
+            lambda: self._deps.update_record(
+                chat_id,
+                transition_id,
+                lambda current: current.model_copy_update(
+                    to_update(current.field_ref().agents, (*current.agents, successor))
+                ),
             ),
         )
-        tracked = self._tracked_segments(record)
-        self._deps.broadcast_transcript_events(
-            chat_id,
-            [
-                agent_switch_event(
-                    chat_id,
-                    TranscriptSegment(
-                        agent_id=retiring.agent_id,
-                        harness=retiring.harness,
-                        seq=retiring.seq,
-                        recorded_event_count=retiring.final_event_count,
-                        ended_at=retiring.ended_at,
-                    ),
-                    TranscriptSegment(
-                        agent_id=successor.agent_id,
-                        harness=successor.harness,
-                        seq=successor.seq,
-                        recorded_event_count=None,
-                        ended_at=None,
-                        opening_message_id=successor.opening_message_id,
-                        opening_message=successor.opening_message,
-                        is_fresh_start=successor.is_fresh_start,
-                    ),
-                    recurrence_start_of_switch(tracked, len(tracked) - 2) if len(tracked) >= 2 else None,
-                )
-            ],
-        )
-
-    def _tracked_segments(self, record: ChatRecord) -> tuple[TranscriptSegment, ...]:
-        """The record's agents still tracked, in order, as segments that carry what their labels name."""
-        segments: list[TranscriptSegment] = []
-        for entry in record.agents:
-            agent_state = self._deps.get_agent_state(entry.agent_id)
-            if agent_state is None:
-                continue
-            segments.append(
-                TranscriptSegment(
-                    agent_id=entry.agent_id,
-                    harness=entry.harness,
-                    seq=entry.seq,
-                    recorded_event_count=entry.final_event_count,
-                    ended_at=entry.ended_at,
-                    recurrence=recurrence_membership_of_labels(entry.agent_id, agent_state.labels),
-                    started_at=entry.started_at,
-                )
-            )
-        return tuple(segments)
 
     def deliver_held_sends(self, chat_id: ChatId, transition_id: str, successor_id: str) -> None:
         """Deliver the held sends to the successor in order, then finish the switch by clearing its entry.

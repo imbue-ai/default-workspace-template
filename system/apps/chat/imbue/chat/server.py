@@ -129,6 +129,7 @@ from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import TranscriptSegment
+from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
@@ -462,6 +463,25 @@ def chat_transcript_of(state: ChatAppState, chat_id: ChatId) -> ChatTranscript |
         reader_by_agent_id,
         lambda transcript_segment: _segment_reader(state, info_by_agent_id[transcript_segment.agent_id]),
     )
+
+
+def publish_switch(
+    state: ChatAppState, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]
+) -> None:
+    """Append a switch's successor to the chat's record, then stream the chat's transcript from the switch's marker
+    on, as a read of the chat holds it: the marker, then every event of the successor's so far."""
+    state.stream_switch(chat_id, append_successor, lambda: _read_chat_from_switch(state, chat_id, retiring_seq))
+
+
+def _read_chat_from_switch(state: ChatAppState, chat_id: ChatId, retiring_seq: int) -> list[dict[str, Any]]:
+    transcript = chat_transcript_of(state, chat_id)
+    if transcript is None:
+        return []
+    offset = transcript.get_event_offset(agent_switch_event_id(chat_id, retiring_seq))
+    if offset < 0:
+        logger.warning("Chat {}: a read of it has no switch after seq {}; nothing is streamed", chat_id, retiring_seq)
+        return []
+    return transcript.get_events_at_offset(offset, transcript.get_total_event_count() - offset)
 
 
 def read_chat_tail_events(state: ChatAppState, chat_id: ChatId, limit: int) -> list[dict[str, Any]] | None:

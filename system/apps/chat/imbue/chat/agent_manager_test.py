@@ -3,6 +3,7 @@
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import threading
@@ -51,6 +52,7 @@ from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.agent_discovery import agent_state_dir
 from imbue.chat.agent_manager import AWAITING_CHAT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import FAST_ROLE_TEMPLATE
@@ -133,6 +135,7 @@ from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import FastModeMode
 from imbue.chat.chat_transcript import AGENT_SWITCH_EVENT_TYPE
+from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import read_compaction_request
 from imbue.chat.compaction_status import write_compaction_request
@@ -9552,11 +9555,12 @@ def _switched_chat(
     tmp_path: Path,
     mngr_binary: str,
     sent: list[tuple[str, str, str]],
-    switch_events: list[tuple[str, list[dict[str, Any]]]],
+    published_switches: list[tuple[str, int]],
     has_user_turn: bool = True,
 ) -> tuple[AgentManager, _KeepingRecordStore, str]:
-    """A manager over ``mngr_binary`` whose record writes and transcript broadcasts are kept, tracking one claude
-    chat filed in a project; returns it with its store and the chat's agent id."""
+    """A manager over ``mngr_binary`` whose record writes, and the switches it publishes as their chat and the
+    retiring agent's seq, are kept, tracking one claude chat filed in a project; returns it with its store and the
+    chat's agent id."""
     store = _KeepingRecordStore()
     manager = AgentManager.build(
         broadcaster,
@@ -9567,7 +9571,12 @@ def _switched_chat(
         messenger=RecordingMngrMessenger(),
     )
     manager.set_handoff_capabilities(_handoff_capabilities(sent, has_user_turn=has_user_turn))
-    manager.set_transcript_broadcaster(lambda chat_id, events: switch_events.append((chat_id, events)))
+
+    def publish_switch(chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        append_successor()
+        published_switches.append((str(chat_id), retiring_seq))
+
+    manager.set_switch_publisher(publish_switch)
     first = f"agent-{uuid4().hex}"
     seed_agent_state(
         manager,
@@ -9598,11 +9607,11 @@ def test_a_handoff_asks_mngr_for_a_rename_a_stop_and_a_create_and_writes_its_rec
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """A handoff with a summary, end to end through the manager: each mngr command with its arguments, each state
-    the record is written in, and the event the chat's stream gets between the two segments."""
+    the record is written in, and the switch published on the chat's stream between the two segments."""
     sent: list[tuple[str, str, str]] = []
-    switch_events: list[tuple[str, list[dict[str, Any]]]] = []
+    published_switches: list[tuple[str, int]] = []
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
-    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, switch_events)
+    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, published_switches)
     account = _openai_account()
     try:
         manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
@@ -9639,46 +9648,26 @@ def test_a_handoff_asks_mngr_for_a_rename_a_stop_and_a_create_and_writes_its_rec
         "Carry on in Codex",
         False,
     )
-    assert switch_events == [
-        (
-            first,
-            [
-                {
-                    "type": AGENT_SWITCH_EVENT_TYPE,
-                    "event_id": f"{first}:switch:1",
-                    "timestamp": retired.ended_at.isoformat(),
-                    "source": "chat",
-                    "agent_id": successor,
-                    "from_agent_id": first,
-                    "to_agent_id": successor,
-                    "from_harness": "claude",
-                    "to_harness": "codex",
-                    "seq": 1,
-                    "message_id": "m-1",
-                    "message": "Carry on in Codex",
-                    "is_fresh_start": False,
-                }
-            ],
-        )
-    ]
+    assert published_switches == [(first, 1)]
 
 
 def test_a_fresh_start_handoff_asks_mngr_for_the_same_commands_and_delivers_its_message_as_a_held_send(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """A handoff off an agent with no user turn differs from one with a summary only in what follows the
-    successor's adoption: no prompt, the confirming message taken off the held list, and an event that says so."""
+    successor's adoption: no prompt, the confirming message taken off the held list, and a record that says so."""
     sent: list[tuple[str, str, str]] = []
-    switch_events: list[tuple[str, list[dict[str, Any]]]] = []
+    published_switches: list[tuple[str, int]] = []
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store, first = _switched_chat(
-        broadcaster, tmp_path, mngr_binary, sent, switch_events, has_user_turn=False
+        broadcaster, tmp_path, mngr_binary, sent, published_switches, has_user_turn=False
     )
     account = _openai_account()
     try:
         manager.begin_handoff(ChatId(first), account, "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
         record = _wait_until_settled(store, ChatId(first))
-        successor = record.agents[1].agent_id
+        adopted = record.agents[1]
+        successor = adopted.agent_id
         create_line = _successor_create_line(manager, first, successor, account)
     finally:
         manager.stop()
@@ -9696,13 +9685,8 @@ def test_a_fresh_start_handoff_asks_mngr_for_the_same_commands_and_delivers_its_
         "closed+open settled",
     ]
     assert sent == [(successor, "Carry on in Codex", "m-1")]
-    ((_chat, (switch,)),) = switch_events
-    assert (switch["to_agent_id"], switch["message_id"], switch["message"], switch["is_fresh_start"]) == (
-        successor,
-        None,
-        None,
-        True,
-    )
+    assert published_switches == [(first, 1)]
+    assert (adopted.opening_message_id, adopted.opening_message, adopted.is_fresh_start) == (None, None, True)
 
 
 def test_a_handoff_whose_create_fails_is_written_as_failed_and_then_closes_its_retiring_entry(
@@ -9711,10 +9695,10 @@ def test_a_handoff_whose_create_fails_is_written_as_failed_and_then_closes_its_r
     """The failed phase is written as the create returns, while the stop beside it may still run; the retiring
     agent, archived and stopped all the same, has its entry closed once the stop is over."""
     sent: list[tuple[str, str, str]] = []
-    switch_events: list[tuple[str, list[dict[str, Any]]]] = []
+    published_switches: list[tuple[str, int]] = []
     mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
     go_path.touch()
-    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, switch_events)
+    manager, store, first = _switched_chat(broadcaster, tmp_path, mngr_binary, sent, published_switches)
     chat_id = ChatId(first)
     account = _openai_account()
 
@@ -9750,7 +9734,7 @@ def test_a_handoff_whose_create_fails_is_written_as_failed_and_then_closes_its_r
         "open failed held=0 delivered=0 prompted=False",
         "closed failed held=0 delivered=0 prompted=False",
     ]
-    assert switch_events == []
+    assert published_switches == []
 
 
 # The rebind: changing a chat's account in place (``chat_rebinds.py`` runs it; these cover the manager's side).
@@ -15368,14 +15352,14 @@ def test_a_recurrences_switch_is_broadcast_with_the_divider_a_read_draws_and_a_h
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     state = build_test_state(agent_manager=chat.manager)
-    broadcast: list[dict[str, Any]] = []
-    chat.manager.set_transcript_broadcaster(lambda chat_id, events: broadcast.extend(events))
+    stream = state.event_queues.register(str(chat.chat_id))
     try:
         _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         _wait_until_settled(chat.record_store, chat.chat_id)
         read = create_application(state).test_client().get(f"/api/chats/{chat.chat_id}/events").get_json()
         chat.manager.begin_handoff(chat.chat_id, _openai_account(), "Carry on", "m-1", HeldSendOrigin.CLIENT)
         wait_until_true(lambda: _has_settled_on_agents(chat.record_store, chat.chat_id, 3), 5, "the handoff")
+        broadcast = _streamed_so_far(stream)
     finally:
         state.shutdown()
         chat.manager.stop()
@@ -15384,6 +15368,170 @@ def test_a_recurrences_switch_is_broadcast_with_the_divider_a_read_draws_and_a_h
     assert into_the_recurrence["recurrence_start"]["recurrence"] == 2
     assert [event for event in read["events"] if event["type"] == AGENT_SWITCH_EVENT_TYPE] == [into_the_recurrence]
     assert "recurrence_start" not in inside_it
+
+
+# Long enough for a watcher to stream what its agent wrote, well past its emit cycle's least interval.
+_STREAMED_WITHIN_SECONDS: Final[float] = 2.0
+
+
+def _empty_claude_transcript_of(tmp_path: Path, agent_id: str) -> tuple[AgentInfo, Path]:
+    """Give an agent the manager finds under the host dir ``tmp_path`` an empty claude transcript; returns the agent
+    as a watcher reads it, and its session file. Every fixture transcript has the same session id, so each agent's
+    has a config dir of its own, which the env file in its state dir names."""
+    fixture_info, session_file = make_agent_fixture(tmp_path / "transcripts" / agent_id, agent_id, session_events=())
+    shutil.copytree(fixture_info.agent_state_dir, agent_state_dir(tmp_path, agent_id), dirs_exist_ok=True)
+    return fixture_info, session_file
+
+
+class _StreamedChat(FrozenModel):
+    """A chat whose agents keep claude transcripts that the app state's own watchers read, and that a page streams."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    chat: _RecurringChat
+    state: ChatAppState
+    # The manager's host dir, under which each agent's state dir is.
+    host_dir: Path
+    stream: "queue.Queue[dict[str, Any] | None]"
+    # Each agent's transcript as a watcher reads it, and its session file, by agent id.
+    transcripts: dict[str, tuple[AgentInfo, Path]]
+
+    def watch(self, agent_id: str) -> TranscriptReader:
+        """The agent's watcher, as a page or a switch builds it, its transcript made empty on first need."""
+        if agent_id not in self.transcripts:
+            self.transcripts[agent_id] = _empty_claude_transcript_of(self.host_dir, agent_id)
+        return self.state.get_or_create_watcher(self.transcripts[agent_id][0])
+
+    def write(self, agent_id: str, uuid: str, text: str) -> None:
+        """The agent writes a user turn carrying ``text`` to its transcript."""
+        _append_claude_user_message(self.transcripts[agent_id][1], uuid, text)
+
+    def read(self) -> list[dict[str, Any]]:
+        """The chat's events as a page that loads it reads them."""
+        return (
+            create_application(self.state)
+            .test_client()
+            .get(f"/api/chats/{self.chat.chat_id}/events")
+            .get_json()["events"]
+        )
+
+
+def _streamed_chat(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    *,
+    is_keyed: bool = True,
+    taken_prefix: str = "",
+    opening_acceptance_seconds: float | None = None,
+) -> _StreamedChat:
+    """A ``_recurring_chat`` (an ordinary one unless ``is_keyed``) whose agents' transcripts, empty at first, the app
+    state's watchers read, and whose stream a page has open. A send that lands is written to
+    its agent's transcript as a user turn, prefixed with ``taken_prefix``: an agent that records a message other than
+    the one sent never takes its opening message."""
+    chat = _recurring_chat(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        is_keyed=is_keyed,
+        opening_acceptance_seconds=opening_acceptance_seconds,
+    )
+    state = build_test_state(agent_manager=chat.manager)
+    streamed = _StreamedChat(
+        chat=chat,
+        state=state,
+        host_dir=tmp_path,
+        stream=state.event_queues.register(str(chat.chat_id)),
+        transcripts={chat.chat_id: _empty_claude_transcript_of(tmp_path, chat.chat_id)},
+    )
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        streamed.write(agent_info.id, f"turn-{message_id}", f"{taken_prefix}{text}")
+        return SendOutcome.OK
+
+    chat.manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: streamed.watch(agent_info.id),
+            drain_to_composer=lambda agent_info: "",
+            deliver=deliver,
+        )
+    )
+    streamed.watch(chat.chat_id)
+    return streamed
+
+
+# Long enough for a watcher to stream what its agent wrote, well past its emit cycle's least interval.
+_STREAMED_WITHIN_SECONDS: Final[float] = 2.0
+
+
+def _streamed_until(
+    stream: "queue.Queue[dict[str, Any] | None]", is_awaited: Callable[[dict[str, Any]], bool]
+) -> list[dict[str, Any]]:
+    """What the stream carries until an event ``is_awaited`` arrives, that one included, or the time runs out."""
+    received: list[dict[str, Any]] = []
+    deadline = time.monotonic() + _STREAMED_WITHIN_SECONDS
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            event = stream.get(timeout=remaining)
+        except queue.Empty:
+            break
+        if event is None:
+            break
+        received.append(event)
+        if is_awaited(event):
+            break
+    return received
+
+
+def _streamed_so_far(stream: "queue.Queue[dict[str, Any] | None]") -> list[dict[str, Any]]:
+    received: list[dict[str, Any]] = []
+    while not stream.empty():
+        event = stream.get_nowait()
+        if event is not None:
+            received.append(event)
+    return received
+
+
+def _assert_the_switch_streamed_as_read(
+    streamed: list[dict[str, Any]], read: list[dict[str, Any]], switch_id: str, successor_id: str
+) -> None:
+    """No event of the successor's is streamed before its switch, and from the switch on the stream carries what a
+    read of the chat holds, an event streamed twice counted once, as the page keeps it."""
+    streamed_ids = [event["event_id"] for event in streamed]
+    read_ids = [event["event_id"] for event in read]
+    assert switch_id in streamed_ids
+    switch_at = streamed_ids.index(switch_id)
+    assert [event["event_id"] for event in streamed[:switch_at] if event.get("agent_id") == successor_id] == []
+    assert list(dict.fromkeys(streamed_ids[switch_at:])) == read_ids[read_ids.index(switch_id) :]
+
+
+def test_an_open_stream_gets_a_recurrences_divider_before_the_first_event_of_its_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 10.1: a page streaming the chat while a recurrence starts gets the divider where a read of the
+    chat draws it, before the first event of the recurrence's agent, though that agent takes its opening message
+    before the switch to it is made."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    streamed_chat = _streamed_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat = streamed_chat.chat
+    archive = f"rename {chat.chat_id} archived-1-"
+    mngr.hold("archive", archive)
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, archive)
+        streamed = _streamed_until(streamed_chat.stream, lambda event: event.get("agent_id") != chat.chat_id)
+        mngr.release("archive")
+        next_id = _started(answer.result(timeout=30)).answer.agent_id
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        streamed += _streamed_so_far(streamed_chat.stream)
+        read = streamed_chat.read()
+    finally:
+        streamed_chat.state.shutdown()
+        pool.shutdown()
+
+    _assert_the_switch_streamed_as_read(streamed, read, agent_switch_event_id(chat.chat_id, 1), next_id)
 
 
 def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(
@@ -15397,12 +15545,14 @@ def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message
     chat.sender.written_instead[f"recurrence-{call.request_id}"] = [
         {**genuine_user_turn(call.opening_message, "turn-opening"), "timestamp": _OPENING_TAKEN_AT.isoformat()}
     ]
-    broadcast: list[dict[str, Any]] = []
-    chat.manager.set_transcript_broadcaster(lambda chat_id, events: broadcast.extend(events))
+    state = build_test_state(agent_manager=chat.manager)
+    stream = state.event_queues.register(str(chat.chat_id))
     try:
         answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
         record = _wait_until_settled(chat.record_store, chat.chat_id)
+        broadcast = _streamed_so_far(stream)
     finally:
+        state.shutdown()
         chat.manager.stop()
 
     (switch,) = (event for event in broadcast if event["type"] == AGENT_SWITCH_EVENT_TYPE)
@@ -15419,11 +15569,13 @@ def test_a_keys_second_call_broadcasts_the_switch_into_recurrence_2_and_answers_
     """Spec sections 4.1 and 10.1: the answer opens on the event the page draws the recurrence's divider on."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
-    broadcast: list[dict[str, Any]] = []
-    chat.manager.set_transcript_broadcaster(lambda chat_id, events: broadcast.extend(events))
+    state = build_test_state(agent_manager=chat.manager)
+    stream = state.event_queues.register(str(chat.chat_id))
     try:
         answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        broadcast = _streamed_so_far(stream)
     finally:
+        state.shutdown()
         chat.manager.stop()
 
     (switch,) = (event for event in broadcast if event["type"] == AGENT_SWITCH_EVENT_TYPE)

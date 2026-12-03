@@ -2005,6 +2005,10 @@ class AgentManager:
     # UI. Set once at composition (``set_transcript_broadcaster``) because the manager is built
     # before the event-queue fan-out exists; ``None`` (tests) makes ledger user-turns a no-op.
     _transcript_broadcaster: Callable[[str, list[dict[str, Any]]], None] | None
+    # Runs a switch's append of its successor to the record and streams the chat's transcript from the switch on (the
+    # app state holds the streams and the read). Set once at composition (``set_switch_publisher``); ``None`` (tests)
+    # = the append alone.
+    _switch_publisher: Callable[[ChatId, int, Callable[[], object]], None] | None
     # Hears every chat-list push beside the pages: the tray's feed to the shell. Set once at composition
     # (``set_chats_updated_listener``); ``None`` (tests, a secondary) = nobody beside the pages.
     _chats_updated_listener: Callable[[list[ChatSnapshot]], object] | None
@@ -2193,6 +2197,7 @@ class AgentManager:
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
         manager._transcript_broadcaster = None
+        manager._switch_publisher = None
         manager._chats_updated_listener = None
         manager._turn_end_listener = None
         manager._author_annotations_reader = None
@@ -2745,6 +2750,16 @@ class AgentManager:
         """The chat an agent's events belong to: the record naming it, else itself (the own-chat rule)."""
         with self._lock:
             return self._chat_id_of_agent_locked(agent_id)
+
+    def transcript_chat_of_agent(self, agent_id: str) -> ChatId | None:
+        """The chat whose transcript holds the agent's events: the record whose agents list it, else itself (the
+        own-chat rule); None for the successor a switch is still making, which a read of its chat does not hold until
+        the record appends it (``get_chat_segments``)."""
+        with self._lock:
+            record = self._record_naming_locked(agent_id)
+        if record is None:
+            return ChatId(agent_id)
+        return record.chat_id if record.entry_for(agent_id) is not None else None
 
     def _resolve_chat_locked(self, chat_id: ChatId) -> _ResolvedChat | None:
         """A chat id's members and active agent, or None for an id that names no chat.
@@ -4143,7 +4158,7 @@ class AgentManager:
             note_agent_created=self._note_agent_created,
             build_create_command=self._build_successor_create_command,
             get_autocompact_state=self.get_autocompact_state,
-            broadcast_transcript_events=self._broadcast_chat_events,
+            publish_switch=self._publish_switch,
             now=lambda: datetime.now(timezone.utc),
             monotonic=time.monotonic,
             sleep=self._pause,
@@ -4268,7 +4283,7 @@ class AgentManager:
             note_agent_created=self._note_agent_created,
             build_create_command=self._build_successor_create_command,
             get_autocompact_state=self.get_autocompact_state,
-            broadcast_transcript_events=self._broadcast_chat_events,
+            publish_switch=self._publish_switch,
             now=lambda: datetime.now(timezone.utc),
             sleep=self._pause,
             read_record=self._read_chat_record,
@@ -6073,10 +6088,11 @@ class AgentManager:
             recurrence=spec.recurrence,
         )
 
-    def _broadcast_chat_events(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
-        """Push chat-level events (the switch chip) onto the chat's transcript stream."""
-        if self._transcript_broadcaster is not None:
-            self._transcript_broadcaster(str(chat_id), events)
+    def _publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        if self._switch_publisher is None:
+            append_successor()
+            return
+        self._switch_publisher(chat_id, retiring_seq, append_successor)
 
     # Chat-level: the verbs (destroy, stop, rename, create).
 
@@ -8755,6 +8771,12 @@ class AgentManager:
         ledger emits each committed user-turn through :meth:`_broadcast_codex_user_turn`, which
         routes to this. Keyed by chat id (as a string), like every transcript fan-out."""
         self._transcript_broadcaster = broadcaster
+
+    def set_switch_publisher(self, publisher: Callable[[ChatId, int, Callable[[], object]], None]) -> None:
+        """Wire the publishing of a switch (the composition root calls this once): given the chat, the retiring
+        agent's seq and the append of the successor to the record, it runs the append and streams the chat's
+        transcript from the switch on."""
+        self._switch_publisher = publisher
 
     def set_watcher_eviction_callback(self, callback: Callable[[str], None]) -> None:
         """Wire transcript eviction (the composition root calls this once).

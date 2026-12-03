@@ -129,7 +129,7 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         note_agent_created=workspace.note_agent_created,
         build_create_command=workspace.build_create_command,
         get_autocompact_state=lambda chat_id: None,
-        broadcast_transcript_events=workspace.broadcast,
+        publish_switch=workspace.publish_switch,
         now=lambda: None,
         sleep=workspace.sleep,
         read_record=workspace.read_record,

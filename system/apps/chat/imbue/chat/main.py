@@ -59,6 +59,7 @@ from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
+from imbue.chat.server import publish_switch
 from imbue.chat.server import read_chat_tail_events
 from imbue.chat.shell_client import build_live_chat_shell_client
 from imbue.chat.state import ChatAppState
@@ -242,6 +243,9 @@ def build_production_state(
     agent_manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     agent_manager.set_session_watcher_check(state.has_watcher)
     agent_manager.set_chat_stream_ender(state.event_queues.end_streams)
+    agent_manager.set_switch_publisher(
+        lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
+    )
     # A secondary's chats are the live chat's, which works out their suggestions.
     if not is_secondary:
         install_suggestion_generator(state, build_one_shot_completion, DaemonThreadExecutor())
