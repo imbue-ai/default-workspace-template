@@ -171,10 +171,11 @@ function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuR
   return [...rows, { kind: "divider" }, ...referenceRows];
 }
 
-/** What a double click on a shortcut does in each mode, as its menu's "When double-clicked" setting names it. */
-const DOUBLE_CLICK_LABELS: Record<ShortcutMode, string> = {
-  focus: "Show the open window",
-  new: "Open a new window",
+/** What a shortcut does in each mode, as its menu names the mode: the one-off row offers the other mode's, and the
+ *  "Default" submenu lists both. */
+const SHORTCUT_MODE_LABELS: Record<ShortcutMode, string> = {
+  focus: "Open last used",
+  new: "Open new",
 };
 const SHORTCUT_MODES: readonly ShortcutMode[] = ["focus", "new"];
 
@@ -765,14 +766,14 @@ export function App(): m.Component<AppAttrs> {
       rows.push({
         kind: "action",
         key: "open-new",
-        label: `Open a new ${app.display_name} window`,
+        label: SHORTCUT_MODE_LABELS.new,
         onSelect: () => void current.runLaunch(shortcut.target.app, shortcut.target.launch, "new"),
       });
     } else if (app !== undefined && shortcut.mode === "new") {
       rows.push({
         kind: "action",
         key: "focus-last",
-        label: `Show the last ${app.display_name} window`,
+        label: SHORTCUT_MODE_LABELS.focus,
         isDisabled: recent === null,
         onSelect: () => {
           if (recent !== null) current.raiseWindow(recent.id);
@@ -783,14 +784,14 @@ export function App(): m.Component<AppAttrs> {
       { kind: "divider" },
       {
         kind: "submenu",
-        key: "double-click",
-        label: "When double-clicked",
-        value: DOUBLE_CLICK_LABELS[shortcut.mode],
+        key: "default-mode",
+        label: "Default",
+        value: SHORTCUT_MODE_LABELS[shortcut.mode],
         rows: () =>
           SHORTCUT_MODES.map((mode) => ({
             kind: "action" as const,
-            key: `double-click-${mode}`,
-            label: DOUBLE_CLICK_LABELS[mode],
+            key: `default-mode-${mode}`,
+            label: SHORTCUT_MODE_LABELS[mode],
             trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 14 })) : null,
             onSelect: () => {
               if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });

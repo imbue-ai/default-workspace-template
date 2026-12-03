@@ -2128,16 +2128,16 @@ def test_shortcut_drag_lifts_the_icon_and_sends_the_shortcut_in_its_way_aside(tm
 
 @pytest.mark.timeout(60, func_only=False)
 def test_shortcut_menu_changes_mode_and_removes(e2e_server: E2EServer, page: Page) -> None:
-    """The shortcut's menu states what a double click does, changes it from its submenu, and removes the shortcut."""
+    """The shortcut's menu states its default mode, changes it from its submenu, and removes the shortcut."""
     _land(page, e2e_server)
     shortcut = page.locator(f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]')
     shortcut.click(button="right")
-    double_click = page.locator('[data-menu-row="double-click"]')
-    expect(double_click).to_contain_text("When double-clicked")
-    expect(double_click).to_contain_text("Show the open window")
-    double_click.click()
+    default_mode = page.locator('[data-menu-row="default-mode"]')
+    expect(default_mode).to_contain_text("Default")
+    expect(default_mode).to_contain_text("Open last used")
+    default_mode.click()
     expect(page.locator('[data-menu-part="submenu"]')).to_be_visible()
-    page.locator('[data-menu-row="double-click-new"]').click()
+    page.locator('[data-menu-row="default-mode-new"]').click()
     wait_for(
         lambda: _desktop(e2e_server.base_url)["shortcuts"][0]["mode"] == "new",
         timeout=10.0,
