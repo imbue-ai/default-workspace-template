@@ -86,5 +86,5 @@ either of the two rule records under Validation.
     answer to your `question` about it and the evidence that answer rests on.
   - **Which branch of the 4c rule applied, with its evidence**: the
     clean-pull skip's three conditions, or the gate run's kept and reverted
-    fix commits (or "gate ran clean") and the architecture-gate verdicts.
+    fix commits (or "gate ran clean").
   - Any validation gap, called out honestly.

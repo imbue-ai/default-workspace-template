@@ -10,6 +10,10 @@ from imbue.chat.harnesses.claude.session_parser import _SYNTHETIC_MODEL
 from imbue.chat.harnesses.claude.session_parser import parse_line_detail
 from imbue.chat.harnesses.claude.session_parser import parse_lines
 from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.message_display import FIRST_RUN_KICKOFF_TAG
+from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_LABEL
+from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_PREFIX
+from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.harnesses.tool_output import _MAX_ECHOED_REQUEST_PROBES
 from imbue.chat.testing import anthropic_thinking_block_signature
 
@@ -348,6 +352,131 @@ def test_non_command_text_with_angle_brackets_untouched() -> None:
     events = parse_lines(lines)
     assert len(events) == 1
     assert events[0]["content"] == text
+
+
+def _pasted(text: str, paste_id: str = "2f88") -> str:
+    """``text`` between the pair of tags Claude Code records a large paste in."""
+    return f'<pasted_content id="{paste_id}">\n{text}\n</pasted_content id="{paste_id}">'
+
+
+def _pasted_while_idle(text: str) -> str:
+    """A whole message pasted into an idle Claude Code, as the ``user`` line records it."""
+    return f"\n\n{_pasted(text)}\n"
+
+
+@pytest.mark.parametrize(
+    ("recorded", "entered"),
+    [
+        pytest.param(_pasted_while_idle("line one\nline two"), "line one\nline two", id="whole-message"),
+        pytest.param(
+            "typed before \n\n" + _pasted("line one\nline two") + "\n\n typed after",
+            "typed before line one\nline two typed after",
+            id="between-typed-text",
+        ),
+        pytest.param(
+            f"\n\n{_pasted('first')}\n\n and \n\n{_pasted('second')}\n",
+            "first and second",
+            id="two-pastes-sharing-an-id",
+        ),
+        pytest.param("line one\nline two", "line one\nline two", id="short-paste-recorded-verbatim"),
+        pytest.param(
+            '\n\n<pasted_content id="2f88">\nline one\n</pasted_content id="9a01">\n',
+            '\n\n<pasted_content id="2f88">\nline one\n</pasted_content id="9a01">\n',
+            id="mismatched-ids",
+        ),
+        pytest.param(
+            'what does <pasted_content id="2f88"> mean?',
+            'what does <pasted_content id="2f88"> mean?',
+            id="tag-quoted-in-typed-text",
+        ),
+    ],
+)
+def test_a_pasted_user_message_reads_as_the_user_entered_it(recorded: str, entered: str) -> None:
+    """mngr delivers a long message as a paste, so every long message sent to a chat is recorded wrapped."""
+    events = parse_lines([_make_user_line("uuid-1", "2026-01-01T00:00:00Z", recorded)])
+    assert [event["content"] for event in events] == [entered]
+
+
+def test_a_paste_sent_mid_turn_reads_as_the_user_entered_it() -> None:
+    lines = [
+        _make_queued_command_line("uuid-q", "2026-01-01T00:00:00Z", _pasted("also add a dark mode\nand a light one"))
+    ]
+    events = parse_lines(lines)
+    assert [event["content"] for event in events] == ["also add a dark mode\nand a light one"]
+
+
+def test_a_long_pasted_message_ends_in_its_attachment_block() -> None:
+    """The bubble finds the composer's attachment block only at the very end of the content."""
+    attachment_block = "See attachment here: ![/code/uploads/3f2a/plan.png](/code/uploads/3f2a/plan.png)"
+    sent = f"{'please review the plan. ' * 50}\n\n{attachment_block}"
+    assert len(sent) >= 1024
+    events = parse_lines([_make_user_line("uuid-1", "2026-01-01T00:00:00Z", _pasted_while_idle(sent))])
+    assert events[0]["content"] == sent
+    assert "display" not in events[0]
+
+
+@pytest.mark.parametrize(
+    ("entered", "expected_display"),
+    [
+        pytest.param(
+            f"<{SEED_CONTEXT_TAG}>\nthe conversation so far\n</{SEED_CONTEXT_TAG}>\n\nand what about Tuesday?",
+            {"display": DisplayKind.PROMPT_WITH_CONTEXT, "display_body": "and what about Tuesday?"},
+            id="seed-context",
+        ),
+        pytest.param(
+            f"<{SEED_CONTEXT_TAG}>\nthe conversation so far\n</{SEED_CONTEXT_TAG}>\n\nand this?"
+            "\n\nSee attachment here: ![/code/uploads/3f2a/plan.png](/code/uploads/3f2a/plan.png)",
+            {
+                "display": DisplayKind.PROMPT_WITH_CONTEXT,
+                "display_body": "and this?"
+                "\n\nSee attachment here: ![/code/uploads/3f2a/plan.png](/code/uploads/3f2a/plan.png)",
+            },
+            id="seed-context-with-an-attachment",
+        ),
+        pytest.param(
+            f"<{FIRST_RUN_KICKOFF_TAG}>\nset the workspace up\n</{FIRST_RUN_KICKOFF_TAG}>",
+            {"display": DisplayKind.HIDDEN},
+            id="first-run-kickoff",
+        ),
+        pytest.param(
+            f'{HANDOFF_PROMPT_PREFIX}Trip planning", which another agent ran until now.',
+            {"display": DisplayKind.CHIP, "display_label": HANDOFF_PROMPT_LABEL},
+            id="handoff-prompt",
+        ),
+        pytest.param(
+            "[from: Bob] please rebase onto main",
+            {
+                "display": DisplayKind.PROMPT_WITH_CONTEXT,
+                "display_body": "please rebase onto main",
+                "author_name": "Bob",
+            },
+            id="another-persons-message",
+        ),
+    ],
+)
+def test_a_pasted_message_is_displayed_by_the_text_the_user_entered(
+    entered: str, expected_display: dict[str, str]
+) -> None:
+    """The display rules match on how a message starts and ends, which the wrapper would hide."""
+    events = parse_lines([_make_user_line("uuid-1", "2026-01-01T00:00:00Z", _pasted_while_idle(entered))])
+    assert len(events) == 1
+    assert {key: events[0].get(key) for key in expected_display} == expected_display
+
+
+def test_a_framework_message_keeps_a_paste_wrapper_it_carries() -> None:
+    """Only what the user entered is unwrapped; an ``isMeta`` message is Claude Code's own text."""
+    injected = _pasted_while_idle("line one")
+    line = json.dumps(
+        {
+            "type": "user",
+            "uuid": "uuid-m",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "isMeta": True,
+            "message": {"role": "user", "content": injected},
+        }
+    )
+    events = parse_lines([line])
+    assert [event["content"] for event in events] == [injected]
 
 
 def test_parse_conversation_sequence() -> None:

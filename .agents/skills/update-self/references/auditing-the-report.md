@@ -21,7 +21,7 @@ guide to audit one.
     shown by an empty diff against the landed merge on each side of that
     commit;
   - the gate run's own evidence: the fix commits kept or reverted, or a clean
-    run, plus the architecture-gate verdicts.
+    run.
 - **A side-picked conflict** carries the discarded-side accounting.
 - **A failing test it calls pre-existing** names the tree it also fails on,
   the workspace before the update or the release alone, or your answer to
