@@ -23,10 +23,10 @@ An app with a directory ships ``system/apps/<package>/app.toml`` (see
 ``system/libs/app_manifest`` for the schema). ``--manifest <path>`` reads it
 and copies its static fields onto the row: ``display_name``, ``description``, ``api_schema_path``, ``critical``,
 ``stop_when_no_windows``, ``uses_microphone``, ``priority``, ``program`` (default: the name), ``internal``, ``system``, ``launcher_rank``,
-``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode),
+``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode), ``seeds_shortcuts``,
 ``launch_paths`` (id, label, path, the names of the params, and ``method``, ``presets``, ``text_param``,
 ``draft_param``, ``mention_param``, and ``app_params`` when given), ``pin`` (path, and style, scope, and
-default_mode when given), ``window_closed_path``, ``message_handlers`` (type, and path or show with showing and
+default_mode when given), ``window_closed_path``, ``suggestion_settings_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
 reload_when_raised), ``keybindings`` (id, label, and default_chords), and ``theming_mode`` (the ``[theming]``
 table's mode, when the manifest has one); the icon is read from the file the manifest names, relative to the manifest.
 Every manifest field is authoritative on every call, so a re-registration with a changed manifest updates the row.
@@ -34,9 +34,9 @@ Only what is copied from files is checked here (the name rule, the icon markup,
 the value types); the manifest's other rules are the ``app_manifest`` library's
 job, applied by ``validate-manifest`` and by every reader of the registry.
 ``--name --url`` without a manifest registers rows for things with no app
-directory (owner-exec, the VM exec service, previews, isolated test servers);
-``--display-name`` gives such a row the label users read, since the raw service
-name is what the workspace falls back to.
+directory (previews, isolated test servers); ``--display-name`` gives such a
+row the label users read, since the raw service name is what the workspace
+falls back to.
 
 Icons
 -----
@@ -142,7 +142,8 @@ RESERVED_NAME_PREFIXES = ("host-", "agent-")
 # (the sole public ``/_auth/*`` origin), so no app may claim it. The rest are
 # the first label of every standalone supervisord program with a hyphen in
 # its name: an app named ``share`` would claim ``share-gateway`` as its
-# ``share-<role>`` sidecar when its footprint is computed.
+# ``share-<role>`` sidecar when its footprint is computed. ``machine`` is the
+# machine origin's row (``MACHINE_ORIGIN_NAME`` below).
 RESERVED_NAMES = frozenset(
     {
         "localhost",
@@ -155,8 +156,15 @@ RESERVED_NAMES = frozenset(
         "env",
         "github",
         "agent",
+        "machine",
     }
 )
+# The machine origin: the one row that is an origin of the share and no app. It
+# names the signed listener of the doorway that serves this workspace, which the
+# share gateway admits the workspace's owner alone to. The name is reserved, so
+# ``register`` and ``remove`` refuse it and only ``register_machine_origin`` and
+# ``remove_machine_origin`` write the row.
+MACHINE_ORIGIN_NAME = "machine"
 
 # Cap on the stored SVG markup. Generous for a hand-drawn or exported glyph
 # (icons in this repo run from a few hundred bytes to a couple of kilobytes)
@@ -194,6 +202,8 @@ _MANIFEST_STRING_KEYS = (
     "priority",
     "program",
     "window_closed_path",
+    "suggestion_settings_path",
+    "chat_message_path",
 )
 _MANIFEST_BOOL_KEYS = (
     "critical",
@@ -201,6 +211,7 @@ _MANIFEST_BOOL_KEYS = (
     "system",
     "stop_when_no_windows",
     "uses_microphone",
+    "seeds_shortcuts",
 )
 _MANIFEST_INT_KEYS = ("launcher_rank",)
 # A per-entry copier for one manifest array of tables: ``(copied, None)`` or ``(None, error)``.
@@ -232,10 +243,13 @@ _MANIFEST_OWNED_KEYS = (
     "launcher_rank",
     "default_shortcut",
     "default_shortcuts",
+    "seeds_shortcuts",
     "actions",
     "launch_paths",
     "pin",
     "window_closed_path",
+    "suggestion_settings_path",
+    "chat_message_path",
     "message_handlers",
     "keybindings",
     "theming_mode",
@@ -1172,6 +1186,21 @@ def remove(path: Path, name: str) -> None:
         _remove(path, name)
 
 
+def register_machine_origin(path: Path, url: str) -> None:
+    """Write the machine origin's row at ``url`` in the registry at ``path``, as an internal row.
+
+    The row keeps its label across calls, as every row does, so the origin's address is stable.
+    """
+    with _registry_lock(path):
+        _upsert(path, MACHINE_ORIGIN_NAME, url, internal=True)
+
+
+def remove_machine_origin(path: Path) -> None:
+    """Remove the machine origin's row from the registry at ``path``; a registry with none is a no-op."""
+    with _registry_lock(path):
+        _remove(path, MACHINE_ORIGIN_NAME)
+
+
 def main() -> None:
     logging.basicConfig(format="%(levelname)s: %(message)s")
     parser = argparse.ArgumentParser(description="Register or remove an app port")
@@ -1184,7 +1213,9 @@ def main() -> None:
         help=(
             "Path to the app's app.toml. Its name, icon, and static fields (display_name, "
             "critical, priority, program, internal, system, launcher_rank, default_shortcut, "
-            "launch_paths with their text_param, pin, window_closed_path, message_handlers, keybindings) are copied "
+            "launch_paths with their text_param, pin, window_closed_path, suggestion_settings_path, "
+            "chat_message_path, "
+            "message_handlers, keybindings) are copied "
             "onto the row on every call."
         ),
     )
