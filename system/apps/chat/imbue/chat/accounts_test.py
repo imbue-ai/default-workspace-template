@@ -273,6 +273,17 @@ def test_an_unreadable_index_raises_rather_than_returning_empty(tmp_path: Path) 
         read_index(tmp_path)
 
 
+def test_an_index_that_is_not_utf8_raises_an_account_error(tmp_path: Path) -> None:
+    """Boot degrades on an AccountError; any other error escapes it and supervisord restarts forever."""
+    _add(tmp_path, "anthropic", "Anthropic")
+    index_path(tmp_path).write_bytes(b'{"version": 2, "accounts": [\xff\xfe]}')
+
+    with pytest.raises(AccountError, match="unreadable"):
+        read_index(tmp_path)
+    with pytest.raises(AccountError, match="unreadable"):
+        reconcile(tmp_path)
+
+
 def test_discarding_an_account_keeps_its_chat_history(tmp_path: Path) -> None:
     """claude is bound by pointing CLAUDE_CONFIG_DIR at the account, and it writes its
     session transcripts inside. Removing the folder wholesale did not just stop the bound

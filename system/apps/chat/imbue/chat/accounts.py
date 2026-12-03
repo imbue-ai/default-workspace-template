@@ -185,7 +185,8 @@ def read_index(home: Path | None = None) -> AccountIndex:
         return AccountIndex()
     try:
         payload = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
+        # ValueError covers both a JSON parse error and bytes that are not UTF-8.
         raise AccountError(f"account index at {path} is unreadable: {e}") from e
     if not isinstance(payload, dict):
         raise AccountError(f"account index at {path} is not an object: {type(payload).__name__}")
