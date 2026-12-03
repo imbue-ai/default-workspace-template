@@ -82,7 +82,8 @@ either of the two rule records under Validation.
   - Any test that failed and then passed when rerun alone, here or after a 4c
     commit, as flaky.
   - Each failing test's attribution: caused by the update, or pre-existing,
-    with the tree it also fails on and why it fails there.
+    with the tree it also fails on and why it fails there, or with the lead's
+    answer to your `question` about it and the evidence that answer rests on.
   - **Which branch of the 4c rule applied, with its evidence**: the
     clean-pull skip's three conditions, or the gate run's kept and reverted
     fix commits (or "gate ran clean") and the architecture-gate verdicts.
