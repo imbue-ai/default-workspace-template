@@ -34,10 +34,12 @@ python3 system/scripts/workspace_bare_scripts/user_packages.py check --lock
 ```
 
 It names each user package with a problem and says what the problem is, and
-prints nothing when they are all sound or the workspace has none.
+prints nothing when they are all sound or the workspace has none. When it
+names one, first sync the venv if the root check did not
+(`uv sync --all-packages --frozen`): the commands that fix a package run from
+it.
 
-- A lock that is out of date: sync the venv if the root check did not (`uv
-  sync --all-packages --frozen`), relock the package with `uv run --no-sync
+- A lock that is out of date: relock the package with `uv run --no-sync
   user-package-migration relock <package>`, never by hand-editing its lock,
   and commit what it changed: the lock, and the package's `pyproject.toml`
   when it reports a pin it held to the root's.
