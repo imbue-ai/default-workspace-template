@@ -33,8 +33,8 @@ would not start once the update is applied.
 python3 system/scripts/workspace_bare_scripts/user_packages.py check --lock
 ```
 
-It prints one line for each user package with a problem, and nothing when
-they are all sound or the workspace has none.
+It names each user package with a problem and says what the problem is, and
+prints nothing when they are all sound or the workspace has none.
 
 - A lock that is out of date: sync the venv if the root check did not (`uv
   sync --all-packages --frozen`), relock the package with `uv run --no-sync
