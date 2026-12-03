@@ -1,1 +1,1 @@
-The Chat icon on the desktop no longer opens a second copy of the chat list: a double click shows the pinned chat window, the same as the launcher's "Chat" row. The chat's default shortcut is now in focus mode.
+The chat's default desktop shortcut is now in focus mode: double-clicking the Chat icon on a new desktop brings up the chat window you already have (usually the pinned one) instead of opening another copy of the chat list. Shortcuts already on a desktop keep their mode, and the icon's right-click menu still switches it to "Always open a new window".

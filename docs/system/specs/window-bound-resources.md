@@ -52,7 +52,7 @@ Recorded here so the implementation need not re-argue them.
 6. The fleet holds **one browser**.
    Closing its last window **stops** it (profile and tabs kept); `/new` brings the same browser back.
    Its profile is never deleted by the desktop; only the fleet CLI's explicit `close` deletes it.
-7. The browser shortcut and the chat shortcut are the `focus`-mode shortcuts: "show me the browser", "show me the chat"; the chat's raises its pinned window in either mode (section 3.2).
+7. The browser shortcut and the chat shortcut are the `focus`-mode shortcuts: "show me the browser", "show me the chat".
 8. An agent that wants a terminal or a browser opens a window for it, minimized, on the desktop of the client it serves; with no client connected the window is still opened, unplaced.
    The lease stays purely "who is driving".
 
@@ -75,10 +75,9 @@ The browser's launch path was relabelled "Open Browser" because it no longer alw
 
 ### 3.2 What a run does
 
-`resolveLaunchRun` keeps its modes and gains one rule, for a launch path at the app's pin path.
+`resolveLaunchRun` is unchanged.
 A `new` shortcut opens a window at the launch path with `if_present: new`, so every double click on Terminal allocates another session.
-A shortcut whose launch path is a GET at the app's pin path raises the pinned window in either mode, as the launcher's row for that path does, so a double click on Chat shows the pinned chat list and never opens a second one; its menu offers no mode to switch to.
-The `focus` browser shortcut raises this client's most recent browser window on this desktop and opens `/new` only when there is none.
+The `focus` browser and chat shortcuts raise this client's most recent window of the app on this desktop (for the chat, usually its pinned list) and open the launch path only when there is none.
 
 `workspace-layout open <app>` with no `--path` or `--launch` follows `default_shortcut.launch`, so an agent asked to "show the chat" opens the list.
 
