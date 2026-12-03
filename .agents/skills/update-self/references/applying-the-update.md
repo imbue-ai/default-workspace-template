@@ -37,9 +37,9 @@ Read its exit code:
 - **8**: the worker is gone. Take a fresh pass (`launching-the-worker.md`,
   with the same `$REF`, the lease and the run record carried over).
 - **Any other non-zero exit**: the message did not reach the worker, so do
-  not re-arm the poll on it. Check whether the worker is alive ("Diagnose
-  worker liveness" in
-  `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md`)
+  not re-arm the poll on it. Check whether the worker is alive ("A poll that
+  timed out" in
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy/liveness.md`)
   and send again. A worker that is gone takes a fresh pass.
 
 ## Landing a frontend change any other way

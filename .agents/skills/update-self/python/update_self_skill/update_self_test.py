@@ -21,7 +21,7 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 import pytest
 from oom_priority.ledger import append_shed_record
@@ -2412,10 +2412,60 @@ def _write_app(
     )
 
 
-def _finish_npm_install(node_modules: Path) -> None:
-    """Leave ``node_modules`` as a completed npm install does: holding npm's hidden lockfile."""
+def _finish_npm_install(
+    node_modules: Path, packages: Mapping[str, object] | None = None
+) -> None:
+    """Leave ``node_modules`` as a completed npm install of ``packages`` does: holding
+    npm's hidden lockfile, which records the tree it installed."""
     node_modules.mkdir(parents=True, exist_ok=True)
-    (node_modules / ".package-lock.json").write_text("{}")
+    (node_modules / ".package-lock.json").write_text(
+        json.dumps({"lockfileVersion": 3, "packages": dict(packages or {})})
+    )
+
+
+_LEFT_PAD = {
+    "node_modules/left-pad": {
+        "version": "1.3.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+    }
+}
+
+# A dependency a later release's lockfile adds.
+_QUERY_CORE = {
+    "node_modules/@tanstack/query-core": {
+        "version": "5.90.2",
+        "resolved": "https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.90.2.tgz",
+    }
+}
+
+
+def _write_npm_lockfile(
+    npm_root: Path, packages: Mapping[str, object]
+) -> None:
+    (npm_root / "package-lock.json").write_text(
+        json.dumps(
+            {"lockfileVersion": 3, "packages": {"": {"name": "system"}, **packages}}
+        )
+    )
+
+
+def _npm_ci_installs(
+    npm_root: Path, packages: Mapping[str, object]
+) -> Callable[[list[str]], None]:
+    """An ``on_command`` that makes ``npm ci`` leave a finished install of ``packages``."""
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            _finish_npm_install(npm_root / "node_modules", packages)
+
+    return install
+
+
+def _install_from_an_older_lockfile(node_modules: Path) -> None:
+    """What an earlier worker-bundle apply left: a finished install of the lockfile its
+    merge replaced."""
+    _write_npm_lockfile(node_modules.parent, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(node_modules, _LEFT_PAD)
 
 
 def _make_apply_repo(tmp_path: Path) -> Path:
@@ -4120,6 +4170,64 @@ def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
     assert _installed_asset(apply_repo) == "console.log('worker');"
 
 
+def _apply_worker_bundles_over_an_older_install(
+    apply_repo: Path, tmp_path: Path, runner: _RecordingRunner
+) -> int:
+    """Apply the worker's bundles for a merge whose lockfile added a dependency the
+    live install lacks."""
+    _install_from_an_older_lockfile(
+        apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
+    )
+    return _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+        target_ref="minds-v0.4.2",
+    )
+
+
+def test_a_worker_bundle_apply_brings_the_live_install_up_to_the_lockfile_after_landing(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # Installing the worker's bundles skips the pre-build `npm ci`, so the install
+    # catches up with the moved lockfile once the update is live and recorded, as an
+    # expendable step, and the next build in this tree has every dependency.
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    runner.on_command = _npm_ci_installs(
+        apply_repo / update_layout.NPM_ROOT_DIR, _LEFT_PAD | _QUERY_CORE
+    )
+
+    code = _apply_worker_bundles_over_an_older_install(apply_repo, tmp_path, runner)
+
+    assert code == 0
+    assert _installed_asset(apply_repo) == "console.log('worker');"
+    assert not runner.ran("npm", "run", "build")
+    assert runner.argvs_starting("npm") == [["npm", "ci"]]
+    assert runner.calls.index(["npm", "ci"]) > runner.calls.index(
+        ["uv", "run", "--no-sync", "env-converge", "upgrade"]
+    )
+    assert ["sh", "-c", "expendable-tag", "sh", "npm", "ci"] in runner.raw_calls
+
+
+def test_a_failed_install_after_landing_leaves_the_update_applied(
+    apply_repo: Path, tmp_path: Path, capsys
+) -> None:
+    # The update is live and serving the worker's bundles by then, so an install that
+    # fails (no registry, a shed) is a warning for the lead, never a rollback.
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    runner.respond(("npm", "ci"), _Result(returncode=1, stderr="npm ERR! network"))
+
+    code = _apply_worker_bundles_over_an_older_install(apply_repo, tmp_path, runner)
+
+    assert code == 0
+    assert _installed_asset(apply_repo) == "console.log('worker');"
+    err = capsys.readouterr().err
+    assert "reinstalling it failed" in err
+    assert "rolling back" not in err
+
+
 def test_a_build_into_a_tree_with_no_node_modules_installs_first(
     apply_repo: Path,
 ) -> None:
@@ -4144,6 +4252,9 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
     # The refresh is the slowest, most memory-hungry step of the apply, and shedding
     # it rolls the whole update back -- so a tree that already has its dependencies,
     # with no manifest change to act on, must not pay for it.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _write_npm_lockfile(npm_root, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
@@ -4151,6 +4262,104 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
     assert code == 0
     assert not runner.ran("npm", "ci")
     assert runner.ran("npm", "run", "build")
+
+
+def test_a_build_over_an_install_from_an_older_lockfile_installs_first(
+    apply_repo: Path,
+) -> None:
+    # A finished install can still lag its lockfile (an earlier worker-bundle apply
+    # skipped `npm ci` over a merge that added a dependency); a build over it misses
+    # that dependency.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+    runner.on_command = _npm_ci_installs(npm_root, _LEFT_PAD | _QUERY_CORE)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    # Once, before the build: the install it leaves matches, so nothing reinstalls
+    # after landing.
+    assert runner.argvs_starting("npm") == [["npm", "ci"], ["npm", "run", "build"]]
+
+
+_OLDER_LEFT_PAD = {
+    "node_modules/left-pad": {
+        "version": "1.2.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.2.0.tgz",
+    }
+}
+
+# npm skips another platform's builds, whether optional for everything or only for
+# the dev tree's optional half.
+_OTHER_PLATFORM_BUILDS = {
+    "node_modules/@esbuild/darwin-arm64": {"version": "0.25.0", "optional": True},
+    "node_modules/fsevents": {"version": "2.3.3", "devOptional": True},
+}
+
+# A dependency hoisting could not share, installed under one workspace member.
+_MEMBER_LOCAL = {
+    "apps/chat/frontend/node_modules/left-pad": {
+        "version": "1.1.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.1.0.tgz",
+    }
+}
+
+_MEMBER_LINK = {
+    "node_modules/chat-frontend": {"resolved": "apps/chat/frontend", "link": True}
+}
+
+_MEMBER_PACKAGE = {"apps/chat/frontend": {"name": "chat-frontend", "version": "0.0.0"}}
+
+
+@pytest.mark.parametrize(
+    ("lockfile", "installed", "is_stale"),
+    [
+        pytest.param(_LEFT_PAD, _LEFT_PAD, False, id="installed-from-this-lockfile"),
+        pytest.param(
+            _LEFT_PAD | _QUERY_CORE, _LEFT_PAD, True, id="lacks-an-added-dependency"
+        ),
+        pytest.param(_LEFT_PAD, _OLDER_LEFT_PAD, True, id="holds-an-older-version"),
+        pytest.param(
+            _LEFT_PAD | _OTHER_PLATFORM_BUILDS,
+            _LEFT_PAD,
+            False,
+            id="skipped-another-platforms-builds",
+        ),
+        pytest.param(
+            _LEFT_PAD | _MEMBER_LOCAL, _LEFT_PAD, True, id="lacks-a-member-local-one"
+        ),
+        pytest.param(
+            _LEFT_PAD | _MEMBER_LINK | _MEMBER_PACKAGE,
+            _LEFT_PAD | _MEMBER_LINK,
+            False,
+            id="links-the-workspace-members",
+        ),
+        # The check runs after the update has landed, where it must not raise.
+        pytest.param(
+            _LEFT_PAD,
+            {"node_modules/left-pad": "1.3.0"},
+            True,
+            id="records-an-entry-it-cannot-read",
+        ),
+        pytest.param(
+            _LEFT_PAD | {"node_modules/odd": "1.0.0"},
+            _LEFT_PAD,
+            False,
+            id="asks-for-an-entry-it-cannot-read",
+        ),
+    ],
+)
+def test_an_install_is_stale_when_it_lags_its_lockfile(
+    tmp_path: Path,
+    lockfile: Mapping[str, object],
+    installed: Mapping[str, object],
+    is_stale: bool,
+) -> None:
+    _write_npm_lockfile(tmp_path, lockfile)
+    _finish_npm_install(tmp_path / "node_modules", installed)
+
+    assert update_apply._is_npm_install_stale(tmp_path) is is_stale
 
 
 def test_a_stale_worker_bundle_falls_back_to_a_refreshed_live_build(
@@ -7050,8 +7259,10 @@ def test_the_recovery_rebuild_does_not_run_npm_ci_over_a_restored_node_modules(
     # rollback restored -- and then need a registry to get it back. This
     # workspace has never built a bundle, so recovery takes the rebuild branch
     # (there is no bundle copy to restore) with node_modules already back.
-    node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
-    node_modules.mkdir(parents=True, exist_ok=True)
+    npm_root = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR
+    node_modules = npm_root / "node_modules"
+    _write_npm_lockfile(npm_root, _LEFT_PAD)
+    _finish_npm_install(node_modules, _LEFT_PAD)
     (node_modules / "left-pad.js").write_text("restored")
     runner = _apply_runner(_FRONTEND_MANIFEST_DIFF + _FRONTEND_DIFF, unbuilt_apply_repo)
     # Only the forward build fails; recovery's rebuild of the known-good tree
@@ -7070,25 +7281,36 @@ def test_the_recovery_rebuild_does_not_run_npm_ci_over_a_restored_node_modules(
     assert (node_modules / "left-pad.js").read_text() == "restored"
 
 
+def _remove_node_modules(node_modules: Path) -> None:
+    shutil.rmtree(node_modules)
+
+
+def _empty_node_modules(node_modules: Path) -> None:
+    """What a dead `npm ci` leaves: it empties node_modules but keeps the directory."""
+    shutil.rmtree(node_modules)
+    node_modules.mkdir()
+
+
 @pytest.mark.parametrize(
-    "is_directory_left_standing",
+    "leave_install",
     [
-        pytest.param(False, id="no-node-modules"),
-        # What a dead `npm ci` leaves: it empties node_modules but keeps the directory.
-        pytest.param(True, id="emptied-by-a-dead-npm-ci"),
+        pytest.param(_remove_node_modules, id="no-node-modules"),
+        pytest.param(_empty_node_modules, id="emptied-by-a-dead-npm-ci"),
+        pytest.param(_install_from_an_older_lockfile, id="from-an-older-lockfile"),
     ],
 )
-def test_a_rollback_rebuild_into_a_tree_with_no_node_modules_installs_first(
-    unbuilt_apply_repo: Path, tmp_path: Path, is_directory_left_standing: bool
+def test_a_rollback_rebuild_into_a_tree_with_no_usable_node_modules_installs_first(
+    unbuilt_apply_repo: Path,
+    tmp_path: Path,
+    leave_install: Callable[[Path], None],
 ) -> None:
     # The forward pass installed the worker's bundles, so it never ran `npm ci`, and no
-    # manifest changed -- yet the tree has no installed node_modules. With no bundle
-    # copy to put back, recovery has to build, and a build with no dependencies dies on
-    # `tsc: not found`: an emergency instead of the clean rollback it should be.
+    # manifest changed -- yet the tree has no usable node_modules. With no bundle copy
+    # to put back, recovery has to build, and a build with no dependencies, or without
+    # one the lockfile added, dies: an emergency instead of the clean rollback it
+    # should be.
     node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
-    shutil.rmtree(node_modules)
-    if is_directory_left_standing:
-        node_modules.mkdir()
+    leave_install(node_modules)
     worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
     runner = _verifiable_runner(_FRONTEND_DIFF, unbuilt_apply_repo)
     runner.respond(
@@ -9345,12 +9567,13 @@ def _apply_keeping_the_rollback_point(
     runner: _RecordingRunner,
     repo_root: Path,
     pass_scope: Sequence[update_apply.PassCreation] = (),
+    worker_bundles: dict[str, str] | None = None,
 ) -> int:
     return update_apply.apply_update(
         _MERGE_REF,
         repo_root,
         ff_only=False,
-        worker_bundles=None,
+        worker_bundles=worker_bundles,
         target_ref=None,
         runner=runner,
         http=_FakeHttp(_all_healthy),
@@ -9394,6 +9617,37 @@ def test_an_apply_keeps_its_rollback_point_only_when_asked(apply_repo: Path) -> 
     # The next apply, kept or not, replaces the point: the old record and copies are gone.
     assert _rollback_point(apply_repo) is None
     assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+
+
+def test_a_kept_rollback_point_is_offered_only_once_the_install_has_caught_up(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # The record is what lets a rollback start, and a rollback restoring node_modules
+    # while `npm ci` rewrites them would leave a mixed tree, so the install catches up
+    # with the moved lockfile before the record is written.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    is_point_offered_during_install: list[bool] = []
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            is_point_offered_during_install.append(
+                _rollback_point(apply_repo) is not None
+            )
+            _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
+
+    runner.on_command = install
+
+    code = _apply_keeping_the_rollback_point(
+        runner,
+        apply_repo,
+        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+    )
+
+    assert code == 0
+    assert is_point_offered_during_install == [False]
+    assert _rollback_point(apply_repo) is not None
 
 
 def test_the_record_names_every_critical_app_the_apply_touched(
