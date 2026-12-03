@@ -161,7 +161,8 @@ with the update), the way that reference reruns one on the tree before a
 change. A test that fails the same way on either tree is pre-existing: the
 merge did not cause it, and it does not hold back a `done`. Any other failing
 test does, one you believe the merge did not cause included: that one is a
-`question` (the worker guide's Step 6).
+`question` (the worker guide's Step 6), and the lead's answer says whether it
+is pre-existing.
 
 mngr's own suite runs in its repo, not here.
 

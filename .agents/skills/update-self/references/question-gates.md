@@ -48,6 +48,17 @@ more coverage, never less (for 4d, a restart). A `select-tests` output is not
 silence: what it printed for a commit is that commit's whole gate.
 Escalate to the user only if it contains a real question of their intent.
 
+**A failing test the worker believes the merge did not cause** is a 4b
+question too. Its rule: a failing test holds back the worker's `done` unless
+it fails the same way on the workspace before the update or on the release
+alone, and the worker asks because neither reproduced the failure. Decide
+from what it ran. When that shows the failure comes from something the merge
+did not change (the test failing another way before the merge, or a cause
+outside the merged files that the worker names and shows), answer that the
+test is pre-existing and goes in the report as one, with that evidence.
+Otherwise answer that the failure holds: the worker fixes it or reports
+`stuck`. Where the evidence leaves it open, it holds.
+
 ## 3. A gate command shed for memory
 
 The worker is asking for room to rerun. Before you free it, read
