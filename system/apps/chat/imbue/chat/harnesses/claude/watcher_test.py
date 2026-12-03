@@ -1715,6 +1715,22 @@ def test_missing_history_clears_once_the_session_file_is_back(tmp_path: Path) ->
     assert not watcher.is_history_missing()
 
 
+def test_a_raw_copy_that_cannot_be_read_is_searched_again_on_the_next_read(tmp_path: Path) -> None:
+    """A failed search says nothing about the session, so it must not settle it as never written."""
+    deleted = uuid4().hex
+    watcher = _deleted_history_agent(tmp_path, [deleted], [deleted])
+    raw_copy = tmp_path / "agent_state" / "logs" / "claude_transcript" / "events.jsonl"
+    content = raw_copy.read_text()
+    raw_copy.unlink()
+    raw_copy.mkdir()
+    watcher.get_all_events()
+    assert not watcher.is_history_missing()
+
+    raw_copy.rmdir()
+    raw_copy.write_text(content)
+    assert watcher.is_history_missing()
+
+
 def test_a_session_filed_under_the_work_dir_is_found_as_soon_as_it_lands_while_its_scan_is_backed_off(
     tmp_path: Path,
 ) -> None:

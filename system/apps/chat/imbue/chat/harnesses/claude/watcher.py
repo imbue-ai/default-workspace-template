@@ -375,10 +375,17 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
                 for session_id in self._scan_missed_session_ids
                 if session_id not in self._is_deleted_by_session
             ]
-        in_raw_copy = session_ids_in_file(self._agent_state_dir / RAW_TRANSCRIPT_RELATIVE_PATH, unchecked)
+        raw_copy = self._agent_state_dir / RAW_TRANSCRIPT_RELATIVE_PATH
+        try:
+            in_raw_copy: set[str] | None = session_ids_in_file(raw_copy, unchecked)
+        except OSError as e:
+            # Nothing is recorded, so the next read checks these sessions again.
+            logger.warning("Could not search {} for deleted sessions: {}", raw_copy, e)
+            in_raw_copy = None
         with self._lock:
-            for session_id in unchecked:
-                self._is_deleted_by_session.setdefault(session_id, session_id in in_raw_copy)
+            if in_raw_copy is not None:
+                for session_id in unchecked:
+                    self._is_deleted_by_session.setdefault(session_id, session_id in in_raw_copy)
             return any(
                 self._is_deleted_by_session.get(session_id, False) for session_id in self._scan_missed_session_ids
             )

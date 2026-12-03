@@ -149,7 +149,8 @@ _ID_SEARCH_CHUNK_BYTES: Final = 1 << 20
 def session_ids_in_file(path: Path, session_ids: Collection[str]) -> set[str]:
     """Those of ``session_ids`` whose text appears anywhere in the file at ``path``; empty when it is absent.
 
-    Read in chunks, so a raw transcript of many megabytes is never held whole.
+    Read in chunks, so a raw transcript of many megabytes is never held whole. Raises ``OSError`` when the
+    file is there but cannot be read, since a partial answer would claim ids are absent that may not be.
     """
     needles = {session_id: session_id.encode() for session_id in session_ids}
     found: set[str] = set()
@@ -168,8 +169,6 @@ def session_ids_in_file(path: Path, session_ids: Collection[str]) -> set[str]:
                 tail = window[-overlap:] if overlap > 0 else b""
     except FileNotFoundError:
         return found
-    except OSError as e:
-        logger.debug("Could not search {} for session ids: {}", path, e)
     return found
 
 
