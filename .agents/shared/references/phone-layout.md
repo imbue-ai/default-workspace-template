@@ -10,8 +10,11 @@ and as an app added to the home screen:
 - Chrome 158 on Android 15: a Pixel 7 emulator calibrated against a real
   Pixel, 411x914 CSS px, 3-button navigation, Gboard.
 - Safari on iOS 27.2: an iPhone 17 simulator, 402x874.
+- Firefox 160 on the same Android emulator.
 
-Firefox is not measured yet.
+The pixel values are evidence from those two screen sizes, not targets: other
+phones give other numbers. What carries over is which unit, tag or event to
+use.
 
 ## Contents
 
@@ -43,6 +46,8 @@ or `h-dvh`:
 - **In iOS Safari**, `100vh` and `100lvh` are too tall too: 754 px on a
   714 px viewport in a tab, and 874 px on 812 px in a Home Screen web app
   with `viewport-fit=cover`. `100svh` and `100dvh` measured right there.
+- **In Android Firefox**, `100vh` and `100lvh` are too tall in a tab (820 px
+  on 755 px); in an installed app every unit measured right.
 - `100svh` measured right in all of these, on every load. Under
   `interactive-widget=resizes-content` (below) it also shrinks with the
   keyboard, so a root sized with it keeps the composer visible with no
@@ -93,16 +98,17 @@ message bubble's menu, a draggable tile):
   three on Android. On iOS it also removes the selection and its
   Copy / Look Up / Translate callout.
 - `-webkit-touch-callout: none` changes nothing on text on either platform.
-- `preventDefault()` in a `contextmenu` handler removes only the toolbar on
-  Android; the text is still selected and Touch-to-Search still opens.
+- `preventDefault()` in a `contextmenu` handler removes only the toolbar in
+  Android Chrome, where the text is still selected and Touch-to-Search still
+  opens. In Android Firefox it removes the selection too.
 - **Open the element's own menu from a hold timer, not from `contextmenu`.**
-  Android fires `contextmenu` after about 500 ms of holding, but iOS Safari
+  Android Chrome and Firefox fire `contextmenu` after about 500 ms of holding, but iOS Safari
   never fires it on a long press. A menu that waits for it never opens on an
   iPhone. Since `user-select: none` has also removed the system selection,
   the long press then does nothing at all. Start a timer of about 500 ms on
   `pointerdown`, cancel it on `pointerup`, `pointercancel` or a move of more
-  than a few pixels, and open the menu when it fires. That measured right on
-  both platforms. Keep a `contextmenu` handler only to `preventDefault()` on
+  than a few pixels, and open the menu when it fires. That measured right in
+  all three browsers. Keep a `contextmenu` handler only to `preventDefault()` on
   Android, and for a right click on a desktop.
 
 Keep text selectable wherever people read or copy it: put `user-select: none`
