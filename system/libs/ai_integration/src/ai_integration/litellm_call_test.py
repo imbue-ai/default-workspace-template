@@ -5,9 +5,9 @@ import openai
 import pytest
 from pydantic import SecretStr
 
-from model_calls.data_types import AIProvider, AIUsage
-from model_calls.errors import ProviderCallError, ProviderTimeoutError
-from model_calls.litellm_call import (
+from ai_integration.data_types import AIProvider, AIUsage
+from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.litellm_call import (
     LiteLLMRequest,
     call_litellm_with,
     litellm_model_name,

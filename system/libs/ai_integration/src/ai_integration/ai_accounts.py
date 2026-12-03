@@ -13,18 +13,18 @@ from pydantic import (
     model_validator,
 )
 
-from model_calls.claude_p import (
+from ai_integration.claude_p import (
     minds_accounts_root,
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
 )
-from model_calls.data_types import (
+from ai_integration.data_types import (
     AIAccountListing,
     AIBilling,
     AIProvider,
     AIProviderListing,
 )
-from model_calls.errors import (
+from ai_integration.errors import (
     SIGN_IN_ADVICE,
     NoUsableAccountError,
     UnsupportedProviderError,

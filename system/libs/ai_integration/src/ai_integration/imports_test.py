@@ -1,4 +1,4 @@
-"""The library imports only the standard library and its declared dependencies, and importing ``model_calls.ai`` loads neither litellm nor openai."""
+"""The library imports only the standard library and its declared dependencies, and importing ``ai_integration.ai`` loads neither litellm nor openai."""
 
 import ast
 import importlib.metadata
@@ -12,13 +12,13 @@ from typing import Final
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-_DISTRIBUTION: Final = "model-calls"
-_PACKAGE: Final = "model_calls"
+_DISTRIBUTION: Final = "ai-integration"
+_PACKAGE: Final = "ai_integration"
 # Standard library modules sys.stdlib_module_names leaves out: sysconfig's build data, named for the
 # platform (e.g. _sysconfigdata__darwin_darwin), and multiprocessing's alias of __main__
 _UNLISTED_STANDARD_LIBRARY_PREFIXES: Final = ("_sysconfigdata_", "__mp_main__")
 _PRINT_MODULES_LOADED_BY_IMPORTING_AI: Final = (
-    "import json, sys; before = set(sys.modules); import model_calls.ai; "
+    "import json, sys; before = set(sys.modules); import ai_integration.ai; "
     "print(json.dumps(sorted(set(sys.modules) - before)))"
 )
 
@@ -106,7 +106,7 @@ def _library_sources() -> list[Path]:
 
 
 def _modules_loaded_by_importing_ai() -> list[str]:
-    """The modules a fresh interpreter loads to import ``model_calls.ai``."""
+    """The modules a fresh interpreter loads to import ``ai_integration.ai``."""
     completed = subprocess.run(
         [sys.executable, "-I", "-c", _PRINT_MODULES_LOADED_BY_IMPORTING_AI],
         capture_output=True,
@@ -132,7 +132,7 @@ def test_the_librarys_code_imports_only_its_direct_dependencies() -> None:
 def test_importing_ai_loads_only_declared_dependencies() -> None:
     loaded = _modules_loaded_by_importing_ai()
 
-    assert "model_calls.ai" in loaded
+    assert "ai_integration.ai" in loaded
     assert _undeclared(loaded, _dependency_closure()) == []
 
 

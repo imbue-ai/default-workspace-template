@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from model_calls.agy_exec import (
+from ai_integration.agy_exec import (
     agy_completion_argv,
     agy_environment,
     agy_print_timeout_seconds,
@@ -12,8 +12,8 @@ from model_calls.agy_exec import (
     agy_task_argv,
     parse_agy_output,
 )
-from model_calls.data_types import AIUsage
-from model_calls.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.data_types import AIUsage
+from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 
 _SUCCESS_ENVELOPE = {
     "conversation_id": "055a398f-db14-4c5f-abbb-1bf03f8120a7",

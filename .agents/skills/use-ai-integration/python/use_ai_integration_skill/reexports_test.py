@@ -1,6 +1,6 @@
 """Code that imports the ``claude -p`` runner's names from this package gets the library's own objects."""
 
-import model_calls.claude_p
+import ai_integration.claude_p
 
 from use_ai_integration_skill import claude_p
 
@@ -28,5 +28,5 @@ def test_the_claude_p_names_are_offered_here_as_the_librarys_own_objects() -> No
     assert [
         name
         for name in sorted(offered)
-        if getattr(claude_p, name) is not getattr(model_calls.claude_p, name, None)
+        if getattr(claude_p, name) is not getattr(ai_integration.claude_p, name, None)
     ] == []

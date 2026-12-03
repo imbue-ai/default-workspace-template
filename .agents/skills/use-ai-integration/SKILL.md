@@ -12,7 +12,7 @@ here -- building an AI-driven app or service, scripting a skill's `[ai-script]`
 step, or adding an AI integration elsewhere -- supplies the framing; this skill
 is the how.
 
-One library does it: `model_calls.ai` (in `system/libs/model_calls`), with
+One library does it: `ai_integration.ai` (in `system/libs/ai_integration`), with
 `complete()` and `run_task()`. Each call runs on one of the workspace's signed-in accounts:
 through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `pi`) on a
 sign-in or key, and through litellm on an Anthropic or OpenAI API key. Never
@@ -69,7 +69,7 @@ row's `provider` as `provider=`; its `account_id` is the account that call runs
 on (`list_accounts()` lists every account):
 
 ```bash
-uv run --no-sync python -c "from model_calls.ai import list_providers; [print(row) for row in list_providers()]"
+uv run --no-sync python -c "from ai_integration.ai import list_providers; [print(row) for row in list_providers()]"
 ```
 
 ## What each account type supports
@@ -96,16 +96,16 @@ folder: [references/providers.md](references/providers.md).
 
 ## Adding the library
 
-- **A skill**: add `"model-calls"` to the dependencies in its
+- **A skill**: add `"ai-integration"` to the dependencies in its
   `python/pyproject.toml`, run `uv lock` and then `uv sync --all-packages` at the
-  repo root, and import `model_calls.ai` inside the subcommand function that
+  repo root, and import `ai_integration.ai` inside the subcommand function that
   calls the model: importing it loads pydantic, which an entry point may not
   load at import (`.agents/shared/references/running-python.md`).
 - **An app or service** (its own uv project under `system/apps/<name>/` or
   `system/services/<name>/`): from that directory run
 
   ```bash
-  uv add --editable ../../libs/model_calls
+  uv add --editable ../../libs/ai_integration
   ```
 
   and restart it the usual way; its program syncs its own venv at start. A
@@ -119,7 +119,7 @@ copies keep working, and so does code that imports
 ## Scenario 1: one-shot completion
 
 ```python
-from model_calls.ai import complete
+from ai_integration.ai import complete
 
 CLASSIFY_PROVIDER = "anthropic"  # complete() has no tools there: the email is untrusted
 CLASSIFY_MODEL = None  # None runs the account's default model
@@ -150,7 +150,7 @@ print(result.text, result.billing, result.usage)
   rate limits.
 - **Structured output**: ask for JSON matching a pydantic model, validate it,
   and on a validation error retry once with the error appended to the prompt.
-- **Errors** (`model_calls.errors`): `AICallError` and its
+- **Errors** (`ai_integration.errors`): `AICallError` and its
   subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an unknown
   account type or `provider`), `AccountAndProviderBothNamedError`,
   `EmptySystemPromptError`, `ModelRequiredError` (a `pi` provider with no
@@ -160,7 +160,7 @@ print(result.text, result.billing, result.usage)
 ## Scenario 2: one-shot agentic task
 
 ```python
-from model_calls.ai import run_task
+from ai_integration.ai import run_task
 
 result = run_task(
     "Read data/.apps/email-triage/latest.json and draft a reply using templates/.",
@@ -208,7 +208,7 @@ its listing shows `billing` `api_key`, pin its key once, while setting up, so
 the integration keeps billing that key after the user switches sign-in:
 
 ```bash
-uv run --no-sync python -c "from model_calls.ai import pin_anthropic_key; print(pin_anthropic_key())"
+uv run --no-sync python -c "from ai_integration.ai import pin_anthropic_key; print(pin_anthropic_key())"
 ```
 
 That pins the account a `provider="anthropic"` call runs on, the default too

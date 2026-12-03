@@ -29,6 +29,7 @@ exclude-newer-span = "P14D"
 [manifest]
 members = [
     "agents-shared",
+    "ai-integration",
     "app-install",
     "app-manifest",
     "app-registration",
@@ -53,7 +54,6 @@ members = [
     "launch-task-skill",
     "migrate-workspace-skill",
     "mngr-cli-contract",
-    "model-calls",
     "notify-user-skill",
     "onboarding-activity",
     "onboarding-checklist",
@@ -103,6 +103,31 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6" },
     { name = "workspace-scripts", editable = "system/scripts" },
 ]
+
+[[package]]
+name = "ai-integration"
+version = "0.1.0"
+source = { editable = "system/libs/ai_integration" }
+dependencies = [
+    { name = "litellm" },
+    { name = "openai" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "litellm", specifier = ">=1.88.1,<2" },
+    { name = "openai", specifier = ">=2,<3" },
+    { name = "pydantic", specifier = ">=2,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==0.0.87" }]
 
 [[package]]
 name = "aiohappyeyeballs"
@@ -2544,31 +2569,6 @@ requires-dist = [
 dev = [{ name = "ty", specifier = "==0.0.87" }]
 
 [[package]]
-name = "model-calls"
-version = "0.1.0"
-source = { editable = "system/libs/model_calls" }
-dependencies = [
-    { name = "litellm" },
-    { name = "openai" },
-    { name = "pydantic" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "ty" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "litellm", specifier = ">=1.88.1,<2" },
-    { name = "openai", specifier = ">=2,<3" },
-    { name = "pydantic", specifier = ">=2,<3" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "ty", specifier = "==0.0.87" }]
-
-[[package]]
 name = "multidict"
 version = "6.7.1"
 source = { registry = "https://pypi.org/simple" }
@@ -4781,11 +4781,11 @@ name = "use-ai-integration-skill"
 version = "0.1.0"
 source = { editable = ".agents/skills/use-ai-integration/python" }
 dependencies = [
-    { name = "model-calls" },
+    { name = "ai-integration" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "model-calls", editable = "system/libs/model_calls" }]
+requires-dist = [{ name = "ai-integration", editable = "system/libs/ai_integration" }]
 
 [[package]]
 name = "watchdog"

@@ -279,7 +279,7 @@ broken" without checking the events log.
 ## Two gotchas specific to this crossing
 
 - **The AI-integration helper moved *and* changed shape.** `claude_p.py` is now
-  part of the `model_calls` library, at `system/libs/model_calls/src/model_calls/claude_p.py`
+  part of the `ai_integration` library, at `system/libs/ai_integration/src/ai_integration/claude_p.py`
   (`use_ai_integration_skill.claude_p` re-exports its names). More importantly,
   credentials now resolve through `read_workspace_ai_credentials()` -- the
   `data/.secrets/anthropic.env` snapshot first, then the Claude account's settings,

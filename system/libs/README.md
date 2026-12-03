@@ -5,6 +5,10 @@ their own) nor background services (no supervised program of their own). Each
 is a uv workspace member with its own `pyproject.toml`; see each package's
 README for details.
 
+- `ai_integration/` - Calling a model from code on one of the workspace's
+  signed-in AI accounts: `complete()` and `run_task()` through each account
+  type's CLI, or litellm on an API key (see the use-ai-integration skill).
+  An app links it by editable path, a skill depends on `ai-integration`.
 - `app_manifest/` - The app manifest (`system/apps/<package>/app.toml`) and
   app registry (`data/.state/apps.toml`) models every app is described by,
   and the `app-manifest validate-manifest` command.
@@ -33,10 +37,6 @@ README for details.
 - `latchkey_access/` - The latchkey gateway as a workspace program reaches it: the
   environment and header names of the agent-to-gateway contract, and `GatewayAccess`,
   which reads the environment and builds a request's URL and headers.
-- `model_calls/` - Calling a model from code on one of the workspace's
-  signed-in AI accounts: `complete()` and `run_task()` through each account
-  type's CLI, or litellm on an API key (see the use-ai-integration skill).
-  An app links it by editable path, a skill depends on `model-calls`.
 - `routines/` - Everything that runs on a schedule: the routine definitions
   under `system/routines/`, the scheduler, the runner for command runs and
   skill runs (automations), the run ledger, the cron env wrapper, and the

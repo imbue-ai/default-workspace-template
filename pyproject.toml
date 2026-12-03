@@ -140,6 +140,7 @@ override-dependencies = ["paramiko==5.0.1"]
 # scripts/ is the standard Agent Skills dir name, so the glob names a dir only this
 # layout uses. The shared skill scripts and system/scripts are a project each too.
 members = [
+    "system/libs/ai_integration",
     "system/libs/app_install",
     "system/libs/app_manifest",
     "system/libs/app_registration",
@@ -151,7 +152,6 @@ members = [
     "system/libs/github_sync",
     "system/libs/latchkey_access",
     "system/libs/mngr_cli_contract",
-    "system/libs/model_calls",
     "system/libs/onboarding_activity",
     "system/libs/pytest_executable_tmp",
     "system/libs/pytest_workspace_env",
@@ -211,7 +211,7 @@ app-registration = { workspace = true }
 workspace-themes = { workspace = true }
 app-schema = { workspace = true }
 workspace-layout = { workspace = true }
-model-calls = { workspace = true }
+ai-integration = { workspace = true }
 workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
 routines = { workspace = true }

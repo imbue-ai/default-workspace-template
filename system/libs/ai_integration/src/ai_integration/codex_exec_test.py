@@ -2,15 +2,15 @@ from pathlib import Path
 
 import pytest
 
-from model_calls.codex_exec import (
+from ai_integration.codex_exec import (
     CODEX_TASK_SANDBOX,
     CodexSandboxMode,
     codex_exec_argv,
     codex_exec_environment,
     parse_codex_exec_output,
 )
-from model_calls.data_types import AIUsage
-from model_calls.errors import ProviderCallError
+from ai_integration.data_types import AIUsage
+from ai_integration.errors import ProviderCallError
 
 _SUCCESS_OUTPUT = """\
 {"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}

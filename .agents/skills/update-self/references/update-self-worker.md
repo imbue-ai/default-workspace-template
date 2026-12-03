@@ -430,7 +430,7 @@ in your report.
   inside its footprint) go in by rule, so the user's own tests of it run
   whether or not a file changed on both sides. So does every user package
   that depends by path on a directory the merge changed (an app that links
-  `system/libs/model_calls`, say): such a change reaches it without changing
+  `system/libs/ai_integration`, say): such a change reaches it without changing
   its lock, so no other step tests it against the change. What 4a found
   impacted by search or reasoning goes in through `impacted-paths.txt`: one
   line per impacted creation, naming a file that stands for its whole suite

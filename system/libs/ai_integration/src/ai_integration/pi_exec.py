@@ -8,9 +8,9 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from model_calls.claude_p import run_in_own_process_group
-from model_calls.data_types import AIUsage
-from model_calls.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.claude_p import run_in_own_process_group
+from ai_integration.data_types import AIUsage
+from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 
 PI_AGENT_DIR_ENV_VAR: Final = "PI_CODING_AGENT_DIR"
 

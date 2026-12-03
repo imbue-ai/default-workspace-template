@@ -2,8 +2,8 @@ from collections.abc import Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
-from model_calls.data_types import AIProvider, AIUsage
-from model_calls.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.data_types import AIProvider, AIUsage
+from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 
 
 class LiteLLMRequest(BaseModel):

@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from model_calls.data_types import AIUsage
-from model_calls.errors import ProviderCallError
-from model_calls.pi_exec import (
+from ai_integration.data_types import AIUsage
+from ai_integration.errors import ProviderCallError
+from ai_integration.pi_exec import (
     parse_pi_json_output,
     pi_completion_argv,
     pi_environment,

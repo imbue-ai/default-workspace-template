@@ -212,17 +212,19 @@ def test_the_check_cli_fails_naming_the_migration_reference(
 def test_the_packages_linking_a_changed_path_are_the_ones_that_depend_on_its_directory_by_path(
     tmp_path: Path,
 ) -> None:
-    repo_root = _root(tmp_path, ["system/libs/model_calls", "system/libs/app_schema"])
+    repo_root = _root(
+        tmp_path, ["system/libs/ai_integration", "system/libs/app_schema"]
+    )
     _package(
         repo_root,
         "system/apps/notes",
-        extra='\n[tool.uv.sources]\nmodel-calls = { path = "../../libs/model_calls", editable = true }\n',
+        extra='\n[tool.uv.sources]\nai-integration = { path = "../../libs/ai_integration", editable = true }\n',
     )
     _package(
         repo_root,
         "system/libs/helpers",
-        extra="\n[tool.uv.sources]\nmodel-calls = ["
-        '\n  { path = "../model_calls", marker = "sys_platform == \'linux\'" },'
+        extra="\n[tool.uv.sources]\nai-integration = ["
+        '\n  { path = "../ai_integration", marker = "sys_platform == \'linux\'" },'
         '\n  { index = "pypi", marker = "sys_platform != \'linux\'" },\n]\n',
     )
     _package(
@@ -231,13 +233,13 @@ def test_the_packages_linking_a_changed_path_are_the_ones_that_depend_on_its_dir
         extra='\n[tool.uv.sources]\napp-schema = { path = "../../libs/app_schema", editable = true }\n'
         'vendored = { path = "vendor/vendored" }\n',
     )
-    _package(repo_root, "system/libs/model_calls")
+    _package(repo_root, "system/libs/ai_integration")
 
     linking = user_packages.packages_linking(
         repo_root,
         [
-            "system/libs/model_calls/src/model_calls/ai.py",
-            "system/libs/model_calls_extra/README.md",
+            "system/libs/ai_integration/src/ai_integration/ai.py",
+            "system/libs/ai_integration_extra/README.md",
             "system/apps/widget/vendor/vendored/thing.py",
         ],
     )
@@ -248,11 +250,11 @@ def test_the_packages_linking_a_changed_path_are_the_ones_that_depend_on_its_dir
 def test_the_linking_cli_prints_each_linking_package(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    repo_root = _root(tmp_path, ["system/libs/model_calls"])
+    repo_root = _root(tmp_path, ["system/libs/ai_integration"])
     _package(
         repo_root,
         "system/apps/notes",
-        extra='\n[tool.uv.sources]\nmodel-calls = { path = "../../libs/model_calls", editable = true }\n',
+        extra='\n[tool.uv.sources]\nai-integration = { path = "../../libs/ai_integration", editable = true }\n',
     )
     _package(repo_root, "system/apps/widget")
 
@@ -261,7 +263,7 @@ def test_the_linking_cli_prints_each_linking_package(
             "--repo-root",
             str(repo_root),
             "linking",
-            "system/libs/model_calls/pyproject.toml",
+            "system/libs/ai_integration/pyproject.toml",
         ]
     )
 

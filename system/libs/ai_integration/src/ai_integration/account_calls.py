@@ -8,9 +8,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never
 
-from model_calls.agy_exec import AgyRunOutcome, agy_complete, agy_run_task
-from model_calls.ai_accounts import AIAccount, AICredential, AICredentialKind
-from model_calls.claude_p import (
+from ai_integration.agy_exec import AgyRunOutcome, agy_complete, agy_run_task
+from ai_integration.ai_accounts import AIAccount, AICredential, AICredentialKind
+from ai_integration.claude_p import (
     ClaudeCLIError,
     ClaudeCLITimeoutError,
     ClaudeResult,
@@ -18,25 +18,25 @@ from model_calls.claude_p import (
     claude_p_completion,
     claude_p_task,
 )
-from model_calls.codex_exec import (
+from ai_integration.codex_exec import (
     CODEX_TASK_SANDBOX,
     CodexExecOutcome,
     CodexSandboxMode,
     run_codex_exec,
 )
-from model_calls.data_types import AIBilling, AIProvider, AIResult, AIUsage
-from model_calls.errors import (
+from ai_integration.data_types import AIBilling, AIProvider, AIResult, AIUsage
+from ai_integration.errors import (
     EmptySystemPromptError,
     ModelRequiredError,
     ProviderCallError,
     ProviderTimeoutError,
 )
-from model_calls.litellm_call import (
+from ai_integration.litellm_call import (
     LiteLLMCaller,
     LiteLLMRequest,
     litellm_model_name,
 )
-from model_calls.pi_exec import PiRunOutcome, pi_complete, pi_run_task
+from ai_integration.pi_exec import PiRunOutcome, pi_complete, pi_run_task
 
 DEFAULT_ANTHROPIC_MODEL: Final = "claude-haiku-4-5"
 DEFAULT_OPENAI_API_MODEL: Final = "gpt-5.6-luna"

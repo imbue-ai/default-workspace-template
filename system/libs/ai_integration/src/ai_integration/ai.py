@@ -1,8 +1,8 @@
 from pathlib import Path
 from typing import Final
 
-from model_calls.account_calls import complete_on_account, run_task_on_account
-from model_calls.ai_accounts import (
+from ai_integration.account_calls import complete_on_account, run_task_on_account
+from ai_integration.ai_accounts import (
     AIAccount,
     accounts_root,
     list_ai_accounts,
@@ -13,15 +13,15 @@ from model_calls.ai_accounts import (
     resolve_anthropic_pin_account,
     resolve_provider_account,
 )
-from model_calls.claude_p import ANTHROPIC_ENV_SNAPSHOT_PATH
-from model_calls.data_types import (
+from ai_integration.claude_p import ANTHROPIC_ENV_SNAPSHOT_PATH
+from ai_integration.data_types import (
     AIAccountListing,
     AIProvider,
     AIProviderListing,
     AIResult,
 )
-from model_calls.errors import AccountAndProviderBothNamedError
-from model_calls.litellm_call import call_litellm
+from ai_integration.errors import AccountAndProviderBothNamedError
+from ai_integration.litellm_call import call_litellm
 
 DEFAULT_COMPLETION_TIMEOUT_SECONDS: Final = 300.0
 DEFAULT_TASK_TIMEOUT_SECONDS: Final = 1800.0

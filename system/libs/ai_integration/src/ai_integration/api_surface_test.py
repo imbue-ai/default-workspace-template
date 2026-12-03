@@ -1,4 +1,4 @@
-"""The public API of ``model_calls.ai``, ``data_types`` and ``errors``, and the ``claude_p`` names the skill re-exports, keep everything they were frozen with."""
+"""The public API of ``ai_integration.ai``, ``data_types`` and ``errors``, and the ``claude_p`` names the skill re-exports, keep everything they were frozen with."""
 
 import enum
 import inspect
@@ -8,10 +8,10 @@ from typing import Final, NamedTuple
 
 import pytest
 
-import model_calls.ai
-import model_calls.claude_p
-import model_calls.data_types
-import model_calls.errors
+import ai_integration.ai
+import ai_integration.claude_p
+import ai_integration.data_types
+import ai_integration.errors
 
 # Apps the template never sees call this API, so it only grows.
 
@@ -31,16 +31,16 @@ def _p(name: str, kind: str, has_default: bool = False) -> _Parameter:
     return _Parameter(name, kind, has_default)
 
 
-# Modules whose public functions and classes are all frozen; model_calls.claude_p freezes only the names the skill re-exports.
+# Modules whose public functions and classes are all frozen; ai_integration.claude_p freezes only the names the skill re-exports.
 _FULLY_FROZEN_MODULES: Final = (
-    model_calls.ai,
-    model_calls.data_types,
-    model_calls.errors,
+    ai_integration.ai,
+    ai_integration.data_types,
+    ai_integration.errors,
 )
 
 # The parameters of each public function, and of each public model's or dataclass's constructor, in order.
 _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...]]]] = {
-    model_calls.ai: {
+    ai_integration.ai: {
         "complete": (
             _p("prompt", _POSITIONAL),
             _p("system", _KEYWORD),
@@ -62,7 +62,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
         "list_providers": (),
         "pin_anthropic_key": (_p("account", _POSITIONAL, True),),
     },
-    model_calls.data_types: {
+    ai_integration.data_types: {
         "AIAccountListing": (
             _p("account_id", _KEYWORD),
             _p("lane", _KEYWORD),
@@ -95,7 +95,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("raw", _KEYWORD),
         ),
     },
-    model_calls.claude_p: {
+    ai_integration.claude_p: {
         "claude_p_completion": (
             _p("prompt", _POSITIONAL),
             _p("system", _KEYWORD),
@@ -148,7 +148,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
 
 # Each public enum's members and their values, which callers pass as strings.
 _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
-    model_calls.data_types: {
+    ai_integration.data_types: {
         "AIProvider": {
             "ANTHROPIC": "anthropic",
             "OPENAI": "openai",
@@ -163,7 +163,7 @@ _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
 
 # Each public error's bases, which a caller's except clause may name.
 _FROZEN_ERRORS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
-    model_calls.errors: {
+    ai_integration.errors: {
         "AICallError": frozenset({"Exception"}),
         "NoUsableAccountError": frozenset({"AICallError"}),
         "UnsupportedProviderError": frozenset({"AICallError"}),
@@ -173,7 +173,7 @@ _FROZEN_ERRORS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
         "ProviderCallError": frozenset({"AICallError"}),
         "ProviderTimeoutError": frozenset({"AICallError", "TimeoutError"}),
     },
-    model_calls.claude_p: {
+    ai_integration.claude_p: {
         "ClaudeCLIError": frozenset({"RuntimeError"}),
         "ClaudeCLITimeoutError": frozenset({"ClaudeCLIError", "RuntimeError"}),
     },
