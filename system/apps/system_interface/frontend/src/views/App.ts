@@ -11,6 +11,7 @@
 
 import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
@@ -40,6 +41,7 @@ import type {
   AvatarDesign,
   Desktop,
   DesktopShortcut,
+  ShortcutMode,
   WallpaperListing,
 } from "../model/records";
 import { shortcutKey } from "../model/records";
@@ -168,6 +170,13 @@ function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuR
   if (rows === null || referenceRows.length === 0) return rows;
   return [...rows, { kind: "divider" }, ...referenceRows];
 }
+
+/** What a double click on a shortcut does in each mode, as its menu's "When double-clicked" setting names it. */
+const DOUBLE_CLICK_LABELS: Record<ShortcutMode, string> = {
+  focus: "Show the open window",
+  new: "Open a new window",
+};
+const SHORTCUT_MODES: readonly ShortcutMode[] = ["focus", "new"];
 
 /** Set on the desktop's root while a window is being dragged by its title bar, for as long as the
  *  pointer should hold the closed hand (style.css). Written straight onto the element: the drag
@@ -749,22 +758,21 @@ export function App(): m.Component<AppAttrs> {
     const app = appByName(state, shortcut.target.app);
     const launchPath = app === undefined ? null : launchPathOf(app, shortcut.target.launch);
     const recent = app === undefined ? null : mostRecentlyFocusedWindowOfApp(state.layout, desktop, app.name);
-    const otherMode = shortcut.mode === "focus" ? "new" : "focus";
     const rows: MenuRow[] = [
       { kind: "action", key: "open", label: "Open", onSelect: () => void current.runShortcut(shortcut) },
     ];
-    if (shortcut.mode === "focus" && launchPath !== null) {
+    if (app !== undefined && shortcut.mode === "focus" && launchPath !== null) {
       rows.push({
         kind: "action",
         key: "open-new",
-        label: launchPath.label,
+        label: `Open a new ${app.display_name} window`,
         onSelect: () => void current.runLaunch(shortcut.target.app, shortcut.target.launch, "new"),
       });
-    } else if (shortcut.mode === "new" && app !== undefined) {
+    } else if (app !== undefined && shortcut.mode === "new") {
       rows.push({
         kind: "action",
         key: "focus-last",
-        label: `Focus last ${app.display_name}`,
+        label: `Show the last ${app.display_name} window`,
         isDisabled: recent === null,
         onSelect: () => {
           if (recent !== null) current.raiseWindow(recent.id);
@@ -772,11 +780,22 @@ export function App(): m.Component<AppAttrs> {
       });
     }
     rows.push(
+      { kind: "divider" },
       {
-        kind: "action",
-        key: "change-mode",
-        label: otherMode === "new" ? "Always open a new window" : "Focus the last window instead",
-        onSelect: () => void current.setShortcut(desktop.id, { ...shortcut, mode: otherMode }),
+        kind: "submenu",
+        key: "double-click",
+        label: "When double-clicked",
+        value: DOUBLE_CLICK_LABELS[shortcut.mode],
+        rows: () =>
+          SHORTCUT_MODES.map((mode) => ({
+            kind: "action" as const,
+            key: `double-click-${mode}`,
+            label: DOUBLE_CLICK_LABELS[mode],
+            trailing: shortcut.mode === mode ? m.trust(icon("check", { size: 14 })) : null,
+            onSelect: () => {
+              if (shortcut.mode !== mode) void current.setShortcut(desktop.id, { ...shortcut, mode });
+            },
+          })),
       },
       { kind: "divider" },
       removeFromDesktopRow(current, shortcut.target.app, shortcut.target.launch),
