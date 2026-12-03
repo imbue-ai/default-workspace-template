@@ -719,11 +719,14 @@ def test_caddy_orders_the_web_clients_permission_checks_and_the_identity_strip_a
         answer = _handlers_of(handle_routes[matchers.index(check)])[-1]
         assert answer == {"handler": "static_response", "status_code": 204}
 
+    # The strip is a site-wide route ahead of the whole group, so no route sees a copy a client sent.
+    ahead_of_the_group = site_handler["routes"][: site_handler["routes"].index(handle_routes[0])]
+    site_wide_handlers = [handler for route in ahead_of_the_group if "match" not in route for handler in route["handle"]]
+    assert {"handler": "headers", "request": {"delete": ["X-Imbue-Identity"]}} in site_wide_handlers
     (behind_the_auth_step,) = handle_routes[-1]["handle"]
-    first_handlers = behind_the_auth_step["routes"][0]["handle"]
-    assert first_handlers[0] == {"handler": "headers", "request": {"delete": ["X-Imbue-Identity"]}}
-    assert first_handlers[1]["handler"] == "reverse_proxy"
-    assert first_handlers[1]["rewrite"]["uri"] == "/_auth/verify"
+    (first_handler, *_rest) = behind_the_auth_step["routes"][0]["handle"]
+    assert first_handler["handler"] == "reverse_proxy"
+    assert first_handler["rewrite"]["uri"] == "/_auth/verify"
 
 
 def test_caddyfile_lets_the_web_client_call_the_agent_routes_on_the_auth_label() -> None:
