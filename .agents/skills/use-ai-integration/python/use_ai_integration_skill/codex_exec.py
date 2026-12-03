@@ -67,12 +67,21 @@ class _CodexEvent(BaseModel):
     message: str | None = None
 
 
-def codex_exec_argv(*, model: str | None, sandbox_mode: CodexSandboxMode) -> list[str]:
+def codex_exec_argv(
+    *, model: str | None, sandbox_mode: CodexSandboxMode, base_url: str | None
+) -> list[str]:
     """The ``codex exec`` argv; the prompt goes on stdin (``-``), so a prompt starting with ``-`` is never a flag."""
     return [
         "codex",
         "exec",
         *(["--model", model] if model is not None else []),
+        # --ignore-user-config drops the account folder's config, its endpoint included, and codex
+        # reads no endpoint from the environment, so one is named here. A JSON string is a TOML one.
+        *(
+            ["-c", f"openai_base_url={json.dumps(base_url)}"]
+            if base_url is not None
+            else []
+        ),
         "--ignore-user-config",
         "--ignore-rules",
         "--ephemeral",
@@ -180,13 +189,14 @@ def run_codex_exec(
     account_dir: Path,
     model: str | None,
     sandbox_mode: CodexSandboxMode,
+    base_url: str | None,
     working_dir: Path,
     timeout_seconds: float,
 ) -> CodexExecOutcome:
     """Run ``codex exec --json`` on the account with the prompt on stdin, then closed, and parse its events."""
     try:
         finished = run_in_own_process_group(
-            codex_exec_argv(model=model, sandbox_mode=sandbox_mode),
+            codex_exec_argv(model=model, sandbox_mode=sandbox_mode, base_url=base_url),
             input_text=prompt_text,
             env=codex_exec_environment(account_dir, os.environ),
             cwd=str(working_dir),

@@ -1,0 +1,1 @@
+The chat's own one-shot calls on an OpenAI account (chat titles, reply suggestions) go to the endpoint the account folder's codex config names as `openai_base_url`, as its agents' calls do. They run codex with that config ignored, so a key that is only valid at a proxy was sent to OpenAI and refused.

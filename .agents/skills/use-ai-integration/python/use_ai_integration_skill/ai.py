@@ -304,6 +304,7 @@ def complete_on_account(
                     account_dir=account.account_dir,
                     model=model,
                     sandbox_mode=CodexSandboxMode.READ_ONLY,
+                    base_url=credential.api_base,
                     working_dir=Path(isolated_dir),
                     timeout_seconds=timeout_seconds,
                 )
@@ -385,6 +386,7 @@ def run_task_on_account(
                 account_dir=account.account_dir,
                 model=model,
                 sandbox_mode=CODEX_TASK_SANDBOX,
+                base_url=credential.api_base,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
             )

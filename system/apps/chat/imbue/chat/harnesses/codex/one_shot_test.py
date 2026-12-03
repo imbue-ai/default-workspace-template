@@ -90,15 +90,22 @@ def test_an_account_whose_models_are_unknown_runs_entirely_on_its_defaults() -> 
 
 
 def test_codex_one_shot_argv_reads_the_prompt_from_stdin_and_keeps_nothing() -> None:
-    argv = codex_one_shot_argv(CodexOneShotChoice(model="gpt-6-luna", effort="low"), Path("/tmp/answer.txt"))
+    argv = codex_one_shot_argv(CodexOneShotChoice(model="gpt-6-luna", effort="low"), Path("/tmp/answer.txt"), None)
 
     assert argv[:6] == ["codex", "exec", "--model", "gpt-6-luna", "-c", 'model_reasoning_effort="low"']
     assert {"--ephemeral", "--ignore-user-config", "--skip-git-repo-check"} <= set(argv)
     assert argv[-3:] == ["--output-last-message", "/tmp/answer.txt", "-"]
 
 
+def test_codex_one_shot_argv_names_the_accounts_endpoint_since_its_config_is_ignored() -> None:
+    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"), "http://127.0.0.1:4000/v1")
+
+    assert argv[2:4] == ["-c", 'openai_base_url="http://127.0.0.1:4000/v1"']
+    assert "--ignore-user-config" in argv
+
+
 def test_codex_one_shot_argv_names_no_model_or_effort_for_the_default() -> None:
-    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"))
+    argv = codex_one_shot_argv(CodexOneShotChoice(), Path("/tmp/answer.txt"), None)
 
     assert "--model" not in argv
     assert "-c" not in argv

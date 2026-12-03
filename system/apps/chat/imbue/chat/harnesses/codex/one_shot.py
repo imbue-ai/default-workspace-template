@@ -6,6 +6,7 @@ is used ("luna" for the small tier, "terra" for the medium one), at its lowest r
 unless the call is allowed to think; an account offering none runs on its default model.
 """
 
+import json
 import re
 import tempfile
 import time
@@ -16,6 +17,7 @@ from typing import Final
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
+from imbue.chat.harnesses.codex.account_binding import read_codex_account_base_url
 from imbue.chat.harnesses.codex.account_models import AccountModelProbeError
 from imbue.chat.harnesses.codex.account_models import codex_account_environment
 from imbue.chat.harnesses.codex.account_models import probe_codex_account_models
@@ -99,13 +101,16 @@ def choose_codex_one_shot_model(
 
 
 @pure
-def codex_one_shot_argv(choice: CodexOneShotChoice, answer_path: Path) -> list[str]:
+def codex_one_shot_argv(choice: CodexOneShotChoice, answer_path: Path, base_url: str | None) -> list[str]:
     """The ``codex exec`` argv. The prompt goes on stdin (``-``), so a message starting with ``-`` is never a flag."""
     return [
         "codex",
         "exec",
         *(["--model", choice.model] if choice.model is not None else []),
         *(["-c", f'model_reasoning_effort="{choice.effort}"'] if choice.effort is not None else []),
+        # The account's endpoint goes with its config, which is ignored below, and codex reads none
+        # from the environment. A JSON string is a TOML one.
+        *(["-c", f"openai_base_url={json.dumps(base_url)}"] if base_url is not None else []),
         # The account folder is a CODEX_HOME; its config (MCP servers, hooks) has no place in a
         # one-line answer, and its auth is still read.
         "--ignore-user-config",
@@ -169,7 +174,7 @@ class CodexOneShotCompletion(OneShotCompletion):
             answer_path = Path(isolated_dir) / _ANSWER_FILENAME
             try:
                 finished = run_local_command_modern_version(
-                    command=codex_one_shot_argv(choice, answer_path),
+                    command=codex_one_shot_argv(choice, answer_path, read_codex_account_base_url(account_dir)),
                     is_checked=False,
                     timeout=timeout_seconds,
                     cwd=Path(isolated_dir),
