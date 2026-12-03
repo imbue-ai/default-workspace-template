@@ -15223,6 +15223,35 @@ def test_an_open_stream_gets_a_recurrences_divider_before_the_first_event_of_its
     _assert_the_switch_streamed_as_read(streamed, read, agent_switch_event_id(chat.chat_id, 1), next_id)
 
 
+def test_an_open_stream_gets_a_handoffs_chip_before_the_first_event_of_its_successor(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 10.1's rule for every switch: a page streaming the chat while a user's handoff runs gets the chip
+    where a read of the chat draws it, before the first event of the successor, though the successor writes to its
+    transcript before the switch to it is made."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    streamed_chat = _streamed_chat(broadcaster, tmp_path, monkeypatch, mngr, is_keyed=False)
+    chat = streamed_chat.chat
+    mngr.hold("create", "create ")
+    try:
+        chat.manager.begin_handoff(chat.chat_id, _openai_account(), "Carry on", "m-1", HeldSendOrigin.CLIENT)
+        _wait_until_logged(mngr, "create ")
+        record = chat.record_store.read(chat.chat_id)
+        assert record is not None and record.handoff is not None
+        successor_id = record.handoff.next_agent_id
+        streamed_chat.watch(successor_id)
+        streamed_chat.write(successor_id, "successor-starting", "Starting up")
+        streamed = _streamed_until(streamed_chat.stream, lambda event: event.get("agent_id") == successor_id)
+        mngr.release("create")
+        wait_until_true(lambda: _has_settled_on_agents(chat.record_store, chat.chat_id, 2), 5, "the handoff")
+        streamed += _streamed_until(streamed_chat.stream, lambda event: event["event_id"] == "turn-m-1-user")
+        read = streamed_chat.read()
+    finally:
+        streamed_chat.state.shutdown()
+
+    _assert_the_switch_streamed_as_read(streamed, read, agent_switch_event_id(chat.chat_id, 1), successor_id)
+
+
 def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
