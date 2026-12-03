@@ -260,8 +260,9 @@ from an edit.
 right after that block: read `references/worker/validation.md` ("The
 workspace's apps") and run it.
 
-On a clean pull with no local footprint and no edits of your own, every other
-condition is false and nothing else here runs. Otherwise read
+On a clean pull with no local footprint and no edits of your own, the
+environment gate finds no user package to check, every other condition is
+false and nothing else here runs. Otherwise read
 `references/worker/validation.md` and run each item whose condition holds.
 Its Playwright item drives the page per
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/web-frontend-testing.md`.
