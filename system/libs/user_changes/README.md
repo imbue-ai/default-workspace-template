@@ -2,7 +2,7 @@
 
 The plain-English description of each change an agent makes in the workspace, kept as a git note on the commit
 (on `refs/notes/user-changes`, or the ref `USER_CHANGES_NOTES_REF` names), and the `user-changes` command agents
-write them with right after committing. The Changes app, shipped separately once notes have built up, reads them.
+write them with right after committing. The Changes app (`system/apps/changes`) reads them.
 
 - `notes.py`: the note format and reading and writing notes on the ref.
 - `apps.py`: the apps and skills a change can be listed under, and which one a changed file belongs to.

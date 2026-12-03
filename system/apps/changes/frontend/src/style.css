@@ -1,0 +1,19 @@
+@import "tailwindcss" source(none);
+/* The design system shared with every other frontend of the workspace (see system/libs/workspace_ui). */
+@import "@imbue/workspace-ui/src/base.css";
+
+@source "./**/*.ts";
+
+/* Edit and Chat about this show on hover, and always where there is no hover (touch screens). */
+.change-actions {
+  visibility: hidden;
+}
+.change-row:hover .change-actions,
+.change-row:focus-within .change-actions {
+  visibility: visible;
+}
+@media (hover: none) {
+  .change-actions {
+    visibility: visible;
+  }
+}
