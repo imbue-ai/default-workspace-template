@@ -15,6 +15,7 @@
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
@@ -211,12 +212,12 @@ export interface SecretCardHandlers {
   onDeclineConfirm: () => void;
 }
 
-const CARD_CLASS = "secret-request max-w-[560px] rounded-lg border bg-composer px-3.5 py-3";
+const CARD_CLASS = cardClass({ extra: "secret-request max-w-[560px] px-3.5 py-3" });
 
 const VERDICT_COLOR: Record<SecretResolution, string> = {
-  stored: "text-accent",
-  declined: "text-secondary",
-  superseded: "text-faint",
+  stored: "text-success-surface",
+  declined: "text-content-secondary",
+  superseded: "text-content-faint",
 };
 
 function verdictLabel(resolution: SecretResolution): string {
@@ -226,11 +227,10 @@ function verdictLabel(resolution: SecretResolution): string {
 }
 
 function renderEyebrow(): m.Vnode {
-  return m(
-    "div",
-    { class: "secret-request-eyebrow flex items-center gap-1.5 text-(length:--font-size-helper) text-secondary" },
-    [m.trust(icon("key", { size: 13, className: "secret-request-icon shrink-0" })), m("span", "Secret request")],
-  );
+  return m("div", { class: "secret-request-eyebrow flex items-center gap-1.5 type-caption text-content-secondary" }, [
+    m.trust(icon("key", { size: 14, className: "secret-request-icon shrink-0" })),
+    m("span", "Secret request"),
+  ]);
 }
 
 function renderVerdict(resolution: SecretResolution): m.Vnode {
@@ -240,18 +240,18 @@ function renderVerdict(resolution: SecretResolution): m.Vnode {
     {
       class:
         `secret-request-verdict secret-request-verdict--${resolution} ` +
-        `inline-flex shrink-0 items-center gap-[5px] text-(length:--font-size-helper) font-semibold ` +
+        `inline-flex shrink-0 items-center gap-1 type-caption font-bold ` +
         VERDICT_COLOR[resolution],
     },
     [
-      m.trust(icon(name, { size: 13, className: "secret-request-verdict-icon shrink-0" })),
+      m.trust(icon(name, { size: 14, className: "secret-request-verdict-icon shrink-0" })),
       m("span", verdictLabel(resolution)),
     ],
   );
 }
 
 function renderTitle(details: SecretRequestDetails): m.Vnode {
-  return m("div", { class: "secret-request-title type-label text-primary" }, `Store ${details.envPath}`);
+  return m("div", { class: "secret-request-title type-title text-content" }, `Store ${details.envPath}`);
 }
 
 function renderInputs(details: SecretRequestDetails, state: SecretCardState, handlers: SecretCardHandlers): m.Vnode {
@@ -260,8 +260,8 @@ function renderInputs(details: SecretRequestDetails, state: SecretCardState, han
     { class: "secret-request-inputs mt-2.5 flex flex-col gap-2" },
     details.variables.map((variable) => {
       const isRevealed = state.isRevealedByVariable[variable] ?? false;
-      return m("label", { class: "flex flex-col gap-1 text-(length:--font-size-helper) text-secondary" }, [
-        m("span", { class: "secret-request-variable font-mono" }, variable),
+      return m("label", { class: "flex flex-col gap-1 type-caption text-content-secondary" }, [
+        m("span", { class: "secret-request-variable type-literal" }, variable),
         m("div", { class: "flex items-center gap-1.5" }, [
           m("input", {
             class: inputClass({ mono: true }),
@@ -341,14 +341,12 @@ export function renderSecretCard(
       m("div", { class: "secret-request-receipt mt-2.5 flex items-center gap-2" }, [
         m(
           "div",
-          { class: "secret-request-receipt-title min-w-0 truncate type-label text-primary" },
+          { class: "secret-request-receipt-title min-w-0 truncate type-title text-content" },
           details ? details.envPath : "Secret request",
         ),
         renderVerdict(resolution),
       ]),
-      note
-        ? m("div", { class: "secret-request-note mt-1.5 text-(length:--font-size-helper) text-secondary" }, note)
-        : null,
+      note ? m("div", { class: "secret-request-note mt-1.5 type-caption text-content-secondary" }, note) : null,
     ]);
   }
 
@@ -357,7 +355,7 @@ export function renderSecretCard(
       renderEyebrow(),
       m(
         "div",
-        { class: "secret-request-status mt-[9px] text-(length:--font-size-body) text-secondary" },
+        { class: "secret-request-status mt-2 type-body text-content-secondary" },
         hasResult
           ? "Couldn't read this request. Ask the agent to request it again."
           : "Waiting for the request to register…",
@@ -372,28 +370,24 @@ export function renderSecretCard(
     m("div", { class: "secret-request-body mt-2.5 flex flex-col gap-1" }, [
       renderTitle(details),
       details.rationale
-        ? m(
-            "div",
-            { class: "secret-request-reason text-(length:--font-size-helper) leading-[1.45] text-secondary" },
-            details.rationale,
-          )
+        ? m("div", { class: "secret-request-reason type-caption text-content-secondary" }, details.rationale)
         : null,
       details.overwrites.length > 0
         ? m(
             "div",
-            { class: "secret-request-overwrites text-(length:--font-size-helper) text-warning" },
+            { class: "secret-request-overwrites type-caption text-warning-surface" },
             `Replaces the existing ${details.overwrites.join(", ")}.`,
           )
         : null,
       m(
         "div",
-        { class: "secret-request-privacy text-(length:--font-size-helper) text-faint" },
+        { class: "secret-request-privacy type-caption text-content-faint" },
         "Stored on this workspace's disk for its programs to use; the agent never sees the values.",
       ),
     ]),
     state.isDeclining ? renderDeclineForm(state, handlers) : renderInputs(details, state, handlers),
     state.error
-      ? m("div", { class: "secret-request-error mt-2 text-(length:--font-size-helper) text-danger" }, state.error)
+      ? m("div", { class: "secret-request-error mt-2 type-caption text-danger-surface" }, state.error)
       : null,
     state.isDeclining
       ? null

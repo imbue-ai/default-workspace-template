@@ -15,6 +15,7 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
@@ -243,16 +244,12 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const whenNothingIsPicked =
     dialog.kind === "rebind" ? `${harness} keeps its current model` : `${harness} starts on its default model`;
   if (dialog.options === null) {
-    return m(
-      "p",
-      { class: "switch-dialog-loading text-(length:--font-size-helper) text-secondary" },
-      "Loading models…",
-    );
+    return m("p", { class: "switch-dialog-loading type-caption text-content-secondary" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
     return m(
       "p",
-      { class: "switch-dialog-models-failed text-(length:--font-size-helper) text-secondary" },
+      { class: "switch-dialog-models-failed type-caption text-content-secondary" },
       `Could not load ${harness}'s models (${dialog.optionsError}). ` +
         `${whenNothingIsPicked}; you can change it once it is running.`,
     );
@@ -260,7 +257,7 @@ function renderPicker(dialog: OpenDialog): m.Children {
   if (dialog.options.length === 0) {
     return m(
       "p",
-      { class: "switch-dialog-no-models text-(length:--font-size-helper) text-secondary" },
+      { class: "switch-dialog-no-models type-caption text-content-secondary" },
       `${whenNothingIsPicked}; you can change it once it is running.`,
     );
   }
@@ -314,9 +311,8 @@ function renderPicker(dialog: OpenDialog): m.Children {
         )
       : null,
     option !== null && option.supports_fast
-      ? m("label", { class: "switch-dialog-fast flex items-center gap-1.5 text-(length:--font-size-helper)" }, [
-          m("input", {
-            type: "checkbox",
+      ? m("label", { class: "switch-dialog-fast flex items-center gap-2 type-body" }, [
+          m(Checkbox, {
             checked: dialog.fast,
             onchange: (event: Event) => {
               dialog.fast = (event.target as HTMLInputElement).checked;

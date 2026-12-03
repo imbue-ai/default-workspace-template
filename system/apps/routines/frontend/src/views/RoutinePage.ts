@@ -8,6 +8,13 @@ import { appOf, type Outcome, type RoutineDetail, type RunRecord } from "../mode
 import { chatUrlOf } from "../models/chatLink";
 import { runPathOf } from "../models/routing";
 import { healthPill } from "./healthPill";
+import {
+  CRUMB_LINK_CLASS,
+  EMPTY_NOTE_CLASS,
+  LIST_ROW_CLASS,
+  PAGE_COLUMN_CLASS,
+  SECTION_HEADING_CLASS,
+} from "@imbue/workspace-ui/src/components/page";
 
 /** The run history's columns: when, how it started, the result, how long it took, and the summary. */
 const RUN_COLUMNS = "sm:grid-cols-[140px_90px_120px_100px_minmax(0,1fr)]";
@@ -25,33 +32,36 @@ export interface RoutinePageAttrs {
 }
 
 const OUTCOME_CLASS: Record<Outcome, string> = {
-  SUCCEEDED: "text-success",
-  FAILED: "text-danger",
-  TIMED_OUT: "text-danger",
-  INTERRUPTED: "text-warning",
+  SUCCEEDED: "text-success-surface",
+  FAILED: "text-danger-surface",
+  TIMED_OUT: "text-danger-surface",
+  INTERRUPTED: "text-warning-surface",
 };
 
 /** One run as a row that is a link to its page, like a routine's row on the list (its chat is linked there). */
 function runRow(run: RunRecord): m.Vnode {
-  const outcomeClass = run.outcome === null ? "text-accent" : OUTCOME_CLASS[run.outcome];
+  // A run still going has no outcome to colour yet.
+  const outcomeClass = run.outcome === null ? "text-content" : OUTCOME_CLASS[run.outcome];
   return m(
     "a",
     {
       href: runPathOf(run.routine_id, run.run_id),
-      class:
-        `run-row grid gap-x-4 gap-y-1 border-b border-subtle px-1 py-2 type-helper no-underline ` +
-        `hover:bg-fill-hover ${RUN_COLUMNS} sm:items-start`,
+      class: `run-row grid gap-x-4 gap-y-1 px-3 py-2 type-caption ${LIST_ROW_CLASS} ${RUN_COLUMNS} sm:items-start`,
       "data-run": run.run_id,
     },
     [
-      m("div", { class: "whitespace-nowrap text-primary" }, run.when_text),
-      m("div", { class: "whitespace-nowrap text-secondary" }, run.trigger === "MANUAL" ? "manual" : "automatic"),
-      m("div", { class: `font-semibold whitespace-nowrap ${outcomeClass}` }, run.outcome_text),
-      m("div", { class: "whitespace-nowrap text-secondary" }, run.duration_text),
-      m("div", { class: "min-w-0 text-secondary" }, [
+      m("div", { class: "whitespace-nowrap text-content" }, run.when_text),
+      m(
+        "div",
+        { class: "whitespace-nowrap text-content-secondary" },
+        run.trigger === "MANUAL" ? "manual" : "automatic",
+      ),
+      m("div", { class: `font-bold whitespace-nowrap ${outcomeClass}` }, run.outcome_text),
+      m("div", { class: "whitespace-nowrap text-content-secondary" }, run.duration_text),
+      m("div", { class: "min-w-0 text-content-secondary" }, [
         run.summary,
         run.warnings.includes("RESTARTED_PREVIOUS_RUN")
-          ? m("span", { class: "ml-2 text-warning" }, "The previous run was still going and was cut off.")
+          ? m("span", { class: "ml-2 text-warning-surface" }, "The previous run was still going and was cut off.")
           : null,
       ]),
     ],
@@ -66,52 +76,52 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
     const isBroken = definition === null;
     const needsFixing =
       row.health === "FAILING" || row.health === "OVERDUE" || row.health === "BROKEN" || row.health === "NEEDS_USER";
-    return m("div", { class: "mx-auto flex max-w-[1040px] flex-col gap-5 px-4 py-6 sm:px-7" }, [
-      m(
-        "nav",
-        { class: "type-helper" },
-        m("a", { href: "/", class: "text-secondary hover:underline" }, "All routines"),
-      ),
+    return m("div", { class: `${PAGE_COLUMN_CLASS} gap-5` }, [
+      m("nav", { class: "type-caption" }, m("a", { href: "/", class: CRUMB_LINK_CLASS }, "All routines")),
       m("header", { class: "flex flex-col gap-2" }, [
         m("div", { class: "flex flex-wrap items-center gap-3" }, [
-          m("h1", { class: "type-heading-lg text-primary" }, row.title),
+          m("h1", { class: "type-display text-content" }, row.title),
           healthPill(row),
         ]),
-        m("p", { class: "type-body text-secondary" }, row.what),
+        m("p", { class: "type-body text-content-secondary" }, row.what),
         row.health_detail === ""
           ? null
-          : m("p", { class: "type-helper text-secondary", "data-health-detail": "" }, row.health_detail),
+          : m("p", { class: "type-caption text-content-secondary", "data-health-detail": "" }, row.health_detail),
       ]),
-      m("dl", { class: "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 type-helper" }, [
-        m("dt", { class: "text-faint" }, "Schedule"),
-        m("dd", { class: "text-primary" }, [
+      m("dl", { class: "grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 type-caption" }, [
+        m("dt", { class: "text-content-faint" }, "Schedule"),
+        m("dd", { class: "text-content" }, [
           row.schedule_text,
           row.next_run_text === "" ? "" : ` (next: ${row.next_run_text})`,
           row.has_schedule_override
             ? m(
                 "div",
-                { class: "text-secondary", "data-schedule-override": "" },
+                { class: "text-content-secondary", "data-schedule-override": "" },
                 `You changed this. The app's own schedule: ${row.app_schedule_text}.`,
               )
             : null,
         ]),
-        m("dt", { class: "text-faint" }, "Last run"),
-        m("dd", { class: "text-primary" }, row.last_run_text),
-        m("dt", { class: "text-faint" }, isBroken ? "Problem" : row.kind === "SKILL" ? "Runs the skill" : "Runs"),
+        m("dt", { class: "text-content-faint" }, "Last run"),
+        m("dd", { class: "text-content" }, row.last_run_text),
+        m(
+          "dt",
+          { class: "text-content-faint" },
+          isBroken ? "Problem" : row.kind === "SKILL" ? "Runs the skill" : "Runs",
+        ),
         m(
           "dd",
-          { class: "font-mono text-primary" },
+          { class: "type-literal text-content" },
           isBroken ? row.error : row.kind === "SKILL" ? `/${row.skill}` : row.command.join(" "),
         ),
-        app === null ? null : m("dt", { class: "text-faint" }, "App"),
-        app === null ? null : m("dd", { class: "text-primary" }, app),
-        m("dt", { class: "text-faint" }, "Definition"),
-        m("dd", { class: "font-mono text-primary" }, detail.definition_path),
+        app === null ? null : m("dt", { class: "text-content-faint" }, "App"),
+        app === null ? null : m("dd", { class: "text-content" }, app),
+        m("dt", { class: "text-content-faint" }, "Definition"),
+        m("dd", { class: "type-literal text-content" }, detail.definition_path),
       ]),
       row.is_schedule_only
         ? m(
             "p",
-            { class: "type-helper text-secondary", "data-app-owned": "" },
+            { class: "type-caption text-content-secondary", "data-app-owned": "" },
             `This routine is part of the app ${row.owning_app}. You can change its schedule and turn it on or ` +
               "off here; anything else about it, removing it included, is a change to the app.",
           )
@@ -154,14 +164,14 @@ export const RoutinePage: m.Component<RoutinePageAttrs> = {
             ),
       ]),
       m("section", [
-        m("h2", { class: "type-section mb-1 text-faint" }, "Runs"),
+        m("h2", { class: `${SECTION_HEADING_CLASS} mb-1` }, "Runs"),
         detail.runs.length === 0
-          ? m("p", { class: "type-helper text-faint", "data-no-runs": "" }, "No runs yet.")
-          : m("div", { class: "flex flex-col" }, [
+          ? m("p", { class: EMPTY_NOTE_CLASS, "data-no-runs": "" }, "No runs yet.")
+          : m("div", { class: "flex flex-col gap-0.5" }, [
               m(
                 "div",
                 {
-                  class: `hidden gap-x-4 px-1 pb-1 type-tag uppercase tracking-wide text-faint sm:grid ${RUN_COLUMNS}`,
+                  class: `hidden gap-x-4 px-3 pb-1 type-caption text-content-faint sm:grid ${RUN_COLUMNS}`,
                 },
                 ["When", "Started", "Result", "Took", "Summary"].map((heading) => m("div", heading)),
               ),

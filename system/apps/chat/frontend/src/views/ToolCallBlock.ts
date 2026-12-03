@@ -20,6 +20,7 @@
 import m from "mithril";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import { appPartAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 
 /** A tool the agent called and what came back (an open tool chip's panel, a tool call written into markdown) is
  *  the chat's declared `tool-call` part (its app.toml `[theming]`), which themes may style. The system chips this
@@ -28,15 +29,15 @@ export const TOOL_CALL_PART = appPartAttrs("chat", "tool-call");
 
 /** The class names are bare markers (markdown.ts drives the same state class;
  *  the inspector reads them); the utilities beside them carry the look. */
-const BLOCK_CLASS = "tool-call-block group/tool overflow-hidden rounded-md border bg-sidebar";
+const BLOCK_CLASS = "tool-call-block group/tool overflow-hidden rounded-sm border bg-surface-sunken";
 
 const HEADER_CLASS =
-  "tool-call-header flex cursor-pointer items-center gap-1.5 px-2.5 py-[3px] font-mono " +
-  "text-(length:--font-size-helper) text-secondary select-none transition-colors duration-(--dur-base) hover:bg-fill-hover";
+  "tool-call-header flex cursor-pointer items-center gap-1.5 px-2.5 py-0.5 " +
+  "type-caption type-literal text-content-secondary select-none transition-colors duration-base ease-out " +
+  "hover:bg-neutral-hover active:bg-neutral-pressed";
 
-// text-[10px]: icon glyph (the chevron), sized independently of the text scale.
 const CHEVRON_CLASS =
-  "tool-call-chevron inline-block text-[10px] transition-transform duration-(--dur-base) " +
+  "tool-call-chevron inline-flex transition-transform duration-base ease-out " +
   "group-[.tool-call-block--expanded]/tool:rotate-90";
 
 const DETAILS_CLASS = "tool-call-details hidden border-t group-[.tool-call-block--expanded]/tool:block";
@@ -54,11 +55,7 @@ function renderPane(marker: string, text: string, extra = ""): m.Vnode {
     m(
       "pre",
       { class: "overflow-x-auto" },
-      m(
-        "code",
-        { class: "font-mono text-(length:--font-size-helper) leading-normal break-all whitespace-pre-wrap" },
-        text,
-      ),
+      m("code", { class: "type-caption type-literal break-all whitespace-pre-wrap" }, text),
     ),
   ]);
 }
@@ -69,7 +66,7 @@ function renderPaneNote(marker: string, state: "loading" | "unavailable", extra 
     "div",
     {
       class:
-        `${marker} tool-call-payload-note ${PANE_CLASS} text-(length:--font-size-helper) italic text-secondary ${extra}`.trim(),
+        `${marker} tool-call-payload-note ${PANE_CLASS} type-caption italic text-content-secondary ${extra}`.trim(),
     },
     state === "loading" ? "Loading…" : "No longer available",
   );
@@ -126,7 +123,7 @@ export function renderToolBlock(options: {
     outputState,
     // The hairline between the panes exists exactly when both do --
     // resolved here instead of by a sibling-combinator rule.
-    `${inputSection ? "border-t border-subtle " : ""}${isError ? "text-danger" : ""}`.trim(),
+    `${inputSection ? "border-t border-subtle " : ""}${isError ? "text-danger-surface" : ""}`.trim(),
   );
   return m("div", { class: `${BLOCK_CLASS}${startExpanded ? " tool-call-block--expanded" : ""} ${extra}`.trim() }, [
     m(
@@ -148,7 +145,7 @@ export function renderToolBlock(options: {
           }
         },
       },
-      [m("span", { class: CHEVRON_CLASS }, "▸"), m("span", headerText)],
+      [m("span", { class: CHEVRON_CLASS }, m.trust(icon("chevron-right", { size: 12 }))), m("span", headerText)],
     ),
     // A failed call stays glanceable without a fetch: its stamped first line
     // rides the event and shows under the collapsed header.
@@ -156,8 +153,7 @@ export function renderToolBlock(options: {
       ? m(
           "div",
           {
-            class:
-              "tool-call-error-snippet border-t px-2.5 py-[3px] font-mono text-(length:--font-size-helper) text-danger",
+            class: "tool-call-error-snippet border-t px-2.5 py-0.5 type-caption type-literal text-danger-surface",
           },
           errorSnippet,
         )

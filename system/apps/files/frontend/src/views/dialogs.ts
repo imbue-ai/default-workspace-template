@@ -34,7 +34,7 @@ const LISTED_NAMES = 5;
 function listedNames(names: readonly string[]): m.Children {
   const shown = names.slice(0, LISTED_NAMES);
   const more = names.length - shown.length;
-  return m("ul.files-dialog-names.mb-4.list-none.p-0.type-body.text-secondary", [
+  return m("ul.files-dialog-names.mb-4.list-none.p-0.type-body.text-content-secondary", [
     shown.map((name) => m("li.truncate", { key: name }, name)),
     more > 0 ? m("li", `and ${more} more`) : null,
   ]);
@@ -194,6 +194,7 @@ export class Dialogs {
           class: inputClass({ extra: "mb-2" }),
           value: dialog.draft,
           "aria-label": dialog.isNew ? "Name" : "New name",
+          "aria-invalid": dialog.error === null ? "false" : "true",
           oncreate: ({ dom }: { dom: Element }) => {
             const input = dom as HTMLInputElement;
             input.focus();
@@ -207,7 +208,7 @@ export class Dialogs {
             if (event.key === "Enter") submit();
           },
         }),
-        m("p.type-helper.mb-2.min-h-4.text-danger", dialog.error ?? ""),
+        m("p.type-caption.mb-2.min-h-4.text-danger-surface", dialog.error ?? ""),
       ],
     );
   }

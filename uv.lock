@@ -4374,6 +4374,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "werkzeug" },
     { name = "workspace-backups" },
+    { name = "workspace-themes" },
 ]
 
 [package.dev-dependencies]
@@ -4395,6 +4396,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "werkzeug", specifier = ">=3.0" },
     { name = "workspace-backups", editable = "system/libs/workspace_backups" },
+    { name = "workspace-themes", editable = "system/libs/workspace_themes" },
 ]
 
 [package.metadata.requires-dev]

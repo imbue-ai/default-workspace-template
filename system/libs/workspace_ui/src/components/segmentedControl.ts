@@ -30,14 +30,16 @@ export interface SegmentedControlAttrs<V extends string> {
   onSelect: (value: V) => void;
 }
 
-const WELL_CLASS = "segmented flex shrink-0 items-center gap-0.5 rounded-lg border border-default p-0.5";
+const WELL_CLASS = "segmented flex shrink-0 items-center gap-0.5 rounded-md border border-default p-0.5";
+// Segments 24 tall, sides 8, radius sm, control text; the chosen one on the neutral subtle surface. 30 overall:
+// 24 + 2 of padding + 1 of edge, each side.
 const SEGMENT_CLASS =
-  "flex h-6 cursor-pointer items-center justify-center rounded-md transition-colors duration-(--dur-base) " +
-  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
+  "flex h-6 cursor-pointer items-center justify-center rounded-sm transition-colors duration-base ease-out " +
+  "focus-ring-inside";
 const GLYPH_SEGMENT_CLASS = "w-7";
-const LABEL_SEGMENT_CLASS = "px-2.5 text-(length:--font-size-row)";
-const CHOSEN_CLASS = "bg-fill-active text-primary";
-const IDLE_CLASS = "text-secondary hover:bg-fill-hover hover:text-primary";
+const LABEL_SEGMENT_CLASS = "px-2 type-control";
+const CHOSEN_CLASS = "bg-neutral-subtle-surface text-neutral-subtle-content";
+const IDLE_CLASS = "text-content-secondary hover:bg-neutral-hover hover:text-content active:bg-neutral-pressed";
 
 export function SegmentedControl<V extends string>(): m.Component<SegmentedControlAttrs<V>> {
   return {
@@ -81,7 +83,7 @@ export function SegmentedControl<V extends string>(): m.Component<SegmentedContr
               },
               onkeydown: onKeydown,
             },
-            segment.icon === undefined ? segment.label : m.trust(icon(segment.icon, { size: 15 })),
+            segment.icon === undefined ? segment.label : m.trust(icon(segment.icon, { size: 16 })),
           );
         }),
       );

@@ -330,18 +330,18 @@ describe("user-message-display other people's turns", () => {
     const bobsSecond = render(bob("b2"), bob("b1"));
     expect(bobsSecond.querySelector(".message-author")).toBeNull();
     expect(bobsSecond.querySelector("[data-participant-picture]")).toBeNull();
-    expect(bobsSecond.querySelector(".message-user-bubble")?.className).not.toContain("rounded-tl-[4px]");
+    expect(bobsSecond.querySelector(".message-user-bubble")?.className).not.toContain("rounded-tl-xs");
 
     const ownFirst = render(own("o1"), bob("b2"));
     expect(ownFirst.querySelector(".message-you")?.textContent).toBe("You");
-    expect(ownFirst.querySelector(".message-user-bubble")?.className).toContain("rounded-br-[4px]");
+    expect(ownFirst.querySelector(".message-user-bubble")?.className).toContain("rounded-br-xs");
     const ownSecond = render(own("o2"), own("o1"));
     expect(ownSecond.querySelector(".message-you")).toBeNull();
-    expect(ownSecond.querySelector(".message-user-bubble")?.className).not.toContain("rounded-br-[4px]");
+    expect(ownSecond.querySelector(".message-user-bubble")?.className).not.toContain("rounded-br-xs");
 
     const bobAgain = render(bob("b3"), own("o2"));
     expect(bobAgain.querySelector(".message-author")?.textContent).toBe("Bob");
-    expect(bobAgain.querySelector(".message-user-bubble")?.className).toContain("rounded-tl-[4px]");
+    expect(bobAgain.querySelector(".message-user-bubble")?.className).toContain("rounded-tl-xs");
   });
 
   it("names an author the roster no longer lists by the name the turn carried", () => {

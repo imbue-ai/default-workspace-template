@@ -50,8 +50,12 @@ style, chrome setting, and icon its base has, and sets only what differs.
 - **`tokens.css`**: the tokens under `:root`. Only contract tokens (section 4.1), plus private
   ones named `--theme-*` for values the part styles share. Metric tokens stay inside their
   ranges. A part's rule in `parts.css` may set a token too, for what is drawn inside that part:
-  a selection filled in the accent sets `--c-accent` to a colour that shows on it, as both
-  retro themes do in a selected row.
+  a selection filled in the primary sets `--primary-surface` to a colour that shows on it, as both
+  retro themes do in a selected row. The tokens are the design system's (theme contract 2,
+  `docs/system/design-system.md`): colour roles, the six colour keys, type families and
+  weights, radii and shadows. A theme with a palette of its own sets the keys too
+  (`--key-neutral`, `--key-primary`, ... with their `-c`, `-h` and `-l` numbers), so the
+  computed hover and pressed states take its hues; Classic Mac and Windows 2000 show how.
 - **`parts.css`**: the part styles, selected only as `[data-part="..."]`, combined with the
   parts' own attributes (`data-variant`, `data-focused`, `data-control`, ... as section 4.2
   lists them), `aria-*`, pseudo-classes, and `:root[data-ui-theme]`,
@@ -60,7 +64,10 @@ style, chrome setting, and icon its base has, and sets only what differs.
 - **Files the styles use** (a wallpaper, a font, a texture) go in `assets/` or `fonts/` and are
   named relative to the style file, in a token as anywhere else:
   `--desk-default-wallpaper: url("assets/bubbles.svg")`. No need for a `data:` URI.
-- **`theme.toml`**: add `[chrome]` (section 4.3) when the controls move. Leave `[icons]` out:
+- **`theme.toml`**: `workspace_color = true` to take the workspace colour (the colour picked for
+  the workspace in Imbue Studio) as the primary, `false` for a palette of its own; a theme
+  inherits its base's choice when it says nothing. Add `[chrome]` (section 4.3) when the
+  controls move. Leave `[icons]` out:
   the theme wears its base's icons until the user asks for its own (step 6).
 - **`apps/<app>.css`**, optional: styles for parts an app declares in its `app.toml`
   (`[theming] mode = "parts"`; chat declares `chat.user-message`, `chat.composer`,

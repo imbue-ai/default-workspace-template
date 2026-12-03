@@ -27,10 +27,10 @@ export function LazyPdfViewer(): m.Component<PdfViewerAttrs> {
       if (viewer !== null) return m(viewer, attrs);
       return m(
         "div",
-        { class: "flex h-full items-center justify-center bg-page p-6 text-center" },
+        { class: "flex h-full items-center justify-center bg-surface-page p-6 text-center" },
         error === null
           ? m("div.spinner")
-          : m("div", { class: "type-body text-danger" }, `Couldn't load the PDF viewer: ${error}`),
+          : m("div", { class: "type-body text-danger-surface" }, `Couldn't load the PDF viewer: ${error}`),
       );
     },
   };

@@ -24,8 +24,10 @@ export const ShareButton: m.Component = {
         "data-tray-share": "",
         class:
           "tray-share flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-dashed " +
-          "border-strong bg-transparent p-0 text-secondary outline-none hover:bg-fill-hover hover:text-primary " +
-          "focus-visible:ring-2 focus-visible:ring-accent",
+          "in-data-touch:size-touch " +
+          "border-strong bg-transparent p-0 text-content-secondary hover:bg-neutral-hover hover:text-content " +
+          "active:bg-neutral-pressed focus-ring-gap",
+
         "aria-label": "Share this workspace",
         ...hoverTooltipAttrs("Share this workspace", "above"),
         onclick: openWorkspaceShareSettings,

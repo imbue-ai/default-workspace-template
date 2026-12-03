@@ -85,7 +85,7 @@ def test_columns_open_to_the_right_and_end_in_a_preview_of_the_chosen_file(
     heights = page.locator(".files-column .files-row").evaluate_all(
         "rows => [...new Set(rows.map(row => Math.round(row.getBoundingClientRect().height)))]"
     )
-    assert heights == [22]
+    assert heights == [28]
 
     page.keyboard.press("ArrowLeft")
     expect(_entry(page, "/projects/app/")).to_have_attribute("aria-selected", "true")
@@ -227,7 +227,7 @@ def test_the_sidebar_lists_the_shortcuts_and_every_share_with_how_it_reaches_the
         icon = page.locator(f'[data-sidebar-row="share:host-mac:{path}"] [data-share-badge]')
         return icon.evaluate("el => getComputedStyle(el).opacity")
 
-    assert icon_opacity("/Users/kim/Taxes") == "0.5"
+    assert icon_opacity("/Users/kim/Taxes") == "0.7"
     assert icon_opacity("/Users/kim/notes") == "1"
     expect(
         page.locator('[data-sidebar-row="share:host-mac:/Users/kim/photo.png"] [data-mark="read-only"]')

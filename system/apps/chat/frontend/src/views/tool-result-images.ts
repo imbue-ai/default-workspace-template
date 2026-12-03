@@ -42,7 +42,7 @@ interface ToolResultImageAttrs {
   alt: string;
 }
 
-const IMAGE_CLASS = "tool-result-image block h-auto max-h-96 w-auto max-w-full rounded-lg object-contain";
+const IMAGE_CLASS = "tool-result-image block h-auto max-h-96 w-auto max-w-full rounded-md object-contain";
 
 /** One image: a box that keeps its space while it loads, a note in its place when it cannot be fetched, and a click
  *  that opens it full-screen. */
@@ -57,8 +57,8 @@ function ToolResultImage(): m.Component<ToolResultImageAttrs> {
           "div",
           {
             class:
-              "tool-result-image-error rounded-lg border border-dashed px-3 py-2 " +
-              "text-(length:--font-size-helper) italic text-secondary",
+              "tool-result-image-error rounded-md border border-dashed px-3 py-2 " +
+              "type-caption italic text-content-secondary",
           },
           "Couldn't load this image.",
         );

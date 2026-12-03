@@ -44,7 +44,7 @@ import { reloadInterface } from "./reload";
 import { DesktopStore } from "./store/DesktopStore";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
-import { wearTheme } from "@imbue/workspace-ui/src/themes/themeClient";
+import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
 import { currentRenderModes, followRenderModes, readThemeMetrics } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
@@ -140,6 +140,7 @@ function bootstrap(own: OwnClient): void {
   const desktopStore: DesktopStore = store;
   followShownTheme(desktopStore, {
     wear: (theme, isRemembered) => wearTheme(theme, document, { isRemembered }),
+    wearWorkspaceColor: (revision, isRemembered) => wearWorkspaceColor(revision, document, { isRemembered }),
     // A theme the boot script put on is already worn, and the page's load event is what waits for its stylesheet.
     afterLoad: afterPageLoad,
     takeMetrics: () => {

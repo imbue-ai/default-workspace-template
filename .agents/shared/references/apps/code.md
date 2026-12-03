@@ -8,6 +8,7 @@ What a scaffolded app's starter sets up, and the rules the app's code keeps.
 - The app owns its origin
 - Where files go
 - The shell page script
+- How it looks
 - Markup an element reference can name
 - The content-security policy
 - Raw data and its source
@@ -93,6 +94,16 @@ The rules that follow from it:
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.
+
+## How it looks
+
+A page takes the workspace's design system (`docs/system/design-system.md`): its
+tokens for every colour, type, size, radius and shadow, and its shared
+components (the page kit's on a plain page, the shared library's in a Mithril
+app). The Style Guide app shows them live. A change to how an app looks stays in
+the system unless the user asks for a look of their own; then build exactly what
+they asked, for the part they asked about, and leave the tokens and shared
+components as they are.
 
 ## Markup an element reference can name
 

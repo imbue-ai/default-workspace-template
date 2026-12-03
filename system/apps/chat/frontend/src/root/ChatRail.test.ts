@@ -79,8 +79,8 @@ describe("ChatRail status marks", () => {
       expect(dot.childElementCount).toBe(0);
       expect(dotClassOf(chatId)).not.toMatch(/\b(bg-|border)/);
     }
-    expect(rail.querySelector('[data-chat-id="agent-stopped"]')?.className).toContain("opacity-50");
-    expect(rail.querySelector('[data-chat-id="agent-idle"]')?.className).not.toContain("opacity-50");
+    expect(rail.querySelector('[data-chat-id="agent-stopped"]')?.className).toContain("opacity-dimmed");
+    expect(rail.querySelector('[data-chat-id="agent-idle"]')?.className).not.toContain("opacity-dimmed");
   });
 });
 

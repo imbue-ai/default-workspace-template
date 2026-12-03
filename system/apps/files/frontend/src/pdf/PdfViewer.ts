@@ -62,16 +62,16 @@ function failedView(state: Extract<PdfViewState, { status: "failed" }>, attrs: P
   const name = nameOf(attrs.path);
   return m(
     "div.files-pdf-failed",
-    { class: "flex h-full flex-col items-center justify-center gap-3 overflow-auto bg-page p-6 text-center" },
+    { class: "flex h-full flex-col items-center justify-center gap-3 overflow-auto bg-surface-page p-6 text-center" },
     [
       m(FileIcon, {
         entry: { name, path: attrs.path, isFolder: false, isSymlink: false, size: 0, mtime: 0 },
         size: 128,
       }),
-      m("div", { class: "type-label text-secondary" }, "Can't show this PDF"),
+      m("div", { class: "type-label text-content-secondary" }, "Can't show this PDF"),
       m(
         "div",
-        { class: "type-helper text-faint" },
+        { class: "type-caption text-content-faint" },
         state.reason === "read" ? state.message : FAILURE_WORDS[state.reason],
       ),
       m(Button, { sm: true, extra: "mt-2", "data-action": "download-pdf", onclick: attrs.onDownload }, "Download"),
@@ -120,13 +120,13 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
     const percent = `${Math.round(state.scale * 100)}%`;
     return m(
       "div.files-pdf-toolbar",
-      { class: "flex shrink-0 items-center gap-1 border-t border-subtle bg-surface px-3 py-1" },
+      { class: "flex shrink-0 items-center gap-1 border-t border-subtle bg-surface-raised px-3 py-1" },
       [
         m("input.files-pdf-page-input", {
           // A toolbar's compact field, as Files' rename field is: the shared text field is a form's.
           class:
-            "h-7 w-12 rounded-md border border-default bg-surface px-1 text-center text-(length:--font-size-row) " +
-            "text-primary tabular-nums outline-none focus-visible:border-accent",
+            "h-7 w-12 rounded-sm border border-default bg-surface-raised px-1 text-center type-body " +
+            "text-content tabular-nums outline-none focus-visible:border-selected",
           "aria-label": "Page",
           inputmode: "numeric",
           value: pageDraft ?? String(state.page),
@@ -143,7 +143,7 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
         }),
         m(
           "span.files-pdf-page-count",
-          { class: "ml-1 whitespace-nowrap type-helper text-secondary" },
+          { class: "ml-1 whitespace-nowrap type-caption text-content-secondary" },
           `of ${state.pageCount}`,
         ),
         m("div", { class: "flex-1" }),
@@ -187,7 +187,7 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
       if (state.status === "failed") return failedView(state, attrs);
       return m("div.files-pdf-viewer", { class: "flex h-full min-h-0 flex-col" }, [
         state.status === "open" ? toolbar(session, state) : null,
-        m("div", { class: "relative min-h-0 flex-1 bg-page" }, [
+        m("div", { class: "relative min-h-0 flex-1 bg-surface-page" }, [
           m("div.files-pdf-stage", {
             class: "absolute inset-0",
             oncreate: (vnode: m.VnodeDOM) => mountFrame(nameOf(attrs.path), vnode),

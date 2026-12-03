@@ -3,6 +3,7 @@
  * Used by both ChatPanel and SubagentView.
  */
 
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
@@ -23,6 +24,7 @@ import {
 } from "./auth-recovery";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { getExpansionVersion, isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import type { PermissionResolution, RequestResolution, SecretResolution } from "./message-classification";
 import { isSkillExpansionUserMessage } from "./message-classification";
@@ -374,14 +376,14 @@ export function renderSubagentCard(
   // whole card also drops its green accent for neutral grey, since green reads as "active".
   const statusIndicator = isRunning
     ? m("span", {
-        class: `subagent-card-status-dot subagent-card-status-dot--running ${activityDotClass("h-[7px] w-[7px]")}`,
+        class: `subagent-card-status-dot subagent-card-status-dot--running ${activityDotClass("size-2")}`,
         "aria-label": "Sub-agent is working",
         ...hoverTooltipAttrs("Working", "above"),
       })
     : m(
         "svg",
         {
-          class: "subagent-card-status-check shrink-0 text-secondary",
+          class: "subagent-card-status-check shrink-0 text-content-secondary",
           width: 16,
           height: 16,
           viewBox: "0 0 16 16",
@@ -397,28 +399,24 @@ export function renderSubagentCard(
       );
 
   const cardTone = isRunning
-    ? "border-accent bg-accent-light"
-    : "subagent-card--done border-default bg-surface-secondary";
+    ? "border-selected bg-fill-selected"
+    : "subagent-card--done border-default bg-surface-sunken";
   const linkBase =
-    "shrink-0 whitespace-nowrap text-(length:--font-size-body) transition-[color] duration-(--dur-base)";
+    "shrink-0 whitespace-nowrap rounded-xs type-body transition-[color] duration-base ease-out focus-ring-gap";
   return m(
     "div",
     {
       class:
-        `subagent-card ${layout === "stretch" ? "" : "my-[0.75em] "}flex items-center justify-between gap-3 ` +
-        `rounded-md border px-4 py-3 ${cardTone}`,
+        `subagent-card ${layout === "stretch" ? "" : "my-3 "}flex items-center justify-between gap-3 ` +
+        `rounded-xl border px-4 py-3 ${cardTone}`,
       ...(layout === "stretch" ? railNodeAttrs("box") : {}),
     },
     [
       m("div", { class: "subagent-card-header flex min-w-0 flex-1 items-center gap-2" }, [
         statusIndicator,
-        m(
-          "span",
-          { class: "subagent-card-description truncate text-(length:--font-size-body) font-medium text-primary" },
-          description,
-        ),
+        m("span", { class: "subagent-card-description truncate type-title text-content" }, description),
         agentType
-          ? m("span", { class: badgeClass("accent", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
+          ? m("span", { class: badgeClass("neutral", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
           : null,
       ]),
       // The click-through needs the subagent session_id, which only arrives once the call is
@@ -429,7 +427,7 @@ export function renderSubagentCard(
         ? m(
             "a",
             {
-              class: `subagent-card-link ${linkBase} text-accent no-underline hover:text-accent-hover hover:underline`,
+              class: `subagent-card-link ${linkBase} ${LINK_CLASS}`,
               href: "javascript:void(0)",
               onclick(e: Event) {
                 e.preventDefault();
@@ -442,7 +440,7 @@ export function renderSubagentCard(
         : m(
             "span",
             {
-              class: `subagent-card-link subagent-card-link--pending ${linkBase} cursor-default text-faint hover:text-secondary`,
+              class: `subagent-card-link subagent-card-link--pending ${linkBase} cursor-default text-content-faint hover:text-content-secondary`,
             },
             "View conversation",
           ),
@@ -458,13 +456,18 @@ export function renderSubagentCard(
  * out and signed in again as a new one), there is nothing to re-authenticate: the account signed
  * in, or picked, is what this chat moves to.
  */
-const REAUTH_ACTION_CLASS = "message-api-error-action cursor-pointer text-accent underline hover:text-accent-hover";
+const REAUTH_ACTION_CLASS =
+  "message-api-error-action cursor-pointer rounded-xs text-accent-surface underline hover:text-accent-hover " +
+  "active:text-accent-pressed focus-ring-gap disabled:cursor-not-allowed disabled:opacity-disabled";
+
+/** A note under an API error: why, and what to do about it. */
+const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-secondary";
 
 function renderReauthAction(chatId: string): m.Children {
   const chat = getChatById(chatId);
   const accountId = chat?.active_agent.account_id ?? "";
   prepareReauthTab();
-  return m("div", { class: "message-api-error-note mt-[0.4em] text-[0.85em] text-faint" }, [
+  return m("div", { class: API_ERROR_NOTE_CLASS }, [
     "This provider is no longer working. ",
     m(
       "button",
@@ -549,13 +552,17 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
               offer.label,
             ),
           ];
-  return m("div", { class: "message-auth-recovered rounded-md bg-fill-hover px-[0.75em] py-[0.5em] text-secondary" }, [
-    m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
-    m("details", { class: "message-auth-recovered-details mt-[0.4em] text-[0.85em] text-faint" }, [
-      m("summary", { class: "cursor-pointer" }, "See details"),
-      m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
-    ]),
-  ]);
+  return m(
+    "div",
+    { class: "message-auth-recovered rounded-lg bg-neutral-subtle-surface px-3 py-2 text-content-secondary" },
+    [
+      m("p", { class: "message-auth-recovered-lead" }, ["Signed in again.", action]),
+      m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-secondary" }, [
+        m("summary", { class: "cursor-pointer" }, "See details"),
+        m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
+      ]),
+    ],
+  );
 }
 
 /** The grey note shown under a provider-fault API error: the failure is the model
@@ -609,7 +616,10 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
           }
         },
       },
-      [m("span", { class: "tool-call-chevron" }, "\u25B8"), "thinking"],
+      [
+        m("span", { class: "tool-call-chevron inline-flex" }, m.trust(icon("chevron-right", { size: 12 }))),
+        "thinking",
+      ],
     ),
     body,
   ]);
@@ -771,21 +781,21 @@ function appendEventParts(
       // throwing a sign-in screen over whatever the user was doing.
       children.push(
         onLineAsBox(
-          m("div", { class: "message-api-error rounded-md bg-danger/8 px-[0.75em] py-[0.5em] text-danger" }, [
-            m(MarkdownContent, {
-              content: textContent,
-              requestedAt: event.timestamp,
-              expansionKeyPrefix: event.event_id,
-            }),
-            event.is_provider_fault
-              ? m(
-                  "div",
-                  { class: "message-api-error-note mt-[0.4em] text-[0.85em] text-faint" },
-                  providerFaultNote(event.api_error_kind),
-                )
-              : null,
-            event.is_auth_error ? renderReauthAction(chatId) : null,
-          ]),
+          m(
+            "div",
+            { class: "message-api-error rounded-lg bg-danger-subtle-surface px-3 py-2 text-danger-subtle-content" },
+            [
+              m(MarkdownContent, {
+                content: textContent,
+                requestedAt: event.timestamp,
+                expansionKeyPrefix: event.event_id,
+              }),
+              event.is_provider_fault
+                ? m("div", { class: API_ERROR_NOTE_CLASS }, providerFaultNote(event.api_error_kind))
+                : null,
+              event.is_auth_error ? renderReauthAction(chatId) : null,
+            ],
+          ),
           placement,
         ),
       );

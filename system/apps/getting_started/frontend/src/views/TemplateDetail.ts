@@ -15,8 +15,9 @@ import type { CatalogApp, CatalogListing, CatalogRequiredAccount, CatalogTemplat
 import { writeUpParagraphs } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
 import { listingCaption, listingMarker } from "./TemplateShelves";
+import { LINK_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
-const ART_FALLBACK_GLYPH_SIZE = 32;
+const ART_FALLBACK_GLYPH_SIZE = 20;
 const REQUIREMENT_GLYPH_SIZE = 14;
 const BACK_GLYPH_SIZE = 16;
 
@@ -159,30 +160,30 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
           m(
             "div",
             { class: "w-full shrink-0 md:w-80" },
-            m(TemplateArt, { listing, frameClass: "w-full rounded-lg", glyphSize: ART_FALLBACK_GLYPH_SIZE }),
+            m(TemplateArt, { listing, frameClass: "w-full rounded-md", glyphSize: ART_FALLBACK_GLYPH_SIZE }),
           ),
           m("div", { class: "min-w-0 flex-1" }, [
-            m("h2", { class: "type-heading m-0 text-primary" }, caption.title),
+            m("h2", { class: "type-heading m-0 text-content" }, caption.title),
             caption.author === ""
               ? null
-              : m("p", { class: "type-helper m-0 mt-1 text-secondary" }, `by ${caption.author}`),
-            listingParagraphs(listing).map((paragraph) => m("p", { class: "type-body mt-4 text-primary" }, paragraph)),
+              : m("p", { class: "type-caption m-0 mt-1 text-content-secondary" }, `by ${caption.author}`),
+            listingParagraphs(listing).map((paragraph) => m("p", { class: "type-body mt-4 text-content" }, paragraph)),
             requirements.length === 0
               ? null
               : m("section", { class: "mt-5" }, [
-                  m("h4", { class: "type-section m-0 text-faint" }, "Needs"),
+                  m("h4", { class: `m-0 ${SECTION_HEADING_CLASS}` }, "Needs"),
                   m(
                     "ul",
                     { class: "m-0 mt-2 list-none p-0" },
                     requirements.map((requirement) =>
-                      m("li", { class: "flex items-baseline gap-2 py-1 type-body text-primary" }, [
+                      m("li", { class: "flex items-baseline gap-2 py-1 type-body text-content" }, [
                         m(
                           "span",
-                          { class: "flex shrink-0 items-center self-center text-faint" },
+                          { class: "flex shrink-0 items-center self-center text-content-faint" },
                           m.trust(icon("key", { size: REQUIREMENT_GLYPH_SIZE })),
                         ),
                         m("span", requirement.label),
-                        m("span", { class: "type-helper text-secondary" }, requirement.detail),
+                        m("span", { class: "type-caption text-content-secondary" }, requirement.detail),
                       ]),
                     ),
                   ),
@@ -190,7 +191,7 @@ export function TemplateDetail(): m.Component<TemplateDetailAttrs> {
             m(
               "a",
               {
-                class: "mt-5 inline-flex items-center gap-1.5 type-helper text-secondary hover:text-primary",
+                class: `mt-5 inline-flex items-center gap-1.5 type-caption ${LINK_CLASS}`,
                 href: entry.repository_url,
                 target: "_blank",
                 rel: "noopener noreferrer",

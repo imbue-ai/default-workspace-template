@@ -140,32 +140,40 @@ export function installElementContextMenu(options: ContextMenuOptions): () => vo
 
 // The framework-free renderer
 
+// The design system's menu, in tokens with their defaults as fallbacks: this card is drawn on pages an agent built,
+// which may not load the tokens (docs/system/design-system.md).
 const CARD_STYLE = [
   "position: fixed",
   "z-index: 2147483000",
   "min-width: 180px",
   "max-width: 320px",
   "padding: 4px 0",
-  "border: 1px solid rgba(0, 0, 0, 0.15)",
-  "border-radius: 8px",
-  "background: #ffffff",
-  "color: #1a1a1a",
-  "box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18)",
-  "font: 13px/1.4 ui-sans-serif, system-ui, sans-serif",
+  "border: 1px solid var(--border-default, #e9e4da)",
+  "border-radius: var(--radius-xl, 16px)",
+  "background: var(--surface-overlay, #ffffff)",
+  "color: var(--content, #25211a)",
+  "box-shadow: var(--shadow-overlay, 0 2px 6px -1px rgb(38 33 26 / 0.1), 0 8px 24px -4px rgb(38 33 26 / 0.12))",
+  'font-family: var(--font-sans, "Atkinson Hyperlegible Next", system-ui, sans-serif)',
+  "font-size: 14px",
+  "line-height: 20px",
 ].join("; ");
 const ROW_STYLE = [
   "display: block",
-  "width: 100%",
-  "padding: 6px 12px",
+  "width: calc(100% - 8px)",
+  "height: var(--row, 32px)",
+  "margin: 0 4px",
+  "padding: 0 8px",
   "border: 0",
+  "border-radius: var(--radius-lg, 12px)",
   "background: transparent",
   "color: inherit",
   "font: inherit",
   "text-align: left",
   "cursor: pointer",
 ].join("; ");
-const DISABLED_ROW_STYLE = `${ROW_STYLE}; color: #9a9a9a; cursor: default`;
-const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid rgba(0, 0, 0, 0.1)";
+const DISABLED_ROW_STYLE = `${ROW_STYLE}; color: var(--content-faint, #706c64); cursor: default`;
+const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--border-default, #e9e4da)";
+const ROW_HOVER_BACKGROUND = "var(--_state-hover-neutral, #f4f0e6)";
 /** Gap kept between the card and each viewport edge. */
 const EDGE_MARGIN = 6;
 
@@ -224,7 +232,7 @@ export function createDefaultRenderer(ownerDocument: Document): Required<Context
       if (isDisabled) button.setAttribute("aria-disabled", "true");
       if (row.tooltip !== undefined) button.title = row.tooltip;
       button.addEventListener("mouseenter", () => {
-        if (!isDisabled) button.style.background = "rgba(0, 0, 0, 0.06)";
+        if (!isDisabled) button.style.background = ROW_HOVER_BACKGROUND;
       });
       button.addEventListener("mouseleave", () => {
         button.style.background = "transparent";

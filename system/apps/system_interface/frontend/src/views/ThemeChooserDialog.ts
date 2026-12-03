@@ -8,6 +8,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { MODAL_LABEL_CLASS, Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 import type { AppRecord, Desktop } from "../model/records";
@@ -87,19 +88,19 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     if (record.available && url === null && previewApp !== null) {
       return m(
         "span",
-        { "data-theme-picture": "standard", class: "flex h-8 w-8 items-center justify-center" },
+        { "data-theme-picture": "standard", class: "flex size-8 items-center justify-center" },
         m.trust(appIconMarkupForApp(previewApp, 32, genericGlyph("app", 32))),
       );
     }
     if (url === null || icons === null) {
       return m(
         "span",
-        { class: "flex h-8 w-8 items-center justify-center text-secondary" },
+        { class: "flex size-8 items-center justify-center text-content-secondary" },
         m.trust(genericGlyph("app", 28)),
       );
     }
     return m("img", {
-      class: "h-8 w-8",
+      class: "size-8",
       src: url,
       alt: "",
       style: icons.rendering === "pixelated" ? "image-rendering: pixelated" : undefined,
@@ -124,8 +125,8 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         ...TILE_PART,
         class:
           "flex w-28 shrink-0 flex-col items-center gap-1 rounded-md border bg-transparent p-2 " +
-          (isDisabled ? "cursor-not-allowed opacity-50 " : "cursor-pointer ") +
-          (isSelected ? "border-accent ring-2 ring-accent" : "border-default"),
+          (isDisabled ? "cursor-not-allowed opacity-disabled " : "cursor-pointer ") +
+          (isSelected ? "border-selected ring-2 ring-selected" : "border-default"),
         "aria-pressed": isSelected ? "true" : "false",
         "aria-disabled": isDisabled ? "true" : undefined,
         title: unavailableReason ?? undefined,
@@ -135,7 +136,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           attrs.onPreviewTheme(theme);
         },
       },
-      [themePicture(record, attrs.previewApp), m("span", { class: "type-helper text-center text-primary" }, label)],
+      [themePicture(record, attrs.previewApp), m("span", { class: "type-caption text-center text-content" }, label)],
     );
   }
 
@@ -157,10 +158,13 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
       [
         m(
           "span",
-          { "aria-hidden": "true", class: "flex h-8 w-8 items-center justify-center text-2xl text-secondary" },
+          {
+            "aria-hidden": "true",
+            class: "flex size-8 items-center justify-center type-display text-content-secondary",
+          },
           "+",
         ),
-        m("span", { class: "type-helper text-center text-primary" }, "Make your own..."),
+        m("span", { class: "type-caption text-center text-content" }, "Make your own..."),
       ],
     );
   }
@@ -172,7 +176,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     const name = catalog.themes.find((record) => record.id === chosen)?.name ?? chosen;
     return m(
       "p",
-      { "data-theme-unavailable": "", class: "mb-2 type-helper text-secondary" },
+      { "data-theme-unavailable": "", class: "mb-2 type-caption text-content-secondary" },
       `This desktop's theme, ${name}, is not available, so it wears the standard look.`,
     );
   }
@@ -180,7 +184,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   function themeRow(attrs: ThemeChooserDialogAttrs): m.Children {
     const catalog = attrs.themes;
     if (catalog === null) {
-      return m("p", { "data-themes-loading": "", class: "mb-3 type-helper text-faint" }, "Loading themes…");
+      return m("p", { "data-themes-loading": "", class: "mb-3 type-caption text-content-faint" }, "Loading themes…");
     }
     const defaultTheme = resolveDesktopTheme(catalog, null);
     const tiles = [
@@ -198,22 +202,26 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
     return [
       m("div", { class: "mb-2 flex flex-wrap gap-2" }, [...tiles, makeThemeTile(attrs)]),
       attrs.onMakeTheme === null
-        ? m("p", { "data-make-theme-hint": "", class: "mb-2 type-helper text-secondary" }, MAKE_THEME_IN_CHAT_HINT)
+        ? m(
+            "p",
+            { "data-make-theme-hint": "", class: "mb-2 type-caption text-content-secondary" },
+            MAKE_THEME_IN_CHAT_HINT,
+          )
         : null,
       attrs.isDesktopShown
         ? null
         : m(
             "p",
-            { "data-theme-preview-hint": "", class: "mb-2 type-helper text-secondary" },
+            { "data-theme-preview-hint": "", class: "mb-2 type-caption text-content-secondary" },
             THEME_PREVIEW_ELSEWHERE_HINT,
           ),
       unavailableChoiceNote(catalog),
       availableTheme(catalog, theme) === null
         ? null
-        : m("label", { class: "mb-3 flex items-center gap-2 type-helper text-primary" }, [
-            m("input", {
-              type: "checkbox",
+        : m("label", { class: "mb-3 flex cursor-pointer items-center gap-2 type-body text-content" }, [
+            m(Checkbox, {
               "data-theme-as-workspace-default": "",
+
               checked: isWorkspaceDefault,
               onchange(event: Event) {
                 isWorkspaceDefault = (event.target as HTMLInputElement).checked;
@@ -257,7 +265,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         [
           m("label", { class: MODAL_LABEL_CLASS }, `Theme of ${attrs.desktop.name}`),
           themeRow(attrs),
-          error ? m("p", { class: "type-helper mt-1 text-danger" }, error) : null,
+          error ? m("p", { class: "type-caption mt-1 text-danger-surface" }, error) : null,
         ],
       );
     },

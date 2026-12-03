@@ -1,0 +1,1 @@
+The Style Guide is the design system's live reference: it reads `tokens.css`, shows the colour roles, families, computed states, the eight type roles, sizes, focus and states, every shared component and page pattern, and has a colour picker that recolours the whole page to preview any workspace colour.

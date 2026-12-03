@@ -2,40 +2,54 @@
    headings, as it did on the Mac; body text is Geneva and code Monaco. The theme ships no fonts: each face
    is used where the machine has it, and otherwise the nearest installed one stands in. */
 :root {
-  --c-bg: #ffffff;
-  --c-bg-sidebar: #ffffff;
-  --c-bg-chat: #ffffff;
-  --c-bg-composer: #ffffff;
-  --c-bg-code: #ffffff;
-  --c-bg-user-bubble: #ffffff;
-  --c-fill-hover: rgb(0 0 0 / 0.08);
-  --c-fill-active: rgb(0 0 0 / 0.16);
-  --c-text-primary: #000000;
-  --c-text-secondary: #000000;
-  --c-text-faint: #555555;
-  --c-border: #000000;
-  --c-border-faint: #000000;
-  --c-border-strong: #000000;
-  --c-border-code: #000000;
-  --c-accent: #000000;
-  --c-accent-hover: #000000;
-  --c-accent-light: rgb(0 0 0 / 0.08);
-  --c-text-on-accent: #ffffff;
-  --c-surface: #ffffff;
-  --c-surface-secondary: #ffffff;
-  --c-inverse-surface: #000000;
-  --c-inverse-surface-hover: #000000;
-  --c-shadow-raised: 1px 1px 0 #000000;
-  --c-shadow-overlay: 2px 2px 0 #000000;
+  /* Colour roles: one-bit black and white. */
+  --surface-page: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #ffffff;
+  --surface-overlay: #ffffff;
+  --content: #000000;
+  --content-secondary: #000000;
+  --content-faint: #555555;
+  --border-subtle: #000000;
+  --border-default: #000000;
+  --border-strong: #000000;
+  --border-selected: #000000;
+  --primary-surface: #000000;
+  --primary-content: #ffffff;
+  --accent-surface: #000000;
+  --accent-content: #ffffff;
+  --accent-tint-surface: #ffffff;
+  --accent-tint-content: #000000;
+  --inverse-surface: #000000;
+  --inverse-content: #ffffff;
+  --inverse-content-secondary: #ffffff;
+  --fill-selected: rgb(0 0 0 / 0.08);
+  /* Keys in gray and black, so every computed hover and pressed is a gray, never a hue. */
+  --key-neutral: #808080;
+  --key-neutral-c: 0;
+  --key-neutral-h: 0;
+  --key-primary: #000000;
+  --key-primary-c: 0;
+  --key-primary-h: 0;
+  --key-primary-l: 0;
+  --key-accent: #000000;
+  --key-accent-c: 0;
+  --key-accent-h: 0;
+  --shadow-raised: 1px 1px 0 #000000;
+  --shadow-overlay: 2px 2px 0 #000000;
   --font-sans: Geneva, "Helvetica Neue", sans-serif;
   --font-mono: Monaco, Menlo, ui-monospace, monospace;
-  --font-display: Chicago, Charcoal, Geneva, "Helvetica Neue", sans-serif;
-  --weight-semibold: 400;
+  /* Chicago sets the words on buttons and menus; the parts set it on titles and headings too (--theme-display). */
+  --font-control: Chicago, Charcoal, Geneva, "Helvetica Neue", sans-serif;
+  --theme-display: Chicago, Charcoal, Geneva, "Helvetica Neue", sans-serif;
+  --weight-medium: 400;
   --weight-bold: 400;
+  --radius-xs: 0px;
   --radius-sm: 0px;
   --radius-md: 0px;
   --radius-lg: 0px;
   --radius-xl: 0px;
+  --radius-squircle: 0px;
 
   /* The 50% gray of the System 6 desktop: a one-pixel checker. An SVG with no size of its own takes the
      backdrop's, and its pattern tiles in CSS pixels, so the wallpaper's cover sizing cannot stretch it. */

@@ -181,7 +181,10 @@ export class DetailsPanel {
   private generation = 0;
 
   constructor(private readonly source: DetailsSource) {
-    this.element.className = "screen-details";
+    // Over the top of the stage, on the dark surface; read-only, so input passes through it.
+    this.element.className =
+      "screen-details pointer-events-none absolute inset-x-0 top-0 bg-inverse-surface px-3 py-2 type-caption " +
+      "type-literal text-inverse-content";
     this.element.dataset.screenDetailsPanel = "true";
     this.element.hidden = true;
     this.element.append(this.list);

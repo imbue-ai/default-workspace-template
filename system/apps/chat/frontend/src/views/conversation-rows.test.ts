@@ -370,7 +370,7 @@ describe("a stretch of the agent's output", () => {
       "The new version does move it.",
     ]);
     // Only the stretch's first bubble squares its corner toward the face.
-    expect(bubbles.map((bubble) => bubble.className.includes("rounded-tl-[4px]"))).toEqual([true, false]);
+    expect(bubbles.map((bubble) => bubble.className.includes("rounded-tl-xs"))).toEqual([true, false]);
     expect(list.querySelector("[data-machine-bubble] .tool-chip-group")).toBeNull();
     expect(railKinds(list.querySelector("[data-agent-stretch]")!)).toEqual(["box", "chips", "box"]);
   });
@@ -514,7 +514,7 @@ describe("a stretch of the agent's output", () => {
       "The script moved in the update.",
       "Your workspace is on the new version.",
     ]);
-    expect(bubbles[0].className).toContain("rounded-tl-[4px]");
+    expect(bubbles[0].className).toContain("rounded-tl-xs");
     expect(bubbles[2].closest(".pv-final")).not.toBeNull();
     expect(railKinds(list.querySelector("[data-agent-stretch]")!)).toEqual([
       "box",

@@ -114,7 +114,7 @@ export function AgentRail(): m.Component {
     rail.replaceChildren(
       ...segments.map((segment) => {
         const piece = document.createElement("div");
-        piece.className = "agent-rail-segment absolute w-px bg-default";
+        piece.className = "agent-rail-segment absolute w-px bg-(--border-default)";
         piece.style.left = `${segment.x}px`;
         piece.style.top = `${segment.top}px`;
         piece.style.height = `${segment.height}px`;

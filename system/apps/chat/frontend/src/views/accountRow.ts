@@ -171,14 +171,14 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
         m("span", { class: css.SUBMENU_ROW_NAME }, row.provider),
         m("span", { class: css.SUBMENU_ROW_SUB }, `(${row.harness_label})`),
         opts.badge !== undefined
-          ? m("span", { class: `account-row-badge ${css.NEXT_BADGE} ml-1 shrink-0 font-medium` }, opts.badge)
+          ? m("span", { class: `account-row-badge ${css.NEXT_BADGE} ml-1 shrink-0` }, opts.badge)
           : null,
       ],
     ),
     // Siblings of the row button rather than children -- buttons cannot nest -- each pinned
     // to its own offset from the right edge so none of the three ever displaces another.
     isCurrent
-      ? m("span", { class: css.SUBMENU_CHECK_PINNED }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+      ? m("span", { class: css.SUBMENU_CHECK_PINNED }, m.trust(icon("check", { size: 14, strokeWidth: 2.5 })))
       : null,
     m(
       "button",
@@ -207,7 +207,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
       },
       // Outlined always: the pinned class fills it in CSS, which keeps the stroke that `filled`
       // would drop and with it the size the glyph reads at.
-      m.trust(icon("star", { size: 13 })),
+      m.trust(icon("star", { size: 14 })),
     ),
     m(
       "button",
@@ -221,7 +221,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
           state.confirmingRemoval = row.id;
         },
       },
-      m.trust(icon("trash", { size: 13 })),
+      m.trust(icon("trash", { size: 14 })),
     ),
     m(
       "button",
@@ -235,7 +235,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
           beginRename(state, row);
         },
       },
-      m.trust(icon("edit", { size: 13 })),
+      m.trust(icon("edit", { size: 14 })),
     ),
     confirmingRemoval
       ? removeAccountDialog(

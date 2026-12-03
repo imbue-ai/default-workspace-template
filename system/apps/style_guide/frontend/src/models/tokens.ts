@@ -1,55 +1,65 @@
 /**
- * The design system's tokens, read out of the shared library's stylesheet (``base.css``) rather than listed here, so
- * a token added there appears in the catalog with no edit to this app.
+ * The design system's tokens, read out of the shared library's ``tokens.css`` rather than listed here, so a token
+ * added there appears in the catalog with no edit to this app.
  *
- * ``base.css`` keeps every raw value once, as a ``--c-*`` (or scale) custom property on ``:root``, registers each
- * color under its semantic utility name in an ``@theme inline`` block grouped by comment headers, and keeps the
- * font stacks, spacing base, radii and shadows in a plain ``@theme`` block. This module reads those three blocks.
+ * ``tokens.css`` declares every value once on ``:root``, in sections opened by a ``/* ---- Name ...`` comment:
+ *   - the six colour keys (``--key-*``), which the workspace colour sets;
+ *   - the colour families, twelve steps each (``--neutral-1`` ... ``--danger-12``);
+ *   - the colour roles, between the "---- Colour tokens" and "---- States" markers, which views use;
+ *   - the computed states (``--_state-hover-*``, ``--_state-pressed-*``);
+ *   - the scales: type, spacing, sizes, shape, elevation, focus, the opacities, motion and layers.
+ * This module reads those sections.
  */
 
-/** One custom property as declared: its name without the leading ``--``, and its value as written. */
+/** One custom property as declared: its name without the leading ``--``, its value as written, and the comment that
+ *  says what it is for (the one on the line before it, or after it on its own line), or "". */
 export interface DeclaredToken {
   readonly name: string;
   readonly value: string;
+  readonly note: string;
 }
 
-/** The utility prefix a color is drawn with in the catalog (and most often used with). */
-export type ColorRole = "text" | "border" | "bg";
-
-/** One color: ``text-primary`` is ``{ utility: "text-primary", name: "primary", variable: "c-text-primary" }``. */
-export interface ColorToken {
-  readonly name: string;
-  readonly role: ColorRole;
-  /** The utility a view writes, or null for a raw value no utility is registered over. */
-  readonly utility: string | null;
-  /** The ``--c-*`` value the utility resolves through. */
-  readonly variable: string;
-  /** The value as ``:root`` declares it (a hex, an ``rgb()`` tint, a ``color-mix()``). */
-  readonly value: string;
-}
-
-/** The colors under one of the ``@theme inline`` block's comment headers ("text", "borders", "status", ...). */
+/** The colour roles that share a first word ("primary", "surface", "border"), in declaration order. */
 export interface ColorGroup {
   readonly label: string;
-  readonly colors: readonly ColorToken[];
+  readonly colors: readonly DeclaredToken[];
+}
+
+/** One colour family: its twelve steps, lightest first. */
+export interface ColorFamily {
+  readonly name: string;
+  readonly steps: readonly DeclaredToken[];
+}
+
+/** One computed state of one family: ``--_state-hover-primary`` is ``{ family: "primary", state: "hover" }``. */
+export interface StateToken extends DeclaredToken {
+  readonly family: string;
+  readonly state: string;
+}
+
+/** One ``---- Name`` section of the scales, by the words that open its marker ("Sizes", "Motion"). */
+export interface TokenSection {
+  readonly label: string;
+  readonly tokens: readonly DeclaredToken[];
 }
 
 export interface DesignTokens {
+  /** The six keys the workspace colour sets, with their chroma, hue and lightness numbers. */
+  readonly keys: readonly DeclaredToken[];
+  readonly families: readonly ColorFamily[];
+  /** The colour roles a view uses (``bg-primary-surface``), grouped by their first word. */
   readonly colorGroups: readonly ColorGroup[];
-  /** Every ``:root`` property that is not a color: the type, motion, stacking and width scales, and the shadow
-   *  values (``--c-shadow-*``), which sit in the value layer so a theme can redeclare them but draw no swatch. */
-  readonly scales: readonly DeclaredToken[];
-  /** The plain ``@theme`` block: font stacks, the spacing base, radii and shadows. */
-  readonly theme: readonly DeclaredToken[];
+  /** The computed hover and pressed states, per family. */
+  readonly states: readonly StateToken[];
+  /** Every other section: type, spacing, sizes, shape, elevation, focus, states, motion, layers. */
+  readonly sections: readonly TokenSection[];
 }
 
-/** A ``--c-*`` value that is not a color: the elevation values a theme may redeclare. */
-function isColorValue(name: string): boolean {
-  return name.startsWith("c-") && !name.startsWith("c-shadow-");
-}
-
-const COMMENT_OR_DECLARATION = /\/\*([\s\S]*?)\*\/|--([\w-]+)\s*:\s*([^;]+);/g;
-const VAR_REFERENCE = /^var\(--([\w-]+)\)$/;
+const SECTION_MARKER = /^-{4}\s*/;
+const COLOR_ROLES_MARKER = "Colour tokens";
+const STATES_MARKER = "States";
+const FAMILY_STEP = /^([a-z]+)-(\d+)$/;
+const STATE_NAME = /^_state-([a-z]+)-([a-z]+)$/;
 
 /** The text between the braces of the first block whose header matches ``header``, or "" when there is none. */
 export function blockBody(css: string, header: RegExp): string {
@@ -67,76 +77,129 @@ export function blockBody(css: string, header: RegExp): string {
   return css.slice(open + 1);
 }
 
-/** A block's comments and declarations, in source order. */
-function entries(body: string): ({ kind: "comment"; text: string } | ({ kind: "token" } & DeclaredToken))[] {
-  return Array.from(body.matchAll(COMMENT_OR_DECLARATION), (match) =>
-    match[1] !== undefined
-      ? { kind: "comment" as const, text: match[1].replace(/\s+/g, " ").trim() }
-      : { kind: "token" as const, name: match[2], value: match[3].replace(/\s+/g, " ").trim() },
-  );
+type Entry = { readonly kind: "section"; readonly label: string } | ({ readonly kind: "token" } & DeclaredToken);
+
+const COMMENT_OR_DECLARATION = /\/\*([\s\S]*?)\*\/|--([\w-]+)\s*:\s*([^;]+);/g;
+
+function squash(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }
 
-function declarations(body: string): DeclaredToken[] {
-  return entries(body).flatMap((entry) => (entry.kind === "token" ? [{ name: entry.name, value: entry.value }] : []));
+/** A section marker's label: its words up to the first ":", "(" or "." ("Colour keys (set by ...)" reads
+ *  "Colour keys"), with the run of dashes that closes the marker dropped. */
+function sectionLabel(comment: string): string {
+  const words = comment.replace(SECTION_MARKER, "").replace(/-{3,}.*$/, "");
+  return squash(words.split(/[:(.]/)[0]);
 }
 
-/** A group header's label: the words before its colon ("text: text-primary / ..." reads "text"). */
-function groupLabel(comment: string): string {
-  const colon = comment.indexOf(":");
-  return (colon === -1 ? comment : comment.slice(0, colon)).trim();
+/** A block's section markers and declarations, in source order, each declaration with its note. A comment on a line
+ *  of its own is the note of the declaration after it; one after a declaration on the same line is that one's. */
+function entries(body: string): Entry[] {
+  const result: Entry[] = [];
+  let pendingNote = "";
+  let lastEnd = 0;
+  for (const match of body.matchAll(COMMENT_OR_DECLARATION)) {
+    const between = body.slice(lastEnd, match.index);
+    lastEnd = match.index + match[0].length;
+    if (match[1] !== undefined) {
+      const text = squash(match[1]);
+      if (SECTION_MARKER.test(text)) {
+        result.push({ kind: "section", label: sectionLabel(text) });
+        pendingNote = "";
+        continue;
+      }
+      const previous = result[result.length - 1];
+      if (!between.includes("\n") && previous?.kind === "token" && previous.note === "") {
+        result[result.length - 1] = { ...previous, note: text };
+      } else {
+        pendingNote = text;
+      }
+      continue;
+    }
+    result.push({ kind: "token", name: match[2], value: squash(match[3]), note: pendingNote });
+    pendingNote = "";
+  }
+  return result;
 }
 
-function roleOf(groupName: string, utility: string): ColorRole {
-  if (groupName.startsWith("text") || groupName.startsWith("progress")) return "text";
-  if (groupName.startsWith("border") || utility.endsWith("-border")) return "border";
-  return "bg";
+/** A colour role's group: its first word ("primary-subtle-surface" is "primary", "content-secondary" is "content"). */
+function groupOf(name: string): string {
+  return name.split("-")[0];
+}
+
+export function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export function readDesignTokens(css: string): DesignTokens {
-  const root = declarations(blockBody(css, /:root\s*\{/));
-  const valueOf = new Map(root.map((token) => [token.name, token.value]));
+  const keys: DeclaredToken[] = [];
+  const families = new Map<string, DeclaredToken[]>();
+  const colorGroups: { label: string; colors: DeclaredToken[] }[] = [];
+  const states: StateToken[] = [];
+  const sections: { label: string; tokens: DeclaredToken[] }[] = [];
+  let section = "";
+  let isInRoles = false;
 
-  const colorGroups: { label: string; colors: ColorToken[] }[] = [];
-  const mapped = new Set<string>();
-  for (const entry of entries(blockBody(css, /@theme\s+inline\s*\{/))) {
-    if (entry.kind === "comment") {
-      colorGroups.push({ label: groupLabel(entry.text), colors: [] });
+  for (const entry of entries(blockBody(css, /:root\s*\{/))) {
+    if (entry.kind === "section") {
+      section = entry.label;
+      if (section.startsWith(COLOR_ROLES_MARKER)) isInRoles = true;
+      else if (section.startsWith(STATES_MARKER)) isInRoles = false;
       continue;
     }
-    const reference = VAR_REFERENCE.exec(entry.value);
-    if (!entry.name.startsWith("color-") || reference === null) continue;
-    if (colorGroups.length === 0) colorGroups.push({ label: "colors", colors: [] });
-    const group = colorGroups[colorGroups.length - 1];
-    const name = entry.name.slice("color-".length);
-    const variable = reference[1];
-    mapped.add(variable);
-    const role = roleOf(group.label, name);
-    group.colors.push({ name, role, utility: `${role}-${name}`, variable, value: valueOf.get(variable) ?? "" });
-  }
-
-  // A raw color value with no utility over it still belongs in the catalog, under a group that says so.
-  const unmapped = root.filter((token) => isColorValue(token.name) && !mapped.has(token.name));
-  if (unmapped.length > 0) {
-    colorGroups.push({
-      label: "values with no utility",
-      colors: unmapped.map((token) => ({
-        name: token.name,
-        role: "bg" as const,
-        utility: null,
-        variable: token.name,
-        value: token.value,
-      })),
-    });
+    const token: DeclaredToken = { name: entry.name, value: entry.value, note: entry.note };
+    const state = STATE_NAME.exec(token.name);
+    if (state !== null) {
+      states.push({ ...token, state: state[1], family: state[2] });
+      continue;
+    }
+    // A name that starts with "_" is a step of a recipe (the primary's text before its tint), not a token to use.
+    if (token.name.startsWith("_")) continue;
+    if (token.name.startsWith("key-")) {
+      keys.push(token);
+      continue;
+    }
+    if (isInRoles) {
+      const label = sentenceCase(groupOf(token.name));
+      const last = colorGroups[colorGroups.length - 1];
+      if (last?.label === label) last.colors.push(token);
+      else colorGroups.push({ label, colors: [token] });
+      continue;
+    }
+    const step = FAMILY_STEP.exec(token.name);
+    if (step !== null && section.startsWith("Colour")) {
+      const steps = families.get(step[1]) ?? [];
+      steps.push(token);
+      families.set(step[1], steps);
+      continue;
+    }
+    const last = sections[sections.length - 1];
+    if (last?.label === section) last.tokens.push(token);
+    else sections.push({ label: section, tokens: [token] });
   }
 
   return {
-    colorGroups: colorGroups.filter((group) => group.colors.length > 0),
-    scales: root.filter((token) => !isColorValue(token.name)),
-    theme: declarations(blockBody(css, /@theme\s*\{/)),
+    keys,
+    families: Array.from(families, ([name, steps]) => ({ name, steps })),
+    colorGroups,
+    states,
+    sections,
   };
 }
 
 /** The tokens whose name starts with ``prefix`` (``"radius-"``), in declaration order. */
 export function tokensWithPrefix(tokens: readonly DeclaredToken[], prefix: string): DeclaredToken[] {
   return tokens.filter((token) => token.name.startsWith(prefix));
+}
+
+/** The tokens of the section whose label starts with ``label`` ("Sizes", "Motion"); the later of two that match
+ *  ("States" is both the computed states and the opacities, and the computed ones are read apart). */
+export function sectionTokens(tokens: DesignTokens, label: string): readonly DeclaredToken[] {
+  const matching = tokens.sections.filter((section) => section.label.startsWith(label));
+  return matching.length === 0 ? [] : matching[matching.length - 1].tokens;
+}
+
+/** Every scale token in one list, for a lookup by name. */
+export function allScaleTokens(tokens: DesignTokens): readonly DeclaredToken[] {
+  return tokens.sections.flatMap((section) => section.tokens);
 }

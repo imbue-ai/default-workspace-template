@@ -25,9 +25,26 @@ const STYLE_MODULES: Record<string, Record<string, unknown>> = {
 // The tokens are the shared library's: every colour a module names must be defined there.
 const STYLE_SHEET = readFileSync(join(__dirname, "../../../../../libs/workspace_ui/src/base.css"), "utf8");
 
-/** Every `--color-*` name the stylesheet defines, in either @theme block. */
-function definedColorTokens(): Set<string> {
-  return new Set([...STYLE_SHEET.matchAll(/--color-([a-z0-9-]+)\s*:/g)].map((m) => m[1]));
+/** Every name the stylesheet defines in one of Tailwind's colour namespaces (`--color-*`, `--border-color-*`, ...),
+ *  in any @theme block. */
+function definedTokens(namespace: string): Set<string> {
+  return new Set([...STYLE_SHEET.matchAll(new RegExp(`--${namespace}-([a-z0-9-]+)\\s*:`, "g"))].map((m) => m[1]));
+}
+
+/** The namespaces each utility prefix reads, besides the shared `--color-*`: the edges have names of their own
+ *  (`border-default`, `outline-selected`). */
+const EDGE_NAMESPACES: Readonly<Record<string, string>> = {
+  border: "border-color",
+  divide: "divide-color",
+  outline: "outline-color",
+  ring: "ring-color",
+};
+
+/** Whether `prefix-token` names a colour the stylesheet defines. */
+function isDefinedColor(prefix: string, token: string): boolean {
+  if (definedTokens("color").has(token)) return true;
+  const edge = EDGE_NAMESPACES[prefix];
+  return edge !== undefined && definedTokens(edge).has(token);
 }
 
 /** Every class name used across one module's exported class strings, variants stripped. */
@@ -43,14 +60,14 @@ function usedClasses(module: Record<string, unknown>): string[] {
   return used;
 }
 
-/** Every color utility used across one module, minus arbitrary values. */
-function usedColorTokens(module: Record<string, unknown>): Set<string> {
-  const used = new Set<string>();
+/** Every color utility used across one module, minus arbitrary values, as `[prefix, token]`. */
+function usedColorTokens(module: Record<string, unknown>): Array<[string, string]> {
+  const used = new Map<string, [string, string]>();
   for (const bare of usedClasses(module)) {
-    const match = /^(?:text|bg|border|ring|from|to|decoration|outline|divide)-(.+)$/.exec(bare);
+    const match = /^(text|bg|border|ring|from|to|decoration|outline|divide)-(.+)$/.exec(bare);
     if (match === null) continue;
     // `bg-primary/55` is the same token at an opacity; the suffix is not part of its name.
-    const token = match[1].split("/")[0];
+    const token = match[2].split("/")[0];
     // Arbitrary values carry their own color; sizes and styles are not colors at all.
     if (token.startsWith("[") || token.startsWith("(") || /^(\d|xs$|sm$|base$|lg$|xl$|\dxl$)/.test(token)) continue;
     if (
@@ -83,20 +100,22 @@ function usedColorTokens(module: Record<string, unknown>): Set<string> {
       ].includes(token)
     )
       continue;
-    used.add(token);
+    used.set(`${match[1]}-${token}`, [match[1], token]);
   }
-  return used;
+  return [...used.values()];
 }
 
 describe("the shared style modules", () => {
   for (const [name, module] of Object.entries(STYLE_MODULES)) {
     it(`uses only color tokens this app defines (${name})`, () => {
-      const defined = definedColorTokens();
-      const missing = [...usedColorTokens(module)].filter(
-        // Tailwind ships its own palette (white, black, red-600, ...); only names that look
-        // like OUR tokens need to be in our stylesheet.
-        (token) => !defined.has(token) && !/^(white|black|transparent|current|[a-z]+-\d{2,3})$/.test(token),
-      );
+      const missing = usedColorTokens(module)
+        .filter(
+          // Tailwind ships its own palette (white, black, red-600, ...); only names that look
+          // like OUR tokens need to be in our stylesheet.
+          ([prefix, token]) =>
+            !isDefinedColor(prefix, token) && !/^(white|black|transparent|current|[a-z]+-\d{2,3})$/.test(token),
+        )
+        .map(([prefix, token]) => `${prefix}-${token}`);
       expect(missing).toEqual([]);
     });
 

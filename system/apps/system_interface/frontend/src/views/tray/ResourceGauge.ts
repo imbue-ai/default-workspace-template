@@ -33,22 +33,22 @@ export interface ResourceGaugeAttrs {
   readonly isStale: boolean;
   readonly onOpen: (resource: GaugeResource) => void;
   readonly onContextMenu: (x: number, y: number) => void;
-  readonly onHoverStart: (element: HTMLElement) => void;
-  readonly onHoverEnd: () => void;
+  /** Spread onto the gauge: resting on it opens the resource card (the caller's menu). */
+  readonly cardTrigger: m.Attributes;
 }
 
 const BAR_FILL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "bg-accent",
-  warning: "bg-warning",
-  critical: "bg-danger",
+  normal: "bg-primary-surface",
+  warning: "bg-warning-surface",
+  critical: "bg-danger-surface",
   unknown: "bg-transparent",
 };
 
 const BAR_LABEL_CLASS: Readonly<Record<GaugeLevel, string>> = {
-  normal: "text-secondary",
-  warning: "font-semibold text-primary",
-  critical: "font-semibold text-danger",
-  unknown: "text-faint",
+  normal: "text-content-secondary",
+  warning: "font-bold text-content",
+  critical: "font-bold text-danger-surface",
+  unknown: "text-content-faint",
 };
 
 function bar(
@@ -69,15 +69,15 @@ function bar(
       "data-resource-gauge-bar": resource,
       "data-level": level,
       class:
-        "flex w-9 shrink-0 cursor-pointer flex-col items-stretch gap-1 rounded-md border-0 bg-transparent px-1 py-1 " +
-        "outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-accent",
+        "flex w-9 shrink-0 cursor-pointer flex-col items-stretch gap-1 rounded-sm border-0 bg-transparent px-1 py-1 " +
+        "hover:bg-neutral-hover active:bg-neutral-pressed focus-ring-gap in-data-touch:min-h-touch in-data-touch:justify-center",
       "aria-label": describeBar(view, resource, isStale),
       onclick: () => onOpen(resource),
     },
     [
       m(
         "span",
-        { class: `text-center text-(length:--font-size-tag) leading-none ${BAR_LABEL_CLASS[level]}` },
+        { class: `text-center type-micro ${BAR_LABEL_CLASS[level]}` },
         isAlerting ? `${RESOURCE_SHORT_LABELS[resource]} !` : RESOURCE_SHORT_LABELS[resource],
       ),
       m(
@@ -86,7 +86,7 @@ function bar(
           class:
             level === "unknown"
               ? "relative block h-1 overflow-hidden rounded-full border border-dashed border-strong"
-              : "relative block h-1 overflow-hidden rounded-full bg-fill-active",
+              : "relative block h-1 overflow-hidden rounded-full bg-neutral-pressed",
         },
         [
           m("span", {
@@ -109,25 +109,29 @@ function pill(alert: ResourceAlert, extraCount: number, onOpen: (resource: Gauge
       "data-resource-gauge-alert": alert.resource,
       "data-severity": alert.severity,
       class:
-        "flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 outline-none " +
-        "text-(length:--font-size-row) font-medium focus-visible:ring-2 focus-visible:ring-accent " +
+        // On its tone's subtle pair, like a badge, with no edge of its own.
+        "flex h-control-sm shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2.5 in-data-touch:h-touch " +
+        "type-label focus-ring-gap active:translate-y-px " +
         (isCritical
-          ? "border-danger-border bg-danger-surface text-danger"
-          : "border-warning bg-warning-surface text-primary"),
+          ? "bg-danger-subtle-surface text-danger-subtle-content"
+          : "bg-warning-subtle-surface text-warning-subtle-content"),
+
       "aria-label": `${alert.headline}: ${alert.detail}`,
       onclick: () => onOpen(alert.resource),
     },
     [
       m("span", { "aria-hidden": "true", class: "font-bold" }, "!"),
       m("span", { class: "whitespace-nowrap" }, alert.headline),
-      extraCount > 0 ? m("span", { class: "text-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`) : null,
+      extraCount > 0
+        ? m("span", { class: "text-content-secondary", "data-resource-gauge-more": "" }, `+${extraCount}`)
+        : null,
     ],
   );
 }
 
 export const ResourceGauge: m.Component<ResourceGaugeAttrs> = {
   view(vnode) {
-    const { view, isStale, onOpen, onContextMenu, onHoverStart, onHoverEnd } = vnode.attrs;
+    const { view, isStale, onOpen, onContextMenu, cardTrigger } = vnode.attrs;
     if (view === null || !isGaugeShown(view)) return null;
     const pillAlerts = isStale ? [] : pillAlertsOf(view);
     const alert = pillAlerts[0] ?? null;
@@ -144,8 +148,7 @@ export const ResourceGauge: m.Component<ResourceGaugeAttrs> = {
           event.preventDefault();
           onContextMenu(event.clientX, event.clientY);
         },
-        onmouseenter: (event: MouseEvent) => onHoverStart(event.currentTarget as HTMLElement),
-        onmouseleave: onHoverEnd,
+        ...cardTrigger,
       },
       [
         alert === null ? null : pill(alert, pillAlerts.length - 1, onOpen),

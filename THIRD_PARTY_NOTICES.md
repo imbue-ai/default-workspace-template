@@ -35,6 +35,17 @@ rules in `docs/system/app-icons.md`, and the Classic Mac and Windows 2000 themes
 icons under `system/themes/<theme>/icons/` were drawn for the workspace, most with
 Retro Diffusion and the Routines icons by hand.
 
+## Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono
+
+The workspace's type is two open fonts, copied into
+`system/libs/workspace_ui/src/fonts/` and served by every app from its own
+origin: Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono (the Braille
+Institute's faces, by The Atkinson Hyperlegible Next Project Authors and The
+Atkinson Hyperlegible Mono Project Authors). Both are under the SIL Open Font
+License 1.1. Each licence sits in `licenses/` as the Google Fonts repository
+publishes it: `atkinson-hyperlegible-next-OFL.txt` and
+`atkinson-hyperlegible-mono-OFL.txt`.
+
 ## The dictation's model and detector
 
 The chat's dictation (`system/libs/workspace_voice/`) runs a speech model and a

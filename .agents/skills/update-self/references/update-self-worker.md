@@ -86,7 +86,21 @@ git merge --no-commit --no-ff "$TARGET_REF"
 git diff --name-only --diff-filter=U
 ```
 
-Triage each conflict; the first rule that applies wins:
+**Re-merge across the design-token rename before triage.** A release that moves the
+design system's tokens (theme contract 1 to 2) rewrites every built-in frontend file, so
+a workspace edit to one conflicts on lines whose only difference is the rename. This
+renames the base and this workspace's side with the target's table and merges each
+conflicted file again, staging the ones that come out clean; it does nothing when the
+target has no rename table:
+
+```bash
+uv run --no-sync python \
+    data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/rename_merge.py \
+    --target "$TARGET_REF"
+git diff --name-only --diff-filter=U
+```
+
+Triage each conflict still left; the first rule that applies wins:
 
 - **Generated lockfiles (`uv.lock`, `package-lock.json`) -> regenerate, never
   side-pick or hand-merge.** Resolve the corresponding manifest first, then

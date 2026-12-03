@@ -1,0 +1,46 @@
+/* The workspace's bundled type, served by every app from its own origin (docs/system/design-system.md): Atkinson
+ * Hyperlegible Next for everything you read, Atkinson Hyperlegible Mono for the words on things you press and for
+ * literal text. Both are SIL Open Font License 1.1 (licenses/, THIRD_PARTY_NOTICES.md). Three weights only: the
+ * system has no 600. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/AtkinsonHyperlegibleNext-Regular.otf") format("opentype");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/AtkinsonHyperlegibleNext-Medium.otf") format("opentype");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/AtkinsonHyperlegibleNext-Bold.otf") format("opentype");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/AtkinsonHyperlegibleMono-Regular.otf") format("opentype");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/AtkinsonHyperlegibleMono-Medium.otf") format("opentype");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/AtkinsonHyperlegibleMono-Bold.otf") format("opentype");
+}

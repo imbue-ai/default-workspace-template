@@ -12,6 +12,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { CatalogListing, TemplateCatalogState } from "../models/TemplateCatalog";
@@ -19,6 +20,7 @@ import { listingKey, resolveShelves, searchListings } from "../models/TemplateCa
 import { TemplateDetail } from "./TemplateDetail";
 import { TemplateCard, TemplateShelves } from "./TemplateShelves";
 import { HOVER_GLYPH_GROUP, HOVER_SHADOW_SELF } from "./hoverLift";
+import { EMPTY_NOTE_CLASS, SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 import {
   START_OPTIONS,
   START_PAGE_SIZE,
@@ -41,7 +43,6 @@ const SEE_MORE_LABEL = "See more";
 const TEMPLATES_LOADING_MESSAGE = "Loading templates…";
 const TEMPLATES_FAILED_MESSAGE = "Failed to load templates.";
 
-const SECTION_HEADING_CLASS = "type-section text-faint";
 const START_GLYPH_SIZE = 24;
 const FIELD_GLYPH_SIZE = 14;
 
@@ -76,26 +77,32 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         "data-start": option.key,
         ...TILE_PART,
         "aria-disabled": isDisabled ? "true" : undefined,
-        class:
-          "getting-started-tile flex h-full flex-col rounded-xl border border-default bg-surface p-4 text-left " +
-          (isDisabled ? "cursor-not-allowed text-faint" : `${HOVER_SHADOW_SELF} group cursor-pointer text-primary`),
+        // A card you press, whose hover is the shared lift rather than the card's own fill: it floats, and a press
+        // lands it on the pressed fill.
+        class: cardClass({
+          extra:
+            "getting-started-tile flex h-full flex-col p-4 text-left text-content " +
+            (isDisabled
+              ? "cursor-not-allowed opacity-disabled"
+              : `group cursor-pointer shadow-raised focus-ring-gap ${HOVER_SHADOW_SELF}`),
+        }),
         onclick: isDisabled ? undefined : pick,
       },
       [
         m(
           "span",
-          { class: "flex shrink-0 items-center" + (isDisabled ? " text-faint" : ` ${HOVER_GLYPH_GROUP}`) },
+          { class: "flex shrink-0 items-center" + (isDisabled ? "" : ` ${HOVER_GLYPH_GROUP}`) },
           m.trust(startGlyph(option, START_GLYPH_SIZE, !isDisabled)),
         ),
-        m("span", { class: "type-label mt-3 block" }, option.title),
+        m("span", { class: "type-title mt-3 block" }, option.title),
         m(
           "span",
           {
             class:
-              "type-helper mt-1 block " +
+              "type-caption mt-1 block " +
               (isDisabled
-                ? "text-faint"
-                : "text-secondary transition-colors duration-300 ease-out group-hover:text-primary"),
+                ? "text-content-secondary"
+                : "text-content-secondary transition-colors duration-gesture ease-out group-hover:text-content"),
           },
           option.description,
         ),
@@ -140,11 +147,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   }
 
   function templatesStatus(message: string): m.Vnode {
-    return m(
-      "p",
-      { class: "getting-started-templates-status py-1 text-(length:--font-size-row) text-faint" },
-      message,
-    );
+    return m("p", { class: `getting-started-templates-status py-1 ${EMPTY_NOTE_CLASS}` }, message);
   }
 
   function scrollToTemplatesIfPending(section: HTMLElement): void {
@@ -196,9 +199,9 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     const listings = attrs.catalog.kind === "loaded" ? searchListings(attrs.catalog.catalog, trimmed) : [];
     if (listings.length === 0) isScrollToTemplatesPending = false;
     if (starts.length === 0 && listings.length === 0) {
-      return m("p", { class: "getting-started-no-matches mt-6 type-body text-secondary" }, [
+      return m("p", { class: `getting-started-no-matches mt-6 ${EMPTY_NOTE_CLASS}` }, [
         "Nothing matches “",
-        m("span", { class: "text-primary" }, trimmed),
+        m("span", { class: "text-content" }, trimmed),
         "”.",
       ]);
     }
@@ -235,7 +238,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     return m("div", { class: "getting-started-search relative" }, [
       m(
         "span",
-        { class: "pointer-events-none absolute inset-y-0 left-3 flex items-center text-faint" },
+        { class: "pointer-events-none absolute inset-y-0 left-3 flex items-center text-content-faint" },
         m.trust(icon("search", { size: FIELD_GLYPH_SIZE })),
       ),
       m("input", {
@@ -282,7 +285,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             ];
       return m(
         "main",
-        { class: "getting-started-page h-screen w-full overflow-y-auto bg-page px-6 py-5 text-primary" },
+        { class: "getting-started-page h-screen w-full overflow-y-auto bg-surface-page px-6 py-5 text-content" },
         m("div", { class: "@container mx-auto w-full max-w-4xl" }, body),
       );
     },
