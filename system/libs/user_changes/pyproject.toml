@@ -1,0 +1,35 @@
+[project]
+name = "user-changes"
+version = "0.1.0"
+description = "The plain-English description of each change agents make in the workspace, kept as git notes, and the command agents write them with"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.1",
+    "httpx>=0.27",
+    "imbue-app-sdk",
+    "imbue-common",
+    "loguru>=0.7",
+    "pydantic>=2.0",
+]
+
+[project.scripts]
+user-changes = "user_changes.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/user_changes"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "inline-snapshot>=0.13",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==0.0.87",
+]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]

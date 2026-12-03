@@ -92,6 +92,10 @@
           },
           {
             "type": "command",
+            "command": "[ -n \"$MNGR_CLAUDE_SUBAGENT_PROXY_CHILD\" ] && exit 0; \"${CLAUDE_PROJECT_DIR}\"/system/scripts/agent_missing_change_notes_stop_nudge.sh claude"
+          },
+          {
+            "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR}\"/system/scripts/claude_background_task_hooks.py stop || true"
           }
         ]

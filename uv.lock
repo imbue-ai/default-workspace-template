@@ -73,6 +73,7 @@ members = [
     "update-app-skill",
     "update-self-skill",
     "use-ai-integration-skill",
+    "user-changes",
     "workspace-layout",
     "workspace-profile",
     "workspace-scripts",
@@ -1063,6 +1064,7 @@ dependencies = [
     { name = "terminal-app" },
     { name = "tk-command-parsing" },
     { name = "tomlkit" },
+    { name = "user-changes" },
     { name = "workspace-layout" },
     { name = "workspace-themes" },
 ]
@@ -1117,6 +1119,7 @@ requires-dist = [
     { name = "terminal-app", editable = "system/apps/terminal" },
     { name = "tk-command-parsing", editable = "system/libs/tk_command_parsing" },
     { name = "tomlkit", specifier = ">=0.12" },
+    { name = "user-changes", editable = "system/libs/user_changes" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-themes", editable = "system/libs/workspace_themes" },
 ]
@@ -4744,6 +4747,43 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = ">=2" }]
+
+[[package]]
+name = "user-changes"
+version = "0.1.0"
+source = { editable = "system/libs/user_changes" }
+dependencies = [
+    { name = "click" },
+    { name = "httpx" },
+    { name = "imbue-app-sdk" },
+    { name = "imbue-common" },
+    { name = "loguru" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "inline-snapshot" },
+    { name = "pytest" },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=0283bd868b265604c384e888b33f89b0367f066e" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=0283bd868b265604c384e888b33f89b0367f066e" },
+    { name = "loguru", specifier = ">=0.7" },
+    { name = "pydantic", specifier = ">=2.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "inline-snapshot", specifier = ">=0.13" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ty", specifier = "==0.0.87" },
+]
 
 [[package]]
 name = "watchdog"

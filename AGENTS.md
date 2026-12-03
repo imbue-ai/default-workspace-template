@@ -228,6 +228,24 @@ Commit all your changes locally. Do not wait for user confirmation for anything 
 
 **Git is invisible plumbing, like `tk`.** The user cares about exactly one property of it: their work is kept, and any change can be undone. They never need to hear how. So commit silently, and keep git vocabulary out of everything the user reads (chat, progress-view titles and summaries): no "committed", "branch", "pushed", "merged", "PR", "rebase", "checkout", "diff", "repo", "revert". If the record itself is the news ("did you save that?"), say "it's saved and I can undo it". If you must undo something, say "I'll put it back the way it was", not "I'll revert the commit". Full vocabulary and rewrites: `.agents/shared/references/user-facing-language.md`. Use git words only when the user used them first or asked how the saving works.
 
+## Describing each change for the user
+
+The Changes app shows the people using this workspace, in plain English, what changed in each app, skill and Studio, and who asked for it. It reads a short note on each commit, which you write right after committing, with one command run from the repo root:
+
+```
+uv run --no-sync user-changes note --show app:articles "You can now hide articles you've read, because you wanted a shorter list"
+uv run --no-sync user-changes note --show app:articles "..." --hide skill:article-aggregator   # several apps: one entry each
+uv run --no-sync user-changes note --nothing    # looked at: nothing a user would notice anywhere
+```
+
+- **Which commits.** Every commit that changes an app (`system/apps/`), a skill (`.agents/skills/`) or Studio itself (a built-in app, the workspace's look). Not merge commits, and not commits that only touch tests, shared code, routines or the workspace's own instructions. `uv run --no-sync user-changes missing` lists your recent commits that still need one; a reminder at the end of your turn names any you missed.
+- **Which app.** One entry per app the commit changes, named by id: `app:<app.toml name>`, `skill:<skill name>`, or `studio` for a workspace-wide change (`uv run --no-sync user-changes apps` lists them). Put it where the user notices the change, which is not always where the files changed: a change to the skill that fills Articles goes under `app:articles`.
+- **Show or hide.** `--show` if a non-technical user would ever care to read about it: anything they can see or do differently, and behind-the-scenes speed or cost improvements they could notice. Close calls are shown. `--hide` for the rest (a refactor, a test, a dependency bump); a hidden change gets no sentence.
+- **The sentence.** One sentence per app, in the form "<what changed>, because <why>" (e.g. "The Bubbles view is now Cards, because the circles were hard to read"). Say what the user will notice, not how it was done. The why is the requester's own motivation in their terms; if nobody said why, leave the because-clause out rather than invent one. Use the app's display name, and avoid wording that alarms without context, such as raw costs.
+- **Who asked** is looked up for you: the person who sent the chat's most recent message before the commit. If someone else asked earlier, add `--asked-by <their name>`.
+- **Background workers write no notes**: a worker does not know who asked or why. The chat that launched the worker writes them when it merges the worker's work in, one note per worker commit that needs one (`--commit <id>`); the merge commit itself gets none. Re-running `note` on a commit replaces the agent's earlier note, so a provisional merge and the final one are both fine. A note a person edited in the Changes app is theirs: the command refuses to replace it.
+- The notes live on `refs/notes/user-changes`, outside the commits; a trial run or a test sets `USER_CHANGES_NOTES_REF` to another ref so it never touches the live notes.
+
 `data/` is gitignored (it holds all workspace data: `data/memories/` for Claude memory, `data/.tickets/`, per-app data, uploads, and machine state).
 
 Chat file uploads (files a user attaches to a message) are stored under `data/uploads/`. A long paste the chat turned into an attachment (`pasted-text-<n>.txt`) is the chat's own content and is stored in that chat's folder (`data/.apps/chat/chats/<chat-id>/uploads/`) instead, so deleting the chat deletes it. Uploads can be arbitrarily large and any format, so they don't belong in version-controllable content; like the rest of `data/` they are gitignored and never pushed to GitHub, but the host-level `host-backup` service (a restic snapshot of the whole home tree) captures them, so uploads survive container loss. See `system/services/host_backup/README.md`.

@@ -105,6 +105,27 @@ function carryoverReminder(): string | null {
   );
 }
 
+const CHANGE_NOTES_NUDGE_SCRIPT = join(
+  WORK_DIR,
+  "system",
+  "scripts",
+  "agent_missing_change_notes_stop_nudge.sh",
+);
+
+/** The end-of-turn note reminder (agent_missing_change_notes_stop_nudge.sh, shared with claude's and codex's Stop
+ * hooks): the text to hand back to the agent, or null when this turn's commits all have their Changes note. The
+ * script never fails and names the same commits at most once, so this cannot loop. */
+function missingChangeNotesReminder(): string | null {
+  if (!existsSync(CHANGE_NOTES_NUDGE_SCRIPT)) return null;
+  const res = spawnSync("bash", [CHANGE_NOTES_NUDGE_SCRIPT, "pi"], {
+    encoding: "utf-8",
+    input: "{}",
+    timeout: 25000,
+  });
+  const out = typeof res.stdout === "string" ? res.stdout.trim() : "";
+  return out === "" ? null : out;
+}
+
 /** Count this agent's still-open step records (for the stop nudge). */
 function openStepCount(): number {
   const openAll = ticketSteps([]);
@@ -159,6 +180,20 @@ export default function tkWorkflow(pi: any): void {
       }
     } catch {
       // A nudge is not worth failing a settled run over.
+    }
+    // A commit of this turn that changes an app, a skill or Studio still needs its Changes note: hand the agent a
+    // hidden message that starts one more turn to write it (agent_settled's return value is ignored, so this is
+    // the one channel that reaches the model).
+    try {
+      const reminder = missingChangeNotesReminder();
+      if (reminder !== null) {
+        pi.sendMessage(
+          { customType: "user-changes-nudge", content: reminder, display: false },
+          { triggerTurn: true },
+        );
+      }
+    } catch {
+      // Never fail a settled run over a missing note: the change still lists as behind-the-scenes.
     }
   });
 }

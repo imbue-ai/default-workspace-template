@@ -47,6 +47,9 @@ dependencies = [
     # `uv run --no-sync app-install` from the repo root, so its console script must survive a
     # sync of the root closure too.
     "app-install",
+    # Agents run `uv run --no-sync user-changes note ...` from the repo root after each commit, and the
+    # end-of-turn check runs its console script, so it must survive a sync of the root closure too.
+    "user-changes",
     "imbue-common",
     "tomlkit>=0.12",
     "playwright==1.58.0",
@@ -157,6 +160,7 @@ members = [
     "system/libs/routines",
     "system/libs/share_grants",
     "system/libs/tk_command_parsing",
+    "system/libs/user_changes",
     "system/libs/workspace_layout",
     "system/libs/workspace_profile",
     "system/libs/workspace_themes",
@@ -204,6 +208,7 @@ workspace-layout = { workspace = true }
 workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
 routines = { workspace = true }
+user-changes = { workspace = true }
 disk-headroom = { workspace = true }
 # The built-in apps, which the root dependencies name so a root-closure sync keeps them.
 chat = { workspace = true }
