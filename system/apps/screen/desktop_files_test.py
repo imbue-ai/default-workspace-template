@@ -47,7 +47,10 @@ def test_saving_creates_the_folder_keeps_the_name_and_suffixes_a_clash(tmp_path:
     assert first.read_bytes() == b"one"
     assert second.read_bytes() == b"two"
     assert third.read_bytes() == b"three"
-    assert (first.stat().st_mode & 0o777) == 0o644
+    # File creation honors the process's umask, including stricter workspace defaults.
+    expected_mode = tmp_path / "mode-probe"
+    expected_mode.touch(mode=0o644)
+    assert (first.stat().st_mode & 0o777) == (expected_mode.stat().st_mode & 0o777)
 
 
 class _FailingStream(io.BytesIO):

@@ -175,6 +175,7 @@ def test_a_refused_readme_commit_still_names_the_created_repo(
     """The repo exists by then, so a retry of `create` would only hit "already exists"."""
     worktree = _worktree(tmp_path)
     hook = worktree / ".git/hooks/pre-commit"
+    git(worktree, "config", "--local", "core.hooksPath", str(hook.parent))
     hook.write_text("#!/bin/sh\necho 'hook says no' >&2\nexit 1\n")
     hook.chmod(0o755)
     fake_latchkey.set_state(responses=_CREATED_AND_LOCKED_DOWN)
