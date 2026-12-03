@@ -4,8 +4,6 @@
  * the worker; it is the one place the speech runtime is imported.
  */
 
-import type { GpuNavigatorLike } from "./devicePick";
-import { pickDevice } from "./devicePick";
 import { loadTransformersEngine } from "./transformersEngine";
 import type { HostPort } from "./workerHost";
 import { createWorkerHost } from "./workerHost";
@@ -24,10 +22,7 @@ export interface WorkerScopeLike {
   window?: unknown;
 }
 
-const host = createWorkerHost({
-  loadEngine: loadTransformersEngine,
-  pickDevice: (spec, preferred) => pickDevice(spec, preferred, navigator as Navigator & GpuNavigatorLike),
-});
+const host = createWorkerHost({ loadEngine: loadTransformersEngine });
 
 function attach(port: ConnectablePort): void {
   const handle = host.connect(port);
