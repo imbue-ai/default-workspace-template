@@ -39,7 +39,8 @@ they are all sound or the workspace has none.
 - A lock that is out of date: sync the venv if the root check did not (`uv
   sync --all-packages --frozen`), relock the package with `uv run --no-sync
   user-package-migration relock <package>`, never by hand-editing its lock,
-  and commit the lock.
+  and commit what it changed: the lock, and the package's `pyproject.toml`
+  when it reports a pin it held to the root's.
 - A user package that is not a standalone project, or a failure here or in
   the suites below on the workspace's own skills, apps, services or docs that
   the update's changelog ties to a changed rule: convert or fix it as
