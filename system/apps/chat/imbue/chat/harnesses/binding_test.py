@@ -152,13 +152,15 @@ def test_the_boot_pass_sets_retention_on_existing_claude_accounts_and_keeps_what
     assert not (account_dir(codex, tmp_path) / "settings.json").exists()
 
 
-def test_an_unreadable_claude_settings_file_is_left_alone(tmp_path: Path) -> None:
-    """Rewriting a file the pass cannot parse would replace whatever it holds with the one key."""
+@pytest.mark.parametrize("content", [b"{not json", b'{"env": "\xff\xfe"}', b"[]"])
+def test_an_unreadable_claude_settings_file_is_left_alone(tmp_path: Path, content: bytes) -> None:
+    """Rewriting a file the pass cannot parse would replace whatever it holds with the one key,
+    and raising out of the boot pass would crash the chat app on every restart."""
     account = tmp_path / "acct"
     account.mkdir()
-    (account / "settings.json").write_text("{not json")
+    (account / "settings.json").write_bytes(content)
     build_account_binding(HarnessType.CLAUDE).ensure_account_settings(account)
-    assert (account / "settings.json").read_text() == "{not json"
+    assert (account / "settings.json").read_bytes() == content
 
 
 def test_seeding_codex_pins_the_file_credential_store(tmp_path: Path) -> None:

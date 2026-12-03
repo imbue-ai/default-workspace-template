@@ -125,7 +125,8 @@ def _read_settings_object(settings_path: Path) -> dict[str, Any] | None:
         return {}
     try:
         settings = json.loads(settings_path.read_text())
-    except (OSError, json.JSONDecodeError) as e:
+    # ValueError covers both a JSONDecodeError and the UnicodeDecodeError of bytes that are not UTF-8.
+    except (OSError, ValueError) as e:
         logger.warning("Leaving unreadable settings.json at {} alone: {}", settings_path, e)
         return None
     if not isinstance(settings, dict):
