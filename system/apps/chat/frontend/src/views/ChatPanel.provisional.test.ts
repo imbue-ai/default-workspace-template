@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => {
     outgoingAfterOwnTurn: [] as (boolean | undefined)[],
     // Whether the transcript load 404'd, and whether the chat app has sent its chat list yet.
     isConversationNotFound: false,
+    // Whether the latest snapshot said part of the chat's history was deleted.
+    isHistoryMissing: false,
     isTranscriptLoaded: false,
     reportChatOnScreenOnce: vi.fn(),
     isChatListReceived: true,
@@ -72,6 +74,7 @@ vi.mock("../models/Response", () => ({
   getRenderVersion: () => 0,
   getTotalEventCount: () => 0,
   isConversationNotFound: () => mocks.isConversationNotFound,
+  isHistoryMissing: () => mocks.isHistoryMissing,
   isTranscriptLoaded: () => mocks.isTranscriptLoaded,
   noteLoadedArrivals: mocks.noteLoadedArrivals,
 }));
@@ -234,6 +237,7 @@ function bubbleListOf(tree: unknown): AnyVnode | undefined {
 describe("ChatPanel over a provisional chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.launchChat.mockReset();
     mocks.launchChat.mockImplementation(async () => ({}));
@@ -267,6 +271,17 @@ describe("ChatPanel over a provisional chat", () => {
     expect(renderedText(started).trim()).toBe("Your chat is ready.");
     expect(findByClass(started, "message-list-empty")).toBeTruthy();
     expect(bubbleListOf(started)?.attrs).toEqual(bubbleListOf(starting)?.attrs);
+  });
+
+  it("says an empty chat whose history was deleted lost its messages, not that it is ready", () => {
+    mocks.chat = chatSnapshotFixture(AGENT_ID);
+    mocks.isHistoryMissing = true;
+
+    const tree = mountPanel()();
+
+    expect(renderedText(tree)).not.toContain("Your chat is ready.");
+    expect(renderedText(tree)).toContain("no longer available");
+    expect(findByClass(tree, "message-list-history-missing")).toBeTruthy();
   });
 
   it("shows the status row instead of the ready line in an empty chat whose agent is busy", () => {
@@ -480,6 +495,7 @@ describe("ChatPanel over a transcript that 404'd", () => {
 describe("ChatPanel over a seeded chat", () => {
   beforeEach(() => {
     mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
     mocks.isChatListReceived = true;
     mocks.fetchEvents.mockClear();
     mocks.loadSnapshotWithStream.mockClear();

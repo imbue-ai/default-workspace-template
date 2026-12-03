@@ -8,6 +8,7 @@ from imbue.chat.harnesses.claude.session_files import claude_session_ids
 from imbue.chat.harnesses.claude.session_files import expected_session_file
 from imbue.chat.harnesses.claude.session_files import find_session_files
 from imbue.chat.harnesses.claude.session_files import move_claude_sessions
+from imbue.chat.harnesses.claude.session_files import session_ids_in_file
 from imbue.mngr.primitives import AgentId
 from imbue.mngr_claude.claude_config import encode_claude_project_dir_name
 
@@ -150,3 +151,14 @@ def test_a_missing_session_is_scanned_for_on_doubling_delays_until_a_wait_at_the
     schedule.forget(session_id)
     assert schedule.is_scan_due(session_id, now)
     assert schedule.record_miss(session_id, now) == 1.0
+
+
+def test_the_raw_copy_search_finds_ids_wherever_they_fall_including_across_a_read_boundary(tmp_path: Path) -> None:
+    """The raw copy runs to many megabytes and is read in chunks; an id split across two of them still counts."""
+    near_start, straddling, absent = uuid4().hex, uuid4().hex, uuid4().hex
+    raw_copy = tmp_path / "events.jsonl"
+    padding = "x" * ((1 << 20) - 40)
+    raw_copy.write_text(f'{{"sessionId": "{near_start}"}}\n{padding}{{"sessionId": "{straddling}"}}\n')
+
+    assert session_ids_in_file(raw_copy, [near_start, straddling, absent]) == {near_start, straddling}
+    assert session_ids_in_file(tmp_path / "missing.jsonl", [near_start]) == set()

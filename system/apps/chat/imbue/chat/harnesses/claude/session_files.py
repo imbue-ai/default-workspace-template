@@ -139,6 +139,40 @@ def _names_in(directory: str) -> set[str]:
         return set()
 
 
+# mngr's raw copy of the agent's main sessions: every line claude writes to a session file, appended
+# here by mngr_claude's stream_transcript.sh. Claude's own cleanup never touches it.
+RAW_TRANSCRIPT_RELATIVE_PATH: Final = Path("logs") / "claude_transcript" / "events.jsonl"
+
+_ID_SEARCH_CHUNK_BYTES: Final = 1 << 20
+
+
+def session_ids_in_file(path: Path, session_ids: Collection[str]) -> set[str]:
+    """Those of ``session_ids`` whose text appears anywhere in the file at ``path``; empty when it is absent.
+
+    Read in chunks, so a raw transcript of many megabytes is never held whole.
+    """
+    needles = {session_id: session_id.encode() for session_id in session_ids}
+    found: set[str] = set()
+    if not needles:
+        return found
+    overlap = max(len(needle) for needle in needles.values()) - 1
+    try:
+        with path.open("rb") as transcript:
+            tail = b""
+            while len(found) < len(needles):
+                chunk = transcript.read(_ID_SEARCH_CHUNK_BYTES)
+                if not chunk:
+                    break
+                window = tail + chunk
+                found.update(session_id for session_id, needle in needles.items() if needle in window)
+                tail = window[-overlap:] if overlap > 0 else b""
+    except FileNotFoundError:
+        return found
+    except OSError as e:
+        logger.debug("Could not search {} for session ids: {}", path, e)
+    return found
+
+
 class MissingSessionScanSchedule:
     """When a session whose file has not been found may be scanned for again, until the scans give up.
 

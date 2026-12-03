@@ -1666,6 +1666,55 @@ def test_a_session_gone_for_good_is_only_looked_for_at_its_expected_path_once_th
     assert [event["event_id"] for event in watcher.get_all_events()] == ["uuid-3-user"]
 
 
+def _deleted_history_agent(
+    tmp_path: Path, raw_copy_session_ids: list[str], history: list[str]
+) -> ClaudeSessionWatcher:
+    """An agent whose history names ``history``, with only ``raw_copy_session_ids`` in mngr's raw copy."""
+    agent_state_dir = tmp_path / "agent_state"
+    (agent_state_dir / "logs" / "claude_transcript").mkdir(parents=True)
+    (agent_state_dir / "claude_session_id_history").write_text("".join(f"{session_id}\n" for session_id in history))
+    (agent_state_dir / "logs" / "claude_transcript" / "events.jsonl").write_text(
+        "".join(json.dumps({**_user_event(0), "sessionId": session_id}) + "\n" for session_id in raw_copy_session_ids)
+    )
+    claude_config_dir = tmp_path / "claude_config"
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir()
+    (claude_config_dir / "projects").mkdir(parents=True)
+    return _make_work_dir_watcher(agent_state_dir, claude_config_dir, work_dir)
+
+
+def test_a_session_claude_deleted_is_reported_as_missing_history_and_one_not_yet_written_is_not(
+    tmp_path: Path,
+) -> None:
+    """A session file can be absent because claude deleted it (it had content, so mngr's raw copy holds
+    it) or because the session has not written its first message yet; only the first is lost history,
+    and a brand-new chat must not be told its messages are gone."""
+    deleted, not_yet_written = uuid4().hex, uuid4().hex
+    watcher = _deleted_history_agent(tmp_path, [deleted], [deleted, not_yet_written])
+
+    assert watcher.get_all_events() == []
+    assert watcher.is_history_missing()
+
+    fresh = _deleted_history_agent(tmp_path / "fresh", [], [not_yet_written])
+    assert fresh.get_all_events() == []
+    assert not fresh.is_history_missing()
+
+
+def test_missing_history_clears_once_the_session_file_is_back(tmp_path: Path) -> None:
+    """Restoring the file (what an agent asked to recover the chat does) makes the chat whole again."""
+    deleted = uuid4().hex
+    watcher = _deleted_history_agent(tmp_path, [deleted], [deleted])
+    watcher.get_all_events()
+    assert watcher.is_history_missing()
+
+    project_dir = tmp_path / "claude_config" / "projects" / encode_claude_project_dir_name(tmp_path / "workspace")
+    project_dir.mkdir(parents=True)
+    (project_dir / f"{deleted}.jsonl").write_text(json.dumps(_user_event(4)) + "\n")
+
+    assert [event["event_id"] for event in watcher.get_all_events()] == ["uuid-4-user"]
+    assert not watcher.is_history_missing()
+
+
 def test_a_session_filed_under_the_work_dir_is_found_as_soon_as_it_lands_while_its_scan_is_backed_off(
     tmp_path: Path,
 ) -> None:

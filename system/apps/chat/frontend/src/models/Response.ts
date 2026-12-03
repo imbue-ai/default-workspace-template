@@ -306,6 +306,9 @@ export interface EventsResponse {
   // more history exists above (offset > 0) and below (offset + events < total).
   offset?: number;
   total?: number;
+  // Part of the chat's history existed and is gone (claude deleted a session file mngr's raw copy
+  // still holds), so the page says so rather than showing less without a word.
+  history_missing?: boolean;
 }
 
 // Hard cap on every transcript fetch. A request that never settles (e.g. a
@@ -583,6 +586,8 @@ const notFoundChatIds = new Set<string>();
 // things -- an empty transcript, or one that has not loaded (or whose load failed) -- and a caller
 // that acts on "this chat has no user turn" must be able to tell them apart.
 const loadedChatIds = new Set<string>();
+// Chats whose latest snapshot reported deleted history (`EventsResponse.history_missing`).
+const historyMissingChatIds = new Set<string>();
 
 /** Where a chat's transcript snapshot stands: in flight, failed, or settled. */
 export interface TranscriptLoadState {
@@ -654,6 +659,11 @@ export function hasMoreAfter(chatId: string): boolean {
 
 export function isConversationNotFound(chatId: string): boolean {
   return notFoundChatIds.has(chatId);
+}
+
+/** Whether this chat's latest snapshot said part of its history was deleted. */
+export function isHistoryMissing(chatId: string): boolean {
+  return historyMissingChatIds.has(chatId);
 }
 
 /** Whether a transcript snapshot for this chat has landed, so an empty window means an empty
@@ -947,6 +957,11 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
       return result.events;
     }
     placeWindow(chatId, result);
+    if (result.history_missing === true) {
+      historyMissingChatIds.add(chatId);
+    } else {
+      historyMissingChatIds.delete(chatId);
+    }
     loadStateByChat.set(chatId, IDLE_LOAD_STATE);
     loadedChatIds.add(chatId);
     // A read the root made resolves in the root's window, which redraws the root rather than this page.

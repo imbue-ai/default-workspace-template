@@ -38,6 +38,7 @@ import {
   getTotalEventCount,
   hasMoreAfter,
   isConversationNotFound,
+  isHistoryMissing,
   noteLoadedArrivals,
   removeMessageSentListener,
   type ToolResultEvent,
@@ -105,6 +106,9 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 // The one quiet line an empty conversation shows while its chat starts, and once it is up.
 const STARTING_STATUS = "Starting your chat…";
 const READY_STATUS = "Your chat is ready.";
+// Claude deleted some of the chat's session files; an agent elsewhere can rebuild them from mngr's copy.
+const HISTORY_MISSING_NOTICE =
+  "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
 const EMPTY_CONVERSATION_STATUS_CLASS =
   "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center text-sm text-secondary";
 
@@ -813,6 +817,17 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             ],
           );
 
+    const historyMissingNotice = isHistoryMissing(chatId)
+      ? m(
+          "div",
+          {
+            class:
+              "message-list-history-missing sticky top-0 z-(--z-sticky) border-b border-default bg-chat px-3 py-1.5 text-sm text-secondary",
+          },
+          HISTORY_MISSING_NOTICE,
+        )
+      : null;
+
     const events = getEventsForChat(chatId);
 
     if (events.length === 0) {
@@ -820,10 +835,13 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // An empty chat can still be busy (a compaction, a switch, a background task): the status row
         // says so in place of the ready line.
         const nodes = isAgentBusy(chatId) ? turnStatusNodes(chatId, events) : [];
-        return renderEmptyConversation("message-list-empty", nodes, READY_STATUS);
+        return isHistoryMissing(chatId)
+          ? renderEmptyConversation("message-list-empty message-list-history-missing", nodes, HISTORY_MISSING_NOTICE)
+          : renderEmptyConversation("message-list-empty", nodes, READY_STATUS);
       }
       return m("div", { class: "message-list-wrapper" }, [
         failedReloadNotice,
+        historyMissingNotice,
         m("div", { class: MESSAGE_LIST_CLASS }, [...tailNodes, ...turnStatusNodes(chatId, events)]),
       ]);
     }
@@ -884,6 +902,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const liveEnd = renderLiveEndAfterRows(chatId, events, rows);
     return m("div", { class: "message-list-wrapper" }, [
       failedReloadNotice,
+      historyMissingNotice,
       // The queued-message group renders after the virtualized rows so it sits at
       // the live tail, below the last committed turn. It is a full snapshot from
       // the harness, replaced wholesale on each push.
