@@ -1,0 +1,149 @@
+"""The real implementations: ``imbue.mngr_latchkey`` behind the sign-in interface, a subprocess behind the latchkey
+runner, and the machine's clock."""
+
+import subprocess
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from typing import Final
+
+import httpx2
+from imbue.mngr_latchkey.catalog_registrations import (
+    hold_mcp_sign_in_to_what_its_server_publishes,
+    registered_service_entry_from_catalog_registration,
+)
+from imbue.mngr_latchkey.core import (
+    Latchkey,
+    LatchkeyError,
+    write_custom_service_registration,
+)
+from imbue.mngr_latchkey.custom_services import (
+    CustomServiceError,
+    is_mcp_login_registration,
+)
+from imbue.mngr_latchkey.mcp_metadata import FetchJson
+from loguru import logger
+from pydantic import Field, JsonValue
+
+from auth_sandbox.errors import (
+    LatchkeyCommandError,
+    MissingMaterialError,
+    RegistrationRefusedError,
+)
+from auth_sandbox.interfaces import (
+    ClockInterface,
+    FinishedCommand,
+    LatchkeyRunnerInterface,
+    SignInLatchkeyInterface,
+)
+from auth_sandbox.template_config import merge_minds_config
+
+# The queries read a local store offline; the desktop budgets a few seconds for one and this is generous.
+_QUERY_TIMEOUT_SECONDS: Final[float] = 60.0
+# How long one well-known document may take, as on the desktop. Two or three are read for one registration.
+_WELL_KNOWN_TIMEOUT_SECONDS: Final[float] = 5.0
+
+
+def fetch_well_known_json(url: str) -> JsonValue:
+    """Read a well-known metadata document, or None if there is none to read, as the desktop reads one: redirects
+    followed, and anything but a JSON body with a 200 behind it is no document."""
+    try:
+        response = httpx2.get(
+            url,
+            timeout=_WELL_KNOWN_TIMEOUT_SECONDS,
+            headers={"Accept": "application/json"},
+            follow_redirects=True,
+        )
+    except httpx2.HTTPError as e:
+        logger.info("Could not read {}: {}", url, e)
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        return response.json()
+    except ValueError:
+        logger.info("{} did not return JSON", url)
+        return None
+
+
+class LatchkeyAdapter(SignInLatchkeyInterface):
+    """The desktop's ``Latchkey`` wrapper, pointed at the sandbox's directory.
+
+    The wrapper reads the encryption key through ``LATCHKEY_ENCRYPTION_KEY`` in the process environment (its
+    operator override), which the sign-in program sets from the sandbox's key file before building this.
+    ``initialize`` is the wrapper's config merge without its ``latchkey --version`` run (``template_config``).
+    """
+
+    latchkey: Latchkey = Field(
+        frozen=True,
+        description="The wrapper, built with the sandbox's directory and binary",
+    )
+    fetch_json: FetchJson = Field(
+        default=fetch_well_known_json,
+        frozen=True,
+        description="What reads the documents an MCP server publishes its sign-in in",
+    )
+
+    def initialize(self) -> None:
+        merge_minds_config(self.latchkey.latchkey_directory)
+
+    def register_service(
+        self, service_name: str, registration: Mapping[str, JsonValue]
+    ) -> None:
+        try:
+            entry = registered_service_entry_from_catalog_registration(
+                service_name, registration
+            )
+            if is_mcp_login_registration(entry):
+                hold_mcp_sign_in_to_what_its_server_publishes(entry, self.fetch_json)
+        except CustomServiceError as e:
+            raise RegistrationRefusedError(
+                f"The machine's registration of {service_name} is refused: {e}"
+            ) from e
+        try:
+            write_custom_service_registration(
+                self.latchkey.latchkey_directory, service_name, entry
+            )
+        except LatchkeyError as e:
+            raise RegistrationRefusedError(str(e)) from e
+
+    def auth_browser(self, service_name: str, account: str | None) -> tuple[bool, str]:
+        return self.latchkey.auth_browser(service_name, account=account)
+
+
+class SubprocessLatchkeyRunner(LatchkeyRunnerInterface):
+    """Runs the CLI as a child process: a binary that cannot start is a missing material, and a child that outlives
+    its budget is a command error."""
+
+    def run(
+        self, argv: Sequence[str], environment: Mapping[str, str]
+    ) -> FinishedCommand:
+        try:
+            completed = subprocess.run(
+                list(argv),
+                env=dict(environment),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=_QUERY_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except OSError as e:
+            raise MissingMaterialError(f"could not run {argv[0]}: {e}") from e
+        except subprocess.TimeoutExpired as e:
+            raise LatchkeyCommandError(f"{argv[0]} did not finish: {e}") from e
+        return FinishedCommand(
+            returncode=completed.returncode,
+            stdout=completed.stdout,
+            stderr=completed.stderr,
+        )
+
+
+class SystemClock(ClockInterface):
+    """The machine's clock; a pause is an uncontested wait on an event nobody sets."""
+
+    def now(self) -> float:
+        return time.time()
+
+    def pause(self, seconds: float) -> None:
+        threading.Event().wait(seconds)

@@ -34,6 +34,7 @@ import { ShortcutIcon } from "./ShortcutIcon";
 import { SnapPreview } from "./SnapPreview";
 import { Window, stoppedInstanceActionsOf } from "./Window";
 import type { WindowControl } from "./TitleBar";
+import { isAppSharedFromTitleBar } from "./WindowMenu";
 
 export interface BackdropAttrs {
   readonly store: DesktopStore;
@@ -51,6 +52,9 @@ export interface BackdropAttrs {
   readonly onEntryContextMenu: (windowId: string, x: number, y: number, target: Element) => void;
   /** Whether a menu or the launcher is open: every window is shielded, so the press that closes it reaches the shell. */
   readonly isOverlayOpen: boolean;
+  /** Whether a window's title bar may offer Share: under an Imbue Studio chrome that has said what it can do, and
+   *  to the workspace's owner alone, since the chrome opens its share settings for nobody else. */
+  readonly isAppShareOffered: boolean;
   readonly onSelectShortcut: (key: string | null) => void;
   readonly onRunShortcut: (shortcut: DesktopShortcut) => void;
   readonly onShortcutContextMenu: (shortcut: DesktopShortcut, point: PixelPoint, target: Element) => void;
@@ -100,6 +104,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
       const isAppChatOffered = appChatLaunchOf(state.apps) !== null;
       const metrics = store.getMetrics();
       const gesture = store.getGesture();
+      const movingWindowId = store.movingWindowId();
       // The placement already carries the drag: the held shortcut sits in the cell under the pointer (its
       // lift translates it there from the cell it came from) and the shortcut that was there has stepped aside.
       const placed = store.placedShortcuts();
@@ -118,7 +123,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           // The wallpaper is the app layout's, painted across the whole viewport so the taskbar has
           // something to blur; this layer stays clear of it, except for the band around a letterboxed desktop,
           // whose wallpaper is the stage's.
-          class: "backdrop relative isolate h-full w-full overflow-hidden select-none",
+          // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
+          class: "backdrop relative isolate h-full w-full overflow-clip select-none",
           style:
             letterbox === null
               ? {}
@@ -217,9 +223,11 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           state: placement.state,
                           stackIndex: index,
                           isFocused: window.id === focusedWindowId,
+                          isMoving: window.id === movingWindowId,
                           isTouch: state.modes.isTouch,
                           isMenuOpen: attrs.openMenuWindowId === window.id,
                           hasAppChat: isAppChatOffered && app !== undefined && !app.internal,
+                          hasShare: attrs.isAppShareOffered && isAppSharedFromTitleBar(app),
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),
