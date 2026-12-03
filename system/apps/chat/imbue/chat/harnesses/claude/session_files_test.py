@@ -1,10 +1,13 @@
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
 from imbue.chat.harnesses.claude.session_files import MissingSessionScanSchedule
 from imbue.chat.harnesses.claude.session_files import claude_session_ids
 from imbue.chat.harnesses.claude.session_files import expected_session_file
 from imbue.chat.harnesses.claude.session_files import find_session_file
+from imbue.chat.harnesses.claude.session_files import find_session_files
 from imbue.chat.harnesses.claude.session_files import move_claude_sessions
 from imbue.mngr.primitives import AgentId
 from imbue.mngr_claude.claude_config import encode_claude_project_dir_name
@@ -112,23 +115,46 @@ def test_the_scan_finds_a_session_in_any_project_dir(tmp_path: Path) -> None:
     assert find_session_file(tmp_path / "missing-config" / "projects", session_id) is None
 
 
-def test_a_missing_session_is_scanned_for_at_once_then_after_doubling_delays_up_to_the_ceiling() -> None:
+@pytest.mark.parametrize("found_count", [1, 2, 4])
+def test_one_scan_finds_every_session_it_is_asked_for_wherever_each_was_filed(
+    tmp_path: Path, found_count: int
+) -> None:
+    """Few ids are checked for by stat and many by listing each project dir; either way every
+    present id is found in its own project dir and an absent one is left out."""
+    for index in range(5):
+        _session(tmp_path / "config", f"-some-other-project-{index}", uuid4().hex)
+    expected = {
+        session_id: _session(tmp_path / "config", f"-project-{index}", session_id)
+        for index, session_id in enumerate(uuid4().hex for _ in range(found_count))
+    }
+    absent_id = uuid4().hex
+
+    found = find_session_files(tmp_path / "config" / "projects", [*expected, absent_id])
+
+    assert found == expected
+
+
+def test_a_missing_session_is_scanned_for_on_doubling_delays_until_a_wait_at_the_ceiling_misses() -> None:
+    """A file still missing after a full-length wait is gone, so the schedule stops scanning
+    for it rather than walking the projects tree once a minute for as long as the app runs."""
     schedule = MissingSessionScanSchedule.build(first_delay_seconds=1.0, max_delay_seconds=60.0)
     session_id = uuid4().hex
     now = 5000.0
 
-    assert schedule.is_scan_due(session_id, now)
     delays = []
-    for _ in range(9):
-        assert schedule.is_scan_due(session_id, now)
+    for _ in range(20):
         delay = schedule.record_miss(session_id, now)
+        if delay is None:
+            break
         delays.append(delay)
         assert not schedule.is_scan_due(session_id, now + delay - 0.01)
         now += delay
-    assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0, 60.0]
+        assert schedule.is_scan_due(session_id, now)
+    assert delays == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0]
+    assert not schedule.is_scan_due(session_id, now + 3600.0)
 
     # Another id has its own schedule, and a found (forgotten) id starts over.
-    assert schedule.is_scan_due(uuid4().hex, now - 100.0)
+    assert schedule.is_scan_due(uuid4().hex, now)
     schedule.forget(session_id)
-    assert schedule.is_scan_due(session_id, now - 100.0)
+    assert schedule.is_scan_due(session_id, now)
     assert schedule.record_miss(session_id, now) == 1.0

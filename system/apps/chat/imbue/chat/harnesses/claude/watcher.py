@@ -54,7 +54,7 @@ from imbue.chat.harnesses.claude.session_files import MissingSessionScanSchedule
 from imbue.chat.harnesses.claude.session_files import PROJECTS_DIRNAME
 from imbue.chat.harnesses.claude.session_files import SESSION_ID_HISTORY_FILENAME
 from imbue.chat.harnesses.claude.session_files import expected_session_file
-from imbue.chat.harnesses.claude.session_files import find_session_file
+from imbue.chat.harnesses.claude.session_files import find_session_files
 from imbue.chat.harnesses.claude.session_parser import QueueSignal
 from imbue.chat.harnesses.claude.session_parser import QueueSignalKind
 from imbue.chat.harnesses.claude.session_parser import finished_task_id
@@ -232,13 +232,13 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
             if parts:
                 history_positions.setdefault(parts[0], len(history_positions))
 
-        for session_id in history_positions:
-            if session_id in self._cursor_by_session:
-                continue
-            # A just-created session's file may not be on disk yet. Discovery runs
-            # synchronously on the HTTP read paths, so a miss must never wait here: leave
-            # the session unregistered and let the next refresh retry.
-            file_path = self._find_session_file(session_id)
+        # A just-created session's file may not be on disk yet. Discovery runs
+        # synchronously on the HTTP read paths, so a miss must never wait here: leave
+        # the session unregistered and let the next refresh retry.
+        unregistered = [session_id for session_id in history_positions if session_id not in self._cursor_by_session]
+        file_path_by_session = self._find_session_files(unregistered)
+        for session_id in unregistered:
+            file_path = file_path_by_session.get(session_id)
             if file_path is None:
                 continue
             self._cursor_by_session[session_id] = _FileCursor(session_id, file_path)
@@ -309,26 +309,44 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
             if isinstance(tool_use_id, str) and tool_use_id:
                 self._subagent_tool_use_id[sub_id] = tool_use_id
 
-    def _find_session_file(self, session_id: str) -> Path | None:
-        """Where the session's main file is: the path claude files it under for the work dir
-        (checked on every call, so a just-started session is found as soon as it lands),
-        else a scan of every project dir under ``projects/`` when one is due."""
+    def _find_session_files(self, session_ids: list[str]) -> dict[str, Path]:
+        """Where the sessions' main files are, by id: the path claude files each under for the work
+        dir (checked on every call, so a just-started session is found as soon as it lands), else one
+        scan of every project dir under ``projects/`` for the ids whose scan is due."""
         projects_dir = self._claude_config_dir / PROJECTS_DIRNAME
-        if self._work_dir is not None:
-            expected = expected_session_file(projects_dir, session_id, self._work_dir)
+        found: dict[str, Path] = {}
+        for session_id in session_ids:
+            expected = (
+                expected_session_file(projects_dir, session_id, self._work_dir) if self._work_dir is not None else None
+            )
             if expected is not None:
                 self._missing_session_scans.forget(session_id)
-                return expected
-        now = time.monotonic()
-        if not self._missing_session_scans.is_scan_due(session_id, now):
-            return None
-        found = find_session_file(projects_dir, session_id)
-        if found is not None:
-            self._missing_session_scans.forget(session_id)
+                found[session_id] = expected
+        started_at = time.monotonic()
+        due = [
+            session_id
+            for session_id in session_ids
+            if session_id not in found and self._missing_session_scans.is_scan_due(session_id, started_at)
+        ]
+        if not due:
             return found
-        delay = self._missing_session_scans.record_miss(session_id, now)
-        logger.debug("Session file not found for {}; scanning for it again in {:.0f}s", session_id, delay)
-        return None
+        scanned = find_session_files(projects_dir, due)
+        finished_at = time.monotonic()
+        for session_id in due:
+            file_path = scanned.get(session_id)
+            if file_path is not None:
+                self._missing_session_scans.forget(session_id)
+                found[session_id] = file_path
+                continue
+            delay = self._missing_session_scans.record_miss(session_id, finished_at)
+            if delay is None:
+                logger.debug(
+                    "Session file not found for {} after the last scan; only its expected path is checked from now on",
+                    session_id,
+                )
+            else:
+                logger.debug("Session file not found for {}; scanning for it again in {:.0f}s", session_id, delay)
+        return found
 
     def _is_latest_main_session_locked(self, session_id: str) -> bool:
         """The queue-feed gate: the live claude process's in-memory queue can only live in

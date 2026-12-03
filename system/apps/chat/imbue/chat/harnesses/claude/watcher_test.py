@@ -14,6 +14,7 @@ import pytest
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.claude.queue_tracker import DELIVERY_GRACE_SECONDS
+from imbue.chat.harnesses.claude.session_files import MissingSessionScanSchedule
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
 from imbue.chat.harnesses.claude.watcher import ClaudeTranscriptLoader
 from imbue.chat.harnesses.session_watcher import ReplyDraftSources
@@ -1632,6 +1633,37 @@ def test_a_session_missing_everywhere_is_scanned_for_on_a_backoff_not_on_every_r
 
     scans = [record for record in loguru_records if f"Session file not found for {missing_session_id}" in record]
     assert len(scans) == 1
+
+
+def test_a_session_gone_for_good_is_only_looked_for_at_its_expected_path_once_the_scans_give_up(
+    tmp_path: Path, loguru_records: list[str]
+) -> None:
+    """Claude deletes a session it has not written to in its retention period while the agent's
+    history still names it. Scanning the projects tree for it on every due refresh, for as long as
+    the chat app runs, cost a chat's first load several walks of thousands of project dirs. Once a
+    scan at the ceiling misses, only the cheap expected-path check is left."""
+    agent_state_dir = tmp_path / "agent_state"
+    agent_state_dir.mkdir()
+    claude_config_dir = tmp_path / "claude_config"
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir()
+    (claude_config_dir / "projects" / "-another-project").mkdir(parents=True)
+    session_id = uuid4().hex
+    (agent_state_dir / "claude_session_id_history").write_text(f"{session_id}\n")
+    watcher = _make_work_dir_watcher(agent_state_dir, claude_config_dir, work_dir)
+    # Zero delays make every refresh's scan due, so the test reaches the ceiling at once.
+    watcher._missing_session_scans = MissingSessionScanSchedule.build(first_delay_seconds=0.0, max_delay_seconds=0.0)
+
+    for _ in range(20):
+        assert watcher.get_all_events() == []
+
+    scans = [record for record in loguru_records if f"Session file not found for {session_id}" in record]
+    assert len(scans) == 2
+
+    project_dir = claude_config_dir / "projects" / encode_claude_project_dir_name(work_dir)
+    project_dir.mkdir(parents=True)
+    (project_dir / f"{session_id}.jsonl").write_text(json.dumps(_user_event(3)) + "\n")
+    assert [event["event_id"] for event in watcher.get_all_events()] == ["uuid-3-user"]
 
 
 def test_a_session_filed_under_the_work_dir_is_found_as_soon_as_it_lands_while_its_scan_is_backed_off(

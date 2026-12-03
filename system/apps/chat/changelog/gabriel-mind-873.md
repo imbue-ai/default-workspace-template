@@ -1,0 +1,5 @@
+A Claude chat left idle for more than 30 days no longer loses its history, and opening one whose history is gone no longer times out.
+
+Claude Code deletes a session file it has not written to in `cleanupPeriodDays` days (30 by default), and that file is the only transcript the chat app reads and the only thing `claude --resume` can continue. Each Claude account's `settings.json` now sets `cleanupPeriodDays` to 3650 when it does not set it already: at sign-in, and for existing accounts at every chat app boot. A value the user set is kept.
+
+When a chat's session file is missing, the chat app no longer walks the account's whole `projects/` tree several times in one request, or once a minute forever. The next scan is timed from when the last one finished, every missing session of a chat is looked for in one pass, and after a miss at the one-minute ceiling only the session's expected path is checked. On a workspace with 3,214 project directories, opening such a chat took 9-18 seconds and, under load, ran past the page's 30-second limit.

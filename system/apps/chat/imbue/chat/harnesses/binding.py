@@ -15,6 +15,16 @@ from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import harness_for
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.registry import build_account_binding
+
+
+def ensure_every_account_settings(home: Path | None = None) -> None:
+    """Run each account's ``ensure_account_settings``: the boot-time pass that reaches accounts signed in earlier."""
+    for account in accounts.read_index(home).accounts:
+        harness = harness_for(account)
+        if harness is None:
+            continue
+        build_account_binding(harness).ensure_account_settings(accounts.account_dir(account.id, home))
 
 
 def resolve_binding(account_id: str = "", home: Path | None = None) -> Account:

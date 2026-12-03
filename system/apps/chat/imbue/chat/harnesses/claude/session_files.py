@@ -11,6 +11,7 @@ agent is what keeps a rebind a continuation rather than a new conversation.
 
 import os
 import shutil
+from collections.abc import Collection
 from pathlib import Path
 from typing import Final
 
@@ -25,6 +26,10 @@ logger = _loguru_logger
 # Where mngr's SessionStart hook lists every session the agent has run, first mention first.
 SESSION_ID_HISTORY_FILENAME: Final = "claude_session_id_history"
 PROJECTS_DIRNAME: Final = "projects"
+# Listing a project dir costs a few syscalls to a stat's one, so a scan for more ids than this lists
+# each dir once rather than checking it for every id. Measured on a gVisor workspace with 3214 project
+# dirs: one id took about 1s by stat and 2.4s by listing, nine ids 6.5-8s by stat and 3-4s by listing.
+_MAX_IDS_CHECKED_BY_STAT: Final = 2
 
 
 def claude_session_ids(agent_state_dir: Path, agent_id: str) -> tuple[str, ...]:
@@ -95,38 +100,66 @@ def expected_session_file(projects_dir: Path, session_id: str, work_dir: str) ->
 
 
 def find_session_file(projects_dir: Path, session_id: str) -> Path | None:
-    """The session's main file under a config dir's ``projects/`` tree, wherever claude filed it, or None.
+    """The session's main file under a config dir's ``projects/`` tree, wherever claude filed it, or None."""
+    return find_session_files(projects_dir, (session_id,)).get(session_id)
 
-    Only the project dirs directly under ``projects/`` are looked in: a main session file
-    always sits there, and the trees below them hold subagent files, which are named
-    differently.
+
+def find_session_files(projects_dir: Path, session_ids: Collection[str]) -> dict[str, Path]:
+    """The main files of those of ``session_ids`` found under a config dir's ``projects/`` tree, by id.
+
+    One pass over the project dirs for every id: an account's tree can hold thousands of them, so a
+    pass per id multiplies the cost of a scan. Each project dir is checked with a stat per id, or,
+    past ``_MAX_IDS_CHECKED_BY_STAT`` ids, listed once. Only the project dirs directly under
+    ``projects/`` are looked in: a main session file always sits there, and the trees below them
+    hold subagent files, which are named differently.
     """
-    target_name = f"{session_id}.jsonl"
+    wanted = {f"{session_id}.jsonl": session_id for session_id in session_ids}
+    found: dict[str, Path] = {}
+    if not wanted:
+        return found
+    is_listed = len(wanted) > _MAX_IDS_CHECKED_BY_STAT
     try:
         entries = os.scandir(projects_dir)
     except FileNotFoundError:
-        return None
+        return found
     with entries:
         for entry in entries:
-            if entry.is_dir():
-                candidate = Path(entry.path) / target_name
-                if candidate.is_file():
-                    return candidate
-    return None
+            if not entry.is_dir():
+                continue
+            names = _names_in(entry.path) & wanted.keys() if is_listed else wanted.keys()
+            for name in names:
+                candidate = Path(entry.path) / name
+                if wanted[name] not in found and candidate.is_file():
+                    found[wanted[name]] = candidate
+            if len(found) == len(wanted):
+                break
+    return found
+
+
+def _names_in(directory: str) -> set[str]:
+    try:
+        return set(os.listdir(directory))
+    except OSError:
+        return set()
 
 
 class MissingSessionScanSchedule:
-    """When a session whose file has not been found may be scanned for again.
+    """When a session whose file has not been found may be scanned for again, until the scans give up.
 
     A scan is due at once the first time an id is looked for; each miss then puts the
     next one off by a delay that doubles from ``first_delay_seconds`` up to
-    ``max_delay_seconds``. Callers pass the current monotonic time in.
+    ``max_delay_seconds``. A miss after a wait of ``max_delay_seconds`` gives up on the id: its
+    file is gone (claude deletes a session it has not written to in its retention period), and
+    a gone file scanned for once a minute for as long as the chat app runs is a scan of the
+    whole projects tree every minute that never finds anything. Callers pass the current
+    monotonic time in.
     """
 
     _first_delay_seconds: float
     _max_delay_seconds: float
     _next_scan_at_by_session: dict[str, float]
     _last_delay_by_session: dict[str, float]
+    _given_up_session_ids: set[str]
 
     @classmethod
     def build(cls, first_delay_seconds: float, max_delay_seconds: float) -> "MissingSessionScanSchedule":
@@ -135,14 +168,25 @@ class MissingSessionScanSchedule:
         schedule._max_delay_seconds = max_delay_seconds
         schedule._next_scan_at_by_session = {}
         schedule._last_delay_by_session = {}
+        schedule._given_up_session_ids = set()
         return schedule
 
     def is_scan_due(self, session_id: str, now: float) -> bool:
+        if session_id in self._given_up_session_ids:
+            return False
         return now >= self._next_scan_at_by_session.get(session_id, now)
 
-    def record_miss(self, session_id: str, now: float) -> float:
-        """Put the next scan for ``session_id`` off, and return by how long."""
+    def record_miss(self, session_id: str, now: float) -> float | None:
+        """Put the next scan for ``session_id`` off, and return by how long; None when the scans give up on it.
+
+        ``now`` is when the scan that missed finished, so a scan slower than the delay it set
+        cannot leave the next one due at once.
+        """
         previous_delay = self._last_delay_by_session.get(session_id)
+        if previous_delay is not None and previous_delay >= self._max_delay_seconds:
+            self._given_up_session_ids.add(session_id)
+            self._next_scan_at_by_session.pop(session_id, None)
+            return None
         delay = (
             self._first_delay_seconds if previous_delay is None else min(previous_delay * 2, self._max_delay_seconds)
         )
@@ -153,3 +197,4 @@ class MissingSessionScanSchedule:
     def forget(self, session_id: str) -> None:
         self._next_scan_at_by_session.pop(session_id, None)
         self._last_delay_by_session.pop(session_id, None)
+        self._given_up_session_ids.discard(session_id)
