@@ -5,12 +5,14 @@ shape rather than a property -- a path that drifts binds nothing and fails silen
 the agent quietly running on the shared credential instead.
 """
 
+import json
 import os
 from pathlib import Path
 
 import pytest
 
 from imbue.chat.accounts import AccountError
+from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import harness_for
 from imbue.chat.accounts import mint_account_dir
@@ -20,8 +22,11 @@ from imbue.chat.accounts import set_mru
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.account_binding import CredentialLinkAccountBinding
 from imbue.chat.harnesses.binding import REBIND_VERIFIED_HARNESSES
+from imbue.chat.harnesses.binding import ensure_every_account_settings
 from imbue.chat.harnesses.binding import is_rebind_supported
 from imbue.chat.harnesses.binding import resolve_binding
+from imbue.chat.harnesses.claude.account_binding import CLEANUP_PERIOD_DAYS_KEY
+from imbue.chat.harnesses.claude.account_binding import SESSION_RETENTION_DAYS
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.registry import build_account_binding
@@ -113,6 +118,54 @@ def test_seeding_claude_dismisses_the_dialogs_that_would_block_readiness(tmp_pat
     # mngr's own verifier for the same condition -- it raises if anything is undismissed.
     check_claude_dialogs_dismissed(account / ".claude.json", work_dir)
     assert (account / "keybindings.json").exists()
+
+
+def test_a_new_claude_account_keeps_its_chats_session_files(tmp_path: Path) -> None:
+    """Every claude under the account deletes session files idle past `cleanupPeriodDays`, 30 days
+    unless set, and those files are the only transcript a chat has; a seeded account sets it long."""
+    account = tmp_path / "acct"
+    build_account_binding(HarnessType.CLAUDE).seed_account(account, tmp_path)
+    settings = json.loads((account / "settings.json").read_text())
+    assert settings[CLEANUP_PERIOD_DAYS_KEY] == SESSION_RETENTION_DAYS
+
+
+def test_the_boot_pass_sets_retention_on_existing_claude_accounts_and_keeps_what_is_there(tmp_path: Path) -> None:
+    """An account signed in on an older build was never seeded with the setting, so boot adds it --
+    beside the credential its settings.json already holds, and never over a value the user chose. An
+    account whose settings.json cannot be written holds back none of the others."""
+    unwritable = _account(tmp_path, "anthropic", "Anthropic")
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    (account_dir(unwritable, tmp_path) / "settings.json").symlink_to(blocker / "settings.json")
+    signed_in_earlier = _account(tmp_path, "anthropic", "Anthropic")
+    (account_dir(signed_in_earlier, tmp_path) / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-ant-test"}})
+    )
+    user_chose = _account(tmp_path, "anthropic", "Anthropic")
+    (account_dir(user_chose, tmp_path) / "settings.json").write_text(json.dumps({CLEANUP_PERIOD_DAYS_KEY: 7}))
+    codex = _account(tmp_path, "openai", "OpenAI")
+
+    ensure_every_account_settings(tmp_path)
+
+    assert json.loads((account_dir(signed_in_earlier, tmp_path) / "settings.json").read_text()) == {
+        "env": {"ANTHROPIC_API_KEY": "sk-ant-test"},
+        CLEANUP_PERIOD_DAYS_KEY: SESSION_RETENTION_DAYS,
+    }
+    assert json.loads((account_dir(user_chose, tmp_path) / "settings.json").read_text()) == {
+        CLEANUP_PERIOD_DAYS_KEY: 7
+    }
+    assert not (account_dir(codex, tmp_path) / "settings.json").exists()
+
+
+@pytest.mark.parametrize("content", [b"{not json", b'{"env": "\xff\xfe"}', b"[]"])
+def test_an_unreadable_claude_settings_file_is_left_alone(tmp_path: Path, content: bytes) -> None:
+    """Rewriting a file the pass cannot parse would replace whatever it holds with the one key,
+    and raising out of the boot pass would crash the chat app on every restart."""
+    account = tmp_path / "acct"
+    account.mkdir()
+    (account / "settings.json").write_bytes(content)
+    build_account_binding(HarnessType.CLAUDE).ensure_account_settings(account)
+    assert (account / "settings.json").read_bytes() == content
 
 
 def test_seeding_codex_pins_the_file_credential_store(tmp_path: Path) -> None:

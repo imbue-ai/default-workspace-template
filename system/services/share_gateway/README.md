@@ -301,9 +301,27 @@ http(s) origin (a scheme, a host and at most a port): the value is written into
 caddy's matchers, so anything else is read as no web client, the share comes up
 without one, and the gateway's log says so.
 
-`share_gateway/web_client.py` holds the paths, the mark's name and what the
-permission check allows. `system/test_web_client_routes.py` holds them to what
-the shell serves and what its request guard reads.
+The frame's session cookie is kept in one partition for every account the
+browser signs in to on the web client, so it says nothing about which account
+the page now shows: after a switch it still holds the account before. The page
+therefore names its account on every address it loads in a frame, as the query
+parameter `imbue_expected_user_id`. A page load that names an account whose
+session the browser does not hold (someone else's, or none) is sent through the
+broker again, with the account passed on as `expected_user_id`; the broker
+signs in whoever the connector's session is, which is the page's account, and
+asks no "Continue as" when that is the account named. A page load whose session
+is the named account's is sent on to the same address without the parameter.
+The parameter never admits anything: the address the page lands on is verified
+like any other, and a request that is not a page load ignores it. `/_health`
+answers a browser holding a session whose it is (`user_id`), so the page signs
+a workspace in again only where the session is another account's and the
+gateway is one that reads the parameter.
+
+`share_gateway/web_client.py` holds the paths, the mark's name, the account
+parameter and what the permission check allows.
+`system/test_web_client_routes.py` holds the paths and the mark's name to what
+the shell serves and what its request guard reads; the account parameter's
+other side is the web client's, in the mngr repo.
 
 ## The machine origin
 
@@ -418,7 +436,10 @@ event envelope (`type` `gateway_request_count`, `source` `gateway_requests`):
   `foreign_host`, `origin`, `agent_access_unconfigured`, `agent_token`,
   `no_session`, `grants_misconfigured` and `no_grant`. A redirect to the
   broker counts as `denied:no_session`; a CORS preflight of the hosted chrome
-  that reaches the auth step counts as allowed by nobody. At the machine
+  that reaches the auth step counts as allowed by nobody. A page load that
+  names the session's own account (`imbue_expected_user_id`) counts as
+  allowed under that session when it is sent on without the name, and the
+  request it is sent on to is counted again on its own. At the machine
   origin a visitor's request counts as `denied:no_grant` and a bearer token's
   as `denied:agent_token`.
 - `timestamp` is the window's end, when the count became final; a replay of
