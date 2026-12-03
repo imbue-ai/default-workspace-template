@@ -707,8 +707,8 @@ Valid `name:` values:
     failing test's attribution (caused by the update, or pre-existing); **which
     branch of the 4c rule
     applied, with its evidence** (the clean-pull skip's three conditions, or
-    the gate run's kept/reverted fix commits -- or "gate ran clean" -- and the
-    architecture-gate verdicts); any validation gap called out honestly. A
+    the gate run's kept/reverted fix commits -- or "gate ran clean"); any
+    validation gap called out honestly. A
     report missing either record is incomplete and the lead sends it back.
 - `stuck` (`type: status`) -- you could not reach a clean, validated merge, or
   you hit the provisioning escape hatch; one sentence on what blocked you and
