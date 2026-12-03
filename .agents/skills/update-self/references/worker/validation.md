@@ -153,9 +153,17 @@ Python file is in the list. When a test fails or a command is shed, read
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/review-gates.md`
 and handle it the way it says, naming a flaky test under your report's
 Validation.
-The tree before your change, for attributing a failure, is `$MERGE^1` (a test
-absent there arrived with the update). mngr's own suite runs in its repo, not
-here.
+
+Your change is the merge, so two trees come before it: `$MERGE^1`, the
+workspace before the update, and `$TARGET_REF`, the release alone. Rerun a
+failing test on each one that holds it (a test absent from `$MERGE^1` arrived
+with the update), the way that reference reruns one on the tree before a
+change. A test that fails the same way on either tree is pre-existing: the
+merge did not cause it, and it does not hold back a `done`. Any other failing
+test does, one you believe the merge did not cause included: that one is a
+`question` (the worker guide's Step 6).
+
+mngr's own suite runs in its repo, not here.
 
 ## Isolated-service boots
 

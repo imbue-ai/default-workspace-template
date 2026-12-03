@@ -224,12 +224,14 @@ restarted by it. The running ones get theirs from Step 5c's restarts. Its
 raises no "recently updated" notice (`--keep-rollback-point` is the careful
 flow's, not this one's).
 
-In short: `0` applied, `2` rolled back automatically, `3` emergency, `1` a
-precondition failed and nothing changed. Before you do anything else, read
-the section for the code you got in
-`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`,
-which says what the exit means and what its closing stderr lines ask for,
-then the same section of `apply-outcomes.md`, which says what this pass does.
+When the apply exits, with any code, `0` included, read the section for
+that code in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`
+before you do anything else. It says what the exit means and what its closing
+stderr lines ask for. Then read the same section of `apply-outcomes.md`,
+which says what this pass does. In short: `0` applied, `2` rolled back
+automatically, `3` emergency, `1` a precondition failed and nothing changed.
+
 One exit 1 ends the pass instead of waiting: the apply asks the machine as
 SKILL.md Step 3a's `update-machine` does before it lands anything, and an
 `error:` saying the workspace's machine did not take the release's software

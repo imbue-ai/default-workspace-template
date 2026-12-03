@@ -74,10 +74,11 @@ your edits.
           $(sed 's/^/--path /' data/.tasks/update-self/catchup-paths.txt)
   ```
 
-  Handle a failing test as 4b does, except that the tree before your change,
-  for attributing a failure, is the commit you merged (the catch-up merge's
-  second parent), not `$MERGE^1`: a test that fails there was already failing
-  in the workspace, and one absent there arrived with the update.
+  Handle a failing test as 4b does, with the catch-up merge's two parents as
+  the trees before your change: the commit you merged, where a test that
+  fails was already failing in the workspace and one that is absent arrived
+  with the update, and `$PRE`, where one that fails is a failure your report
+  already attributes.
 - **Isolated-service boots** for a service with a file both sides of the
   catch-up merge changed (your branch and the incoming commits, conflicted or
   auto-merged), as 4b boots its merged set, and for each service that carries

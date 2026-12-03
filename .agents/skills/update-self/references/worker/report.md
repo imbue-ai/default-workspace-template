@@ -77,10 +77,12 @@ either of the two rule records under Validation.
   - The workspace's apps: each `app-install` command's JSON line (and a
     `migrate`'s `--dry-run` output), and the sha of each commit they made.
   - The suites, boots and Playwright that did run, all passing apart from an
-    app's suites reported under **App follow-ups**.
+    app's suites reported under **App follow-ups** and a pre-existing
+    failure.
   - Any test that failed and then passed when rerun alone, here or after a 4c
     commit, as flaky.
-  - Each failing test's attribution: caused by the update, or pre-existing.
+  - Each failing test's attribution: caused by the update, or pre-existing,
+    with the tree it also fails on and why it fails there.
   - **Which branch of the 4c rule applied, with its evidence**: the
     clean-pull skip's three conditions, or the gate run's kept and reverted
     fix commits (or "gate ran clean") and the architecture-gate verdicts.

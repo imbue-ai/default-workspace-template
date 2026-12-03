@@ -18,6 +18,10 @@
 
 - **The environment gate checks the workspace's own packages on a clean pull.** The worker runs `user_packages.py check --lock` whenever the merge changed a `pyproject.toml` or `uv.lock`, merged or pulled in, and relocks a package the update left stale. The gate ran only when a manifest or lockfile was in the merged set, so a release that moved a shared library or the mngr pin left every app the workspace built with a stale lock until a later test caught it.
 
+- **A test that fails without the merge does not hold an update back.** The worker reruns a failing test on the workspace before the update and on the release alone. One that fails the same way on either is reported as pre-existing, with the tree it fails on, and the worker still reports `done`. Any other failing test holds `done` back; one the worker believes the merge did not cause is a `question`. The guide said never to report `done` while a suite failed, and named no path for a test that fails on the workspace's machine whatever is merged.
+
+- **A `done` report is delivered once, from a clean worktree.** The worker commits or deletes whatever `git status --porcelain` prints before it copies the report, and leaves its branch and the report alone afterwards until the lead writes back.
+
 - **Description.** It is in the third person and no longer states the default target release, which its standing instructions carry.
 
 - **Fixed**: the catch-up's "all three" frontend bundles (there are eight), and a browser README path that does not exist.

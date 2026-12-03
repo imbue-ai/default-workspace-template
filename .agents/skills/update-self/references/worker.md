@@ -397,6 +397,11 @@ If `LEAD_WORK_DIR` is unset, copy to `$FINISH_REPORT_PATH` under the main
 worktree of this same repo rather than ending the pass with the report only
 in yours.
 
+A `done` is delivered once, from a clean worktree: before the copy, commit or
+delete whatever `git status --porcelain` prints. The lead acts on the copy as
+soon as it lands, so leave your branch and the report as they are after it,
+until the lead writes back.
+
 Valid `name:` values:
 
 - **`question`** (`type: gate`): say which case in the first line, then stop
@@ -408,6 +413,8 @@ Valid `name:` values:
     its conditions as you read them, your situation, what you would do
     instead.
   - A gate command shed for memory: which command, and what it needs.
+  - A failing test you believe the merge did not cause, though neither tree
+    before the merge reproduces the failure: the test, what you ran, and why.
   - A **customization the update cannot keep** (the 4b verdict): what the
     user built, what the update does to it, the adaptation you attempted and
     why it failed, the before/after evidence (paths in your worktree), and
@@ -420,7 +427,8 @@ Valid `name:` values:
   or you hit the provisioning escape hatch. One sentence on what blocked you
   and where the work stands. Never report `done` on a merge whose suites or
   boots fail, apart from an app's suites reported under **App follow-ups**
-  (`references/worker/validation.md`, "The workspace's apps").
+  (`references/worker/validation.md`, "The workspace's apps") and a test that
+  file's "Suites, lint, ratchets" calls pre-existing.
 
 ## 7. Catch up when the lead's `HEAD` moved
 
