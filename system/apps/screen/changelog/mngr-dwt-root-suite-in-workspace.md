@@ -1,0 +1,1 @@
+The integration test of a script's `playwright-cli` session runs its scripts from its own temporary directory, so the page snapshots `playwright-cli` writes into `.playwright-cli/` under its working directory no longer land in the checkout running the tests.

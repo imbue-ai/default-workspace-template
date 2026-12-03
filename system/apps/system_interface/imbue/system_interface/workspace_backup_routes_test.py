@@ -120,7 +120,7 @@ def _use_stand_in_export_program(app: Flask, tmp_path: Path) -> None:
     program = tmp_path / "stand_in_export.py"
     program.write_text(_STAND_IN_EXPORT_PROGRAM)
     state_of(app).backup_exports = BackupExports(
-        scratch_root=tmp_path / "backup-export", program=(sys.executable, str(program))
+        scratch_root=tmp_path / "backup-export", program=(sys.executable, str(program)), needed_free_bytes=1
     )
 
 

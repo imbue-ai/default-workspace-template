@@ -493,10 +493,13 @@ def _get_events(chat_id: str) -> Response:
     # first returned event. Together they place the loaded window in the whole
     # conversation, so the client sizes the scrollbar for the full length and
     # derives whether more history exists above (offset > 0) and below
-    # (offset + len < total) -- no separate has_more flag needed.
+    # (offset + len < total) -- no separate has_more flag needed. `history_missing` says part of
+    # the chat's history was deleted, so the page can say so rather than show less without a word.
     total = transcript.get_total_event_count()
     offset = transcript.get_event_offset(events[0]["event_id"]) if events else total
-    return json_response({"events": events, "offset": offset, "total": total})
+    return json_response(
+        {"events": events, "offset": offset, "total": total, "history_missing": transcript.is_history_missing()}
+    )
 
 
 def _stream_filtered_events(

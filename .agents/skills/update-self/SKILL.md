@@ -752,8 +752,8 @@ fi
 A non-zero exit other than 7, or a `No agents found` line, means the message
 did not reach the worker: do not re-arm the poll on it. Exit 8 means the
 worker is gone, and takes the fresh pass below. Otherwise check whether the
-worker is alive ("Diagnose worker liveness" in
-`data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md`) and send again; a worker that is
+worker is alive ("A poll that timed out" in
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy/liveness.md`) and send again; a worker that is
 gone takes the fresh pass below. Exit 7 means it arrived but the worker sits
 on a dialog it could not dismiss: do not send it again; re-arm the poll, and
 diagnose liveness the same way if no report comes.
@@ -1027,8 +1027,9 @@ Before composing the results message, collect every finding the worker labelled
 a `submit-upstream-changes` candidate, plus any other defect in built-in code
 you hit this pass (a failing built-in test, a built-in test the worker's
 Validation names as flaky, a step of this flow that broke and had to be worked
-around). Escalate them together as AGENTS.md's "Updates"
-section describes -- one report via
+around). A step that broke counts whatever you believe caused it; leave it out
+only when you can name the workspace's own commit that did. Escalate them
+together as AGENTS.md's "Updates" section describes -- one report via
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/report-built-in-issues.md`, or
 `submit-upstream-changes` for a template fix -- or name each in the results
 message with the submission offered. A flaky test of a creation the workspace

@@ -1276,6 +1276,23 @@ def test_a_watcher_released_while_it_starts_is_stopped_once_after_its_start() ->
         state.shutdown()
 
 
+def test_get_events_says_when_part_of_the_chats_history_was_deleted(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """The page can only explain a chat that shows less than it had if the read says so."""
+    claude_config_dir = tmp_path / "claude_config"
+    agent_state_dir = _track_claude_agent(app, "agent-123", "test-agent", claude_config_dir)
+    (claude_config_dir / "projects").mkdir(parents=True)
+    (agent_state_dir / "claude_session_id_history").write_text("deleted-session\n")
+    raw_copy = agent_state_dir / "logs" / "claude_transcript" / "events.jsonl"
+    raw_copy.parent.mkdir(parents=True)
+    raw_copy.write_text(json.dumps({"type": "user", "sessionId": "deleted-session"}) + "\n")
+
+    data = client.get("/api/chats/agent-123/events").get_json()
+    assert data["events"] == []
+    assert data["history_missing"] is True
+
+
 def test_get_events_caps_initial_load_to_tail(client: FlaskClient, app: Flask, tmp_path: Path) -> None:
     """The no-`before` events response is capped to the most recent N events,
     and older events remain reachable via the `before` backfill branch."""
