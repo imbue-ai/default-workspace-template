@@ -171,8 +171,7 @@ function withReferenceRows(rows: MenuRow[] | null, referenceRows: readonly MenuR
   return [...rows, { kind: "divider" }, ...referenceRows];
 }
 
-/** What a shortcut does in each mode, as its menu names the mode: the one-off row offers the other mode's, and the
- *  "Default" submenu lists both. */
+/** What a shortcut does in each mode, as its menu's "Default" submenu lists them. */
 const SHORTCUT_MODE_LABELS: Record<ShortcutMode, string> = {
   focus: "Open last used",
   new: "Open new",
@@ -766,7 +765,7 @@ export function App(): m.Component<AppAttrs> {
       rows.push({
         kind: "action",
         key: "open-new",
-        label: SHORTCUT_MODE_LABELS.new,
+        label: "New window",
         onSelect: () => void current.runLaunch(shortcut.target.app, shortcut.target.launch, "new"),
       });
     } else if (app !== undefined && shortcut.mode === "new") {
