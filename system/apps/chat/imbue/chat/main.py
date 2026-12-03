@@ -38,7 +38,6 @@ from imbue.chat.config import Config
 from imbue.chat.config import load_config
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_boot_welcome import start_opening_welcome_chat_owed_from_first_boot
-from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import reap_orphaned_auth_processes
 from imbue.chat.harnesses.binding import ensure_every_account_settings
@@ -315,7 +314,7 @@ def _reconcile_account_store() -> None:
         reconcile()
         ensure_every_account_settings()
         regenerate_create_defaults()
-    except (AccountError, BindingError, OSError) as e:
+    except (AccountError, OSError) as e:
         # OSError as well as AccountError: the sweep walks the accounts root, reads and writes
         # credential files and rewrites the index, and a full disk or a bad mount raises from
         # any of them. Every one of those is a reason to start WITHOUT the account store, not

@@ -131,7 +131,12 @@ def test_a_new_claude_account_keeps_its_chats_session_files(tmp_path: Path) -> N
 
 def test_the_boot_pass_sets_retention_on_existing_claude_accounts_and_keeps_what_is_there(tmp_path: Path) -> None:
     """An account signed in on an older build was never seeded with the setting, so boot adds it --
-    beside the credential its settings.json already holds, and never over a value the user chose."""
+    beside the credential its settings.json already holds, and never over a value the user chose. An
+    account whose settings.json cannot be written holds back none of the others."""
+    unwritable = _account(tmp_path, "anthropic", "Anthropic")
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("")
+    (account_dir(unwritable, tmp_path) / "settings.json").symlink_to(blocker / "settings.json")
     signed_in_earlier = _account(tmp_path, "anthropic", "Anthropic")
     (account_dir(signed_in_earlier, tmp_path) / "settings.json").write_text(
         json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-ant-test"}})
