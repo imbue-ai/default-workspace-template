@@ -15311,6 +15311,37 @@ def test_a_codex_ledgers_user_turn_reaches_the_stream_only_once_the_chats_transc
     assert not was_live_user_turn_broadcast(next_id, f"ledger-turn-of-{next_id}")
 
 
+def test_reply_drafts_read_a_next_agent_only_once_the_chats_transcript_holds_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page looking at the chat is shown the reply its agent is writing, and not one the next agent writes while
+    the switch to it is made, which would stand above the switch's marker."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    streamed_chat = _streamed_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat = streamed_chat.chat
+    chat.manager.record_presence(
+        chat.chat_id,
+        PresenceReport(
+            instance_id="page-1", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
+        ),
+    )
+    archive = f"rename {chat.chat_id} archived-1-"
+    mngr.hold("archive", archive)
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, archive)
+        read_while_switching = [agent_id for _chat, agent_id, _reader in streamed_chat.state.list_watched_agents()]
+        mngr.release("archive")
+        next_id = _started(answer.result(timeout=30)).answer.agent_id
+        read_once_switched = [agent_id for _chat, agent_id, _reader in streamed_chat.state.list_watched_agents()]
+    finally:
+        streamed_chat.state.shutdown()
+        pool.shutdown()
+
+    assert read_while_switching == [chat.chat_id]
+    assert next_id in read_once_switched
+
+
 def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

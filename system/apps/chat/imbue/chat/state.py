@@ -412,7 +412,8 @@ class ChatAppState(MutableModel):
         self._reply_draft_publisher.start()
 
     def list_watched_agents(self) -> list[tuple[str, str, ReplyDraftReader]]:
-        """``(chat id, agent id, watcher)`` for every running watcher whose chat a user is looking at now.
+        """``(chat id, agent id, watcher)`` for every running watcher whose agent's events a chat a user is looking at
+        now streams (``stream_agent_events``).
 
         Looking at means a page streams the chat and a page reports it shown and focused
         (``AgentManager.chat_watchers``): a chat in a hidden or unfocused window, one the chat root
@@ -433,9 +434,9 @@ class ChatAppState(MutableModel):
             ]
         watched: list[tuple[str, str, ReplyDraftReader]] = []
         for agent_id, watcher in running:
-            chat_id = str(self.agent_manager.chat_id_of_agent(agent_id))
-            if chat_id in watched_chat_ids:
-                watched.append((chat_id, agent_id, watcher))
+            chat_id = self.agent_manager.transcript_chat_of_agent(agent_id)
+            if chat_id is not None and str(chat_id) in watched_chat_ids:
+                watched.append((str(chat_id), agent_id, watcher))
         return watched
 
     def capture_agent_pane(self, agent_id: str) -> str | None:
