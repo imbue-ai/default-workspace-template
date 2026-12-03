@@ -1,9 +1,9 @@
 """Whether a reply draft is one the transcript already holds, for every harness that offers drafts.
 
 A draft stays on screen until the reply it previews lands in the transcript, and a source of
-drafts keeps showing a reply for a moment after that (a terminal between turns, a live
-connection until its turn ends), so each draft is compared with the latest replies the
-transcript holds and dropped when it matches one. The comparison ignores everything but
+drafts keeps showing a reply for a moment after that (a terminal until something is drawn under
+the reply, a live connection until its turn ends), so each draft is compared with the latest
+replies the transcript holds and dropped when it matches one. The comparison ignores everything but
 letters and digits, and code-fence languages, since a draft read back off a terminal cannot
 restore heading levels, fence languages, or list markers exactly. It also ignores the numbers
 of ordered list items: a terminal counts them up whatever the reply wrote, so a list written
