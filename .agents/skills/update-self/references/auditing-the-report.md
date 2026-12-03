@@ -23,6 +23,9 @@ guide to audit one.
   - the gate run's own evidence: the fix commits kept or reverted, or a clean
     run, plus the architecture-gate verdicts.
 - **A side-picked conflict** carries the discarded-side accounting.
+- **A failing test it calls pre-existing** names the tree it also fails on,
+  the workspace before the update or the release alone, or your answer to
+  its `question` about that test.
 - **The 4d verdict**: the report's **Agent restarts**, `needed` or `not
   needed`, with the changed files that decided it.
 - **The retired names** it searched for, when the impact analysis ran: the
