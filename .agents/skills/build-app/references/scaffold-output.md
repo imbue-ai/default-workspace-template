@@ -144,7 +144,7 @@ another app's.
 - `src/<package>/runner.py` -- the app, a synchronous Flask starter. It
   serves a placeholder page, a health route, and a web app manifest with
   PNG icons rendered from `icon.svg` (with `resvg-py`), so the app installs
-  to a phone's home screen and opens full screen. What it sets up and the
+  to a phone's home screen. What it sets up and the
   rules its code follows are in `.agents/shared/references/apps/code.md`.
 - `src/<package>/runner_test.py` -- the one test every app starts with: its API
   document at `/api/schema` says what its manifest says and covers every route

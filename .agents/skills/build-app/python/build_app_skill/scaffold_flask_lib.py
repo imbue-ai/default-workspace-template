@@ -454,13 +454,20 @@ INSTALL_LINK_TAGS = (
     '<link rel="apple-touch-icon" href="/icons/maskable-192.png">'
 )
 
-# The colour the page's body is painted, which the manifest also gives the phone for the installed app's launch screen
-# and system bars: change both together.
+# The colour the page's body is painted, which the manifest also gives the phone for the installed app's launch screen.
 PAGE_BACKGROUND_COLOR = "#ffffff"
+# The colour an installed app's status bar (and, in Android Chrome, its navigation bar) is painted: the colour of the
+# page's top edge, so the bar reads as part of the app. Change it with the top bar's or the background's colour.
+THEME_COLOR = PAGE_BACKGROUND_COLOR
+# How the installed app opens. "standalone" keeps the phone's status bar and navigation bar, which suits most apps.
+# "fullscreen" hides both, for a reader, a game or a kiosk screen; read "Installed apps" in
+# .agents/shared/references/phone-layout.md first.
+DISPLAY_MODE = "standalone"
 
-# The installed app opens full screen and the viewport tag's viewport-fit=cover lets the page draw under the status bar,
-# the cutout and the gesture bar, so the body is padded by the safe-area insets. Pad from the insets, never from the
-# display mode: a person swiping the system bars in sets the insets to 0 while the page is still full screen.
+# The viewport tag's viewport-fit=cover lets the page draw under whatever system UI the phone draws over it (the
+# status bar and cutout full screen, the home indicator on an iPhone), so the body is padded by the safe-area insets.
+# Pad from the insets, never from the display mode: a person swiping the system bars in sets the insets to 0 while the
+# page is still full screen.
 PAGE_STYLE = (
     "<style>body{{margin:0;padding:calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) "
     "calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));"
@@ -570,7 +577,7 @@ def health() -> Response:
 
 @app.route("/manifest.webmanifest")
 def web_manifest() -> Response:
-    """The web app manifest: what a phone installs the app to its home screen from, opening full screen."""
+    """The web app manifest: what a phone installs the app to its home screen from."""
     manifest = {{
         "id": "/",
         "name": DISPLAY_NAME,
@@ -578,10 +585,9 @@ def web_manifest() -> Response:
         "description": DESCRIPTION,
         "start_url": "/",
         "scope": "/",
-        "display": "fullscreen",
-        "display_override": ["fullscreen", "standalone"],
+        "display": DISPLAY_MODE,
         "background_color": PAGE_BACKGROUND_COLOR,
-        "theme_color": PAGE_BACKGROUND_COLOR,
+        "theme_color": THEME_COLOR,
         "icons": [
             {{"src": f"/icons/{{file_name}}", "sizes": f"{{size}}x{{size}}", "type": "image/png", "purpose": purpose}}
             for file_name, (size, purpose) in MANIFEST_ICONS.items()

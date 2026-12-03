@@ -1102,7 +1102,7 @@ def _scaffolded_app_client(tmp_path: Path, icon: str) -> FlaskClient:
     return module.app.test_client()
 
 
-def test_the_runner_serves_a_web_manifest_that_installs_the_app_full_screen(
+def test_the_runner_serves_a_web_manifest_that_installs_the_app_standalone(
     tmp_path: Path,
 ) -> None:
     client = _scaffolded_app_client(tmp_path, _HOUSE_ICON)
@@ -1118,8 +1118,9 @@ def test_the_runner_serves_a_web_manifest_that_installs_the_app_full_screen(
         "Inbox status",
         "Inbox status",
     )
-    assert manifest["display"] == "fullscreen"
-    assert manifest["display_override"] == ["fullscreen", "standalone"]
+    assert manifest["display"] == "standalone"
+    assert "display_override" not in manifest
+    assert manifest["theme_color"] == manifest["background_color"] == "#ffffff"
     assert {
         (icon["sizes"], icon["type"], icon["purpose"]) for icon in manifest["icons"]
     } == {
@@ -1167,8 +1168,8 @@ def test_the_runner_page_links_its_manifest_with_credentials_and_pads_by_the_saf
     tmp_path: Path,
 ) -> None:
     """The gateway of a shared workspace answers only a fetch that carries the cookie, which a manifest fetch sends
-    only when the link asks for credentials; an app installed full screen draws under the status bar, so the page
-    keeps its content clear of the insets."""
+    only when the link asks for credentials; with viewport-fit=cover the page can draw under system UI (the status bar
+    full screen, an iPhone's home indicator), so it keeps its content clear of the insets."""
     page = _scaffolded_app_client(tmp_path, _HOUSE_ICON).get("/").get_data(as_text=True)
 
     head = page.split("</head>", 1)[0]

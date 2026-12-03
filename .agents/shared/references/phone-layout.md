@@ -22,7 +22,7 @@ use.
 - The viewport tag and the keyboard
 - Pull-to-refresh
 - Long press
-- Installed full screen
+- Installed apps: standalone or fullscreen
 - What the workspace's browser cannot show
 
 ## The full-height root: `100svh`
@@ -114,22 +114,64 @@ message bubble's menu, a draggable tile):
 Keep text selectable wherever people read or copy it: put `user-select: none`
 on the long-press target only, never on a whole page or column.
 
-## Installed full screen
+## Installed apps: standalone or fullscreen
 
-A web manifest with `"display": "fullscreen"`, with the page's
-`viewport-fit=cover`, gives a page 914 px tall with a 52 px top inset: pad
-with `env(safe-area-inset-top)`. Swiping the system bars in makes the page
-814 px with insets of 0 for about a second, while
-`(display-mode: fullscreen)` still matches, so lay out from the insets and the
-viewport, not from the display mode. Without `viewport-fit=cover` the page
-stops below the cutout (862 px).
+An app added to the home screen opens as its web manifest's `"display"`
+says. Choose one of two:
 
-A scaffolded app has all of this from the start: its runner serves
-`/manifest.webmanifest` with `"display": "fullscreen"` (falling back to
-`standalone`) and PNG icons at 192 and 512, plain and maskable, rendered
-from its `icon.svg`; every page links the manifest; and the starter page pads
-its body with the four insets. Keep the manifest, and keep padding by the
-insets as the page grows. What makes it install:
+- **`"standalone"`**, the default and right for most apps (chat, trackers,
+  dashboards, forms): no browser toolbar, and the phone's status bar and
+  navigation bar stay visible, with the page between them.
+- **`"fullscreen"`**, for a reader, a game or a kiosk-style screen: both
+  system bars are hidden, so the clock, battery and notifications are gone
+  until a swipe from the edge, and that swipe competes with the app's own
+  gestures near the edges.
+
+No Android browser draws a page behind visible system bars. With
+`viewport-fit=cover`, a standalone app in Chrome and in Firefox still starts
+below the status bar with insets of 0. What makes standalone look edge to
+edge is the bar's colour:
+
+- Chrome paints the status bar and the navigation bar in the manifest's
+  `"theme_color"`, and Firefox paints the status bar.
+- Set `"theme_color"` to the colour of the page's top edge (its top bar, or
+  the background if it has none), and the bar reads as part of the app.
+- Changing `<meta name="theme-color">` at runtime, and a dark-mode bar
+  colour, are unmeasured.
+
+On iOS a Home Screen web app with `viewport-fit=cover` also starts below the
+status bar, but it has a bottom inset for the home indicator (34 px on an
+iPhone 17). So keep `viewport-fit=cover` and pad by the insets in standalone
+too. Whether iOS honours `"fullscreen"`, and what
+`apple-mobile-web-app-status-bar-style` does, are unmeasured.
+
+A fullscreen app behaves differently per browser:
+
+- **Android Chrome** draws the page into the cutout strip at the top: the
+  page is the whole screen (914 px) with a top inset (52 px).
+- **Android Firefox** leaves the cutout strip unused: the page starts below
+  it (868 px) with insets of 0.
+- **Without `viewport-fit=cover`**, Chrome also stops below the cutout.
+- **Bars swiped in:** in Chrome the system bars come back over the page for
+  about a second. The page shrinks to the standalone size with insets of 0,
+  while `(display-mode: fullscreen)` still matches.
+
+So in fullscreen, pad by `env(safe-area-inset-*)` and lay out from the
+insets and the viewport, never from the display mode. Keep anything that
+must always be reachable (a back or close control) away from the edges a
+swipe brings the bars in from.
+
+A scaffolded app has the standalone setup from the start:
+
+- **The manifest.** Its runner serves `/manifest.webmanifest`
+  (`"display": DISPLAY_MODE`, `"theme_color": THEME_COLOR`), with PNG icons
+  at 192 and 512, plain and maskable, rendered from its `icon.svg`.
+- **The links.** Every page links the manifest.
+- **The padding.** The starter page pads its body by the four insets.
+
+Keep the manifest, and keep padding by the insets as the page grows. To
+switch an app to fullscreen, set `DISPLAY_MODE = "fullscreen"`. When the
+page's top edge changes colour, change `THEME_COLOR`. What makes it install:
 
 - **The manifest link carries `crossorigin="use-credentials"`.** A browser
   fetches a manifest without cookies unless the link asks for them, and a
@@ -138,9 +180,10 @@ insets as the page grows. What makes it install:
 - **PNG icons at 192 and 512, with a maskable one.** Android Chrome needs
   both sizes to install the app as a real Android app (a WebAPK), and uses
   the maskable one for the launcher's own icon shape.
-
-iOS adds an app to the Home Screen without reading a manifest; whether it
-honours `"display": "fullscreen"` is unmeasured.
+- **A phone keeps the manifest it installed from.** A changed
+  `"display"` or `"theme_color"` reaches an installed app only when the
+  browser updates its copy, on the browser's own schedule. Remove and re-add
+  the app to see a change at once.
 
 ## What the workspace's browser cannot show
 
