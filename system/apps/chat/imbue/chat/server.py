@@ -614,9 +614,9 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent_for_send`` waits for codex's daemon and, on a
-# local host, for its TUI to open its conversation, but goes ahead without a TUI that never does,
-# so a send can still find the agent not ready once the start returns.
+# A NOT_READY send's revive retries. ``start_agent_for_send`` waits for codex's daemon only when it
+# starts the agent; for one that already reads as running it returns at once, so the daemon may
+# still be coming up when the retries begin.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
 
 
