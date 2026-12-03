@@ -1,0 +1,3 @@
+- A scaffolded app installs to a phone's home screen and opens full screen, edge to edge. Its runner serves a web app manifest at `/manifest.webmanifest` (`display: fullscreen`, falling back to `standalone`) and PNG icons at 192 and 512, plain and maskable, rendered from the app's `icon.svg` with `resvg-py`. Every page links the manifest with `crossorigin="use-credentials"`, so it installs through a shared workspace's link too, and the starter page pads its body by the safe-area insets so nothing sits under the status bar.
+
+- The app-code reference, the scaffold-output reference and the phone-layout reference ("Installed full screen") say what the scaffold now serves and that an app keeps its manifest and pads by the insets.

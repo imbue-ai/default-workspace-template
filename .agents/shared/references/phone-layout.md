@@ -124,6 +124,24 @@ with `env(safe-area-inset-top)`. Swiping the system bars in makes the page
 viewport, not from the display mode. Without `viewport-fit=cover` the page
 stops below the cutout (862 px).
 
+A scaffolded app has all of this from the start: its runner serves
+`/manifest.webmanifest` with `"display": "fullscreen"` (falling back to
+`standalone`) and PNG icons at 192 and 512, plain and maskable, rendered
+from its `icon.svg`; every page links the manifest; and the starter page pads
+its body with the four insets. Keep the manifest, and keep padding by the
+insets as the page grows. What makes it install:
+
+- **The manifest link carries `crossorigin="use-credentials"`.** A browser
+  fetches a manifest without cookies unless the link asks for them, and a
+  shared workspace's gateway refuses a request with no cookie, so without it
+  the app is not installable through a share link.
+- **PNG icons at 192 and 512, with a maskable one.** Android Chrome needs
+  both sizes to install the app as a real Android app (a WebAPK), and uses
+  the maskable one for the launcher's own icon shape.
+
+iOS adds an app to the Home Screen without reading a manifest; whether it
+honours `"display": "fullscreen"` is unmeasured.
+
 ## What the workspace's browser cannot show
 
 Fortress, the Playwright browser agents test with, is not a phone, even in a
