@@ -1,0 +1,1 @@
+The backup download route tests no longer fail when the temporary directory has less than 1 GiB free, as in a workspace, whose `/tmp` is a memory-backed filesystem of about 1 GiB. They ask for no free room; the refusal for too little room keeps its own test, which sets the room it needs.
