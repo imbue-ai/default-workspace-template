@@ -365,6 +365,9 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
         A session a full scan cannot find is either deleted (claude removes a session file left
         unwritten past its retention period) or not written yet (claude creates it on the first
         message). mngr's raw copy tells them apart: a session with content has lines there.
+
+        The raw copy can run to hundreds of megabytes, so it is searched outside the lock every
+        transcript read takes.
         """
         with self._lock:
             unchecked = [
@@ -372,11 +375,13 @@ class ClaudeTranscriptLoader(StoreBackedTranscriptLoader):
                 for session_id in self._scan_missed_session_ids
                 if session_id not in self._is_deleted_by_session
             ]
-            if unchecked:
-                in_raw_copy = session_ids_in_file(self._agent_state_dir / RAW_TRANSCRIPT_RELATIVE_PATH, unchecked)
-                for session_id in unchecked:
-                    self._is_deleted_by_session[session_id] = session_id in in_raw_copy
-            return any(self._is_deleted_by_session[session_id] for session_id in self._scan_missed_session_ids)
+        in_raw_copy = session_ids_in_file(self._agent_state_dir / RAW_TRANSCRIPT_RELATIVE_PATH, unchecked)
+        with self._lock:
+            for session_id in unchecked:
+                self._is_deleted_by_session.setdefault(session_id, session_id in in_raw_copy)
+            return any(
+                self._is_deleted_by_session.get(session_id, False) for session_id in self._scan_missed_session_ids
+            )
 
     def _is_latest_main_session_locked(self, session_id: str) -> bool:
         """The queue-feed gate: the live claude process's in-memory queue can only live in
