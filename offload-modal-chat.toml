@@ -70,7 +70,7 @@ build_inputs = [
 type = "pytest"
 # Discovery starts at the repo root; execution starts in the app directory already.
 command = "bash -c '[ -d system/apps/chat ] && cd system/apps/chat; exec uv run --no-sync pytest \"$@\"' --"
-# `-m ''` replaces the pyproject's default `-m "not browser and not real_claude"`, in discovery as
+# `-m ''` replaces the pyproject's default `-m "not browser and not real_claude and not real_codex"`, in discovery as
 # well as for the explicit test ids each batch runs: offload collects every group in one pass and
 # applies the groups' own filters to what that pass collected, so the pyproject's filter would drop
 # the browser tests before any group saw them. Which tests run is the groups' filters below. The
@@ -82,14 +82,15 @@ discovery_args = "--no-cov --assert=plain -m ''"
 # The fake agent identity is cleared by the same plugin, so a batch that fails to load it fails.
 env = { DWT_REQUIRE_WORKSPACE_ENV = "1", MNGR_AGENT_ID = "agent-c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", MNGR_AGENT_NAME = "ci-not-an-agent", MINDS_CHAT_ID = "agent-c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2" }
 
-# Some real_claude tests need a signed-in Claude account, which CI does not have.
+# Some real_claude tests need a signed-in Claude account, which CI does not have; the real_codex tests are
+# left out the same way.
 [groups.all]
 retry_count = 0
-filters = "-m 'not flaky and not real_claude'"
+filters = "-m 'not flaky and not real_claude and not real_codex'"
 
 [groups.flaky]
 retry_count = 4
-filters = "-m 'flaky and not real_claude'"
+filters = "-m 'flaky and not real_claude and not real_codex'"
 
 [report]
 output_dir = "test-results/chat"
