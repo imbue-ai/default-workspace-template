@@ -38,7 +38,7 @@ from imbue.chat.accounts import harness_for
 from imbue.chat.accounts import read_index
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.harnesses.claude.auth import MANAGED_AUTH_ENV_KEYS
-from imbue.chat.harnesses.claude.session_files import find_session_file
+from imbue.chat.harnesses.claude.session_files import find_session_files
 from imbue.chat.harnesses.claude.session_parser import finished_task_id
 from imbue.chat.harnesses.claude.session_parser import parse_queue_signals
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -113,7 +113,7 @@ def _project_with_only_the_stop_hook(tmp_path: Path) -> Path:
 
 def _finished_task_ids_in_transcript(claude_config_dir: Path, session_id: str) -> set[str]:
     """The ids of the tasks the session's queue ledger reports as over, read as the chat app's Claude watcher reads them."""
-    transcript = find_session_file(claude_config_dir / "projects", session_id)
+    transcript = find_session_files(claude_config_dir / "projects", (session_id,)).get(session_id)
     assert transcript is not None, f"no transcript for session {session_id}"
     signals = (parse_queue_signals(line) for line in transcript.read_text().splitlines())
     return {
