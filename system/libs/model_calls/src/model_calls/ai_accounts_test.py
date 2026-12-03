@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from use_ai_integration_skill.ai_accounts import (
+from model_calls.ai_accounts import (
     accounts_root,
     list_ai_accounts,
     list_ai_providers,
@@ -12,18 +12,18 @@ from use_ai_integration_skill.ai_accounts import (
     resolve_ai_account,
     resolve_provider_account,
 )
-from use_ai_integration_skill.data_types import (
+from model_calls.data_types import (
     AIAccount,
     AIBilling,
     AICredentialKind,
     AIProvider,
     AIProviderListing,
 )
-from use_ai_integration_skill.errors import (
+from model_calls.errors import (
     NoUsableAccountError,
     UnsupportedProviderError,
 )
-from use_ai_integration_skill.testing import (
+from model_calls.testing import (
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,

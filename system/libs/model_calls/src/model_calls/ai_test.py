@@ -9,7 +9,7 @@ from pathlib import Path
 import pydantic
 import pytest
 
-from use_ai_integration_skill.ai import (
+from model_calls.ai import (
     DEFAULT_OPENAI_API_MODEL,
     complete,
     complete_on_account,
@@ -19,8 +19,8 @@ from use_ai_integration_skill.ai import (
     run_task,
     run_task_on_account,
 )
-from use_ai_integration_skill.ai_accounts import read_ai_credential, resolve_ai_account
-from use_ai_integration_skill.data_types import (
+from model_calls.ai_accounts import read_ai_credential, resolve_ai_account
+from model_calls.data_types import (
     AIAccount,
     AIBilling,
     AICredential,
@@ -30,7 +30,7 @@ from use_ai_integration_skill.data_types import (
     LiteLLMReply,
     LiteLLMRequest,
 )
-from use_ai_integration_skill.errors import (
+from model_calls.errors import (
     AccountAndProviderBothNamedError,
     EmptySystemPromptError,
     ModelRequiredError,
@@ -38,7 +38,7 @@ from use_ai_integration_skill.errors import (
     ProviderCallError,
     ProviderTimeoutError,
 )
-from use_ai_integration_skill.testing import (
+from model_calls.testing import (
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,

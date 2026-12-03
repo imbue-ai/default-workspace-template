@@ -2,13 +2,13 @@ from collections.abc import Callable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from use_ai_integration_skill.data_types import (
+from model_calls.data_types import (
     AIProvider,
     AIUsage,
     LiteLLMReply,
     LiteLLMRequest,
 )
-from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
+from model_calls.errors import ProviderCallError, ProviderTimeoutError
 
 LiteLLMCaller = Callable[[LiteLLMRequest], LiteLLMReply]
 

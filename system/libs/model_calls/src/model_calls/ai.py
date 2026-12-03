@@ -6,8 +6,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never
 
-from use_ai_integration_skill.agy_exec import agy_complete, agy_run_task
-from use_ai_integration_skill.ai_accounts import (
+from model_calls.agy_exec import agy_complete, agy_run_task
+from model_calls.ai_accounts import (
     accounts_root,
     list_ai_accounts,
     list_ai_providers,
@@ -15,7 +15,7 @@ from use_ai_integration_skill.ai_accounts import (
     resolve_ai_account,
     resolve_provider_account,
 )
-from use_ai_integration_skill.claude_p import (
+from model_calls.claude_p import (
     ANTHROPIC_ENV_SNAPSHOT_PATH,
     ClaudeCLIError,
     ClaudeCLITimeoutError,
@@ -25,8 +25,8 @@ from use_ai_integration_skill.claude_p import (
     claude_p_task,
     write_anthropic_env_snapshot,
 )
-from use_ai_integration_skill.codex_exec import CODEX_TASK_SANDBOX, run_codex_exec
-from use_ai_integration_skill.data_types import (
+from model_calls.codex_exec import CODEX_TASK_SANDBOX, run_codex_exec
+from model_calls.data_types import (
     AgyRunOutcome,
     AIAccount,
     AIAccountListing,
@@ -42,7 +42,7 @@ from use_ai_integration_skill.data_types import (
     LiteLLMRequest,
     PiRunOutcome,
 )
-from use_ai_integration_skill.errors import (
+from model_calls.errors import (
     AccountAndProviderBothNamedError,
     EmptySystemPromptError,
     ModelRequiredError,
@@ -50,12 +50,12 @@ from use_ai_integration_skill.errors import (
     ProviderCallError,
     ProviderTimeoutError,
 )
-from use_ai_integration_skill.litellm_call import (
+from model_calls.litellm_call import (
     LiteLLMCaller,
     call_litellm,
     litellm_model_name,
 )
-from use_ai_integration_skill.pi_exec import pi_complete, pi_run_task
+from model_calls.pi_exec import pi_complete, pi_run_task
 
 DEFAULT_ANTHROPIC_MODEL: Final = "claude-haiku-4-5"
 DEFAULT_OPENAI_API_MODEL: Final = "gpt-5.6-luna"

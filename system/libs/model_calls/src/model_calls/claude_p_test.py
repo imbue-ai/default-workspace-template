@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from use_ai_integration_skill import claude_p
+from model_calls import claude_p
 
 
 def test_completion_argv_disables_tools_and_sets_system() -> None:
@@ -365,7 +365,7 @@ print(json.dumps({"subtype": "success", "result": json.dumps(observed), "total_c
 """
 
 _SERVICE_CALL = """
-from use_ai_integration_skill.claude_p import claude_p_completion
+from model_calls.claude_p import claude_p_completion
 print(claude_p_completion("hello", system="Answer briefly.").text)
 """
 

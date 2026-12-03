@@ -1,10 +1,10 @@
-"""The ``claude -p`` runner behind ``use_ai_integration_skill.ai`` on an Anthropic sign-in.
+"""The ``claude -p`` runner behind ``model_calls.ai`` on an Anthropic sign-in.
 
 Its public names stay: code that update-self's packaging migration and migrate-workspace moved
 onto this package imports them.
 
 It is the **keyless** path for an AI-driven service: with an ``ANTHROPIC_API_KEY``,
-``use_ai_integration_skill.ai.complete()`` calls litellm with it. With no key, ``claude -p``
+``model_calls.ai.complete()`` calls litellm with it. With no key, ``claude -p``
 runs on the Claude plan the account is signed in with, and draws on that plan's usage limits.
 
 Workspace credentials live in the ``env`` block of a provider account's

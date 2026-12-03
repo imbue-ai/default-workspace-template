@@ -8,9 +8,9 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from use_ai_integration_skill.claude_p import run_in_own_process_group
-from use_ai_integration_skill.data_types import AgyRunOutcome, AIUsage
-from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
+from model_calls.claude_p import run_in_own_process_group
+from model_calls.data_types import AgyRunOutcome, AIUsage
+from model_calls.errors import ProviderCallError, ProviderTimeoutError
 
 _HOME_ENV_VAR: Final = "HOME"
 _PWD_ENV_VAR: Final = "PWD"

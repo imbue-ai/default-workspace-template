@@ -11,11 +11,11 @@ from pydantic import (
     ValidationError,
 )
 
-from use_ai_integration_skill.claude_p import (
+from model_calls.claude_p import (
     minds_accounts_root,
     read_workspace_ai_credentials,
 )
-from use_ai_integration_skill.data_types import (
+from model_calls.data_types import (
     AIAccount,
     AIAccountListing,
     AIBilling,
@@ -24,7 +24,7 @@ from use_ai_integration_skill.data_types import (
     AIProvider,
     AIProviderListing,
 )
-from use_ai_integration_skill.errors import (
+from model_calls.errors import (
     SIGN_IN_ADVICE,
     NoUsableAccountError,
     UnsupportedProviderError,

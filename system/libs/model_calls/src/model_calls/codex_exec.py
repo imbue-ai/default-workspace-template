@@ -7,13 +7,13 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from use_ai_integration_skill.claude_p import run_in_own_process_group
-from use_ai_integration_skill.data_types import (
+from model_calls.claude_p import run_in_own_process_group
+from model_calls.data_types import (
     AIUsage,
     CodexExecOutcome,
     CodexSandboxMode,
 )
-from use_ai_integration_skill.errors import ProviderCallError, ProviderTimeoutError
+from model_calls.errors import ProviderCallError, ProviderTimeoutError
 
 # codex's own sandbox cannot run inside the workspace container, which is the isolation boundary
 CODEX_TASK_SANDBOX: Final = CodexSandboxMode.DANGER_FULL_ACCESS
