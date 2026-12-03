@@ -1,0 +1,1 @@
+The backup export tests no longer fail when pytest's temporary directory has less than 1 GiB free, as in a workspace, whose `/tmp` is a memory-backed filesystem of about 1 GiB. Only the test of the free-space check itself still needs that much room.

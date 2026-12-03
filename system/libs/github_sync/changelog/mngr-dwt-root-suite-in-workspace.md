@@ -1,0 +1,1 @@
+Two app history tests that run `git subtree` over long histories no longer time out in a workspace's root test suite. The test of an installed app's split builds a 3-commit history before the install instead of 40, and it and the test that git subtree alone hits dash's recursion limit each get their own longer timeout, 30 s and 60 s, in place of the suite's 10 s.
