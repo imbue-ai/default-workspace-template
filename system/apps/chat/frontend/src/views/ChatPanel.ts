@@ -835,9 +835,13 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // An empty chat can still be busy (a compaction, a switch, a background task): the status row
         // says so in place of the ready line.
         const nodes = isAgentBusy(chatId) ? turnStatusNodes(chatId, events) : [];
-        return isHistoryMissing(chatId)
-          ? renderEmptyConversation("message-list-empty message-list-history-missing", nodes, HISTORY_MISSING_NOTICE)
-          : renderEmptyConversation("message-list-empty", nodes, READY_STATUS);
+        if (historyMissingNotice !== null) {
+          return m("div", { class: "message-list-wrapper message-list-empty" }, [
+            historyMissingNotice,
+            m("div", { class: MESSAGE_LIST_CLASS }, nodes),
+          ]);
+        }
+        return renderEmptyConversation("message-list-empty", nodes, READY_STATUS);
       }
       return m("div", { class: "message-list-wrapper" }, [
         failedReloadNotice,
