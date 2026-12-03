@@ -211,7 +211,7 @@ commit below.
 
 | Item | Runs when |
 |---|---|
-| Environment gate | a manifest or lockfile is in the merged set (the root), or the merge changed one at all (the user packages) |
+| Environment gate | a manifest or lockfile is in the merged set (the root), or the merge changed a `pyproject.toml` or `uv.lock` at all (the user packages) |
 | Skill exemptions | always |
 | The workspace's apps | always |
 | Suites, lint, ratchets | the merged set, the update's changes to the user's creations, 4a's impacted consumers, or your own edits name any path |
