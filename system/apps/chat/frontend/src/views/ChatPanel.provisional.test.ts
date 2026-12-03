@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => {
     outgoingAfterOwnTurn: [] as (boolean | undefined)[],
     // Whether the transcript load 404'd, and whether the chat app has sent its chat list yet.
     isConversationNotFound: false,
-    // Whether the latest snapshot said part of the chat's history was deleted.
+    // Whether the latest transcript read said part of the chat's history was deleted.
     isHistoryMissing: false,
     isTranscriptLoaded: false,
     reportChatOnScreenOnce: vi.fn(),
