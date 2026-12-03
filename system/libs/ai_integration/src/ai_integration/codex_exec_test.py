@@ -58,6 +58,39 @@ def test_argv_names_the_model_when_given() -> None:
     assert argv[:4] == ["codex", "exec", "--model", "gpt-x"]
 
 
+def test_argv_sets_the_reasoning_effort_after_the_model() -> None:
+    argv = codex_exec_argv(
+        model="gpt-6-luna",
+        sandbox_mode=CodexSandboxMode.READ_ONLY,
+        reasoning_effort="low",
+    )
+
+    assert argv == [
+        "codex",
+        "exec",
+        "--model",
+        "gpt-6-luna",
+        "-c",
+        'model_reasoning_effort="low"',
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--sandbox",
+        "read-only",
+        "--color",
+        "never",
+        "--json",
+        "-",
+    ]
+
+
+def test_argv_sets_no_reasoning_effort_unless_given() -> None:
+    argv = codex_exec_argv(model="gpt-x", sandbox_mode=CodexSandboxMode.READ_ONLY)
+
+    assert "-c" not in argv
+
+
 def test_task_sandbox_is_full_access() -> None:
     argv = codex_exec_argv(model=None, sandbox_mode=CODEX_TASK_SANDBOX)
 

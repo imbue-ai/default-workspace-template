@@ -70,6 +70,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
+_MAX_THINKING_TOKENS = "MAX_THINKING_TOKENS"
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
 # depth (the session-hook fix only needs MAIN_CLAUDE_SESSION_ID unset).
 _MNGR_AGENT_VARS = ("MNGR_AGENT_STATE_DIR", "MNGR_AGENT_NAME", "MNGR_HOST_DIR")
@@ -341,7 +342,8 @@ def _build_argv(
     # None when the prompt goes on stdin
     prompt: str | None,
     *,
-    model: str,
+    # None for the account's default model
+    model: str | None,
     system: str | None,
     append_system: str | None,
     tools: str | None,
@@ -380,7 +382,7 @@ def _completion_argv(
     prompt: str | None,
     *,
     system: str | None,
-    model: str,
+    model: str | None,
     extra_flags: Sequence[str] = (),
 ) -> list[str]:
     """The argv of one non-agentic completion.
@@ -651,7 +653,8 @@ def claude_p_completion(
     prompt: str,
     *,
     system: str,
-    model: str = _DEFAULT_MODEL,
+    # None for the account's default model
+    model: str | None = _DEFAULT_MODEL,
     strip_mngr_agent_vars: bool = False,
     # the account folder claude runs on; None for $CLAUDE_CONFIG_DIR, else the default account
     account_dir: str | None = None,
@@ -659,9 +662,13 @@ def claude_p_completion(
     # send the prompt on stdin and the system prompt in a file, so neither is bounded by
     # the OS's limit on one argument's length
     is_prompt_text_outside_argv: bool = False,
+    # claude's MAX_THINKING_TOKENS (0 for no thinking); None leaves it as the environment has it
+    max_thinking_tokens: int | None = None,
 ) -> ClaudeResult:
     """One non-agentic completion. ``system`` is required (see module docstring)."""
     env = _child_env(strip_mngr_agent_vars, account_dir=account_dir)
+    if max_thinking_tokens is not None:
+        env[_MAX_THINKING_TOKENS] = str(max_thinking_tokens)
     # Isolated cwd: claude -p auto-discovers CLAUDE.md / .claude hooks from the
     # working directory, so a throwaway dir keeps that project context out of the
     # answer. Credentials come from the env, not the cwd, so auth is unaffected.

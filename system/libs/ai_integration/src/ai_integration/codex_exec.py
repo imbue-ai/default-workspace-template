@@ -83,12 +83,23 @@ class _CodexEvent(BaseModel):
     message: str | None = None
 
 
-def codex_exec_argv(*, model: str | None, sandbox_mode: CodexSandboxMode) -> list[str]:
+def codex_exec_argv(
+    *,
+    model: str | None,
+    sandbox_mode: CodexSandboxMode,
+    # None for the model's default reasoning effort
+    reasoning_effort: str | None = None,
+) -> list[str]:
     """The ``codex exec`` argv; the prompt goes on stdin (``-``), so a prompt starting with ``-`` is never a flag."""
     return [
         "codex",
         "exec",
         *(["--model", model] if model is not None else []),
+        *(
+            ["-c", f"model_reasoning_effort={json.dumps(reasoning_effort)}"]
+            if reasoning_effort is not None
+            else []
+        ),
         "--ignore-user-config",
         "--ignore-rules",
         "--ephemeral",
@@ -198,11 +209,17 @@ def run_codex_exec(
     sandbox_mode: CodexSandboxMode,
     working_dir: Path,
     timeout_seconds: float,
+    # None for the model's default reasoning effort
+    reasoning_effort: str | None = None,
 ) -> CodexExecOutcome:
     """Run ``codex exec --json`` on the account with the prompt on stdin, then closed, and parse its events."""
     try:
         finished = run_in_own_process_group(
-            codex_exec_argv(model=model, sandbox_mode=sandbox_mode),
+            codex_exec_argv(
+                model=model,
+                sandbox_mode=sandbox_mode,
+                reasoning_effort=reasoning_effort,
+            ),
             input_text=prompt_text,
             env=codex_exec_environment(account_dir, os.environ),
             cwd=str(working_dir),
