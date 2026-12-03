@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { MAX_PICTURE_BYTES, readPicture } from "./pictures";
+import { MAX_PICTURE_BYTES, readPicture as readPictureBy } from "./pictures";
 
 const PNG = Uint8Array.of(0x89, 0x50, 0x4e, 0x47);
+
+/** Read a picture with no deadline to speak of. */
+function readPicture(path: string, fetch: Parameters<typeof readPictureBy>[1]) {
+  return readPictureBy(path, fetch, new AbortController().signal);
+}
 
 /** A Files server holding one PNG at /home/user/chart.png, which answers anything else with a 404. */
 function serverFetch(answer?: (url: string) => Response) {
@@ -32,7 +37,7 @@ describe("reading a picture a markdown file shows", () => {
   it("reads a picture of the workspace, with the kind of picture the server says it is", async () => {
     const fetch = serverFetch();
     const answer = await readPicture("/home/user/chart.png", fetch);
-    expect(fetch).toHaveBeenCalledWith("/home/user/chart.png");
+    expect(fetch).toHaveBeenCalledWith("/home/user/chart.png", { signal: expect.any(AbortSignal) });
     if (!("bytes" in answer)) throw new Error(`refused: ${answer.refusal}`);
     expect(new Uint8Array(answer.bytes)).toEqual(PNG);
     expect(answer.mediaType).toBe("image/png");
@@ -72,6 +77,29 @@ describe("reading a picture a markdown file shows", () => {
       serverFetch(() => streamed(2, 1024)),
     );
     expect("bytes" in fitting && fitting.bytes.byteLength).toBe(2048);
+  });
+
+  it("gives up on a picture that does not come by its deadline, whether its answer or its body stalls", async () => {
+    const unanswered = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+    );
+    expect(await readPictureBy("/home/user/chart.png", unanswered, AbortSignal.timeout(20))).toEqual({
+      refusal: "unreadable",
+    });
+    const stalling = vi.fn(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(PNG);
+        },
+      });
+      return new Response(body, { headers: { "Content-Type": "image/png" } });
+    });
+    expect(await readPictureBy("/home/user/chart.png", stalling, AbortSignal.timeout(20))).toEqual({
+      refusal: "unreadable",
+    });
   });
 
   it("names no kind of picture the server does not say is one", async () => {

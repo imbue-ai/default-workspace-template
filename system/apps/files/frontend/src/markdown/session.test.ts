@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { MAX_PICTURE_BYTES } from "./pictures";
 import type { PageMessage } from "./protocol";
 import { MarkdownSession, type MarkdownSessionOptions } from "./session";
 
@@ -127,7 +128,7 @@ describe("a markdown file's session with its frame", () => {
     ]);
   });
 
-  it("reads one picture at a time, in the order they were asked for", async () => {
+  it("reads at most four pictures at once, starting them in the order they were asked for", async () => {
     let reading = 0;
     let most = 0;
     const read: string[] = [];
@@ -141,10 +142,46 @@ describe("a markdown file's session with its frame", () => {
     });
     const { session, sent } = sessionOver({ fetch });
     await session.receive({ type: "ready" });
-    await Promise.all([1, 2, 3].map((id) => session.receive({ type: "picture", id, source: `charts/${id}.png` })));
-    expect(most).toBe(1);
-    expect(read).toEqual([1, 2, 3].map((id) => `/home/user/workspace/notes/charts/${id}.png`));
-    expect(sent.slice(2).map((message) => message.type === "picture-data" && message.id)).toEqual([1, 2, 3]);
+    const ids = [1, 2, 3, 4, 5, 6];
+    await Promise.all(ids.map((id) => session.receive({ type: "picture", id, source: `charts/${id}.png` })));
+    expect(most).toBe(4);
+    expect(read).toEqual(ids.map((id) => `/home/user/workspace/notes/charts/${id}.png`));
+    const answered = sent.slice(2).map((message) => (message.type === "picture-data" ? message.id : null));
+    expect([...answered].sort()).toEqual(ids);
+  });
+
+  it("holds back no picture for one that never comes, and gives up on that one at its deadline", async () => {
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/stalled.png")) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      }
+      return new Response(Uint8Array.of(1), { headers: { "Content-Type": "image/png" } });
+    });
+    const { session, sent } = sessionOver({ fetch, pictureDeadlineMs: 50 });
+    await session.receive({ type: "ready" });
+    const stalled = session.receive({ type: "picture", id: 1, source: "charts/stalled.png" });
+    await session.receive({ type: "picture", id: 2, source: "charts/a.png" });
+    await session.receive({ type: "picture", id: 3, source: "charts/b.png" });
+    expect(sent.slice(2).map((message) => message.type === "picture-data" && message.id)).toEqual([2, 3]);
+    await stalled;
+    expect(sent[sent.length - 1]).toEqual({ type: "picture-refused", id: 1, refusal: "unreadable" });
+  });
+
+  it("counts a picture refused as too large as the most of it the page may have read", async () => {
+    const fetch = vi.fn(
+      async () => new Response(Uint8Array.of(1), { headers: { "Content-Length": String(MAX_PICTURE_BYTES + 1) } }),
+    );
+    const { session, sent } = sessionOver({ fetch, pictureBudget: MAX_PICTURE_BYTES });
+    await session.receive({ type: "ready" });
+    await session.receive({ type: "picture", id: 1, source: "charts/huge.png" });
+    await session.receive({ type: "picture", id: 2, source: "charts/next.png" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(sent.slice(2)).toEqual([
+      { type: "picture-refused", id: 1, refusal: "too-large" },
+      { type: "picture-refused", id: 2, refusal: "too-many" },
+    ]);
   });
 
   it("hands over no more of a document's pictures once their bytes pass its budget, reading none past it", async () => {
