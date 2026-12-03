@@ -546,12 +546,12 @@ def test_a_launch_path_declares_at_most_one_of_text_param_draft_param_and_mentio
     launch_path = {**_launch_path_data(), "draft_param": "path"}
     with pytest.raises(
         ValidationError,
-        match="at most one of text_param, draft_param, mention_param, and app_params",
+        match="at most one of text_param, draft_param, mention_param, app_params, and chat_draft_params",
     ):
         AppManifest.model_validate({**data, "launch_paths": [launch_path]})
     with pytest.raises(
         ValidationError,
-        match="at most one of text_param, draft_param, mention_param, and app_params",
+        match="at most one of text_param, draft_param, mention_param, app_params, and chat_draft_params",
     ):
         AppManifest.model_validate(
             {
@@ -606,6 +606,37 @@ def test_a_launch_path_declares_at_most_one_of_text_param_draft_param_and_mentio
     assert mentioning.launch_paths[0].mention_param == "path"
 
 
+def test_a_launch_path_drafting_into_a_named_chat_declares_both_params_among_its_own_and_nothing_else() -> None:
+    """The ``chat_draft_params`` pair names two distinct params of the launch path, and stands alone like a text,
+    draft, or mention param, or ``app_params``."""
+    data = _full_manifest_data()
+    into_a_chat = {
+        **_launch_path_data(),
+        "text_param": None,
+        "params": [
+            {"name": "chat_id", "label": "Chat", "required": True},
+            {"name": "message", "label": "Draft message"},
+        ],
+        "chat_draft_params": {"chat_id": "chat_id", "text": "message"},
+    }
+    manifest = AppManifest.model_validate({**data, "launch_paths": [into_a_chat]})
+    assert manifest.launch_paths[0].chat_draft_params is not None
+    assert manifest.launch_paths[0].chat_draft_params.text == "message"
+    for broken, reason in (
+        (
+            {"chat_draft_params": {"chat_id": "chat_id", "text": "body"}},
+            "chat_draft_params.text 'body' is not one of the launch path's params",
+        ),
+        (
+            {"chat_draft_params": {"chat_id": "message", "text": "message"}},
+            "names one param 'message' for both the chat id and the text",
+        ),
+        ({"draft_param": "message"}, "at most one of"),
+    ):
+        with pytest.raises(ValidationError, match=reason):
+            AppManifest.model_validate({**data, "launch_paths": [{**into_a_chat, **broken}]})
+
+
 def test_a_launch_path_about_an_app_declares_both_app_params_among_its_params_and_nothing_else() -> (
     None
 ):
@@ -642,7 +673,7 @@ def test_a_launch_path_about_an_app_declares_both_app_params_among_its_params_an
         )
     with pytest.raises(
         ValidationError,
-        match="at most one of text_param, draft_param, mention_param, and app_params",
+        match="at most one of text_param, draft_param, mention_param, app_params, and chat_draft_params",
     ):
         AppManifest.model_validate(
             {**data, "launch_paths": [{**about_an_app, "text_param": "app"}]}
