@@ -417,8 +417,9 @@ in your report.
   restructure a user's skill to clear what it reports. List its output lines under
   your report's Validation.
 - **Suites, lint, ratchets** for what the merged set, the update's changes to
-  your creations, 4a's impacted consumers, and your own edits can reach, and
-  for nothing else (with none of them, no suite runs at all). The test
+  your creations and to what your packages link by path, 4a's impacted
+  consumers, and your own edits can reach, and for nothing else (with none of
+  them, no suite runs at all). The test
   selector names them from those paths -- each changed package's or skill's
   own tests, the suites of whatever declares a dependency on it, the frontend
   checks, the repo guards, and the full root suite for a path in no package or
@@ -427,11 +428,14 @@ in your report.
   The update's changes inside a creation that carries local content (every
   creation whose Step 4 `.local.json` and `.update.json` both list files
   inside its footprint) go in by rule, so the user's own tests of it run
-  whether or not a file changed on both sides. What 4a found impacted by
-  search or reasoning goes in through `impacted-paths.txt`: one line per
-  impacted creation, naming a file that stands for its whole suite (an app's
-  `app.toml`, a skill's `SKILL.md`, a package's `pyproject.toml`, or a flat
-  script itself); no file means 4a found none, or did not run:
+  whether or not a file changed on both sides. So does every user package
+  that depends by path on a directory the merge changed (an app that links
+  `system/libs/model_calls`, say): such a change reaches it without changing
+  its lock, so no other step tests it against the change. What 4a found
+  impacted by search or reasoning goes in through `impacted-paths.txt`: one
+  line per impacted creation, naming a file that stands for its whole suite
+  (an app's `app.toml`, a skill's `SKILL.md`, a package's `pyproject.toml`,
+  or a flat script itself); no file means 4a found none, or did not run:
 
   ```bash
   MERGE="$(git log --merges -1 --format=%H --fixed-strings \
@@ -445,6 +449,8 @@ in your report.
         jq -e '.diff.inside_footprint | length > 0' "${update%.update.json}.local.json" >/dev/null \
             && jq -r '.diff.inside_footprint[]' "$update"
     done
+    python3 system/scripts/workspace_bare_scripts/user_packages.py linking \
+        $(git diff --name-only --no-renames "$MERGE^1" "$MERGE") | sed 's|$|/pyproject.toml|'
     cat data/.tasks/update-self/impacted-paths.txt 2>/dev/null
     git diff --name-only --no-renames "$MERGE" HEAD; } | sed '/^[[:space:]]*$/d' | sort -u \
       > data/.tasks/update-self/validate-paths.txt

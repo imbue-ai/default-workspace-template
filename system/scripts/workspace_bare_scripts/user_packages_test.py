@@ -45,7 +45,9 @@ def _program(repo_root: Path, name: str, command: str) -> None:
 
 
 def test_user_packages_are_the_unlisted_ones_under_system(tmp_path: Path) -> None:
-    repo_root = _root(tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"])
+    repo_root = _root(
+        tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"]
+    )
     for relative in (
         "system/apps/chat",
         "system/apps/widget",
@@ -147,7 +149,10 @@ def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     ],
 )
 def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
-    assert user_packages.program_problems(command, "system/apps/widget", ["widget-app"]) == []
+    assert (
+        user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,7 +178,9 @@ def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
 def test_a_program_line_that_skips_its_own_sync_or_venv_is_named(
     command: str, problem: str
 ) -> None:
-    problems = user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+    problems = user_packages.program_problems(
+        command, "system/apps/widget", ["widget-app"]
+    )
     assert any(problem in found for found in problems), problems
 
 
@@ -200,3 +207,63 @@ def test_the_check_cli_fails_naming_the_migration_reference(
     assert code == 1
     assert "system/libs/helpers: it has no uv.lock of its own" in captured.out
     assert user_packages.MIGRATION_REFERENCE in captured.err
+
+
+def test_the_packages_linking_a_changed_path_are_the_ones_that_depend_on_its_directory_by_path(
+    tmp_path: Path,
+) -> None:
+    repo_root = _root(tmp_path, ["system/libs/model_calls", "system/libs/app_schema"])
+    _package(
+        repo_root,
+        "system/apps/notes",
+        extra='\n[tool.uv.sources]\nmodel-calls = { path = "../../libs/model_calls", editable = true }\n',
+    )
+    _package(
+        repo_root,
+        "system/libs/helpers",
+        extra="\n[tool.uv.sources]\nmodel-calls = ["
+        '\n  { path = "../model_calls", marker = "sys_platform == \'linux\'" },'
+        '\n  { index = "pypi", marker = "sys_platform != \'linux\'" },\n]\n',
+    )
+    _package(
+        repo_root,
+        "system/apps/widget",
+        extra='\n[tool.uv.sources]\napp-schema = { path = "../../libs/app_schema", editable = true }\n'
+        'vendored = { path = "vendor/vendored" }\n',
+    )
+    _package(repo_root, "system/libs/model_calls")
+
+    linking = user_packages.packages_linking(
+        repo_root,
+        [
+            "system/libs/model_calls/src/model_calls/ai.py",
+            "system/libs/model_calls_extra/README.md",
+            "system/apps/widget/vendor/vendored/thing.py",
+        ],
+    )
+
+    assert linking == ["system/apps/notes", "system/libs/helpers"]
+
+
+def test_the_linking_cli_prints_each_linking_package(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo_root = _root(tmp_path, ["system/libs/model_calls"])
+    _package(
+        repo_root,
+        "system/apps/notes",
+        extra='\n[tool.uv.sources]\nmodel-calls = { path = "../../libs/model_calls", editable = true }\n',
+    )
+    _package(repo_root, "system/apps/widget")
+
+    code = user_packages.main(
+        [
+            "--repo-root",
+            str(repo_root),
+            "linking",
+            "system/libs/model_calls/pyproject.toml",
+        ]
+    )
+
+    assert code == 0
+    assert capsys.readouterr().out == "system/apps/notes\n"

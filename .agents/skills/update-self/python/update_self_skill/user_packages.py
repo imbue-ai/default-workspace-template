@@ -1,4 +1,4 @@
-"""Which Python packages under ``system/`` are the user's, and whether each is standalone.
+"""Which Python packages under ``system/`` are the user's, whether each is standalone, and which depend on a directory by path.
 
 The built-in libraries, services and apps are members of the root uv workspace, named
 one by one in the root ``pyproject.toml``'s ``[tool.uv.workspace] members``; they share
@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import fnmatch
+import posixpath
 import re
 import shlex
 import subprocess
@@ -91,6 +92,43 @@ def user_packages(repo_root: Path) -> list[str]:
         relative
         for relative in package_directories(repo_root)
         if not _is_member(relative, built_in)
+    ]
+
+
+def _is_within(path: str, directory: str) -> bool:
+    return path == directory or path.startswith(f"{directory}/")
+
+
+def path_dependencies(repo_root: Path, relative: str) -> list[str]:
+    """The repo-relative directories outside the package at ``relative`` that its
+    ``[tool.uv.sources]`` names by ``path``."""
+    tool_uv = (
+        _read_toml(repo_root / relative / "pyproject.toml")
+        .get("tool", {})
+        .get("uv", {})
+    )
+    directories: list[str] = []
+    for source in (tool_uv.get("sources") or {}).values():
+        for entry in source if isinstance(source, list) else [source]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                continue
+            directory = posixpath.normpath(posixpath.join(relative, entry["path"]))
+            if not _is_within(directory, relative) and directory not in directories:
+                directories.append(directory)
+    return directories
+
+
+def packages_linking(repo_root: Path, changed_paths: Sequence[str]) -> list[str]:
+    """Each user package that depends by path on a directory holding one of the repo-relative
+    ``changed_paths``."""
+    return [
+        relative
+        for relative in user_packages(repo_root)
+        if any(
+            _is_within(path, directory)
+            for directory in path_dependencies(repo_root, relative)
+            for path in changed_paths
+        )
     ]
 
 
@@ -292,6 +330,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser(
         "list", help="print each user package's directory, repo-relative"
     )
+    linking = commands.add_parser(
+        "linking",
+        help="print each user package that depends by path on a directory holding one of PATHS",
+    )
+    linking.add_argument(
+        "paths", nargs="*", metavar="PATHS", help="repo-relative paths"
+    )
     commands.add_parser(
         "sync", help="`uv sync --locked` every user package, reporting failures"
     )
@@ -306,6 +351,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     packages = user_packages(repo_root)
     if args.command == "list":
         for relative in packages:
+            print(relative)
+        return 0
+    if args.command == "linking":
+        for relative in packages_linking(repo_root, args.paths):
             print(relative)
         return 0
     if args.command == "sync":
