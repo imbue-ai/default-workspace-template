@@ -4,12 +4,14 @@ Rules for an app page that has to work on a phone: its full-height root, its
 viewport tag, the soft keyboard, pull-to-refresh, long press, and an app
 installed to the home screen. Each rule carries the measurement behind it.
 
-Every number here was measured in Chrome 158 on Android 15 (a Pixel 7
-emulator calibrated against a real Pixel: 411x914 CSS px, 3-button
-navigation, Gboard), both in a regular tab and in an app installed from
-Chrome to the home screen. Firefox and iOS Safari are not measured yet: where
-a rule names them, it is what the rule is expected to do there, not what was
-seen.
+Every number here was measured in two browsers, each both in a regular tab
+and as an app added to the home screen:
+
+- Chrome 158 on Android 15: a Pixel 7 emulator calibrated against a real
+  Pixel, 411x914 CSS px, 3-button navigation, Gboard.
+- Safari on iOS 27.2: an iPhone 17 simulator, 402x874.
+
+Firefox is not measured yet.
 
 ## Contents
 
@@ -38,7 +40,10 @@ or `h-dvh`:
   load (reload, pull-to-refresh, navigation, cold launch), not now and then. A
   composer pinned to the bottom sits at 818-862, below the screen, so a tap
   there misses the input and the keyboard never opens.
-- `100svh` measured right in both, on every load. Under
+- **In iOS Safari**, `100vh` and `100lvh` are too tall too: 754 px on a
+  714 px viewport in a tab, and 874 px on 812 px in a Home Screen web app
+  with `viewport-fit=cover`. `100svh` and `100dvh` measured right there.
+- `100svh` measured right in all of these, on every load. Under
   `interactive-widget=resizes-content` (below) it also shrinks with the
   keyboard, so a root sized with it keeps the composer visible with no
   script. A JS `innerHeight` variable also works, at the cost of a script.
@@ -64,6 +69,11 @@ pad what must stay clear of them with `env(safe-area-inset-top)` and
 | `resizes-visual`, or none (the default) | 814 (the visual viewport is 462) | visible because the page pans up, and the top bar scrolls away |
 | `overlays-content` | 814 | hidden under the keyboard |
 
+On iOS the keyboard shrinks `innerHeight` (812 to 416 px in a Home Screen
+web app), but `100svh` stays at 812. iOS pans the page instead, so the
+composer stays visible above the keyboard and the top bar scrolls out of
+view.
+
 ## Pull-to-refresh
 
 Do not put `overflow: hidden` on `html` and `body` to stop pull-to-refresh
@@ -79,14 +89,21 @@ A long press on text selects it, shows Android's text toolbar, and opens
 Touch-to-Search. On an element whose long press does something of its own (a
 message bubble's menu, a draggable tile):
 
-- `user-select: none` is what removes all three on Android.
-- `-webkit-touch-callout: none` has no effect on Android. It is for iOS
-  Safari (unmeasured); keep it beside `user-select: none` if you want iOS
-  covered.
-- `preventDefault()` in a `contextmenu` handler removes only the toolbar; the
-  text is still selected and Touch-to-Search still opens.
-- `contextmenu` fires after about 500 ms of holding, which is the hook for
-  the element's own menu.
+- `user-select: none` (with `-webkit-user-select: none`) is what removes all
+  three on Android. On iOS it also removes the selection and its
+  Copy / Look Up / Translate callout.
+- `-webkit-touch-callout: none` changes nothing on text on either platform.
+- `preventDefault()` in a `contextmenu` handler removes only the toolbar on
+  Android; the text is still selected and Touch-to-Search still opens.
+- **Open the element's own menu from a hold timer, not from `contextmenu`.**
+  Android fires `contextmenu` after about 500 ms of holding, but iOS Safari
+  never fires it on a long press. A menu that waits for it never opens on an
+  iPhone. Since `user-select: none` has also removed the system selection,
+  the long press then does nothing at all. Start a timer of about 500 ms on
+  `pointerdown`, cancel it on `pointerup`, `pointercancel` or a move of more
+  than a few pixels, and open the menu when it fires. That measured right on
+  both platforms. Keep a `contextmenu` handler only to `preventDefault()` on
+  Android, and for a right click on a desktop.
 
 Keep text selectable wherever people read or copy it: put `user-select: none`
 on the long-press target only, never on a whole page or column.

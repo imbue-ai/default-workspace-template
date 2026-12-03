@@ -184,7 +184,9 @@ does), and check:
   unit at the same height, so a screenshot cannot catch it
   (`phone-layout.md`).
 - An element with a long-press action of its own carries `user-select: none`,
-  and text people read or copy does not (`phone-layout.md`, "Long press").
+  and text people read or copy does not. Its menu opens from a hold timer
+  started on `pointerdown`, not from `contextmenu`, which iOS Safari never
+  fires on a long press (`phone-layout.md`, "Long press").
 - Nothing scrolls sideways at 393 wide
   (`document.documentElement.scrollWidth <= 393`; not `window.innerWidth`,
   which an emulated phone widens to fit a page that overflows): a wide table
