@@ -1,1 +1,1 @@
-The workspace lock gives the use-ai-integration skill's package litellm and openai, and the root workspace sources name that package so a skill's project can depend on it.
+The root workspace gains `system/libs/model_calls` as a member and `model-calls` as a workspace source, so skills can depend on it; the lock adds it with litellm, openai and pydantic, and the use-ai-integration skill's package now depends on it alone. `system/libs/README.md` lists the library.
