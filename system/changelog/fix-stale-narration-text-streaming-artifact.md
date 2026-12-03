@@ -1,0 +1,1 @@
+The pinned mngr reads only the reply Claude is still writing off its terminal (`stream_snapshot`), and reads a bare URL and a wrapped table cell back as written. The chat app's reply preview takes its text from there.
