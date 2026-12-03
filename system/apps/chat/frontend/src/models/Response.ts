@@ -878,7 +878,7 @@ export function evictEvents(chatId: string, side: "older" | "newer", count: numb
 /** Record what a read said about deleted history. Any read counts, not just the snapshot: the server
  *  reports on every segment loaded so far, and an earlier agent's segment is first loaded by a page
  *  that reaches it. */
-function noteHistoryMissing(chatId: string, result: EventsResponse): void {
+export function noteHistoryMissing(chatId: string, result: EventsResponse): void {
   if (result.history_missing === true) {
     historyMissingChatIds.add(chatId);
   } else {
