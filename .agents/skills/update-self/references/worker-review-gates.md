@@ -47,10 +47,11 @@ All three must hold:
    and any commit you added after one are edits.
 
 Every changed file then arrives exactly as upstream shipped and tested it, and
-there is nothing local for a review to protect. Running `/autofix` here would
-review *upstream's* code and could apply local fixes to it -- manufacturing
-exactly the local divergence a future update would have to reconcile -- so on
-a clean pull the skip is the correct outcome, not a shortcut. The report states
+there is nothing local for the gates to protect: their scope (below) is
+empty, and running them here would test *upstream's* code and invite local
+fixes to it -- manufacturing exactly the local divergence a future update
+would have to reconcile -- so on a clean pull the skip is the correct outcome,
+not a shortcut. The report states
 that this branch fired and shows the evidence for all three conditions.
 
 ## Otherwise run the real gates, scoped to the locally-divergent content

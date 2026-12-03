@@ -636,7 +636,7 @@ whether it held), and either show the clean-pull skip's three conditions held
 in-branch edits beyond Step 1's rollback reverts as git made them or with a
 `both added` file taken at the target's version, shown by an empty diff
 against the landed merge) or carry the gate run's own evidence (fix commits
-kept or reverted, or a clean run, plus architecture-gate verdicts); a
+kept or reverted, or a clean run); a
 side-picked conflict must carry the discarded-side accounting; and it must
 carry the §4d **Agent restarts** verdict with the changed files that decided
 it. A report missing any of this -- including one that openly discloses
