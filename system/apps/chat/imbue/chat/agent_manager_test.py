@@ -15563,6 +15563,31 @@ def test_an_open_stream_gets_a_handoffs_chip_before_the_first_event_of_its_succe
     _assert_the_switch_streamed_as_read(streamed, read, agent_switch_event_id(chat.chat_id, 1), successor_id)
 
 
+def test_a_recurrence_undone_before_its_commit_streams_nothing_of_its_next_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2: a call that fails before its commit leaves the chat on its previous recurrence, and a page
+    streaming the chat meanwhile is shown nothing of the next agent, as a read of the chat holds nothing of it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    streamed_chat = _streamed_chat(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        taken_prefix="Unknown command: ",
+        opening_acceptance_seconds=_STREAMED_WITHIN_SECONDS,
+    )
+    chat = streamed_chat.chat
+    try:
+        _failed(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        streamed = _streamed_so_far(streamed_chat.stream)
+    finally:
+        streamed_chat.state.shutdown()
+
+    (next_id,) = (agent_id for agent_id in streamed_chat.transcripts if agent_id != chat.chat_id)
+    assert [event["event_id"] for event in streamed if event.get("agent_id") == next_id] == []
+
+
 def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
