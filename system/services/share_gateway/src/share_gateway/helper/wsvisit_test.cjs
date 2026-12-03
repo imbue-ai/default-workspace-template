@@ -428,7 +428,8 @@ test("a joined workspace's state is refused unless its directory is private", ()
   process.env.WSVISIT_STATE_DIR = root;
   try {
     const dir = path.join(root, "alpha.example.com");
-    fs.mkdirSync(dir, { mode: 0o755 });
+    fs.mkdirSync(dir, { mode: 0o700 });
+    fs.chmodSync(dir, 0o755);
     fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ public_key_line: "ssh-ed25519 AAAA", token: "t" }));
     fs.writeFileSync(path.join(dir, "key.pem"), "pem");
     assert.throws(() => helper.loadConfig("alpha.example.com"), /expected 700/);

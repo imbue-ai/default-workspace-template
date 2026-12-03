@@ -99,11 +99,18 @@ def test_a_real_process_has_a_start_time_and_its_thread_is_not_a_process() -> No
 )
 def test_a_real_processs_environment_is_read_as_it_was_started() -> None:
     child = subprocess.Popen(
-        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        [
+            sys.executable,
+            "-c",
+            "import sys; print('ready', flush=True); sys.stdin.read()",
+        ],
         stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
         env={"OTHER": "MNGR_AGENT_ID=agent-def", "MNGR_AGENT_ID": "agent-abc"},
     )
     try:
+        assert child.stdout is not None
+        assert child.stdout.readline() == b"ready\n"
         assert read_environ_value(child.pid, "MNGR_AGENT_ID") == "agent-abc"
         assert read_environ_value(child.pid, "MISSING") is None
     finally:
