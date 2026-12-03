@@ -14,7 +14,10 @@ from imbue.mngr.config.agent_config_registry import resolve_agent_type
 from imbue.mngr.config.loader import load_config
 from imbue.mngr.main import get_or_create_plugin_manager
 from imbue.mngr.primitives import AgentTypeName
-from imbue.mngr_grok.grok_config import build_config_toml
+from imbue.mngr_grok.grok_config import (
+    STATUS_LINE_SCRIPT_RELATIVE_PATH,
+    build_config_toml,
+)
 
 _REPO_ROOT = Path(__file__).parents[1]
 _SETTINGS_PATH = _REPO_ROOT / ".mngr" / "settings.toml"
@@ -66,6 +69,7 @@ def _render_grok_config_toml(settings_overrides: dict[str, Any]) -> dict[str, An
         settings_overrides=settings_overrides,
         is_settings_narrowing_allowed=False,
         previously_rendered_model_settings={},
+        status_line_command_path=Path("agent") / STATUS_LINE_SCRIPT_RELATIVE_PATH,
     ).body
 
 
