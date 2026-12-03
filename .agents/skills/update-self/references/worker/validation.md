@@ -159,10 +159,13 @@ workspace before the update, and `$TARGET_REF`, the release alone. Rerun a
 failing test on each one that holds it (a test absent from `$MERGE^1` arrived
 with the update), the way that reference reruns one on the tree before a
 change. A test that fails the same way on either tree is pre-existing: the
-merge did not cause it, and it does not hold back a `done`. Any other failing
-test does, one you believe the merge did not cause included: that one is a
-`question` (the worker guide's Step 6), and the lead's answer says whether it
-is pre-existing.
+merge did not cause it, and it does not hold back a `done`. A failure on
+`$MERGE^1` does not count when it comes from a package whose version the
+merge changed (a `pyproject.toml` or `uv.lock` in its diff): the rerun keeps
+your branch's venv, and the workspace before the update never ran that
+package. Any other failing test holds a `done` back, one you believe the
+merge did not cause included: that one is a `question` (the worker guide's
+Step 6), and the lead's answer says whether it is pre-existing.
 
 mngr's own suite runs in its repo, not here.
 
