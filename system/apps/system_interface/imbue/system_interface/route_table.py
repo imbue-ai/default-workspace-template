@@ -1,14 +1,10 @@
 """What every route of the shell exchanges: the table its API document publishes and every parse and answer is
-checked against (``app_schema``)."""
+checked against (``imbue.app_sdk``)."""
 
 from typing import Final
 
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
 from pydantic import BaseModel
 from workspace_layout.answers import ClientView
 from workspace_layout.answers import ClientsListing
@@ -40,6 +36,10 @@ from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_profile.manifest import KeybindingsMeResponse
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
 from imbue.system_interface.api_models import HeartbeatRequest
 from imbue.system_interface.api_models import HeartbeatResponse
 from imbue.system_interface.api_models import PresenceListing
@@ -90,6 +90,10 @@ from imbue.system_interface.shell.keybindings_routes import KeybindingsCatalogRe
 from imbue.system_interface.shell.keybindings_routes import ResetKeybindingRequest
 from imbue.system_interface.shell.keybindings_routes import SaveKeybindingRequest
 from imbue.system_interface.shell.keybindings_routes import SaveKeybindingResponse
+from imbue.system_interface.shell.resource_gauge import RESOURCE_GAUGE_ROUTE
+from imbue.system_interface.shell.resource_gauge import RESOURCE_GAUGE_SETTINGS_ROUTE
+from imbue.system_interface.shell.resource_gauge import ResourceGaugeSettings
+from imbue.system_interface.shell.resource_gauge import ResourceGaugeView
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_GATEWAY
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
@@ -104,6 +108,7 @@ from imbue.system_interface.shell.tour import TOUR_ROUTE
 from imbue.system_interface.shell.tour import TourProgress
 from imbue.system_interface.shell.wallpapers import WALLPAPER_ROUTE_PREFIX
 from imbue.system_interface.shell.wallpapers import WallpapersListing
+from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_TABLE
 
 PRESENCE_PATH: Final[str] = "/api/presence"
 PRESENCE_HEARTBEAT_PATH: Final[str] = "/api/presence/heartbeat"
@@ -249,6 +254,11 @@ SHELL_ROUTE_TABLE: RouteTable = {
     # The show-around tour
     ("GET", TOUR_ROUTE): RouteModels(response_model=TourProgress),
     ("POST", TOUR_ROUTE): RouteModels(request_model=TourProgress, response_model=TourProgress),
+    # The tray's resource gauge
+    ("GET", RESOURCE_GAUGE_ROUTE): RouteModels(response_model=ResourceGaugeView),
+    ("POST", RESOURCE_GAUGE_SETTINGS_ROUTE): RouteModels(
+        request_model=ResourceGaugeSettings, response_model=ResourceGaugeView
+    ),
     # Keybindings (user-profile-state spec, sections 9.3 and 10.3)
     ("GET", KEYBINDINGS_ME_ROUTE): RouteModels(response_model=KeybindingsMeResponse),
     ("GET", KEYBINDINGS_CATALOG_ROUTE): RouteModels(response_model=KeybindingsCatalogResponse),
@@ -264,4 +274,6 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", KEYBINDINGS_DELIVER_ROUTE): RouteModels(
         request_model=DeliverKeybindingsRequest, response_model=KeybindingsDeliveryOutcome
     ),
+    # The workspace routes: the state the workspace owns, as a client outside it reads and changes it
+    **WORKSPACE_ROUTE_TABLE,
 }

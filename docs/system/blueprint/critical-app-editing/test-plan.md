@@ -330,7 +330,7 @@ A `down` below run while a preview's tab is still open passes `--close-windows`.
   the ports and wrapper are unchanged, and the live app is untouched. For the chat, a
   backend edit (a log line in `server.py`) is picked up by `refresh` alone.
 - **C12 Title.** `--title "custom"` shows in the wrapper banner; without it the banner
-  reads `<display name> (<worktree basename>)`.
+  reads `<display name> (preview)`.
 - **C13 Bad worktree.** `--worktree /tmp`: "is not a directory; is --worktree a workspace
   checkout?"; `--app nope`: "no app named 'nope'".
 

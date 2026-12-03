@@ -26,20 +26,21 @@ from loguru import logger
 from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import ValidationError
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import is_owner_participant
-from workspace_layout.identity import participant_key_of
 from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY
 from workspace_layout.roster import RosterDocument
 
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.authors import AuthorStore
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.authors import prefix_safe_text
 from imbue.chat.config import DEFAULT_CHAT_DATA_DIR
+from imbue.chat.dictation_note import without_dictation_notes
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import find_mentions
 from imbue.chat.mention_parser import handle_table
@@ -231,6 +232,9 @@ class MentionHandler(MutableModel):
         return handle_table(self.roster.document().participants, chats)
 
     def resolve(self, text: str) -> tuple[MentionTarget, ...]:
+        """The targets ``text`` mentions; a text with no handle in it skips building the table."""
+        if "@" not in text:
+            return ()
         return find_mentions(text, self.table())
 
     def act(
@@ -253,8 +257,9 @@ class MentionHandler(MutableModel):
                 self.mentions.record(target.key, room_id, message_id, sender)
                 is_anyone_marked = True
                 if self._is_owner(target.key):
+                    # The notification shows the words to a person; a dictated message's note is for a model.
                     self.agent_manager.notify_owner_mentioned(
-                        room_id, f"{sender_name} mentioned you in {room_title}", text
+                        room_id, f"{sender_name} mentioned you in {room_title}", without_dictation_notes(text)
                     )
                 continue
             self._ask_agent(target, room_id, room_title, message_id, text, sender, sender_name)

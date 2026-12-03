@@ -14,6 +14,7 @@ the agent manager.
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import json
 import os
@@ -50,10 +51,12 @@ import httpx
 import pexpect
 import pytest
 import simple_websocket
+from app_manifest.testing import write_app_manifest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
 from flask import Flask
 from flask import request
+from onboarding_activity.markers import MARKER_DIR_ENV
 from pydantic import Field
 from workspace_layout.client import DisconnectedShell
 from workspace_layout.interfaces import ShellLayoutInterface
@@ -80,6 +83,7 @@ from imbue.chat.create_defaults import TYPE_KEY
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.claude.auth import ClaudeAuthService
+from imbue.chat.harnesses.codex.watcher import codex_sessions_dir
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import MESSAGE_LOCK_FILENAME
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
@@ -103,9 +107,13 @@ from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
 from imbue.chat.shell_client import build_chat_shell_client
 from imbue.chat.state import ChatAppState
+from imbue.chat.suggestions import ChatSuggestions
+from imbue.chat.suggestions import Suggestion
+from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.tray_feed import TrayFeed
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.chat.wsgi import make_threaded_server
+from imbue.chat.wsgi import make_threaded_server_on
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.message import AgentSendFailure
@@ -129,8 +137,8 @@ from imbue.system_interface.server import create_application as create_shell_app
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.testing import build_test_state as build_shell_test_state
-from imbue.system_interface.testing import find_free_port
-from imbue.system_interface.wsgi import make_threaded_server as make_shell_server
+from imbue.system_interface.testing import listening_loopback_socket
+from imbue.system_interface.wsgi import make_threaded_server_on as make_shell_server_on
 
 # The workspace's browser engine is Fortress (a stealth-patched Chromium fork)
 # provisioned by env-converge. Playwright's own browser-cache lookup only
@@ -314,6 +322,23 @@ def _streamed_message_events(model: str, reply: str | StandInToolUse) -> bytes:
         ("message_stop", {"type": "message_stop"}),
     ]
     return "".join(f"event: {name}\ndata: {json.dumps(data)}\n\n" for name, data in events).encode()
+
+
+def _protobuf_bytes_field(field_number: int, value: bytes) -> bytes:
+    # Every length here is under 128, so the length is a single varint byte.
+    assert len(value) < 0x80
+    return bytes([(field_number << 3) | 2, len(value)]) + value
+
+
+def anthropic_thinking_block_signature(block_kind: str) -> str:
+    """A minimal stand-in for an Anthropic Messages API thinking-block signature carrying ``block_kind``.
+
+    Only the nesting the chat reads is real (field 2, then 1, then 8 holds the kind, beside a
+    varint and opaque bytes like a real one); the rest of a real signature is encrypted.
+    """
+    kind_message = bytes([0x08, 19]) + _protobuf_bytes_field(8, block_kind.encode())
+    envelope = _protobuf_bytes_field(1, kind_message) + _protobuf_bytes_field(5, b"\x00" * 16)
+    return base64.b64encode(bytes([0x08, 4]) + _protobuf_bytes_field(2, envelope)).decode()
 
 
 def skip_unless_pinned_claude() -> None:
@@ -593,6 +618,15 @@ def make_chat_agent_entry(
     )
 
 
+def make_generated_suggestions(reply_event_id: str, label: str = "Yes, go ahead") -> ChatSuggestions:
+    """The set a model worked out for the reply ``reply_event_id``: one suggestion, saying ``label``."""
+    return ChatSuggestions(
+        after_event_id=reply_event_id,
+        source=SuggestionSource.GENERATED,
+        suggestions=(Suggestion(suggestion_id="generated-1", label=label),),
+    )
+
+
 # The repo's own handoff prompt template, so a test renders the real placeholders against the runner's fields.
 CONTINUE_CHAT_TEMPLATE_PATH: Final[Path] = (
     Path(__file__).parents[5] / ".agents" / "shared" / "references" / "continue-chat.md"
@@ -744,8 +778,9 @@ def write_recording_mngr_binary(tmp_path: Path) -> tuple[str, Path]:
     return str(script), log_path
 
 
-def write_gated_mngr_binary(tmp_path: Path) -> tuple[str, Path, Path]:
-    """A stand-in ``mngr`` that logs each argv on one line, then waits for a gate file before it succeeds.
+def write_gated_mngr_binary(tmp_path: Path, exit_code: int = 0) -> tuple[str, Path, Path]:
+    """A stand-in ``mngr`` that logs each argv on one line, then waits for a gate file before it exits with
+    ``exit_code``.
 
     Returns its path, the log's, and the gate's: a test holds a call open until it creates the gate.
     """
@@ -754,6 +789,7 @@ def write_gated_mngr_binary(tmp_path: Path) -> tuple[str, Path, Path]:
     script = tmp_path / "gated-mngr"
     script.write_text(
         f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{log_path}"\nwhile [ ! -e "{gate_path}" ]; do sleep 0.05; done\n'
+        f"exit {exit_code}\n"
     )
     script.chmod(0o755)
     return str(script), log_path, gate_path
@@ -1208,13 +1244,13 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     is shut down on exit.
     """
     host = "127.0.0.1"
-    port = find_free_port()
-    server = make_threaded_server(host, port, app)
+    # Bound to port 0 by the server itself: a port picked first and given back could be taken before the bind.
+    server = make_threaded_server(host, 0, app)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        _wait_until_serving(host, port)
-        yield ServedApp(host, port)
+        _wait_until_serving(host, server.port)
+        yield ServedApp(host, server.port)
     finally:
         server.shutdown()
         thread.join(timeout=5.0)
@@ -1294,6 +1330,58 @@ def make_session_file(projects_dir: Path, session_id: str, events: Sequence[Mapp
     return session_file
 
 
+ONE_PIXEL_PNG: Final[bytes] = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+)
+ONE_PIXEL_PNG_DATA_URL: Final[str] = "data:image/png;base64," + base64.b64encode(ONE_PIXEL_PNG).decode()
+
+
+def codex_image_generation_rollout_lines() -> list[dict[str, Any]]:
+    """A codex rollout's ``exec`` that generates an image, and its result carrying ONE_PIXEL_PNG."""
+    return [
+        {
+            "timestamp": "2026-11-25T22:00:10.589Z",
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call",
+                "call_id": "c1",
+                "name": "exec",
+                "input": 'generatedImage(await tools.image_gen__imagegen({prompt:"a bicycle"}));',
+            },
+        },
+        {
+            "timestamp": "2026-11-25T22:00:23.225Z",
+            "type": "response_item",
+            "payload": {
+                "type": "custom_tool_call_output",
+                "call_id": "c1",
+                "output": [
+                    {"type": "input_text", "text": "Script completed\n"},
+                    {"type": "input_image", "image_url": ONE_PIXEL_PNG_DATA_URL},
+                ],
+            },
+        },
+    ]
+
+
+def write_codex_rollout_without_marker(
+    agent_state_dir: Path, lines: Sequence[Mapping[str, Any]], name: str = "rollout-2026-08-03T00-00-00-test.jsonl"
+) -> Path:
+    """Write a codex rollout but NOT the marker -- a web/CLI-only agent whose UserPromptSubmit hook never fired."""
+    sessions_dir = codex_sessions_dir(agent_state_dir) / "2026" / "08" / "03"
+    sessions_dir.mkdir(parents=True, exist_ok=True)
+    rollout = sessions_dir / name
+    rollout.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    return rollout
+
+
+def write_codex_rollout(agent_state_dir: Path, lines: Sequence[Mapping[str, Any]]) -> Path:
+    """Write a codex rollout plus the ``codex_transcript_path`` marker naming it, exactly as a live agent would."""
+    rollout = write_codex_rollout_without_marker(agent_state_dir, lines)
+    (agent_state_dir / "codex_transcript_path").write_text(str(rollout), encoding="utf-8")
+    return rollout
+
+
 def use_mngr_settings(settings: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Point mngr's config loader at a project settings file holding ``settings``, with a host dir under tmp_path."""
     config_dir = tmp_path / ".mngr"
@@ -1301,6 +1389,31 @@ def use_mngr_settings(settings: str, tmp_path: Path, monkeypatch: pytest.MonkeyP
     (config_dir / "settings.toml").write_text("is_allowed_in_pytest = true\n" + settings)
     monkeypatch.setenv("MNGR_PROJECT_CONFIG_DIR", str(config_dir))
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path / "host"))
+
+
+def write_workspace_with_a_user_built_app(repo_root: Path) -> None:
+    """Lay out a workspace checkout at ``repo_root`` whose root project lists one app as its own (``chat``), beside
+    a second app its user scaffolded (``todo-list``): each a package under ``system/apps/`` with a manifest."""
+    repo_root.mkdir(parents=True, exist_ok=True)
+    (repo_root / "pyproject.toml").write_text(
+        '[project]\nname = "workspace"\nversion = "0.1.0"\n\n[tool.uv.workspace]\nmembers = ["system/apps/chat"]\n'
+    )
+    for package, name in (("chat", "chat"), ("todo_list", "todo-list")):
+        manifest = f'name = "{name}"\ndisplay_name = "{name.title()}"\nicon = "icon.svg"\n'
+        app_directory = write_app_manifest(repo_root, package, manifest, True).parent
+        (app_directory / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "0.1.0"\n')
+
+
+def block_onboarding_markers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point the onboarding markers at a file where their directory should be, so no marker can be read or set."""
+    blocked = tmp_path / "blocked"
+    blocked.write_text("")
+    monkeypatch.setenv(MARKER_DIR_ENV, str(blocked))
+
+
+def write_plain_app_registry(path: Path, *names: str) -> Path:
+    """Write the app registry at ``path`` with one row per name, none of them ``system`` or ``internal``."""
+    return write_registry(path, *(registry_row_toml(name, "http://localhost:5000") for name in names))
 
 
 def utc_iso_seconds_ago(seconds: float = 0.0) -> str:
@@ -1333,6 +1446,54 @@ def compact_summary_record(uuid: str, timestamp: str) -> dict[str, Any]:
         "timestamp": timestamp,
         "isCompactSummary": True,
         "message": {"role": "user", "content": [{"type": "text", "text": "The conversation so far, summarized."}]},
+    }
+
+
+def user_record(uuid: str, timestamp: str, content: str) -> dict[str, Any]:
+    """A Claude Code transcript record of one user message holding ``content``."""
+    return {"type": "user", "uuid": uuid, "timestamp": timestamp, "message": {"role": "user", "content": content}}
+
+
+def assistant_record(uuid: str, timestamp: str, content: list[dict[str, Any]], stop_reason: str) -> dict[str, Any]:
+    """A Claude Code transcript record of one assistant message holding ``content``."""
+    return {
+        "type": "assistant",
+        "uuid": uuid,
+        "timestamp": timestamp,
+        "message": {
+            "role": "assistant",
+            "model": "claude-opus-4-6",
+            "content": content,
+            "stop_reason": stop_reason,
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        },
+    }
+
+
+def tool_call_record(
+    uuid: str, timestamp: str, tool_use_id: str, name: str, tool_input: dict[str, Any]
+) -> dict[str, Any]:
+    """A Claude Code transcript record of the agent calling the tool ``name`` with ``tool_input``."""
+    return assistant_record(
+        uuid, timestamp, [{"type": "tool_use", "id": tool_use_id, "name": name, "input": tool_input}], "tool_use"
+    )
+
+
+def bash_call_record(uuid: str, timestamp: str, tool_use_id: str, command: str) -> dict[str, Any]:
+    """A Claude Code transcript record of the agent calling Bash with ``command``."""
+    return tool_call_record(uuid, timestamp, tool_use_id, "Bash", {"command": command})
+
+
+def tool_result_record(uuid: str, timestamp: str, tool_use_id: str, output: str) -> dict[str, Any]:
+    """A Claude Code transcript record of a tool call's ``output`` coming back."""
+    return {
+        "type": "user",
+        "uuid": uuid,
+        "timestamp": timestamp,
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": tool_use_id, "content": output}],
+        },
     }
 
 
@@ -1484,8 +1645,6 @@ def _write_fake_binaries(tmp_path: Path) -> Path:
 @contextmanager
 def running_workspace(
     tmp_path: Path,
-    shell_port: int,
-    chat_port: int,
     session_events: Sequence[Mapping[str, Any]] | None = None,
     additional_agents: Sequence[tuple[str, str]] = (),
     is_account_signed_in: bool = True,
@@ -1494,6 +1653,10 @@ def running_workspace(
     background_tasks_root: Path | None = None,
     # Further registry rows beside the chat's, for apps a test serves itself.
     extra_rows: Sequence[str] = (),
+    is_first_listing_running: bool = False,
+    is_chat_pinned: bool = False,
+    # The chat row's message handlers, each as ``(type, path)``, for a test that has the shell relay one to the chat.
+    chat_message_handlers: Sequence[tuple[str, str]] = (),
 ) -> Generator[RunningWorkspace, None, None]:
     """Serve the shell and this chat app together, the way a workspace runs them, over fakes.
 
@@ -1507,182 +1670,203 @@ def running_workspace(
     messenger the manager sends through. The chat's layout client is the served shell, so a route that asks the
     shell for a window lands it there. ``background_tasks_root`` is where the chat reads its chats'
     background-task markers, and the agents' runner and hooks write them (``CHAT_BACKGROUND_TASKS_DIR``);
-    without it the chat reads none.
+    without it the chat reads none. ``is_first_listing_running`` serves a brand-new workspace whose first read of the
+    agent list has not finished: the chat lists no agent until the test hands it a listing
+    (``AgentManager._adopt_initial_listing``). ``is_chat_pinned`` registers the chat with its ``[pin]`` as
+    ``app.toml`` declares it, so every desktop holds one chat root window, minimized until something shows it.
+    ``chat_message_handlers`` registers the chat for those message types, which the shell then posts to it.
     """
-    shell_url = f"http://127.0.0.1:{shell_port}"
-    chat_url = f"http://127.0.0.1:{chat_port}"
-    # The work dir every agent reports, and the one a create runs in.
-    (tmp_path / "work").mkdir(exist_ok=True)
-    agent_info, session_file = make_agent_fixture(tmp_path, session_events=session_events)
-    extra_infos: list[AgentInfo] = []
-    for extra_id, extra_name in additional_agents:
-        extra_state_dir = tmp_path / "agents" / extra_id
-        extra_state_dir.mkdir(parents=True, exist_ok=True)
-        (extra_state_dir / "session_started").touch()
-        extra_infos.append(
-            AgentInfo(
-                id=extra_id,
-                name=extra_name,
-                state="RUNNING",
-                agent_state_dir=extra_state_dir,
-                claude_config_dir=agent_info.claude_config_dir,
+    # Held until the servers adopt them: the setup below binds and connects in this process, and a port picked and
+    # given back could be handed to any of those.
+    with listening_loopback_socket() as shell_listener, listening_loopback_socket() as chat_listener:
+        shell_port = shell_listener.getsockname()[1]
+        chat_port = chat_listener.getsockname()[1]
+        shell_url = f"http://127.0.0.1:{shell_port}"
+        chat_url = f"http://127.0.0.1:{chat_port}"
+        # The work dir every agent reports, and the one a create runs in.
+        (tmp_path / "work").mkdir(exist_ok=True)
+        agent_info, session_file = make_agent_fixture(tmp_path, session_events=session_events)
+        extra_infos: list[AgentInfo] = []
+        for extra_id, extra_name in additional_agents:
+            extra_state_dir = tmp_path / "agents" / extra_id
+            extra_state_dir.mkdir(parents=True, exist_ok=True)
+            (extra_state_dir / "session_started").touch()
+            extra_infos.append(
+                AgentInfo(
+                    id=extra_id,
+                    name=extra_name,
+                    state="RUNNING",
+                    agent_state_dir=extra_state_dir,
+                    claude_config_dir=agent_info.claude_config_dir,
+                )
             )
-        )
-    agents = [agent_info, *extra_infos]
-    fake_bin_dir = _write_fake_binaries(tmp_path)
+        agents = [agent_info, *extra_infos]
+        fake_bin_dir = _write_fake_binaries(tmp_path)
 
-    registry_path = tmp_path / "registry" / "apps.toml"
-    # The chat's row as ``forward_port.py`` writes it from ``system/apps/chat/app.toml``: the chat list at ``/`` and
-    # the five POST launch paths onto the intake route (post-launch-paths plan section 7.1; the multiplayer spec,
-    # section 7.5, for the mention into the Lounge).
-    write_registry(
-        registry_path,
-        registry_row_toml(
-            "chat",
-            chat_url,
-            is_critical=True,
-            default_shortcuts=[("root", "new")],
-            display_name="Chat",
-            launch_paths=(
-                ("root", "Chat", "/"),
-                ("main", "Send to main chat", "/api/chats/intake"),
-                ("new", "New Chat", "/api/chats/intake"),
-                ("send", "Send to chat...", "/api/chats/intake"),
-                ("draft", "Draft into chat", "/api/chats/intake"),
-                ("lounge", "Mention in the Lounge", "/api/chats/intake"),
-                ("app-chat", "Chat about this app", "/api/chats/intake"),
+        registry_path = tmp_path / "registry" / "apps.toml"
+        # The chat's row as ``forward_port.py`` writes it from ``system/apps/chat/app.toml``: the chat list at ``/`` and
+        # the five POST launch paths onto the intake route (post-launch-paths plan section 7.1; the multiplayer spec,
+        # section 7.5, for the mention into the Lounge).
+        write_registry(
+            registry_path,
+            registry_row_toml(
+                "chat",
+                chat_url,
+                is_critical=True,
+                default_shortcuts=[("root", "new")],
+                display_name="Chat",
+                launch_paths=(
+                    ("root", "Chat", "/"),
+                    ("main", "Send to main chat", "/api/chats/intake"),
+                    ("new", "New Chat", "/api/chats/intake"),
+                    ("send", "Send to chat...", "/api/chats/intake"),
+                    ("draft", "Draft into chat", "/api/chats/intake"),
+                    ("lounge", "Mention in the Lounge", "/api/chats/intake"),
+                    ("app-chat", "Chat about this app", "/api/chats/intake"),
+                ),
+                launch_params={
+                    "main": ("message",),
+                    "new": ("account_id", "message"),
+                    "send": ("message",),
+                    "draft": ("message",),
+                    "lounge": ("message",),
+                    "app-chat": ("app", "app_display_name"),
+                },
+                launch_text_params={"main": "message", "new": "message", "send": "message"},
+                launch_draft_params={"draft": "message"},
+                launch_mention_params={"lounge": "message"},
+                launch_app_params={"app-chat": ("app", "app_display_name")},
+                launch_methods={
+                    "main": "POST",
+                    "new": "POST",
+                    "send": "POST",
+                    "draft": "POST",
+                    "lounge": "POST",
+                    "app-chat": "POST",
+                },
+                pin=("/", "avatar", "independent", "floating") if is_chat_pinned else None,
+                message_handlers=chat_message_handlers,
+                suggestion_settings_path="/api/settings/suggestions",
+                launch_presets={
+                    "main": {"target": "main_chat"},
+                    "new": {"target": "new_chat"},
+                    "send": {"target": "chat_selector"},
+                    "draft": {"target": "current_chat", "is_draft": "true"},
+                    "lounge": {"target": "lounge", "is_draft": "true"},
+                    "app-chat": {"target": "app_chat"},
+                },
             ),
-            launch_params={
-                "main": ("message",),
-                "new": ("account_id", "message"),
-                "send": ("message",),
-                "draft": ("message",),
-                "lounge": ("message",),
-                "app-chat": ("app", "app_display_name"),
-            },
-            launch_text_params={"main": "message", "new": "message", "send": "message"},
-            launch_draft_params={"draft": "message"},
-            launch_mention_params={"lounge": "message"},
-            launch_app_params={"app-chat": ("app", "app_display_name")},
-            launch_methods={
-                "main": "POST",
-                "new": "POST",
-                "send": "POST",
-                "draft": "POST",
-                "lounge": "POST",
-                "app-chat": "POST",
-            },
-            launch_presets={
-                "main": {"target": "main_chat"},
-                "new": {"target": "new_chat"},
-                "send": {"target": "chat_selector"},
-                "draft": {"target": "current_chat", "is_draft": "true"},
-                "lounge": {"target": "lounge", "is_draft": "true"},
-                "app-chat": {"target": "app_chat"},
-            },
-        ),
-        *extra_rows,
-    )
-
-    with (
-        patch.dict(
-            os.environ,
-            {
-                "MNGR_HOST_DIR": str(tmp_path),
-                "MNGR_AGENT_ID": "",
-                "MNGR_AGENT_WORK_DIR": str(tmp_path / "work"),
-                "PATH": f"{fake_bin_dir}:{os.environ.get('PATH', '')}",
-                "MINDS_ACCOUNTS_ROOT": str(tmp_path / "accounts"),
-                # Committing the account below rewrites the workspace's create defaults beside
-                # mngr's project config, which the writer finds through this; without it they
-                # land in the .mngr of whatever directory the suite runs from.
-                "MNGR_PROJECT_CONFIG_DIR": str(tmp_path / "project-config"),
-                "MINDS_APPS_FILE": str(registry_path),
-                "MINDS_WORKSPACE_SERVER_URL": shell_url,
-                **({} if background_tasks_root is None else {"CHAT_BACKGROUND_TASKS_DIR": str(background_tasks_root)}),
-            },
-        ),
-        patch("imbue.chat.server.discover_agents", return_value=agents),
-    ):
-        # A signed-in account is what a new chat launches on; without one a create is refused and
-        # the chat root offers the provider chooser instead of minting a chat.
-        account_ids: list[str] = []
-        if is_account_signed_in:
-            account_id, _ = mint_account_dir()
-            commit_account(account_id, "anthropic", "Anthropic")
-            account_ids.append(account_id)
-        for lane_id, display in additional_accounts:
-            extra_account_id, _ = mint_account_dir()
-            commit_account(extra_account_id, lane_id, display)
-            account_ids.append(extra_account_id)
-
-        manager = AgentManager.build(
-            WebSocketBroadcaster(),
-            messenger=messenger if messenger is not None else RecordingMngrMessenger(),
-            chat_files_root=tmp_path / "chats",
-            # The successor's prompt template is cwd-relative in production (the repo root); the
-            # suite runs from the chat package, so it is named outright.
-            prompt_template_path=CONTINUE_CHAT_TEMPLATE_PATH,
-            background_tasks=None
-            if background_tasks_root is None
-            else BackgroundTaskReader(root=background_tasks_root),
+            *extra_rows,
         )
-        # The agents carry the signed-in account's label, as a chat the app created would, so the
-        # page's provider row names it.
-        agent_labels = {"account": account_ids[0]} if is_account_signed_in else {}
-        with manager._lock:
-            for info in agents:
-                manager._agents[info.id] = AgentStateItem(
-                    id=info.id, name=info.name, state="RUNNING", labels=agent_labels, work_dir=str(tmp_path / "work")
-                )
-        for info in agents:
-            manager._ensure_activity_tracking(info.id)
-        manager.note_agent_list_known()
-        chat_state = build_test_state(
-            config=Config(chat_host="127.0.0.1", chat_port=chat_port),
-            agent_manager=manager,
-            shell=build_chat_shell_client(shell_url),
-        )
-        chat_app = create_application(chat_state)
-        chat_server = make_threaded_server("127.0.0.1", chat_port, chat_app)
-        chat_thread = threading.Thread(target=chat_server.serve_forever, daemon=True)
-        chat_thread.start()
 
-        state_dir = tmp_path / "shell-state"
-        shell_state = build_shell_test_state(
-            config=ShellConfig(system_interface_host="127.0.0.1", system_interface_port=shell_port),
-            shell_state_directory=state_dir,
-        )
-        shell_app = create_shell_application(shell_state)
-        shell_server = make_shell_server("127.0.0.1", shell_port, shell_app)
-        shell_thread = threading.Thread(target=shell_server.serve_forever, daemon=True)
-        shell_thread.start()
-        try:
-            for url in (shell_url, chat_url):
-                wait_for(
-                    lambda url=url: _is_serving_api(url),
-                    timeout=10.0,
-                    poll_interval=0.1,
-                    error_message=f"the server at {url} did not come up",
-                )
-            # Started only once the apps are serving: the first liveness probe must find the chat answering.
-            shell_state.shell.start()
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "MNGR_HOST_DIR": str(tmp_path),
+                    "MNGR_AGENT_ID": "",
+                    "MNGR_AGENT_WORK_DIR": str(tmp_path / "work"),
+                    "PATH": f"{fake_bin_dir}:{os.environ.get('PATH', '')}",
+                    "MINDS_ACCOUNTS_ROOT": str(tmp_path / "accounts"),
+                    # Committing the account below rewrites the workspace's create defaults beside
+                    # mngr's project config, which the writer finds through this; without it they
+                    # land in the .mngr of whatever directory the suite runs from.
+                    "MNGR_PROJECT_CONFIG_DIR": str(tmp_path / "project-config"),
+                    "MINDS_APPS_FILE": str(registry_path),
+                    "MINDS_WORKSPACE_SERVER_URL": shell_url,
+                    **(
+                        {}
+                        if background_tasks_root is None
+                        else {"CHAT_BACKGROUND_TASKS_DIR": str(background_tasks_root)}
+                    ),
+                },
+            ),
+            patch("imbue.chat.server.discover_agents", return_value=agents),
+        ):
+            # A signed-in account is what a new chat launches on; without one a create is refused and
+            # the chat root offers the provider chooser instead of minting a chat.
+            account_ids: list[str] = []
+            if is_account_signed_in:
+                account_id, _ = mint_account_dir()
+                commit_account(account_id, "anthropic", "Anthropic")
+                account_ids.append(account_id)
+            for lane_id, display in additional_accounts:
+                extra_account_id, _ = mint_account_dir()
+                commit_account(extra_account_id, lane_id, display)
+                account_ids.append(extra_account_id)
+
+            manager = AgentManager.build(
+                WebSocketBroadcaster(),
+                messenger=messenger if messenger is not None else RecordingMngrMessenger(),
+                chat_files_root=tmp_path / "chats",
+                # The successor's prompt template is cwd-relative in production (the repo root); the
+                # suite runs from the chat package, so it is named outright.
+                prompt_template_path=CONTINUE_CHAT_TEMPLATE_PATH,
+                background_tasks=None
+                if background_tasks_root is None
+                else BackgroundTaskReader(root=background_tasks_root),
+            )
+            if not is_first_listing_running:
+                # The agents carry the signed-in account's label, as a chat the app created would, so the
+                # page's provider row names it.
+                agent_labels = {"account": account_ids[0]} if is_account_signed_in else {}
+                with manager._lock:
+                    for info in agents:
+                        manager._agents[info.id] = AgentStateItem(
+                            id=info.id,
+                            name=info.name,
+                            state="RUNNING",
+                            labels=agent_labels,
+                            work_dir=str(tmp_path / "work"),
+                        )
+                for info in agents:
+                    manager._ensure_activity_tracking(info.id)
+                manager.note_agent_list_known()
+            chat_state = build_test_state(
+                config=Config(chat_host="127.0.0.1", chat_port=chat_port),
+                agent_manager=manager,
+                shell=build_chat_shell_client(shell_url),
+            )
+            chat_app = create_application(chat_state)
+            chat_server = make_threaded_server_on(chat_listener, chat_app)
+            chat_thread = threading.Thread(target=chat_server.serve_forever, daemon=True)
+            chat_thread.start()
+
+            state_dir = tmp_path / "shell-state"
+            shell_state = build_shell_test_state(
+                config=ShellConfig(system_interface_host="127.0.0.1", system_interface_port=shell_port),
+                shell_state_directory=state_dir,
+            )
+            shell_app = create_shell_application(shell_state)
+            shell_server = make_shell_server_on(shell_listener, shell_app)
+            shell_thread = threading.Thread(target=shell_server.serve_forever, daemon=True)
+            shell_thread.start()
             try:
-                yield RunningWorkspace(
-                    shell_url=shell_url,
-                    chat_url=chat_url,
-                    agent_info=agent_info,
-                    session_file=session_file,
-                    state_dir=state_dir,
-                    chat_state=chat_state,
-                    shell_state=shell_state,
-                    account_ids=tuple(account_ids),
-                )
+                for url in (shell_url, chat_url):
+                    wait_for(
+                        lambda url=url: _is_serving_api(url),
+                        timeout=10.0,
+                        poll_interval=0.1,
+                        error_message=f"the server at {url} did not come up",
+                    )
+                # Started only once the apps are serving: the first liveness probe must find the chat answering.
+                shell_state.shell.start()
+                try:
+                    yield RunningWorkspace(
+                        shell_url=shell_url,
+                        chat_url=chat_url,
+                        agent_info=agent_info,
+                        session_file=session_file,
+                        state_dir=state_dir,
+                        chat_state=chat_state,
+                        shell_state=shell_state,
+                        account_ids=tuple(account_ids),
+                    )
+                finally:
+                    shell_state.shell.stop()
             finally:
-                shell_state.shell.stop()
-        finally:
-            shell_server.shutdown()
-            shell_thread.join(timeout=5.0)
-            chat_server.shutdown()
-            chat_thread.join(timeout=5.0)
-            chat_state.shutdown()
+                shell_server.shutdown()
+                shell_thread.join(timeout=5.0)
+                chat_server.shutdown()
+                chat_thread.join(timeout=5.0)
+                chat_state.shutdown()

@@ -7,12 +7,11 @@ from typing import assert_never
 
 from app_manifest.manifest import PinStyle
 from app_manifest.primitives import AppName
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import request
 from flask.typing import ResponseReturnValue
 from loguru import logger
+from onboarding_activity.markers import Marker
 from workspace_layout.answers import ClientsListing
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
@@ -32,6 +31,10 @@ from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
 
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.presence import utc_now
 from imbue.system_interface.shell.api_models import AppRunningState
@@ -76,8 +79,12 @@ from imbue.system_interface.shell.errors import UpdateNoticeRefusedError
 from imbue.system_interface.shell.errors import WallpaperNotFoundError
 from imbue.system_interface.shell.errors import WindowNotFoundError
 from imbue.system_interface.shell.errors import WindowPoppedOutError
+from imbue.system_interface.shell.onboarding_markers import set_onboarding_marker
 from imbue.system_interface.shell.port_parking import ParkedPageKind
 from imbue.system_interface.shell.primitives import AppLifecycleAction
+from imbue.system_interface.shell.resource_gauge import RESOURCE_GAUGE_ROUTE
+from imbue.system_interface.shell.resource_gauge import RESOURCE_GAUGE_SETTINGS_ROUTE
+from imbue.system_interface.shell.resource_gauge import ResourceGaugeSettings
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_GATEWAY
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST
@@ -89,6 +96,7 @@ from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
 from imbue.system_interface.shell.route_helpers import HTTP_OK
 from imbue.system_interface.shell.route_helpers import HTTP_PRECONDITION_FAILED
 from imbue.system_interface.shell.route_helpers import detail_response
+from imbue.system_interface.shell.route_helpers import request_identity
 from imbue.system_interface.shell.route_helpers import require_loopback
 from imbue.system_interface.shell.state import ShellState
 from imbue.system_interface.shell.theme_routes import register_theme_routes
@@ -138,7 +146,7 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             return detail_response(str(error), HTTP_INTERNAL_ERROR)
 
 
-def _answer_layout_value_error(error: InvalidLayoutValueError) -> ResponseReturnValue:
+def _answer_layout_value_error(error: InvalidLayoutValueError | InvalidIdentityValueError) -> ResponseReturnValue:
     """A value off the layout wire's rule (an id, a requester) in a request: the caller's to fix."""
     return detail_response(str(error), HTTP_BAD_REQUEST)
 
@@ -191,8 +199,8 @@ def client_activity_route() -> ResponseReturnValue:
 
 
 def bubbles_route() -> ResponseReturnValue:
-    """A message somebody just said, for the speech bubble over their tray entry: broadcast to every window but the
-    speaker's own clients; loopback only."""
+    """A message somebody just said, or a chat's notification to the user, for the speaker's tray entry and its
+    speech bubble: broadcast to every window but the speaker's own clients; loopback only."""
     refusal = require_loopback()
     if refusal is not None:
         return refusal
@@ -324,10 +332,13 @@ def set_client_entry(client_id: str, app: str) -> ResponseReturnValue:
 
 def record_client_shown(client_id: str) -> ResponseReturnValue:
     """What a client's phone layout now shows (the phone plan's shown history): a window some desktop holds, or
-    ``null`` for its home grid; answers the client record."""
+    ``null`` for its home grid; answers the client record. Only the phone layout reports here, so the owner's report
+    also sets the ``phone_layout_used`` marker."""
     body = parse_request_body(ClientShownRequest)
     shell = _shell()
     record = shell.record_client_shown(ClientId(client_id), body.window_id)
+    if is_owner_participant(request_identity()):
+        set_onboarding_marker(Marker.PHONE_LAYOUT_USED)
     return model_response(client_view(record, str(record.id) in shell.broadcaster.connected_client_ids()))
 
 
@@ -384,7 +395,15 @@ def _show_relayed_page(shown: ShownPage, relayed: EmbedderMessageRelayRequest) -
         return MessageDelivery(app=shown.app, status=None, detail=shown.refusal, is_delivered=False)
     requester = OpRequester(app=shown.app, marker="")
     try:
-        result = show_page_for_client(_shell(), shown.app, shown.page, shown.showing, relayed.client_id, requester)
+        result = show_page_for_client(
+            _shell(),
+            shown.app,
+            shown.page,
+            shown.showing,
+            relayed.client_id,
+            requester,
+            is_reloaded_when_raised=shown.is_reloaded_when_raised,
+        )
     except ShellError as e:
         logger.warning("Could not show {} of {} for {}: {}", shown.page, shown.app, relayed.type, e)
         return MessageDelivery(app=shown.app, status=None, detail=str(e), is_delivered=False)
@@ -444,20 +463,35 @@ def layout_broadcast() -> ResponseReturnValue:
 
 
 def get_tour() -> ResponseReturnValue:
-    """Whether the show-around tour has run in this workspace, and the card it resumes at."""
+    """Whether the show-around tour has run in this workspace, the card it resumes at, and whether it is finished."""
     return model_response(get_state().shell.tour.read())
 
 
 def set_tour() -> ResponseReturnValue:
-    """Record that the tour has run and where it resumes (or clear both, so a fresh visit offers it again)."""
+    """Record that the tour has run, where it resumes, and whether it is finished (or clear them all, so a fresh visit
+    offers it again). A record written finished also sets the ``tour_finished`` marker."""
     get_state().shell.tour.write(parse_request_body(TourProgress))
     return model_response(get_state().shell.tour.read())
+
+
+def get_resource_gauge() -> ResponseReturnValue:
+    """The tray's resource gauge: the user's settings, the latest reading of each resource, and the raised warnings."""
+    return model_response(get_state().shell.resource_gauge.view())
+
+
+def set_resource_gauge_settings() -> ResponseReturnValue:
+    """Keep the gauge's settings (when it is shown, and each warning level), answering the gauge as it now stands.
+    The warnings notify the owner, so the settings are the owner's alone."""
+    if not request_identity().owner:
+        return detail_response("only the workspace's owner changes the resource gauge's settings", HTTP_FORBIDDEN)
+    return model_response(get_state().shell.resource_gauge.update_settings(parse_request_body(ResourceGaugeSettings)))
 
 
 def register_shell_routes(application: Flask) -> None:
     """Register every shell route of desktop contracts.md sections 5, 6, and 8 on ``application``."""
     application.register_error_handler(ShellError, _answer_shell_error)
     application.register_error_handler(InvalidLayoutValueError, _answer_layout_value_error)
+    application.register_error_handler(InvalidIdentityValueError, _answer_layout_value_error)
     register_desktop_routes(application)
     register_theme_routes(application)
     application.add_url_rule(
@@ -490,6 +524,15 @@ def register_shell_routes(application: Flask) -> None:
     )
     application.add_url_rule(TOUR_ROUTE, view_func=get_tour, methods=["GET"], endpoint="get_tour")
     application.add_url_rule(TOUR_ROUTE, view_func=set_tour, methods=["POST"], endpoint="set_tour")
+    application.add_url_rule(
+        RESOURCE_GAUGE_ROUTE, view_func=get_resource_gauge, methods=["GET"], endpoint="get_resource_gauge"
+    )
+    application.add_url_rule(
+        RESOURCE_GAUGE_SETTINGS_ROUTE,
+        view_func=set_resource_gauge_settings,
+        methods=["POST"],
+        endpoint="set_resource_gauge_settings",
+    )
     application.add_url_rule(
         "/api/apps/<name>/stop",
         view_func=stop_app,

@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EngineLoadError, EngineWorkerLostError, connectEngineWorker, engineWorkerName } from "./workerClient";
+import {
+  EngineLoadError,
+  EngineWorkerLostError,
+  connectEngineWorker,
+  engineWorkerName,
+  isEngineWorkerShared,
+} from "./workerClient";
 import type { EngineWorkerClientOptions, EngineWorkerPort } from "./workerClient";
 import type { PageMessage, WorkerMessage } from "./workerProtocol";
 
@@ -30,28 +36,24 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("the engine worker client", () => {
-  it("asks for the engine and resolves with the device once the worker says ready, reporting progress", async () => {
+  it("asks for the engine and resolves once the worker says ready, reporting progress", async () => {
     const { port, client } = connect();
     const progress: [number, number][] = [];
-    const load = client.load("webgpu", (loaded, total) => progress.push([loaded, total]));
-    expect(port.sent[0].message).toEqual({
-      type: "load",
-      engineId: "moonshine-base",
-      preferredDevice: "webgpu",
-      assetBase: ASSET_BASE,
-    });
+    const load = client.load((loaded, total) => progress.push([loaded, total]));
+    expect(port.sent[0].message).toEqual({ type: "load", engineId: "moonshine-base", assetBase: ASSET_BASE });
     port.answer({ type: "progress", loadedBytes: 10, totalBytes: 100 });
-    port.answer({ type: "ready", engineId: "moonshine-base", device: "wasm" });
-    await expect(load).resolves.toBe("wasm");
+    port.answer({ type: "ready", engineId: "moonshine-base" });
+    await expect(load).resolves.toBeUndefined();
     expect(progress).toEqual([[10, 100]]);
   });
 
   it("rejects a load the worker could not do, naming the file when a download failed", async () => {
     const { port, client } = connect();
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     port.answer({
       type: "load-error",
       message: "config.json does not match its pinned SHA-256",
@@ -94,12 +96,12 @@ describe("the engine worker client", () => {
     expect(await settledFirst).toBeInstanceOf(EngineWorkerLostError);
     expect(client.isDead).toBe(true);
     await expect(client.transcribe(new Float32Array(4))).rejects.toBeInstanceOf(EngineWorkerLostError);
-    await expect(client.load(null, () => undefined)).rejects.toBeInstanceOf(EngineWorkerLostError);
+    await expect(client.load(() => undefined)).rejects.toBeInstanceOf(EngineWorkerLostError);
   });
 
   it("takes a load that goes quiet for a lost worker, but not one that keeps reporting", async () => {
     const { port, client } = connect({ loadStallTimeoutMs: 1000 });
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     const settled = load.catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(900);
     port.answer({ type: "progress", loadedBytes: 1, totalBytes: 2 });
@@ -114,7 +116,7 @@ describe("the engine worker client", () => {
 
   it("dies on the worker's own error, failing what is pending", async () => {
     const { port, client } = connect();
-    const load = client.load(null, () => undefined);
+    const load = client.load(() => undefined);
     port.onerror?.({ message: "boom" } as ErrorEvent);
     await expect(load).rejects.toThrow("boom");
     expect(client.isDead).toBe(true);
@@ -134,5 +136,93 @@ describe("the engine worker client", () => {
     const request = client.transcribe(new Float32Array(4));
     client.dispose();
     await expect(request).rejects.toBeInstanceOf(EngineWorkerLostError);
+  });
+
+  it("hands its listeners every message the worker sends, after acting on it", () => {
+    const { port, client } = connect();
+    const heard: string[] = [];
+    client.onUnloaded(() => heard.push("acted on unloaded"));
+    client.onMessage((message) => heard.push(message.type));
+    port.answer({ type: "hello", loaded: null });
+    // A load another page asked for is told to this port too.
+    port.answer({ type: "progress", loadedBytes: 1, totalBytes: 2 });
+    port.answer({ type: "unloaded" });
+    expect(heard).toEqual(["hello", "progress", "acted on unloaded", "unloaded"]);
+  });
+
+  it("takes a hello for neither the answer to a load nor word of one", async () => {
+    const { port, client } = connect({ loadStallTimeoutMs: 1000 });
+    const load = client.load(() => undefined);
+    let isSettled = false;
+    const settle = (): void => {
+      isSettled = true;
+    };
+    load.then(settle, settle);
+    await vi.advanceTimersByTimeAsync(900);
+    port.answer({ type: "hello", loaded: { engineId: "moonshine-base" } });
+    await vi.advanceTimersByTimeAsync(99);
+    expect(isSettled).toBe(false);
+    expect(client.isDead).toBe(false);
+    // The stall falls due when it would have without the hello.
+    await vi.advanceTimersByTimeAsync(1);
+    expect(client.isDead).toBe(true);
+    await expect(load).rejects.toBeInstanceOf(EngineWorkerLostError);
+  });
+
+  it("tells its listeners once when the worker is taken for lost: a stall, an unanswered job, its own error", async () => {
+    const stalled = connect({ loadStallTimeoutMs: 1000 });
+    const onStalled = vi.fn();
+    stalled.client.onLost(onStalled);
+    const load = stalled.client.load(() => undefined).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await load).toBeInstanceOf(EngineWorkerLostError);
+    expect(onStalled).toHaveBeenCalledTimes(1);
+
+    const unanswered = connect({ transcribeTimeoutMs: 1000 });
+    const onUnanswered = vi.fn();
+    unanswered.client.onLost(onUnanswered);
+    const job = unanswered.client.transcribe(new Float32Array(4)).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await job).toBeInstanceOf(EngineWorkerLostError);
+    expect(onUnanswered).toHaveBeenCalledTimes(1);
+
+    // The client is dead by the time it tells, so a listener that connects again does not get this one back.
+    const failed = connect();
+    const deadWhenTold: boolean[] = [];
+    failed.client.onLost(() => deadWhenTold.push(failed.client.isDead));
+    failed.port.onerror?.({ message: "boom" } as ErrorEvent);
+    failed.port.onerror?.({ message: "boom again" } as ErrorEvent);
+    expect(deadWhenTold).toEqual([true]);
+  });
+
+  it("fails the unanswered job even when a listener told of the loss throws", async () => {
+    const { client } = connect({ transcribeTimeoutMs: 1000 });
+    client.onLost(() => {
+      throw new Error("a listener failed");
+    });
+    let outcome: unknown = "unsettled";
+    client.transcribe(new Float32Array(4)).catch((error: unknown) => {
+      outcome = error;
+    });
+    await vi.advanceTimersByTimeAsync(1000).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBeInstanceOf(EngineWorkerLostError);
+    expect(client.isDead).toBe(true);
+  });
+
+  it("tells no one of a loss when the page itself lets go, whatever the worker does after", () => {
+    const { port, client } = connect();
+    const onLost = vi.fn();
+    client.onLost(onLost);
+    client.dispose();
+    port.onerror?.({ message: "boom" } as ErrorEvent);
+    expect(client.isDead).toBe(true);
+    expect(onLost).not.toHaveBeenCalled();
+  });
+
+  it("finds the worker shared only where the realm has SharedWorker", () => {
+    expect(isEngineWorkerShared()).toBe(false);
+    vi.stubGlobal("SharedWorker", class {});
+    expect(isEngineWorkerShared()).toBe(true);
   });
 });

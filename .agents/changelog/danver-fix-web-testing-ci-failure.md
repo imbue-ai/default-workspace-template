@@ -1,0 +1,1 @@
+The shared `apps/verify.md` holds the commands that show an app checked some other way than `verify_app.py`, beside the `--open` and `--refresh` flags they stand in for, and step 6 of the build-app skill names them there in place of listing them. The skill's `SKILL.md` is back under the 14,000-byte limit `validate_skill.py` sets.

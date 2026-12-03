@@ -8,8 +8,8 @@ import pytest
 from app_manifest.primitives import AppName
 from flask import Flask
 from flask.testing import FlaskClient
-from workspace_layout.identity import ANONYMOUS_OWNER
-from workspace_layout.identity import RequestIdentity
+from onboarding_activity.markers import Marker
+from onboarding_activity.markers import is_marked
 from workspace_layout.ops import OpRequester
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
@@ -19,6 +19,8 @@ from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 from workspace_themes.testing import write_standard_theme
 from workspace_themes.testing import write_test_theme
 
+from imbue.app_sdk.identity import ANONYMOUS_OWNER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
@@ -55,7 +57,7 @@ from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
 _NOT_LOOPBACK = {"REMOTE_ADDR": "10.0.0.7"}
 # A page's request as a proxy delivers it: the identity header stamped, which is what admits a request from anywhere
-# but loopback (workspace_layout.identity).
+# but loopback (imbue.app_sdk.identity).
 _PAGE_HEADERS = identity_headers(ANONYMOUS_OWNER)
 _BOB_IDENTITY = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
 _TERMINAL_REQUESTER = {"app": "terminal", "marker": "terminal-7"}
@@ -276,6 +278,7 @@ def _bubble_body(speaker: str) -> dict[str, Any]:
         "text": "hi all",
         "message_id": "m-1",
         "mentions": ["user:user-josh-0001"],
+        "kind": "message",
     }
 
 
@@ -302,6 +305,8 @@ def test_a_bubble_reaches_every_window_but_the_speakers_own_clients(
         == 403
     )
     assert client.post("/api/bubbles", json={"speaker": "user:x"}).status_code == 400
+    shouted = {**_bubble_body("user:user-bob-4471"), "kind": "shout"}
+    assert client.post("/api/bubbles", json=shouted).status_code == 400
 
 
 def test_the_chats_activity_is_kept_and_broadcast(
@@ -645,6 +650,32 @@ def test_recording_a_window_no_desktop_holds_or_an_unknown_client_is_a_404_and_r
     assert client.post("/api/clients/c1/shown", json={}).status_code == 400
     recorded = _shell(app).clients.get_client("c1")
     assert recorded is not None and recorded.shown_history == ()
+
+
+def test_the_owners_phone_layout_report_sets_the_marker_and_a_visitors_does_not(
+    client: FlaskClient, app: Flask
+) -> None:
+    _register_client(app, "c1", "home")
+    _register_client(app, "c2", "home")
+
+    visitors = client.post(
+        "/api/clients/c2/shown",
+        json={"window_id": None},
+        headers=identity_headers(_BOB_IDENTITY),
+        environ_base=_NOT_LOOPBACK,
+    )
+
+    assert visitors.status_code == 200
+    assert not is_marked(Marker.PHONE_LAYOUT_USED)
+
+    # A report the shell refuses records nothing, the owner's included.
+    assert _record_shown(client, "c1", "win-00000000000000ff").status_code == 404
+    assert not is_marked(Marker.PHONE_LAYOUT_USED)
+
+    assert _record_shown(client, "c1", None).status_code == 200
+
+    assert is_marked(Marker.PHONE_LAYOUT_USED)
+    assert not is_marked(Marker.TOUR_FINISHED)
 
 
 def test_every_way_a_window_closes_drops_it_from_every_clients_shown_history(
@@ -1890,8 +1921,20 @@ def test_every_app_record_the_browser_reads_carries_the_message_handlers_its_row
         "terminal": [],
         "files": [],
         "buddy": [
-            {"type": "minds:focus-chat", "path": "/api/focus-chat", "show": None, "showing": []},
-            {"type": "open:file", "path": None, "show": "{path}?view", "showing": ["{path}/"]},
+            {
+                "type": "minds:focus-chat",
+                "path": "/api/focus-chat",
+                "show": None,
+                "showing": [],
+                "reload_when_raised": False,
+            },
+            {
+                "type": "open:file",
+                "path": None,
+                "show": "{path}?view",
+                "showing": ["{path}/"],
+                "reload_when_raised": False,
+            },
         ],
     }
     listed = client.get("/api/inventory").get_json()["apps"]
@@ -2587,6 +2630,15 @@ def test_a_show_without_an_app_and_paths_it_can_use_is_a_400(
 _ALICE = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
 _BOB = RequestIdentity(owner=False, user_id="user-bob", email="bob@example.com")
 _OWNER = RequestIdentity(owner=True, user_id="user-owner", email="owner@example.com")
+
+
+def test_a_client_arriving_under_a_user_id_that_could_not_name_a_file_is_refused(client: FlaskClient) -> None:
+    headers = identity_headers(RequestIdentity(owner=False, user_id="bob smith/.."))
+
+    response = client.post("/api/clients/bob-laptop/arrive", headers=headers)
+
+    assert response.status_code == 400
+    assert response.get_json() == {"detail": "invalid user id 'bob smith/..'"}
 
 
 def _arrive(client: FlaskClient, client_id: str, identity: RequestIdentity | None) -> dict[str, Any]:
@@ -3445,14 +3497,59 @@ def test_a_themeable_app_turns_its_theming_on_and_off(tmp_path: Path, broadcaste
 
 def test_the_tour_record_round_trips(client: FlaskClient) -> None:
     # A workspace the bootstrap did not mark new is not offered the tour until something asks for it.
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None}
-    assert client.post("/api/tour", json={"is_seen": True}).get_json() == {"is_seen": True, "resume_index": None}
+    unoffered = {"is_seen": True, "resume_index": None, "is_finished": False}
+    assert client.get("/api/tour").get_json() == unoffered
+    assert client.post("/api/tour", json={"is_seen": True}).get_json() == unoffered
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": 3}).get_json() == {
         "is_seen": True,
         "resume_index": 3,
+        "is_finished": False,
     }
-    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3}
-    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {"is_seen": False, "resume_index": None}
+    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": 3, "is_finished": False}
+    assert client.post("/api/tour", json={"is_seen": False}).get_json() == {
+        "is_seen": False,
+        "resume_index": None,
+        "is_finished": False,
+    }
     assert client.post("/api/tour", json={"is_seen": "not a flag"}).status_code == 400
+    assert client.post("/api/tour", json={"is_seen": True, "is_finished": "not a flag"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": "three"}).status_code == 400
     assert client.post("/api/tour", json={"is_seen": True, "resume_index": -1}).status_code == 400
+
+
+def test_a_tour_record_written_finished_sets_the_marker_the_rest_of_the_workspace_reads(client: FlaskClient) -> None:
+    assert client.post("/api/tour", json={"is_seen": True, "resume_index": 2}).status_code == 200
+    assert not is_marked(Marker.TOUR_FINISHED)
+
+    finished = client.post("/api/tour", json={"is_seen": True, "resume_index": None, "is_finished": True})
+
+    assert finished.get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    assert client.get("/api/tour").get_json() == {"is_seen": True, "resume_index": None, "is_finished": True}
+    assert is_marked(Marker.TOUR_FINISHED)
+
+
+def test_the_resource_gauge_settings_round_trip_and_are_the_owners_alone(client: FlaskClient) -> None:
+    view = client.get("/api/resource-gauge").get_json()
+    assert view["settings"] == {
+        "visibility": "when_warning",
+        "disk_warning_free_gb": 5.0,
+        "memory_warning_percent": None,
+        "cpu_warning_percent": 90,
+    }
+    assert set(view["readings"]) == {"cpu", "memory", "disk"}
+    assert view["alerts"] == []
+    assert view["recent_stops"] == []
+    chosen = {
+        "visibility": "always",
+        "disk_warning_free_gb": 2.0,
+        "memory_warning_percent": 95,
+        "cpu_warning_percent": None,
+    }
+    assert client.post("/api/resource-gauge/settings", json=chosen).get_json()["settings"] == chosen
+    assert client.get("/api/resource-gauge").get_json()["settings"] == chosen
+    assert client.post("/api/resource-gauge/settings", json={"disk_warning_free_gb": 0}).status_code == 400
+    assert client.post("/api/resource-gauge/settings", json={"visibility": "sometimes"}).status_code == 400
+    visitor = identity_headers(_BOB_IDENTITY)
+    refused = client.post("/api/resource-gauge/settings", json={"visibility": "when_warning"}, headers=visitor)
+    assert refused.status_code == 403
+    assert client.get("/api/resource-gauge", headers=visitor).get_json()["settings"] == chosen

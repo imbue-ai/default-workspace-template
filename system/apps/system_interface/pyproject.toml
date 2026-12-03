@@ -6,12 +6,15 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "app-manifest",
-    "app-schema",
+    "imbue-app-sdk",
     "chat-background-tasks",
+    "onboarding-activity",
     # The staleness tracker runs git through concurrency_group's subprocess helper.
     "concurrency-group",
     # The avatar designs' validator parses registered SVG with DTDs and entities refused.
     "defusedxml>=0.7",
+    # The tray's resource gauge reads the disk as the System Monitor does, quota included.
+    "disk-headroom",
     # The announcement stream's archive rule, shared with the share gateway's request counts.
     "event-streams",
     # A registration bounds its own request body, a per-request setter Flask 3.1 added.
@@ -21,6 +24,8 @@ dependencies = [
     "imbue-common",
     # The latchkey gateway's address, credentials and headers, read from the environment mngr injects.
     "latchkey-access",
+    # The resource gauge reads memory through the memory guard's reader and CPU from its sampler's file.
+    "oom-priority",
     "pydantic-settings>=2.13.1",
     # The home-screen icon rasterizes the avatar's SVG to PNG; its wheels bundle resvg, so no system library.
     "resvg-py>=0.5.0",
@@ -34,6 +39,13 @@ dependencies = [
     "workspace-layout",
     # Resolves account-keyed settings (keybindings) for a request identity.
     "workspace-profile",
+    # What the workspace routes do: a workspace's backup configuration and its updates, as a client asks for them.
+    "workspace-backup-setup",
+    # What a workspace says of its backup runs, the list of its backups, and the export of one.
+    "workspace-backups",
+    # How the workspace's initial data stands, which the status route answers.
+    "workspace-initial-data",
+    "workspace-update-control",
 ]
 license = {text = "FCL-1.0-MIT"}
 license-files = [
@@ -42,7 +54,7 @@ license-files = [
 
 [dependency-groups]
 dev = [
-    "app-schema[testing]",
+    "imbue-app-sdk[testing]",
     "playwright>=1.40",
     "pytest-playwright>=0.4",
     "pytest>=9.0",
