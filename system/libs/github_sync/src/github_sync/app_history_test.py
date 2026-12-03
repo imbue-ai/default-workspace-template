@@ -345,7 +345,7 @@ def test_a_change_merged_from_a_branch_that_left_before_the_marker_is_in_the_spl
         assert split_output(split, "rev-parse", f"{split.commit}^@") == merged
 
 
-# Three splits, each in a clone of its own, and git subtree's own split of the
+# Splits, each in a clone of its own, and git subtree's own split of the
 # whole history.
 @pytest.mark.timeout(30)
 def test_an_installed_app_is_split_from_its_install_on_and_follows_its_publisher(
