@@ -681,8 +681,8 @@ def _wait_until_agent_accepts_input(
     harness accepts input nothing has reached the agent. Only a harness with a ready marker is
     waited for here. One without (codex) is waited for by its start, which returns once its daemon
     takes connections; a codex send that still finds the daemon unreachable reports NOT_READY at
-    once, and its revive retries are where Stop reaches it. A start that fails is left to the send, which reports the failure
-    the way it always has.
+    once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
+    which reports the failure the way it always has.
     """
     if is_lifecycle_dead(agent_info.state):
         try:
