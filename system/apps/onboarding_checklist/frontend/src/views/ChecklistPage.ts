@@ -79,7 +79,7 @@ function itemRow(item: ChecklistItem, attrs: ChecklistPageAttrs): m.Vnode {
 export const ChecklistPage: m.Component<ChecklistPageAttrs> = {
   view(vnode) {
     const { items } = vnode.attrs;
-    return m("div", { class: "onboarding-checklist-page h-screen w-full overflow-y-auto bg-page px-4 py-5" }, [
+    return m("div", { class: "onboarding-checklist-page h-svh w-full overflow-y-auto bg-page px-4 py-5" }, [
       m("h1", { "data-checklist-title": "", class: "m-0 px-2 type-heading text-primary" }, PAGE_HEADING),
       items === null
         ? null

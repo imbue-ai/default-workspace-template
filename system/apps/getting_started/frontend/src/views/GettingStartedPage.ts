@@ -282,7 +282,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             ];
       return m(
         "main",
-        { class: "getting-started-page h-screen w-full overflow-y-auto bg-page px-6 py-5 text-primary" },
+        { class: "getting-started-page h-svh w-full overflow-y-auto bg-page px-6 py-5 text-primary" },
         m("div", { class: "@container mx-auto w-full max-w-4xl" }, body),
       );
     },

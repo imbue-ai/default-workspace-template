@@ -1,0 +1,1 @@
+The chat page and the chat root fill the screen's height with `100svh` in place of `100vh`, which Android Chrome resolves 56 px taller than the screen, so on an Android phone the composer ends at the bottom of the screen instead of below it.
