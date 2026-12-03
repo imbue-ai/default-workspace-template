@@ -75,10 +75,11 @@ your edits.
   ```
 
   Handle a failing test as 4b does, with the catch-up merge's two parents as
-  the trees before your change: the commit you merged, where a test that
-  fails was already failing in the workspace and one that is absent arrived
-  with the update, and `$PRE`, where one that fails is a failure your report
-  already attributes.
+  the trees before your change. On the commit you merged, a test that fails
+  was already failing in the workspace, and one that is absent arrived with
+  the update. On `$PRE`, a test that fails is one your report already
+  attributes; when it does not, attribute it as 4b does, on `$MERGE^1` and
+  `$TARGET_REF`.
 - **Isolated-service boots** for a service with a file both sides of the
   catch-up merge changed (your branch and the incoming commits, conflicted or
   auto-merged), as 4b boots its merged set, and for each service that carries
