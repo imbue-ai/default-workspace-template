@@ -7,7 +7,7 @@
 # and both sha256s from those files.
 set -euo pipefail
 
-GROK_VERSION="1.0.62"
+GROK_VERSION="1.0.100"
 : "${GROK_INSTALL_PATH:=/usr/local/bin/grok}"
 
 # `grok --version` prints `grok <version> (<build>)`.
@@ -26,11 +26,11 @@ arch="$(uname -m)"
 case "$arch" in
     x86_64 | amd64)
         asset_arch="x86_64"
-        sha256="28fd2f6a11ad55bbf760441a2968ca046a53f2396c9029dec81c02f1574657ba"
+        sha256="0de65a827a8f81dee947136b859831464650d5aaf3c1a4cd2eb737d74ea44574"
         ;;
     aarch64 | arm64)
         asset_arch="aarch64"
-        sha256="7a8380cf7cc70b7ced5a3ed81311ff22234ad940e02f4c3429b835bbee2a93ad"
+        sha256="001fb7a2f5ecbccd8c566d1f53a9502cd64f3328130b3569d63b97a50d11c93e"
         ;;
     *) echo "install_grok: unsupported arch $arch" >&2; exit 1 ;;
 esac
