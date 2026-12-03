@@ -1116,7 +1116,8 @@ def _wrapper_args(
     kind: FrameKind,
     note: str | None,
 ) -> list[str]:
-    """The preview wrapper's argv for framing ``inner_service`` under ``title``, with ``kind``'s banner and ``note``."""
+    """The preview wrapper's argv for framing ``inner_service`` (read from ``repo_root``'s app registry) under ``title``,
+    with ``kind``'s banner and ``note``."""
     return [
         "--apps-file",
         str(forward_port.apps_file(repo_root)),
