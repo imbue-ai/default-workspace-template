@@ -489,8 +489,8 @@ answers its repeats). The page shows "Sent again" under the message, with a "?" 
 and folds a second copy that reaches the transcript into that line
 (`frontend/src/models/ResentSends.ts`). A send still unconfirmed the second
 time is not sent a third: its failure gets the "Couldn't confirm your message
-arrived" notice. Antigravity's flush, which sends again a block it did not see
-land on its own later pass, asks for no such repeat
+arrived" notice. Antigravity's and Grok Build's flushes, which send again a block
+they did not see land on their own later pass, ask for no such repeat
 (`is_resent_when_unsure=False`). A stop of the agent ends all of these repeats:
 Stop hands the in-flight message back to the composer, so nothing more is sent.
 Since mngr counts a Claude message as delivered once Claude shows it, which
@@ -839,7 +839,8 @@ is kept replaces the stored file; an answer with no suggestions, a failed or tim
 a turn's end at which nothing is asked all remove it, so the file never holds the set of a
 reply the chat has moved past. A failed call is logged and not tried again for the same message. Each change to the
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
-chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
+chat on a harness with no one-shot call (Pi, Antigravity, Grok Build, OpenCode) gets no
+generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
@@ -1194,7 +1195,7 @@ user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
 nor retries past the limit. A harness with no `OneShotCompletion` (Pi,
-Antigravity, OpenCode) keeps the minted name, and a secondary chat names
+Antigravity, Grok Build, OpenCode) keeps the minted name, and a secondary chat names
 nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
@@ -1236,8 +1237,9 @@ describes is not used here, since the sweep is the timer.
 
 Idle compaction applies to the harnesses mngr can compact: Claude, Codex and Pi
 (`supports_compaction` in `harnesses/registry.py`, shipped on `/api/harnesses`).
-Antigravity and OpenCode chats are never compacted or passed to the plugin, and
-their model menu has no Auto-compact row.
+Antigravity, Grok Build and OpenCode chats are never compacted or passed to the plugin, and
+their model menu has no Auto-compact row. A Grok Build chat's composer also declines `/compact`
+with a notice, since grok would compact on its own without the chat showing it.
 
 **The Auto-compact setting.** Each chat is On or Off, chosen in the model menu's
 Auto-compact submenu, which ends with a "New chats start with" row whose On /

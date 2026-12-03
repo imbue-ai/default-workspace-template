@@ -187,8 +187,6 @@ class TranscriptStore:
         self._thinking_source_by_event_id = {}
         return self
 
-    # -- lanes ----------------------------------------------------------------------------
-
     def ensure_lane(self, lane_id: str, insert_index: int | None = None) -> None:
         """Register ``lane_id`` if new, at ``insert_index`` in the lane order (default: end)."""
         if lane_id in self._lane_by_id:
@@ -218,8 +216,6 @@ class TranscriptStore:
             self._thinking_source_by_event_id.pop(event_id, None)
         lane.events = []
         lane.emitted_count = 0
-
-    # -- writes ---------------------------------------------------------------------------
 
     def ingest(self, lane_id: str, event: dict[str, Any], source: EventSource | None = None) -> bool:
         """Add one parsed event: append a new id, supersede a changed one in place, refresh
@@ -278,8 +274,6 @@ class TranscriptStore:
         for lane in self._lane_by_id.values():
             lane.emitted_count = len(lane.events)
 
-    # -- payload sources ------------------------------------------------------------------
-
     def source_of(self, event_id: str) -> EventSource | None:
         return self._source_by_event_id.get(event_id)
 
@@ -288,8 +282,6 @@ class TranscriptStore:
 
     def set_thinking_source(self, event_id: str, source: EventSource) -> None:
         self._thinking_source_by_event_id[event_id] = source
-
-    # -- reads ----------------------------------------------------------------------------
 
     def get_event(self, event_id: str) -> dict[str, Any] | None:
         ref = self._ref_by_event_id.get(event_id)
@@ -441,8 +433,6 @@ class StoreBackedTranscriptLoader(TranscriptLoader, ABC):
         event["agent_id"] = self._agent_id
         return self._store.ingest(lane_id, event, source)
 
-    # -- per-harness hooks ----------------------------------------------------------------
-
     @abstractmethod
     def _refresh_locked(self) -> None:
         """Bring the store up to date with disk (discovery + incremental reads). Lock held."""
@@ -467,8 +457,6 @@ class StoreBackedTranscriptLoader(TranscriptLoader, ABC):
         """Image ``index`` of ``event`` from its source line, or None when the line no longer
         matches the event or holds no such image. Default: none (harness without images)."""
         return None
-
-    # -- read API -------------------------------------------------------------------------
 
     def get_all_events(self, session_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
@@ -511,8 +499,6 @@ class StoreBackedTranscriptLoader(TranscriptLoader, ABC):
 
     def get_subagent_metadata(self, subagent_session_id: str) -> dict[str, str] | None:
         return None
-
-    # -- payload detail -------------------------------------------------------------------
 
     def get_event_detail(self, event_id: str) -> dict[str, Any] | None:
         """The full deferred payloads for one event, re-read statelessly from disk.
@@ -590,8 +576,6 @@ class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
     def set_watch_observer(self, watch_observer: SharedWatchObserver) -> None:
         self._watch_observer = watch_observer
 
-    # -- per-harness hooks ----------------------------------------------------------------
-
     @abstractmethod
     def _watch_paths(self) -> tuple[Path, ...]:
         """The paths whose changes should wake the emit cycle."""
@@ -607,8 +591,6 @@ class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
     def _after_broadcast(self) -> None:
         """Push side-channel state that must follow the event broadcast. Called outside the lock.
         No-op default."""
-
-    # -- lifecycle ------------------------------------------------------------------------
 
     def start(self) -> None:
         """Prime the backlog (unemitted -> emitted, no broadcast) and begin watching."""
@@ -650,6 +632,10 @@ class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
         with self._lock:
             self._refresh_locked()
             to_send = self._filter_broadcast(self._store.take_unemitted())
+        self._broadcast(to_send)
+
+    def _broadcast(self, to_send: list[dict[str, Any]]) -> None:
+        """Hand ``to_send`` to ``on_events`` between the side-channel hooks. Called outside the lock."""
         self._before_broadcast()
         if to_send:
             self._on_events(self._agent_id, to_send)
