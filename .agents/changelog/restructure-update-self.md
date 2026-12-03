@@ -20,7 +20,7 @@
 
 - **A test that fails without the merge does not hold an update back.** The worker reruns a failing test on the workspace before the update and on the release alone. One that fails the same way on either is reported as pre-existing, with the tree it fails on, which the lead's audit checks, and the worker still reports `done`. Any other failing test holds `done` back; one the worker believes the merge did not cause is a `question`, which the lead answers from the worker's evidence, and in doubt the failure holds. The guide said never to report `done` while a suite failed, and named no path for a test that fails on the workspace's machine whatever is merged.
 
-- **A `done` report is delivered once, from a clean worktree.** The worker commits or deletes whatever `git status --porcelain` prints before it copies the report, and leaves its branch and the report alone afterwards until the lead writes back.
+- **A `done` report is delivered once, from a clean worktree.** The worker commits or discards whatever `git status --porcelain` prints before it copies the report, and leaves its branch and the report alone afterwards until the lead writes back.
 
 - **Description.** It is in the third person and no longer states the default target release, which its standing instructions carry.
 
