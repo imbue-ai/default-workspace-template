@@ -59,6 +59,9 @@ either of the two rule records under Validation.
   in the worktree; the lead checks it after the apply", with what your
   research turned up. Only a change whose absence would break the running
   workspace is a `stuck` report.
+- **App follow-ups** (if any): each app Step 4b's "The workspace's apps"
+  could not bring up to the new template, with the command's JSON line. The
+  lead hands each to a repair worker once the update has landed.
 - **Agent restarts**: the 4d verdict, `needed` or `not needed`, with
   `agent-restart-verdict`'s output and any changed file you judged beyond it,
   and, when needed, one plain line naming what the restart picks up (for
@@ -68,9 +71,13 @@ either of the two rule records under Validation.
 - **Validation**:
   - **Which branch of the 4b scope rule applied, with its evidence**: each
     item's condition and whether it held; on a clean pull with no footprint,
-    that only the skill-exemption stamp ran, and why.
+    that only the environment gate's user-package check (when its condition
+    held), the skill-exemption stamp and the workspace's apps ran, and why.
   - The stamp's output lines, and the sha of its commit when it made one.
-  - The suites, boots and Playwright that did run, all passing.
+  - The workspace's apps: each `app-install` command's JSON line (and a
+    `migrate`'s `--dry-run` output), and the sha of each commit they made.
+  - The suites, boots and Playwright that did run, all passing apart from an
+    app's suites reported under **App follow-ups**.
   - Any test that failed and then passed when rerun alone, here or after a 4c
     commit, as flaky.
   - Each failing test's attribution: caused by the update, or pre-existing.

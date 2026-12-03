@@ -4,16 +4,22 @@ The one home of the ceiling's rules. SKILL.md Steps 2 and 3a run
 `resolve-target` and send you here when it refuses, or reports
 `"exceeds_ceiling": true`.
 
-The default update target **is** the release the **Imbue Studio app driving
-this workspace** was built against, which `resolve-target` reads from the app
-itself (`GET /api/v1/app/version` through the latchkey gateway; `ceiling` in
-the output), or from the message that started the pass when the app pinned it
-there (`handoff-contract.md`, "The scheduled entry"). The template carries the
-code that app talks to, so only that pairing was ever verified.
+The default update target **is** the release this workspace's **release
+channel** is on (`ceiling` in the output). The workspace holds the channel in
+its update settings and reads the channel's version off the release feed
+itself, at most once an hour (`data/.state/update-apply/settings.json` and
+`channel-version.json`, kept by the update dispatcher), and `resolve-target`
+reads what it last read. No Imbue Studio app is asked, so a workspace whose
+owner has no desktop app running resolves like any other. A pass the workspace
+or Imbue Studio started names the ceiling in its first message instead
+(`handoff-contract.md`, "The scheduled entry").
 
-Releases above the app's are treated as if they do not exist: never name one
-the user did not ask for, or suggest updating the app to reach it. The Imbue
-Studio app announces its own updates, on the user's release channel.
+When `data/.state/update-apply/settings.json` does not exist, read
+`older-workspaces.md` ("A workspace with no update settings").
+
+Releases above the ceiling are treated as if they do not exist: never name one
+the user did not ask for. The workspace's channel reaches a release when it is
+promoted there, and the workspace then updates to it.
 
 ## Contents
 
@@ -47,28 +53,33 @@ A pass that stops here has staged, launched, bridged and paused nothing, so
 there is no teardown to run: after the verdict, release the `updating
 workspace` lease (`tk close "$UPDATE_LEASE_ID" "Update pass finished."`) and
 end your turn with what you told the user. The same holds for a stop in Step
-2a, and for a Step 3a stop before the bridge.
+2a, and for a Step 3a stop that sends you here before the bridge (a refusal
+of the machine's has its own ending: `apply-outcomes.md`, "The machine did
+not take its update").
 
 - **Already on the release it may take.** Nothing is wrong with the
   workspace: `run-status verdict ALREADY_CURRENT`.
-- **A fault.** Three things leave the app's release out of reach, and what to
-  do next is your call with the user, never a version the script picks.
-  Record `run-status verdict STUCK --detail "<the error line, in plain
+- **A fault.** Three things leave the ceiling's release out of reach, and
+  what to do next is your call with the user, never a version the script
+  picks. Record `run-status verdict STUCK --detail "<the error line, in plain
   terms>"` and say so plainly.
-  - The app cannot be reached, or is too old to report a version. Only a pass
-    with no pin asks it; a pinned pass takes the ceiling from its message, so
-    an app it cannot reach is never a fault for it.
-  - It names a release the upstream does not carry, so that release was never
-    published as the app claims.
-  - It names no release at all; a dev build reports its branch. The operator
-    running one knows which ref they want: take it from them as an
-    `--override`.
+  - The workspace has read no version for its channel: it holds no update
+    settings yet (Imbue Studio writes them when it opens the workspace), its
+    settings name no release feed (so it never reads one, and only a named
+    version helps), or the channel's file could not be read. Only a pass with
+    no pin depends on it; a pinned pass takes the ceiling from its message, so
+    this is never a fault for it.
+  - The ceiling names a release the upstream does not carry, so that release
+    was never published as claimed.
+  - It names no release at all; a development build of Imbue Studio pins its
+    branch. The operator running one knows which ref they want: take it from
+    them as an `--override`.
 - **Anything else**: `run-status verdict REFUSED --detail "<the error line,
   in plain terms>"`.
 
 ## At the ceiling vs behind it
 
-A workspace already *at* the app's release is stopped rather than passed:
+A workspace already *at* the ceiling's release is stopped rather than passed:
 there is nothing to merge, so `resolve-target` says so instead of spending a
 worker and a validation run on a no-op, and the pass ends `ALREADY_CURRENT`,
 not `REFUSED`. One *behind* it updates to it. The two are told apart by
@@ -76,16 +87,16 @@ whether the resolved ref is already an ancestor of `HEAD`.
 
 ## Overrides past the ceiling
 
-`"exceeds_ceiling": true` means the user's `--override` names a version this
-app cannot vouch for: newer than the app, or a branch or commit whose version
-cannot be compared. Do not dispatch the worker on it silently. Tell the user
-plainly what they asked for and what it risks ("that version is newer than
-your Imbue Studio app, so parts of your workspace may stop working until you
-update the app itself") and get an explicit go-ahead. While you wait, record
-the wait with `run-status hold`, so the app shows what the pass is waiting
-on, and clear it once they answer with `run-status resume`, which takes no
-arguments. SKILL.md Step 2 has the `hold` command; `resume` runs the same
-script.
+`"exceeds_ceiling": true` means the user's `--override` names a version
+nothing vouches for: newer than the ceiling, or a branch or commit whose
+version cannot be compared. Do not dispatch the worker on it silently. Tell
+the user plainly what they asked for and what it risks ("that version is
+newer than the one your workspace is set to follow, so parts of it may not
+work with your Imbue Studio app yet") and get an explicit go-ahead. While you
+wait, record the wait with `run-status hold`, so the app shows what the pass
+is waiting on, and clear it once they answer with `run-status resume`, which
+takes no arguments. SKILL.md Step 2 has the `hold` command; `resume` runs the
+same script.
 
 This is the one confirmation the otherwise-unattended pass keeps: it fires at
 launch, while the user is present, and asks whether to *attempt* an

@@ -2,10 +2,12 @@
 
 Every pass that reached Step 3a's bridge ends here, whatever its outcome.
 (One that stopped earlier has nothing to put back: `version-ceiling.md`,
-"When no target resolves", ends it.) "Every ending" runs for all of them, a
-needs-decision ending and a `stuck` one included. Then one of "An
-ending without a landed apply" and "After a landed apply" (an apply that
-exited 0). "Show the user this chat" is last for all of them.
+"When no target resolves", ends it, or `apply-outcomes.md`, "The machine did
+not take its update", when Step 3a's ask of the machine stopped it.) "Every
+ending" runs for all of them, a needs-decision ending and a `stuck` one
+included. Then one of "An ending without a landed apply" and "After a landed
+apply" (an apply that exited 0). "Show the user this chat" is last for all of
+them.
 
 ## Contents
 
@@ -97,14 +99,17 @@ mngr stop update-self
    branch merged and applied."`, adding the `archive/update-self-<timestamp>`
    name when the launch set a previous branch aside.
 
-**When the Step 4d verdict was `needed`, restart this chat too**, even when
-Step 5c restarted no other chat: after everything above, before showing the
-user this chat and ending the turn with the results message. It detaches a
-helper that waits for this turn to end, restarts this chat, and sends it a
-note asking you to confirm the restart to the user (and to repeat the offer
-for any chat left running or whose restart failed); when the restart does not
-happen, its note says so instead. `--reason` is the report's one-line **Agent
-restarts** summary of what the restart picks up, and `--restart-report` is the
+**When the Step 4d verdict was `needed`, or Step 5c's report has
+`own_chat_out_of_date` true, restart this chat too**, even when Step 5c
+restarted no other chat: after everything above, before showing the user this
+chat and ending the turn with the results message. It detaches a helper that
+waits for this turn to end, restarts this chat (rewriting its files as Step
+5c's restarts do), and sends it a note asking you to confirm the restart to
+the user (and to repeat the offer for any chat left running or whose restart
+failed); when the restart does not happen, its note says so instead.
+`--reason` is the report's one-line **Agent restarts** summary of what the
+restart picks up, or `the update's new agent files` when only
+`own_chat_out_of_date` calls for the restart, and `--restart-report` is the
 file Step 5c's `restart-agents` wrote (the note says the other chats were not
 restarted when it holds no report):
 

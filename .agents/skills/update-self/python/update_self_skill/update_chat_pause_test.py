@@ -574,6 +574,84 @@ def test_restart_agents_leaves_out_what_the_resume_started_after_the_update_land
     assert [entry["chat_id"] for entry in report["restarted"]] == expected_restarts
 
 
+@pytest.mark.parametrize(
+    ("updates_config", "expected_restarts", "is_own_chat_out_of_date"),
+    [
+        (None, ["agent-stale"], True),
+        ("upgrade_agents = false\n", [], False),
+    ],
+    ids=["upgrade-on", "upgrade-off"],
+)
+def test_restart_agents_only_out_of_date_restarts_the_chats_whose_agent_files_mngr_would_rewrite(
+    tmp_path: Path,
+    fake_agents: FakeAgents,
+    fake_chat_app: FakeChatAppServer,
+    capsys: pytest.CaptureFixture[str],
+    updates_config: str | None,
+    expected_restarts: list[str],
+    is_own_chat_out_of_date: bool,
+) -> None:
+    fake_agents.set_agents(
+        [
+            {**chat("agent-lead", _LEAD, "RUNNING"), "is_out_of_date": True},
+            {**chat("agent-stale", "Plan-the-trip", "WAITING"), "is_out_of_date": True},
+            chat("agent-current", "Fix-the-login", "WAITING"),
+        ]
+    )
+    fake_chat_app.answers = [
+        (
+            200,
+            {
+                "chats": [
+                    {
+                        "chat_id": chat_id,
+                        "title": name,
+                        "name": name,
+                        "status": "idle",
+                        "active_agent": {"agent_id": chat_id},
+                    }
+                    for chat_id, name in [
+                        ("agent-lead", _LEAD),
+                        ("agent-stale", "Plan-the-trip"),
+                        ("agent-current", "Fix-the-login"),
+                    ]
+                ]
+            },
+        )
+    ]
+    if updates_config is not None:
+        config = tmp_path / "system" / "config" / "updates.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(updates_config)
+
+    assert _main(tmp_path, "restart-agents", "--only-out-of-date") == 0
+
+    assert fake_chat_app.interrupts == [
+        (chat_id, {"only_if_idle": True, "upgrade_agent_files": True})
+        for chat_id in expected_restarts
+    ]
+    report = json.loads(capsys.readouterr().out)
+    assert [entry["chat_id"] for entry in report["restarted"]] == expected_restarts
+    assert report["own_chat_out_of_date"] is is_own_chat_out_of_date
+    dry_runs = [
+        call
+        for call in fake_agents.calls()
+        if call["tool"] == "mngr" and call["argv"][0] == "upgrade"
+    ]
+    if updates_config is None:
+        [dry_run] = dry_runs
+        assert dry_run["argv"][:5] == [
+            "upgrade",
+            "agent-lead",
+            "agent-stale",
+            "agent-current",
+            "--dry-run",
+        ]
+        assert dry_run["caller"] is None
+    else:
+        assert dry_runs == []
+
+
 def test_stop_chats_warns_when_it_cannot_read_which_chat_is_the_main_chat(
     tmp_path: Path, fake_agents: FakeAgents, capsys: pytest.CaptureFixture[str]
 ) -> None:

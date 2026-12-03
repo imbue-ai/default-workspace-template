@@ -1,6 +1,6 @@
-`update-self` is restructured: SKILL.md is the lead's checklist, and each step's detail is in a reference the step names. No command of the update changed, apart from one teardown step that is gone.
+`update-self` is restructured: SKILL.md is the lead's checklist, and each step's detail is in a reference the step names. No command of the update changed, apart from one teardown step that is gone and the worker's environment gate, which checks the workspace's own packages on a clean pull too.
 
-- **SKILL.md is 13.5 KB** (was 54.8 KB): standing instructions, a numbered step list with one entry per step, then each step in a few lines. The launch, the question gates, the audit, the apply, the report-driven remainder and teardown each moved to a reference. The step headings are unchanged, so a lead arriving from an older release still enters at "Step 3".
+- **SKILL.md is 13.6 KB** (was 61.6 KB): standing instructions, a numbered step list with one entry per step, then each step in a few lines. Step 3a's ask of the machine (`references/asking-the-machine.md`), the launch, the question gates, the audit, the apply, the report-driven remainder and teardown each moved to a reference. The step headings are unchanged, so a lead arriving from an older release still enters at "Step 3".
 
 - **`references/older-workspaces.md`** (new) holds what the lead does differently on a workspace older than some release, and `references/worker/older-workspaces.md` what the worker does. The step that meets such a difference states the test for it, as something the agent can observe and not a version, and points at its section in one line. Each section ends with a `CLEANUP:` line. What holds on every pass because older launchers and older copies of Steps 1-2 exist stays in `references/handoff-contract.md`, which now lists what can go as the floor rises. `heal-shallow-history.md` is folded into them.
 
@@ -14,10 +14,14 @@
 
 - **A read every run needs is an instruction at its step**, ahead of the action ("Read `references/auditing-the-report.md` and check the report against it"), not a citation ("per", "as ... says"). A reference that takes over part of the work names the file to read itself, not the step of another file that names it.
 
-- **The skill-exemption commit is not an edit of the worker's.** The worker commits what `validate_skill.py --stamp` wrote, alone, as `Record skill-check exemptions`. That commit selects no suite, and does not end the clean-pull skip of the review gates.
+- **The skill-exemption commit is not an edit of the worker's.** The worker commits what `validate_skill.py --stamp` wrote, alone, as `Record skill-check exemptions`. That commit selects no suite, and does not end the clean-pull skip of the review gates. The commits of the worker's `app-install` steps are edits: an app they change gets its suites and boot, and the review gates run.
+
+- **The environment gate checks the workspace's own packages on a clean pull.** The worker runs `user_packages.py check --lock` whenever the merge changed a `pyproject.toml` or `uv.lock`, merged or pulled in, and relocks a package the update left stale. The gate ran only when a manifest or lockfile was in the merged set, so a release that moved a shared library or the mngr pin left every app the workspace built with a stale lock until a later test caught it.
 
 - **Description.** It is in the third person and no longer states the default target release, which its standing instructions carry.
 
 - **Fixed**: the catch-up's "all three" frontend bundles (there are eight), and a browser README path that does not exist.
+
+- **Taking over a pass whose holder is gone.** Step 1 says which names the shared takeover steps mean for an update pass: the open `update-self` ticket, the `update-self` worker, a lease closed like one of the chat's own, and Steps 4 and 5 for what the worker last reported.
 
 `update-self` keeps an exemption for the `contents` check only, which it fails through two shared files. It links no file inside another skill: the review gates, the page-driving rules and the packaging migration guide it sends the worker to are shared references, named by their staged paths.

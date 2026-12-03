@@ -7,6 +7,7 @@ report.
 ## Contents
 
 - Environment gate
+- The workspace's apps
 - Suites, lint, ratchets
 - Isolated-service boots
 - Playwright
@@ -14,26 +15,80 @@ report.
 
 ## Environment gate
 
-**Runs when a manifest or lockfile is in the merged set. First.**
+**First.** It has two checks, and each has its own condition.
 
-- At the root: `uv lock --check`, then `uv sync --all-packages`.
-- For each user package (`python3
-  system/scripts/workspace_bare_scripts/user_packages.py list`; each is a
-  standalone project with its own lock): `uv lock --check --project
-  <package>`.
+**The root, when a manifest or lockfile is in the merged set**: `uv lock
+--check`, then `uv sync --all-packages`. A failure here is a precise blocker:
+an unparseable root lock means no service in the workspace can start. Fix it
+before running anything else.
 
-A failure here is a precise blocker: an unparseable root lock means no
-service in the workspace can start. Fix it before running anything else.
+**The user packages, when the merge changed any `pyproject.toml` or `uv.lock`
+at all, merged or pulled in.** A user package (an app, service or library the
+workspace built) is a standalone project with its own lock, and that lock
+resolves the shared libraries and the mngr pin. A clean pull that moves
+either leaves it stale, and the package's program, which syncs `--locked`,
+would not start once the update is applied.
 
-- A user package whose lock is stale after the merge (a shared library it
-  uses or the mngr pin moved) is relocked with `uv run --no-sync
-  user-package-migration relock <package>`, never by hand-editing its lock.
-- A user package that is not a standalone project
-  (`system/test_user_packages_are_standalone.py` names it), or a failure here
-  or in the suites below on the workspace's own skills, apps, services or
-  docs that the update's changelog ties to a changed rule: convert or fix it
-  as `worker/older-workspaces.md` ("Python from before the packaged layout")
+```bash
+python3 system/scripts/workspace_bare_scripts/user_packages.py check --lock
+```
+
+It names each user package with a problem and says what the problem is, and
+prints nothing when they are all sound or the workspace has none. When it
+names one, first sync the venv if the root check did not
+(`uv sync --all-packages --frozen`): the commands that fix a package run from
+it.
+
+- A lock that is out of date: relock the package with `uv run --no-sync
+  user-package-migration relock <package>`, never by hand-editing its lock,
+  and commit what it changed: the lock, and the package's `pyproject.toml`
+  when it reports a pin it held to the root's.
+- A user package that is not a standalone project, or a failure here or in
+  the suites below on the workspace's own skills, apps, services or docs that
+  the update's changelog ties to a changed rule: convert or fix it as
+  `worker/older-workspaces.md` ("Python from before the packaged layout")
   says.
+
+## The workspace's apps
+
+**Runs on every pass, once the venv is synced** (the skill-exemption block of
+the worker guide's Step 4b syncs it): a change to what is generated for an
+app touches neither a manifest nor a lockfile. Each command prints one JSON
+line whose `result` says what happened.
+
+1. A directory under `system/apps/` that holds an `app.toml`, has no
+   `system/config/apps/<name>.toml`, and is absent from the target template's
+   tree (`git cat-file -e "$TARGET_REF:system/apps/<package>/app.toml"`
+   fails) is converted first: `worker/older-workspaces.md` ("Apps from
+   before app records").
+2. `uv run --no-sync app-install regenerate`, so a change this template made
+   to what is generated reaches every app; commit any file it lists under
+   `changed_paths` (`update-self: regenerate the apps' program files`).
+   `reassigned_ports` names each app that was given a new port because two
+   shared one; say so under **Impact analysis**. `collision` wrote nothing
+   and names, under `problems`, a skill an app carries that would take the
+   place of one the workspace or another app holds.
+3. `uv run --no-sync app-install check`. `inconsistent` names each problem.
+4. For each app `migrate` converted or `regenerate` listed a file of (and for
+   no other), `uv run --no-sync app-install verify <name> --template
+   <target>`, with the version this update brings in
+   (`minds-v<major>.<minor>.<patch>`). It runs the app's own checks and, on
+   `verified`, writes that version to the app's record and commits it.
+   `tests_failed` wrote nothing.
+
+An app these commits changed gets the suites below and its isolated boot as
+any converted package does.
+
+An `unconverted`, a `collision`, an `inconsistent` in an app's own files, a
+`tests_failed`, any other failure of these steps, and a failure in the suites
+of an app they changed are that app's follow-up, never a reason to hold the
+update. An app `migrate` or `regenerate` refused keeps running as it was; one
+whose `verify` or suites failed lands on the files these steps committed.
+Report each under the report's **App follow-ups** with the command's JSON
+line, and the lead dispatches a repair worker for the app once the update has
+landed. Do not run `app-install link`
+here. It moves the workspace's own branch and is refused in a worktree; the
+lead runs it after the apply (`after-the-apply.md`).
 
 ## Suites, lint, ratchets
 

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ModelDownloadError } from "./download";
+import { ModelDownloadError, downloadPinnedFiles } from "./download";
 import type { DownloadOptions } from "./download";
 import type { EngineSpec, PinnedFile } from "./engines";
-import { engineSpec, engineVariant, variantFiles } from "./engines";
+import { engineSpec, pinnedFileUrl } from "./engines";
 import type { SpeechEngine, TranscriptionResult } from "./speechEngine";
 import type { PinnedFileStore } from "./fileStore";
+import { cacheStorageFileStore } from "./fileStore";
+import { fakeCacheStorage } from "./testing/cacheStorage";
 import { createWorkerHost } from "./workerHost";
 import type { EngineLoader, HostPort } from "./workerHost";
 import type { WorkerMessage } from "./workerProtocol";
@@ -46,6 +48,35 @@ function recordingStore(): PinnedFileStore & { pruned: [string, string[]][] } {
   };
 }
 
+/** Hugging Face as a download sees it: each pinned file of ``spec`` answered as bytes of its pinned size, a
+ *  digest that gives bytes of a pinned size that file's pinned hash, and every URL fetched, in order. The real
+ *  download runs over them, store and all. */
+function fakeHuggingFace(spec: EngineSpec) {
+  const fetched: string[] = [];
+  const bySize = new Map(spec.files.map((file) => [file.bytes, file]));
+  const fetchFile = async (url: string): Promise<Response> => {
+    fetched.push(url);
+    const file = spec.files.find((candidate) => pinnedFileUrl(spec, candidate) === url);
+    return file === undefined ? new Response(null, { status: 404 }) : new Response(new Uint8Array(file.bytes));
+  };
+  const digest = async (data: ArrayBuffer): Promise<ArrayBuffer> => {
+    const hex = bySize.get(data.byteLength)?.sha256 ?? "00".repeat(32);
+    return new Uint8Array(hex.match(/../g)!.map((pair) => parseInt(pair, 16))).buffer;
+  };
+  const download: typeof downloadPinnedFiles = (downloadSpec, files, options = {}) =>
+    downloadPinnedFiles(downloadSpec, files, { ...options, fetch: fetchFile, digest });
+  return { fetched, download };
+}
+
+/** Moonshine Base's full-precision weights (251 MB), which a browser that ran the engine on WebGPU still keeps and
+ *  the registry no longer pins. */
+const FULL_PRECISION_PATHS = ["onnx/encoder_model.onnx", "onnx/decoder_model_merged.onnx"];
+
+/** The engine's weights, as against its configuration and tokenizer. */
+function isWeights(file: PinnedFile): boolean {
+  return file.path.startsWith("onnx/");
+}
+
 function fakeEngine(
   transcribe = async (): Promise<TranscriptionResult> => ({ text: "words", words: null }),
 ): SpeechEngine {
@@ -66,117 +97,152 @@ afterEach(() => {
 });
 
 describe("the engine worker host", () => {
-  it("gets the picked device's variant through the store, loads it, prunes the store to it, and tells every port", async () => {
+  it("gets the engine's files through the store, loads them, prunes the store to them, and tells every port", async () => {
     const loadEngine = vi.fn<EngineLoader>(async () => fakeEngine());
     const store = recordingStore();
     const download = vi.fn(instantDownload);
-    const host = createWorkerHost({ loadEngine, pickDevice: async () => "webgpu", download, store });
+    const host = createWorkerHost({ loadEngine, download, store });
     const first = new FakePort();
     const second = new FakePort();
     const handleFirst = host.connect(first);
     host.connect(second);
-    await handleFirst({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handleFirst({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     expect(loadEngine).toHaveBeenCalledTimes(1);
-    const [spec, variant, files, options] = loadEngine.mock.calls[0];
-    expect(variant.device).toBe("webgpu");
-    expect([...files.keys()]).toEqual(variantFiles(spec, variant).map((file) => file.path));
+    const [spec, files, options] = loadEngine.mock.calls[0];
+    expect(spec).toBe(SPEC);
+    expect([...files.keys()]).toEqual(SPEC.files.map((file) => file.path));
     expect(options).toEqual({ assetBase: ASSET_BASE });
     expect(download.mock.calls[0][2]?.store).toBe(store);
     expect(store.pruned).toEqual([
       [
         `https://huggingface.co/${SPEC.repo}/`,
-        variantFiles(spec, variant)
-          .map((file) => `https://huggingface.co/${SPEC.repo}/resolve/${SPEC.commit}/${file.path}`)
-          .sort(),
+        SPEC.files.map((file) => `https://huggingface.co/${SPEC.repo}/resolve/${SPEC.commit}/${file.path}`).sort(),
       ],
     ]);
-    expect(first.messages[first.messages.length - 1]).toEqual({ type: "ready", engineId: SPEC.id, device: "webgpu" });
-    expect(first.types().filter((type) => type === "progress").length).toBe(variantFiles(spec, variant).length);
+    expect(first.messages[first.messages.length - 1]).toEqual({ type: "ready", engineId: SPEC.id });
+    expect(first.types().filter((type) => type === "progress").length).toBe(SPEC.files.length);
     // The engine's load, which reports no progress, is announced once the download is over.
     expect(first.types().slice(-2)).toEqual(["loading", "ready"]);
     expect(second.types()).toEqual(first.types());
   });
 
+  it("downloads Moonshine Base's 8-bit weights, 66.9 MB, and Moonshine Tiny's, 32 MB", async () => {
+    for (const [engineId, totalBytes] of [
+      ["moonshine-base", 66_910_619],
+      ["moonshine-tiny", 32_079_632],
+    ] as const) {
+      const loadEngine = vi.fn<EngineLoader>(async () => fakeEngine());
+      const host = createWorkerHost({ loadEngine, download: instantDownload, store: recordingStore() });
+      const port = new FakePort();
+      await host.connect(port)({ type: "load", engineId, assetBase: ASSET_BASE });
+      const progress = port.messages.filter((message) => message.type === "progress");
+      expect(progress[progress.length - 1]).toEqual({ type: "progress", loadedBytes: totalBytes, totalBytes });
+      expect([...loadEngine.mock.calls[0][1].keys()]).toContain("onnx/decoder_model_merged_quantized.onnx");
+    }
+  });
+
+  it("drops the full-precision files a browser kept before the update on its first load, and downloads the 8-bit files once", async () => {
+    const { storage, entries } = fakeCacheStorage();
+    const store = cacheStorageFileStore(storage);
+    for (const file of SPEC.files.filter((each) => !isWeights(each))) {
+      await store.write(pinnedFileUrl(SPEC, file), new Uint8Array(file.bytes).buffer);
+    }
+    const fullPrecisionUrls = FULL_PRECISION_PATHS.map((path) => pinnedFileUrl(SPEC, { path, sha256: "", bytes: 1 }));
+    for (const url of fullPrecisionUrls) await store.write(url, new ArrayBuffer(1));
+
+    const huggingFace = fakeHuggingFace(SPEC);
+    const host = createWorkerHost({ loadEngine: async () => fakeEngine(), download: huggingFace.download, store });
+    const port = new FakePort();
+    await host.connect(port)({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
+    expect(port.messages[port.messages.length - 1]).toEqual({ type: "ready", engineId: SPEC.id });
+    // The configuration and tokenizer were kept and check out; only the 8-bit weights come down.
+    expect(huggingFace.fetched).toEqual(SPEC.files.filter(isWeights).map((file) => pinnedFileUrl(SPEC, file)));
+    expect([...entries.keys()].sort()).toEqual(SPEC.files.map((file) => pinnedFileUrl(SPEC, file)).sort());
+
+    // The next launch's worker finds every file kept, and downloads nothing.
+    const relaunched = createWorkerHost({
+      loadEngine: async () => fakeEngine(),
+      download: huggingFace.download,
+      store,
+    });
+    await relaunched.connect(new FakePort())({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
+    expect(huggingFace.fetched.length).toBe(SPEC.files.filter(isWeights).length);
+  });
+
+  it("keeps every file a load downloaded, so a load that fails once the files are down downloads nothing again", async () => {
+    const { storage, entries } = fakeCacheStorage();
+    const store = cacheStorageFileStore(storage);
+    const huggingFace = fakeHuggingFace(SPEC);
+    const loadEngine = vi.fn<EngineLoader>(async () => {
+      throw new Error("the engine ran out of memory");
+    });
+    const host = createWorkerHost({ loadEngine, download: huggingFace.download, store });
+    const port = new FakePort();
+    const handle = host.connect(port);
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
+    expect(port.messages[port.messages.length - 1]).toEqual({
+      type: "load-error",
+      message: "the engine ran out of memory",
+      filePath: null,
+    });
+    expect(huggingFace.fetched.length).toBe(SPEC.files.length);
+    expect([...entries.keys()].sort()).toEqual([...huggingFace.fetched].sort());
+
+    loadEngine.mockImplementation(async () => fakeEngine());
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
+    expect(port.messages[port.messages.length - 1]).toEqual({ type: "ready", engineId: SPEC.id });
+    expect(huggingFace.fetched.length).toBe(SPEC.files.length);
+  });
+
+  it("tells every port a download that could not be trusted, naming the file", async () => {
+    const badFile = SPEC.files.filter(isWeights)[0];
+    const loadEngine = vi.fn<EngineLoader>();
+    const host = createWorkerHost({
+      loadEngine,
+      download: async () => {
+        throw new ModelDownloadError(badFile, `${badFile.path} does not match its pinned SHA-256`);
+      },
+    });
+    const port = new FakePort();
+    await host.connect(port)({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
+    expect(port.messages).toEqual([
+      { type: "hello", loaded: null },
+      { type: "load-error", message: `${badFile.path} does not match its pinned SHA-256`, filePath: badFile.path },
+    ]);
+    expect(loadEngine).not.toHaveBeenCalled();
+  });
+
   it("tells a port what it holds as the port connects, and tells no other port", async () => {
     const host = createWorkerHost({
       loadEngine: async () => fakeEngine(),
-      pickDevice: async () => "wasm",
       download: instantDownload,
       store: recordingStore(),
     });
     const first = new FakePort();
     const handleFirst = host.connect(first);
     expect(first.messages).toEqual([{ type: "hello", loaded: null }]);
-    await handleFirst({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handleFirst({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     first.messages.length = 0;
     const later = new FakePort();
     host.connect(later);
-    expect(later.messages).toEqual([{ type: "hello", loaded: { engineId: SPEC.id, device: "wasm" } }]);
+    expect(later.messages).toEqual([{ type: "hello", loaded: { engineId: SPEC.id } }]);
     expect(first.messages).toEqual([]);
   });
 
   it("answers a later load of the loaded engine at once, without downloading again", async () => {
     const loadEngine = vi.fn<EngineLoader>(async () => fakeEngine());
     const download = vi.fn(instantDownload);
-    const host = createWorkerHost({ loadEngine, pickDevice: async () => "wasm", download });
+    const host = createWorkerHost({ loadEngine, download });
     const port = new FakePort();
     const handle = host.connect(port);
-    await handle({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     const later = new FakePort();
-    await host.connect(later)({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await host.connect(later)({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     expect(download).toHaveBeenCalledTimes(1);
     expect(later.messages).toEqual([
-      { type: "hello", loaded: { engineId: SPEC.id, device: "wasm" } },
-      { type: "ready", engineId: SPEC.id, device: "wasm" },
+      { type: "hello", loaded: { engineId: SPEC.id } },
+      { type: "ready", engineId: SPEC.id },
     ]);
-  });
-
-  it("falls back to WebAssembly when the WebGPU variant does not load, and not when a download is bad", async () => {
-    const loadEngine = vi.fn<EngineLoader>(async (_spec, variant) => {
-      if (variant.device === "webgpu") throw new Error("no adapter after all");
-      return fakeEngine();
-    });
-    const host = createWorkerHost({ loadEngine, pickDevice: async () => "webgpu", download: instantDownload });
-    const port = new FakePort();
-    await host.connect(port)({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
-    expect(loadEngine.mock.calls.map(([, variant]) => variant.device)).toEqual(["webgpu", "wasm"]);
-    expect(port.messages[port.messages.length - 1]).toEqual({ type: "ready", engineId: SPEC.id, device: "wasm" });
-
-    const badFile = engineVariant(SPEC, "webgpu")!.files[0];
-    const failing = createWorkerHost({
-      loadEngine: vi.fn(),
-      pickDevice: async () => "webgpu",
-      download: async () => {
-        throw new ModelDownloadError(badFile, `${badFile.path} does not match its pinned SHA-256`);
-      },
-    });
-    const other = new FakePort();
-    await failing.connect(other)({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
-    expect(other.messages).toEqual([
-      { type: "hello", loaded: null },
-      { type: "load-error", message: `${badFile.path} does not match its pinned SHA-256`, filePath: badFile.path },
-    ]);
-  });
-
-  it("refuses a device pick the engine has no variant for", async () => {
-    const host = createWorkerHost({
-      loadEngine: vi.fn<EngineLoader>(),
-      pickDevice: async () => "webgpu",
-      download: instantDownload,
-    });
-    const onlyWasm = { ...SPEC, variants: SPEC.variants.filter((variant) => variant.device === "wasm") };
-    vi.spyOn(await import("./engines"), "engineSpec").mockReturnValue(onlyWasm);
-    const port = new FakePort();
-    await host.connect(port)({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
-    expect(port.messages).toEqual([
-      { type: "hello", loaded: null },
-      {
-        type: "load-error",
-        message: "Moonshine Base has no webgpu variant; the device pick must offer one it has",
-        filePath: null,
-      },
-    ]);
-    vi.restoreAllMocks();
   });
 
   it("transcribes one job at a time in arrival order across ports, answering each port its own", async () => {
@@ -189,14 +255,13 @@ describe("the engine worker host", () => {
     );
     const host = createWorkerHost({
       loadEngine: async () => engine,
-      pickDevice: async () => "wasm",
       download: instantDownload,
     });
     const first = new FakePort();
     const second = new FakePort();
     const handleFirst = host.connect(first);
     const handleSecond = host.connect(second);
-    await handleFirst({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handleFirst({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     first.messages.length = 0;
     second.messages.length = 0;
     const jobOne = handleFirst({ type: "transcribe", id: 1, audio: new Float32Array(16).buffer });
@@ -219,7 +284,6 @@ describe("the engine worker host", () => {
         fakeEngine(async () => {
           throw new Error("decoder exploded");
         }),
-      pickDevice: async () => "wasm",
       download: instantDownload,
     });
     const port = new FakePort();
@@ -229,7 +293,7 @@ describe("the engine worker host", () => {
       { type: "hello", loaded: null },
       { type: "transcribe-error", id: 1, message: "The speech engine is not loaded" },
     ]);
-    await handle({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     port.messages.length = 0;
     await handle({ type: "transcribe", id: 2, audio: new Float32Array(16).buffer });
     expect(port.messages).toEqual([{ type: "transcribe-error", id: 2, message: "decoder exploded" }]);
@@ -240,19 +304,18 @@ describe("the engine worker host", () => {
     const download = vi.fn(instantDownload);
     const host = createWorkerHost({
       loadEngine: async () => engine,
-      pickDevice: async () => "wasm",
       download,
       store: recordingStore(),
     });
     const port = new FakePort();
     const handle = host.connect(port);
-    await handle({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
     expect(engine.dispose).not.toHaveBeenCalled();
     expect(port.types()).not.toContain("unloaded");
     port.messages.length = 0;
-    await handle({ type: "load", engineId: SPEC.id, preferredDevice: null, assetBase: ASSET_BASE });
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     expect(download).toHaveBeenCalledTimes(1);
-    expect(port.messages).toEqual([{ type: "ready", engineId: SPEC.id, device: "wasm" }]);
+    expect(port.messages).toEqual([{ type: "ready", engineId: SPEC.id }]);
   });
 });

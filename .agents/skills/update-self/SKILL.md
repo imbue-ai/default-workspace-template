@@ -22,9 +22,9 @@ from Step 1 to teardown.
   questions reach the user mid-pass: an `--override` past the version ceiling
   (Step 2), and room for a gate once the licence is spent (Step 4). An update
   that cannot keep something they built ends the pass with a decision.
-- **The target is the release the Imbue Studio app driving this workspace was
-  built against**, and only that one. Never name a release above `ceiling`
-  that the user did not ask for by name, and never resolve a ref by hand.
+- **The target is the release this workspace's release channel is on**, and
+  only that one. Never name a release above `ceiling` that the user did not
+  ask for by name, and never resolve a ref by hand.
 - **Two copies of this skill run a pass.** Steps 1-2 run from the workspace's
   own. From Step 3 on, everything runs from the copy Step 2a stages at
   `data/.tasks/update-self/skill-at-target/.agents/skills/update-self`: read
@@ -101,7 +101,10 @@ A match is decided by rule, never by asking. `tk show <id>` names its holder
   way and end, recording nothing.
 - **Any other holder** is gone: read
   `.agents/shared/references/harden-contention.md`, then take its pass over,
-  or supersede it once its worker is gone too.
+  or supersede it once its worker is gone too. In a takeover the ticket you
+  assign to yourself is the open `update-self` one and the worker is
+  `update-self`; close the old lease as you would your own; and what the
+  worker last reported takes Steps 4 and 5 here.
 
 Then take it, and `tk start "$UPDATE_LEASE_ID"`:
 
@@ -223,6 +226,9 @@ what it printed (for an `error:` line, read `references/version-ceiling.md`,
 rest). If `exceeds_ceiling` is `true`, follow
 `references/version-ceiling.md` ("When Step 3a finds the target above the
 ceiling") before going on.
+
+**Then ask this workspace's machine for the software the release names**,
+before anything else: follow `references/asking-the-machine.md`.
 
 **Then bridge the workspace to the target's history**, fetching the tags
 again first, forced:

@@ -214,9 +214,15 @@ and builds live when any is missing or stale.
 
 That one command is the whole landing: it fast-forwards to the worker's
 branch, refreshes, rebuilds and restarts what the update changed, probes the
-workspace's health, and reverts the entire merge on any failure. It keeps its
-own run record and raises no "recently updated" notice
-(`--keep-rollback-point` is the careful flow's, not this one's).
+workspace's health, and reverts the entire merge on any failure. Once an
+update that re-synced the workspace venv has landed, it also rewrites the
+mngr-written files of every chat and background agent that is stopped then,
+the ones you paused included, so the resume below starts them on files that
+match the new mngr; a chat that something starts while it runs can be
+restarted by it. The running ones get theirs from Step 5c's restarts. Its
+`agent upgrade:` lines say what it did. It keeps its own run record and
+raises no "recently updated" notice (`--keep-rollback-point` is the careful
+flow's, not this one's).
 
 In short: `0` applied, `2` rolled back automatically, `3` emergency, `1` a
 precondition failed and nothing changed. Before you do anything else, read
@@ -224,6 +230,11 @@ the section for the code you got in
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/apply-exit-codes.md`,
 which says what the exit means and what its closing stderr lines ask for,
 then the same section of `apply-outcomes.md`, which says what this pass does.
+One exit 1 ends the pass instead of waiting: the apply asks the machine as
+SKILL.md Step 3a's `update-machine` does before it lands anything, and an
+`error:` saying the workspace's machine did not take the release's software
+has recorded the `STUCK` verdict (`apply-outcomes.md`, "The machine did not
+take its update").
 
 ## 6. Bring the chats back
 

@@ -6,6 +6,11 @@
  * input driver), a long press as a right click there (X touch has no second button and a context menu is what the
  * press is for), and a one-finger drag as a touch held and moved on the Screen, so a page scrolls under the finger
  * as on any phone; once the video is pinch-zoomed the drag pans the view instead (the Screen keeps its size).
+ *
+ * Above the keys the bar holds a text field the person can see, with Send and Paste. The field is the phone's own:
+ * its paste, its password picker and its autocorrect all work on what it shows, and nothing leaves it until it is
+ * submitted (Send, or the keyboard's Enter), when its text is typed on the Screen as key presses and it is cleared.
+ * Submitting it empty sends Enter. Paste reads the phone's clipboard at the tap and pastes it on the Screen.
  */
 
 import { PHONE_MEDIA_QUERY, TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
@@ -29,6 +34,8 @@ export interface MobileActions {
   touchBegin(clientX: number, clientY: number, pressure: number): boolean;
   touchMove(clientX: number, clientY: number, pressure: number): void;
   touchEnd(clientX: number, clientY: number, pressure: number): void;
+  /** Read the phone's clipboard and paste it on the Screen. Called inside the tap, which the read needs. */
+  pasteFromClipboard(): void;
 }
 
 const X_BUTTON_RIGHT = 3;
@@ -61,6 +68,9 @@ const NAMED_KEYSYMS: Record<string, number> = {
 
 export class MobileControls {
   readonly bar = document.createElement("div");
+  private readonly textRow = document.createElement("form");
+  private readonly textInput = document.createElement("input");
+  private readonly keyRow = document.createElement("div");
   private readonly keyboardInput = document.createElement("input");
   private readonly classifier = new GestureClassifier();
   private readonly latch: ModifierLatch;
@@ -88,6 +98,9 @@ export class MobileControls {
     this.latch = new ModifierLatch(keys);
     this.bar.className = "screen-mobile-bar";
     this.bar.dataset.screenMobileBar = "true";
+    this.buildTextRow();
+    this.keyRow.className = "screen-mobile-bar__row screen-mobile-bar__row--keys";
+    this.bar.append(this.textRow, this.keyRow);
     for (const [label, modifier] of [
       ["Ctrl", "ctrl"],
       ["Alt", "alt"],
@@ -119,7 +132,7 @@ export class MobileControls {
     this.keyboardInput.autocapitalize = "off";
     this.keyboardInput.autocomplete = "off";
     this.keyboardInput.spellcheck = false;
-    this.bar.append(this.keyboardInput);
+    this.keyRow.append(this.keyboardInput);
     this.wireKeyboardInput();
     this.wireStage();
   }
@@ -138,13 +151,67 @@ export class MobileControls {
     return this.transform;
   }
 
+  /** Whether an event's target is the visible text field, whose own paste and keys stay in it until it is sent. */
+  ownsTextEntry(target: EventTarget | null): boolean {
+    return target === this.textInput;
+  }
+
   private makeButton(label: string): HTMLButtonElement {
     const button = document.createElement("button");
+    button.type = "button";
     button.className = "screen-button screen-mobile-bar__key";
     button.textContent = label;
     button.setAttribute("aria-pressed", "false");
-    this.bar.append(button);
+    this.keyRow.append(button);
     return button;
+  }
+
+  private buildTextRow(): void {
+    this.textRow.className = "screen-mobile-bar__row screen-mobile-bar__row--text";
+    this.textRow.dataset.screenTextEntry = "true";
+    this.textRow.noValidate = true;
+    this.textInput.type = "text";
+    this.textInput.className = "screen-mobile-bar__text";
+    this.textInput.dataset.screenTextInput = "true";
+    this.textInput.placeholder = "Type or paste, then Send";
+    this.textInput.setAttribute("aria-label", "Text to type on the Screen");
+    this.textInput.enterKeyHint = "send";
+    // What is typed here is mostly names, passwords and codes: the phone leaves it as typed, and the person
+    // sees and corrects it before any of it is sent.
+    this.textInput.autocapitalize = "off";
+    this.textInput.setAttribute("autocorrect", "off");
+    this.textInput.spellcheck = false;
+    const send = document.createElement("button");
+    send.type = "submit";
+    send.className = "screen-button screen-button--primary screen-mobile-bar__action";
+    send.textContent = "Send";
+    send.dataset.screenTextSend = "true";
+    const paste = document.createElement("button");
+    paste.type = "button";
+    paste.className = "screen-button screen-mobile-bar__action";
+    paste.textContent = "Paste";
+    paste.title = "Paste this device's clipboard on the Screen";
+    paste.dataset.screenPaste = "true";
+    paste.addEventListener("click", () => this.actions.pasteFromClipboard());
+    this.textRow.append(this.textInput, send, paste);
+    this.textRow.addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.sendText();
+    });
+  }
+
+  /** Type the field's text on the Screen, one key press per character, and clear it; an empty field sends Enter.
+   *  While this viewer may not send input the text stays where it is. */
+  private sendText(): void {
+    if (!this.isEnabled) return;
+    const characters = Array.from(this.textInput.value);
+    if (characters.length === 0) {
+      this.latch.tap(XK_RETURN);
+    } else {
+      for (const character of characters) this.latch.tap(unicodeKeysym(character));
+    }
+    this.textInput.value = "";
+    this.syncModifierButtons();
   }
 
   private tapKey(keysym: number): void {

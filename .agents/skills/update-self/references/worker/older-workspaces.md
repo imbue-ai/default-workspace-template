@@ -16,6 +16,7 @@ Its value, and the release at which every item goes, are in the lead's
 - A shallow clone
 - Cron entries from before routines
 - Apps from before the app model
+- Apps from before app records
 - Python from before the packaged layout
 - A user app on the Screen's ports
 
@@ -62,6 +63,22 @@ it by hand for the two ranges `footprint-ranges` names.
 CLEANUP: remove this section, and its pointer in `worker/impact-analysis.md`,
 once no supported workspace holds an app without a manifest (a floor of
 minds-v0.5.1, and a fleet check).
+
+## Apps from before app records
+
+An app the workspace's agent built before apps had records (the test is item
+1 of `worker/validation.md`, "The workspace's apps") is converted with `uv
+run --no-sync app-install migrate <package>`, after its `--dry-run`, whose
+output goes in your report. `migrated` moved the app's routines into its
+directory and wrote its record, which lists what the app's manifest named
+under `[[references]]`, skills included; commit what it changed
+(`update-self: convert the <name> app`). `unconverted` changed nothing and
+lists why under `problems`: that app's follow-up, reported as
+`worker/validation.md` says.
+
+CLEANUP: remove this section and item 1 of `worker/validation.md`'s "The
+workspace's apps" once the floor reaches the first release whose pass
+carries this item: every workspace has then been through one.
 
 ## Python from before the packaged layout
 

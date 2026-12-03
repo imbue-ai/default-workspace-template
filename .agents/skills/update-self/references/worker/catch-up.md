@@ -56,6 +56,10 @@ your edits.
   in `data/.tasks/update-self/catchup-impacted.txt`, one stand-in file per
   line, as `impacted-paths.txt` does.
 - **Environment gate** when a manifest or lockfile changed in `$PRE..HEAD`.
+- **The workspace's apps** when `$PRE..HEAD` changes a file under
+  `system/apps/` or `system/config/apps/`: an app the workspace built or
+  changed since you branched is brought up to the new template as 4b brings
+  the rest, and what it cannot is reported under **App follow-ups**.
 - **Suites**: commit first, then run every printed line:
 
   ```bash
