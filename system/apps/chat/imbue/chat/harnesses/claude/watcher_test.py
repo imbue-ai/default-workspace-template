@@ -1639,8 +1639,8 @@ def test_a_session_gone_for_good_is_only_looked_for_at_its_expected_path_once_th
     tmp_path: Path, loguru_records: list[str]
 ) -> None:
     """Claude deletes a session it has not written to in its retention period while the agent's
-    history still names it. Scanning the projects tree for it on every due refresh, for as long as
-    the chat app runs, cost a chat's first load several walks of thousands of project dirs. Once a
+    history still names it. Scanning for it on every due refresh for as long as the chat app runs
+    would walk the whole projects tree, which can hold thousands of dirs, again and again. Once a
     scan at the ceiling misses, only the cheap expected-path check is left."""
     agent_state_dir = tmp_path / "agent_state"
     agent_state_dir.mkdir()
