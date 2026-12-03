@@ -329,6 +329,15 @@ in the scan that sees the row settle. A chat in the background (no page, a hidde
 or unfocused window, or a frame the chat root keeps loaded out of sight) is
 never read.
 
+Every `/events` read also carries `history_missing`: whether a segment read so
+far holds history that existed and is gone. For Claude that is a session the
+agent ran whose file a scan cannot find while mngr's raw copy
+(`logs/claude_transcript/events.jsonl` in the agent's state dir) holds it;
+Claude deletes a session file left unwritten past `cleanupPeriodDays`, and a
+session not written yet has no lines in the raw copy, so a new chat is never
+flagged. The page shows a strip above the transcript (in an empty chat, in
+place of the ready line) until a read reports it false.
+
 A handoff (`chat_handoffs.py`) is how a chat moves to another harness:
 `POST /api/chats/<chat-id>/handoff` with an `account_id` and the message typed
 for the new agent. The chat app stops the current agent's turn and hands its
