@@ -976,17 +976,29 @@ def test_a_declared_secrets_file_is_in_the_manifest_and_wraps_the_entry_point_in
     )
 
 
-def _import_scaffolded_runner(tmp_path: Path) -> ModuleType:
-    """Write a scaffolded runner.py into ``tmp_path`` and import it."""
-    source = scaffold_flask_lib._lib_runner(
+_HOUSE_ICON = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="216" height="216" viewBox="0 0 216 216" fill="none">'
+    '<rect width="216" height="216" rx="69.12" fill="#0B292B"/>'
+    '<path d="M70 40h76v136H70z" fill="#F5D6A0"/>'
+    "</svg>"
+)
+
+
+def _import_scaffolded_runner(tmp_path: Path, icon: str = _HOUSE_ICON) -> ModuleType:
+    """Write a scaffolded app into ``tmp_path`` with ``icon`` and import its runner."""
+    lib_dir = scaffold_flask_lib._write_lib(
+        tmp_path,
         "inbox-status",
-        "inbox_status",
         "inbox status dashboard",
         "inbox status dashboard",
+        [],
+        icon,
+        None,
+        [],
     )
-    runner = tmp_path / "runner.py"
-    runner.write_text(source)
-    spec = importlib.util.spec_from_file_location("scaffolded_runner", runner)
+    spec = importlib.util.spec_from_file_location(
+        "scaffolded_runner", lib_dir / "src/inbox_status/runner.py"
+    )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -1073,33 +1085,9 @@ def test_the_runner_serves_its_page_with_no_shell_to_fetch_the_modules_from(
 
 
 # An icon to the house style (docs/system/app-icons.md): a rounded tile of one colour and a glyph of another.
-_HOUSE_ICON = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="216" height="216" viewBox="0 0 216 216" fill="none">'
-    '<rect width="216" height="216" rx="69.12" fill="#0B292B"/>'
-    '<path d="M70 40h76v136H70z" fill="#F5D6A0"/>'
-    "</svg>"
-)
-
-
 def _scaffolded_app_client(tmp_path: Path, icon: str) -> FlaskClient:
-    """A test client of the runner the scaffold writes, imported from the app directory it writes with ``icon``."""
-    lib_dir = scaffold_flask_lib._write_lib(
-        tmp_path,
-        "inbox-status",
-        "inbox status dashboard",
-        "Inbox status",
-        [],
-        icon,
-        None,
-        [],
-    )
-    spec = importlib.util.spec_from_file_location(
-        "scaffolded_app_runner", lib_dir / "src/inbox_status/runner.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.app.test_client()
+    """A test client of the runner the scaffold writes, in an app directory it writes with ``icon``."""
+    return _import_scaffolded_runner(tmp_path, icon).app.test_client()
 
 
 def test_the_runner_serves_a_web_manifest_that_installs_the_app_standalone(
@@ -1115,8 +1103,8 @@ def test_the_runner_serves_a_web_manifest_that_installs_the_app_standalone(
     manifest = json.loads(response.data)
     assert (manifest["id"], manifest["start_url"], manifest["scope"]) == ("/", "/", "/")
     assert (manifest["name"], manifest["short_name"]) == (
-        "Inbox status",
-        "Inbox status",
+        "inbox status dashboard",
+        "inbox status dashboard",
     )
     assert manifest["display"] == "standalone"
     assert "display_override" not in manifest
