@@ -1,6 +1,16 @@
 """Tests for the chat app's entry point: the CLI args and the state they build."""
 
+import importlib.metadata
+import json
+import subprocess
+import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Final
+
+import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import FastModeMode
@@ -77,3 +87,67 @@ def test_chat_writes_land_in_the_configured_data_dir(tmp_path: Path) -> None:
         assert (tmp_path / "scratch" / SECRET_REQUESTS_DIRNAME / f"{filed.request.request_id}.json").exists()
     finally:
         state.shutdown()
+
+
+# Standard library modules sys.stdlib_module_names leaves out: sysconfig's build data, named for the platform
+_UNLISTED_STANDARD_LIBRARY_PREFIX: Final = "_sysconfigdata_"
+
+
+def _modules_loaded_by_importing(modules: Sequence[str]) -> set[str]:
+    """The modules a fresh interpreter loads to import ``modules``."""
+    source = (
+        "import json, sys\nbefore = set(sys.modules)\n"
+        + "".join(f"import {module}\n" for module in modules)
+        + "print(json.dumps(sorted(set(sys.modules) - before)))\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", source], capture_output=True, text=True, check=True, timeout=60
+    )
+    return set(json.loads(completed.stdout))
+
+
+def _third_party_top_levels(modules: set[str]) -> set[str]:
+    return {
+        top_level
+        for top_level in (module.partition(".")[0] for module in modules)
+        if top_level not in sys.stdlib_module_names and not top_level.startswith(_UNLISTED_STANDARD_LIBRARY_PREFIX)
+    }
+
+
+def _distribution_closure(distribution: str) -> set[str]:
+    """``distribution`` and every distribution it requires, directly or through another, with no extras."""
+    closure: set[str] = set()
+    pending = [canonicalize_name(distribution)]
+    while pending:
+        name = pending.pop()
+        if name in closure:
+            continue
+        closure.add(name)
+        requirements = [Requirement(text) for text in importlib.metadata.requires(name) or []]
+        pending.extend(
+            canonicalize_name(requirement.name)
+            for requirement in requirements
+            if requirement.marker is None or requirement.marker.evaluate({"extra": ""})
+        )
+    return closure
+
+
+@pytest.mark.timeout(60)
+def test_the_ai_library_brings_no_third_party_package_into_the_chats_start_beyond_pydantic() -> None:
+    at_start = _modules_loaded_by_importing(["imbue.chat.main"])
+    library_modules = sorted(module for module in at_start if module.partition(".")[0] == "ai_integration")
+    loaded_by_library = _modules_loaded_by_importing(library_modules)
+    distributions_by_module = importlib.metadata.packages_distributions()
+    pydantic_closure = _distribution_closure("pydantic")
+
+    assert {"ai_integration.claude_p", "ai_integration.codex_exec"} <= set(library_modules)
+    assert "pydantic" in at_start
+    assert {"litellm", "openai"} & _third_party_top_levels(at_start) == set()
+    assert (
+        sorted(
+            module
+            for module in _third_party_top_levels(loaded_by_library) - {"ai_integration"}
+            if not {canonicalize_name(owner) for owner in distributions_by_module.get(module, [])} & pydantic_closure
+        )
+        == []
+    )
