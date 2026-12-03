@@ -385,7 +385,9 @@ step again, keeping the pre-minted id so a successor an earlier attempt made is
 adopted rather than made twice. A retry may name another account until the
 successor is the chat's own agent; after that only the account it moved to. The
 event fan-out and the SSE streams are keyed by chat id, so an open page follows
-the chat through the switch and sees the node live. The summaries and prompts live
+the chat through the switch and sees the node live. A successor's events reach
+the stream only once the record lists it: the switch's marker, then what the
+successor wrote meanwhile, in the order a read of the chat has them. The summaries and prompts live
 beside the record under `data/.apps/chat/chats/<chat-id>/`.
 
 A rebind (`chat_rebinds.py`) is how a chat changes account on its own harness
@@ -458,8 +460,8 @@ marker carries `recurrence_start`, `{"recurrence": <number>, "started_at":
 <ISO 8601>}`, and the page draws a divider across the conversation, "Recurrence
 3" and the time it began in the user's locale
 (`frontend/src/views/recurrence-divider.ts`). The app decides where, from the
-labels of the chat's agents (`chat_transcript.py`), for a read and for the live
-broadcast as the next agent is adopted: walking the agents in order and
+labels of the chat's agents (`chat_transcript.py`), as it reads the chat, and an
+open page gets that read from the marker on as the next agent is adopted: walking the agents in order and
 carrying the recurrence id forward, an agent whose `recurrence_id` differs
 from the one carried begins a recurrence, numbered from its own
 `recurrence_seq` and timed from the start of its entry in the record, which is
