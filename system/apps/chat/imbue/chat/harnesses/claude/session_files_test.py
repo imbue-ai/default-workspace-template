@@ -6,7 +6,6 @@ import pytest
 from imbue.chat.harnesses.claude.session_files import MissingSessionScanSchedule
 from imbue.chat.harnesses.claude.session_files import claude_session_ids
 from imbue.chat.harnesses.claude.session_files import expected_session_file
-from imbue.chat.harnesses.claude.session_files import find_session_file
 from imbue.chat.harnesses.claude.session_files import find_session_files
 from imbue.chat.harnesses.claude.session_files import move_claude_sessions
 from imbue.mngr.primitives import AgentId
@@ -104,15 +103,8 @@ def test_a_work_dir_reached_through_a_symlink_finds_the_session_claude_filed_und
     assert expected_session_file(tmp_path / "config" / "projects", session_id, str(linked_work_dir)) == session_file
 
 
-def test_the_scan_finds_a_session_in_any_project_dir(tmp_path: Path) -> None:
-    for index in range(5):
-        _session(tmp_path / "config", f"-some-other-project-{index}", uuid4().hex)
-    session_id = uuid4().hex
-    session_file = _session(tmp_path / "config", "-where-claude-filed-it", session_id)
-
-    assert find_session_file(tmp_path / "config" / "projects", session_id) == session_file
-    assert find_session_file(tmp_path / "config" / "projects", uuid4().hex) is None
-    assert find_session_file(tmp_path / "missing-config" / "projects", session_id) is None
+def test_the_scan_finds_nothing_in_a_config_dir_with_no_projects_tree(tmp_path: Path) -> None:
+    assert find_session_files(tmp_path / "missing-config" / "projects", [uuid4().hex]) == {}
 
 
 @pytest.mark.parametrize("found_count", [1, 2, 4])

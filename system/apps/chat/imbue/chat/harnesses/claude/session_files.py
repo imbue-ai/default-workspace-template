@@ -65,8 +65,9 @@ def move_claude_sessions(session_ids: tuple[str, ...], source_config_dir: Path, 
     if not source_projects.is_dir():
         return []
     moved: list[Path] = []
+    session_file_by_id = find_session_files(source_projects, session_ids)
     for session_id in session_ids:
-        session_file = find_session_file(source_projects, session_id)
+        session_file = session_file_by_id.get(session_id)
         if session_file is None:
             continue
         relative_dir = session_file.parent.relative_to(source_projects)
@@ -96,11 +97,6 @@ def expected_session_file(projects_dir: Path, session_id: str, work_dir: str) ->
         if candidate.is_file():
             return candidate
     return None
-
-
-def find_session_file(projects_dir: Path, session_id: str) -> Path | None:
-    """The session's main file under a config dir's ``projects/`` tree, wherever claude filed it, or None."""
-    return find_session_files(projects_dir, (session_id,)).get(session_id)
 
 
 def find_session_files(projects_dir: Path, session_ids: Collection[str]) -> dict[str, Path]:
