@@ -398,9 +398,10 @@ worktree of this same repo rather than ending the pass with the report only
 in yours.
 
 A `done` is delivered once, from a clean worktree: before the copy, commit or
-delete whatever `git status --porcelain` prints. The lead acts on the copy as
-soon as it lands, so leave your branch and the report as they are after it,
-until the lead writes back.
+delete whatever `git status --porcelain` prints. A change you commit there is
+an edit of yours, so 4b and 4c run over it before you report. The lead acts
+on the copy as soon as it lands, so leave your branch and the report as they
+are after it, until the lead writes back.
 
 Valid `name:` values:
 
