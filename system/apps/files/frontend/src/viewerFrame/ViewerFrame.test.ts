@@ -39,15 +39,18 @@ function said(source: MessageEventSource | null, data: unknown): void {
   window.dispatchEvent(new MessageEvent("message", { data, source }));
 }
 
-/** Boot the frame as its bootstrap does, and answer the port the viewer's code came with. */
-async function booted(frame: HTMLIFrameElement, handed: ReturnType<typeof mountedFrame>["handed"]) {
+/** Say, as the frame's bootstrap does, that it is listening; answer what it is handed in that same task, and the port
+ *  it is handed, with all that comes on that port kept. */
+function booted(frame: HTMLIFrameElement, handed: ReturnType<typeof mountedFrame>["handed"]) {
   said(frame.contentWindow, { type: "booted" });
-  await vi.waitFor(() => expect(handed).toHaveBeenCalled());
+  expect(handed).toHaveBeenCalledTimes(1);
   const [message, targetOrigin, transfer] = handed.mock.calls[0] as unknown as [unknown, string, Transferable[]];
   const port = transfer[0];
-  if (!(port instanceof MessagePort)) throw new Error("the viewer's code came with no port");
+  if (!(port instanceof MessagePort)) throw new Error("the bootstrap was handed no port");
   ports.push(port);
-  return { message, targetOrigin, transfer, port };
+  const heard: unknown[] = [];
+  port.onmessage = (event: MessageEvent) => heard.push(event.data);
+  return { message, targetOrigin, transfer, port, heard };
 }
 
 describe("a viewer frame", () => {
@@ -71,18 +74,19 @@ describe("a viewer frame", () => {
     expect(nonceOf(mountedFrame().frame)).not.toBe(nonceOf(mountedFrame().frame));
   });
 
-  it("hands its bootstrap the viewer's code, with the one port the viewer and the page talk on", async () => {
+  it("hands its bootstrap a port the moment it is listening, and the viewer's code on that port", async () => {
     const { viewer, frame, handed } = mountedFrame();
-    const { message, targetOrigin, transfer } = await booted(frame, handed);
-    expect(message).toEqual({ type: "code", code: "viewer code" });
+    const { message, targetOrigin, transfer, heard } = booted(frame, handed);
+    expect(message).toEqual({ type: "port" });
     expect(targetOrigin).toBe("*");
     expect(transfer).toHaveLength(1);
+    await vi.waitFor(() => expect(heard).toEqual([{ type: "code", code: "viewer code" }]));
     viewer.dispose();
   });
 
   it("hears the viewer on its port, and nothing the frame says outside it once booted", async () => {
     const { viewer, frame, handed, onMessage } = mountedFrame();
-    const { port } = await booted(frame, handed);
+    const { port } = booted(frame, handed);
     port.postMessage({ type: "ready" });
     await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith({ type: "ready" }));
     said(frame.contentWindow, { type: "ready", from: "the frame's window" });
@@ -104,26 +108,27 @@ describe("a viewer frame", () => {
   it("posts to the viewer on its port, and nothing before the viewer has one", async () => {
     const { viewer, frame, handed } = mountedFrame();
     viewer.post({ type: "early" });
-    const { port } = await booted(frame, handed);
-    const heard = vi.fn();
-    port.onmessage = (event: MessageEvent) => heard(event.data);
+    const { heard } = booted(frame, handed);
+    await vi.waitFor(() => expect(heard).toContainEqual({ type: "code", code: "viewer code" }));
     viewer.post({ type: "open" });
-    await vi.waitFor(() => expect(heard).toHaveBeenCalledWith({ type: "open" }));
-    expect(heard).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(heard).toContainEqual({ type: "open" }));
+    expect(heard).toEqual([{ type: "code", code: "viewer code" }, { type: "open" }]);
     viewer.dispose();
   });
 
-  it("says when the viewer's code cannot be loaded, and hands the frame nothing", async () => {
+  it("says when the viewer's code cannot be loaded, and sends the frame no code", async () => {
     const failure = new Error("Couldn't load the viewer: gone");
-    const { frame, handed, onCodeFailed } = mountedFrame({ loadCode: async () => Promise.reject(failure) });
-    said(frame.contentWindow, { type: "booted" });
+    const { viewer, frame, handed, onCodeFailed } = mountedFrame({ loadCode: async () => Promise.reject(failure) });
+    const { heard } = booted(frame, handed);
     await vi.waitFor(() => expect(onCodeFailed).toHaveBeenCalledWith(failure));
-    expect(handed).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(heard).toEqual([]);
+    viewer.dispose();
   });
 
   it("takes a second document in its frame as the viewer's leaving, and hears its port no more", async () => {
     const { frame, handed, seen, onMessage, onLeft } = mountedFrame();
-    const { port } = await booted(frame, handed);
+    const { port } = booted(frame, handed);
     await vi.waitFor(() => expect(seen.loads).toBe(1));
     expect(onLeft).not.toHaveBeenCalled();
     frame.dispatchEvent(new Event("load"));
@@ -135,7 +140,7 @@ describe("a viewer frame", () => {
 
   it("hears nothing once disposed", async () => {
     const { viewer, frame, handed, onMessage } = mountedFrame();
-    const { port } = await booted(frame, handed);
+    const { port } = booted(frame, handed);
     viewer.dispose();
     port.postMessage({ type: "ready" });
     await new Promise((resolve) => setTimeout(resolve, 20));

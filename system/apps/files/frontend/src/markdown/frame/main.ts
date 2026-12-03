@@ -115,7 +115,4 @@ function onLinkClick(event: MouseEvent): void {
 document.addEventListener("click", onLinkClick, true);
 document.addEventListener("auxclick", onLinkClick, true);
 
-// A file dropped here would load in the frame in place of the viewer.
-for (const type of ["dragover", "drop"]) document.addEventListener(type, (event) => event.preventDefault());
-
 post({ type: "ready" });

@@ -4,10 +4,10 @@
  *
  * The page sandboxes the frame with `allow-scripts` alone, so it has no origin: no cookies, no storage, and no reach
  * into the Files page or the Files API. Its policy lets it reach no network at all, so the page hands it everything by
- * message, starting with the viewer's code, which the one inline script below runs from a `blob:` URL. The code comes
- * with one end of a message channel, which the script leaves where the viewer finds it (`pagePort.ts`): from then on
- * the viewer and the page talk on that channel alone, and it dies with this document. A viewer adds to the policy
- * only what its own code needs (`FramePolicyAdditions`).
+ * message. The one inline script below says it is listening, takes the one end of a message channel the page hands
+ * it at once, and leaves that where the viewer finds it (`pagePort.ts`); the viewer's code comes on that channel, and
+ * the script runs it from a `blob:` URL. From then on the viewer and the page talk on that channel alone, and it dies
+ * with this document. A viewer adds to the policy only what its own code needs (`FramePolicyAdditions`).
  */
 
 /** What a viewer adds to the policy every viewer frame carries. */
@@ -29,18 +29,26 @@ export function framePolicyOf(nonce: string, additions: FramePolicyAdditions = {
   ].join("; ");
 }
 
-/** Say it is listening, then run the viewer's code once the page sends it (`{ type: "code" }`), leaving the port it
- *  came with on the frame's global object as `pagePort`. */
+/** Take no drop (a file or link dropped on a frame loads in the viewer's place), say it is listening, take the port
+ *  the page hands it (`{ type: "port" }`) as the frame global `pagePort`, and run the viewer's code once it comes on
+ *  that port (`{ type: "code" }`). */
 const BOOTSTRAP = `
+for (const type of ["dragover", "drop"]) addEventListener(type, (event) => event.preventDefault());
 addEventListener("message", function boot(event) {
   const data = event.data;
   if (event.source !== parent || event.ports.length !== 1) return;
-  if (data === null || typeof data !== "object" || data.type !== "code") return;
+  if (data === null || typeof data !== "object" || data.type !== "port") return;
   removeEventListener("message", boot);
-  self.pagePort = event.ports[0];
-  const script = document.createElement("script");
-  script.src = URL.createObjectURL(new Blob([data.code], { type: "text/javascript" }));
-  document.head.append(script);
+  const port = event.ports[0];
+  self.pagePort = port;
+  port.onmessage = (portEvent) => {
+    const code = portEvent.data;
+    if (code === null || typeof code !== "object" || code.type !== "code") return;
+    port.onmessage = null;
+    const script = document.createElement("script");
+    script.src = URL.createObjectURL(new Blob([code.code], { type: "text/javascript" }));
+    document.head.append(script);
+  };
 });
 parent.postMessage({ type: "booted" }, "*");
 `;

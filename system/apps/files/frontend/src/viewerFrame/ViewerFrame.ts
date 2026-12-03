@@ -2,11 +2,12 @@
  * The page's side of a viewer frame: the frame a file's view page draws a file in, sandboxed with `allow-scripts`
  * alone and given its document (`frameDocument.ts`) before that loads, and the page's one line to it.
  *
- * The frame's window is heard once, for its bootstrap's word that it is listening. The bootstrap is then handed the
- * viewer's code with one end of a message channel, and the viewer and the page talk on that channel alone: the
- * frame's window is never heard again, and the channel dies with the frame's document. So a document that takes the
- * viewer's place (a link or a script took the frame elsewhere) can neither ask the page for anything nor be sent
- * anything, however it times its load, and once the frame loads a second document the page closes its end too.
+ * The frame's window is heard once, for its bootstrap's word that it is listening, and in that same task the
+ * bootstrap is handed one end of a message channel, while the frame can hold nothing but the document the page gave
+ * it. The viewer's code then comes on that channel, and the viewer and the page talk on it alone: the frame's window
+ * is never heard again, and the channel dies with the frame's document. So a document that takes the viewer's place
+ * (a link or a script took the frame elsewhere) can neither ask the page for anything nor be sent anything, however
+ * it times its load, and once the frame loads a second document the page closes its end too.
  *
  * What the viewer says is handed on unread: anything the frame runs may have said it, so each viewer reads it as a
  * stranger's.
@@ -21,7 +22,7 @@ export interface ViewerFrameOptions {
   className: string;
   /** The frame's policy, for the nonce its bootstrap is admitted by (`framePolicyOf`). */
   policyOf(nonce: string): string;
-  /** The text of the viewer's code, which the frame's bootstrap runs. */
+  /** The text of the viewer's code, which the frame's bootstrap runs once it comes on the channel. */
   loadCode(): Promise<string>;
   onMessage(data: unknown): void;
   /** The viewer's code could not be loaded. */
@@ -36,16 +37,22 @@ function randomNonce(): string {
 
 export class ViewerFrame {
   private frame: HTMLIFrameElement | null = null;
-  /** The page's end of the frame's channel, once the bootstrap has been handed the other with the viewer's code. */
+  /** The page's end of the frame's channel, once the bootstrap has been handed the other. */
   private port: MessagePort | null = null;
+  /** Whether the bootstrap has been heard: it is heard once, and the frame's window never after. */
   private isBooted = false;
 
   private readonly hearBootstrap = (event: MessageEvent): void => {
-    if (this.isBooted || this.frame === null || event.source !== this.frame.contentWindow) return;
+    const frameWindow = this.frame?.contentWindow ?? null;
+    if (this.isBooted || frameWindow === null || event.source !== frameWindow) return;
     const data: unknown = event.data;
     if (data === null || typeof data !== "object" || (data as Record<string, unknown>).type !== "booted") return;
     this.isBooted = true;
-    void this.boot(this.frame);
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (portEvent: MessageEvent) => this.options.onMessage(portEvent.data);
+    this.port = channel.port1;
+    frameWindow.postMessage({ type: "port" }, "*", [channel.port2]);
+    void this.sendCode();
   };
 
   constructor(private readonly options: ViewerFrameOptions) {
@@ -89,8 +96,8 @@ export class ViewerFrame {
     window.removeEventListener("message", this.hearBootstrap);
   }
 
-  /** Hand the frame's bootstrap the viewer's code and the viewer's end of a new channel. */
-  private async boot(frame: HTMLIFrameElement): Promise<void> {
+  /** Send the viewer's code on the channel, for the bootstrap to run. */
+  private async sendCode(): Promise<void> {
     let code: string;
     try {
       code = await this.options.loadCode();
@@ -98,11 +105,7 @@ export class ViewerFrame {
       this.options.onCodeFailed(error);
       return;
     }
-    if (this.frame !== frame || frame.contentWindow === null) return;
-    const channel = new MessageChannel();
-    channel.port1.onmessage = (event: MessageEvent) => this.options.onMessage(event.data);
-    this.port = channel.port1;
-    frame.contentWindow.postMessage({ type: "code", code }, "*", [channel.port2]);
+    this.port?.postMessage({ type: "code", code });
   }
 
   private closePort(): void {

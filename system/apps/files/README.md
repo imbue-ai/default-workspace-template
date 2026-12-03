@@ -210,11 +210,13 @@ the Files origin can change the whole workspace, so PDF.js runs in a viewer fram
 (`frontend/src/viewerFrame/`): sandboxed with `allow-scripts` alone, which has no
 origin, under a policy that reaches no network (`viewerFrame/frameDocument.ts`, with
 what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript.
-The frame's bootstrap is handed the viewer's code with one end of a message
-channel, and from then on the viewer and the page talk on that channel alone
-(`viewerFrame/ViewerFrame.ts`): it dies with the frame's document, so a document
-that took the viewer's place could neither ask the page for anything nor be sent
-anything. The
+The frame's bootstrap is handed one end of a message channel the moment it says it
+is listening, while the frame can hold nothing but the document the page gave it;
+the viewer's code comes on that channel, and from then on the viewer and the page
+talk on it alone (`viewerFrame/ViewerFrame.ts`). It dies with the frame's document,
+so a document that took the viewer's place could neither ask the page for anything
+nor be sent anything; and the bootstrap takes no drop, which would load in the
+viewer's place. The
 page alone talks to the server (`session.ts`): it reads the file in ranges
 (`ranges.ts`: its length from the first answer's `Content-Range`, each later range
 of that same version, by `If-Range`), so a large PDF's first page shows without
