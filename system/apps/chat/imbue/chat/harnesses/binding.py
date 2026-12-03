@@ -1,4 +1,5 @@
-"""Which account an agent runs under, and which harnesses a chat may change account on in place.
+"""Which account an agent runs under, which harnesses a chat may change account on in place, and the
+boot pass that brings every account's harness settings up to date.
 
 How a harness binds an agent to that account (the create's arguments, the rebind's edit) is
 the harness's own ``AccountBinding`` (``account_binding``), registered on its ``HarnessSpec``.
