@@ -278,8 +278,9 @@ broken" without checking the events log.
 
 ## Two gotchas specific to this crossing
 
-- **The AI-integration helper moved *and* changed shape.** `claude_p.py` now lives
-  at `.agents/skills/use-ai-integration/python/use_ai_integration_skill/claude_p.py`. More importantly,
+- **The AI-integration helper moved *and* changed shape.** `claude_p.py` is now
+  part of the `model_calls` library, at `system/libs/model_calls/src/model_calls/claude_p.py`
+  (`use_ai_integration_skill.claude_p` re-exports its names). More importantly,
   credentials now resolve through `read_workspace_ai_credentials()` -- the
   `data/.secrets/anthropic.env` snapshot first, then the Claude account's settings,
   then the process env -- rather than from the process environment. A migrated call
