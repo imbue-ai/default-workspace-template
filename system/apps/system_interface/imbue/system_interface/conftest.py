@@ -14,10 +14,16 @@ import pytest
 from flask import Flask
 from flask.testing import FlaskClient
 from loguru import logger as loguru_logger
+from onboarding_activity.markers import MARKER_DIR_ENV
 from playwright.sync_api import Browser
 from playwright.sync_api import BrowserType
 from playwright.sync_api import Playwright
 from playwright.sync_api import sync_playwright
+from workspace_backup_setup.testing import FAKE_RESTIC_CONTROL_DIR_ENV
+from workspace_backup_setup.testing import install_fake_restic
+from workspace_backup_setup.testing import path_with_fake_restic_first
+from workspace_update_control.testing import StagedUpdateWorkspace
+from workspace_update_control.testing import stage_update_workspace
 
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_announcements import AppAnnouncementWriter
@@ -36,12 +42,12 @@ from imbue.system_interface.testing import PIPELINE_SEEDED_APP_NAME
 from imbue.system_interface.testing import PIPELINE_STUB_APP_NAME
 from imbue.system_interface.testing import PipelineHarness
 from imbue.system_interface.testing import build_test_state
-from imbue.system_interface.testing import find_free_port
 from imbue.system_interface.testing import is_server_answering
+from imbue.system_interface.testing import listening_loopback_socket
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.testing import stand_in_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
-from imbue.system_interface.wsgi import make_threaded_server
+from imbue.system_interface.wsgi import make_threaded_server_on
 
 
 @pytest.fixture(autouse=True)
@@ -56,8 +62,11 @@ def _isolate_system_interface_tests(
     ``refresh_workspace_view.py``) post to the shell ``MINDS_WORKSPACE_SERVER_URL`` names, which
     would be the workspace's real one. A port nothing listens on refuses them at once; the
     pipeline and e2e tests serve a shell of their own and point at it.
+
+    The onboarding markers the shell sets go to the checkout's own ``data/`` otherwise.
     """
     monkeypatch.setenv("MINDS_APPS_FILE", str(tmp_path_factory.mktemp("minds-registry") / "apps.toml"))
+    monkeypatch.setenv(MARKER_DIR_ENV, str(tmp_path_factory.mktemp("onboarding-activity")))
     monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", "http://127.0.0.1:1")
 
 
@@ -242,6 +251,41 @@ def broadcaster() -> WebSocketBroadcaster:
 
 
 @pytest.fixture
+def staged_update_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StagedUpdateWorkspace:
+    """A workspace an update can run in, which is the working directory, with its tools stubbed on PATH."""
+    return stage_update_workspace(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def update_workspace_app(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, staged_update_workspace: StagedUpdateWorkspace
+) -> Flask:
+    """The shell app serving the staged update workspace: its root, its observer's events file, and its stand-in
+    for the cron daemon's drop-in directory."""
+    state = build_test_state(
+        broadcaster=broadcaster,
+        shell_state_directory=tmp_path / "state",
+        inventory=build_inventory(write_two_app_registry(tmp_path), broadcaster),
+        repo_root=staged_update_workspace.root,
+        static_directory=tmp_path / "static",
+        agent_events_path=staged_update_workspace.events_path,
+    )
+    state.live_cron_directory = staged_update_workspace.live_cron_dir
+    return create_application(state)
+
+
+@pytest.fixture
+def fake_restic_control(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A stand-in ``restic`` first on PATH for the backup routes; the directory its mode, calls and release files
+    live in."""
+    control_directory = tmp_path / "restic-control"
+    install_fake_restic(tmp_path / "bin", control_directory)
+    monkeypatch.setenv("PATH", path_with_fake_restic_first(tmp_path / "bin"))
+    monkeypatch.setenv(FAKE_RESTIC_CONTROL_DIR_ENV, str(control_directory))
+    return control_directory
+
+
+@pytest.fixture
 def listening_port() -> Iterator[int]:
     """A loopback port with a live listener behind it, for TCP liveness probes."""
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -330,9 +374,12 @@ def layout_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[
     registry_path = tmp_path / "apps.toml"
     monkeypatch.setenv("MINDS_APPS_FILE", str(registry_path))
 
-    with serve_app(stand_in_app()) as seeded, serve_app(stand_in_app()) as stub:
-        # Reserved only once both stand-ins are bound, or one of their ephemeral binds can take the freed port.
-        port = find_free_port()
+    with (
+        serve_app(stand_in_app()) as seeded,
+        serve_app(stand_in_app()) as stub,
+        listening_loopback_socket() as listener,
+    ):
+        port = listener.getsockname()[1]
         base_url = f"http://127.0.0.1:{port}"
         monkeypatch.setenv("MINDS_WORKSPACE_SERVER_URL", base_url)
         write_registry(
@@ -352,7 +399,7 @@ def layout_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[
         state = build_test_state(config=config, broadcaster=broadcaster, shell_state_directory=tmp_path / "shell")
         app = create_application(state)
 
-        server = make_threaded_server("127.0.0.1", port, app)
+        server = make_threaded_server_on(listener, app)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:

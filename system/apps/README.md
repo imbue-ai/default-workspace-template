@@ -15,8 +15,9 @@ Built-in apps:
   follows the workspace's agent observer (the `agent-observer` program, one
   `mngr observe` per workspace), serves the chat pages and their API on port
   8010, and owns the provider accounts. Its frontend, the shell's, the
-  Getting Started app's and Files' are builds of one npm workspace (`system/package.json`)
-  sharing the `system/libs/workspace_ui` library.
+  Getting Started app's, the Onboarding checklist's and Files' are builds of
+  one npm workspace (`system/package.json`) sharing the
+  `system/libs/workspace_ui` library.
 - `getting_started/` - The Getting Started page: the "Start something" intents
   and the "Start from a template" shelves (the published template catalog it
   fetches from `SYSTEM_INTERFACE_TEMPLATE_CATALOG_URL`, see `catalog/README.md`),
@@ -25,6 +26,13 @@ Built-in apps:
   first desktop for the first client that connects, and remembers having done
   so under `data/.state/getting-started/`. Served on port 8030 by the
   `getting-started` package.
+- `onboarding_checklist/` - The Onboarding checklist: the four things worth
+  trying in a new workspace on one small page, the done ones checked (read
+  from the `onboarding_activity` library, `system/libs/onboarding_activity/`),
+  each showing where it is when clicked. In the launcher, with no desktop
+  shortcut (`seeds_shortcuts = false`); the desktop's tour opens it as it ends,
+  by the message type its manifest registers. Served on port 8070 by the
+  `onboarding-checklist` package; it stores nothing.
 - `terminal/` - The terminal (ttyd over the web), including its named
   persistent sessions; a Python package with two entry points: `terminal-app`
   serves the wrapper pages (each frames one session's ttyd page) over the
@@ -65,7 +73,8 @@ Built-in apps:
 
 Every app describes itself in an `app.toml` manifest beside its code: its
 registered name, the display name users see, its icon, the launch paths the
-desktop opens windows at, its memory-shedding `priority`, whether it is `critical`, whether it
+desktop opens windows at, whether a desktop is given its shortcuts by itself
+(`seeds_shortcuts`), its memory-shedding `priority`, whether it is `critical`, whether it
 stops once no window shows it (`stop_when_no_windows`), whether its pages
 listen to the microphone (`uses_microphone`), and the
 supervisord `program` that runs it (the schema is the `app_manifest` library
@@ -74,12 +83,12 @@ in its own `system/supervisord.conf.d/<name>.conf`) that registers the manifest
 and the app's port via `system/scripts/forward_port.py --manifest`, from its
 program line or from inside its entry point once its socket is bound, and then
 runs the app. Every built-in app's Flask app installs the request guard ahead of
-its routes (`app_schema.request_guard`, over `workspace_layout.identity`): the
+its routes (`imbue.app_sdk.request_guard`, over `imbue.app_sdk.identity`, both in the app SDK): the
 workspace's own browser is on loopback too, so a request it marks as a page of
 another origin's is refused, and a request with no `X-Imbue-Identity` header is
 the owner's only from loopback under a loopback `Host`.
 
-A manifest may also declare what belongs to the app *outside* its own folder.
+A built-in app's manifest may also declare what belongs to the app *outside* its own folder.
 `[[references]]` lists literal repo-root-relative files and directories the app
 owns -- a skill that drives it, a script that launches it, a doc that describes
 it -- each with an optional one-line `note` saying which of the app's surfaces
@@ -95,7 +104,11 @@ with the app's directory and the supervisord blocks that run it, these make up
 the app's footprint, which `app-manifest footprint <manifest>` writes out as a
 scope file; `app-manifest references --for-path <path>` runs the lookup the
 other way, from an owned path back to the app that claims it. Registration
-ignores both tables, so a stale reference can never stop the app.
+ignores both tables, so a stale reference can never stop the app. An app with a
+record (below) declares neither `[[references]]` nor `[wiring]`: what else in
+the workspace uses it is listed in its record, its background programs are
+`[[services]]` in its manifest, and its `[scope] exclude` globs are relative to
+its own directory.
 
 The built-in apps run from the workspace venv: each is named in the root
 `pyproject.toml`'s `[tool.uv.workspace] members` and is also a root dependency
@@ -113,6 +126,16 @@ that syncs its own project with `--locked` before it execs from its own
 `.venv/bin`. A dependency it adds changes only its own lock, so it can never move
 the chat's or another app's versions. The build-app scaffold sets this up, and
 `.agents/shared/references/running-python.md` has the rules.
+
+Such an app, and one installed from someone else's repository, has a record,
+`system/config/apps/<name>.toml`, which is what tells it from a built-in app.
+Everything it owns is inside its directory: its code, the skills it carries
+(`skills/`), its routines (`routines/`), and its environment units (`env.d/`).
+The files the workspace needs for it elsewhere are generated from its manifest
+and its record by the `app-install` command, and never edited: one program
+file per program under `system/supervisord.conf.d/`, which passes the app its
+port in its environment, and a link under `.agents/skills/` to each skill it
+carries. `system/libs/app_install/README.md` describes the command.
 
 An app that needs a continuously running background component keeps that
 service's code in its own folder here, named `<app>-<role>` in supervisord;
