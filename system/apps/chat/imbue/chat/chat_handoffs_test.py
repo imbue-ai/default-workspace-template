@@ -52,7 +52,6 @@ from imbue.chat.chat_handoffs import summary_request_message
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
-from imbue.chat.chat_transcript import AGENT_SWITCH_EVENT_TYPE
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.models import ActivityState
@@ -173,7 +172,7 @@ def _runner(workspace: FakeHandoffWorkspace, **overrides: Any) -> HandoffRunner:
         note_agent_created=workspace.note_agent_created,
         build_create_command=workspace.build_create_command,
         get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
-        broadcast_transcript_events=workspace.broadcast,
+        publish_switch=workspace.publish_switch,
         now=lambda: _NOW,
         monotonic=workspace.monotonic,
         sleep=workspace.sleep,
@@ -313,18 +312,13 @@ def test_a_handoff_runs_every_phase_and_the_successor_takes_over(tmp_path: Path)
         "chat_seq": "2",
         "autocompact": "off",
     }
-    # The chip went out on the chat's stream, and the held send followed the prompt to the successor.
-    assert [(chat, [event["type"] for event in events]) for chat, events in workspace.broadcasts] == [
-        (str(chat_id), [AGENT_SWITCH_EVENT_TYPE])
-    ]
-    switch = workspace.broadcasts[0][1][0]
-    assert (switch["from_agent_id"], switch["to_agent_id"], switch["to_harness"]) == (first, successor, "codex")
-    # The message the user switched with rides inside the prompt, so the chip carries it for the page,
-    # and the record keeps it for every later read.
-    assert (switch["message_id"], switch["message"]) == ("m-trigger", "Now do it in Codex")
+    # The switch was published on the chat's stream, and the held send followed the prompt to the successor.
+    assert workspace.published_switches == [(str(chat_id), 1)]
+    # The message the user switched with rides inside the prompt, so the record keeps it for the chip every read
+    # draws.
     adopted = workspace.record().agents[-1]
     assert (adopted.opening_message_id, adopted.opening_message) == ("m-trigger", "Now do it in Codex")
-    assert adopted.is_fresh_start is False and switch["is_fresh_start"] is False
+    assert adopted.is_fresh_start is False
     assert workspace.delivered[1:] == [
         (successor, prompt, prompt_message_id("h-1")),
         (successor, "and also this", "m-2"),
@@ -787,7 +781,7 @@ def test_a_refused_model_pick_fails_the_switch_at_that_step_and_a_retry_adopts_t
     assert successor in workspace.agents
     assert [entry.agent_id for entry in record.agents] == [first]
     assert [message_id for _agent, _text, message_id in workspace.delivered] == ["handoff-summary-h-1"]
-    assert workspace.broadcasts == []
+    assert workspace.published_switches == []
 
     workspace.is_model_apply_refused = False
     workspace.update_record(
@@ -841,11 +835,9 @@ def test_a_fresh_start_asks_for_no_summary_and_hands_the_successor_the_message_a
     assert [entry.agent_id for entry in finished.agents] == [first, successor]
     assert workspace.delivered == [(successor, "Now do it in Codex", "m-trigger")]
     assert not (tmp_path / "chats" / workspace.chat_id / "summaries").exists()
-    assert [event["type"] for _chat, events in workspace.broadcasts for event in events] == [AGENT_SWITCH_EVENT_TYPE]
-    # Delivered as a turn of its own, the message is not the chip's to show; the chip says the switch
-    # was a fresh start, and the record keeps that for every later read.
-    assert workspace.broadcasts[0][1][0]["message"] is None
-    assert workspace.broadcasts[0][1][0]["is_fresh_start"] is True
+    assert workspace.published_switches == [(str(workspace.chat_id), 1)]
+    # Delivered as a turn of its own, the message is not the chip's to show; the record keeps that the switch was a
+    # fresh start for the chip every read draws.
     assert finished.agents[-1].opening_message is None
     assert finished.agents[-1].is_fresh_start is True
 
@@ -1144,7 +1136,7 @@ def test_a_resume_mid_delivery_delivers_what_is_still_held_and_touches_neither_a
     finished = workspace.record()
     assert finished.handoff is None
     assert finished.agents == mid_delivery.agents
-    assert workspace.stopped == [] and workspace.argv_lines() == [] and workspace.broadcasts == []
+    assert workspace.stopped == [] and workspace.argv_lines() == [] and workspace.published_switches == []
     assert (workspace.agents[successor].state, workspace.agents[successor].name) == ("RUNNING", "Chat-1")
     assert workspace.delivered == [(successor, "one more", "m-late")]
 
@@ -1452,9 +1444,9 @@ class _SwitchJournal(MutableModel):
         self.note(f"opened the transcript of {agent_info.id}")
         return self.workspace.ensure_watcher(agent_info)
 
-    def broadcast(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
-        self.note(f"broadcast to chat {chat_id}: {[event['type'] for event in events]}")
-        self.workspace.broadcast(chat_id, events)
+    def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        self.workspace.publish_switch(chat_id, retiring_seq, append_successor)
+        self.note(f"published the switch after seq {retiring_seq} of chat {chat_id}")
 
     def deliver(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
         self.note(f"delivered {message_id} to {agent_info.id}: {text!r}")
@@ -1482,7 +1474,7 @@ class _SwitchJournal(MutableModel):
             note_agent_renamed=self.note_agent_renamed,
             note_agent_created=self.note_agent_created,
             build_create_command=self.build_create_command,
-            broadcast_transcript_events=self.broadcast,
+            publish_switch=self.publish_switch,
             now=self.now,
         )
 
@@ -1582,7 +1574,7 @@ def test_a_switch_archives_creates_while_stopping_closes_tracks_adopts_and_deliv
         _CREATED_SUCCESSOR_TRACKED,
         _LAUNCH_FAST_MODE_APPLIED,
         f"record [{adopted}] phase=switching held=['m-2'] delivered=[] prompted=False",
-        "broadcast to chat first: ['agent_switch']",
+        "published the switch after seq 1 of chat first",
         "opened the transcript of successor",
         "delivered handoff-prompt-h-1 to successor: 'the stored prompt'",
         f"record [{adopted}] phase=switching held=['m-2'] delivered=[] prompted=True",
@@ -1607,28 +1599,7 @@ def test_a_switch_archives_creates_while_stopping_closes_tracks_adopts_and_deliv
             ),
         ),
     )
-    assert workspace.broadcasts == [
-        (
-            str(chat_id),
-            [
-                {
-                    "type": AGENT_SWITCH_EVENT_TYPE,
-                    "event_id": f"{chat_id}:switch:1",
-                    "timestamp": (_NOW + timedelta(seconds=1)).isoformat(),
-                    "source": "chat",
-                    "agent_id": successor,
-                    "from_agent_id": first,
-                    "to_agent_id": successor,
-                    "from_harness": "claude",
-                    "to_harness": "codex",
-                    "seq": 1,
-                    "message_id": "m-trigger",
-                    "message": "Now do it in Codex",
-                    "is_fresh_start": False,
-                }
-            ],
-        )
-    ]
+    assert workspace.published_switches == [(str(chat_id), 1)]
 
 
 def test_a_fresh_start_switch_off_an_agent_reading_stopped_stops_it_again_and_delivers_the_message_as_a_held_send(
@@ -1660,7 +1631,7 @@ def test_a_fresh_start_switch_off_an_agent_reading_stopped_stops_it_again_and_de
         _CREATED_SUCCESSOR_TRACKED,
         _LAUNCH_FAST_MODE_APPLIED,
         f"record [{adopted}] phase=switching held=['m-trigger'] delivered=[] prompted=False",
-        "broadcast to chat first: ['agent_switch']",
+        "published the switch after seq 1 of chat first",
         "opened the transcript of successor",
         f"took m-trigger; record [{adopted}] phase=switching held=[] delivered=['m-trigger'] prompted=False",
         "delivered m-trigger to successor: 'Now do it in Codex'",
@@ -1681,13 +1652,7 @@ def test_a_fresh_start_switch_off_an_agent_reading_stopped_stops_it_again_and_de
             ),
         ),
     )
-    ((_chat, (switch,)),) = workspace.broadcasts
-    assert (switch["message_id"], switch["message"], switch["is_fresh_start"]) == (None, None, True)
-    assert (switch["from_agent_id"], switch["to_agent_id"], switch["timestamp"]) == (
-        first,
-        successor,
-        (_NOW + timedelta(seconds=1)).isoformat(),
-    )
+    assert workspace.published_switches == [(str(chat_id), 1)]
 
 
 def test_a_switch_that_finds_its_successor_made_runs_only_the_stop_and_closes_tracks_and_adopts_it(
@@ -1711,7 +1676,7 @@ def test_a_switch_that_finds_its_successor_made_runs_only_the_stop_and_closes_tr
         _EARLIER_SUCCESSOR_TRACKED,
         _LAUNCH_FAST_MODE_APPLIED,
         f"record [{adopted}] phase=switching held=[] delivered=[] prompted=False",
-        "broadcast to chat first: ['agent_switch']",
+        "published the switch after seq 1 of chat first",
         "opened the transcript of successor",
         "delivered handoff-prompt-h-1 to successor: 'the stored prompt'",
         f"record [{adopted}] phase=switching held=[] delivered=[] prompted=True",
@@ -1758,7 +1723,7 @@ def test_a_switch_that_finds_its_retiring_entry_closed_measures_and_writes_it_no
         _EARLIER_SUCCESSOR_TRACKED,
         "asked successor for model gpt-6-astra, effort high, fast False",
         f"record [{adopted}] phase=switching held=[] delivered=[] prompted=False",
-        "broadcast to chat first: ['agent_switch']",
+        "published the switch after seq 1 of chat first",
         "opened the transcript of successor",
         "delivered handoff-prompt-h-1 to successor: 'the stored prompt'",
         f"record [{adopted}] phase=switching held=[] delivered=[] prompted=True",
@@ -1825,7 +1790,7 @@ def test_a_failed_create_writes_the_failed_phase_before_the_stop_is_over_and_the
         "opened the transcript of first",
         f"record [{_first_closed_at(1)}] {failed}",
     ]
-    assert successor not in workspace.agents and workspace.broadcasts == []
+    assert successor not in workspace.agents and workspace.published_switches == []
 
 
 def test_a_refused_model_pick_fails_the_switch_once_the_successor_is_tracked_and_before_it_is_adopted(
@@ -1857,7 +1822,7 @@ def test_a_refused_model_pick_fails_the_switch_once_the_successor_is_tracked_and
         f"record [{_first_closed_at(1)}] phase=failed held=[] delivered=[] prompted=False failed_step=model "
         "error=\"Unknown model 'gpt-6-astra'\"",
     ]
-    assert successor in workspace.agents and workspace.broadcasts == []
+    assert successor in workspace.agents and workspace.published_switches == []
 
 
 def test_an_account_gone_since_the_switch_began_fails_it_before_any_create_and_the_entry_is_closed_all_the_same(
@@ -2023,7 +1988,7 @@ def _replacement_steps(workspace: FakeHandoffWorkspace, **overrides: Any) -> Rep
         note_agent_created=workspace.note_agent_created,
         build_create_command=workspace.build_create_command,
         get_autocompact_state=lambda chat_id: ChatAutocompactState(is_enabled=False),
-        broadcast_transcript_events=workspace.broadcast,
+        publish_switch=workspace.publish_switch,
         now=lambda: _NOW,
         sleep=workspace.sleep,
     )
@@ -2463,12 +2428,12 @@ def _successor_entry_starting(successor: str, **fields: Any) -> ChatAgentEntry:
     )
 
 
-def test_the_adopt_step_appends_the_entry_its_caller_built_and_broadcasts_the_boundary_between_the_segments(
+def test_the_adopt_step_appends_the_entry_its_caller_built_and_publishes_the_switch_after_the_retiring_agent(
     tmp_path: Path,
 ) -> None:
     """Run by itself with the entry of an agent that started fresh, as a recurrence's commit runs it: the record
-    gains the entry exactly as given, the switch it carries is untouched, and the chat's stream gets the event
-    that ends one segment and opens the next."""
+    gains the entry exactly as given, the switch it carries is untouched, and the switch after the retiring agent is
+    published on the chat's stream."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     closed = _close_the_first_entry(workspace, first)
     before = workspace.record()
@@ -2478,50 +2443,34 @@ def test_the_adopt_step_appends_the_entry_its_caller_built_and_broadcasts_the_bo
     _replacement_steps(workspace).adopt_successor(chat_id, "h-1", closed, entry)
 
     assert workspace.record() == before.model_copy_update(to_update(before.field_ref().agents, (closed, entry)))
-    assert workspace.broadcasts == [
-        (
-            str(chat_id),
-            [
-                {
-                    "type": AGENT_SWITCH_EVENT_TYPE,
-                    "event_id": f"{chat_id}:switch:1",
-                    "timestamp": _NOW.isoformat(),
-                    "source": "chat",
-                    "agent_id": successor,
-                    "from_agent_id": first,
-                    "to_agent_id": successor,
-                    "from_harness": "claude",
-                    "to_harness": "codex",
-                    "seq": 1,
-                    "message_id": None,
-                    "message": None,
-                    "is_fresh_start": True,
-                }
-            ],
-        )
-    ]
+    assert workspace.published_switches == [(str(chat_id), 1)]
     assert workspace.argv_lines() == [] and workspace.delivered == []
 
 
-def test_the_adopt_step_broadcasts_the_opening_message_an_entry_carries(tmp_path: Path) -> None:
-    """Whether a message was folded into the successor's first prompt is the caller's to know: it says so on the
-    entry it hands over, and the event repeats it."""
+def test_the_adopt_step_leaves_the_append_of_its_entry_to_the_switch_publisher(tmp_path: Path) -> None:
+    """The publisher runs the append, so that it can hold the chat's stream from the append to the switch's marker:
+    the record gains the entry, its opening message with it, only when the publisher runs the append."""
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     closed = _close_the_first_entry(workspace, first)
+    before = workspace.record()
     entry = _successor_entry_starting(successor, opening_message_id="m-trigger", opening_message="Now do it in Codex")
+    records_around_the_append: list[tuple[ChatRecord, ChatRecord]] = []
 
-    _replacement_steps(workspace).adopt_successor(workspace.chat_id, "h-1", closed, entry)
+    def publish_switch(chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        held = workspace.record()
+        append_successor()
+        records_around_the_append.append((held, workspace.record()))
 
-    ((_chat, (switch,)),) = workspace.broadcasts
-    assert (switch["message_id"], switch["message"], switch["is_fresh_start"]) == (
-        "m-trigger",
-        "Now do it in Codex",
-        False,
+    _replacement_steps(workspace, publish_switch=publish_switch).adopt_successor(
+        workspace.chat_id, "h-1", closed, entry
     )
-    assert workspace.record().agents[-1] == entry
+
+    ((held, appended),) = records_around_the_append
+    assert held == before
+    assert appended.agents[-1] == entry
 
 
-def test_the_adopt_step_broadcasts_nothing_for_a_switch_the_record_no_longer_carries(tmp_path: Path) -> None:
+def test_the_adopt_step_publishes_nothing_for_a_switch_the_record_no_longer_carries(tmp_path: Path) -> None:
     workspace, first, successor = _workspace(tmp_path, phase=HandoffPhase.SWITCHING)
     closed = _close_the_first_entry(workspace, first)
     before = workspace.record()
@@ -2531,7 +2480,7 @@ def test_the_adopt_step_broadcasts_nothing_for_a_switch_the_record_no_longer_car
             workspace.chat_id, "a-switch-called-off", closed, _successor_entry_starting(successor)
         )
 
-    assert workspace.broadcasts == [] and workspace.record() == before
+    assert workspace.published_switches == [] and workspace.record() == before
 
 
 def test_the_delivery_step_hands_the_successor_the_held_sends_in_order_and_then_clears_the_switch(
@@ -2574,7 +2523,7 @@ def test_the_delivery_step_hands_the_successor_the_held_sends_in_order_and_then_
     assert workspace.undelivered == [(str(chat_id), "m-late", UNDELIVERED_HELD_SEND_DETAIL, "failed")]
     assert watched == [successor]
     assert workspace.record() == mid_delivery.model_copy_update(to_update(mid_delivery.field_ref().handoff, None))
-    assert workspace.argv_lines() == [] and workspace.broadcasts == []
+    assert workspace.argv_lines() == [] and workspace.published_switches == []
 
 
 def test_the_delivery_step_takes_no_held_send_while_the_successor_is_untracked(tmp_path: Path) -> None:
@@ -2636,7 +2585,7 @@ def test_the_steps_serve_the_order_a_recurrence_runs_them_in(tmp_path: Path) -> 
         "opened the transcript of first",
         f"record [{_first_closed_at(1)}] phase=switching held=['m-trigger'] delivered=[] prompted=False",
         f"record [{adopted}] phase=switching held=['m-trigger'] delivered=[] prompted=False",
-        "broadcast to chat first: ['agent_switch']",
+        "published the switch after seq 1 of chat first",
         "opened the transcript of successor",
         f"took m-trigger; record [{adopted}] phase=switching held=[] delivered=['m-trigger'] prompted=False",
         "delivered m-trigger to successor: 'Now do it in Codex'",

@@ -116,6 +116,7 @@ from imbue.chat.primitives import ChatStatus
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
+from imbue.chat.server import publish_switch
 from imbue.chat.shell_client import build_chat_shell_client
 from imbue.chat.state import ChatAppState
 from imbue.chat.suggestions import ChatSuggestions
@@ -1279,6 +1280,9 @@ def build_test_state(
     manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     manager.set_session_watcher_check(state.has_watcher)
     manager.set_chat_stream_ender(state.event_queues.end_streams)
+    manager.set_switch_publisher(
+        lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
+    )
     return state
 
 
@@ -2128,7 +2132,8 @@ class FakeHandoffWorkspace(MutableModel):
     # Every deliver and apply in the order they happened, so a test can assert the pick landed
     # before the successor's first message.
     steps: list[str] = Field(default_factory=list)
-    broadcasts: list[tuple[str, list[dict[str, Any]]]] = Field(default_factory=list)
+    # Each switch published, as its chat and the retiring agent's seq, once its append has run.
+    published_switches: list[tuple[str, int]] = Field(default_factory=list)
     drained: list[str] = Field(default_factory=list)
     stopped: list[str] = Field(default_factory=list)
     drain_block: str = ""
@@ -2269,8 +2274,9 @@ class FakeHandoffWorkspace(MutableModel):
             recurrence=spec.recurrence,
         )
 
-    def broadcast(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:
-        self.broadcasts.append((str(chat_id), events))
+    def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        append_successor()
+        self.published_switches.append((str(chat_id), retiring_seq))
 
     def monotonic(self) -> float:
         return self.clock
