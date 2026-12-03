@@ -7,6 +7,7 @@
     "libs/workspace_ui",
     "libs/workspace_voice",
     "apps/system_interface/frontend",
+    "apps/changes/frontend",
     "apps/chat/frontend",
     "apps/getting_started/frontend",
     "apps/onboarding_checklist/frontend",

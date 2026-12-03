@@ -1,0 +1,19 @@
+# The Changes app: what changed in each app, skill and Studio, in plain words, and who asked for it. It reads the
+# notes agents write on their commits (system/libs/user_changes) and the primary checkout's history; it stores
+# only each viewer's seen markers, under its data folder. One page at ``/``.
+name = "changes"
+display_name = "Changes"
+description = "What changed in each of your apps and skills, in plain words, and who asked for it."
+api_schema_path = "/api/schema"
+icon = "icon.svg"
+# Part of every workspace rather than an app built on it.
+system = true
+critical = false
+# Only answers requests: the shell stops it once no window shows it and starts it again on the next request.
+stop_when_no_windows = true
+priority = "routines"
+launcher_rank = 47
+
+[default_shortcut]
+launch = "open"
+mode = "focus"
