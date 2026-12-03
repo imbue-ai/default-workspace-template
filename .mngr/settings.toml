@@ -228,7 +228,7 @@ command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/ag
 # system/scripts/setup_system.sh. A mismatch only warns: a workspace's binary can
 # drift from the pin, and failing the create would block the very chat (the update
 # run) that repairs it. The same holds for every pinned harness below.
-version = "2.1.323"
+version = "2.1.331"
 version_mismatch = "WARN"
 # Do not provision a per-agent Claude config dir. A claude is bound to a
 # provider account on its `mngr create` by CLAUDE_CONFIG_DIR pointing at that
@@ -381,6 +381,13 @@ config_overrides.tools = { update_plan = { enabled = false }, experimental_reque
 # the image, so an agent's install needs no network.
 config_overrides.marketplaces.imbue-code-guardian = { source_type = "local", source = "/opt/agent-plugins/imbue-code-guardian" }
 config_overrides.plugins."imbue-code-guardian@imbue-code-guardian" = { enabled = true }
+# Load no plugin or skill OpenAI ships that we did not choose. Codex downloads every plugin
+# on the signed-in ChatGPT account into the agent's home and loads it as the account enables
+# it, which a per-plugin `enabled = false` does not override; only `_default` does. Those
+# skills compete with ours, and some (`visualize`) emit markup only Codex's own clients render.
+# `skills.bundled` is the set built into the binary (imagegen, skill-installer, ...).
+config_overrides.plugins._default = { enabled = false }
+config_overrides.skills = { bundled = { enabled = false } }
 # Codex-only instructions, appended to every codex agent's system prompt.
 append_system_prompt__extend = ["""# Codex-specific instructions
 
