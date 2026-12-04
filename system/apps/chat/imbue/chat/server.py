@@ -8,10 +8,12 @@ this app's manifest registers for (``focus_chat.py``).
 
 import json
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
 from collections.abc import Iterator
+from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
@@ -29,19 +31,6 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import ErrorResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import merge_route_tables
-from app_schema.api_schema import register_api_schema_route
-from app_schema.errors import InvalidRequestBodyError
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -54,10 +43,6 @@ from pydantic import Field
 from pydantic import ValidationError
 from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
-from workspace_layout.errors import InvalidLayoutValueError
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import is_owner_participant
-from workspace_layout.identity import participant_key_of
 from workspace_layout.primitives import BubbleKind
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY
@@ -65,6 +50,23 @@ from workspace_layout.shell_url import shell_base_url
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 from workspace_themes.flask_routes import register_workspace_theme_route
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import ErrorResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import merge_route_tables
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.errors import InvalidRequestBodyError
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts_endpoints
 from imbue.chat import cloud_connections_endpoints
 from imbue.chat import focus_chat
@@ -88,6 +90,7 @@ from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import agent_tmux_session_name
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_discovery import start_agent
+from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
@@ -115,7 +118,6 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
-from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
@@ -139,11 +141,13 @@ from imbue.chat.documents import inject_primary_agent_id_meta_tag
 from imbue.chat.documents import inject_terminal_label_meta_tag
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
+from imbue.chat.file_serving import serve_image_bytes
 from imbue.chat.file_serving import try_serve_file
+from imbue.chat.first_boot_welcome import OWES_WELCOME_CHAT_RELATIVE_PATH
+from imbue.chat.first_boot_welcome import hand_over_to_first_chat
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.claude import auth_endpoints
-from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import restart_drain
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import split_background_task_reports
@@ -160,9 +164,9 @@ from imbue.chat.harnesses.session import AgentHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptReader
+from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
-from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
@@ -170,6 +174,8 @@ from imbue.chat.mentions import MentionHandler
 from imbue.chat.mentions_endpoints import requester_mention_keys
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
+from imbue.chat.models import AgentFilesInterruptResponse
+from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentListItem
 from imbue.chat.models import AgentListResponse
 from imbue.chat.models import AgentNameConflictError
@@ -194,6 +200,8 @@ from imbue.chat.models import CreatedChat
 from imbue.chat.models import DestroyAgentResponse
 from imbue.chat.models import DrainToComposerResponse
 from imbue.chat.models import FastModeStateResponse
+from imbue.chat.models import FirstChatHandover
+from imbue.chat.models import FirstChatHandoverResponse
 from imbue.chat.models import HandoffCancelResponse
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -224,7 +232,6 @@ from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
 from imbue.chat.models import ScreenCaptureResponse
-from imbue.chat.models import SeedChatRequest
 from imbue.chat.models import SendFailureResponse
 from imbue.chat.models import SendMessageRequest
 from imbue.chat.models import SendMessageResponse
@@ -367,6 +374,24 @@ def _get_event_detail(chat_id: str, event_id: str) -> Response:
     return json_response({"event_id": event_id, **detail})
 
 
+def _get_event_image(chat_id: str, event_id: str, index: int) -> Response:
+    """Image ``index`` of a tool result's output: what a result's ``image_count`` counts.
+
+    Re-read from the harness's own transcript like the detail read; ``?download`` sends it as
+    an attachment (the lightbox's Download).
+    """
+    transcript = _chat_transcript(chat_id)
+    if transcript is None:
+        return _chat_not_found_response(chat_id)
+    image = transcript.get_event_image(event_id, index)
+    if image is None:
+        return error_response(f"Image {index} of event '{event_id}' is not available", 404)
+    extension = image.media_type.removeprefix("image/").replace("jpeg", "jpg")
+    return serve_image_bytes(
+        image.data, image.media_type, f"image-{index + 1}.{extension}", is_download="download" in request.args
+    )
+
+
 def _segment_reader(state: ChatAppState, segment: ChatSegmentInfo) -> TranscriptReader:
     """The reader of one segment: the active agent's watcher, or an archived agent's loader."""
     if segment.is_active:
@@ -471,10 +496,13 @@ def _get_events(chat_id: str) -> Response:
     # first returned event. Together they place the loaded window in the whole
     # conversation, so the client sizes the scrollbar for the full length and
     # derives whether more history exists above (offset > 0) and below
-    # (offset + len < total) -- no separate has_more flag needed.
+    # (offset + len < total) -- no separate has_more flag needed. `history_missing` says part of
+    # the chat's history was deleted, so the page can say so rather than show less without a word.
     total = transcript.get_total_event_count()
     offset = transcript.get_event_offset(events[0]["event_id"]) if events else total
-    return json_response({"events": events, "offset": offset, "total": total})
+    return json_response(
+        {"events": events, "offset": offset, "total": total, "history_missing": transcript.is_history_missing()}
+    )
 
 
 def _stream_filtered_events(
@@ -592,9 +620,9 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent`` returns once mngr has launched the
-# session WITHOUT awaiting the daemon handshake (codex readiness is only awaited on
-# create), so the daemon needs a few more seconds before the session can connect.
+# A NOT_READY send's revive retries. ``start_agent_for_send`` waits for codex's daemon only when it
+# starts the agent; for one that already reads as running it returns at once, so the daemon may
+# still be coming up when the retries begin.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
 
 
@@ -615,15 +643,15 @@ def _revive_and_retry_send(
     The file-session harnesses auto-start a STOPPED agent inside mngr's own send
     (``is_start_desired``) -- "sending the agent a message revives it". A live-connection
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
-    supplies the same behavior at the endpoint: start the agent through the exact path the
-    start endpoint and terminal-open use (a no-op when it is already running), then retry
-    while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
-    the deadline keeps the honest NOT_READY -> 503, a send Stop took back meanwhile is
-    WITHDRAWN, and a ``SendFailedError`` from a retry propagates to the caller's handler like
-    a first-attempt one.
+    supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
+    before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
+    in its session, a no-op when it is already running), then retry while the agent comes up.
+    Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
+    NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
+    from a retry propagates to the caller's handler like a first-attempt one.
     """
     try:
-        start_agent(agent_info.name)
+        start_agent_for_send(agent_info.name)
     except MngrError as e:
         logger.warning("Could not revive agent {} for a send: {}", agent_info.name, e)
         return SendOutcome.NOT_READY
@@ -657,13 +685,14 @@ def _wait_until_agent_accepts_input(
 
     Waiting here rather than inside mngr's send is what lets Stop withdraw the message: until the
     harness accepts input nothing has reached the agent. Only a harness with a ready marker is
-    waited for; one without (codex) reports NOT_READY from its send at once, and its revive retries
-    are where Stop reaches it. A start that fails is left to the send, which reports the failure
-    the way it always has.
+    waited for here. One without (codex) is waited for by its start, which returns once its daemon
+    takes connections; a codex send that still finds the daemon unreachable reports NOT_READY at
+    once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
+    which reports the failure the way it always has.
     """
     if is_lifecycle_dead(agent_info.state):
         try:
-            start_agent(agent_info.name)
+            start_agent_for_send(agent_info.name)
         except MngrError as e:
             logger.warning("Could not start agent {} ahead of a send: {}", agent_info.name, e)
             return
@@ -990,17 +1019,14 @@ def _send_to_chat(
         try:
             # A seeded chat whose agent was launched as the user signed in has its conversation to deliver
             # ahead of the first words sent to it; the seed counts as delivered only with a send that went
-            # through. A room's send carries none: a room has no agent to need the context, and its page shows
-            # the seeded conversation as the chat's earlier segments already.
+            # through.
             is_resent_when_unsure = not send_message_request.is_single_send
-            if agent_info.harness is HarnessType.ROOM:
-                outcome = _deliver_message(state, agent_info, delivered_text, message_id, is_resent_when_unsure)
-            else:
-                outcome = agent_manager.carry_pending_seed(
-                    chat_id,
-                    delivered_text,
-                    lambda text: _deliver_message(state, agent_info, text, message_id, is_resent_when_unsure),
-                )
+            outcome = agent_manager.carry_pending_seed(
+                chat_id,
+                agent_info.harness,
+                delivered_text,
+                lambda text: _deliver_message(state, agent_info, text, message_id, is_resent_when_unsure),
+            )
         except AgentNotFoundError as e:
             # Destroyed while the send was in flight: the chat is gone, not refusing.
             logger.info("Agent {} was destroyed while a message to it was in flight: {}", agent_info.name, e)
@@ -1085,27 +1111,32 @@ def _deliver_unreported_runner_ends_notice(
         )
 
 
+def _is_chat_being_created(agent_manager: AgentManager, chat_id: ChatId) -> bool:
+    provisional = agent_manager.get_provisional_chat(str(chat_id))
+    return provisional is not None and provisional.phase is ProvisionalChatPhase.CREATING
+
+
 def _hold_send_for_chat_being_created(
     state: ChatAppState,
-    chat_id: str,
+    chat_id: ChatId,
     send_message_request: SendMessageRequest,
     delivered_text: str,
     message_id: str,
-) -> Response | None:
-    """Hold a send to a chat whose create is still running, answering the route's 202; None when the chat is
-    not being created. The chat app keeps it until the agent lands, so a page closed meanwhile loses nothing. The
+    identity: RequestIdentity,
+) -> bool:
+    """Hold a send to a chat whose create is still running, as a send the chat took; False when the chat is not
+    being created. The chat app keeps it until the agent lands, so a page closed meanwhile loses nothing. The
     held text is the attributed one, so the agent the chat gets still learns a non-owner's author."""
-    parsed = parse_chat_ref(chat_id)
-    if parsed is None:
-        return None
     is_held = state.agent_manager.hold_send_for_chat_being_created(
-        parsed, message_id, delivered_text, _held_send_origin(send_message_request)
+        chat_id, message_id, delivered_text, _held_send_origin(send_message_request)
     )
     if not is_held:
-        return None
-    _consider_naming_chat(state, parsed, send_message_request.message)
-    record_client_message_activity(state.shell, parsed, send_message_request, state.is_secondary)
-    return model_response(HeldSendResponse(status="held", phase=None), 202)
+        return False
+    _consider_naming_chat(state, chat_id, send_message_request.message)
+    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
+    _advance_first_run_tree(state, chat_id, send_message_request.message)
+    _act_on_accepted_send(state, chat_id, message_id, send_message_request.message, identity)
+    return True
 
 
 class _AttributedSend(FrozenModel):
@@ -1247,7 +1278,7 @@ def _participant_picture_endpoint(key: str) -> Response:
     state = get_state()
     try:
         participant_key = ParticipantKey(key)
-    except InvalidLayoutValueError:
+    except InvalidIdentityValueError:
         return error_response(f"No participant {key!r}", 404)
     entry = state.roster.participant(participant_key)
     if entry is None or entry.profile_picture_url is None or not entry.profile_picture_url.startswith("/"):
@@ -1331,18 +1362,14 @@ def _send_message(
     # Attributed only once the chat is known to be an agent's or one being created: the annotation is a file under
     # the chat's folder, which a send must not leave behind for a chat that is not there (nor write beside the
     # chats' folders for an id that is no chat's, such as ``..``).
-    is_being_created = (
-        provisional := agent_manager.get_provisional_chat(chat_id)
-    ) is not None and provisional.phase is ProvisionalChatPhase.CREATING
-    if _find_active_agent(chat_id) is None and not is_being_created:
+    if _find_active_agent(chat_id) is None and not _is_chat_being_created(agent_manager, parsed):
         return _chat_not_found_response(chat_id)
     delivered_text = _attributed_delivery(state, parsed, send_message_request.message, message_id, request_identity())
     if _find_active_agent(chat_id) is None:
-        held = _hold_send_for_chat_being_created(state, chat_id, send_message_request, delivered_text, message_id)
-        if held is not None:
-            _advance_first_run_tree(state, ChatId(chat_id), send_message_request.message)
-            _act_on_accepted_send(state, ChatId(chat_id), message_id, send_message_request.message, request_identity())
-            return held
+        if _hold_send_for_chat_being_created(
+            state, parsed, send_message_request, delivered_text, message_id, request_identity()
+        ):
+            return model_response(HeldSendResponse(status="held", phase=None), 202)
         # The create may have landed between the lookup and the hold, which then refuses.
         if _find_active_agent(chat_id) is None:
             return _chat_not_found_response(chat_id)
@@ -1634,6 +1661,16 @@ def _put_settings_endpoint() -> Response:
     return model_response(ChatSettingsResponse(settings=settings))
 
 
+def _get_suggestion_settings_endpoint() -> Response:
+    """``GET /api/settings/suggestions``: the settings, the suggestion switches among them, read at the path
+    that changes them.
+
+    The app's manifest names this path as where the workspace's suggestion switches are read and changed
+    (``suggestion_settings_path``), which is how the shell's workspace routes find them.
+    """
+    return model_response(ChatSettingsResponse(settings=get_state().chat_settings.read()))
+
+
 def _put_suggestion_settings_endpoint() -> Response:
     """``PUT /api/settings/suggestions``: change the suggestion switches the body names and leave every other
     setting as it is; answers the settings as they then stand."""
@@ -1730,8 +1767,11 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     answered 409, its ``busy_with`` saying what it is doing. With ``keep_queue``
     the messages queued for the agent are resent to it as one turn after the
     restart, as the flush does, instead of dying with the process; a resend that
-    fails is a 500 too, though the restart has happened. A body that is not an
-    ``InterruptAgentRequest`` is a 400, and nothing is restarted.
+    fails is a 500 too, though the restart has happened. With
+    ``upgrade_agent_files`` the restart rewrites the agent's mngr-written files
+    while it is down (``_restart_upgrading_agent_files``), and the 200 says what
+    it did with them. A body that is not an ``InterruptAgentRequest`` is a 400,
+    and nothing is restarted.
 
     Refuses to interrupt agents carrying the ``is_primary=true`` label: that's
     the services agent for the workspace, and restarting it would stop the
@@ -1766,21 +1806,39 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
                 409,
             )
 
+    is_files_upgrade_asked = interrupt_request.upgrade_agent_files
+    upgrades: list[_AgentFilesUpgradeResult] = []
+
     if interrupt_request.keep_queue:
         watcher, restart_process, _ = _interrupt_capabilities(agent_info)
+        if not is_files_upgrade_asked:
+            return _restart_and_resend_queue(
+                chat_id, agent_info, watcher, restart_process, lambda: _settle_after_interrupt(agent_info)
+            )
         return _restart_and_resend_queue(
-            chat_id, agent_info, watcher, restart_process, lambda: _settle_after_interrupt(agent_info)
+            chat_id,
+            agent_info,
+            watcher,
+            lambda: _restart_upgrading_agent_files(agent_info.name, upgrades),
+            lambda: _settle_after_interrupt(agent_info),
+            lambda status: _agent_files_answer(status, upgrades),
         )
 
     agent_name = agent_info.name
 
     with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
-        is_restarted, output = _restart_agent_process(agent_name)
+        is_restarted, output = (
+            _restart_upgrading_agent_files(agent_name, upgrades)
+            if is_files_upgrade_asked
+            else _restart_agent_process(agent_name)
+        )
     if not is_restarted:
         return error_response(f"Failed to interrupt agent '{agent_name}': {output}", 500)
 
     _settle_after_interrupt(agent_info)
 
+    if is_files_upgrade_asked:
+        return _agent_files_answer("ok", upgrades)
     return model_response(InterruptAgentResponse(status="ok"))
 
 
@@ -1833,6 +1891,112 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
     )
     is_restarted = result.returncode == 0
     return is_restarted, (result.stdout.strip() if is_restarted else result.stderr.strip())
+
+
+# How long ``mngr upgrade`` may take to stop, rewrite and start an agent, its waits for the agent's
+# message lock and readiness included.
+_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS: Final[float] = 120.0
+_LEAVE_STOPPED_UPGRADE_PLAN: Final[str] = "LEAVE_STOPPED"
+_UNSUPPORTED_UPGRADE_SKIP_KIND: Final[str] = "UNSUPPORTED"
+# Failed steps that come after ``mngr upgrade`` has swapped the files.
+_UPGRADE_STEPS_FAILED_AFTER_THE_SWAP: Final[frozenset[str]] = frozenset({"READY", "UNLOCK"})
+# The failed step that comes after ``mngr upgrade`` has also started the agent.
+_UPGRADE_STEP_FAILED_AFTER_THE_START: Final[str] = "READY"
+# A command ``mngr upgrade`` suggests, such as ``; re-create it with `mngr create a --reuse --update` ``.
+_UPGRADE_COMMAND_HINT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
+)
+
+
+class _AgentFilesUpgradeResult(FrozenModel):
+    """What ``mngr upgrade`` did with the agent an interrupt restarts."""
+
+    agent_files: AgentFilesUpgrade = Field(description="What it did with the agent's mngr-written files")
+    detail: str = Field(description="Why it left them as they were, or what failed after it rewrote them; else empty")
+    is_restarted: bool = Field(description="Whether it restarted the agent")
+
+
+def _restart_upgrading_agent_files(agent_name: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
+    """Restart the agent with ``mngr upgrade --force``, else ``_restart_agent_process``; records it in ``upgrades``."""
+    upgrade = _upgrade_agent_files(agent_name)
+    upgrades.append(upgrade)
+    if upgrade.is_restarted:
+        return True, ""
+    return _restart_agent_process(agent_name)
+
+
+def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult]) -> Response:
+    """The interrupt's 200 to a request with ``upgrade_agent_files``: ``status`` and what the restart's upgrade did
+    with the agent's files."""
+    [upgrade] = upgrades
+    return model_response(
+        AgentFilesInterruptResponse(status=status, agent_files=upgrade.agent_files, agent_files_detail=upgrade.detail)
+    )
+
+
+def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
+    """What ``mngr upgrade <agent> --force`` did with the agent."""
+    result = run_local_command_modern_version(
+        command=["mngr", "upgrade", agent_name, "--force", "--format", "jsonl"],
+        cwd=None,
+        is_checked=False,
+        timeout=_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS,
+    )
+    for line in result.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        upgrade = _agent_files_upgrade_of(event) if isinstance(event, dict) else None
+        if upgrade is not None:
+            if upgrade.agent_files is AgentFilesUpgrade.UPGRADED and upgrade.detail:
+                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_name, upgrade.detail)
+            return upgrade
+    if result.is_timed_out:
+        detail = f"mngr upgrade did not finish within {_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS:g} s"
+    else:
+        detail = result.stderr.strip()[-500:] or f"mngr upgrade exited {result.returncode} and named no outcome"
+    return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.FAILED, detail=detail, is_restarted=False)
+
+
+@pure
+def _agent_files_upgrade_of(event: Mapping[str, Any]) -> _AgentFilesUpgradeResult | None:
+    """What one ``mngr upgrade --format jsonl`` event says was done with the agent; None for one that says nothing."""
+    match event.get("event"):
+        case "agent_upgraded":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UPGRADED,
+                detail="",
+                is_restarted=event.get("plan") != _LEAVE_STOPPED_UPGRADE_PLAN,
+            )
+        case "agent_current":
+            return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.CURRENT, detail="", is_restarted=False)
+        case "agent_skipped":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UNSUPPORTED
+                if event.get("kind") == _UNSUPPORTED_UPGRADE_SKIP_KIND
+                else AgentFilesUpgrade.FAILED,
+                detail=_UPGRADE_COMMAND_HINT_PATTERN.sub("", str(event.get("detail") or "")),
+                is_restarted=False,
+            )
+        case "agent_failed" if event.get("step") in _UPGRADE_STEPS_FAILED_AFTER_THE_SWAP:
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UPGRADED,
+                detail=f"{str(event.get('step')).lower()}: {event.get('error_message')}",
+                is_restarted=event.get("step") == _UPGRADE_STEP_FAILED_AFTER_THE_START,
+            )
+        case "agent_failed":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.FAILED,
+                detail=f"{str(event.get('step')).lower()}: {event.get('error_message')}",
+                is_restarted=False,
+            )
+        case "error":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.FAILED, detail=str(event.get("message") or ""), is_restarted=False
+            )
+        case _:
+            return None
 
 
 def _refuse_queue_action_on_primary(agent_info: AgentInfo, action: str) -> Response | None:
@@ -1899,14 +2063,20 @@ def _flush_queue_endpoint(chat_id: str) -> Response:
     return _restart_and_resend_queue(chat_id, agent_info, watcher, restart_process, settle_activity)
 
 
+def _send_status_response(status: str) -> Response:
+    return model_response(SendMessageResponse(status=status))
+
+
 def _restart_and_resend_queue(
     chat_id: str,
     agent_info: AgentInfo,
     watcher: AgentSessionWatcher,
     restart_process: Callable[[], tuple[bool, str]],
     settle_activity: Callable[[], None],
+    answer_success: Callable[[str], Response] = _send_status_response,
 ) -> Response:
-    """Restart the agent, then resend whatever was queued as one turn: 500 if either fails, 200 otherwise."""
+    """Restart the agent, then resend whatever was queued as one turn: 500 if either fails, else
+    ``answer_success`` with the send's status."""
     agent_manager: AgentManager = get_state().agent_manager
     try:
         with agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
@@ -1924,9 +2094,9 @@ def _restart_and_resend_queue(
             return model_response(SendFailureResponse(detail=resend.reason, kind=resend.kind), 500)
         if resend is SendDelivery.RESENT:
             agent_manager.note_resent_send(agent_info.id, block, sent_after)
-            return model_response(SendMessageResponse(status=RESENT_SEND_STATUS))
+            return answer_success(RESENT_SEND_STATUS)
 
-    return model_response(SendMessageResponse(status="ok"))
+    return answer_success("ok")
 
 
 def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
@@ -2424,41 +2594,25 @@ def _awaiting_chat_for_empty_list() -> Response:
     return model_response(response)
 
 
-def _seed_chat() -> Response:
-    """``POST /api/chats/seed``: open a chat on the turns the Imbue Studio app had before the workspace existed.
+def _hand_over_to_first_chat() -> Response:
+    """``POST /api/chats/first-chat-handover``: leave a turn and a first message for the workspace's first chat.
 
-    The body is a :class:`SeedChatRequest`. Answers 201 with the chat's id and name pair; the
-    chat is listed at once as a provisional chat awaiting the user's first message, with the
-    turns as its transcript (``chat_seed.py``), named ``MAIN_CHAT_NAME``: it is the workspace's first
-    main chat (``main_chat.py``). Like every create, 503 until the agent list has been read from
-    mngr once, so the Imbue Studio app's seeding retries rather than being refused; 409 when a chat
-    already wears that name.
+    The body is a :class:`FirstChatHandover`; the installer posts one at the end of a workspace created with an
+    app. Answers what became of it (``first_boot_welcome.hand_over_to_first_chat``): ``taken`` with the chat's id
+    when the first-run chat is open and nobody has sent to it, ``kept`` while that chat is still owed, and
+    ``not_taken``, with nothing changed, otherwise. Like every create, 503 until the agent list has been read
+    from mngr once. Only a program inside the workspace may call it: a request a proxy stamped is answered 403.
     """
+    refusal = forbid_unless_inside_the_workspace()
+    if refusal is not None:
+        return refusal
     agent_manager: AgentManager = get_state().agent_manager
     if not agent_manager.is_agent_list_known():
         return _agent_list_not_known_response()
-    seed_request = parse_request_body(SeedChatRequest)
-    if seed_request.is_first_run:
-        # Handed over again as the user enters the workspace: the chat is there already, and only what they
-        # said about themselves may have changed.
-        updated = agent_manager.update_first_run_context(seed_request.context)
-        if updated is not None:
-            return model_response(
-                CreateChatResponse(chat_id=updated.chat_id, name=updated.name, display_name=updated.display_name), 201
-            )
-    try:
-        if seed_request.is_first_run:
-            created = agent_manager.seed_chat(
-                MAIN_CHAT_NAME, FIRST_RUN_WELCOME, first_run_context=seed_request.context, is_first_run=True
-            )
-        else:
-            created = agent_manager.seed_chat(MAIN_CHAT_NAME, seed_request.turns)
-    except AgentNameConflictError as e:
-        return error_response(str(e), 409)
-    except AgentCreationError as e:
-        return error_response(str(e), 400)
-    response = CreateChatResponse(chat_id=created.chat_id, name=created.name, display_name=created.display_name)
-    return model_response(response, 201)
+    handover = parse_request_body(FirstChatHandover)
+    return model_response(
+        hand_over_to_first_chat(agent_manager, Path.cwd() / OWES_WELCOME_CHAT_RELATIVE_PATH, handover)
+    )
 
 
 # The intake (post-launch-paths plan sections 3.5 and 3.6): text entering a chat from outside a chat page.
@@ -2613,6 +2767,24 @@ def _deliver_intake_send(
     return None
 
 
+def _hold_intake_send_for_chat_being_created(
+    state: ChatAppState, chat_id: ChatId, intake: IntakeRequest, identity: RequestIdentity
+) -> bool:
+    """Hold the text an intake sends for the agent a chat's running create lands as, as the message route holds a
+    send to such a chat; False for a draft, for no text, and when the chat is not being created."""
+    # Attributed only for a chat being created: the annotation is a file under the chat's folder.
+    if intake.is_draft or not intake.message or not _is_chat_being_created(state.agent_manager, chat_id):
+        return False
+    message_id = uuid4().hex
+    send_message_request = SendMessageRequest(
+        message=intake.message, message_id=message_id, client_id=intake.client_id, desktop_id=intake.desktop_id
+    )
+    delivered_text = _attributed_delivery(state, chat_id, intake.message, message_id, identity)
+    return _hold_send_for_chat_being_created(
+        state, chat_id, send_message_request, delivered_text, message_id, identity
+    )
+
+
 def _log_undelivered_intake_send(
     app_context: AppContext, state: ChatAppState, chat_id: ChatId, intake: IntakeRequest, identity: RequestIdentity
 ) -> None:
@@ -2719,9 +2891,12 @@ def _intake_into_new_chat(state: ChatAppState, intake: IntakeRequest) -> Respons
 
 def _intake_into_listed_chat(state: ChatAppState, chat_id: ChatId, intake: IntakeRequest) -> Response:
     """An intake that resolved to a chat the app lists: an empty text is nothing to send or draft, so the answer is
-    the chat's path alone (spec section 10); a draft, or a chat that is not yet an agent, is held for the root;
-    else the text goes through the ordinary send path."""
+    the chat's path alone (spec section 10); a send to a chat whose agent is being created is kept for that agent;
+    a draft, or a chat with no agent on its way, is held for the root; else the text goes through the ordinary
+    send path."""
     if not intake.message:
+        return model_response(IntakeResponse(path=intake_path(chat_id, None)))
+    if _hold_intake_send_for_chat_being_created(state, chat_id, intake, request_identity()):
         return model_response(IntakeResponse(path=intake_path(chat_id, None)))
     if intake.is_draft or _agent_chat_snapshot(state.agent_manager, chat_id) is None:
         token = state.pending_intakes.mint(intake, chat_id, needs_pick=False)
@@ -2780,12 +2955,17 @@ def _apply_pending_intake(token: str) -> Response:
     intake = pending.request
     provisional: ProvisionalChat | None = agent_manager.get_provisional_chat(str(chat_id))
     is_awaiting = provisional is not None and provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+    # Tried before the chat is looked up as an agent, so a create that lands in between is found as one.
+    is_held = _hold_intake_send_for_chat_being_created(state, chat_id, intake, request_identity())
     is_agent = _agent_chat_snapshot(agent_manager, chat_id) is not None
     composer_text: str | None = None
     first_message: str | None = None
-    # Section 3.6.1's three outcomes: a draft, or a text for a chat that can neither take a message nor be launched
-    # by one, goes to the composer; a chat awaiting its first send is launched with the text; an agent is sent it.
-    if intake.is_draft or (not is_agent and not is_awaiting):
+    # Section 3.6.1's outcomes: a chat being created keeps the text for its agent; a draft, or a text for a chat
+    # that can neither take a message nor be launched by one, goes to the composer; a chat awaiting its first send
+    # is launched with the text; an agent is sent it.
+    if is_held:
+        pass
+    elif intake.is_draft or (not is_agent and not is_awaiting):
         composer_text = intake.message or None
     elif is_awaiting:
         first_message = intake.message or None
@@ -2979,10 +3159,11 @@ def _stop_chat(chat_id: str) -> Response:
 
 
 def _start_chat(chat_id: str) -> Response:
-    """Ensure a chat's agent is running so its terminal session is attachable (the chat's terminal back face calls this).
+    """Ensure a chat's agent is running, for the terminal back face and the composer's warm-up of a stopped chat.
 
-    The same in-process mngr start path a send uses, so opening the terminal and messaging the
-    agent succeed or fail together; a no-op for an already-running agent.
+    mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
+    lingering session as it is, so the terminal can still show it. A send relaunches a DONE agent instead,
+    which means the warm-up starts nothing for one.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
@@ -3264,6 +3445,7 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("stop", _stop_chat, ("POST",)),
     ("events", _get_events, ("GET",)),
     ("events/<event_id>/detail", _get_event_detail, ("GET",)),
+    ("events/<event_id>/images/<int:index>", _get_event_image, ("GET",)),
     ("stream", _stream_events, ("GET",)),
     ("message", _send_message_endpoint, ("POST",)),
     ("presence", _presence_endpoint, ("POST",)),
@@ -3330,8 +3512,8 @@ _ROUTE_TABLE: Final[RouteTable] = {
         success_status=201,
         alternate_responses=(_CREATE_REFUSAL,),
     ),
-    ("POST", "/api/chats/seed"): RouteModels(
-        request_model=SeedChatRequest, response_model=CreateChatResponse, success_status=201
+    ("POST", "/api/chats/first-chat-handover"): RouteModels(
+        request_model=FirstChatHandover, response_model=FirstChatHandoverResponse
     ),
     ("POST", "/api/chats/awaiting"): RouteModels(response_model=CreateChatResponse),
     ("POST", "/api/chats/intake"): RouteModels(
@@ -3352,6 +3534,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("DELETE", "/api/chats/{chat_id}/uploads/{relative_path}"): RouteModels(response_model=OkResponse),
     ("GET", "/api/settings"): RouteModels(response_model=ChatSettingsResponse),
     ("PUT", "/api/settings"): RouteModels(request_model=ChatSettings, response_model=ChatSettingsResponse),
+    ("GET", "/api/settings/suggestions"): RouteModels(response_model=ChatSettingsResponse),
     ("PUT", "/api/settings/suggestions"): RouteModels(
         request_model=SuggestionSettingsUpdate, response_model=ChatSettingsResponse
     ),
@@ -3373,6 +3556,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/chats/{chat_id}/events"): SchemalessRoute(reason=_LOOSE_EVENTS_REASON),
     ("GET", "/api/chats/{chat_id}/events/{event_id}/detail"): SchemalessRoute(
         reason="One event's deferred payloads (tool input, tool output, thinking), shaped by the harness"
+    ),
+    ("GET", "/api/chats/{chat_id}/events/{event_id}/images/{index}"): SchemalessRoute(
+        reason="One image of a tool result's output, as image bytes"
     ),
     ("GET", "/api/chats/{chat_id}/stream"): SchemalessRoute(reason="A server-sent event stream of the chat's events"),
     ("POST", "/api/chats/{chat_id}/message"): RouteModels(
@@ -3400,6 +3586,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
             AlternateResponse(status=409, model=InterruptBusyResponse),
             # ``keep_queue`` answers as the flush does.
             AlternateResponse(status=200, model=SendMessageResponse),
+            AlternateResponse(status=200, model=AgentFilesInterruptResponse),
             AlternateResponse(status=500, model=SendFailureResponse),
         ),
         is_body_parsed_by_view=True,
@@ -3522,7 +3709,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/api/participants", view_func=_participants_endpoint, methods=["GET"])
     application.add_url_rule(PARTICIPANT_PICTURE_ROUTE, view_func=_participant_picture_endpoint, methods=["GET"])
     application.add_url_rule("/api/chats/create", view_func=_create_chat, methods=["POST"])
-    application.add_url_rule("/api/chats/seed", view_func=_seed_chat, methods=["POST"])
+    application.add_url_rule("/api/chats/first-chat-handover", view_func=_hand_over_to_first_chat, methods=["POST"])
     application.add_url_rule("/api/chats/awaiting", view_func=_awaiting_chat_for_empty_list, methods=["POST"])
     application.add_url_rule("/api/chats/intake", view_func=_intake_chat, methods=["POST"])
     application.add_url_rule("/api/chats/intakes/<token>", view_func=_get_pending_intake, methods=["GET"])
@@ -3551,6 +3738,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule(
         "/api/settings", view_func=_put_settings_endpoint, methods=["PUT"], endpoint="_put_settings_endpoint"
     )
+    application.add_url_rule("/api/settings/suggestions", view_func=_get_suggestion_settings_endpoint, methods=["GET"])
     application.add_url_rule("/api/settings/suggestions", view_func=_put_suggestion_settings_endpoint, methods=["PUT"])
     application.add_url_rule(
         "/api/suggestions/new-chat", view_func=_get_new_chat_suggestions_endpoint, methods=["GET"]

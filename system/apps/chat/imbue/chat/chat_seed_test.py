@@ -5,26 +5,30 @@ from pathlib import Path
 
 from loguru import logger
 
+from imbue.chat.chat_seed import FIRST_RUN_MARK_FILENAME
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import INLINE_SEED_MAX_BYTES
 from imbue.chat.chat_seed import SEED_FILENAME
+from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
 from imbue.chat.chat_seed import SEED_SOURCE
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.chat_seed import is_first_run_seed
-from imbue.chat.chat_seed import read_first_run_context
+from imbue.chat.chat_seed import mark_first_run_seed
 from imbue.chat.chat_seed import read_seed_events
+from imbue.chat.chat_seed import read_seed_first_message
 from imbue.chat.chat_seed import seed_agent_info
 from imbue.chat.chat_seed import seed_context_message
 from imbue.chat.chat_seed import seed_event_id
 from imbue.chat.chat_seed import seed_events
-from imbue.chat.chat_seed import write_first_run_context
 from imbue.chat.chat_seed import write_seed_file
+from imbue.chat.chat_seed import write_seed_first_message
 from imbue.chat.first_run_tree import MORE_IDEAS_LABEL
 from imbue.chat.first_run_tree import SHOW_IDEAS_LABEL
 from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import idea_names
 from imbue.chat.harnesses.events import DisplayKind
@@ -183,24 +187,40 @@ def test_the_seed_pseudo_agent_is_the_chat_itself_on_the_seed_harness(tmp_path: 
     assert info.state == "STOPPED"
 
 
-def test_the_first_runs_words_ride_the_launch_message_and_nothing_else(tmp_path: Path) -> None:
+def test_a_seeds_first_message_is_kept_in_a_file_of_its_own_beside_the_seed(tmp_path: Path) -> None:
+    """The message reads back as written, newlines and all, replaces an earlier one whole, and leaves the seed's
+    events alone; a chat seeded with none has no such file and reads as an empty message."""
+    chat_dir = tmp_path / "agent-seeded"
+    assert read_seed_first_message(chat_dir) == ""
+
+    path = write_seed_first_message(chat_dir, "/install-app https://github.com/example/pantry")
+    assert path == chat_dir / SEED_FIRST_MESSAGE_FILENAME
+    assert read_seed_first_message(chat_dir) == "/install-app https://github.com/example/pantry"
+    write_seed_first_message(chat_dir, "Set the app up.\nThen show me \u00e7a.")
+
+    assert read_seed_first_message(chat_dir) == "Set the app up.\nThen show me \u00e7a."
+    assert sorted(entry.name for entry in chat_dir.iterdir()) == [SEED_FIRST_MESSAGE_FILENAME]
+    assert read_seed_events(chat_dir) == []
+
+
+def test_a_chat_is_a_first_run_chat_once_it_is_marked_as_one(tmp_path: Path) -> None:
     chat_dir = _seeded_chat_dir(tmp_path, _turns())
-    write_first_run_context(chat_dir, "  I want to use Studio for: Music.  ")
+    assert is_first_run_seed(chat_dir) is False
+
+    mark_first_run_seed(chat_dir)
+
+    assert is_first_run_seed(chat_dir) is True
+
+
+def test_what_an_earlier_app_wrote_into_the_first_run_mark_is_not_carried_to_the_agent(tmp_path: Path) -> None:
+    chat_dir = _seeded_chat_dir(tmp_path, _turns())
+    (chat_dir / FIRST_RUN_MARK_FILENAME).write_text("I want to use Studio for: Music.")
 
     launch = seed_context_message(chat_dir, "hello")
 
-    assert read_first_run_context(chat_dir) == "I want to use Studio for: Music."
-    assert "<about-user>\nI want to use Studio for: Music.\n</about-user>" in launch
-    assert launch.endswith("\nhello")
-
-
-def test_a_first_run_chat_with_nothing_said_is_still_marked_and_carries_no_about_user_block(tmp_path: Path) -> None:
-    chat_dir = _seeded_chat_dir(tmp_path, _turns())
-    assert is_first_run_seed(chat_dir) is False
-    write_first_run_context(chat_dir, "   ")
-
     assert is_first_run_seed(chat_dir) is True
-    assert "<about-user>" not in seed_context_message(chat_dir, "hello")
+    assert "Music" not in launch
+    assert launch.endswith("\nhello")
 
 
 def test_the_first_run_welcome_is_the_agents_introduction_ending_on_how_to_start() -> None:
@@ -231,7 +251,7 @@ def test_a_first_run_chats_first_send_tells_the_agent_to_follow_the_onboarding_s
     """The reply to each start suggestion is in the skill, so the agent is sent there before it answers; the
     paragraph rides inside the block the page strips, so the user still sees only what they sent."""
     chat_dir = _seeded_chat_dir(tmp_path, FIRST_RUN_WELCOME)
-    write_first_run_context(chat_dir, "")
+    mark_first_run_seed(chat_dir)
 
     launch = seed_context_message(chat_dir, START_FEATURES_LABEL)
 
@@ -262,6 +282,25 @@ def test_the_onboarding_skill_answers_every_start_suggestion_by_its_exact_words(
     for suggestion in first_run_start_suggestions(_CHAT_ID, FIRST_RUN_WELCOME).suggestions:
         assert f"| `{suggestion.label}` |" in skill
     assert FIRST_RUN_WELCOME[-1].text in skill
+
+
+def test_the_onboarding_skill_answers_describe_what_you_want_to_make_with_an_example() -> None:
+    skill = (_REPO_ROOT / FIRST_RUN_SKILL_PATH).read_text()
+    path_a = skill.split(f'## Path A: "{START_DESCRIBE_LABEL}"', 1)[1].split("## Path B", 1)[0]
+
+    assert (
+        "```\n"
+        "## Describe the problem you want to solve. Provide lots of context!\n"
+        "\n"
+        "What’s annoying, overwhelming, or tedious in your digital life? Go ahead and complain--I’ll help you build "
+        "something that makes it better.\n"
+        "\n"
+        "*Example: I feel scattered. My todos are in a million different places, and I can never find things when I "
+        "need them. I want a command center that pulls everything into one place and tells me what to do next.*\n"
+        "\n"
+        "**Prefer to talk? Tap the mic and think out loud.**\n"
+        "```\n"
+    ) in path_a
 
 
 def test_the_onboarding_skill_and_the_tree_agree_on_the_replies_offered_under_the_ideas() -> None:

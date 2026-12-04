@@ -34,8 +34,8 @@ format. In brief:
 - A **placement** is where one client keeps one window: its frame in fractions
   of the backdrop, whether it is snapped, maximized, or fullscreen, whether it is
   minimized, whether it is pulled out into a desktop window of the Imbue Studio app's
-  own; the order is the stack. A **client** is one browser context,
-  identified by a stored id, with an active desktop. Truth is shared,
+  own; the order is the stack. A **client** is one person's view of the
+  workspace in one browser, with an active desktop. Truth is shared,
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
@@ -54,7 +54,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - `/api/health`: `{"status", "is_frontend_built"}`, the probe the update
   apply and the preview flow poll.
 - `GET /api/schema`: the OpenAPI document of the shell's routes, built from its
-  url map (`system/libs/app_schema`); the manifest's `api_schema_path`.
+  url map (the app SDK, `imbue.app_sdk`); the manifest's `api_schema_path`.
 - `/_static/app_contract.js` and `/_static/context_menu.js`: the browser-side
   contract module and the element context menu module (sources in
   `system/libs/workspace_ui/src/app_contract.ts` and `context_menu.ts`), built
@@ -70,8 +70,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   windows (`/api/desktops/<id>/windows`, `.../windows/<window>/close|location`),
   placements (`/api/placements/<desktop>`), wallpapers (`/api/wallpapers`,
   `/wallpapers/<kind>/<name>`), the per-app Stop, Start, and Quit
-  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, and the arrival
-  `/api/clients/<client>/arrive` a page posts first), client activity
+  (`/api/apps/<name>/stop|start|quit`), clients (`/api/clients`, the arrival
+  `/api/browsers/<browser>/arrive` a page posts first, and
+  `/api/browsers/<browser>/client`, which a page whose arrival failed asks
+  which client it is), client activity
   (`/api/client-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
@@ -102,8 +104,55 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   owner's "everywhere" save also `unsent.json`, delivered to the account
   through the latchkey gateway's `minds-workspaces-account-settings` verb,
   whose first use files one permission request). Every save, and a watch on
-  the account's profile snapshot (`data/.state/profile/account.json`, written
-  from outside the workspace), says `keybindings_changed`.
+  the account's profile snapshot (`data/.state/profile/account.json`, which a
+  client writes through the profile route below), says `keybindings_changed`.
+- The workspace routes (`/api/workspace/...`, contracts section 5.7; the code
+  is `workspace_routes.py`): the state a workspace owns, read and changed by a
+  client outside it where a client used to run a command in the workspace.
+  `GET /api/workspace/status` names the version of the checkout, every
+  operation the shell has a route for, the template's compatibility number
+  (`WORKSPACE_COMPATIBILITY`, raised only by a change an older client could not
+  work with), and whether the workspace's boot applied the initial data it was
+  handed at create (`initial_data`, read from `workspace_initial_data`); a
+  client calls a route only for an operation named there. The
+  rest are who the workspace is shared with and which of its apps can be
+  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  timezone (`profile`, `timezone`), the backups (`backups`, which answers where
+  they go, how the workspace's own setup of them stands, how the backup runs
+  stand and how often they run;
+  `backups/destination`, which names where they go; `backups/credentials`,
+  which answers the credentials in use to the owner alone;
+  `backups/verification`; `backups/runs`, which asks the backup service for a
+  backup now; `backups/settings`, which sets how often backups run;
+  `backups/snapshots`, which lists the backups at the destination in use; and
+  `backups/export`, where a `POST` reserves the download of one backup and a
+  `GET` streams it as a zip), the updates
+  (`update`, which answers what an update is doing as the workspace works it
+  out when asked, and `update/start|schedule|skip|dismissals|settings`,
+  whose writes each answer that state as they left it), and
+  what a client with no backend of its own reads from the shell: the two
+  suggestion switches (`suggestions`), the workspace's apps with each one's
+  icon markup (`apps`), and the image its first desktop wears (`wallpaper`,
+  204 when that is the theme's default), and what such a client sends a chat
+  (`chats/<chat id>/message`, for the owner alone). The
+  update settings name the release channel the workspace follows and when it
+  arms its own updates, the workspace's own hours among them, and a start or
+  a schedule that names no version takes
+  the one that channel is on. What each one does lives in a library
+  (`share_grants`, `workspace_profile`, `workspace_backup_setup`,
+  `workspace_backups`, `workspace_update_control`). The suggestion switches are the settings of
+  whichever registered app names a `suggestion_settings_path`, and the shell
+  passes a read and a write there over loopback
+  (`shell/suggestion_settings.py`), naming no app. A message for a chat is
+  passed the same way to whichever registered app names a `chat_message_path`
+  (`shell/chat_messages.py`), with the identity the request arrived under, and
+  what that app answers is passed back under its status. A preview shell names
+  no operation and refuses every route that changes the workspace.
+  `workspace_routes_api.json` beside this file is the description of these
+  routes a client is checked against: a test regenerates it from the route
+  table and fails when the two differ, and holds it to every copy under
+  `workspace_routes_api_frozen/`, so a route a released client calls keeps
+  taking that client's requests and answering what it reads.
 - The home-screen tile: `/apple-touch-icon.png` and `/manifest.webmanifest`,
   from the selected avatar design and the workspace's name, which also titles
   the page.
@@ -154,8 +203,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - A coach card for a page that asks (`shell:show-coach-card`, with exactly one
   place): the page's words (a paragraph per blank line, bold between a pair
   of `**`) and a Got it button, under the control of the Imbue
-  Studio chrome it names (`chromeAnchor`), which the chrome rings until the
-  card goes, or popping out of the agent's avatar (`target: "avatar"`), whose
+  Studio chrome it names (`chromeAnchor`: at the left end of the title bar
+  for the workspace's name, at the right end for every other control), which
+  the chrome rings until the card goes, or popping out of the agent's avatar (`target: "avatar"`), whose
   window the shell first brings forward. It is drawn in the tour's box: while
   the tour shows nothing, in place of a coach card that is up, and in place of
   the tour's last card or its exit badge, which it closes as that card's own
@@ -230,8 +280,8 @@ shell only writes them; what reads them is each reader's own business.
   stays removed. The same pass drops the shortcuts of an app no registry row
   names (an app a release retired, whose row the update removed), and takes
   those shortcuts off the record so they are offered again if it comes back.
-  A client record holds the client's active desktop, when it was last seen,
-  and the user it last arrived as;
+  A client is one person's view in one browser: its record holds its active
+  desktop, when it was last seen, and whose it is;
   clients unseen for a while are pruned with their placement files.
   `users.json` holds the desktop made for each visiting user (see "Who is
   here").
@@ -410,9 +460,11 @@ parse is refused with 400 on every route; only a missing or blank one reads as
 the owner of a workspace that has not shared, and only from loopback under a
 loopback `Host`, since the workspace's own browser is on loopback too; a
 request a browser marks as a page of another origin's is refused with 403
-before any route runs, other than a GET or HEAD navigation and the two browser-side
-modules served to other origins on purpose (the request guard every app
-installs, `app_schema.request_guard`). Nothing more: what to call an
+before any route runs, other than a GET or HEAD navigation, the two browser-side
+modules served to other origins on purpose, and the workspace routes
+(`/api/workspace/...`) for the hosted web client's page, which is admitted to
+them when the share gateway marks the identity `is_from_web_client` (the
+request guard every app installs, `imbue.app_sdk.request_guard`). Nothing more: what to call an
 account and what it looks like is its profile, which the shell fetches from
 imbue_cloud (below). The shell page posts `/api/presence/heartbeat` every 30
 seconds while the tab is visible, once immediately when it becomes visible,
@@ -458,7 +510,9 @@ pushed never pushed again): the owner first, then every account the workspace-le
 domain grant admitted (a domain grant names nobody, so these are the presence
 records whose email's domain the grants still name; their entries are marked
 `is_admitted_by_domain`, and a revoked domain takes them off the roster), then
-every invited email still in the grants, then every visiting agent of
+every invited email still in the grants (but for an address a person already
+listed carries, such as the owner's own, which Imbue Cloud grants a new
+workspace to), then every visiting agent of
 `data/.secrets/agent_access/grants.toml` (both documents parsed by the
 `share_grants` library the gateway parses them with), and the workspace's own
 agent last, named after the workspace and pictured by the selected avatar.
@@ -503,7 +557,8 @@ and an answer under the current version is cached by the page for good (one
 under an older version, or none, is the same bytes uncached).
 
 The same header decides where a page lands. A shell page posts its arrival
-(`POST /api/clients/<client_id>/arrive`) before it reads the inventory
+(`POST /api/browsers/<browser_id>/arrive`, which also answers which client the
+page is: one per person in a browser) before it reads the inventory
 (`GET /api/inventory`: the desktops, the apps, and the clients in one answer,
 so the seeded desktop is in it). The
 owner, and any request without a user id, land on the client's recorded
@@ -514,8 +569,8 @@ display name, else the email's local part, else `Guest`, made unique; the
 profile is resolved before the arrival takes the state lock), seeded from the
 first desktop: its shortcuts, its wallpaper, and a new window at the path of
 each window open there. It is remembered in `users.json`, every later client
-of that user lands on it, a returning client keeps the desktop it was on (when
-it last arrived as that same user), and if it has been deleted, or the
+of that user lands on it, a returning client keeps the desktop it was on, and
+if it has been deleted, or the
 desktop under its id is no longer theirs (a desktop the owner makes later can
 take a deleted one's id), the next arrival seeds another and says so. Every
 desktop stays shared and reachable from everyone's launcher; there is no

@@ -1,8 +1,9 @@
 # Resuming after `stuck`
 
-When the user overrides a `stuck` verdict, resume the same pass with the same
-worker as `.agents/shared/references/lead-proxy.md` ("Resuming after the user
-overrides a failure") says. This flow's preconditions, re-taken before the
+When the user overrides a `stuck` verdict, read
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md`
+("Resuming after the user overrides a failure") and resume the same pass with
+the same worker as it says. This pass's preconditions, re-taken before the
 `reply`, each `tk` call as its own command:
 
 1. The `updating workspace` lease, exactly as SKILL.md Step 1 takes it.
@@ -18,4 +19,8 @@ overrides a failure") says. This flow's preconditions, re-taken before the
    then `bridge-history --ref "$REF"`).
 
 After the `reply`, `run-status delegate update-self` before the `await` poll,
-as SKILL.md Step 3b does.
+as `launching-the-worker.md` (section 5) does.
+
+A pass that ended because the workspace's machine did not take its update is
+not resumed this way: its retry is a new pass from SKILL.md Step 1
+(`apply-outcomes.md`, "The machine did not take its update").

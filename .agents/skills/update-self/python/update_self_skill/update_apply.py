@@ -29,11 +29,15 @@ import time
 import tomllib
 import traceback
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    upgrade_stopped_agents,
+)
 from update_self_skill.update_apply_contract import (
     ENV_DRI_AGENT,
     PHASE_BUILT,
@@ -753,15 +757,85 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _are_npm_dependencies_missing(npm_root: Path) -> bool:
-    """Whether ``npm_root`` lacks a finished npm install, so a build there may have no tsc or vite.
+def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
+    """The ``packages`` map of an npm lockfile, or ``None`` when there is no readable one."""
+    try:
+        packages = json.loads(path.read_text()).get("packages", {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    return packages if isinstance(packages, dict) else None
+
+
+def _is_npm_install_stale(npm_root: Path) -> bool:
+    """Whether ``npm_root`` lacks a finished npm install of its lockfile, so a build there
+    may have no tsc or vite, or miss a dependency the lockfile added.
 
     The node_modules directory standing is no sign of one: ``npm ci`` empties it but
-    keeps the directory, so one that died leaves it empty or half-filled. npm writes
-    ``node_modules/.package-lock.json`` only once an install completes, and ``npm ci``
-    deletes it along with everything else first.
+    keeps the directory, so one that died leaves it empty or half-filled. npm records
+    the tree it installed in ``node_modules/.package-lock.json``, written only once an
+    install completes (``npm ci`` deletes it first), and an install from an older
+    lockfile lacks or misversions an entry of ``package-lock.json``. An optional entry
+    may be absent: npm skips the builds of other platforms.
     """
-    return not (npm_root / "node_modules" / ".package-lock.json").is_file()
+    installed = _read_lockfile_packages(
+        npm_root / "node_modules" / ".package-lock.json"
+    )
+    if installed is None:
+        return True
+    wanted = _read_lockfile_packages(npm_root / "package-lock.json")
+    if wanted is None:
+        return False
+    for location, entry in wanted.items():
+        if "node_modules/" not in location or not isinstance(entry, dict):
+            continue
+        found = installed.get(location)
+        if found is None:
+            if entry.get("optional") or entry.get("devOptional"):
+                continue
+            return True
+        if not isinstance(found, dict):
+            return True
+        if (found.get("version"), found.get("resolved")) != (
+            entry.get("version"),
+            entry.get("resolved"),
+        ):
+            return True
+    return False
+
+
+def _reinstall_stale_npm_dependencies(
+    repo_root: Path, runner: Runner, expend: ExpendWrapper
+) -> None:
+    """Bring the live node_modules up to the landed lockfile when they lag it.
+
+    Installing the worker's bundles skips the pre-build ``npm ci``, so a merge that
+    moved the lockfile leaves the live install behind it, and the next build in this
+    tree runs against it. Never fatal: the update is landed, and an install that dies
+    empties node_modules, which the next apply's pre-build check reinstalls.
+    """
+    npm_root = repo_root / NPM_ROOT_DIR
+    if not _is_npm_install_stale(npm_root):
+        return
+    try:
+        run_checked(
+            runner,
+            expend(["npm", "ci"]),
+            npm_root,
+            "npm ci",
+            timeout=_NPM_CI_TIMEOUT_SECONDS,
+        )
+    except ApplyFailed as exc:
+        sys.stderr.write(
+            f"warning: {NPM_ROOT_DIR}/node_modules did not match the landed package-lock.json, "
+            f"and reinstalling it failed ({exc}), which can leave it empty: a frontend build "
+            f"there fails until it is reinstalled. The update is applied and serving; the next "
+            f"apply reinstalls it before any build, or run `npm ci` in {NPM_ROOT_DIR}/ once "
+            "the cause is fixed.\n"
+        )
+        return
+    sys.stderr.write(
+        f"refresh: reinstalled {NPM_ROOT_DIR}/node_modules to match the landed package-lock.json\n"
+    )
 
 
 def _is_recovery_npm_ci_needed(
@@ -833,9 +907,11 @@ def _recover_running_state(
         ):
             # No copy to put back: compile from source. node_modules likewise
             # has to match the restored lockfile when its own copy is gone, and
-            # has to be installed at all: a forward pass that installed a worker
-            # bundle never ran `npm ci`, and one whose `npm ci` died emptied it.
-            if _are_npm_dependencies_missing(frontend.npm_root) or (
+            # has to be a finished install of it at all: a forward pass that
+            # installed a worker bundle never ran `npm ci`, one whose `npm ci`
+            # died emptied it, and an earlier bundle install left it on an older
+            # lockfile.
+            if _is_npm_install_stale(frontend.npm_root) or (
                 plan.frontend_manifest
                 and _is_recovery_npm_ci_needed(frontend, restored)
             ):
@@ -1032,6 +1108,7 @@ def apply_update(
     sweep_homes: Sequence[Path],
     keep_rollback_point: bool = False,
     pass_scope: Sequence[PassCreation] = (),
+    require_machine: Callable[[str], None] | None = None,
 ) -> int:
     """Land ``merge_ref`` and make the live workspace consistent with it, as one
     atomic, idempotent, rollback-on-failure motion. Returns the process exit
@@ -1052,6 +1129,11 @@ def apply_update(
     flag or without, first discards the previous record's snapshots.
     ``pass_scope`` is the harden pass the merge lands (:func:`read_pass_scope`):
     its ordinary apps and services join the record beside the critical apps.
+
+    ``require_machine`` is called with ``target_ref`` before an update's landing
+    changes anything: it asks the workspace's machine for the doorway that release
+    names, and raises :class:`ApplyPreconditionError` when the machine does not
+    take it. An apply that resumes an interrupted one does not ask again.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
@@ -1096,6 +1178,7 @@ def apply_update(
 
     assert_clean_tree(repo_root, runner)
 
+    is_resumed = marker is not None
     if marker is None:
         marker = ApplyMarker(
             dri_agent=os.environ.get(ENV_DRI_AGENT, ""),
@@ -1134,6 +1217,10 @@ def apply_update(
         _refuse_a_merge_that_leaves_an_update_rolled_back(
             target_ref, merge_ref, repo_root, runner
         )
+        # An interrupted apply asked before it began, and has to be free to finish
+        # whatever the machine answers now.
+        if require_machine is not None and not is_resumed:
+            require_machine(target_ref)
     # A fresh apply replaces whatever rollback point the last one kept: its copies
     # describe a tree this apply is about to move past. A resumed apply already
     # did this on its first run, and its own copies now live where the old ones did.
@@ -1268,6 +1355,7 @@ def apply_update(
                         )
 
     failure: ApplyFailed | None = None
+    is_npm_install_caught_up = False
     try:
         destinations = resolve_tool_destinations(plan, runner)
         marker.snapshots = take_snapshots(
@@ -1283,16 +1371,15 @@ def apply_update(
 
         # Whether the npm manifest *changed* says nothing about whether the
         # dependencies are *installed*: a merge that touches neither
-        # package.json nor package-lock.json still has to build, and a tree with
-        # no finished install has no tsc or vite to build with. Either is reason
-        # enough to refresh. The bundle-copy shortcut still wins over both:
-        # installing a verified worker bundle needs no node_modules.
+        # package.json nor package-lock.json still has to build, and a tree
+        # whose install is missing or lags its lockfile has no tsc or vite, or
+        # not every dependency, to build with. Either is reason enough to
+        # refresh. The bundle-copy shortcut still wins over both: installing a
+        # verified worker bundle needs no node_modules, and the install catches
+        # up once the update has landed.
         if usable_worker_bundles is None and (
             plan.frontend_manifest
-            or (
-                plan.frontend
-                and _are_npm_dependencies_missing(repo_root / NPM_ROOT_DIR)
-            )
+            or (plan.frontend and _is_npm_install_stale(repo_root / NPM_ROOT_DIR))
         ):
             run_checked(
                 runner,
@@ -1507,6 +1594,10 @@ def apply_update(
             )
             discard_snapshots(repo_root)
         elif keep_rollback_point:
+            # Before the record: it is what lets a rollback start, and a rollback
+            # restoring node_modules while `npm ci` rewrites them leaves a mixed tree.
+            _reinstall_stale_npm_dependencies(repo_root, runner, expend)
+            is_npm_install_caught_up = True
             # The copies stay where they are, and the record says what this apply
             # touched, so the shell can offer the previous version back until a
             # person confirms the update or the next apply replaces the point.
@@ -1622,6 +1713,22 @@ def apply_update(
         )
         return 3
 
+    # Only an update that re-synced the venv can have moved mngr.
+    if plan.resyncs_venv and is_agent_upgrade_on(repo_root):
+        # A rollback-last of the point just kept would move mngr and the agents' files under the pass.
+        try:
+            with (
+                _holding_rollback_point_lock(repo_root)
+                if keep_rollback_point
+                else nullcontext()
+            ):
+                upgrade_stopped_agents(runner, repo_root)
+        except RollbackPointBusyError:
+            sys.stderr.write(
+                "warning: a rollback or confirm of the rollback point just kept is running, so the "
+                "stopped agents were not upgraded.\n"
+            )
+
     # CLEANUP: remove this block with tool_env.remove_app_tool_installs.
     # Only once the merged tree is live and healthy, and before env-converge re-captures
     # its uv tool record, which would otherwise keep listing the removed tools. Never
@@ -1691,6 +1798,11 @@ def apply_update(
             )
         elif getattr(converge, "stdout", ""):
             sys.stdout.write(converge.stdout)
+
+    # After the bookkeeping: it is optional and can run for minutes, so an apply cut
+    # off during it has still recorded the update.
+    if not is_npm_install_caught_up:
+        _reinstall_stale_npm_dependencies(repo_root, runner, expend)
 
     if provisioner_failure is not None:
         sys.stderr.write(
@@ -1891,6 +2003,7 @@ def _holding_rollback_point_lock(repo_root: Path) -> Generator[None, None, None]
 # What the notice reads while a rollback runs, step by step.
 _ROLLBACK_PROGRESS_REVERTING = "Reverting the update"
 _ROLLBACK_PROGRESS_RESTORING = "Restoring the previous version"
+_ROLLBACK_PROGRESS_UPGRADING_AGENTS = "Bringing your chats up to date"
 _ROLLBACK_PROGRESS_RESTARTING = "Restarting"
 _ROLLBACK_PROGRESS_CHECKING = "Checking that everything came back"
 SERVICES_RESTART_COMMAND = "mngr start --restart system-services"
@@ -2093,11 +2206,12 @@ def _run_rollback(
     ).splitlines()
     # The venv is never copied aside (the apply swapped a fresh one in and deleted the
     # old), so an update that re-synced it is undone by syncing the restored tree.
-    if plan_apply(
+    resyncs_venv = plan_apply(
         changed,
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
-    ).resyncs_venv:
+    ).resyncs_venv
+    if resyncs_venv:
         try:
             sync_workspace_venv(repo_root, runner, keep_protected)
         except (ApplyFailed, OSError, RuntimeError) as exc:
@@ -2112,6 +2226,11 @@ def _run_rollback(
         _settle_rollback_record(record, repo_root, reason)
         sys.stderr.write(f"rollback incomplete: {reason}\n")
         return 3
+    if resyncs_venv and is_agent_upgrade_on(repo_root):
+        _record_rollback_progress(
+            record, repo_root, _ROLLBACK_PROGRESS_UPGRADING_AGENTS
+        )
+        upgrade_stopped_agents(runner, repo_root)
     if any(
         path == SUPERVISORD_CONF or path.startswith(SUPERVISORD_DROPIN_DIR)
         for path in changed

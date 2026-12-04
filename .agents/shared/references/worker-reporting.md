@@ -4,6 +4,15 @@ Generic file-based protocol for signaling the lead at each gate and at
 terminal status. The worker supplies flow-specific runtime paths and the
 enum of allowed `name:` values.
 
+## Contents
+
+- Task-file inputs
+- Reporting procedure
+- Report shape
+- `name: question` is valid on every run
+- Milestone reports (non-blocking)
+- Terminal status report bodies
+
 ## Task-file inputs
 
 Your task file has been synced to your worktree at `<RUNTIME_DIR>/task.md`.
@@ -72,8 +81,7 @@ At each gate or terminal status:
    your chat and you resume; for terminal reports, the lead acts on the report
    and the run ends -- unless its base moved before it could merge you, in
    which case it asks you to catch up and report again (your flow's catch-up
-   section; for a harden pass, `harden-creation.md`'s "Catching up to a moved
-   base"). Only gates and terminal statuses stop your turn: the
+   section). Only gates and terminal statuses stop your turn: the
    milestone reports below are non-blocking, and you keep working straight
    through one.
 
@@ -198,8 +206,8 @@ git merge --no-ff "$RESTORED" -m "Catch up to <the revert commit's short sha>"
 ```
 
 The work reaches the lead again only with the next report of yours it
-merges. A harden pass does this as `harden-creation.md`'s "A reverted
-milestone" says, which adds what its test gate then covers.
+merges. A harden pass does this as its own guide's "A reverted milestone"
+says, which adds what its test gate then covers.
 
 ## Terminal status report bodies
 

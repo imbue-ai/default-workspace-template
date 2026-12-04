@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseBrowserClient,
   parseClientArrival,
   WireShapeError,
   isSamePlacement,
@@ -86,9 +87,15 @@ describe("parseDesktop", () => {
 
 describe("parseClientArrival", () => {
   it("reads the arrival with and without a seeded desktop, and refuses the wrong shape", () => {
-    const plain = parseClientArrival({ desktop_id: "home", created_desktop: null, replaced_desktop_name: null });
-    expect(plain).toEqual({ desktop_id: "home", created_desktop: null, replaced_desktop_name: null });
+    const plain = parseClientArrival({
+      client_id: "c1",
+      desktop_id: "home",
+      created_desktop: null,
+      replaced_desktop_name: null,
+    });
+    expect(plain).toEqual({ client_id: "c1", desktop_id: "home", created_desktop: null, replaced_desktop_name: null });
     const seeded = parseClientArrival({
+      client_id: "c1",
       desktop_id: "alice",
       created_desktop: { ...DESKTOP_WIRE, id: "alice", name: "Alice" },
       replaced_desktop_name: "Alice",
@@ -96,9 +103,18 @@ describe("parseClientArrival", () => {
     expect(seeded.created_desktop?.name).toBe("Alice");
     expect(seeded.replaced_desktop_name).toBe("Alice");
     expect(
-      parseClientArrival({ desktop_id: null, created_desktop: null, replaced_desktop_name: null }).desktop_id,
+      parseClientArrival({ client_id: "c1", desktop_id: null, created_desktop: null, replaced_desktop_name: null })
+        .desktop_id,
     ).toBeNull();
     expect(() => parseClientArrival({ desktop_id: 7 })).toThrow(WireShapeError);
+  });
+});
+
+describe("parseBrowserClient", () => {
+  it("reads the client the shell names, and refuses an answer that names none", () => {
+    expect(parseBrowserClient({ client_id: "c1" })).toBe("c1");
+    expect(() => parseBrowserClient({})).toThrow(WireShapeError);
+    expect(() => parseBrowserClient({ client_id: 7 })).toThrow(WireShapeError);
   });
 });
 
@@ -218,6 +234,7 @@ describe("parseAppRecord", () => {
     expect(app.critical).toBe(false);
     expect(app.stop_when_no_windows).toBe(false);
     expect(app.uses_microphone).toBe(false);
+    expect(app.system).toBe(false);
     expect(app.pin).toBeNull();
     const bare = parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", stop_when_no_windows: true });
     expect(bare.stop_when_no_windows).toBe(true);
@@ -225,6 +242,7 @@ describe("parseAppRecord", () => {
     expect(parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", uses_microphone: true }).uses_microphone).toBe(
       true,
     );
+    expect(parseAppRecord({ name: "docs", url: "http://127.0.0.1:1", system: true }).system).toBe(true);
   });
 
   it("reads a POST launch path with its presets and draft param, and refuses a method or a preset off the wire's shape", () => {

@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "app-manifest",
-    "app-schema",
+    "imbue-app-sdk",
     "chat-background-tasks",
     "onboarding-activity",
     "concurrency-group",
@@ -44,7 +44,7 @@ license = {text = "FCL-1.0-MIT"}
 
 [dependency-groups]
 dev = [
-    "app-schema[testing]",
+    "imbue-app-sdk[testing]",
     "playwright>=1.40",
     "pytest-playwright>=0.4",
     "pytest>=9.0",
@@ -63,6 +63,8 @@ dev = [
     # The shell, for the two-process fixture the e2e suite and the system tests boot (the
     # chat is framed by the shell, so a chat page can only be driven through it).
     "system-interface",
+    # The Onboarding checklist app, which the e2e suite serves beside the shell and the chat.
+    "onboarding-checklist",
     # The stdlib-only scripts whose copies of this package's wire constants the tests pin.
     "workspace-scripts",
     "update-self-skill",
@@ -98,6 +100,7 @@ markers = [
     "browser: marks tests that drive a browser",
     "frontend: marks tests that read an app's frontend source",
     "real_claude: marks tests that run the real claude binary",
+    "real_codex: marks tests that run the real codex binary",
     "flaky: marks tests as known-flaky (retried by offload with a separate retry count)",
 ]
 junit_family = "xunit1"
@@ -109,11 +112,11 @@ addopts = [
   "--durations=20",
   "--timeout=10",
   "--timeout-method=signal",
-  # The `browser` and `real_claude` tests are skipped by default. A later `-m` on the
+  # The `browser`, `real_claude` and `real_codex` tests are skipped by default. A later `-m` on the
   # command line replaces this one: `-m ''` runs everything (as CI does), and `-m browser`
   # runs only the browser tests. A run of only some of the tests needs `--no-cov`, or it
   # fails the coverage floor below.
-  "-m", "not browser and not real_claude",
+  "-m", "not browser and not real_claude and not real_codex",
 ]
 
 [tool.coverage.run]

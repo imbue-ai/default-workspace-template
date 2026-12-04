@@ -21,13 +21,14 @@ import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 import pytest
 from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
     tool_env,
+    update_agent_upgrade,
     update_apply,
     update_apply_contract,
     update_banding,
@@ -35,6 +36,7 @@ from update_self_skill import (
     update_environment,
     update_layout,
     update_ledger,
+    update_machine,
     update_probes,
     update_runtime,
     update_self,
@@ -51,54 +53,57 @@ _WORKSPACE_ROOT = _PACKAGE_DIR.parents[4]
 # resolve_target
 
 
-def test_resolve_target_takes_the_release_the_app_names() -> None:
-    # Not the newest tag upstream: the one this app was built against, even with
+def test_resolve_target_takes_the_release_the_ceiling_names() -> None:
+    # Not the newest tag upstream: the one the workspace's channel is on, even with
     # newer releases sitting right beside it.
     tags = ["minds-v0.3.6", "minds-v0.3.7", "minds-v0.4.0"]
-    result = update_target.resolve_target(None, tags, app_version="minds-v0.3.7")
+    result = update_target.resolve_target(None, tags, ceiling="minds-v0.3.7")
     assert result == update_target.ResolvedTarget(
         "minds-v0.3.7", "tag", "minds-v0.3.7", False
     )
 
 
-def test_resolve_target_takes_a_prerelease_app_to_its_own_prerelease_template() -> None:
-    # An rc build is a verified pair like any other, so its workspace runs the
-    # matching rc template rather than the stable release before it.
+def test_resolve_target_takes_a_prerelease_ceiling_to_its_own_prerelease_template() -> (
+    None
+):
+    # A ceiling that names an rc is a release like any other, so the workspace takes
+    # that rc template rather than the stable release before it.
     tags = ["minds-v0.3.9", "minds-v0.4.0-rc1", "minds-v0.4.0"]
-    result = update_target.resolve_target(None, tags, app_version="minds-v0.4.0-rc1")
+    result = update_target.resolve_target(None, tags, ceiling="minds-v0.4.0-rc1")
     assert result.ref == "minds-v0.4.0-rc1"
 
 
-def test_a_missing_app_release_is_a_fault_not_a_refusal() -> None:
-    # The app names a release the template upstream does not carry: that pairing
-    # was never published as claimed, so the skill is told, and no other release
+def test_a_ceiling_release_missing_upstream_is_a_fault_not_a_refusal() -> None:
+    # The ceiling names a release the template upstream does not carry: it was
+    # never published as claimed, so the skill is told, and no other release
     # is quietly substituted.
     try:
         update_target.resolve_target(
-            None, ["minds-v0.3.8", "minds-v0.4.0"], app_version="minds-v0.3.9"
+            None, ["minds-v0.3.8", "minds-v0.4.0"], ceiling="minds-v0.3.9"
         )
-    except update_target.AppVersionNotReleasedError as exc:
+    except update_target.CeilingNotReleasedError as exc:
         message = str(exc)
         assert "minds-v0.3.9" in message
         assert "no such tag" in message
         assert not isinstance(exc, update_target.NoUpdateTargetError)
     else:
         raise AssertionError(
-            "expected a fault when the app's release is missing upstream"
+            "expected a fault when the ceiling's release is missing upstream"
         )
 
 
-def test_an_app_naming_no_release_is_a_fault() -> None:
-    # A dev build reports its branch. There is no release to match, and which
-    # ref such a workspace should take is the skill's call, not this script's.
+def test_a_ceiling_naming_no_release_is_a_fault() -> None:
+    # A development build of Imbue Studio pins its branch. There is no release to
+    # match, and which ref such a workspace should take is the skill's call, not
+    # this script's.
     try:
         update_target.resolve_target(
-            None, ["minds-v0.3.9", "minds-v0.4.0"], app_version="main"
+            None, ["minds-v0.3.9", "minds-v0.4.0"], ceiling="main"
         )
-    except update_target.AppVersionNotReleasedError as exc:
+    except update_target.CeilingNotReleasedError as exc:
         assert "not a release tag" in str(exc)
     else:
-        raise AssertionError("expected a fault when the app names no release")
+        raise AssertionError("expected a fault when the ceiling names no release")
 
 
 def test_resolve_target_override_main_is_remote_qualified_branch() -> None:
@@ -121,21 +126,17 @@ def test_resolve_target_override_known_tag_vs_arbitrary_ref() -> None:
 
 def test_override_above_the_ceiling_is_flagged_but_not_blocked() -> None:
     tags = ["minds-v0.3.9", "minds-v0.4.0"]
-    newer = update_target.resolve_target(
-        "minds-v0.4.0", tags, app_version="minds-v0.3.9"
-    )
+    newer = update_target.resolve_target("minds-v0.4.0", tags, ceiling="minds-v0.3.9")
     assert newer.ref == "minds-v0.4.0"
     assert newer.exceeds_ceiling is True
 
 
 def test_override_at_or_below_the_ceiling_is_not_flagged() -> None:
     tags = ["minds-v0.3.6", "minds-v0.3.9"]
-    older = update_target.resolve_target(
-        "minds-v0.3.6", tags, app_version="minds-v0.3.9"
-    )
+    older = update_target.resolve_target("minds-v0.3.6", tags, ceiling="minds-v0.3.9")
     assert older.exceeds_ceiling is False
     at_ceiling = update_target.resolve_target(
-        "minds-v0.3.9", tags, app_version="minds-v0.3.9"
+        "minds-v0.3.9", tags, ceiling="minds-v0.3.9"
     )
     assert at_ceiling.exceeds_ceiling is False
 
@@ -146,13 +147,13 @@ def test_unprovable_overrides_are_flagged() -> None:
     tags = ["minds-v0.3.9"]
     assert (
         update_target.resolve_target(
-            "main", tags, app_version="minds-v0.3.9"
+            "main", tags, ceiling="minds-v0.3.9"
         ).exceeds_ceiling
         is True
     )
     assert (
         update_target.resolve_target(
-            "abc1234", tags, app_version="minds-v0.3.9"
+            "abc1234", tags, ceiling="minds-v0.3.9"
         ).exceeds_ceiling
         is True
     )
@@ -160,7 +161,7 @@ def test_unprovable_overrides_are_flagged() -> None:
     # 0.3.7-rc1 sits below the 0.3.9 ceiling -- so it is not flagged.
     assert (
         update_target.resolve_target(
-            "minds-v0.3.7-rc1", tags, app_version="minds-v0.3.9"
+            "minds-v0.3.7-rc1", tags, ceiling="minds-v0.3.9"
         ).exceeds_ceiling
         is False
     )
@@ -169,13 +170,13 @@ def test_unprovable_overrides_are_flagged() -> None:
 def test_overrides_are_never_flagged_without_a_ceiling() -> None:
     assert (
         update_target.resolve_target(
-            "main", ["minds-v0.3.9"], app_version=None
+            "main", ["minds-v0.3.9"], ceiling=None
         ).exceeds_ceiling
         is False
     )
 
 
-# fetch_app_template_ref
+# read_channel_template_ref
 
 
 def _install_fake_latchkey(
@@ -204,6 +205,59 @@ def _install_fake_latchkey(
     script.write_text("\n".join(lines) + "\n")
     script.chmod(0o755)
     monkeypatch.setenv("PATH", f"{directory}:{os.environ['PATH']}")
+
+
+@pytest.fixture(autouse=True)
+def no_desktop_answers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """No Imbue Studio desktop app answers a workspace under test unless the test stages one, so a workspace with
+    no update settings never reaches for whatever ``latchkey`` this machine has."""
+    _install_fake_latchkey(
+        monkeypatch, tmp_path / "no-desktop-bin", body="", status="000", exit_code=7
+    )
+
+
+def _write_update_state(repo_root: Path, name: str, content: dict[str, object]) -> None:
+    path = repo_root / "data" / ".state" / "update-apply" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(content))
+
+
+def _stage_channel_version(
+    repo_root: Path,
+    template_ref: str,
+    *,
+    channel: str = "stable",
+    error: str = "",
+) -> None:
+    """Leave ``repo_root`` as a workspace whose update settings follow ``channel`` and whose dispatcher last
+    read ``template_ref`` for it ('' with an ``error`` for a read that never succeeded)."""
+    feed_base_url = "https://feed.example/updates"
+    _write_update_state(
+        repo_root,
+        "settings.json",
+        {
+            "schema": 1,
+            "channel": channel,
+            "feed_base_url": feed_base_url,
+            "is_auto_update_enabled": True,
+            "is_auto_update_enabled_here": None,
+            "window_start_hour": 2,
+            "window_end_hour": 5,
+        },
+    )
+    _write_update_state(
+        repo_root,
+        "channel-version.json",
+        {
+            "schema": 1,
+            "channel": channel,
+            "feed_base_url": feed_base_url,
+            "template_ref": template_ref,
+            "read_at": 1_792_000_000.0 if template_ref else None,
+            "checked_at": 1_792_000_000.0,
+            "error": error,
+        },
+    )
 
 
 def _init_workspace_repo(
@@ -236,94 +290,84 @@ def _init_workspace_repo(
     _git("commit", "--allow-empty", "-q", "-m", "local work")
 
 
-def test_fetch_app_template_ref_returns_the_apps_pinned_ref(
-    tmp_path, monkeypatch
+def test_the_default_target_is_the_release_the_workspaces_channel_is_on(
+    tmp_path: Path,
 ) -> None:
-    _install_fake_latchkey(
-        monkeypatch,
-        tmp_path,
-        body='{"workspace_template_ref": "minds-v0.3.9"}',
-        status="200",
-    )
+    _stage_channel_version(tmp_path, "minds-v0.3.9")
 
-    assert update_target.fetch_app_template_ref() == "minds-v0.3.9"
+    assert update_target.read_channel_template_ref(tmp_path) == "minds-v0.3.9"
 
 
-def test_fetch_app_template_ref_blocks_when_the_gateway_denies_the_route(
-    tmp_path, monkeypatch
+def test_a_workspace_with_no_update_settings_has_no_channel_to_take_a_version_from(
+    tmp_path: Path,
 ) -> None:
-    """A 403 is the *likelier* old-app signal and must get the same message as a 404.
+    with pytest.raises(update_target.ChannelVersionUnavailableError) as raised:
+        update_target.read_channel_template_ref(tmp_path)
 
-    The route and the gateway grant that reaches it ship together, so an app old
-    enough to lack the route is also old enough to lack the grant -- and the gateway
-    denies before the app is ever asked.
-    """
-    _install_fake_latchkey(
-        monkeypatch, tmp_path, body='{"error": "request not permitted"}', status="403"
-    )
-
-    try:
-        update_target.fetch_app_template_ref()
-    except update_target.AppVersionUnavailableError as exc:
-        assert "too old to report its version" in str(exc)
-        assert "Update the Imbue Studio app itself first" in str(exc)
-    else:
-        raise AssertionError("expected a 403 to block with the old-app message")
+    assert "holds no update settings" in str(raised.value)
+    assert "name the version to update to" in str(raised.value)
 
 
-def test_fetch_app_template_ref_blocks_when_the_app_predates_the_route(
-    tmp_path, monkeypatch
+def test_a_channel_whose_file_was_never_read_names_no_version_and_says_why(
+    tmp_path: Path,
 ) -> None:
-    # The case the ceiling most needs to catch: an app old enough to lack the
-    # route is also an app a newer template would outrun. It must not degrade to
-    # "no ceiling".
-    _install_fake_latchkey(
-        monkeypatch, tmp_path, body='{"error": "Not Found"}', status="404"
-    )
+    _stage_channel_version(tmp_path, "", error="HTTP Error 404: Not Found")
 
-    try:
-        update_target.fetch_app_template_ref()
-    except update_target.AppVersionUnavailableError as exc:
-        assert "too old to report its version" in str(exc)
-    else:
-        raise AssertionError("expected a 404 to block rather than return no ceiling")
+    with pytest.raises(update_target.ChannelVersionUnavailableError) as raised:
+        update_target.read_channel_template_ref(tmp_path)
+
+    message = str(raised.value)
+    assert "has read no version for its release channel (stable)" in message
+    assert "HTTP Error 404: Not Found" in message
 
 
-def test_fetch_app_template_ref_blocks_when_the_gateway_call_fails(
-    tmp_path, monkeypatch
+def test_a_workspace_whose_settings_name_no_release_feed_is_not_told_to_try_again_later(
+    tmp_path: Path,
 ) -> None:
-    _install_fake_latchkey(monkeypatch, tmp_path, body="", status="000", exit_code=7)
+    _stage_channel_version(tmp_path, "minds-v0.3.9")
+    settings_path = tmp_path / "data" / ".state" / "update-apply" / "settings.json"
+    settings = json.loads(settings_path.read_text())
+    settings_path.write_text(json.dumps({**settings, "feed_base_url": ""}))
 
-    try:
-        update_target.fetch_app_template_ref()
-    except update_target.AppVersionUnavailableError as exc:
-        assert "could not reach the Imbue Studio app" in str(exc)
-        assert "connection refused" in str(exc)
-    else:
-        raise AssertionError("expected a transport failure to block")
+    with pytest.raises(update_target.ChannelVersionUnavailableError) as raised:
+        update_target.read_channel_template_ref(tmp_path)
+
+    message = str(raised.value)
+    assert "name no release feed" in message
+    assert "Name the version to update to" in message
+    assert "again later" not in message
 
 
-def test_fetch_app_template_ref_blocks_on_an_unparseable_body(
-    tmp_path, monkeypatch
+def test_a_version_read_for_another_channel_is_not_the_workspaces(
+    tmp_path: Path,
 ) -> None:
-    _install_fake_latchkey(
-        monkeypatch, tmp_path, body="<html>gateway error</html>", status="200"
-    )
+    """The settings moved to beta after the dispatcher last read stable: stable's version is not beta's."""
+    _stage_channel_version(tmp_path, "minds-v0.3.9")
+    settings_path = tmp_path / "data" / ".state" / "update-apply" / "settings.json"
+    settings = json.loads(settings_path.read_text())
+    settings_path.write_text(json.dumps({**settings, "channel": "beta"}))
 
-    try:
-        update_target.fetch_app_template_ref()
-    except update_target.AppVersionUnavailableError as exc:
-        assert "could not be parsed" in str(exc)
-    else:
-        raise AssertionError("expected an unparseable body to block")
+    with pytest.raises(update_target.ChannelVersionUnavailableError) as raised:
+        update_target.read_channel_template_ref(tmp_path)
+
+    assert "(beta)" in str(raised.value)
+    assert "minds-v0.3.9" not in str(raised.value)
 
 
-def test_resolve_target_cli_reads_the_ceiling_from_the_app(
-    tmp_path, monkeypatch, capsys
+def test_a_version_last_read_is_taken_when_the_feed_has_since_gone_down(
+    tmp_path: Path,
 ) -> None:
-    """End to end: with no ``--ceiling``, the CLI asks the app and caps on the answer.
+    _stage_channel_version(tmp_path, "minds-v0.3.9", error="the feed is down")
 
-    The workspace sits *behind* the ceiling (created from 0.3.5, app on 0.3.9), so
+    assert update_target.read_channel_template_ref(tmp_path) == "minds-v0.3.9"
+
+
+def test_resolve_target_cli_reads_the_ceiling_from_the_workspaces_channel(
+    tmp_path, capsys
+) -> None:
+    """End to end: with no ``--ceiling``, the CLI takes the channel's version and caps on it.
+
+    The workspace sits *behind* the ceiling (created from 0.3.5, channel on 0.3.9), so
     the capped target is a real update and the pass proceeds -- otherwise this
     would be asserting the already-merged refusal's territory instead. The output
     carries nothing about 0.4.0, the release above the ceiling.
@@ -334,12 +378,7 @@ def test_resolve_target_cli_reads_the_ceiling_from_the_app(
         merged_tags=("minds-v0.3.5",),
         unmerged_tags=("minds-v0.3.9", "minds-v0.4.0"),
     )
-    _install_fake_latchkey(
-        monkeypatch,
-        tmp_path / "bin",
-        body='{"workspace_template_ref": "minds-v0.3.9"}',
-        status="200",
-    )
+    _stage_channel_version(repo, "minds-v0.3.9")
 
     assert (
         update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
@@ -359,11 +398,11 @@ def test_resolve_target_cli_reads_the_ceiling_from_the_app(
     "unmerged_tags", [(), ("minds-v0.4.0",)], ids=["newest-upstream", "capped"]
 )
 def test_resolve_target_cli_refuses_when_already_on_the_ceiling_release(
-    tmp_path, monkeypatch, capsys, unmerged_tags
+    tmp_path, capsys, unmerged_tags
 ) -> None:
     """A workspace at the ceiling hears the same refusal whether or not a newer release exists.
 
-    Created from 0.3.9, app on 0.3.9: the default target is the release the
+    Created from 0.3.9, channel on 0.3.9: the default target is the release the
     workspace is already on. A 0.4.0 upstream is above the ceiling, so it is
     treated as absent.
     """
@@ -371,12 +410,7 @@ def test_resolve_target_cli_refuses_when_already_on_the_ceiling_release(
     _init_workspace_repo(
         repo, merged_tags=("minds-v0.3.9",), unmerged_tags=unmerged_tags
     )
-    _install_fake_latchkey(
-        monkeypatch,
-        tmp_path / "bin",
-        body='{"workspace_template_ref": "minds-v0.3.9"}',
-        status="200",
-    )
+    _stage_channel_version(repo, "minds-v0.3.9")
 
     assert (
         update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
@@ -394,7 +428,7 @@ def test_resolve_target_cli_refuses_when_already_on_the_ceiling_release(
 
 
 def test_resolve_target_cli_does_not_block_an_override_it_is_already_on(
-    tmp_path, monkeypatch, capsys
+    tmp_path, capsys
 ) -> None:
     """An override names a ref explicitly, and that rule outranks saving a no-op merge.
 
@@ -405,12 +439,7 @@ def test_resolve_target_cli_does_not_block_an_override_it_is_already_on(
     _init_workspace_repo(
         repo, merged_tags=("minds-v0.3.9",), unmerged_tags=("minds-v0.4.0",)
     )
-    _install_fake_latchkey(
-        monkeypatch,
-        tmp_path / "bin",
-        body='{"workspace_template_ref": "minds-v0.3.9"}',
-        status="200",
-    )
+    _stage_channel_version(repo, "minds-v0.3.9")
 
     assert (
         update_self.main(
@@ -430,14 +459,11 @@ def test_resolve_target_cli_does_not_block_an_override_it_is_already_on(
 
 
 def test_resolve_target_cli_exits_nonzero_with_a_readable_message_when_blocked(
-    tmp_path, monkeypatch, capsys
+    tmp_path, capsys
 ) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
-    _install_fake_latchkey(
-        monkeypatch, tmp_path / "bin", body="", status="000", exit_code=7
-    )
 
     assert (
         update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
@@ -446,9 +472,44 @@ def test_resolve_target_cli_exits_nonzero_with_a_readable_message_when_blocked(
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "could not reach the Imbue Studio app" in captured.err
+    assert "holds no update settings" in captured.err
     # A refusal, not a crash: no traceback for the lead to relay.
     assert "Traceback" not in captured.err
+
+
+def test_resolve_target_cli_takes_an_override_in_a_workspace_that_has_read_no_channel(
+    tmp_path, capsys
+) -> None:
+    """The user named the version, so having no channel's version to compare it against is not a fault.
+
+    This is also Step 3a's re-check of an older workspace updating to this release: the staged copy runs in a
+    tree whose template predates the update settings.
+    """
+    repo = tmp_path / "repo"
+    _init_workspace_repo(
+        repo, merged_tags=("minds-v0.3.5",), unmerged_tags=("minds-v0.3.9",)
+    )
+
+    assert (
+        update_self.main(
+            [
+                "resolve-target",
+                "--local-tags",
+                "--repo-root",
+                str(repo),
+                "--override",
+                "minds-v0.3.9",
+            ]
+        )
+        == 0
+    )
+
+    assert json.loads(capsys.readouterr().out) == {
+        "ref": "minds-v0.3.9",
+        "kind": "tag",
+        "ceiling": None,
+        "exceeds_ceiling": False,
+    }
 
 
 def _clone_workspace_with_upstream_branch(
@@ -481,7 +542,7 @@ def _clone_workspace_with_upstream_branch(
 
 
 def _resolve_override(workspace: Path, override: str, capsys) -> dict:
-    # ``--ceiling`` stands in for the app, so no gateway is reached.
+    # ``--ceiling`` stands in for the channel's version, so no update state is read.
     assert (
         update_self.main(
             [
@@ -874,6 +935,107 @@ def test_repo_root_flag_accepted_before_and_after_subcommand(tmp_path, capsys) -
     ):
         assert update_self.main(argv) == 0, argv
         assert '"minds-v0.1.0"' in capsys.readouterr().out, argv
+
+
+def test_retired_names_lists_removed_commands_and_removed_or_renamed_skills(
+    tmp_path, capsys
+) -> None:
+    # A user's skill or routine calls the template by name, and nothing fails until it next
+    # runs. So the worker searches the user's creations for every name a release retires,
+    # and this is where it gets the names the tree itself declares.
+    def _git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def _write(rel: str, text: str) -> None:
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def _scripts(**scripts: str) -> str:
+        lines = [
+            f'{name.replace("_", "-")} = "{target}"' for name, target in scripts.items()
+        ]
+        return '[project]\nname = "p"\n\n[project.scripts]\n' + "\n".join(lines) + "\n"
+
+    usage = "".join(f"usage line {index}\n" for index in range(40))
+    _git("init", "-q")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "test")
+    _write(
+        "system/apps/screen/pyproject.toml",
+        _scripts(
+            agentic_browser_fleet="screen.fleet:main", screen="screen.service:main"
+        ),
+    )
+    _write(
+        "system/libs/tools/pyproject.toml",
+        _scripts(old_tool="tools.old:main", moved_tool="tools.moved:main"),
+    )
+    _write("system/vendor/broken/pyproject.toml", "[project\n")
+    _write(".agents/skills/agentic-browser-fleet/SKILL.md", "drive a browser\n")
+    _write(".agents/skills/agentic-browser-fleet/references/usage.md", usage)
+    _write(".agents/skills/dealing-with-the-unexpected/SKILL.md", "what to do\n")
+    _write(".agents/skills/kept/SKILL.md", "kept\n")
+    _git("add", "-A")
+    _git("commit", "-q", "-m", "base")
+    _git("tag", "base")
+
+    # The command and its skill are renamed (the skill's SKILL.md rewritten on the way, so
+    # only its reference traces the move), one command and one skill are dropped, and one
+    # command moves to another project, which retires nothing.
+    _write(
+        "system/apps/screen/pyproject.toml",
+        _scripts(browser="screen.fleet:main", screen="screen.service:main"),
+    )
+    _write("system/libs/tools/pyproject.toml", '[project]\nname = "p"\n')
+    _write("system/libs/other/pyproject.toml", _scripts(moved_tool="other.moved:main"))
+    _git("rm", "-r", "-q", ".agents/skills/agentic-browser-fleet")
+    _git("rm", "-r", "-q", ".agents/skills/dealing-with-the-unexpected")
+    _write(".agents/skills/use-browser/SKILL.md", "a new document entirely\n" * 20)
+    _write(".agents/skills/use-browser/references/usage.md", usage)
+    _write(".agents/skills/brand-new/SKILL.md", "new\n")
+    _git("add", "-A")
+    _git("commit", "-q", "-m", "target")
+    _git("tag", "target")
+
+    expected = {
+        "removed_entry_points": [
+            {
+                "name": "agentic-browser-fleet",
+                "pyproject": "system/apps/screen/pyproject.toml",
+                "target": "screen.fleet:main",
+                "same_target": ["browser"],
+            },
+            {
+                "name": "old-tool",
+                "pyproject": "system/libs/tools/pyproject.toml",
+                "target": "tools.old:main",
+                "same_target": [],
+            },
+        ],
+        "removed_skills": ["dealing-with-the-unexpected"],
+        "renamed_skills": [{"from": "agentic-browser-fleet", "to": "use-browser"}],
+        "unreadable_pyprojects": ["system/vendor/broken/pyproject.toml"],
+    }
+    # From the root and from a subdirectory: a git path is otherwise relative to the cwd.
+    for repo_root in (tmp_path, tmp_path / "system" / "apps" / "screen"):
+        assert (
+            update_self.main(
+                [
+                    "retired-names",
+                    "--base",
+                    "base",
+                    "--target",
+                    "target",
+                    "--repo-root",
+                    str(repo_root),
+                ]
+            )
+            == 0
+        )
+        assert json.loads(capsys.readouterr().out) == expected
+    _git("diff", "--quiet")
+    _git("diff", "--cached", "--quiet")
 
 
 def test_classify_merge_refuses_a_local_that_already_contains_the_target(
@@ -1423,6 +1585,113 @@ def test_bootstrap_skill_stages_local_copy_when_ref_predates_skill(
     assert staged_skill.joinpath("scripts", "update_self.py").exists()
 
 
+def _commit_prose_paths(root: Path, marker: str) -> None:
+    """Write one file under each staged prose path, plus one outside them, and commit."""
+    for path in update_self.STAGED_PROSE_PATHS:
+        (root / path).mkdir(parents=True, exist_ok=True)
+        (root / path / "note.md").write_text(f"{marker} {path}\n", encoding="utf-8")
+    other = root / ".agents" / "skills" / "launch-task" / "SKILL.md"
+    other.parent.mkdir(parents=True, exist_ok=True)
+    other.write_text(f"{marker} not staged\n", encoding="utf-8")
+    for args in (["add", "-A"], ["commit", "-q", "-m", f"prose {marker}"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+def _stage_shared_prose(repo: Path, dest: Path, ref: str) -> int:
+    return update_self.main(
+        [
+            "stage-shared-prose",
+            "--ref",
+            ref,
+            "--dest",
+            str(dest),
+            "--repo-root",
+            str(repo),
+        ]
+    )
+
+
+def test_stage_shared_prose_stages_the_refs_copies_beside_the_staged_skill(
+    tmp_path, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    _init_repo_with_skill(repo, skill_body="FLOW\n")
+    _commit_prose_paths(repo, "TARGET")
+    subprocess.run(["git", "tag", "minds-v2.0.0"], cwd=repo, check=True)
+    # The workspace's own tree is on something else: an edit the target does not have.
+    for path in update_self.STAGED_PROSE_PATHS:
+        (repo / path / "note.md").write_text("WORKSPACE\n", encoding="utf-8")
+        (repo / path / "workspace-only.md").write_text("WORKSPACE\n", encoding="utf-8")
+
+    dest = tmp_path / "staging"
+    bootstrap = ["bootstrap-skill", "--ref", "minds-v2.0.0", "--dest", str(dest)]
+    assert update_self.main([*bootstrap, "--repo-root", str(repo)]) == 0
+    # A file an earlier staging left behind must not survive the next one.
+    stale = dest / update_self.STAGED_PROSE_PATHS[0] / "from-an-earlier-staging.md"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("STALE\n", encoding="utf-8")
+    capsys.readouterr()
+
+    assert _stage_shared_prose(repo, dest, "minds-v2.0.0") == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["source"] == "ref"
+    assert payload["paths"] == list(update_self.STAGED_PROSE_PATHS)
+    for path in update_self.STAGED_PROSE_PATHS:
+        assert (dest / path / "note.md").read_text() == f"TARGET {path}\n"
+        assert not (dest / path / "workspace-only.md").exists()
+    assert not stale.exists()
+    assert not (dest / ".agents" / "skills" / "launch-task" / "SKILL.md").exists()
+    assert (dest / update_self.SKILL_DIR_REL / "SKILL.md").read_text() == "FLOW\n"
+
+
+def test_stage_shared_prose_stages_local_copies_when_the_ref_predates_the_skill(
+    tmp_path, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["config", "user.email", "test@example.com"],
+        ["config", "user.name", "test"],
+        ["commit", "--allow-empty", "-q", "-m", "root"],
+        ["tag", "minds-v0.0.1"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+    (repo / update_self.SKILL_DIR_REL).mkdir(parents=True)
+    _commit_prose_paths(repo, "LOCAL")
+    cache = repo / update_self.STAGED_PROSE_PATHS[0] / "__pycache__"
+    cache.mkdir()
+    (cache / "stale.pyc").write_bytes(b"")
+
+    dest = tmp_path / "staging"
+    assert _stage_shared_prose(repo, dest, "minds-v0.0.1") == 0
+
+    assert json.loads(capsys.readouterr().out)["source"] == "local"
+    for path in update_self.STAGED_PROSE_PATHS:
+        assert (dest / path / "note.md").read_text() == f"LOCAL {path}\n"
+    assert not (dest / update_self.STAGED_PROSE_PATHS[0] / "__pycache__").exists()
+
+
+def test_stage_shared_prose_refuses_a_ref_missing_a_path_and_stages_nothing(
+    tmp_path, capsys
+) -> None:
+    repo = tmp_path / "repo"
+    _init_repo_with_skill(repo, skill_body="FLOW\n")
+    _commit_prose_paths(repo, "LOCAL")
+    dest = tmp_path / "staging"
+
+    # minds-v1.0.0 has the skill but none of the prose paths.
+    assert _stage_shared_prose(repo, dest, "minds-v1.0.0") == 1
+
+    error = capsys.readouterr().err
+    assert "minds-v1.0.0 has no" in error
+    assert update_self.STAGED_PROSE_PATHS[0] in error
+    assert not dest.exists()
+    assert _stage_shared_prose(repo, dest, "no-such-ref") == 1
+    assert "does not name a commit" in capsys.readouterr().err
+
+
 def test_bootstrap_skill_refuses_a_ref_that_does_not_resolve(tmp_path, capsys) -> None:
     # Staging the local copy here would report ``differs: false`` and the lead
     # would follow its own, older flow for a target it never looked at.
@@ -1473,10 +1742,15 @@ def test_parse_version_orders_prereleases_semver_style() -> None:
 # SKILL.md task-file template cross-version contract
 
 
-def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> None:
-    """The SKILL.md task-file heredoc must keep `lead_agent` and `finish_report_path`.
+def _reference(name: str) -> str:
+    """One of the skill's reference files, which each step of SKILL.md names."""
+    return (_SKILL_DIR / "references" / name).read_text(encoding="utf-8")
 
-    This SKILL.md is executed cross-version: an OLDER workspace's lead follows
+
+def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> None:
+    """The task-file heredoc Step 3b writes must keep `lead_agent` and `finish_report_path`.
+
+    This prose is executed cross-version: an OLDER workspace's lead follows
     this (staged, target-version) prose but launches with its own, possibly
     pre-lead-agent-stamping `create_worker.py` -- so the template itself is the
     only thing that gives the worker a report address there. Removing either
@@ -1485,10 +1759,20 @@ def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> No
     timeout in silence. The address is the lead's agent id, which a rename of
     its chat does not change; its name would.
     """
-    skill_md = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
-    start = skill_md.index("cat << FRONTMATTER_EOF")
-    end = skill_md.index("FRONTMATTER_EOF", start + len("cat << FRONTMATTER_EOF"))
-    frontmatter_template = skill_md[start:end]
+    assert "references/launching-the-worker.md" in _skill_section("### 3b. Launch")
+    prose = [
+        path.read_text(encoding="utf-8")
+        for path in (
+            _SKILL_DIR / "SKILL.md",
+            *sorted((_SKILL_DIR / "references").rglob("*.md")),
+        )
+    ]
+    # One template in the whole skill, and it is the one the launch step follows.
+    [launching] = [text for text in prose if "cat << FRONTMATTER_EOF" in text]
+    assert launching == _reference("launching-the-worker.md")
+    start = launching.index("cat << FRONTMATTER_EOF")
+    end = launching.index("FRONTMATTER_EOF", start + len("cat << FRONTMATTER_EOF"))
+    frontmatter_template = launching[start:end]
     assert "lead_agent: $MNGR_AGENT_ID" in frontmatter_template
     assert "finish_report_path: " in frontmatter_template
 
@@ -1561,30 +1845,78 @@ def test_skill_md_runs_its_scripts_from_the_staged_copy_below_step_3() -> None:
     # them is held to the same rule.
     prose = [below_step_3] + [
         path.read_text(encoding="utf-8")
-        for path in sorted((skill_dir / "references").glob("*.md"))
+        for path in sorted((skill_dir / "references").rglob("*.md"))
     ]
     invocations = [
         line
         for text in prose
         for line in text.replace("\\\n", " ").splitlines()
-        if line.startswith("python3 ") and "update_self.py" in line
+        # A command inside a numbered step is indented with it.
+        if line.lstrip().startswith("python3 ") and "update_self.py" in line
     ]
     # The commands this guard exists for; without them it is vacuous.
     assert any("run-status delegate" in line for line in invocations)
     assert any("run-status verdict" in line for line in invocations)
+    assert any("update_self.py apply" in line for line in invocations)
     staged = "data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py"
     assert [line for line in invocations if staged not in line] == []
+
+
+_AGENTS_MARKDOWN_PATH = re.compile(r"[\w./-]*\.agents/[\w./-]+\.md")
+
+
+def test_prose_outside_the_skill_is_read_from_the_staged_copy_after_the_hand_off() -> (
+    None
+):
+    """From Step 3 on, a markdown path outside the skill's directory names the staged copy.
+
+    A bare ``.agents/shared/...`` path is the workspace's own file, which may predate the
+    flow following it; and a staged path ``stage-shared-prose`` does not stage names nothing.
+    """
+    skill_md = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+    prose = {
+        "SKILL.md": skill_md[skill_md.index("## 3. Dispatch the worker") :],
+        **{
+            path.relative_to(_SKILL_DIR).as_posix(): path.read_text(encoding="utf-8")
+            for path in sorted((_SKILL_DIR / "references").rglob("*.md"))
+        },
+    }
+    staged_prefix = f"{update_self.STAGING_DIR_REL}/"
+    repo_root = _SKILL_DIR.parents[2]
+    outside: list[tuple[str, str]] = []
+    for name, text in prose.items():
+        for path in _AGENTS_MARKDOWN_PATH.findall(text):
+            if update_self.SKILL_DIR_REL not in path:
+                outside.append((name, path))
+    assert outside, "the scan found no path outside the skill, so it checks nothing"
+
+    assert [found for found in outside if not found[1].startswith(staged_prefix)] == []
+    assert [
+        (name, path)
+        for name, path in outside
+        if not any(
+            path.removeprefix(staged_prefix).startswith(f"{staged}/")
+            for staged in update_self.STAGED_PROSE_PATHS
+        )
+        or not (repo_root / path.removeprefix(staged_prefix)).is_file()
+    ] == []
 
 
 _FENCED_BLOCK = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
 
 
 def _skill_section(heading: str) -> str:
-    """One ``##``/``###`` section of SKILL.md, up to the next heading of the same or a higher level.
+    """One ``##``/``###`` section of SKILL.md."""
+    return _section((_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8"), heading)
+
+
+def _section(text: str, heading: str) -> str:
+    """One ``##``/``###`` section of a markdown file, up to the next heading of the same or a
+    higher level.
 
     Lines inside fenced blocks are never headings: a bash comment starts with ``#`` too.
     """
-    lines = (_SKILL_DIR / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    lines = text.splitlines()
     level = len(heading.split(" ", 1)[0])
     start = next(index for index, line in enumerate(lines) if line.startswith(heading))
     is_fenced = False
@@ -1620,7 +1952,7 @@ def test_every_update_self_invocation_in_the_prose_is_one_the_script_takes() -> 
     parser does not know fails exactly when a lead follows it. Every fenced ``update_self.py`` call in
     SKILL.md and the references is parsed as written, with an unset pin expanding to nothing."""
     skill_dir = _SKILL_DIR
-    prose = [skill_dir / "SKILL.md", *sorted((skill_dir / "references").glob("*.md"))]
+    prose = [skill_dir / "SKILL.md", *sorted((skill_dir / "references").rglob("*.md"))]
     parser = update_self.build_parser()
     parsed = 0
     for path in prose:
@@ -1719,19 +2051,23 @@ def _run_step_2(
 
 
 @pytest.mark.flaky
-def test_step_2_resolves_a_pinned_target_without_asking_the_app(
-    tmp_path: Path, monkeypatch
+def test_step_2_resolves_a_pinned_target_without_a_channel_version(
+    tmp_path: Path,
 ) -> None:
-    """A pass the app pinned must resolve with the app unreachable (closed, on a sleeping laptop); the
-    same block with no pin asks the app, so the unreachable app is a fault there."""
-    _install_fake_latchkey(
-        monkeypatch, tmp_path / "bin", body="", status="", exit_code=7
-    )
+    """A pinned pass takes its ceiling from the message; the same block with no pin takes the release the
+    workspace's channel is on, so a workspace that has read none is a fault there, until it has."""
     workspace = _release_repos(tmp_path)
 
     unpinned = _run_step_2(workspace, tmp_path, {})
     assert unpinned.returncode != 0
-    assert "could not reach the Imbue Studio app" in unpinned.stderr
+    assert "holds no update settings" in unpinned.stderr
+
+    _stage_channel_version(workspace, "minds-v0.2.0")
+    followed = _run_step_2(workspace, tmp_path, {})
+    assert followed.returncode == 0, followed.stderr
+    target = json.loads((tmp_path / "target.json").read_text())
+    assert (target["ref"], target["ceiling"]) == ("minds-v0.2.0", "minds-v0.2.0")
+    shutil.rmtree(workspace / "data")
 
     pinned = _run_step_2(workspace, tmp_path, {"PINNED_CEILING": "minds-v0.2.0"})
     assert pinned.returncode == 0, pinned.stderr
@@ -1755,7 +2091,10 @@ def test_step_2_resolves_a_pinned_target_without_asking_the_app(
 
 def test_step_5b_pauses_the_chats_saves_their_work_applies_then_resumes_them() -> None:
     """The apply-time order: chats paused, their uncommitted work saved, the apply, and the chats back."""
-    commands = _fenced_commands(_skill_section("### 5b. Apply the update"))
+    assert "references/applying-the-update.md" in _skill_section(
+        "### 5b. Apply the update"
+    )
+    commands = _fenced_commands(_reference("applying-the-update.md"))
     order = [
         _first_index(commands, "run-status stop-chats"),
         _first_index(commands, "git commit -F /tmp/update-self-wip-message.txt"),
@@ -1771,42 +2110,231 @@ def test_step_5b_pauses_the_chats_saves_their_work_applies_then_resumes_them() -
     )
 
 
+def test_step_3_asks_the_machine_once_the_target_is_settled_and_before_anything_else() -> (
+    None
+):
+    """The machine is asked for the release's doorway after the ceiling re-check has settled the
+    target, and before the pass bridges history, stages prose or launches its worker."""
+    step_3 = _skill_section("## 3. Dispatch the worker")
+    order = [
+        step_3.index('resolve-target --local-tags --override "$REF"'),
+        step_3.index("references/asking-the-machine.md"),
+        step_3.index('bridge-history --ref "$REF"'),
+        step_3.index('stage-shared-prose --ref "$REF"'),
+        step_3.index("references/launching-the-worker.md"),
+    ]
+    assert order == sorted(order)
+    assert 'update-machine --ref "$REF"' in " ".join(
+        _fenced_commands(_reference("asking-the-machine.md"))
+    )
+    assert "create_worker.py launch" in " ".join(
+        _fenced_commands(_reference("launching-the-worker.md"))
+    )
+
+
 def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     """A customization the update cannot keep ends the pass: the verdict, the worker stopped and kept,
     and the chats brought back by Step 6's opening, which runs on every terminal path."""
-    commands = _fenced_commands(_skill_section("## 4. Proxy the `question` gate"))
+    assert "references/question-gates.md" in _skill_section(
+        "## 4. Proxy the `question` gate"
+    )
+    gates = _reference("question-gates.md")
+    hold = _section(gates, "## A hold ends the pass with a decision")
+    commands = _fenced_commands(hold)
     verdict = _first_index(commands, "run-status verdict NEEDS_DECISION")
     stop = _first_index(commands, "mngr stop update-self")
     assert verdict < stop
-    # The hold's own report is consumed, so the re-land's re-armed poll waits for the reply.
-    assert stop < _first_index(commands, "reports/consumed/")
-    assert not any(
-        "mngr destroy" in command or "git branch" in command for command in commands
-    )
-    assert not any("run-status hold" in command for command in commands)
+    # The hold's own report is consumed, so the re-land's re-armed poll waits for the reply. A
+    # launcher that left it in place is an older workspace's, so the command is in that reference,
+    # and the hold sends the lead to it once the worker is stopped.
+    older = _reference("older-workspaces.md")
+    consuming = '"Consuming a report by hand"'
+    assert hold.index("mngr stop update-self") < hold.index(consuming)
     _first_index(
-        _fenced_commands(_skill_section("## 6. Teardown")), "run-status resume-chats"
+        _fenced_commands(_section(older, "## Consuming a report by hand")),
+        "reports/consumed/",
     )
+    # No gate destroys the worker, deletes its branch, or waits on the user holding the pass.
+    every_gate_command = _fenced_commands(gates)
+    assert not any(
+        "mngr destroy" in command or "git branch" in command
+        for command in every_gate_command
+    )
+    assert not any("run-status hold" in command for command in every_gate_command)
+    assert "references/teardown.md" in _skill_section("## 6. Teardown")
+    teardown_opening = _section(_reference("teardown.md"), "## Every ending")
+    assert '"Every ending"' in hold
+    _first_index(_fenced_commands(teardown_opening), "run-status resume-chats")
 
-    relanding = _fenced_commands(
-        (_SKILL_DIR / "references" / "resuming-after-a-decision.md").read_text(
-            encoding="utf-8"
-        )
-    )
+    relanding = _fenced_commands(_reference("resuming-after-a-decision.md"))
     order = [
         _first_index(relanding, "run-status start"),
         _first_index(relanding, "git merge-base --is-ancestor HEAD mngr/update-self"),
         _first_index(relanding, "worker_agent_id"),
-        _first_index(relanding, 'message_chat.py "$WORKER_ID"'),
+        _first_index(relanding, 'message_chat.py "$WORKER_ID" -m "$MESSAGE"'),
     ]
     assert order == sorted(order)
     # The stopped worker is reached the way 5b's catch-up reaches it: by its id, through a sender
-    # that starts it, never by its mngr name.
-    assert _first_index(relanding, '--start -m "$DECISION"') > order[-1]
+    # that starts it, never by its mngr name. A workspace with no message_chat.py takes the sender
+    # in the older-workspaces reference, which every sender reaches through the apply reference.
+    applying = _reference("applying-the-update.md")
+    assert "applying-the-update.md" in _reference("resuming-after-a-decision.md")
+    assert "older-workspaces.md" in _section(applying, "## Messaging the worker")
+    without_messenger = _fenced_commands(
+        _section(older, "## Sending the worker a message without `message_chat.py`")
+    )
+    _first_index(
+        without_messenger,
+        'mngr message "${WORKER_ID:-update-self}" --start -m "$MESSAGE"',
+    )
     assert not any(
         "mngr start update-self" in command or "mngr message update-self" in command
-        for command in relanding
+        for command in [*relanding, *without_messenger, *_fenced_commands(applying)]
     )
+
+
+def _run_prose(repo: Path, script: str) -> str:
+    """Run commands lifted from the skill's prose in ``repo``; their stdout."""
+    return subprocess.run(
+        ["bash", "-c", script], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout
+
+
+_STAMPED_SKILL = (
+    "---\nname: mine\nmetadata:\n  exempt-checks: size\n"
+    "  exempt-reason: predates-checks\n---\nbody\n"
+)
+
+
+def _workspace_with_a_landed_update(tmp_path: Path) -> tuple[Path, str]:
+    """A workspace holding a skill and an app of the user's, with a release merged into it under
+    the update's subject. Returns the repo and the merge."""
+    repo = tmp_path / "workspace"
+    skill_md = repo / ".agents" / "skills" / "mine" / "SKILL.md"
+    skill_md.parent.mkdir(parents=True)
+    skill_md.write_text("---\nname: mine\n---\nbody\n")
+    (repo / "app.py").write_text("base\n")
+    _git_in(tmp_path, "init", "-q", "-b", "main", str(repo))
+    _git_in(repo, "config", "user.email", "t@example.com")
+    _git_in(repo, "config", "user.name", "t")
+    _git_in(repo, "add", "-A")
+    _git_in(repo, "commit", "-q", "-m", "base")
+    _git_in(repo, "checkout", "-q", "-b", "release")
+    (repo / "release.txt").write_text("release\n")
+    _git_in(repo, "add", "-A")
+    _git_in(repo, "commit", "-q", "-m", "release")
+    _git_in(repo, "checkout", "-q", "main")
+    _git_in(
+        repo,
+        "merge",
+        "-q",
+        "--no-ff",
+        "release",
+        "-m",
+        "update-self: merge upstream template (release)",
+    )
+    return repo, _git_in(repo, "rev-parse", "HEAD")
+
+
+def _own_edits(repo: Path, merge: str) -> list[str]:
+    """What the suites recipe lists as the worker's own edits: its lookup of the skill-exemption
+    commit, and the lines that close the group gathering the paths, run as written."""
+    [recipe] = [
+        block
+        for block in _FENCED_BLOCK.findall(_reference("worker/validation.md"))
+        if "validate-paths.txt" in block
+    ]
+    group = recipe.replace("\\\n", " ").partition("; } |")[0].splitlines()
+    last_other_source = next(
+        index for index, line in enumerate(group) if "impacted-paths.txt" in line
+    )
+    lines = [
+        f'MERGE="{merge}"',
+        *(line for line in group if line.startswith("STAMP=")),
+        *group[last_other_source + 1 :],
+    ]
+    return sorted(set(_run_prose(repo, "\n".join(lines)).split()))
+
+
+def test_the_skill_exemption_commit_is_not_read_as_an_edit_of_the_workers(
+    tmp_path: Path,
+) -> None:
+    """The stamp writes two frontmatter lines into a user's failing skill, and the worker commits
+    them. That commit must not select a suite, and must not end the clean-pull skip, or the first
+    update into the release with the checks runs the review gates over every such workspace. The
+    prose says so by rule; this runs its own commands to hold it to that, and to hold that
+    nothing else rides out under the same exception."""
+    guide = _reference("worker.md")
+    [stamp_block] = [
+        block for block in _FENCED_BLOCK.findall(guide) if "--stamp" in block
+    ]
+    stamp_lines = stamp_block.splitlines()
+    stamp_at = next(i for i, line in enumerate(stamp_lines) if "--stamp" in line)
+    # The stamp runs on a clean tree, so its commit holds only what it wrote.
+    assert any("git status --porcelain" in line for line in stamp_lines[:stamp_at])
+    commit_the_stamp = "\n".join(stamp_lines[stamp_at + 1 :])
+    [gate_block] = [
+        block
+        for block in _FENCED_BLOCK.findall(_reference("worker/review-gates.md"))
+        if "M=<merge-sha>" in block
+    ]
+
+    repo, merge = _workspace_with_a_landed_update(tmp_path)
+
+    def _gate() -> str:
+        return _run_prose(repo, gate_block.replace("<merge-sha>", merge))
+
+    # With no stamp commit both rules read the plain diff, and it is empty.
+    assert _own_edits(repo, merge) == []
+    assert _gate() == ""
+
+    # What the stamp writes into a user's failing skill, committed by the guide's own lines.
+    (repo / ".agents" / "skills" / "mine" / "SKILL.md").write_text(_STAMPED_SKILL)
+    _run_prose(repo, commit_the_stamp)
+    assert _git_in(repo, "status", "--porcelain") == ""
+    assert _git_in(repo, "rev-list", "--count", f"{merge}..HEAD") == "1"
+
+    # It selects nothing, and the gate's test prints the stamped file's name and no diff.
+    assert _own_edits(repo, merge) == []
+    assert _gate().split() == [".agents/skills/mine/SKILL.md"]
+
+    # A real edit on top is still an edit, for both rules.
+    (repo / "app.py").write_text("fixed\n")
+    _git_in(repo, "commit", "-q", "-am", "Re-fit the app")
+    assert _own_edits(repo, merge) == ["app.py"]
+    assert "diff --git a/app.py b/app.py" in _gate()
+
+    # So is a second commit that borrows the stamp's subject: the gate's test reads the newest as
+    # the stamp and shows the file it must not touch, with the real edit before it.
+    (repo / "app.py").write_text("slipped in\n")
+    _git_in(repo, "commit", "-q", "-am", "Record skill-check exemptions")
+    names, _, diffs = _gate().partition("diff --git")
+    assert names.split() == ["app.py"]
+    assert "a/app.py b/app.py" in diffs
+
+
+def test_a_retry_of_a_rolled_back_release_does_not_read_the_release_as_the_workers_edits(
+    tmp_path: Path,
+) -> None:
+    """A fresh pass that retries a release whose apply rolled back has nothing to merge, so the
+    merge the suites recipe finds is the landed attempt's, and the rollback and the worker's revert
+    of it both come after it. Each touches every file of the release and together they change
+    nothing, so they select nothing: only what the workspace committed in between is listed."""
+    repo, merge = _workspace_with_a_landed_update(tmp_path)
+    (repo / ".agents" / "skills" / "mine" / "SKILL.md").write_text(_STAMPED_SKILL)
+    _git_in(repo, "commit", "-q", "-am", "Record skill-check exemptions")
+    # The apply's rollback is a forward commit that puts the tree from before the merge back.
+    _git_in(repo, "read-tree", "-u", "--reset", f"{merge}^1")
+    _git_in(repo, "commit", "-q", "-m", "Roll back update apply (restore to base)")
+    rollback = _git_in(repo, "rev-parse", "HEAD")
+    assert not (repo / "release.txt").exists()
+    (repo / "notes.py").write_text("the workspace's own work\n")
+    _git_in(repo, "add", "-A")
+    _git_in(repo, "commit", "-q", "-m", "Work done after the rollback")
+    _git_in(repo, "revert", "--no-edit", rollback)
+    assert (repo / "release.txt").exists()
+
+    assert _own_edits(repo, merge) == ["notes.py"]
 
 
 # The atomic apply
@@ -1884,10 +2412,60 @@ def _write_app(
     )
 
 
-def _finish_npm_install(node_modules: Path) -> None:
-    """Leave ``node_modules`` as a completed npm install does: holding npm's hidden lockfile."""
+def _finish_npm_install(
+    node_modules: Path, packages: Mapping[str, object] | None = None
+) -> None:
+    """Leave ``node_modules`` as a completed npm install of ``packages`` does: holding
+    npm's hidden lockfile, which records the tree it installed."""
     node_modules.mkdir(parents=True, exist_ok=True)
-    (node_modules / ".package-lock.json").write_text("{}")
+    (node_modules / ".package-lock.json").write_text(
+        json.dumps({"lockfileVersion": 3, "packages": dict(packages or {})})
+    )
+
+
+_LEFT_PAD = {
+    "node_modules/left-pad": {
+        "version": "1.3.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz",
+    }
+}
+
+# A dependency a later release's lockfile adds.
+_QUERY_CORE = {
+    "node_modules/@tanstack/query-core": {
+        "version": "5.90.2",
+        "resolved": "https://registry.npmjs.org/@tanstack/query-core/-/query-core-5.90.2.tgz",
+    }
+}
+
+
+def _write_npm_lockfile(
+    npm_root: Path, packages: Mapping[str, object]
+) -> None:
+    (npm_root / "package-lock.json").write_text(
+        json.dumps(
+            {"lockfileVersion": 3, "packages": {"": {"name": "system"}, **packages}}
+        )
+    )
+
+
+def _npm_ci_installs(
+    npm_root: Path, packages: Mapping[str, object]
+) -> Callable[[list[str]], None]:
+    """An ``on_command`` that makes ``npm ci`` leave a finished install of ``packages``."""
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            _finish_npm_install(npm_root / "node_modules", packages)
+
+    return install
+
+
+def _install_from_an_older_lockfile(node_modules: Path) -> None:
+    """What an earlier worker-bundle apply left: a finished install of the lockfile its
+    merge replaced."""
+    _write_npm_lockfile(node_modules.parent, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(node_modules, _LEFT_PAD)
 
 
 def _make_apply_repo(tmp_path: Path) -> Path:
@@ -2246,6 +2824,7 @@ def _apply(
     expend: Callable[[Sequence[str]], list[str]] = _tagging_expend,
     sweep_homes: Sequence[Path] = (),
     clock: _Clock | None = None,
+    require_machine: Callable[[str], None] | None = None,
 ) -> int:
     return update_apply.apply_update(
         merge_ref,
@@ -2263,6 +2842,7 @@ def _apply(
         is_pid_live=is_pid_live,
         expend=expend,
         sweep_homes=sweep_homes,
+        require_machine=require_machine,
     )
 
 
@@ -3047,6 +3627,97 @@ def test_a_merge_that_reverts_the_rollback_first_is_applied(
     ] == [f"minds-v0.4.2..{_MERGE_REF}"]
 
 
+def test_an_updates_landing_asks_the_machine_before_it_merges_or_writes_its_marker(
+    apply_repo: Path,
+) -> None:
+    runner = _apply_runner(_BACKEND_DIFF, apply_repo)
+    seen_when_asked: list[tuple[str, bool, bool]] = []
+
+    def require_machine(target_ref: str) -> None:
+        seen_when_asked.append(
+            (target_ref, runner.ran("git", "merge"), _marker_exists(apply_repo))
+        )
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        target_ref="minds-v0.4.2",
+        require_machine=require_machine,
+    )
+
+    assert code == 0
+    assert seen_when_asked == [("minds-v0.4.2", False, False)]
+
+
+def test_a_machine_that_does_not_take_the_releases_doorway_stops_the_landing_untouched(
+    apply_repo: Path,
+) -> None:
+    runner = _apply_runner(_BACKEND_DIFF, apply_repo)
+
+    def require_machine(target_ref: str) -> None:
+        raise update_machine.MachineUpdateStoppedError(
+            f"the machine did not take {target_ref}"
+        )
+
+    with pytest.raises(update_runtime.ApplyPreconditionError) as raised:
+        _apply(
+            runner,
+            _FakeHttp(_all_healthy),
+            _FakeSpawner(),
+            apply_repo,
+            target_ref="minds-v0.4.2",
+            require_machine=require_machine,
+        )
+
+    assert "did not take minds-v0.4.2" in str(raised.value)
+    assert not runner.ran("git", "merge")
+    assert not runner.ran("mngr", "stop")
+    assert not _marker_exists(apply_repo)
+
+
+def test_a_landing_that_is_no_update_asks_nothing_of_the_machine(
+    apply_repo: Path,
+) -> None:
+    """The careful flow for a critical app lands the workspace's own work, which names no release."""
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+    asked: list[str] = []
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        ff_only=False,
+        require_machine=asked.append,
+    )
+
+    assert code == 0
+    assert asked == []
+
+
+def test_an_apply_that_resumes_an_interrupted_one_does_not_ask_the_machine_again(
+    apply_repo: Path,
+) -> None:
+    _plant_marker(apply_repo, phase=update_apply_contract.PHASE_STARTED)
+    runner = _apply_runner(_DOCS_DIFF, apply_repo)
+    asked: list[str] = []
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        target_ref="minds-v0.4.2",
+        require_machine=asked.append,
+    )
+
+    assert code == 0
+    assert runner.ran("git", "merge")
+    assert asked == []
+
+
 def _rolled_back_update(message: str) -> str:
     """The release a rollback commit's message records, as git reads its trailers."""
     trailers = subprocess.run(
@@ -3499,6 +4170,64 @@ def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
     assert _installed_asset(apply_repo) == "console.log('worker');"
 
 
+def _apply_worker_bundles_over_an_older_install(
+    apply_repo: Path, tmp_path: Path, runner: _RecordingRunner
+) -> int:
+    """Apply the worker's bundles for a merge whose lockfile added a dependency the
+    live install lacks."""
+    _install_from_an_older_lockfile(
+        apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
+    )
+    return _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+        target_ref="minds-v0.4.2",
+    )
+
+
+def test_a_worker_bundle_apply_brings_the_live_install_up_to_the_lockfile_after_landing(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # Installing the worker's bundles skips the pre-build `npm ci`, so the install
+    # catches up with the moved lockfile once the update is live and recorded, as an
+    # expendable step, and the next build in this tree has every dependency.
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    runner.on_command = _npm_ci_installs(
+        apply_repo / update_layout.NPM_ROOT_DIR, _LEFT_PAD | _QUERY_CORE
+    )
+
+    code = _apply_worker_bundles_over_an_older_install(apply_repo, tmp_path, runner)
+
+    assert code == 0
+    assert _installed_asset(apply_repo) == "console.log('worker');"
+    assert not runner.ran("npm", "run", "build")
+    assert runner.argvs_starting("npm") == [["npm", "ci"]]
+    assert runner.calls.index(["npm", "ci"]) > runner.calls.index(
+        ["uv", "run", "--no-sync", "env-converge", "upgrade"]
+    )
+    assert ["sh", "-c", "expendable-tag", "sh", "npm", "ci"] in runner.raw_calls
+
+
+def test_a_failed_install_after_landing_leaves_the_update_applied(
+    apply_repo: Path, tmp_path: Path, capsys
+) -> None:
+    # The update is live and serving the worker's bundles by then, so an install that
+    # fails (no registry, a shed) is a warning for the lead, never a rollback.
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    runner.respond(("npm", "ci"), _Result(returncode=1, stderr="npm ERR! network"))
+
+    code = _apply_worker_bundles_over_an_older_install(apply_repo, tmp_path, runner)
+
+    assert code == 0
+    assert _installed_asset(apply_repo) == "console.log('worker');"
+    err = capsys.readouterr().err
+    assert "reinstalling it failed" in err
+    assert "rolling back" not in err
+
+
 def test_a_build_into_a_tree_with_no_node_modules_installs_first(
     apply_repo: Path,
 ) -> None:
@@ -3523,6 +4252,9 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
     # The refresh is the slowest, most memory-hungry step of the apply, and shedding
     # it rolls the whole update back -- so a tree that already has its dependencies,
     # with no manifest change to act on, must not pay for it.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _write_npm_lockfile(npm_root, _LEFT_PAD | _QUERY_CORE)
+    _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
@@ -3530,6 +4262,104 @@ def test_a_build_over_installed_node_modules_skips_the_refresh(
     assert code == 0
     assert not runner.ran("npm", "ci")
     assert runner.ran("npm", "run", "build")
+
+
+def test_a_build_over_an_install_from_an_older_lockfile_installs_first(
+    apply_repo: Path,
+) -> None:
+    # A finished install can still lag its lockfile (an earlier worker-bundle apply
+    # skipped `npm ci` over a merge that added a dependency); a build over it misses
+    # that dependency.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+    runner.on_command = _npm_ci_installs(npm_root, _LEFT_PAD | _QUERY_CORE)
+
+    code = _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+
+    assert code == 0
+    # Once, before the build: the install it leaves matches, so nothing reinstalls
+    # after landing.
+    assert runner.argvs_starting("npm") == [["npm", "ci"], ["npm", "run", "build"]]
+
+
+_OLDER_LEFT_PAD = {
+    "node_modules/left-pad": {
+        "version": "1.2.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.2.0.tgz",
+    }
+}
+
+# npm skips another platform's builds, whether optional for everything or only for
+# the dev tree's optional half.
+_OTHER_PLATFORM_BUILDS = {
+    "node_modules/@esbuild/darwin-arm64": {"version": "0.25.0", "optional": True},
+    "node_modules/fsevents": {"version": "2.3.3", "devOptional": True},
+}
+
+# A dependency hoisting could not share, installed under one workspace member.
+_MEMBER_LOCAL = {
+    "apps/chat/frontend/node_modules/left-pad": {
+        "version": "1.1.0",
+        "resolved": "https://registry.npmjs.org/left-pad/-/left-pad-1.1.0.tgz",
+    }
+}
+
+_MEMBER_LINK = {
+    "node_modules/chat-frontend": {"resolved": "apps/chat/frontend", "link": True}
+}
+
+_MEMBER_PACKAGE = {"apps/chat/frontend": {"name": "chat-frontend", "version": "0.0.0"}}
+
+
+@pytest.mark.parametrize(
+    ("lockfile", "installed", "is_stale"),
+    [
+        pytest.param(_LEFT_PAD, _LEFT_PAD, False, id="installed-from-this-lockfile"),
+        pytest.param(
+            _LEFT_PAD | _QUERY_CORE, _LEFT_PAD, True, id="lacks-an-added-dependency"
+        ),
+        pytest.param(_LEFT_PAD, _OLDER_LEFT_PAD, True, id="holds-an-older-version"),
+        pytest.param(
+            _LEFT_PAD | _OTHER_PLATFORM_BUILDS,
+            _LEFT_PAD,
+            False,
+            id="skipped-another-platforms-builds",
+        ),
+        pytest.param(
+            _LEFT_PAD | _MEMBER_LOCAL, _LEFT_PAD, True, id="lacks-a-member-local-one"
+        ),
+        pytest.param(
+            _LEFT_PAD | _MEMBER_LINK | _MEMBER_PACKAGE,
+            _LEFT_PAD | _MEMBER_LINK,
+            False,
+            id="links-the-workspace-members",
+        ),
+        # The check runs after the update has landed, where it must not raise.
+        pytest.param(
+            _LEFT_PAD,
+            {"node_modules/left-pad": "1.3.0"},
+            True,
+            id="records-an-entry-it-cannot-read",
+        ),
+        pytest.param(
+            _LEFT_PAD | {"node_modules/odd": "1.0.0"},
+            _LEFT_PAD,
+            False,
+            id="asks-for-an-entry-it-cannot-read",
+        ),
+    ],
+)
+def test_an_install_is_stale_when_it_lags_its_lockfile(
+    tmp_path: Path,
+    lockfile: Mapping[str, object],
+    installed: Mapping[str, object],
+    is_stale: bool,
+) -> None:
+    _write_npm_lockfile(tmp_path, lockfile)
+    _finish_npm_install(tmp_path / "node_modules", installed)
+
+    assert update_apply._is_npm_install_stale(tmp_path) is is_stale
 
 
 def test_a_stale_worker_bundle_falls_back_to_a_refreshed_live_build(
@@ -5568,7 +6398,7 @@ def test_the_apply_bands_itself_to_the_pre_merge_trees_system_interface_band(
     _write_bands_package(
         tmp_path,
         "AGENT_SUBPROCESS = 900\n"
-        "SERVICE_BANDS = {'owner-exec': 5, 'system_interface': 33, 'cron': 55}\n"
+        "SERVICE_BANDS = {'terminal': 10, 'system_interface': 33, 'cron': 55}\n"
         "BANDED_AS = []\n"
         "def set_oom_score_adj(pid, adj):\n"
         "    BANDED_AS.append(adj)\n"
@@ -5597,7 +6427,7 @@ def test_a_bands_module_whose_map_lacks_the_applys_service_is_refused(
     _write_bands_package(
         tmp_path,
         "AGENT_SUBPROCESS = 900\n"
-        "SERVICE_BANDS = {'owner-exec': 5, 'cron': 55}\n"
+        "SERVICE_BANDS = {'terminal': 10, 'cron': 55}\n"
         "def set_oom_score_adj(pid, adj):\n"
         "    return True\n"
         "def oom_tag_shell_prefix(adj):\n"
@@ -6429,8 +7259,10 @@ def test_the_recovery_rebuild_does_not_run_npm_ci_over_a_restored_node_modules(
     # rollback restored -- and then need a registry to get it back. This
     # workspace has never built a bundle, so recovery takes the rebuild branch
     # (there is no bundle copy to restore) with node_modules already back.
-    node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
-    node_modules.mkdir(parents=True, exist_ok=True)
+    npm_root = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR
+    node_modules = npm_root / "node_modules"
+    _write_npm_lockfile(npm_root, _LEFT_PAD)
+    _finish_npm_install(node_modules, _LEFT_PAD)
     (node_modules / "left-pad.js").write_text("restored")
     runner = _apply_runner(_FRONTEND_MANIFEST_DIFF + _FRONTEND_DIFF, unbuilt_apply_repo)
     # Only the forward build fails; recovery's rebuild of the known-good tree
@@ -6449,25 +7281,36 @@ def test_the_recovery_rebuild_does_not_run_npm_ci_over_a_restored_node_modules(
     assert (node_modules / "left-pad.js").read_text() == "restored"
 
 
+def _remove_node_modules(node_modules: Path) -> None:
+    shutil.rmtree(node_modules)
+
+
+def _empty_node_modules(node_modules: Path) -> None:
+    """What a dead `npm ci` leaves: it empties node_modules but keeps the directory."""
+    shutil.rmtree(node_modules)
+    node_modules.mkdir()
+
+
 @pytest.mark.parametrize(
-    "is_directory_left_standing",
+    "leave_install",
     [
-        pytest.param(False, id="no-node-modules"),
-        # What a dead `npm ci` leaves: it empties node_modules but keeps the directory.
-        pytest.param(True, id="emptied-by-a-dead-npm-ci"),
+        pytest.param(_remove_node_modules, id="no-node-modules"),
+        pytest.param(_empty_node_modules, id="emptied-by-a-dead-npm-ci"),
+        pytest.param(_install_from_an_older_lockfile, id="from-an-older-lockfile"),
     ],
 )
-def test_a_rollback_rebuild_into_a_tree_with_no_node_modules_installs_first(
-    unbuilt_apply_repo: Path, tmp_path: Path, is_directory_left_standing: bool
+def test_a_rollback_rebuild_into_a_tree_with_no_usable_node_modules_installs_first(
+    unbuilt_apply_repo: Path,
+    tmp_path: Path,
+    leave_install: Callable[[Path], None],
 ) -> None:
     # The forward pass installed the worker's bundles, so it never ran `npm ci`, and no
-    # manifest changed -- yet the tree has no installed node_modules. With no bundle
-    # copy to put back, recovery has to build, and a build with no dependencies dies on
-    # `tsc: not found`: an emergency instead of the clean rollback it should be.
+    # manifest changed -- yet the tree has no usable node_modules. With no bundle copy
+    # to put back, recovery has to build, and a build with no dependencies, or without
+    # one the lockfile added, dies: an emergency instead of the clean rollback it
+    # should be.
     node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
-    shutil.rmtree(node_modules)
-    if is_directory_left_standing:
-        node_modules.mkdir()
+    leave_install(node_modules)
     worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
     runner = _verifiable_runner(_FRONTEND_DIFF, unbuilt_apply_repo)
     runner.respond(
@@ -7424,6 +8267,166 @@ def test_an_env_converge_that_cannot_be_spawned_is_a_warning_not_a_traceback(
     err = capsys.readouterr().err
     assert "env-converge upgrade` failed" in err
     assert "uv: not found" in err
+
+
+# the stopped agents' upgrade once an update lands or is rolled back
+
+_UPGRADE_STOPPED_A = [
+    "mngr",
+    "upgrade",
+    "agent-a",
+    "--on-error",
+    "continue",
+    "--format",
+    "jsonl",
+]
+
+
+def _lists_agent_a_stopped(runner: _RecordingRunner) -> None:
+    """Have ``runner``'s ``mngr list`` show chat ``agent-a`` stopped and the services agent running."""
+    runner.respond(
+        ("mngr", "list"),
+        _Result(
+            stdout="agent-services|system-services|RUNNING|true||||\n"
+            "agent-a|a|STOPPED||true|||\n"
+        ),
+    )
+
+
+def _seen_at_upgrade(
+    runner: _RecordingRunner, look: Callable[[], object]
+) -> list[object]:
+    """What ``look`` returns each time ``runner`` runs ``mngr upgrade``, filled in as it runs."""
+    seen: list[object] = []
+    observe = runner.on_command
+
+    def on_command(argv: list[str]) -> None:
+        if argv[:2] == ["mngr", "upgrade"]:
+            seen.append(look())
+        if observe is not None:
+            observe(argv)
+
+    runner.on_command = on_command
+    return seen
+
+
+def test_a_landed_apply_upgrades_the_stopped_agents_with_the_mngr_it_installed(
+    apply_repo: Path, capsys
+) -> None:
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+    runner.respond(
+        ("mngr", "upgrade"),
+        _Result(
+            stdout='{"event": "agent_upgraded", "agent_id": "agent-a", "agent_name": "a", '
+            '"plan": "LEAVE_STOPPED"}\n'
+        ),
+    )
+    is_marker_up_at_upgrade = _seen_at_upgrade(
+        runner, lambda: _marker_exists(apply_repo)
+    )
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        target_ref="minds-v0.4.2",
+    )
+
+    assert code == 0
+    assert runner.argvs_starting("mngr", "upgrade") == [_UPGRADE_STOPPED_A]
+    assert is_marker_up_at_upgrade == [False]
+    upgrade_index = runner.calls.index(_UPGRADE_STOPPED_A)
+    assert runner.calls.index(list(_RESTART)) < upgrade_index
+    assert runner.calls.index(runner.argvs_starting("uv", "tool", "install")[-1]) < (
+        upgrade_index
+    )
+    assert runner.cwds_of("mngr", "upgrade") == [str(apply_repo)]
+    assert "agent upgrade: upgraded a (stopped)\n" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("name_status", "is_upgraded"),
+    [
+        (_BACKEND_MANIFEST_DIFF, True),
+        (_APP_PYPROJECT_DIFF, True),
+        (_FRONTEND_DIFF, False),
+        (_DOCS_DIFF, False),
+    ],
+    ids=["backend-manifest", "app-pyproject", "frontend", "docs"],
+)
+def test_only_an_apply_that_re_synced_the_venv_upgrades_the_stopped_agents(
+    apply_repo: Path, name_status: str, is_upgraded: bool
+) -> None:
+    runner = _apply_runner(name_status, apply_repo)
+    _lists_agent_a_stopped(runner)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert runner.ran("mngr", "upgrade") is is_upgraded
+
+
+@pytest.mark.parametrize(
+    ("command", "outcome"),
+    [
+        (("mngr", "upgrade"), _Result(returncode=1, stderr="Traceback: boom\n")),
+        (("mngr", "upgrade"), subprocess.TimeoutExpired(_UPGRADE_STOPPED_A, 60.0)),
+        (("mngr", "upgrade"), FileNotFoundError("mngr: not found")),
+        (("mngr", "list"), _Result(returncode=1, stderr="Traceback: boom\n")),
+    ],
+    ids=["upgrade-exit-1", "upgrade-timed-out", "upgrade-missing-mngr", "list-exit-1"],
+)
+def test_a_stopped_agent_upgrade_that_fails_leaves_the_landed_apply_as_it_was(
+    apply_repo: Path, capsys, command: tuple[str, ...], outcome: object
+) -> None:
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+    runner.respond(command, outcome)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        target_ref="minds-v0.4.2",
+    )
+
+    assert code == 0
+    assert len(runner.argvs_starting(*_RESTART)) == 1
+    assert not runner.ran("git", "checkout", _ROLLBACK, "--")
+    assert not _marker_exists(apply_repo)
+    assert (apply_repo / "docs/VERSION_HISTORY.md").exists()
+    assert runner.ran("uv", "run", "--no-sync", "env-converge", "upgrade")
+    err = capsys.readouterr().err
+    assert "warning: agent upgrade:" in err
+    assert err.rstrip().endswith(
+        "applied: the update is landed and the live workspace is confirmed healthy."
+    )
+
+
+def test_an_apply_that_rolls_back_before_landing_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+    restarts = {"seen": 0}
+
+    def responder(url: str) -> int | None:
+        if not _is_live(url):
+            return 200
+        return 200 if restarts["seen"] >= 2 else 500
+
+    def count_restarts(argv: list[str]) -> None:
+        if tuple(argv[:4]) == _RESTART:
+            restarts["seen"] += 1
+
+    runner.on_command = count_restarts
+
+    assert _apply(runner, _FakeHttp(responder), _FakeSpawner(), apply_repo) == 2
+
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
 
 
 # recover
@@ -8564,12 +9567,13 @@ def _apply_keeping_the_rollback_point(
     runner: _RecordingRunner,
     repo_root: Path,
     pass_scope: Sequence[update_apply.PassCreation] = (),
+    worker_bundles: dict[str, str] | None = None,
 ) -> int:
     return update_apply.apply_update(
         _MERGE_REF,
         repo_root,
         ff_only=False,
-        worker_bundles=None,
+        worker_bundles=worker_bundles,
         target_ref=None,
         runner=runner,
         http=_FakeHttp(_all_healthy),
@@ -8613,6 +9617,37 @@ def test_an_apply_keeps_its_rollback_point_only_when_asked(apply_repo: Path) -> 
     # The next apply, kept or not, replaces the point: the old record and copies are gone.
     assert _rollback_point(apply_repo) is None
     assert not _snapshot_copy(apply_repo, "bundle").parent.exists()
+
+
+def test_a_kept_rollback_point_is_offered_only_once_the_install_has_caught_up(
+    apply_repo: Path, tmp_path: Path
+) -> None:
+    # The record is what lets a rollback start, and a rollback restoring node_modules
+    # while `npm ci` rewrites them would leave a mixed tree, so the install catches up
+    # with the moved lockfile before the record is written.
+    npm_root = apply_repo / update_layout.NPM_ROOT_DIR
+    _install_from_an_older_lockfile(npm_root / "node_modules")
+    runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
+    is_point_offered_during_install: list[bool] = []
+
+    def install(argv: list[str]) -> None:
+        if argv[:2] == ["npm", "ci"]:
+            is_point_offered_during_install.append(
+                _rollback_point(apply_repo) is not None
+            )
+            _finish_npm_install(npm_root / "node_modules", _LEFT_PAD | _QUERY_CORE)
+
+    runner.on_command = install
+
+    code = _apply_keeping_the_rollback_point(
+        runner,
+        apply_repo,
+        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+    )
+
+    assert code == 0
+    assert is_point_offered_during_install == [False]
+    assert _rollback_point(apply_repo) is not None
 
 
 def test_the_record_names_every_critical_app_the_apply_touched(
@@ -9876,6 +10911,212 @@ def test_rollback_last_resyncs_the_venv_an_update_moved(apply_repo: Path) -> Non
     assert syncs == [(["uv", "sync", "--all-packages", "--frozen"], None)]
 
 
+def _venv_moving_rollback_point(repo_root: Path) -> _RecordingRunner:
+    """A kept rollback point of an update that moved the venv, and the runner to roll it back with ``agent-a``
+    stopped."""
+    _link_live_venv(repo_root)
+    update_apply_contract.write_last_good(
+        update_apply_contract.LastGoodRecord(
+            merge_sha="fedcba9876543",
+            rollback_to=_ROLLBACK,
+            applied_at=1.0,
+            driven_by="lead",
+            snapshots=[],
+            programs=[],
+            apps=[],
+            needs_system_services_restart=False,
+        ),
+        repo_root,
+    )
+    runner = _rollback_runner(repo_root)
+    runner.respond(
+        ("git", "diff", "--name-only"),
+        _Result(stdout=_BACKEND_MANIFEST_DIFF.split("\t")[1]),
+    )
+    runner.respond(
+        ("uv", "cache", "dir"), _Result(stdout=f"{_uv_cache_dir(repo_root)}\n")
+    )
+    _lists_agent_a_stopped(runner)
+    return runner
+
+
+def test_rollback_last_upgrades_the_stopped_agents_once_it_has_re_synced_the_restored_venv(
+    apply_repo: Path,
+) -> None:
+    runner = _venv_moving_rollback_point(apply_repo)
+
+    assert _rollback(runner, apply_repo) == 0
+
+    assert runner.argvs_starting("mngr", "upgrade") == [_UPGRADE_STOPPED_A]
+    assert runner.calls.index(
+        ["uv", "sync", "--all-packages", "--frozen"]
+    ) < runner.calls.index(_UPGRADE_STOPPED_A)
+    assert runner.cwds_of("mngr", "upgrade") == [str(apply_repo)]
+
+
+def test_rollback_last_says_on_the_notice_that_it_is_upgrading_the_stopped_agents(
+    apply_repo: Path,
+) -> None:
+    runner = _venv_moving_rollback_point(apply_repo)
+
+    def caption() -> str | None:
+        point = _rollback_point(apply_repo)
+        assert point is not None
+        return point.progress
+
+    captions = _seen_at_upgrade(runner, caption)
+
+    assert _rollback(runner, apply_repo) == 0
+
+    assert captions == [update_apply._ROLLBACK_PROGRESS_UPGRADING_AGENTS]
+
+
+@pytest.mark.parametrize(
+    ("command", "outcome"),
+    [
+        (("mngr", "upgrade"), _Result(returncode=1, stderr="Traceback: boom\n")),
+        (("mngr", "upgrade"), subprocess.TimeoutExpired(_UPGRADE_STOPPED_A, 60.0)),
+        (("mngr", "upgrade"), FileNotFoundError("mngr: not found")),
+        (("mngr", "list"), _Result(returncode=1, stderr="Traceback: boom\n")),
+    ],
+    ids=["upgrade-exit-1", "upgrade-timed-out", "upgrade-missing-mngr", "list-exit-1"],
+)
+def test_a_stopped_agent_upgrade_that_fails_leaves_the_rollback_as_it_was(
+    apply_repo: Path, command: tuple[str, ...], outcome: object
+) -> None:
+    runner = _venv_moving_rollback_point(apply_repo)
+    runner.respond(command, outcome)
+
+    assert _rollback(runner, apply_repo) == 0
+
+    settled = _rollback_point(apply_repo)
+    assert settled is not None
+    assert settled.outcome == "Rolled back to the previous version."
+    assert not update_apply_contract.emergency_path(apply_repo).exists()
+
+
+def test_rollback_last_whose_venv_re_sync_failed_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    runner = _venv_moving_rollback_point(apply_repo)
+    runner.respond(
+        ("uv", "sync", "--all-packages", "--frozen"),
+        _Result(returncode=1, stderr="error: Failed to fetch"),
+    )
+
+    assert _rollback(runner, apply_repo) == 3
+
+    assert runner.ran("uv", "sync", "--all-packages", "--frozen")
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
+
+
+def test_rollback_last_of_an_update_that_left_the_venv_alone_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    _write_openable_app(apply_repo, "chat")
+    _write_registry(apply_repo, {"chat": _CHAT_ROW_URL})
+    assert (
+        _apply_keeping_the_rollback_point(
+            _apply_runner(_CHAT_FRONTEND_DIFF, apply_repo), apply_repo
+        )
+        == 0
+    )
+    runner = _rollback_runner(apply_repo)
+    _lists_agent_a_stopped(runner)
+
+    assert _rollback(runner, apply_repo) == 0
+
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
+
+
+def test_a_rollback_or_confirm_started_during_a_kept_points_landing_upgrade_refuses(
+    apply_repo: Path, capsys
+) -> None:
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+    rollback_runner = _rollback_runner(apply_repo)
+    exit_codes = _seen_at_upgrade(
+        runner,
+        lambda: (
+            _rollback(rollback_runner, apply_repo),
+            update_apply.confirm_last(apply_repo),
+        ),
+    )
+
+    assert _apply_keeping_the_rollback_point(runner, apply_repo) == 0
+
+    assert exit_codes == [(1, 1)]
+    assert not rollback_runner.ran("git", "revert")
+    record = _rollback_point(apply_repo)
+    assert record is not None and record.progress is None and record.outcome is None
+    assert (
+        "error: another rollback or confirm of this point is already running."
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(
+    ("is_point_kept", "is_upgraded"),
+    [(True, False), (False, True)],
+    ids=["point-kept", "no-point"],
+)
+def test_a_landing_upgrade_runs_beside_a_rollback_or_confirm_only_without_a_kept_point(
+    apply_repo: Path, capsys, is_point_kept: bool, is_upgraded: bool
+) -> None:
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+    lock_path = update_apply_contract.rollback_lock_path(apply_repo)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(lock_path, "w") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        code = (
+            _apply_keeping_the_rollback_point(runner, apply_repo)
+            if is_point_kept
+            else _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo)
+        )
+
+    assert code == 0
+    assert runner.ran("mngr", "upgrade") is is_upgraded
+    assert (
+        "so the stopped agents were not upgraded" in capsys.readouterr().err
+    ) is not is_upgraded
+
+
+def _turn_the_agent_upgrade_off(repo_root: Path) -> None:
+    config = repo_root / update_agent_upgrade.UPDATES_CONFIG_PATH
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("upgrade_agents = false\n")
+
+
+def test_a_landed_apply_with_the_agent_upgrade_off_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    _turn_the_agent_upgrade_off(apply_repo)
+    runner = _apply_runner(_BACKEND_MANIFEST_DIFF, apply_repo)
+    _lists_agent_a_stopped(runner)
+
+    assert _apply(runner, _FakeHttp(_all_healthy), _FakeSpawner(), apply_repo) == 0
+
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
+
+
+def test_rollback_last_with_the_agent_upgrade_off_upgrades_no_agent(
+    apply_repo: Path,
+) -> None:
+    _turn_the_agent_upgrade_off(apply_repo)
+    runner = _venv_moving_rollback_point(apply_repo)
+
+    assert _rollback(runner, apply_repo) == 0
+
+    assert runner.ran("uv", "sync", "--all-packages", "--frozen")
+    assert not runner.ran("mngr", "list")
+    assert not runner.ran("mngr", "upgrade")
+
+
 def test_the_preflight_boots_the_entry_points_supervisord_runs() -> None:
     commands: dict[str, str] = {}
     for conf in sorted(
@@ -10002,7 +11243,7 @@ def test_the_apply_prunes_registry_rows_whose_program_the_merged_tree_no_longer_
     registry.write_text(
         '[[apps]]\nname = "screen"\nurl = "http://localhost:8090"\nprogram = "screen"\n\n'
         '[[apps]]\nname = "browser"\nurl = "http://localhost:8081"\nprogram = "browser"\n\n'
-        '[[apps]]\nname = "owner-exec"\nurl = "http://localhost:8650"\n'
+        '[[apps]]\nname = "files-preview"\nurl = "http://localhost:8650"\n'
     )
     runner = _apply_runner(_DOCS_DIFF, apply_repo)
 
@@ -10078,3 +11319,129 @@ def test_recover_runs_from_the_command_line(apply_repo: Path) -> None:
         )
         == 0
     )
+
+
+def test_a_workspace_with_no_update_settings_takes_the_release_its_desktop_app_supports(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A desktop app from before the update settings writes none, so a workspace it alone drives asks it."""
+    repo = tmp_path / "repo"
+    _init_workspace_repo(
+        repo,
+        merged_tags=("minds-v0.3.5",),
+        unmerged_tags=("minds-v0.3.9", "minds-v0.4.0"),
+    )
+    _install_fake_latchkey(
+        monkeypatch,
+        tmp_path / "desktop-bin",
+        body=json.dumps({"workspace_template_ref": "minds-v0.3.9"}),
+        status="200",
+    )
+
+    assert (
+        update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
+        == 0
+    )
+
+    resolved = json.loads(capsys.readouterr().out)
+    assert resolved["ref"] == "minds-v0.3.9"
+
+
+def test_a_workspace_with_no_update_settings_and_no_desktop_app_says_it_follows_no_channel(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    _init_workspace_repo(
+        repo, merged_tags=("minds-v0.3.5",), unmerged_tags=("minds-v0.3.9",)
+    )
+
+    assert (
+        update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
+        == 1
+    )
+
+    assert "holds no update settings" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("status", "exit_code", "body", "why"),
+    [
+        ("404", 0, "", "too old to report its version"),
+        ("403", 0, "", "too old to report its version"),
+        ("500", 0, "", "returned HTTP 500"),
+        ("200", 0, "<html>", "could not be parsed"),
+        (
+            "200",
+            0,
+            '{"workspace_template_ref": ""}',
+            "reported an empty workspace_template_ref",
+        ),
+        ("000", 7, "", "could not reach the Imbue Studio app"),
+    ],
+    ids=[
+        "an-app-from-before-the-version-route",
+        "a-gateway-that-denies-the-route",
+        "an-app-that-fails",
+        "an-answer-that-is-not-json",
+        "an-app-that-names-no-release",
+        "no-app-running",
+    ],
+)
+def test_a_workspace_with_no_update_settings_says_why_its_desktop_app_named_no_release(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+    exit_code: int,
+    body: str,
+    why: str,
+) -> None:
+    """Opening the workspace in such an app writes no settings, so what the app answered is what the user can
+    act on."""
+    repo = tmp_path / "repo"
+    _init_workspace_repo(
+        repo, merged_tags=("minds-v0.3.5",), unmerged_tags=("minds-v0.3.9",)
+    )
+    _install_fake_latchkey(
+        monkeypatch,
+        tmp_path / "desktop-bin",
+        body=body,
+        status=status,
+        exit_code=exit_code,
+    )
+
+    assert (
+        update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
+        == 1
+    )
+
+    captured = capsys.readouterr()
+    assert "holds no update settings" in captured.err
+    assert why in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_a_workspace_that_follows_a_channel_never_asks_a_desktop_app(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The channel's version is the newest the workspace may take, whatever a desktop app supports."""
+    repo = tmp_path / "repo"
+    _init_workspace_repo(
+        repo,
+        merged_tags=("minds-v0.3.5",),
+        unmerged_tags=("minds-v0.3.9", "minds-v0.4.0"),
+    )
+    _stage_channel_version(repo, "", error="the feed is down")
+    _install_fake_latchkey(
+        monkeypatch,
+        tmp_path / "desktop-bin",
+        body=json.dumps({"workspace_template_ref": "minds-v0.4.0"}),
+        status="200",
+    )
+
+    assert (
+        update_self.main(["resolve-target", "--local-tags", "--repo-root", str(repo)])
+        == 1
+    )
+
+    assert "the feed is down" in capsys.readouterr().err

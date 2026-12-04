@@ -234,7 +234,7 @@ command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/ag
 # system/scripts/setup_system.sh. A mismatch only warns: a workspace's binary can
 # drift from the pin, and failing the create would block the very chat (the update
 # run) that repairs it. The same holds for every pinned harness below.
-version = "2.1.323"
+version = "2.1.331"
 version_mismatch = "WARN"
 # Do not provision a per-agent Claude config dir. A claude is bound to a
 # provider account on its `mngr create` by CLAUDE_CONFIG_DIR pointing at that
@@ -378,6 +378,8 @@ model_reasoning_effort = "medium"
 # override wins over the `apps = false` config_overrides writes into the agent's config.toml.
 cli_args = ["-c", "features.apps=${ENABLE_CLAUDEAI_MCP_SERVERS:-false}"]
 config_overrides.suppress_unstable_features_warning = true
+# Codex reads at most this many bytes of AGENTS.md and cuts the rest (default 32 KiB).
+config_overrides.project_doc_max_bytes = 65536
 # Do not pin `service_tier` here. The visible `--remote` TUI sends the configured tier with its
 # `thread/resume`, and the app-server rebuilds an idle thread whose tier differs from it, so the
 # pin would undo every fast-mode switch the chat made before the TUI attached (on create the TUI
@@ -392,6 +394,13 @@ config_overrides.tools = { update_plan = { enabled = false }, experimental_reque
 # the image, so an agent's install needs no network.
 config_overrides.marketplaces.imbue-code-guardian = { source_type = "local", source = "/opt/agent-plugins/imbue-code-guardian" }
 config_overrides.plugins."imbue-code-guardian@imbue-code-guardian" = { enabled = true }
+# Load no plugin or skill OpenAI ships that we did not choose. Codex downloads every plugin
+# on the signed-in ChatGPT account into the agent's home and loads it as the account enables
+# it, which a per-plugin `enabled = false` does not override; only `_default` does. Those
+# skills compete with ours, and some (`visualize`) emit markup only Codex's own clients render.
+# `skills.bundled` is the set built into the binary (imagegen, skill-installer, ...).
+config_overrides.plugins._default = { enabled = false }
+config_overrides.skills = { bundled = { enabled = false } }
 # Codex-only instructions, appended to every codex agent's system prompt.
 append_system_prompt__extend = ["""# Codex-specific instructions
 
@@ -1807,25 +1816,23 @@ append_system_prompt__extend = ["You are an automation agent for this workspace.
 # The stop hook stays enabled (REVIEWER_STOP_HOOK_ENABLE=1) for a single
 # purpose: its uncommitted-changes gate, which keeps a worker from ending a
 # turn with uncommitted work (that work is silently lost when the branch is
-# merged back). The review gates are turned OFF -- REVIEWER_AUTOFIX_ENABLE=0
-# and REVIEWER_VERIFY_ARCHITECTURE_ENABLE=0 -- because the worker skills already
-# prompt for /autofix and the architecture gate at the single right moment (the
-# hardening pass), and having the hook re-demand them on every commit fought
-# that. Clearing the flags only stops the hook from gating on them; the worker
-# still runs both commands by hand (the autofix / verify-architecture skills
-# don't read these flags -- only the stop hook's gate checker does).
+# merged back). The hook's review gates are off (REVIEWER_AUTOFIX_ENABLE=0,
+# REVIEWER_VERIFY_ARCHITECTURE_ENABLE=0, REVIEWER_VERIFY_CONVERSATION_ENABLE=0):
+# a worker's own gate is the test gate in
+# .agents/shared/references/review-gates.md, which its guide runs before it
+# reports done.
 # REVIEWER_CI_ENABLE=0: repos created from this template are isolated units --
 # the stop hook must never auto-create PRs or push to origin (the repo-level
 # .reviewer/settings.json likewise disables ci + stop_hook.fetch_and_merge).
 #
 # Nothing worker-specific is installed into the worker's skill tree: the harden
-# worker is followed in place, from the checkout every worker already has at
-# .agents/shared/worker/SKILL.md, because a lead's task file names that path
-# outright.
+# worker is a tracked skill, .agents/skills/harden-worker/, which the checkout
+# every worker already has carries, and a lead's task file invokes it by name.
 #
 # The worker's Claude plugins need no install: .claude/settings.json declares
 # them from local marketplaces under /opt/agent-plugins, which claude loads in
-# place, so a worker's first session has /autofix and /verify-architecture.
+# place, so a worker's first session already has code-guardian's stop hook (the
+# uncommitted-changes gate above).
 [create_templates.worker]
 transfer = "git-worktree"
 extra_window__extend = ["reviewer_settings='system/scripts/create_reviewer_settings.sh $REVIEWER_AUTOFIX_ENABLE $REVIEWER_CI_ENABLE $REVIEWER_VERIFY_CONVERSATION_ENABLE $REVIEWER_AUTOFIX_MINOR $REVIEWER_VERIFY_ARCHITECTURE_ENABLE $REVIEWER_STOP_HOOK_ENABLE'"]

@@ -203,6 +203,8 @@ export interface AppRecord {
   readonly label: string;
   readonly url: string;
   readonly internal: boolean;
+  /** Whether the app is part of the workspace itself rather than one built on it. */
+  readonly system: boolean;
   readonly program: string;
   readonly critical: boolean;
   /** Whether the shell stops the app's program once no window shows it (the stop-when-no-windows spec). */
@@ -276,9 +278,11 @@ export interface ClientRecord {
 /** The ``shown_history`` entry that stands for the phone's home grid rather than a window. */
 export const SHOWN_HOME = "home";
 
-/** What the shell answers when this client's page arrives (contracts.md section 5.5): where it lands, the desktop
- *  seeded for a first-time user, and the name of the user's earlier desktop when it had been deleted meanwhile. */
+/** What the shell answers when a page arrives (contracts.md section 5.5): the client the page's browser is for
+ *  whoever is signed in, where that client lands, the desktop seeded for a first-time user, and the name of the
+ *  user's earlier desktop when it had been deleted meanwhile. */
 export interface ClientArrival {
+  readonly client_id: string;
   readonly desktop_id: string | null;
   readonly created_desktop: Desktop | null;
   readonly replaced_desktop_name: string | null;
@@ -644,6 +648,7 @@ export function parseAppRecord(raw: unknown): AppRecord {
     label: typeof record.label === "string" ? record.label : "",
     url: asString(record.url, "app.url"),
     internal: record.internal === true,
+    system: record.system === true,
     program: typeof record.program === "string" ? record.program : "",
     critical: record.critical === true,
     stop_when_no_windows: record.stop_when_no_windows === true,
@@ -768,6 +773,7 @@ export function parseAvatarCatalog(raw: unknown): AvatarCatalog {
 export function parseClientArrival(raw: unknown): ClientArrival {
   const record = asObject(raw, "arrival");
   return {
+    client_id: asString(record.client_id, "arrival.client_id"),
     desktop_id: asOptionalString(record.desktop_id, "arrival.desktop_id"),
     created_desktop:
       record.created_desktop === null || record.created_desktop === undefined
@@ -775,6 +781,11 @@ export function parseClientArrival(raw: unknown): ClientArrival {
         : parseDesktop(record.created_desktop),
     replaced_desktop_name: asOptionalString(record.replaced_desktop_name, "arrival.replaced_desktop_name"),
   };
+}
+
+/** The client a browser is for whoever is signed in, as the lookup route answers it (contracts.md section 5.5). */
+export function parseBrowserClient(raw: unknown): string {
+  return asString(asObject(raw, "browser client").client_id, "browser client.client_id");
 }
 
 export function parseInventory(raw: unknown): Inventory {

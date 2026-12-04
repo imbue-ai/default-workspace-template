@@ -23,14 +23,12 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import field_validator
 from watchdog.observers.api import BaseObserver
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import participant_key_of
-from workspace_layout.identity import visiting_user_id
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import requester_spelling
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import IfPresent
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
@@ -50,6 +48,9 @@ from workspace_profile.snapshot import SNAPSHOT_RELATIVE_PATH
 from workspace_themes.catalog import CachingThemeCatalogLoader
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.identity import visiting_user_id
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.system_interface.avatar.catalog import AvatarCatalogStore
@@ -71,11 +72,14 @@ from imbue.system_interface.shell.app_theming import AppThemingStore
 from imbue.system_interface.shell.client_activity import ClientActivityLog
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.clients import ClientStore
+from imbue.system_interface.shell.clients import client_id_of_browser
+from imbue.system_interface.shell.clients import client_id_of_participant
 from imbue.system_interface.shell.clients import entries_wire_json
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
 from imbue.system_interface.shell.close_hints import post_window_closed_hint
 from imbue.system_interface.shell.close_hints import window_closed_hint
 from imbue.system_interface.shell.data_types import AppInventoryEntry
+from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientDesktopView
 from imbue.system_interface.shell.data_types import ClientReportOutcome
@@ -134,6 +138,7 @@ from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.ownership import visitor_desktop_owners
 from imbue.system_interface.shell.placements import PlacementStore
 from imbue.system_interface.shell.placements import StoredDesktopLayout
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import LaunchTargetKind
 from imbue.system_interface.shell.primitives import WindowInputKind
 from imbue.system_interface.shell.primitives import mint_save_id
@@ -273,8 +278,8 @@ class ShellState(MutableModel):
         )
         theme_watch.start()
         self._theme_watch = theme_watch
-        # The profile snapshot is written from outside the workspace (the Imbue Studio desktop or
-        # the web chrome, over exec), so a change announces itself only through this watch: every
+        # The profile snapshot's content comes from a client outside the workspace (the Imbue Studio
+        # desktop or the hosted web client), so a change announces itself only through this watch: every
         # page then re-fetches its resolved keybindings. The directory is made first so the watch
         # can start before any client has written a snapshot.
         snapshot_path = self.repo_root / SNAPSHOT_RELATIVE_PATH
@@ -926,6 +931,40 @@ class ShellState(MutableModel):
             )
         return outcome.is_active_desktop_changed
 
+    def arrive_browser(self, browser_id: BrowserId, identity: RequestIdentity) -> BrowserArrivalOutcome:
+        """A shell page has loaded in a browser: the client that browser is for the requester arrives."""
+        self._rehome_visitor_client_of(browser_id)
+        client_id = client_id_of_browser(browser_id, identity)
+        return BrowserArrivalOutcome(client_id=client_id, landing=self.arrive_client(client_id, identity))
+
+    def _rehome_visitor_client_of(self, browser_id: BrowserId) -> None:
+        """Move a visitor's client recorded under the browser's own id, with its layouts, to that visitor's client of
+        the browser. A shell older than per-person clients kept one record per browser, whoever arrived in it."""
+        # CLEANUP: remove this, its call in arrive_browser, ClientStore.move_client,
+        # PlacementStore.move_client_layouts, WindowPathStore.move_client_paths, and their tests once CLIENT_RETENTION
+        # has passed since every workspace updated to a template with per-person clients: by then each such record
+        # has been moved here or pruned.
+        shared_id = ClientId(str(browser_id))
+        with STATE_FILES_LOCK:
+            record = self.clients.get_client(shared_id)
+            if record is None or record.user_id is None:
+                return
+            own_id = client_id_of_participant(browser_id, ParticipantKey(f"user:{record.user_id}"))
+            is_moved = self.clients.move_client(shared_id, own_id)
+            if is_moved:
+                self.placements.move_client_layouts(shared_id, own_id)
+                self.window_paths.move_client_paths(shared_id, own_id)
+            else:
+                self.placements.delete_client_layouts(shared_id)
+                self.window_paths.delete_client_paths(shared_id)
+        logger.info(
+            "{} the record of user {} under browser {} ({} is their client of it)",
+            "Moved" if is_moved else "Dropped",
+            record.user_id,
+            browser_id,
+            own_id,
+        )
+
     def arrive_client(self, client_id: ClientId, identity: RequestIdentity) -> ClientArrivalOutcome | None:
         """Where a client whose shell page just loaded lands (desktop plan section 3.10): the owner and anonymous
         clients follow the rule of contracts.md section 4.3; a signed-in visitor lands on the desktop made for them,
@@ -950,8 +989,6 @@ class ShellState(MutableModel):
                 if user_id is not None
                 else ClientArrivalOutcome(desktop_id=shared_landing, created_desktop=None, replaced_desktop_name=None)
             )
-            # Every arrival stamps the user it came as (None for the owner), so the returning-client rule never
-            # reads a user the browser has since stopped being.
             recorded = self.clients.record_arrival(
                 client_id, user_id, participant_key_of(identity), outcome.desktop_id, now
             )
