@@ -18968,3 +18968,92 @@ def test_finishing_a_commit_whose_held_sends_were_delivered_before_the_restart_w
         left.manager.stop()
 
     assert not any("were not all delivered" in line for line in loguru_records)
+
+
+def _fail_next_agents_watch_once_it_took_its_opening(chat: _RecurringChat, is_failing: threading.Event) -> None:
+    """Make the watch of every agent of the chat but its first raise ``OSError`` from the moment a send to it
+    landed, while ``is_failing`` stays set: an error no step of a recurrence names, raised once the next agent has
+    taken its opening message."""
+
+    def ensure_watcher(agent_info: AgentInfo) -> EventsReader:
+        if agent_info.id != chat.chat_id and is_failing.is_set():
+            raise OSError("the next agent's transcript cannot be opened")
+        return chat.sender.reader(agent_info, _EARLIER_EVENTS)
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        outcome = chat.sender.deliver(agent_info, text, message_id)
+        is_failing.set()
+        return outcome
+
+    chat.manager.set_handoff_capabilities(
+        HandoffCapabilities(ensure_watcher=ensure_watcher, drain_to_composer=lambda agent_info: "", deliver=deliver)
+    )
+
+
+def _watch_and_send_as_the_chat_was_built(chat: _RecurringChat) -> None:
+    chat.manager.set_handoff_capabilities(
+        HandoffCapabilities(
+            ensure_watcher=lambda agent_info: chat.sender.reader(agent_info, _EARLIER_EVENTS),
+            drain_to_composer=lambda agent_info: "",
+            deliver=chat.sender.deliver,
+        )
+    )
+
+
+def _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mngr: ScriptedMngr,
+    is_opening_taken: bool,
+) -> tuple[_RecurringChat, RecurrenceCall, RecurrenceCallInFlight]:
+    """A key's chat whose call raised an error no step names, once its next agent had taken the opening message or
+    before it was sent, and could not destroy that agent; with the call and what the key's entry has in flight. mngr
+    destroys again, and the agents are watched and sent to as the chat was built."""
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.note_agent_list_known()
+    is_failing = threading.Event()
+    if is_opening_taken:
+        _fail_next_agents_watch_once_it_took_its_opening(chat, is_failing)
+    else:
+        is_failing.set()
+        _fail_next_agents_watch(chat, is_failing)
+    mngr.refuse("destroy", "destroy ")
+    call = _digest_call()
+    with pytest.raises(OSError, match="the next agent's transcript cannot be opened"):
+        chat.manager.new_recurrence(_DIGEST_KEY, call)
+    in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+    assert in_flight is not None and in_flight.failure is None
+    mngr.stop_refusing("destroy")
+    _watch_and_send_as_the_chat_was_built(chat)
+    return chat, call, in_flight
+
+
+@pytest.mark.parametrize("is_opening_taken", [True, False], ids=["opening_taken", "no_turn"])
+def test_an_undo_stuck_after_an_error_no_step_names_is_settled_at_the_next_start_by_whether_the_opening_was_taken(
+    is_opening_taken: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.3: the call is left in flight with no answer, so the next start settles it by its table. A next
+    agent that took the opening message is the recurrence, and a repeat gets ``started`` on it; one that did not is
+    destroyed, and the repeat starts the recurrence on another agent."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat, call, in_flight = _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
+        broadcaster, tmp_path, monkeypatch, mngr, is_opening_taken
+    )
+    previous = chat.manager.get_agent_by_id(chat.chat_id)
+    chat.manager.stop()
+    assert previous is not None
+    restarted = _restarted_over(
+        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name, next_agent_events=[]
+    )
+    try:
+        restarted.start_without_observe()
+        wait_until_true(
+            lambda: chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None, 8, "the settle of the call"
+        )
+        answer_to_the_repeat = _started(restarted.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        restarted.stop()
+
+    assert answer_to_the_repeat.answer.recurrence == 2
+    assert (answer_to_the_repeat.answer.agent_id == in_flight.next_agent_id) is is_opening_taken
