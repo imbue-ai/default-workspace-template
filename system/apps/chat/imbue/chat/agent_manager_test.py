@@ -9087,7 +9087,11 @@ def _converging_chat(
         first,
         name=entry.archived_name if is_retiring_archived and entry.archived_name is not None else "Chat-1",
         state="STOPPED" if is_retiring_archived else "RUNNING",
-        labels={"display_name": "Chat 1", "account": "acct-anthropic"},
+        labels={
+            "display_name": "Chat 1",
+            "account": "acct-anthropic",
+            **({"archived_at": "2026-09-01T13:01:00+00:00"} if is_retiring_archived else {}),
+        },
     )
     handoff = make_chat_handoff_record(
         retiring_seq=1, next_agent_id=successor, phase=phase, target_account_id=target_account_id
@@ -14913,6 +14917,61 @@ def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_is_s
     assert _ended_agents_left_unarchived(record, {chat_id: named_only}) == ((ended, ended.archived_name, "Digest"),)
 
 
+def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_gets_them_by_mngr_label(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: an agent mngr lists under its archival name without its archival labels is given
+    them by ``mngr label``, since mngr renames nothing, and so sets no label, when an agent already has the name it is
+    given; the agent then stops being owed its archival."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("archive", f"rename {chat.chat_id} archived-1-")
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+        current = chat.manager.get_agent_by_id(started.answer.agent_id)
+    finally:
+        chat.manager.stop()
+    record = chat.record_store.read(chat.chat_id)
+    assert previous is not None and current is not None and record is not None
+    archival_name = record.agents[0].archived_name
+    assert archival_name is not None and "archived_at" not in previous.labels
+    mngr.stop_refusing("archive")
+    listing = [
+        _listed_agent(tmp_path, chat.chat_id, archival_name, dict(previous.labels)),
+        _listed_agent(tmp_path, current.id, current.name, dict(current.labels)),
+    ]
+    restarted, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=chat.pointer_store,
+        chat_record_store=chat.record_store,
+        agent_lister=lambda: listing,
+    )
+    lines_before = len(mngr.lines())
+    try:
+        restarted.start_without_observe()
+        wait_until_true(
+            lambda: (agent := restarted.get_agent_by_id(chat.chat_id)) is not None and "archived_at" in agent.labels,
+            8,
+            "the archival labels on the agent already under its archival name",
+        )
+        _wait_until_no_call_holds_the_key(restarted)
+        labelled = restarted.get_agent_by_id(chat.chat_id)
+    finally:
+        restarted.stop()
+
+    lines = mngr.lines()[lines_before:]
+    assert [line for line in lines if line.startswith(f"rename {chat.chat_id} ")] == []
+    assert [line.split(" --label ")[0] for line in lines if line.startswith(f"label {chat.chat_id} ")] == [
+        f"label {chat.chat_id}"
+    ]
+    assert labelled is not None and labelled.name == archival_name
+
+
 def test_a_repeat_answered_from_the_pointer_file_is_answered_while_an_archival_its_key_owes_is_slow(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -17496,8 +17555,16 @@ def _call_left_in_flight(
             RECURRENCE_SEQ_LABEL_KEY: str(taken_up_at_recurrence),
         }
     )
+    # An agent under its archival name was given the archival labels by the same rename.
+    archival_labels = (
+        {"archived_at": _LEFT_STARTED_AT.isoformat()} if previous_name == closed_previous_entry.archived_name else {}
+    )
     listing = [
-        *((_listed_agent(tmp_path, chat_id, previous_name, previous_labels),) if is_previous_agent_listed else ()),
+        *(
+            (_listed_agent(tmp_path, chat_id, previous_name, {**previous_labels, **archival_labels}),)
+            if is_previous_agent_listed
+            else ()
+        ),
         *other_agents,
     ]
     transcripts: dict[str, list[dict[str, Any]]] = {

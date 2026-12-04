@@ -37,6 +37,7 @@ from imbue.chat.chat_handoffs import SuccessorCreation
 from imbue.chat.chat_handoffs import SuccessorModelError
 from imbue.chat.chat_handoffs import SuccessorUntrackedError
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
+from imbue.chat.chat_handoffs import archive_label_command
 from imbue.chat.chat_handoffs import archive_rename_command
 from imbue.chat.chat_handoffs import archived_agent_name
 from imbue.chat.chat_handoffs import deliver_held_send
@@ -203,6 +204,21 @@ def test_the_archival_rename_argv_is_accepted_by_the_live_cli() -> None:
         "display_name=Chat 1 (archived 1)",
         "chat_id=agent-123",
         "chat_seq=1",
+        f"archived_at={_NOW.isoformat()}",
+    ]
+
+
+def test_the_archival_labels_argv_is_accepted_by_the_live_cli() -> None:
+    """An agent already under its archival name gets the archival labels with one ``mngr label``."""
+    argv = archive_label_command("mngr", "agent-123", {"chat_seq": "1", "archived_at": _NOW.isoformat()})
+    assert_mngr_argv_valid(argv)
+    assert argv == [
+        "mngr",
+        "label",
+        "agent-123",
+        "--label",
+        "chat_seq=1",
+        "--label",
         f"archived_at={_NOW.isoformat()}",
     ]
 
@@ -1037,11 +1053,16 @@ def test_a_cancel_during_draining_still_returns_the_drained_queue(tmp_path: Path
 
 def _track_archived_retiring_and_running_successor(workspace: FakeHandoffWorkspace, first: str, successor: str) -> str:
     """What mngr shows after the switch's stop, rename, and create: the first agent stopped under its
-    archival name and the successor running. Returns the archival name."""
+    archival name, with the ``archived_at`` label the rename gave it, and the successor running. Returns the archival
+    name."""
     archival = archived_agent_name(1, "Chat-1", first)
     workspace.agents[first] = workspace.agents[first].model_copy_update(
         to_update(workspace.agents[first].field_ref().name, archival),
         to_update(workspace.agents[first].field_ref().state, "STOPPED"),
+        to_update(
+            workspace.agents[first].field_ref().labels,
+            {**workspace.agents[first].labels, "archived_at": _NOW.isoformat()},
+        ),
     )
     workspace.agents[successor] = AgentStateItem(
         id=successor,

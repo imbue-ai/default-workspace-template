@@ -653,7 +653,9 @@ after its answer and its work after the commit; a settle, before it lets go of
 the key; or the app's next start, which holds the key while it archives. A
 failure there is logged and stops nothing. Only what holds the key archives, so
 a call's own answer waits on no archival, and a call arriving meanwhile is
-refused `converging`.
+refused `converging`. An agent already under its archival name without the
+`archived_at` label gets its archival labels with `mngr label`, since mngr
+renames nothing, and so sets no label, when the name does not change.
 The recurrence began at the time the harness wrote on that turn, or, for a
 turn that carries none, when the chat app read the transcript and found the
 turn (the call's look while it waits, or the settle's read after a restart),
