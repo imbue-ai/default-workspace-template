@@ -11,6 +11,8 @@ from datetime import timezone
 from pathlib import Path
 
 import pytest
+from ai_integration.account_index import UnreadableAccountIndexError
+from ai_integration.testing import UNREADABLE_INDEX_CONTENTS
 
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
@@ -270,6 +272,54 @@ def test_an_unreadable_index_raises_rather_than_returning_empty(tmp_path: Path) 
     _add(tmp_path, "anthropic", "Anthropic")
     index_path(tmp_path).write_text("{ not json")
     with pytest.raises(AccountError):
+        read_index(tmp_path)
+
+
+@pytest.mark.parametrize("case", list(UNREADABLE_INDEX_CONTENTS))
+def test_every_index_the_reader_refuses_is_an_account_error(tmp_path: Path, case: str) -> None:
+    """Boot degrades on an AccountError; any other error escapes it and supervisord restarts forever."""
+    path = index_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(UNREADABLE_INDEX_CONTENTS[case])
+
+    with pytest.raises(AccountError) as raised:
+        read_index(tmp_path)
+
+    assert str(raised.value).startswith(f"account index at {path} ")
+    assert type(raised.value.__cause__) is UnreadableAccountIndexError
+
+
+@pytest.mark.parametrize("case", ["newer-version", "unknown-field"])
+def test_no_write_goes_through_an_index_the_reader_refuses(tmp_path: Path, case: str) -> None:
+    """Every write rewrites the whole index at this build's version, so one that went through would drop what it could not read."""
+    account = _add(tmp_path, "anthropic", "Anthropic")
+    contents = UNREADABLE_INDEX_CONTENTS[case]
+    index_path(tmp_path).write_bytes(contents)
+    create_defaults = create_defaults_path().read_bytes()
+    writes = (
+        lambda: commit_account(account.id, "anthropic", "Anthropic", tmp_path),
+        lambda: rename_account(account.id, "Work", tmp_path),
+        lambda: set_mru(account.id, tmp_path),
+        lambda: set_default_account(account.id, True, tmp_path),
+        lambda: delete_account(account.id, tmp_path),
+    )
+
+    for write in writes:
+        with pytest.raises(AccountError):
+            write()
+
+    assert index_path(tmp_path).read_bytes() == contents
+    assert create_defaults_path().read_bytes() == create_defaults
+    assert account_dir(account.id, tmp_path).is_dir()
+
+
+def test_an_accounts_folder_that_is_a_file_is_an_account_error(tmp_path: Path) -> None:
+    """Nothing can be written there either, so it is reported rather than read as no accounts."""
+    root = accounts_root(tmp_path)
+    root.parent.mkdir(parents=True)
+    root.write_text("")
+
+    with pytest.raises(AccountError, match="unreadable"):
         read_index(tmp_path)
 
 
