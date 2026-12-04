@@ -650,6 +650,18 @@ def is_recurrence_between_agents(
     )
 
 
+def _is_recurrence_current(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str
+) -> bool:
+    """Whether the recurrence still runs its chat: an agent of it the chat has not moved on from is live, or it is
+    between two of its agents. While it does, a lease it stamped is held and the chat dispatched for it is not
+    over."""
+    lead = _find_recurrence_agent(agents, recurrence_id)
+    return not is_agent_ended(lead) or is_recurrence_between_agents(
+        agents, recurrence_id
+    )
+
+
 def _dispatched_chat_id(name: str) -> str:
     """The chat id the last dispatch gave the chat it made as ``name``; '' when it made none under that name."""
     dispatch = read_json_object(LAST_DISPATCH_FILE_PATH) or {}
@@ -928,9 +940,7 @@ def _is_lease_holder_there(
     lease names. One that names no holder counts as there."""
     recurrence_id = _lease_recurrence_id(lease)
     if recurrence_id:
-        holder = _find_recurrence_agent(agents, recurrence_id)
-        is_holder_live = holder is not None and not is_agent_ended(holder)
-        return is_holder_live or is_recurrence_between_agents(agents, recurrence_id)
+        return _is_recurrence_current(agents, recurrence_id)
     holders = _lease_holders(lease)
     # CLEANUP: match a lease with no recurrence id only to agents with none, as it is then another run's, once
     # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships tk that stamps leases.
@@ -1075,11 +1085,9 @@ def _is_dispatched_chat_over(
     agents: Sequence[Mapping[str, str]], dispatched: DispatchedChat
 ) -> bool:
     """Whether the dispatched chat's lead has ended, or its chat is gone."""
-    lead = dispatched_chat_lead(agents, dispatched)
     if dispatched.recurrence_id:
-        return is_agent_ended(lead) and not is_recurrence_between_agents(
-            agents, dispatched.recurrence_id
-        )
+        return not _is_recurrence_current(agents, dispatched.recurrence_id)
+    lead = dispatched_chat_lead(agents, dispatched)
     is_deleted = lead is None and bool(dispatched.chat_id)
     return is_deleted or (lead is not None and is_agent_ended(lead))
 
