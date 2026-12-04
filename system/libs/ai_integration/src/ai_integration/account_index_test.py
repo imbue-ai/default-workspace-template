@@ -8,7 +8,7 @@ from ai_integration.account_index import (
     Account,
     AccountIndex,
     UnreadableAccountIndexError,
-    _accounts_root_among,
+    _find_accounts_root,
     accounts_root,
     find_accounts_root,
     read_account_index,
@@ -114,21 +114,41 @@ def test_accounts_root_honours_the_override_env_var(
     assert accounts_root() == tmp_path / "elsewhere"
 
 
-def test_accounts_root_is_in_home_whether_or_not_it_holds_an_index(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("homes_holding_an_index", "found_home"),
+    [
+        ((), "relocated"),
+        (("relocated",), "relocated"),
+        (("relocated", "passwd"), "relocated"),
+        (("passwd",), "passwd"),
+    ],
+)
+def test_only_the_finder_moves_to_the_passwd_home_and_only_when_it_alone_holds_an_index(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    homes_holding_an_index: tuple[str, ...],
+    found_home: str,
 ) -> None:
     monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path / "relocated"))
+    for home in homes_holding_an_index:
+        write_ai_accounts(tmp_path / home / ".minds" / "accounts", [])
 
-    assert accounts_root() == tmp_path / ".minds" / "accounts"
+    assert (
+        _find_accounts_root(tmp_path / "passwd")
+        == tmp_path / found_home / ".minds" / "accounts"
+    )
+    assert accounts_root() == tmp_path / "relocated" / ".minds" / "accounts"
 
 
 def test_find_accounts_root_honours_the_override_env_var(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(tmp_path / "elsewhere"))
+    write_ai_accounts(tmp_path / "passwd" / ".minds" / "accounts", [])
 
     assert find_accounts_root() == tmp_path / "elsewhere"
+    assert _find_accounts_root(tmp_path / "passwd") == tmp_path / "elsewhere"
 
 
 def test_find_accounts_root_is_in_home_when_home_holds_the_index(
@@ -141,18 +161,27 @@ def test_find_accounts_root_is_in_home_when_home_holds_the_index(
     assert find_accounts_root() == tmp_path / ".minds" / "accounts"
 
 
-def test_accounts_root_among_takes_the_first_home_holding_an_index(
-    tmp_path: Path,
+def test_find_accounts_root_is_in_home_with_no_passwd_entry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    relocated, real = tmp_path / "relocated", tmp_path / "real"
-    write_ai_accounts(real / ".minds" / "accounts", [])
+    monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
 
-    assert _accounts_root_among([relocated, real]) == real / ".minds" / "accounts"
+    assert _find_accounts_root(None) == tmp_path / ".minds" / "accounts"
 
 
-def test_accounts_root_among_falls_back_to_the_first_home_when_none_holds_an_index(
-    tmp_path: Path,
+def test_find_accounts_root_passes_over_an_accounts_folder_it_cannot_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first, second = tmp_path / "first", tmp_path / "second"
+    monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "relocated"))
+    locked = tmp_path / "relocated" / ".minds" / "accounts"
+    locked.mkdir(parents=True)
+    write_ai_accounts(tmp_path / "passwd" / ".minds" / "accounts", [])
+    locked.chmod(0)
+    try:
+        found = _find_accounts_root(tmp_path / "passwd")
+    finally:
+        locked.chmod(0o700)
 
-    assert _accounts_root_among([first, second]) == first / ".minds" / "accounts"
+    assert found == tmp_path / "passwd" / ".minds" / "accounts"
