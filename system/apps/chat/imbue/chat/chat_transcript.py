@@ -432,6 +432,15 @@ class ChatTranscript:
             return self._segment_start(position.segment_index) + self._count(position.segment_index)
         return self._segment_start(position.segment_index) + position.local_offset
 
+    def get_switch_offset(self, retiring_seq: int) -> int:
+        """Where the switch that retired ``retiring_seq`` begins in the whole chat: at the marker that begins its
+        successor's segment, or at that segment's first event when no segment comes before it to make a marker; -1
+        when no segment is the successor's."""
+        for index, segment in enumerate(self._segments):
+            if segment.seq == retiring_seq + 1:
+                return self._segment_start(index) - 1 if index > 0 else 0
+        return -1
+
     def get_total_event_count(self) -> int:
         """How many events the whole chat holds, the switch markers included."""
         last = len(self._segments) - 1

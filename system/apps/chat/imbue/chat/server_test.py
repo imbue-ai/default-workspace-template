@@ -6550,6 +6550,24 @@ def test_a_switch_whose_retiring_agent_mngr_no_longer_lists_streams_from_the_eve
     assert [event["agent_id"] for event in after_the_opening] == [third]
 
 
+def test_a_switch_into_a_segment_that_begins_the_read_streams_the_successors_events(
+    app: Flask, tmp_path: Path
+) -> None:
+    """A switch streams its successor's events at the commit, as a read holds them. When mngr lists no agent of the
+    chat before the successor, a read has no marker before its segment, which begins the transcript, and the
+    switch streams that segment from its start."""
+    first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({1, 2}))
+    state = state_of(app)
+    stream = state.event_queues.register(first)
+    try:
+        publish_switch(state, ChatId(first), 2, lambda: None)
+        streamed = [stream.get_nowait() for _ in range(stream.qsize())]
+    finally:
+        state.event_queues.unregister(first, stream)
+
+    assert [(event["type"], event["agent_id"]) for event in streamed] == [("user_message", third)]
+
+
 def test_a_chat_no_key_points_at_keeps_the_dividers_its_agents_labels_draw(config: Config, tmp_path: Path) -> None:
     """Spec section 10.1, "After a key is removed": no command removes a label, so the chat keeps its dividers; where
     one falls is read off the agents' labels, never off the pointer file, which here names only another chat."""
