@@ -19679,3 +19679,29 @@ def test_a_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_th
 
     assert mngr.lines().count(f"destroy {stuck.next_agent_id} --force") == 2
     assert answer_to_the_repeat == failed
+
+
+def test_a_next_agent_mngr_does_not_list_is_destroyed_by_its_id_when_a_restart_settles_its_undo(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 6.2 and 6.3: the restart's settle of a call whose create failed after mngr made the next agent,
+    and whose undo could not destroy it, destroys it by its id though mngr's listing at the start does not show the
+    half-made agent, as the settle of the key's next call does in the process that made the call."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        failed, stuck = _call_whose_untracked_next_agent_could_not_be_destroyed(chat, mngr, _digest_call())
+    finally:
+        chat.manager.stop()
+    restarted = _restarted_over(
+        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(stuck.handoff_id or "")
+    )
+    try:
+        restarted.start_without_observe()
+        settled = _wait_until_no_call_in_flight(chat.pointer_store)
+    finally:
+        restarted.stop()
+
+    assert mngr.lines().count(f"destroy {stuck.next_agent_id} --force") == 2
+    assert settled is not None and settled.last_request is not None
+    assert settled.last_request.answer == failed.answer
