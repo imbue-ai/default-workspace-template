@@ -104,6 +104,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("account_dir", _KEYWORD, True),
             _p("timeout_seconds", _KEYWORD, True),
             _p("is_prompt_text_outside_argv", _KEYWORD, True),
+            _p("max_thinking_tokens", _KEYWORD, True),
         ),
         "claude_p_task": (
             _p("prompt", _POSITIONAL),

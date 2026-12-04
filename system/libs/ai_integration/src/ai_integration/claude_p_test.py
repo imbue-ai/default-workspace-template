@@ -673,10 +673,11 @@ def test_credentials_read_the_named_account_not_claude_config_dir(
     assert creds.api_key == "sk-named-key"
 
 
-# Stands in for claude: reports its working directory as the result text.
-_STUB_CLAUDE_REPORTING_CWD = """#!/usr/bin/env python3
-import json, os
-print(json.dumps({"subtype": "success", "result": os.getcwd(), "total_cost_usd": 0}))
+# Stands in for claude: reports its working directory, argv and MAX_THINKING_TOKENS as the result text.
+_STUB_CLAUDE_REPORTING_ITS_RUN = """#!/usr/bin/env python3
+import json, os, sys
+observed = {"cwd": os.getcwd(), "argv": sys.argv[1:], "max_thinking_tokens": os.environ.get("MAX_THINKING_TOKENS")}
+print(json.dumps({"subtype": "success", "result": json.dumps(observed), "total_cost_usd": 0}))
 """
 
 _HANGING_STUB_CLAUDE = """#!/usr/bin/env python3
@@ -701,13 +702,13 @@ def _put_stub_claude_on_path(
 def test_task_runs_in_the_given_cwd(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_CWD)
+    _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
     work_dir = tmp_path / "work"
     work_dir.mkdir()
 
     result = claude_p.claude_p_task("do work", cwd=str(work_dir), timeout_seconds=8)
 
-    assert Path(result.text).resolve() == work_dir.resolve()
+    assert Path(json.loads(result.text)["cwd"]).resolve() == work_dir.resolve()
 
 
 def test_a_claude_that_outlives_its_timeout_raises_a_timeout_error(
@@ -721,3 +722,83 @@ def test_a_claude_that_outlives_its_timeout_raises_a_timeout_error(
         )
 
     assert isinstance(raised.value, claude_p.ClaudeCLIError)
+
+
+def test_completion_argv_names_no_model_for_the_accounts_default() -> None:
+    argv = claude_p._completion_argv(
+        "classify this", model=None, system="You are a classifier."
+    )
+
+    assert "--model" not in argv
+
+
+def _completion_observed_by_claude(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    model: str | None = "claude-haiku-4-5",
+    max_thinking_tokens: int | None = None,
+) -> dict[str, object]:
+    """Run one completion on an account folder, the prompt on stdin; return what the stub claude saw."""
+    _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
+    result = claude_p.claude_p_completion(
+        "hello",
+        system="Answer briefly.",
+        model=model,
+        strip_mngr_agent_vars=True,
+        account_dir=str(tmp_path / "account"),
+        timeout_seconds=8,
+        is_prompt_text_outside_argv=True,
+        max_thinking_tokens=max_thinking_tokens,
+    )
+    return json.loads(result.text)
+
+
+def test_completion_argv_on_an_account_is_the_one_its_callers_have_always_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch)
+
+    argv = observed["argv"]
+    assert isinstance(argv, list)
+    assert argv[:4] == ["-p", "--output-format", "json", "--system-prompt-file"]
+    assert argv[5:] == [
+        "--model",
+        "claude-haiku-4-5",
+        "--tools",
+        "",
+        "--no-session-persistence",
+    ]
+
+
+def test_completion_on_the_accounts_default_model_names_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch, model=None)
+
+    argv = observed["argv"]
+    assert isinstance(argv, list)
+    assert "--model" not in argv
+
+
+def test_completion_leaves_max_thinking_tokens_as_the_environment_has_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
+
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch)
+
+    assert observed["max_thinking_tokens"] == "31999"
+
+
+@pytest.mark.parametrize("allowance", [0, 20_000])
+def test_completion_sets_max_thinking_tokens_to_the_allowance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allowance: int
+) -> None:
+    monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
+
+    observed = _completion_observed_by_claude(
+        tmp_path, monkeypatch, max_thinking_tokens=allowance
+    )
+
+    assert observed["max_thinking_tokens"] == str(allowance)
