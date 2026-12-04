@@ -94,7 +94,7 @@ def test_chat_writes_land_in_the_configured_data_dir(tmp_path: Path) -> None:
         state.shutdown()
 
 
-_BOOT_INDEX_CASES: Final = ("malformed-json", "not-utf8", "newer-version")
+_BOOT_INDEX_CASES: Final = ("malformed-json", "not-utf8", "too-deeply-nested", "newer-version")
 
 
 def _store_under_an_unreadable_index(contents: bytes) -> tuple[Path, Path]:

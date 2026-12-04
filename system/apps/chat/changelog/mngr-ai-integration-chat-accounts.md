@@ -1,3 +1,3 @@
 The chat reads its account index through the `ai-integration` library, which now holds the index's models (`Account`, `AccountIndex`, `INDEX_VERSION`), its one reader and the rule for where the accounts live; the chat's own copies are gone, and `imbue.chat.accounts` re-exports the names other code imports from it. The chat still refuses the same indexes with the same messages, as an `AccountError`, so boot logs one and starts without the account store.
 
-An index file that is not valid UTF-8 is now an `AccountError` too, so boot carries on past it instead of restarting forever. An accounts folder that is a regular file is reported as an unreadable index rather than read as no accounts.
+An index file that is not valid UTF-8, or whose JSON is nested too deeply to parse, is now an `AccountError` too, so boot carries on past it instead of restarting forever. An accounts folder that is a regular file is reported as an unreadable index rather than read as no accounts.
