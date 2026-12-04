@@ -14453,14 +14453,15 @@ def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_star
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 5.2, step 7: the record lists the next agent, so the recurrence has started. The entry stays in
-    flight, and a repeat and another call are both refused while the file cannot be written, since nothing of the
-    answer is kept in memory; the settle of the key's next call once it can be writes it first, and that call goes
-    ahead."""
+    flight, and once the call has let go of the key a repeat and another call are both refused while the file cannot
+    be written, since nothing of the answer is kept in memory; the settle of the key's next call once it can be
+    writes it first, and that call goes ahead."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
     call = _digest_call()
     try:
         answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        _wait_until_no_call_holds_the_key(chat.manager)
         refusal_of_the_repeat = _refused(chat.manager.new_recurrence(_DIGEST_KEY, call))
         refusal_of_another_call = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         record = _wait_until_settled(chat.record_store, chat.chat_id)
@@ -14476,6 +14477,39 @@ def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_star
     assert entry_while_unwritten.in_flight.request_id == call.request_id
     assert record.member_agent_ids == (chat.chat_id, answer.answer.agent_id)
     assert following.answer.recurrence == 3
+
+
+def test_a_call_whose_closing_write_fails_holds_its_key_while_it_delivers_the_held_sends(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One owner at a time for each key, until its work after the commit has returned (spec section 5.2, step 8): a
+    call whose entry stays in flight still holds its key while it delivers the sends it held, so a call that arrives
+    meanwhile is refused at once, starts no settle beside it, and the held send is delivered once."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
+    chat.sender.gated_message_ids.add("m-held")
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    arriving_pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        _wait_until_logged(mngr, "create ")
+        chat.manager.hold_send(chat.chat_id, "m-held", "Also check the calendar", HeldSendOrigin.CLIENT)
+        mngr.release("create")
+        started = _started(answer.result(timeout=30))
+        chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+        arriving = arriving_pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, _digest_call())
+        wait_until_true(arriving.done, 4, "an answer to the call arriving while the held send is delivered")
+        chat.sender.gate.set()
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
+    finally:
+        chat.sender.gate.set()
+        arriving_pool.shutdown()
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert _refused(arriving.result()).reason is RecurrenceRefusalReason.CONVERGING
+    assert mngr.lines().count(f"deliver {started.answer.agent_id} m-held") == 1
 
 
 def test_a_recurrence_whose_chat_is_deleted_meanwhile_destroys_its_next_agent_answers_failed_and_drops_the_key(

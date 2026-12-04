@@ -4340,7 +4340,8 @@ class AgentManager:
             started = self._started_recurrence_locked(chat_id, first_recurrence_answer(chat_id))
             if started is not None:
                 entry = entry_of_first_recurrence_started(request_id, started, started_at)
-                running = self._close_started_call_locked(key, entry, started)
+                self._write_started_entry_locked(key, entry, started)
+                running = self._recurrence_calls_by_key.pop(key)
         if started is None:
             self._close_recurrence_call_of_deleted_chat(key, chat_deleted_while_starting())
             return
@@ -4482,7 +4483,8 @@ class AgentManager:
                 started_at,
                 entry.in_flight.abandoned_requests if entry.in_flight is not None else (),
             )
-            running = self._close_started_call_locked(key, closed, started)
+            self._write_started_entry_locked(key, closed, started)
+            running = self._recurrence_calls_by_key[key]
         if not running.answer.done():
             running.answer.set_result(started)
 
@@ -4511,12 +4513,11 @@ class AgentManager:
         if not running.answer.done():
             running.answer.set_result(started)
 
-    def _close_started_call_locked(
+    def _write_started_entry_locked(
         self, key: RecurringChatKey, entry: RecurringChatEntry, started: RecurrenceStarted
-    ) -> _RunningRecurrenceCall:
-        """Write the key's entry for a call that started a recurrence, and let go of the call, which is returned for
-        its callers to be answered. When the file cannot be written the entry stays in flight, for the settle to
-        close. Lock held."""
+    ) -> None:
+        """Write the key's entry for a call that started a recurrence. When the file cannot be written the entry stays
+        in flight, for the settle to close. Lock held."""
         try:
             self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
         except RecurringChatsError as e:
@@ -4527,7 +4528,6 @@ class AgentManager:
                 started.chat_id,
                 e,
             )
-        return self._recurrence_calls_by_key.pop(key)
 
     def _close_undone_replacement(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
         """Clear an undone call off the chat's record, then off the key's entry, keeping the undo's failure for a
@@ -4800,7 +4800,7 @@ class AgentManager:
             return self.new_recurrence(key, call)
         if admission.replacement is not None:
             self._broadcast_chats_updated()
-            self._start_replacement(admission.replacement)
+            self._start_replacement(admission.replacement, admission.answer)
         if admission.chat_id_to_create is not None:
             try:
                 self._creation_cg.start_new_thread(
@@ -4818,13 +4818,13 @@ class AgentManager:
                 )
         return admission.answer.result()
 
-    def _start_replacement(self, replacement: RecurrenceReplacement) -> None:
+    def _start_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
         """Run a call that replaces its chat's agent on a thread of the creation group, as a handoff runs."""
         key = replacement.key
         try:
             self._creation_cg.start_new_thread(
-                target=self._recurrence_runner().replace_chat_agent,
-                args=(replacement,),
+                target=self._run_replacement,
+                args=(replacement, answer),
                 name=f"recurrence-{str(replacement.chat_id)[:14]}",
                 is_checked=False,
                 on_failure=lambda error: self._abandon_recurrence_call(key, error),
@@ -4845,6 +4845,20 @@ class AgentManager:
             ending = RecurrenceInterruptedError("The chat app is stopping and could not start the recurrence")
             self._close_undone_replacement(key, undo)
             self._end_recurrence_call(key, ending)
+
+    def _run_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
+        """Run a call that replaces its chat's agent, then let go of its key: the call holds the key until its work
+        after the commit has returned (spec section 5.2, step 8), although it answers at the commit."""
+        self._recurrence_runner().replace_chat_agent(replacement)
+        self._let_go_of_recurrence_call(replacement.key, answer)
+
+    def _let_go_of_recurrence_call(self, key: RecurringChatKey, answer: Future[RecurrenceAnswer]) -> None:
+        """Let go of the key when the call registered under it is the one that answers through ``answer``, and of
+        nothing else: a call whose ending let go of it already may since have been followed by another."""
+        with self._lock:
+            running = self._recurrence_calls_by_key.get(key)
+            if running is not None and running.answer is answer:
+                del self._recurrence_calls_by_key[key]
 
     def _settle_what_the_keys_last_call_left(
         self, key: RecurringChatKey, call: RecurrenceCall
