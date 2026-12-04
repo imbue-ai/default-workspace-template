@@ -1387,6 +1387,27 @@ def _status_as_listed(chat: _ResolvedChat, status_of_active_agent: ChatStatus) -
 
 
 @pure
+def _is_active_agent_busy(agent: AgentStateItem, has_background_task: bool) -> bool:
+    return resolve_is_busy(
+        activity_state=agent.activity_state,
+        is_turn_closing=agent.is_turn_closing,
+        lifecycle_state=agent.state,
+        has_background_task=has_background_task,
+    )
+
+
+@pure
+def _status_of_active_agent(
+    agent: AgentStateItem, is_permission_pending: bool, is_busy: bool, is_interrupted: bool
+) -> ChatStatus:
+    """A chat's status from its active agent alone, before a switch in flight is taken into account
+    (``_status_as_listed``): the one derivation, for the chat list and for whatever acts on a chat's status."""
+    return chat_status_for_agent(
+        agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing, is_interrupted
+    )
+
+
+@pure
 def chat_snapshot_for_active_agent(
     agent: AgentStateItem,
     chat: _ResolvedChat,
@@ -1410,24 +1431,14 @@ def chat_snapshot_for_active_agent(
     in may already carry its archival name.
     """
     handoff = chat.handoff
-    is_busy = resolve_is_busy(
-        activity_state=agent.activity_state,
-        is_turn_closing=agent.is_turn_closing,
-        lifecycle_state=agent.state,
-        has_background_task=bool(background_tasks),
-    )
+    is_busy = _is_active_agent_busy(agent, bool(background_tasks))
     return ChatSnapshot(
         chat_id=chat.chat_id,
         kind=chat_kind_of(agent.harness),
         title=handoff.chat_title if handoff is not None else (agent.labels.get("display_name") or agent.name),
         name=handoff.chat_name if handoff is not None else agent.name,
         project=agent.labels.get("project"),
-        status=_status_as_listed(
-            chat,
-            chat_status_for_agent(
-                agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing, is_interrupted
-            ),
-        ),
+        status=_status_as_listed(chat, _status_of_active_agent(agent, is_permission_pending, is_busy, is_interrupted)),
         labels=agent.labels,
         agent_ids=chat.member_agent_ids,
         handoff=_transition_state_of(chat.record),
@@ -5721,18 +5732,11 @@ class AgentManager:
 
     def _chat_status_locked(self, chat_id: ChatId, agent: AgentStateItem) -> ChatStatus:
         """The status of a chat that is not converging, from its active agent, as its snapshot reports it. Lock held."""
-        is_busy = resolve_is_busy(
-            activity_state=agent.activity_state,
-            is_turn_closing=agent.is_turn_closing,
-            lifecycle_state=agent.state,
-            has_background_task=bool(self._background_tasks_by_chat.get(chat_id, ())),
-        )
-        return chat_status_for_agent(
-            agent.state,
-            agent.activity_state,
+        return _status_of_active_agent(
+            agent,
             bool(self._pending_permission_ids_by_agent.get(agent.id)),
-            is_busy,
-            agent.is_turn_closing,
+            _is_active_agent_busy(agent, bool(self._background_tasks_by_chat.get(chat_id, ()))),
+            self._is_interrupted_locked(agent.id, self._is_connecting_locked(agent.id)),
         )
 
     def _stored_recurrence_answer_locked(
