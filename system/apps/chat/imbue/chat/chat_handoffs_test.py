@@ -2056,10 +2056,10 @@ def test_the_archive_step_renames_a_retiring_agent_from_whatever_name_it_has_wit
     before = workspace.record()
     retiring = before.agents[0]
     steps = _replacement_steps(workspace)
-
-    steps.archive_retiring_agent(workspace.chat_id, retiring, "Chat-1", "Chat 1")
-
     archival_name = archived_agent_name(1, "Chat-1", first)
+
+    steps.archive_retiring_agent(workspace.chat_id, retiring, archival_name, "Chat 1")
+
     assert workspace.argv_lines() == [
         f"rename {first} {archival_name} --label display_name=Chat 1 (archived 1) "
         f"--label chat_id={workspace.chat_id} --label chat_seq=1 --label archived_at={_NOW.isoformat()}"
@@ -2076,9 +2076,9 @@ def test_the_archive_step_renames_a_retiring_agent_from_whatever_name_it_has_wit
     assert workspace.record() == before and workspace.stopped == []
 
     # An agent that carries its archival name already is archived, and one mngr no longer lists cannot be.
-    steps.archive_retiring_agent(workspace.chat_id, retiring, "Chat-1", "Chat 1")
+    steps.archive_retiring_agent(workspace.chat_id, retiring, archival_name, "Chat 1")
     gone = retiring.model_copy_update(to_update(retiring.field_ref().agent_id, f"agent-{uuid4().hex}"))
-    steps.archive_retiring_agent(workspace.chat_id, gone, "Chat-1", "Chat 1")
+    steps.archive_retiring_agent(workspace.chat_id, gone, archived_agent_name(1, "Chat-1", gone.agent_id), "Chat 1")
 
     assert len(workspace.argv_lines()) == 1
 
@@ -2091,7 +2091,9 @@ def test_the_archive_step_raises_mngrs_refusal_and_stops_nothing_and_writes_noth
     before = workspace.record()
 
     with pytest.raises(ReplacementStepError, match=f"could not archive agent {first} of chat .*: host lock held"):
-        _replacement_steps(workspace).archive_retiring_agent(workspace.chat_id, before.agents[0], "Chat-1", "Chat 1")
+        _replacement_steps(workspace).archive_retiring_agent(
+            workspace.chat_id, before.agents[0], archived_agent_name(1, "Chat-1", first), "Chat 1"
+        )
 
     assert workspace.agents[first].name == "Chat-1" and "archived_at" not in workspace.agents[first].labels
     assert workspace.stopped == [] and workspace.record() == before
@@ -2554,7 +2556,7 @@ def test_the_steps_serve_the_order_a_recurrence_runs_them_in(tmp_path: Path) -> 
     _rename_the_first_agent(workspace, first, "Chat-1-set-aside")
     created = steps.create_successor(chat_id, _successor_from_a_recipe(successor), _nothing_to_check)
     steps.track_successor_and_apply_model(chat_id, created, _PICK)
-    steps.archive_retiring_agent(chat_id, retiring, "Chat-1", "Chat 1")
+    steps.archive_retiring_agent(chat_id, retiring, archived_agent_name(1, "Chat-1", first), "Chat 1")
     closed = steps.close_retiring_entry(chat_id, "h-1", retiring, "Chat-1")
     entry = ChatAgentEntry(
         seq=2,
