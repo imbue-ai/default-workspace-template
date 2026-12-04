@@ -423,6 +423,11 @@ _RECURRENCE_STARTING_DETAIL: Final[str] = (
     "This chat is starting a new recurrence; wait for it to start, then try again."
 )
 
+# What a recurrence call refused while an interrupt restarts the chat's agent is told.
+_INTERRUPT_RESTARTING_DETAIL: Final[str] = (
+    "An interrupt is restarting the chat's agent; try again once it has restarted."
+)
+
 # What a waited create says of a chat that was deleted while its create ran.
 _CHAT_DELETED_WHILE_CREATED_DETAIL: Final[str] = "The chat was deleted while it was being created."
 
@@ -1946,6 +1951,8 @@ class AgentManager:
     _stops_begun_by_agent: dict[str, int]
     # Retired chat members found running whose stop is under way, so a burst of observe events starts one stop each.
     _retired_stops_in_flight: set[str]
+    # How many interrupt restarts of each chat are under way (``restarting_for_interrupt``); never written to disk.
+    _interrupt_restarts_by_chat: dict[ChatId, int]
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
@@ -2173,6 +2180,7 @@ class AgentManager:
         manager._unrecorded_sends_by_agent = {}
         manager._lost_sends_being_resent = set()
         manager._letting_go_counts_by_agent = {}
+        manager._interrupt_restarts_by_chat = {}
         manager._stops_begun_by_agent = {}
         manager._retired_stops_in_flight = set()
         manager._resent_sends_by_chat = {}
@@ -3484,6 +3492,24 @@ class AgentManager:
                 lambda: not _has_landed(self._chat_record_by_id.get(chat_id)), timeout=timeout
             )
             return _transition_state_of(self._chat_record_by_id.get(chat_id)) is None
+
+    @contextmanager
+    def restarting_for_interrupt(self, chat_id: ChatId) -> Generator[HandoffState | None, None, None]:
+        """Scope an interrupt's restart of the chat's agent. Yields the switch in flight on the chat, which refuses the
+        interrupt; else None, and until the scope ends the restart is in flight, which refuses a recurrence call on
+        the chat. The check and the registration are one hold of the lock, so no call is admitted between them."""
+        with self._lock:
+            switch = _transition_state_of(self._chat_record_by_id.get(chat_id))
+            if switch is None:
+                self._interrupt_restarts_by_chat[chat_id] = self._interrupt_restarts_by_chat.get(chat_id, 0) + 1
+        try:
+            yield switch
+        finally:
+            if switch is None:
+                with self._lock:
+                    remaining = self._interrupt_restarts_by_chat.pop(chat_id) - 1
+                    if remaining > 0:
+                        self._interrupt_restarts_by_chat[chat_id] = remaining
 
     def begin_switch(
         self,
@@ -5428,6 +5454,12 @@ class AgentManager:
         if chat is None or agent is None:
             raise RecurrenceNotReadyError(entry.chat_id)
         transition = chat.transition
+        if transition is not None:
+            converging_detail: str | None = _converging_detail_of(transition)
+        elif chat.chat_id in self._interrupt_restarts_by_chat:
+            converging_detail = _INTERRUPT_RESTARTING_DETAIL
+        else:
+            converging_detail = None
         status = self._chat_status_locked(chat.chat_id, agent)
         harness = harness_for(replacement_account) if isinstance(replacement_account, Account) else None
         # The account was resolved outside the lock; a switch or a rebind that landed since has moved the chat.
@@ -5439,7 +5471,7 @@ class AgentManager:
         refusal = replacement_refusal(
             ReplacementCheck(
                 is_room=agent.harness is HarnessType.ROOM,
-                converging_detail=_converging_detail_of(transition) if transition is not None else None,
+                converging_detail=converging_detail,
                 status=status,
                 interrupt=call.interrupt,
                 account_refusal=None if is_resolution_stale else _account_refusal_of(replacement_account, harness),
