@@ -6,7 +6,6 @@ Not part of the library's API; an app lists accounts with ``ai_integration.ai.li
 import json
 import os
 import pwd
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
@@ -64,23 +63,25 @@ def accounts_root() -> Path:
     return _overridden_root() or Path.home().joinpath(*ACCOUNTS_RELATIVE_PATH)
 
 
-def _accounts_root_among(homes: Sequence[Path]) -> Path:
-    """``.minds/accounts`` in the first of ``homes`` that holds an account index, else in the first of them."""
-    roots = [home.joinpath(*ACCOUNTS_RELATIVE_PATH) for home in homes]
-    return next((root for root in roots if (root / INDEX_FILENAME).is_file()), roots[0])
-
-
 def find_accounts_root() -> Path:
     """``accounts_root()``, unless only the passwd home holds an index, as under a Google chat's relocated ``$HOME``."""
-    overridden = _overridden_root()
-    if overridden is not None:
-        return overridden
-    homes = [Path.home()]
     try:
-        homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
+        passwd_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     except KeyError:
-        pass
-    return _accounts_root_among(homes)
+        passwd_home = None
+    return _find_accounts_root(passwd_home)
+
+
+def _find_accounts_root(passwd_home: Path | None) -> Path:
+    if _overridden_root() is not None or passwd_home is None:
+        return accounts_root()
+    roots = [
+        home.joinpath(*ACCOUNTS_RELATIVE_PATH) for home in (Path.home(), passwd_home)
+    ]
+    # Python 3.12's Path.is_file raises for a folder it cannot search; os.path.isfile is False.
+    return next(
+        (root for root in roots if os.path.isfile(root / INDEX_FILENAME)), roots[0]
+    )
 
 
 def read_account_index(root: Path) -> AccountIndex:
@@ -90,7 +91,8 @@ def read_account_index(root: Path) -> AccountIndex:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return AccountIndex()
-    except (OSError, ValueError) as e:
+    # json.loads raises RecursionError on deeply nested input.
+    except (OSError, ValueError, RecursionError) as e:
         raise UnreadableAccountIndexError(
             f"account index at {path} is unreadable: {e}"
         ) from e

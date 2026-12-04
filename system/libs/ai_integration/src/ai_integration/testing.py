@@ -24,7 +24,7 @@ def _index_bytes(*accounts: Mapping[str, object], **fields: object) -> bytes:
     ).encode()
 
 
-# The index each of UNREADABLE_INDEX_CONTENTS but the first three is one change from.
+# The index each of UNREADABLE_INDEX_CONTENTS but the first four is one change from.
 WELL_FORMED_INDEX_CONTENTS: Final = _index_bytes(_ROW)
 
 # Account index files the reader refuses, by what is wrong with each.
@@ -32,6 +32,7 @@ UNREADABLE_INDEX_CONTENTS: Final[Mapping[str, bytes]] = {
     "malformed-json": b"{ not json",
     "not-utf8": b'{"version": 2, "accounts": [\xff\xfe]}',
     "not-an-object": b"[]",
+    "too-deeply-nested": b"[" * 100_000 + b"]" * 100_000,
     "null-version": _index_bytes(version=None),
     "string-version": _index_bytes(version=str(INDEX_VERSION)),
     "boolean-version": _index_bytes(version=True),
