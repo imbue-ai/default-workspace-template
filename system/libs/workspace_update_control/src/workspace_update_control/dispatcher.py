@@ -597,6 +597,17 @@ def recurrence_id_of(agent: Mapping[str, str]) -> str:
     return str(agent.get("labels." + RECURRENCE_ID_LABEL) or "")
 
 
+def is_same_recurrence(one: str, other: str) -> bool | None:
+    """Whether two records of a run (a run record, a dispatch, a schedule's mark) are of one recurrence, by the
+    recurrence ids they carry ('' for none); None when the ids do not decide it, because one of them carries none,
+    and the caller's own match by the chat's name does."""
+    # CLEANUP: answer ``one == other`` whenever either carries an id, and None only when neither does, once
+    # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and the update skill that stamps
+    # the id; a pair of which only one carries a recurrence id is then two runs, and the match by name stays for
+    # a run outside a recurring chat alone.
+    return one == other if one and other else None
+
+
 def _is_agent_archived(agent: Mapping[str, str]) -> bool:
     return bool(agent.get("labels." + ARCHIVED_AT_LABEL))
 
@@ -1008,11 +1019,9 @@ def _is_dispatched_run_recorded(
         return False
     run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
     dispatch_recurrence_id = str(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD) or "")
-    if run_recurrence_id and dispatch_recurrence_id:
-        return run_recurrence_id == dispatch_recurrence_id
-    # CLEANUP: drop the match by name and time for a record and a dispatch of which only one carries a recurrence
-    # id once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and the update skill that
-    # stamps the id; then such a pair is two runs.
+    is_same = is_same_recurrence(run_recurrence_id, dispatch_recurrence_id)
+    if is_same is not None:
+        return is_same
     started_at = run_started_at(run)
     return (
         run.get("chat_agent_name") == name
@@ -1744,12 +1753,9 @@ def _marked_run_facts(
         return False, False
     marked_recurrence_id = str(schedule.get(SCHEDULE_MARKED_RECURRENCE_ID_FIELD) or "")
     run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
-    if marked_recurrence_id and run_recurrence_id:
-        is_marked_run = run_recurrence_id == marked_recurrence_id
-        return is_marked_run, is_marked_run
-    # CLEANUP: drop the match by name and time for a mark and a record of which only one carries a recurrence id,
-    # as they are then two runs, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats
-    # and the update skill that stamps the id.
+    is_same = is_same_recurrence(marked_recurrence_id, run_recurrence_id)
+    if is_same is not None:
+        return is_same, is_same
     marked_chat = str(schedule.get("marked_chat") or "")
     marked_at = epoch_or_none(schedule.get("marked_at"))
     started_at = run_started_at(run)
@@ -2169,11 +2175,9 @@ def _is_run_still_open(run: Mapping[str, object]) -> bool:
         return False
     current_recurrence_id = str(current.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
     run_recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
-    if current_recurrence_id and run_recurrence_id:
-        return current_recurrence_id == run_recurrence_id
-    # CLEANUP: drop the match by name and start for two records of which only one carries a recurrence id, as they
-    # are then two runs, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the
-    # update skill that stamps the id.
+    is_same = is_same_recurrence(current_recurrence_id, run_recurrence_id)
+    if is_same is not None:
+        return is_same
     is_same_name = current.get("chat_agent_name") == run.get("chat_agent_name")
     return is_same_name and run_started_at(current) == run_started_at(run)
 

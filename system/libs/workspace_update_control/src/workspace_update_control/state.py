@@ -52,6 +52,7 @@ from workspace_update_control.dispatcher import (
     is_cron_available,
     is_recurrence_between_agents,
     is_run_in_flight,
+    is_same_recurrence,
     next_window,
     pending_dispatched_chat,
     read_json_object,
@@ -325,11 +326,9 @@ def _dispatch_of_run(
         return {}
     run_recurrence_id = _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD))
     dispatch_recurrence_id = _text(dispatch.get(DISPATCH_RECURRENCE_ID_FIELD))
-    if run_recurrence_id and dispatch_recurrence_id:
-        return dispatch if run_recurrence_id == dispatch_recurrence_id else {}
-    # CLEANUP: drop the match by name and time for a record and a dispatch of which only one carries a recurrence
-    # id once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and the update skill that
-    # stamps the id; then such a pair is two runs.
+    is_same = is_same_recurrence(run_recurrence_id, dispatch_recurrence_id)
+    if is_same is not None:
+        return dispatch if is_same else {}
     if dispatch.get("chat_agent_name") != run.get("chat_agent_name"):
         return {}
     started_at = run_started_at(run)
