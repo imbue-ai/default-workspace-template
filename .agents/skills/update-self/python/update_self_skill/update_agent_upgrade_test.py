@@ -36,8 +36,10 @@ class _FakeMngr(update_runtime.Runner):
         return [argv for argv in self.calls if argv[:2] == ["mngr", "upgrade"]]
 
 
-def _row(agent_id: str, state: str, *, is_primary: bool = False) -> str:
-    return f"{agent_id}|{agent_id.removeprefix('agent-')}|{state}|{'true' if is_primary else ''}|true|||\n"
+def _row(
+    agent_id: str, state: str, *, is_primary: bool = False, archived_at: str = ""
+) -> str:
+    return f"{agent_id}|{agent_id.removeprefix('agent-')}|{state}|{'true' if is_primary else ''}|true||||{archived_at}\n"
 
 
 def _outcome(event: str, agent_id: str, **fields: object) -> str:
@@ -100,6 +102,22 @@ def test_only_the_stopped_agents_are_upgraded_and_none_is_forced(
         for argv, kwargs in zip(mngr.calls, mngr.kwargs)
         if argv[1] == "upgrade"
     )
+
+
+def test_an_archived_agent_is_not_upgraded(tmp_path: Path, capsys) -> None:
+    """An archived agent (an earlier recurrence's, or a handoff's predecessor) never runs again and keeps its
+    files as they were, and a chat that recurs hourly archives 24 a day, which would crowd the ordinary
+    stopped chats out of the upgrade's time limit."""
+    mngr = _FakeMngr(
+        _row("agent-archived", "STOPPED", archived_at="2026-12-04T10:00:00+00:00")
+        + _row("agent-a", "STOPPED")
+    )
+
+    _pass_output(mngr, tmp_path, capsys)
+
+    assert mngr.upgrades() == [
+        ["mngr", "upgrade", "agent-a", "--on-error", "continue", "--format", "jsonl"]
+    ]
 
 
 def test_no_stopped_agent_means_no_upgrade(tmp_path: Path, capsys) -> None:

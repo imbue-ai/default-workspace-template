@@ -733,6 +733,7 @@ def test_a_waiting_agent_whose_background_command_still_runs_is_paused_with_it(
             is_worker=False,
             lead_agent_id="",
             chat_label="",
+            is_archived=False,
         )
 
     lead = update_chat_pause.LeadIdentity("agent-lead", _LEAD, "agent-lead")

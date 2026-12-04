@@ -59,13 +59,18 @@ def is_agent_upgrade_on(repo_root: Path) -> bool:
 
 
 def upgrade_stopped_agents(runner: Runner, repo_root: Path) -> None:
-    """Run ``mngr upgrade`` on each local agent ``mngr list`` shows stopped, relaying one line per outcome on stderr. Never raises."""
+    """Run ``mngr upgrade`` on each local agent ``mngr list`` shows stopped and not archived, relaying one line per
+    outcome on stderr. Never raises."""
     try:
         agents = list_agents(_command_runner(runner, repo_root))
     except AgentListingError as exc:
         _say(f"warning: {_LINE_PREFIX} could not list the agents: {exc}")
         return
-    stopped_ids = [agent.id for agent in agents if agent.state == STATE_STOPPED]
+    stopped_ids = [
+        agent.id
+        for agent in agents
+        if agent.state == STATE_STOPPED and not agent.is_archived
+    ]
     if not stopped_ids:
         _say(f"{_LINE_PREFIX} no stopped agents")
         return

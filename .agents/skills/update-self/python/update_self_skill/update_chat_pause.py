@@ -71,6 +71,8 @@ LEAD_AGENT_LABEL = "lead_agent"
 
 CHAT_ID_LABEL = "chat_id"
 
+ARCHIVED_AT_LABEL = "archived_at"
+
 MNGR_LIST_FIELDS = (
     "id",
     "name",
@@ -80,6 +82,7 @@ MNGR_LIST_FIELDS = (
     f"labels.{WORKER_LABEL}",
     f"labels.{LEAD_AGENT_LABEL}",
     f"labels.{CHAT_ID_LABEL}",
+    f"labels.{ARCHIVED_AT_LABEL}",
 )
 
 MNGR_LIST_FIELD_SEPARATOR = "|"
@@ -141,6 +144,8 @@ class ListedAgent:
     is_worker: bool
     lead_agent_id: str
     chat_label: str
+    # Stopped for good: an earlier agent of its chat, or stopped with ``mngr stop --archive``.
+    is_archived: bool
 
     @property
     def chat_id(self) -> str:
@@ -255,6 +260,7 @@ def parse_agent_listing(stdout: str) -> list[ListedAgent]:
                 is_worker=values[f"labels.{WORKER_LABEL}"] == "true",
                 lead_agent_id=values[f"labels.{LEAD_AGENT_LABEL}"],
                 chat_label=values[f"labels.{CHAT_ID_LABEL}"],
+                is_archived=bool(values[f"labels.{ARCHIVED_AT_LABEL}"]),
             )
         )
     return agents

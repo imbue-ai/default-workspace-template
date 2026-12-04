@@ -8287,8 +8287,8 @@ def _lists_agent_a_stopped(runner: _RecordingRunner) -> None:
     runner.respond(
         ("mngr", "list"),
         _Result(
-            stdout="agent-services|system-services|RUNNING|true||||\n"
-            "agent-a|a|STOPPED||true|||\n"
+            stdout="agent-services|system-services|RUNNING|true|||||\n"
+            "agent-a|a|STOPPED||true||||\n"
         ),
     )
 
