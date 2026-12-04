@@ -174,7 +174,7 @@ from imbue.chat.chat_seed import seed_events
 from imbue.chat.chat_seed import write_seed_file
 from imbue.chat.chat_seed import write_seed_first_message
 from imbue.chat.chat_settings import ChatSettingsStore
-from imbue.chat.chat_transcript import switch_in_read
+from imbue.chat.chat_transcript import switch_event_id
 from imbue.chat.compaction_status import COMPACTION_CAUSE_FIELD
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import CompactionSignal
@@ -2845,14 +2845,21 @@ class AgentManager:
         return self.get_agent_info_by_id(chat.active_agent_id)
 
     def opening_event_id_of_switch(self, chat_id: ChatId, retiring_seq: int) -> str | None:
-        """The id of the switch event the chat's read holds for the switch that retired ``retiring_seq``, which a
-        recurrence's ``started`` answer opens on (spec section 4.1); None when the read holds none: no segment is the
-        successor's, or no listed agent precedes it. Found as the live stream finds the switch (``switch_in_read``)."""
-        segments = self.get_chat_segments(chat_id)
-        if segments is None:
-            return None
-        found = switch_in_read(chat_id, tuple(segment.seq for segment in segments), retiring_seq)
-        return found.marker_event_id if found is not None else None
+        """The id of the switch event the chat's transcript holds, or will hold once the record has moved, for the
+        switch that retired ``retiring_seq``, which a recurrence's ``started`` answer opens on (spec section 4.1); None
+        when no agent mngr lists precedes the successor, whose segment then begins the read. Decided as the live
+        stream decides it (``switch_event_id``)."""
+        with self._lock:
+            record = self._chat_record_by_id.get(chat_id)
+        if record is None:
+            segment_seqs = (1,) if self.get_agent_info_by_id(chat_id) is not None else ()
+        else:
+            segment_seqs = tuple(
+                entry.seq
+                for entry in record.agents
+                if is_seed_entry(entry) or self.get_agent_info_by_id(entry.agent_id) is not None
+            )
+        return switch_event_id(chat_id, segment_seqs, retiring_seq)
 
     def get_chat_segments(self, chat_id: ChatId) -> list[ChatSegmentInfo] | None:
         """The chat's agents as its transcript reads them, in order, or None for an id that names no chat.
