@@ -31,7 +31,6 @@ import shutil
 import threading
 import uuid
 from collections.abc import Generator
-from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -44,6 +43,8 @@ from ai_integration.account_index import AccountIndex
 from ai_integration.account_index import INDEX_FILENAME
 from ai_integration.account_index import INDEX_VERSION
 from ai_integration.account_index import UnreadableAccountIndexError
+from ai_integration.account_index import choose_default_account
+from ai_integration.account_index import number_accounts
 from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
 
@@ -52,9 +53,7 @@ from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.create_defaults import write_create_defaults
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LaneNotFoundError
-from imbue.chat.harnesses.lanes import account_label
 from imbue.chat.harnesses.lanes import get_lane
-from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.file_utils import atomic_write
 
@@ -173,25 +172,6 @@ def harness_for(account: Account) -> HarnessType | None:
     except LaneNotFoundError:
         logger.warning("Account {} names unknown lane {}", account.id, account.lane)
         return None
-
-
-def choose_default_account(index: AccountIndex) -> Account | None:
-    """The account a launch that names none runs on, or None when no usable account exists.
-
-    The pinned default, else the most recently used account, else the oldest -- which is the
-    same rule the picker shows (`Providers.ts`, `getSelectedAccount`). It matters that the two
-    agree: every launch without an explicit account lands here, and a disagreement means two
-    chats started seconds apart run on different providers with nothing saying so. A pin on a
-    lane this build lacks is skipped rather than refused: the user can still chat, and the
-    picker shows the same fallback.
-    """
-    usable = [a for a in index.accounts if harness_for(a) is not None]
-    if not usable:
-        return None
-    pinned = next((a for a in usable if a.id == index.default_account), None)
-    if pinned is not None:
-        return pinned
-    return next((a for a in usable if a.id == index.mru), usable[0])
 
 
 def create_defaults_for(index: AccountIndex, home: Path | None = None) -> CreateDefaults | None:
@@ -440,44 +420,6 @@ def rename_account(account_id: str, name: str, home: Path | None = None) -> Acco
             raise AccountError(f"no such account: {account_id}")
         _write_index(index.model_copy_update(to_update(index.field_ref().accounts, tuple(rows))), home)
     return renamed
-
-
-class NumberedAccount(FrozenModel):
-    """An account as the picker shows it: numbered among the accounts that read the same, with its harness."""
-
-    account: Account
-    harness: HarnessType
-    # The provider noun, or the user's own name for the account when it has one.
-    display: str
-    # 1-based among the accounts sharing ``display`` and ``harness``, in index order.
-    number: int
-
-    @property
-    def label(self) -> str:
-        return account_label(self.display, self.harness, self.number)
-
-
-def number_accounts(rows: Sequence[Account]) -> list[NumberedAccount]:
-    """Number the accounts the way every surface shows them; an account on a lane this build lacks is left out.
-
-    The stored ``seq`` counts per lane, but a label names a provider and a harness, and those
-    do not line up: two lanes run on pi and can both mint an OpenRouter account, so lane
-    numbering gives two rows reading "OpenRouter (Pi)" with nothing between them, while a lane
-    that offers many providers numbers its only Groq account "Groq 2" because an OpenRouter one
-    came first. A renamed account is numbered under the name the user gave it, since that is
-    what the row reads.
-    """
-    shown: dict[tuple[str, str], int] = {}
-    numbered: list[NumberedAccount] = []
-    for account in rows:
-        harness = harness_for(account)
-        if harness is None:
-            continue
-        display = account.name if account.name != "" else account.display
-        key = (display, harness.value)
-        shown[key] = shown.get(key, 0) + 1
-        numbered.append(NumberedAccount(account=account, harness=harness, display=display, number=shown[key]))
-    return numbered
 
 
 def account_label_for(account_id: str, home: Path | None = None) -> str:
