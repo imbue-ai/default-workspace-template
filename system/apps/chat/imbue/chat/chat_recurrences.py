@@ -625,6 +625,22 @@ def entry_without_abandoned_request(entry: RecurringChatEntry, request_id: str) 
 
 
 @pure
+def entry_with_requests_abandoned(
+    entry: RecurringChatEntry, abandoned_requests: tuple[str, ...]
+) -> RecurringChatEntry:
+    """A key's entry with ``abandoned_requests`` noted in its list, and everything else as it was: for a recurrence
+    that has started while its call's commit is not finished."""
+    return RecurringChatEntry(
+        chat_id=entry.chat_id,
+        recurrence=entry.recurrence,
+        started_at=entry.started_at,
+        last_request=entry.last_request,
+        in_flight=entry.in_flight,
+        abandoned_requests=_with_requests_abandoned(entry.abandoned_requests, abandoned_requests),
+    )
+
+
+@pure
 def entry_of_recurrence_started(
     entry: RecurringChatEntry,
     request_id: str,
@@ -689,6 +705,10 @@ class LeftInFlightFindings(FrozenModel):
     is_answered_failed: bool = Field(
         description="Whether the call was answered failed before the restart, its undo left stuck"
     )
+    is_chat_deleted: bool = Field(
+        description="Whether the chat was deleted under a call that replaces its agent: it has no record, and mngr "
+        "lists no agent under the chat's id"
+    )
 
 
 class LeftInFlightSettlement(LowerCaseStrEnum):
@@ -700,6 +720,8 @@ class LeftInFlightSettlement(LowerCaseStrEnum):
     COMMIT = auto()
     DISCARD_CHAT = auto()
     START_FIRST_RECURRENCE = auto()
+    # The chat was deleted under the call (spec section 8.4): its next agent goes, and the key's entry with it.
+    DROP_KEY = auto()
 
 
 @pure
@@ -707,11 +729,14 @@ def settlement_of_call_left_in_flight(findings: LeftInFlightFindings) -> LeftInF
     """The row of spec section 6.3 that what is found matches. The recurrence has started once the next agent has
     taken its opening message; a record that lists it, or a previous agent under its archival name, means the commit
     had begun. A call answered ``failed`` is undone whatever its next agent has taken since, since its callers were
-    told it failed (spec sections 4.4 and 6.2)."""
+    told it failed (spec sections 4.4 and 6.2). A chat deleted under the call takes its key with it, whatever else is
+    found (spec section 8.4)."""
     if findings.is_chat_being_created:
         if findings.next_agent is NextAgentFinding.WITH_TURN:
             return LeftInFlightSettlement.START_FIRST_RECURRENCE
         return LeftInFlightSettlement.DISCARD_CHAT
+    if findings.is_chat_deleted:
+        return LeftInFlightSettlement.DROP_KEY
     if findings.is_answered_failed:
         return LeftInFlightSettlement.UNDO if findings.is_call_on_record else LeftInFlightSettlement.CLEAR_CALL
     if findings.is_next_agent_on_record:
@@ -741,7 +766,8 @@ class RecurrenceReplacement(FrozenModel):
 
 
 class RecurrenceUndo(FrozenModel):
-    """What is left to undo of a replacement that did not start, kept to try again when its undo fails."""
+    """What is left to undo of a replacement that did not start, as the live call knows it, or as the settle of a
+    call left in flight reads it from the pointer file, the record and mngr."""
 
     chat_id: ChatId = Field(description="The key's chat")
     handoff_id: str = Field(description="The record's entry the call wrote")
@@ -763,23 +789,6 @@ class UndoneReplacementClose(FrozenModel):
 
     held_sends: tuple[HeldSend, ...] = Field(description="The sends the call held, taken off the record")
     is_closed: bool = Field(description="Whether the record and the key's entry are both clear of the call")
-
-
-class UnfinishedCommit(FrozenModel):
-    """A started recurrence whose commit could not write the record, for the key's next call to finish."""
-
-    replacement: RecurrenceReplacement = Field(description="The call that started the recurrence")
-    started: RecurrenceStarted = Field(description="The answer the call got")
-    started_at: datetime = Field(description="When the recurrence began: when its agent took the opening message")
-
-
-class OwedArchival(FrozenModel):
-    """A previous agent whose archival failed at a commit, for the key's next call to archive first."""
-
-    chat_id: ChatId = Field(description="The key's chat")
-    retiring: ChatAgentEntry = Field(description="The previous agent's entry")
-    chat_name: str = Field(description="The chat's name at the commit")
-    chat_title: str = Field(description="The chat's title at the commit")
 
 
 class RecurrenceDeps(ReplacementDeps):
@@ -814,10 +823,9 @@ class RecurrenceDeps(ReplacementDeps):
     # replacement; raises ``RecurringChatsError`` when the file cannot be written, and ``HandoffCancelledError``
     # when the key's entry no longer names the call.
     note_abandoned_requests: Callable[[RecurringChatKey, str, tuple[str, ...]], None]
-    # Answer a started call whose commit could not write the record, and keep the commit for the key's next call.
-    keep_commit_unfinished: Callable[[RecurringChatKey, UnfinishedCommit], None]
-    # Keep a previous agent whose archival failed at the commit, for the key's next call to archive first.
-    note_archival_owed: Callable[[RecurringChatKey, OwedArchival], None]
+    # Answer a started call whose commit could not finish, and let go of it: the key's entry stays in flight, for
+    # the settle of spec section 6.3 to finish the commit from the pointer file, the record and mngr.
+    leave_commit_unfinished: Callable[[RecurringChatKey, RecurrenceStarted], None]
     # Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2).
     request_window: Callable[[ChatId], None]
     # Stop the workers the chat's archived agents launched, deepest first; a stop that fails is logged.
@@ -829,12 +837,9 @@ class RecurrenceDeps(ReplacementDeps):
     close_undone_replacement: Callable[[RecurringChatKey, RecurrenceUndo], UndoneReplacementClose]
     # End a call for its callers and let go of it.
     end_call: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
-    # End a call whose undo failed for its callers, and keep what is left to undo for the key's next call; the
-    # key's entry stays in flight.
+    # End a call whose undo failed for its callers, and let go of it: the key's entry stays in flight, with the
+    # failure the call is answered with when it has one, for the settle of spec section 6.3 to finish the undo.
     leave_undo_stuck: Callable[[RecurringChatKey, RecurrenceUndo, UnstartedRecurrenceEnding], None]
-    # Keep what is left to undo of a call whose undo failed for the key's next call, leaving the call to its thread's
-    # handler; the key's entry stays in flight.
-    keep_undo_stuck: Callable[[RecurringChatKey, RecurrenceUndo], None]
     # End a call whose chat was deleted under it: the key has no entry, and no answer is kept.
     close_call_of_deleted_chat: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
     # The manager's chat create, from the call's recipe and under the id minted for the chat.
@@ -1054,9 +1059,9 @@ class RecurrenceRunner:
             "delivery"
         )
 
-    def _archive_or_owe(self, replacement: RecurrenceReplacement) -> None:
-        """Archive the previous agent; one that cannot be archived is owed, for the key's next call to archive first:
-        the recurrence has started all the same."""
+    def _archive_previous_agent(self, replacement: RecurrenceReplacement) -> bool:
+        """Archive the previous agent, which one that has its archival name already skips; False when it cannot be
+        archived."""
         handoff = replacement.handoff
         try:
             self._replacement.archive_retiring_agent(
@@ -1068,39 +1073,25 @@ class RecurrenceRunner:
                 replacement.key,
                 e,
             )
-            self._deps.note_archival_owed(
-                replacement.key,
-                OwedArchival(
-                    chat_id=replacement.chat_id,
-                    retiring=replacement.retiring,
-                    chat_name=handoff.chat_name,
-                    chat_title=handoff.chat_title,
-                ),
-            )
+            return False
+        return True
 
-    def commit(self, replacement: RecurrenceReplacement, started_at: datetime) -> bool:
+    def commit(self, replacement: RecurrenceReplacement, started_at: datetime) -> None:
         """Commit a replacement whose recurrence started at ``started_at``, when its agent took the opening message
-        (spec section 5.2, step 7): archive the previous agent, which one that has its archival name already skips,
-        stamp the chat as messaged, then finish the commit, noting the requests the call wrote down as abandoned when
-        it stopped the previous agent. It is the one commit: the live call's, and that of a call cut short by a
-        restart of the chat app or by its thread's end (spec section 6.3), from wherever its commit stopped. False
-        when the record cannot be written, which keeps the commit for the key's next call to finish."""
-        self._archive_or_owe(replacement)
-        self._deps.record_message_sent(replacement.chat_id)
-        unfinished = UnfinishedCommit(
-            replacement=replacement, started=_started_of_replacement(replacement), started_at=started_at
-        )
-        if self.finish_commit(unfinished):
-            return True
-        self._deps.keep_commit_unfinished(replacement.key, unfinished)
-        return False
+        (spec section 5.2, step 7): archive the previous agent, stamp the chat as messaged, move the record onto the
+        next agent, close the key's entry, noting the requests the call wrote down as abandoned when it stopped the
+        previous agent, and answer; then the work after the commit, which cannot fail the call. It is the one commit:
+        the live call's, and the settle's of a call left in flight (spec section 6.3), from wherever its commit
+        stopped.
 
-    def finish_commit(self, unfinished: UnfinishedCommit) -> bool:
-        """Move the record onto the next agent, then close the key's entry and answer, then the work after the
-        commit, which cannot fail the call; False when the record cannot be written."""
-        replacement = unfinished.replacement
+        A commit that cannot finish answers ``started`` all the same, since the recurrence has started, and leaves the
+        key's entry in flight for the settle: when the record cannot be written, and when the previous agent cannot
+        be archived. The entry is not closed while that archival is owed, so the settle finds it there."""
+        is_previous_agent_archived = self._archive_previous_agent(replacement)
+        self._deps.record_message_sent(replacement.chat_id)
+        started = _started_of_replacement(replacement)
         try:
-            recorded_start = self._move_record_onto_next(replacement, unfinished.started_at)
+            recorded_start = self._move_record_onto_next(replacement, started_at)
         except HandoffCancelledError as e:
             logger.info(
                 "Recurring chat {}: chat {} was deleted before its commit was finished: {}",
@@ -1109,19 +1100,20 @@ class RecurrenceRunner:
                 e,
             )
             self._end_call_of_deleted_chat(replacement, replacement.handoff.next_agent_id)
-            return True
+            return
         except (ChatRecordError, OSError) as e:
             logger.error(
                 "Recurring chat {}: the recurrence started, but the record could not be moved on: {}",
                 replacement.key,
                 e,
             )
-            return False
-        self._deps.close_replacement_started(
-            replacement.key, replacement.request_id, unfinished.started, recorded_start
-        )
+            self._deps.leave_commit_unfinished(replacement.key, started)
+            return
+        if is_previous_agent_archived:
+            self._deps.close_replacement_started(replacement.key, replacement.request_id, started, recorded_start)
+        else:
+            self._deps.leave_commit_unfinished(replacement.key, started)
         self._after_commit(replacement)
-        return True
 
     def _move_record_onto_next(self, replacement: RecurrenceReplacement, started_at: datetime) -> datetime:
         """Close the previous agent's entry on the record and append the next agent's, begun at ``started_at``,
@@ -1188,13 +1180,13 @@ class RecurrenceRunner:
     ) -> None:
         """Undo a replacement whose steps ended on an error none of them names, as that error goes on to the thread's
         handler, which gives it to the call's callers. No answer is kept for the call, so a repeat of it starts the
-        call again. An undo that fails is left stuck, for the key's next call to run again."""
+        call again. An undo that fails leaves the key's entry in flight, for the settle of spec section 6.3."""
         logger.warning(
             "Recurring chat {}: a step raised an error no step names, and the call is undone", replacement.key
         )
         undo = _undo_of_replacement(replacement, None, next_agent_id, is_renamed_aside)
         if not self._undo_in_mngr(undo) or not self._close_undone(replacement.key, undo):
-            self._deps.keep_undo_stuck(replacement.key, undo)
+            logger.warning("Recurring chat {}: the undo did not finish, and the call stays in flight", replacement.key)
 
     def _close_undone(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
         """Clear the undone call off the record and the key's entry, and hand the sends it held to the agent the chat
@@ -1205,18 +1197,9 @@ class RecurrenceRunner:
         return closed.is_closed
 
     def retry_undo(self, key: RecurringChatKey, undo: RecurrenceUndo) -> bool:
-        """Run a stuck undo again (spec section 6.2's warning); when it succeeds, keep its failure, when it has one,
-        for its call. False when it failed again, which leaves it stuck."""
+        """Run the undo of a call left in flight (spec sections 6.2 and 6.3); when it succeeds, keep its failure,
+        when it has one, for its call. False when it failed, which leaves the call in flight."""
         return self._undo_in_mngr(undo) and self._close_undone(key, undo)
-
-    def archive_owed(self, owed: OwedArchival) -> bool:
-        """Archive a previous agent whose archival failed at its commit; False when it fails again."""
-        try:
-            self._replacement.archive_retiring_agent(owed.chat_id, owed.retiring, owed.chat_name, owed.chat_title)
-        except ReplacementStepError as e:
-            logger.warning("Chat {}: agent {} is still not archived: {}", owed.chat_id, owed.retiring.agent_id, e)
-            return False
-        return True
 
     def _undo_in_mngr(self, undo: RecurrenceUndo) -> bool:
         """Destroy the next agent, then rename the previous one back, which the next one's name would block (spec

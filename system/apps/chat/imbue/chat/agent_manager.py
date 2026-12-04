@@ -116,7 +116,6 @@ from imbue.chat.chat_recurrences import LeftInFlightFindings
 from imbue.chat.chat_recurrences import LeftInFlightSettlement
 from imbue.chat.chat_recurrences import NextAgentFinding
 from imbue.chat.chat_recurrences import OPENING_ACCEPTANCE_SECONDS
-from imbue.chat.chat_recurrences import OwedArchival
 from imbue.chat.chat_recurrences import RecurrenceAnswer
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceDeps
@@ -132,7 +131,6 @@ from imbue.chat.chat_recurrences import RecurrenceUndo
 from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import TakeUpCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
-from imbue.chat.chat_recurrences import UnfinishedCommit
 from imbue.chat.chat_recurrences import UnstartedRecurrenceEnding
 from imbue.chat.chat_recurrences import chat_deleted_while_starting
 from imbue.chat.chat_recurrences import current_recurrence_id
@@ -142,6 +140,7 @@ from imbue.chat.chat_recurrences import entry_of_first_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
+from imbue.chat.chat_recurrences import entry_with_requests_abandoned
 from imbue.chat.chat_recurrences import entry_without_abandoned_request
 from imbue.chat.chat_recurrences import first_recurrence_answer
 from imbue.chat.chat_recurrences import is_busy_status
@@ -1464,24 +1463,19 @@ class _CreationSettlement(MutableModel):
 
 
 class _RunningRecurrenceCall(FrozenModel):
-    """A call of ``new_recurrence`` that this process runs, or has answered ``started`` and not finished writing."""
+    """A call of ``new_recurrence`` that this process runs, from its admission until it is answered. What a call
+    leaves unfinished is not kept here: it is in the pointer file, the record and mngr, for the settle."""
 
     model_config = {"arbitrary_types_allowed": True}
 
     request_id: str = Field(description="The caller's id for the call, by which a repeat of it is known")
     answer: Future[RecurrenceAnswer] = Field(description="Where the call's answer lands, for every caller of it")
-    left_to_finish: RecurringChatEntry | UnfinishedCommit | None = Field(
-        default=None,
-        description=(
-            "What a started call could not write, which the key's next call finishes first: the key's entry its "
-            "close could not write, or the commit that could not write the record; None while the call runs"
-        ),
-    )
 
 
 class _RecurrenceSettle(FrozenModel):
-    """A settle of a call in flight on a key that no call of this process runs: an earlier process's, or one whose
-    thread died (spec section 6.3). It holds the key from its claim until it lets go."""
+    """A settle of a call in flight on a key that no call of this process runs: an earlier process's, one whose
+    thread died, or one this process answered and could not finish (spec section 6.3). It holds the key from its
+    claim until it lets go."""
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -1762,14 +1756,9 @@ class AgentManager:
     _opening_acceptance_seconds: float
     # The calls of ``new_recurrence`` this process runs, by key: one at a time for each key.
     _recurrence_calls_by_key: dict[RecurringChatKey, _RunningRecurrenceCall]
-    # The settles of calls left in flight now running, by key; a call for the key waits for its settle.
+    # The settles of calls left in flight now running, by key: a settle holds its key, so a repeat of the call it
+    # settles waits for it and any other call is refused.
     _recurrence_settles_by_key: dict[RecurringChatKey, _RecurrenceSettle]
-    # What is left to undo of a key's call whose undo failed, which the key's next call tries again first.
-    _stuck_recurrence_undos_by_key: dict[RecurringChatKey, RecurrenceUndo]
-    # The keys whose stuck undo a call is trying again now, which that call holds for the whole try.
-    _stuck_recurrence_undo_retries: set[RecurringChatKey]
-    # The previous agents whose archival failed at a key's commits, which the key's next call archives first.
-    _owed_archivals_by_key: dict[RecurringChatKey, tuple[OwedArchival, ...]]
     # The workspace-wide chat settings (the fast mode a new chat starts in), read on every create.
     _chat_settings: ChatSettingsStore
     # Where a chat's handoff files live (its summaries and prompts), beside its record.
@@ -2082,9 +2071,6 @@ class AgentManager:
         manager._recurrence_calls_by_key = {}
         manager._recurrence_settles_by_key = {}
         manager._agent_lister = agent_lister
-        manager._stuck_recurrence_undos_by_key = {}
-        manager._stuck_recurrence_undo_retries = set()
-        manager._owed_archivals_by_key = {}
         manager._seed_carries_in_flight = set()
         manager._title_override_by_chat = {}
         manager._recent_rename_by_agent_id = {}
@@ -4246,8 +4232,7 @@ class AgentManager:
             remove_agent=self.remove_agent,
             deliver_to_agent=self._deliver_held_sends,
             close_replacement_started=self._close_replacement_started,
-            keep_commit_unfinished=self._keep_recurrence_commit_unfinished,
-            note_archival_owed=self._note_archival_owed,
+            leave_commit_unfinished=self._leave_recurrence_commit_unfinished,
             request_window=self._request_recurrence_window,
             stop_workers=self._stop_workers_of_archived_agents,
             prune=self._prune_recurrences,
@@ -4257,7 +4242,6 @@ class AgentManager:
             close_undone_replacement=self._close_undone_replacement,
             end_call=self._end_recurrence_call,
             leave_undo_stuck=self._leave_recurrence_undo_stuck,
-            keep_undo_stuck=self._keep_recurrence_undo_stuck,
             close_call_of_deleted_chat=self._close_recurrence_call_of_deleted_chat,
             create_chat=self._create_recurring_chat,
             wait_for_chat_creation=lambda chat_id: self.wait_for_chat_creation(chat_id, timeout=None),
@@ -4348,9 +4332,9 @@ class AgentManager:
         has now.
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
-        message. The entry then stays in flight, for the key's next call or the next start to finish, and the call
-        stays the key's running one, so that a repeat of the request gets this answer. A chat deleted after its agent
-        took the opening message has no agent left to name, and the call is closed as one whose chat was deleted.
+        message. The entry then stays in flight, for the settle to finish (spec section 6.3). A chat deleted after
+        its agent took the opening message has no agent left to name, and the call is closed as one whose chat was
+        deleted.
         """
         with self._lock:
             started = self._started_recurrence_locked(chat_id, first_recurrence_answer(chat_id))
@@ -4487,8 +4471,7 @@ class AgentManager:
         answer its callers.
 
         The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
-        and the record lists it. The entry then stays in flight, for the key's next call or the next start to
-        finish, and the call stays the key's running one, so that a repeat of the request gets this answer.
+        and the record lists it. The entry then stays in flight, for the settle to finish (spec section 6.3).
         """
         with self._lock:
             entry = self._recurring_chats_locked().chats[key]
@@ -4503,23 +4486,37 @@ class AgentManager:
         if not running.answer.done():
             running.answer.set_result(started)
 
-    def _keep_recurrence_commit_unfinished(self, key: RecurringChatKey, unfinished: UnfinishedCommit) -> None:
-        """Answer a started call whose commit could not write the record, and keep it as the key's running call with
-        its commit, so that a repeat gets the answer and the key's next call finishes the commit first."""
+    def _leave_recurrence_commit_unfinished(self, key: RecurringChatKey, started: RecurrenceStarted) -> None:
+        """Answer a started call whose commit could not finish, and let go of it. The key's entry stays in flight,
+        so the settle finishes the commit, and a repeat of the request is answered by that settle.
+
+        The requests the call wrote down as abandoned are noted in the key's list now: the recurrence has started,
+        and a late answer to one of them must not reach its agent while the commit waits (spec section 7.3). A write
+        that fails is logged; the settle's close notes them again."""
         with self._lock:
-            running = self._recurrence_calls_by_key[key]
-            self._recurrence_calls_by_key[key] = _RunningRecurrenceCall(
-                request_id=running.request_id, answer=running.answer, left_to_finish=unfinished
-            )
-        running.answer.set_result(unfinished.started)
+            running = self._recurrence_calls_by_key.pop(key)
+            recurring_chats = self._keyed_chats_locked()
+            entry = recurring_chats.chats.get(key)
+            if entry is not None and entry.in_flight is not None and entry.in_flight.abandoned_requests:
+                try:
+                    self._write_recurring_chats_locked(
+                        recurring_chats.with_entry(
+                            key, entry_with_requests_abandoned(entry, entry.in_flight.abandoned_requests)
+                        )
+                    )
+                except RecurringChatsError as e:
+                    _loguru_logger.error(
+                        "Recurring chat {}: the requests its unfinished commit abandons were not noted: {}", key, e
+                    )
+        if not running.answer.done():
+            running.answer.set_result(started)
 
     def _close_started_call_locked(
         self, key: RecurringChatKey, entry: RecurringChatEntry, started: RecurrenceStarted
     ) -> _RunningRecurrenceCall:
-        """Write the key's entry for a call that started a recurrence, and let go of the call; or, when the file
-        cannot be written, keep the call as the key's running one with the entry it could not write. Returns the
-        call, for its callers to be answered. Lock held."""
-        running = self._recurrence_calls_by_key[key]
+        """Write the key's entry for a call that started a recurrence, and let go of the call, which is returned for
+        its callers to be answered. When the file cannot be written the entry stays in flight, for the settle to
+        close. Lock held."""
         try:
             self._write_recurring_chats_locked(self._recurring_chats_locked().with_entry(key, entry))
         except RecurringChatsError as e:
@@ -4530,16 +4527,7 @@ class AgentManager:
                 started.chat_id,
                 e,
             )
-            self._recurrence_calls_by_key[key] = _RunningRecurrenceCall(
-                request_id=running.request_id, answer=running.answer, left_to_finish=entry
-            )
-        else:
-            del self._recurrence_calls_by_key[key]
-        return running
-
-    def _note_archival_owed(self, key: RecurringChatKey, owed: OwedArchival) -> None:
-        with self._lock:
-            self._owed_archivals_by_key[key] = (*self._owed_archivals_by_key.get(key, ()), owed)
+        return self._recurrence_calls_by_key.pop(key)
 
     def _close_undone_replacement(self, key: RecurringChatKey, undo: RecurrenceUndo) -> UndoneReplacementClose:
         """Clear an undone call off the chat's record, then off the key's entry, keeping the undo's failure for a
@@ -4601,27 +4589,22 @@ class AgentManager:
     def _leave_recurrence_undo_stuck(
         self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
     ) -> None:
-        """End a call whose undo failed for its callers, and keep what is left to undo for the key's next call. The
-        key's entry and the record stay as the call wrote them, so the chat stays converging; the call in flight also
-        takes the failure the call is answered with, so that an undo finished after a restart keeps that failure (spec
-        section 4.4)."""
+        """End a call whose undo failed for its callers, and let go of it. The key's entry and the record stay as
+        the call wrote them, so the chat stays converging, and the settle finishes the undo (spec section 6.3); the
+        call in flight takes the failure the call is answered with, so that the settle keeps that failure for a
+        repeat (spec section 4.4)."""
         with self._lock:
             running = self._recurrence_calls_by_key.pop(key)
-            self._stuck_recurrence_undos_by_key[key] = undo
             if undo.failure is not None:
                 self._write_failure_into_call_locked(key, undo.handoff_id, undo.failure)
         _end_unstarted_recurrence_call(running, ending)
-
-    def _keep_recurrence_undo_stuck(self, key: RecurringChatKey, undo: RecurrenceUndo) -> None:
-        with self._lock:
-            self._stuck_recurrence_undos_by_key[key] = undo
 
     def _write_failure_into_call_locked(
         self, key: RecurringChatKey, handoff_id: str, failure: FailedRecurrenceAnswer
     ) -> None:
         """Write the failure of a call whose undo is stuck into the key's call in flight, the one of ``handoff_id``.
-        A write that fails is logged: the undo this process keeps still holds the failure, until it stops. Lock
-        held."""
+        A write that fails is logged, and the failure is then not remembered: a repeat of the request is settled as
+        a call cut short is. Lock held."""
         recurring_chats = self._recurring_chats_locked()
         entry = recurring_chats.chats.get(key)
         if entry is None or entry.in_flight is None or entry.in_flight.handoff_id != handoff_id:
@@ -4633,8 +4616,8 @@ class AgentManager:
             )
         except RecurringChatsError as e:
             _loguru_logger.error(
-                "Recurring chat {}: the failure of its call, whose undo is stuck, was not written into the file, so a "
-                "restart before the undo is done keeps no answer for it: {}",
+                "Recurring chat {}: the failure of its call, whose undo is stuck, was not written into the file, so "
+                "no answer is kept for it: {}",
                 key,
                 e,
             )
@@ -4858,77 +4841,29 @@ class AgentManager:
     def _settle_what_the_keys_last_call_left(
         self, key: RecurringChatKey, call: RecurrenceCall
     ) -> RecurrenceRefused | None:
-        """Before a call is taken in, settle a call in flight on the key that no call of this process runs (spec
-        section 6.3), and finish what the key's last call left in this process: a commit that could not write the
-        record, the archival of a previous agent that failed at its commit, and a stuck undo (spec section 6.2's
-        warning), which the call holds the key for until its try ends. The refusal of the call when the settle, the
-        commit or the undo fails again, or while another call tries the undo, else None."""
-        if not self._settle_call_left_in_flight_on_arrival(key):
-            return RecurrenceRefused(
-                reason=RecurrenceRefusalReason.CONVERGING,
-                detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
-            )
-        with self._lock:
-            running = self._recurrence_calls_by_key.get(key)
-            left = running.left_to_finish if running is not None and running.request_id != call.request_id else None
-        if isinstance(left, UnfinishedCommit) and not self._recurrence_runner().finish_commit(left):
-            return RecurrenceRefused(
-                reason=RecurrenceRefusalReason.CONVERGING,
-                detail=f"The last recurrence of the recurring chat {key} started, and its commit is not finished",
-            )
-        with self._lock:
-            if key in self._stuck_recurrence_undo_retries:
+        """Before a call is taken in, settle the call the key's entry has in flight that no call of this process runs
+        (spec section 6.3): an earlier process's, or one this process could not finish, whose undo, commit or
+        archival was left for the settle. The pointer file, the record and mngr are all a settle reads, so it ends
+        the call the same way whichever process runs it.
+
+        A settle holds its key. While one runs, a repeat of the call it settles waits for it, so that it gets what
+        the settle stored (spec section 4.4), and any other call is refused ``converging``. The refusal of the call
+        too when the settle could not finish, else None."""
+        running, claimed = self._running_settle_or_claim(key)
+        while running is not None:
+            if running.in_flight.request_id != call.request_id:
                 return RecurrenceRefused(
                     reason=RecurrenceRefusalReason.CONVERGING,
-                    detail=f"The last call for the recurring chat {key} is being undone",
+                    detail=f"The call left in flight for the recurring chat {key} is being settled",
                 )
-            owed = self._owed_archivals_by_key.pop(key, ())
-            stuck = self._claim_stuck_undo_locked(key)
-        runner = self._recurrence_runner()
-        still_owed = tuple(archival for archival in owed if not runner.archive_owed(archival))
-        if still_owed:
-            with self._lock:
-                self._owed_archivals_by_key[key] = (*still_owed, *self._owed_archivals_by_key.get(key, ()))
-        if stuck is None:
-            return None
-        is_undone = False
-        try:
-            is_undone = runner.retry_undo(key, stuck)
-        finally:
-            with self._lock:
-                self._stuck_recurrence_undo_retries.discard(key)
-                if is_undone and self._stuck_recurrence_undos_by_key.get(key) is stuck:
-                    del self._stuck_recurrence_undos_by_key[key]
-        if is_undone:
+            running.done.wait()
+            running, claimed = self._running_settle_or_claim(key)
+        if claimed is None or self._settle_call_left_in_flight(claimed):
             return None
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.CONVERGING,
-            detail=f"The last call for the recurring chat {key} could not be undone, and is still in flight",
+            detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
         )
-
-    def _claim_stuck_undo_locked(self, key: RecurringChatKey) -> RecurrenceUndo | None:
-        """The key's stuck undo, claimed for a try, while the key's entry still names its call; one whose call the
-        entry no longer names is dropped, with nothing done to the agents. Lock held."""
-        stuck = self._stuck_recurrence_undos_by_key.get(key)
-        if stuck is None:
-            return None
-        entry = self._keyed_chats_locked().chats.get(key)
-        in_flight = entry.in_flight if entry is not None else None
-        if in_flight is None or (in_flight.request_id, in_flight.handoff_id) != (stuck.request_id, stuck.handoff_id):
-            _loguru_logger.info("Recurring chat {}: its stuck undo names a call already closed, and is dropped", key)
-            del self._stuck_recurrence_undos_by_key[key]
-            return None
-        self._stuck_recurrence_undo_retries.add(key)
-        return stuck
-
-    def _settle_call_left_in_flight_on_arrival(self, key: RecurringChatKey) -> bool:
-        """Settle the key's call in flight that no call of this process runs, in the arriving call's thread, after
-        waiting for a settle of the key already running; False when the call could not be settled."""
-        running, claimed = self._running_settle_or_claim(key)
-        while running is not None:
-            running.done.wait()
-            running, claimed = self._running_settle_or_claim(key)
-        return claimed is None or self._settle_call_left_in_flight(claimed)
 
     def _running_settle_or_claim(
         self, key: RecurringChatKey
@@ -4956,7 +4891,6 @@ class AgentManager:
             or entry.in_flight is None
             or key in self._recurrence_calls_by_key
             or key in self._recurrence_settles_by_key
-            or key in self._stuck_recurrence_undos_by_key
         ):
             return None
         running = _RunningRecurrenceCall(request_id=entry.in_flight.request_id, answer=Future())
@@ -5013,6 +4947,8 @@ class AgentManager:
                 return self._discard_first_call_left_in_flight(settle, read)
             case LeftInFlightSettlement.START_FIRST_RECURRENCE:
                 return self._start_first_recurrence_left_in_flight(settle, read)
+            case LeftInFlightSettlement.DROP_KEY:
+                return self._drop_key_of_call_left_in_flight(settle, read)
             case _ as unreachable:
                 assert_never(unreachable)
 
@@ -5033,6 +4969,9 @@ class AgentManager:
                 else None
             )
             is_next_agent_on_record = record is not None and record.agents[-1].agent_id == in_flight.next_agent_id
+            is_chat_deleted = (
+                in_flight.handoff_id is not None and record is None and str(entry.chat_id) not in self._agents
+            )
             handoff = (
                 self._replacement_of_committed_call_locked(in_flight, record)
                 if recorded_handoff is None and record is not None and is_next_agent_on_record
@@ -5059,6 +4998,7 @@ class AgentManager:
                 next_agent=next_agent,
                 is_previous_agent_archived=is_previous_agent_archived,
                 is_answered_failed=in_flight.failure is not None,
+                is_chat_deleted=is_chat_deleted,
             ),
             chat_id=entry.chat_id,
             recurrence=entry.recurrence,
@@ -5145,9 +5085,12 @@ class AgentManager:
             is_busy_replaced=in_flight.is_busy_replaced,
             is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
-        return self._recurrence_runner().commit(
+        self._recurrence_runner().commit(
             replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
         )
+        with self._lock:
+            entry = self._keyed_chats_locked().chats.get(settle.key)
+            return entry is None or entry.in_flight is None
 
     def _finish_file_of_commit_on_record(self, settle: _RecurrenceSettle) -> bool:
         """Finish the pointer file's part of a commit whose record lists its next agent (spec section 6.3, row 4): the
@@ -5211,6 +5154,37 @@ class AgentManager:
             is_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
         return self._recurrence_runner().retry_undo(settle.key, undo)
+
+    def _drop_key_of_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
+        """End a call whose chat was deleted under it (spec section 8.4): destroy its next agent, when mngr lists
+        one, and remove the key's entry, keeping no answer, so that the key's next call creates a chat. False when
+        the agent cannot be destroyed or the file cannot be written, which leaves the call in flight."""
+        next_agent_id = settle.in_flight.next_agent_id
+        if read.findings.next_agent is not NextAgentFinding.ABSENT:
+            try:
+                self.destroy_agent_process(next_agent_id)
+            except AgentDestroyError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the next agent {} of its deleted chat could not be destroyed: {}",
+                    settle.key,
+                    next_agent_id,
+                    e,
+                )
+                return False
+            self.remove_agent(next_agent_id)
+        with self._lock:
+            recurring_chats = self._recurring_chats_locked()
+            entry = recurring_chats.chats.get(settle.key)
+            if entry is None or entry.in_flight != settle.in_flight:
+                return True
+            try:
+                self._write_recurring_chats_locked(recurring_chats.without_key(settle.key))
+            except RecurringChatsError as e:
+                _loguru_logger.error(
+                    "Recurring chat {}: the entry of its deleted chat could not be removed: {}", settle.key, e
+                )
+                return False
+        return True
 
     def _clear_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
         """Clear a call that only the key's entry names, keeping no answer for it, since the restart undid it, unless
@@ -5312,16 +5286,6 @@ class AgentManager:
         running = self._recurrence_calls_by_key.get(key)
         if running is not None and running.request_id == call.request_id:
             return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
-        unwritten_entry = running.left_to_finish if running is not None else None
-        if isinstance(unwritten_entry, RecurringChatEntry):
-            try:
-                recurring_chats = recurring_chats.with_entry(key, unwritten_entry)
-                self._write_recurring_chats_locked(recurring_chats)
-            except RecurringChatsError as e:
-                _loguru_logger.warning("Recurring chat {}: the last call's close is still not written: {}", key, e)
-            else:
-                del self._recurrence_calls_by_key[key]
-                running = None
         entry = recurring_chats.chats.get(key)
         # A call in flight that no call of this process runs is an earlier process's: until it is settled, whether
         # its chat was made is not known, so not even a repeat of it may go ahead.
@@ -5482,19 +5446,9 @@ class AgentManager:
                 self._write_recurring_chats_locked(recurring_chats)
             except RecurringChatsError as restore_error:
                 _loguru_logger.error(
-                    "Recurring chat {}: the call is written down only in the file, for the next call to clear: {}",
+                    "Recurring chat {}: the call is written down only in the file, for the settle to clear: {}",
                     key,
                     restore_error,
-                )
-                self._stuck_recurrence_undos_by_key[key] = RecurrenceUndo(
-                    chat_id=chat.chat_id,
-                    handoff_id=handoff.handoff_id,
-                    request_id=call.request_id,
-                    previous_agent_id=agent.id,
-                    chat_name=handoff.chat_name,
-                    failure=None,
-                    next_agent_id=None,
-                    is_renamed_aside=False,
                 )
             return _answered_at_once(RecurrenceRefused(reason=RecurrenceRefusalReason.UNAVAILABLE, detail=str(e)))
         admitted = _RunningRecurrenceCall(request_id=call.request_id, answer=Future())
@@ -5572,9 +5526,8 @@ class AgentManager:
         return None
 
     def _is_call_on_key_locked(self, key: RecurringChatKey, entry: RecurringChatEntry | None) -> bool:
-        """Whether a call holds the key: one this process runs or keeps for a repeat, or a call the key's entry has
-        in flight, an earlier process's included. A stuck undo is one of the last: an undo is left stuck only while
-        the entry still names its call. Lock held."""
+        """Whether a call holds the key: one this process runs or settles, or a call the key's entry has in flight,
+        which a settle has yet to finish. Lock held."""
         return key in self._recurrence_calls_by_key or (entry is not None and entry.in_flight is not None)
 
     def _look_at_untracked_chat(
@@ -6044,9 +5997,8 @@ class AgentManager:
 
     def _drop_key_of_deleted_chat_locked(self, chat_id: ChatId) -> None:
         """Drop the key that points at a chat just deleted, so that the key's next call creates a new chat (spec
-        section 8.4), and with it what the manager keeps for the key that no running call owns: a stuck undo, a
-        close or a commit kept for a repeat, and archivals owed. A call this process is running on the chat is left
-        to close the entry itself, as it does for any chat deleted under it. Lock held.
+        section 8.4). A call or a settle this process is running on the chat is left to close the entry itself, as
+        it does for any chat deleted under it. Lock held.
 
         An entry that cannot be dropped is logged; the key's next call finds the chat gone.
         """
@@ -6054,12 +6006,8 @@ class AgentManager:
         key = recurring_chats.key_for_chat(chat_id)
         if key is None:
             return
-        running = self._recurrence_calls_by_key.get(key)
-        if running is not None and running.left_to_finish is None:
+        if key in self._recurrence_calls_by_key:
             return
-        self._recurrence_calls_by_key.pop(key, None)
-        self._stuck_recurrence_undos_by_key.pop(key, None)
-        self._owed_archivals_by_key.pop(key, None)
         try:
             self._write_recurring_chats_locked(recurring_chats.without_key(key))
         except RecurringChatsError as e:
