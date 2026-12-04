@@ -75,7 +75,7 @@ fi
 # outside a recurrence (see tk_step_scope). The chat's id when the chat app
 # set one (MINDS_CHAT_ID), so the steps follow the chat: a chat that moves
 # to a new agent keeps its open steps, and a rename of the agent (which
-# changes MNGR_AGENT_NAME under a running process) no longer orphans them.
+# changes MNGR_AGENT_NAME under a running process) does not orphan them.
 # The agent's name otherwise, which is every agent the chat app did not
 # create. Empty outside an mngr context.
 tk_creator() {

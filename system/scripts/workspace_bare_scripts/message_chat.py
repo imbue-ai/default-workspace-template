@@ -15,13 +15,12 @@ This is the in-workspace replacement for ``mngr message <agent>``, for a chat wi
 agent. A chat room (a chat among the people here, with no agent of its own) is answered
 with ``mngr message --start <room>`` and never through this script: a send no proxy
 vouched for is nobody's speech, so it would raise no bubble in anyone's tray and its
-``@mentions`` would act on nothing. A chat is
-addressed by its chat id (``$MINDS_CHAT_ID`` on an agent the chat app created; the
-id of its first agent, so ``$MNGR_AGENT_ID`` for an agent that is its own chat),
-never by its mngr name: a rename changes the name mid-task, and once a chat can
-hand off between agents (``docs/system/blueprint/chat-agent-split/``) the chat
-app is what knows which agent is currently taking its messages (mngr's labels
-only mirror its record).
+``@mentions`` would act on nothing. A chat is addressed by its chat id
+(``$MINDS_CHAT_ID`` on an agent the chat app created; the id of its first agent, so
+``$MNGR_AGENT_ID`` for an agent that is its own chat), never by its mngr name: a rename
+changes the name mid-task, and once a chat can hand off between agents the chat app is
+what knows which agent is currently taking its messages (mngr's labels only mirror its
+record).
 The message is POSTed to the chat app's own send route on loopback, and the
 route's verdict is the script's exit status, in ``mngr message``'s vocabulary:
 
@@ -163,7 +162,7 @@ EXIT_DELIVERED = 0
 EXIT_FAILED = 1
 EXIT_DELIVERED_BUT_BLOCKED = 7
 EXIT_CHAT_GONE = 8
-# ``--recurrence-key``'s own status, for a call the chat app refused (spec section 4.3).
+# ``--recurrence-key``'s own status, for a call the chat app refused.
 EXIT_RECURRENCE_REFUSED = 9
 # ``--recurrence-key``'s status when nothing started and this chat app cannot take the call: it
 # cannot be reached, or has no such route.
@@ -214,8 +213,8 @@ UPGRADE_AGENTS_KEY = "upgrade_agents"
 
 RECURRING_CHATS_PATH = "/api/recurring-chats"
 DEFAULT_RECURRENCE_TEMPLATE = "chat"
-# The rule of a recurring chat's key (spec section 4.3), the chat app's own: this script is
-# standard library only and cannot import it.
+# The rule of a recurring chat's key, the chat app's own: this script is standard library only and
+# cannot import it.
 MAX_RECURRENCE_KEY_LENGTH = 128
 RECURRENCE_KEY_PATTERN = re.compile(rf"[a-z0-9:_.-]{{1,{MAX_RECURRENCE_KEY_LENGTH}}}")
 
@@ -632,13 +631,13 @@ class RecurrenceRequest:
 
 def recurrence_request_path(key: str) -> str:
     """The route of ``newRecurrence`` for the key, which goes into the path as it is: no character a key may
-    hold needs escaping there (spec section 4.3)."""
+    hold needs escaping there."""
     return f"{RECURRING_CHATS_PATH}/{key}/recurrences"
 
 
 def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
-    """The JSON ``newRecurrence``'s route is posted, under the argument names of spec section 4.1; a test in the
-    chat app pins these keys against the route's model."""
+    """The JSON ``newRecurrence``'s route is posted; a test in the chat app pins these keys against the route's
+    model."""
     return {
         "recipe": {
             "title": request.title,
@@ -787,9 +786,8 @@ def _script_exit_for_mngr_exit(returncode: int) -> int:
 def _members_listing_argv(chat_id: str) -> list[str]:
     """The ``mngr list`` of the chat's members, one ``id|chat_seq|archived_at`` line each.
 
-    The template format, not ``--format json``, and the local provider, for the reasons
-    ``collect_bug_report_diagnostics.py``'s listing gives: inside a workspace every agent is
-    the local provider's, and a label an agent lacks renders empty.
+    The template format, not ``--format json``, and the local provider: inside a workspace
+    every agent is the local provider's, and a label an agent lacks renders empty.
     """
     return [
         "mngr",

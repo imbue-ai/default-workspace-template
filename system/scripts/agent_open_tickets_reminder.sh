@@ -42,10 +42,9 @@ tk_script="${repo_root}/system/vendor/tk/ticket"
 # parent-walk and potentially land on a random ancestor).
 export TICKETS_DIR="$tickets_dir"
 
-# `tk steps` lists only step records (scoped to the recurrence's id in a
-# recurring chat, else the chat's id, else the agent's name outside the chat
-# app; see tk_step_scope in the tk script, so a sibling agent's or an earlier
-# recurrence's steps never leak into this agent's reminder). Output format: <id>  [<status>] - <title>
+# `tk steps` lists only the step records of this agent's own scope (see
+# tk_step_scope in the tk script), so a sibling agent's or an earlier
+# recurrence's steps never leak into this agent's reminder. Output format: <id>  [<status>] - <title>
 open_lines=$("$tk_script" steps 2>/dev/null | sed '/^[[:space:]]*$/d' || true)
 
 [[ -n "$open_lines" ]] || exit 0
