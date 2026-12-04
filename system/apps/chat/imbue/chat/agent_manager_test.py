@@ -2965,9 +2965,8 @@ def test_create_chat_refuses_a_label_the_app_sets_itself(agent_manager: AgentMan
 def test_neither_a_create_nor_a_recipe_may_name_the_recurrence_an_agent_belongs_to(
     agent_manager: AgentManager,
 ) -> None:
-    """Spec sections 3 and 11.3: the chat app sets ``recurrence_id`` and ``recurrence_seq`` itself, and a handoff
-    passes them on, so a caller's label would make an ordinary chat read as recurring, or an agent read as another
-    recurrence's."""
+    """The chat app sets ``recurrence_id`` and ``recurrence_seq`` itself, and a handoff passes them on, so a caller's
+    label would make an ordinary chat read as recurring, or an agent read as another recurrence's."""
     for key, value in ((RECURRENCE_ID_LABEL_KEY, "recurrence-agent-123"), (RECURRENCE_SEQ_LABEL_KEY, "2")):
         with pytest.raises(AgentCreationError, match=key):
             agent_manager.create_chat("x", labels={key: value})
@@ -3543,9 +3542,8 @@ def test_run_creation_delivers_the_sends_held_while_it_ran_in_order_after_its_fi
 def test_a_late_answer_kept_while_a_chat_is_created_is_dropped_as_the_other_held_sends_are(
     broadcaster: WebSocketBroadcaster, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Spec section 7.3: every hand-over of a held send drops the answer to a request a previous recurrence of the
-    chat left pending, so a send kept while the chat's agent is created is no exception. A send kept beside it is
-    delivered."""
+    """Every hand-over of a held send drops the answer to a request a previous recurrence of the chat left pending, so
+    a send kept while the chat's agent is created is no exception. A send kept beside it is delivered."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     chat_id = ChatId("test-id")
     request_id = f"perm-{uuid4().hex}"
@@ -3942,9 +3940,8 @@ def test_chat_create_argv_names_the_chat_in_the_agents_environment() -> None:
 
 
 def test_chat_create_argv_names_the_recurrence_in_a_label_and_the_environment_only_when_given_one() -> None:
-    """Spec section 3: an agent of a recurrence carries its id as a label and as a variable beside
-    ``MINDS_CHAT_ID``, and the recurrence's number as a label, a room's agent included; a create given no
-    recurrence is exactly what it was before."""
+    """An agent of a recurrence carries its id as a label and as a variable beside ``MINDS_CHAT_ID``, and the
+    recurrence's number as a label, a room's agent included; a create given no recurrence carries none of them."""
     today = [
         "mngr",
         "create",
@@ -8679,9 +8676,9 @@ def test_a_handoff_moves_a_chat_to_a_new_agent_on_another_harness(
 def test_a_handoff_off_an_agent_of_a_recurrence_creates_its_successor_in_the_same_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Spec section 3: a switch inside a recurrence passes the retiring agent's ``recurrence_id`` label on, as
-    the successor's label and variable, and its ``recurrence_seq`` label with it. Both are copied, not made from the
-    retiring agent's id: here the recurrence began on an earlier agent."""
+    """A switch inside a recurrence passes the retiring agent's ``recurrence_id`` label on, as the successor's label
+    and variable, and its ``recurrence_seq`` label with it. Both are copied, not made from the retiring agent's id:
+    here the recurrence began on an earlier agent."""
     sent: list[tuple[str, str, str]] = []
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
     first = f"agent-{uuid4().hex}"
@@ -8740,8 +8737,8 @@ def test_the_record_an_ordinary_chats_first_handoff_writes_begins_its_first_agen
 def test_a_handoff_off_an_agent_of_no_recurrence_creates_its_successor_exactly_as_before(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Spec section 3: a retiring agent without the ``recurrence_id`` label passes nothing on, which is every
-    ordinary chat's agent and every agent an older build made, so the successor's create is the one it always was."""
+    """A retiring agent without the ``recurrence_id`` label passes nothing on, which is every ordinary chat's agent and
+    every agent an older build made, so the successor's create names no recurrence."""
     sent: list[tuple[str, str, str]] = []
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
     first = f"agent-{uuid4().hex}"
@@ -11334,8 +11331,8 @@ def test_a_switch_to_a_room_is_a_fresh_start_handoff_to_the_room_harness_on_no_a
 def test_a_switch_into_a_room_off_an_agent_of_a_recurrence_creates_the_room_in_the_same_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Spec section 3: a room's create takes no template and clears the create defaults' labels and
-    environment, and its reader is still an agent of the recurrence, by its labels and its variable."""
+    """A room's create takes no template and clears the create defaults' labels and environment, and its reader is
+    still an agent of the recurrence, by its labels and its variable."""
     manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, [])
     first = f"agent-{uuid4().hex}"
     recurrence_id = f"recurrence-agent-{uuid4().hex}"
@@ -11659,7 +11656,7 @@ def _wait_until_the_create_has_started(argv_log: Path) -> None:
 def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_with_the_opening_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.1 and 11.3: the recipe's template and labels, and the opening message as the first message."""
+    """The recipe's template and labels, and the opening message as the first message."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
@@ -11682,9 +11679,9 @@ def test_a_keys_first_call_runs_one_create_from_its_recipe_under_the_chats_id_wi
 def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_first_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 3: the id of a chat's first recurrence is the prefix followed by the chat's id, and the chat's
-    first agent carries it as a label and a variable, with the number 1 as a label, from its create on, tracked
-    before the observe stream lists it."""
+    """The id of a chat's first recurrence is the prefix followed by the chat's id, and the chat's first agent carries
+    it as a label and a variable, with the number 1 as a label, from its create on, tracked before the observe stream
+    lists it."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
@@ -11708,7 +11705,7 @@ def test_a_keys_first_call_creates_the_chats_agent_carrying_the_id_of_the_chats_
 def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_created(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.1: the first agent's id is the chat's, and recurrence 1 opens on no event."""
+    """The first agent's id is the chat's, and recurrence 1 opens on no event."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
@@ -11735,7 +11732,7 @@ def test_a_keys_first_call_answers_started_on_recurrence_1_of_the_chat_it_create
 def test_after_a_keys_first_call_its_entry_is_at_recurrence_1_with_the_answer_as_its_last_request(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.1, step 4: started, with nothing in flight, and the answer kept for a repeat of the request."""
+    """Started, with nothing in flight, and the answer kept for a repeat of the request."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     call = _digest_call()
@@ -11778,9 +11775,8 @@ def _write_mngr_binary_that_copies_a_file_as_its_create_begins(
 def test_when_the_create_of_a_keys_first_chat_begins_the_file_already_holds_the_call_in_flight_at_recurrence_0(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.1, step 2: the entry is written before the create, under the id minted for the chat, so that
-    a restart can finish or drop the call. The stand-in copies the file as its create begins, which an entry
-    written any later is not in."""
+    """The entry is written before the create, under the id minted for the chat, so that a restart can finish or drop
+    the call. The stand-in copies the file as its create begins, which an entry written any later is not in."""
     path = tmp_path / RECURRING_CHATS_FILENAME
     copy_made_as_the_create_began = tmp_path / "recurring-chats-as-the-create-began.json"
     mngr_binary, argv_log = _write_mngr_binary_that_copies_a_file_as_its_create_begins(
@@ -11822,8 +11818,8 @@ def test_when_the_create_of_a_keys_first_chat_begins_the_file_already_holds_the_
 def test_a_keys_first_call_whose_create_fails_answers_failed_and_leaves_nothing_so_a_repeat_creates_again(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.1, step 5: no chat exists and the key has no entry. The failed chat is gone from every page,
-    with no "Try again", and nothing is kept as the key's answer, so the same request id is a new call."""
+    """No chat exists and the key has no entry. The failed chat is gone from every page, with no "Try again", and
+    nothing is kept as the key's answer, so the same request id is a new call."""
     put_stand_in_cli_on_path(tmp_path, "uv", "exit 0", monkeypatch)
     mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path, create_exit_code=3)
     go_path.touch()
@@ -11869,7 +11865,7 @@ def test_a_keys_first_call_whose_create_fails_answers_failed_and_leaves_nothing_
 def test_a_keys_first_chat_whose_title_another_chat_holds_takes_the_first_free_number(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.1, step 3: a program's fixed title must not fail the call because a chat already holds it."""
+    """A program's fixed title must not fail the call because a chat already holds it."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     seed_agent_state(manager, f"agent-{uuid4().hex}", name="Morning-digest", labels={"display_name": "Morning digest"})
@@ -11887,7 +11883,7 @@ def test_a_keys_first_chat_whose_title_another_chat_holds_takes_the_first_free_n
 def test_a_keys_first_call_with_nothing_signed_in_is_refused_no_account_and_touches_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: the call would create the chat, and no account is signed in."""
+    """The call would create the chat, and no account is signed in."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     for account in read_index().accounts:
@@ -11906,7 +11902,7 @@ def test_a_keys_first_call_with_nothing_signed_in_is_refused_no_account_and_touc
 def test_a_keys_first_call_naming_an_account_that_is_not_signed_in_is_refused_and_touches_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: another account is signed in, and the call does not fall back to it."""
+    """Another account is signed in, and the call does not fall back to it."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     try:
@@ -11934,7 +11930,7 @@ def test_a_pointer_file_this_build_cannot_read_refuses_every_call_as_unavailable
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Spec section 11.1: a chat app that cannot read the file must not create a second chat for a key it holds.
+    """A chat app that cannot read the file must not create a second chat for a key it holds.
 
     The store here would write over the file, so it is the manager that refuses the call and writes nothing.
     """
@@ -12020,7 +12016,7 @@ def test_a_pointer_file_that_cannot_be_written_refuses_the_call_as_unavailable_a
 def test_a_secondary_instance_refuses_every_recurrence_call_as_unavailable_and_touches_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.2: a preview beside the live chat app acts on no chat of the live workspace."""
+    """A preview beside the live chat app acts on no chat of the live workspace."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, is_secondary=True)
     try:
@@ -12037,7 +12033,7 @@ def test_a_secondary_instance_refuses_every_recurrence_call_as_unavailable_and_t
 def test_a_recipe_label_the_chat_app_owns_is_a_request_it_cannot_read_and_writes_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.3 and 11.3: the chat app sets these labels itself, so a recipe may not restate one."""
+    """The chat app sets these labels itself, so a recipe may not restate one."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     call = _digest_call(labels={"routine": "morning-digest", "chat_seq": "7", "account": "acct-other"})
@@ -12055,8 +12051,8 @@ def test_a_recipe_label_the_chat_app_owns_is_a_request_it_cannot_read_and_writes
 def test_a_repeat_of_the_call_in_flight_has_no_answer_while_the_call_runs_and_then_gets_the_calls_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: a caller whose connection dropped repeats the call, and must neither start a second
-    recurrence nor be refused while the first attempt still runs.
+    """A caller whose connection dropped repeats the call, and must neither start a second recurrence nor be refused
+    while the first attempt still runs.
 
     The create is held open, so nothing can answer the repeat yet. A repeat refused or answered on its own would
     have its answer well within the time it is given here.
@@ -12086,7 +12082,7 @@ def test_a_repeat_of_the_call_in_flight_has_no_answer_while_the_call_runs_and_th
 def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: the key keeps its last request id and the answer it got."""
+    """The key keeps its last request id and the answer it got."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     call = _digest_call()
@@ -12106,9 +12102,8 @@ def test_a_repeat_of_the_finished_call_gets_its_stored_answer_and_runs_nothing(
 def test_the_started_answer_and_a_repeat_of_it_carry_the_recurrences_id_which_the_pointer_file_does_not_store(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 3 and 4.1: ``recurrence_id`` is the prefix followed by the answer's
-    ``agent_id``, so the answer a repeat gets back from the pointer file carries it too, and section 11.1's fields
-    stay as they are."""
+    """``recurrence_id`` is the prefix followed by the answer's ``agent_id``, so the answer a repeat gets back from the
+    pointer file carries it too, though the file stores no field for it."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     call = _digest_call()
@@ -12128,7 +12123,7 @@ def test_the_started_answer_and_a_repeat_of_it_carry_the_recurrences_id_which_th
 def test_a_call_with_another_request_id_while_one_is_in_flight_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: one call at a time for each key."""
+    """One call at a time for each key."""
     mngr_binary, go_path, argv_log = _write_gated_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -12281,8 +12276,8 @@ def test_a_keys_first_chat_deleted_while_its_agent_has_not_taken_the_opening_mes
 def test_a_keys_first_recurrence_begins_at_the_turn_its_agent_took_the_opening_message_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.1, step 4: recurrence 1 begins when the chat's agent takes the opening message, so the time of
-    that turn is the key's ``started_at``."""
+    """Recurrence 1 begins when the chat's agent takes the opening message, so the time of that turn is the key's
+    ``started_at``."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary)
     opening_turn = {
@@ -12307,9 +12302,9 @@ def test_a_keys_first_recurrence_begins_at_the_turn_its_agent_took_the_opening_m
 def test_the_record_a_keys_second_call_writes_begins_recurrence_1_at_the_turn_its_agent_took_the_opening_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.1, step 4, and 11.2: a chat of one agent has no record, and its second call writes one. The
-    chat's first agent began recurrence 1 when it took the opening message, so its entry on the record begins at that
-    turn's time, as the key's ``started_at`` did, and not when mngr created the agent."""
+    """A chat of one agent has no record, and its second call writes one. The chat's first agent began recurrence 1
+    when it took the opening message, so its entry on the record begins at that turn's time, as the key's
+    ``started_at`` did, and not when mngr created the agent."""
     mngr = write_scripted_mngr_binary(tmp_path)
     records = InMemoryChatRecordStore()
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr.binary, chat_record_store=records)
@@ -12344,9 +12339,9 @@ def test_the_record_a_keys_second_call_writes_begins_recurrence_1_at_the_turn_it
 def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_call_and_destroys_the_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, last row: an agent that has not taken its opening message holds nothing, so it is
-    destroyed and the key's entry removed. A chat that launches fast on codex is switched fast once it is up,
-    so its first message is sent after the create rather than by it."""
+    """An agent that has not taken its opening message holds nothing, so it is destroyed and the key's entry removed. A
+    chat that launches fast on codex is switched fast once it is up, so its first message is sent after the create
+    rather than by it."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     settings = ChatSettingsStore(path=None)
     settings.write(ChatSettings(fast_mode_default=FastModeMode.ON))
@@ -12389,9 +12384,8 @@ def test_an_opening_message_that_follows_the_create_and_does_not_land_fails_the_
 def test_a_keys_first_call_whose_chat_cannot_be_discarded_after_an_error_no_step_names_stays_in_flight(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: the chat's agent could not be destroyed, so the key's entry stays in flight,
-    naming the agent that lives on, for the key's next call to settle. The callers get the error no step names, not
-    the discard's failure."""
+    """The chat's agent could not be destroyed, so the key's entry stays in flight, naming the agent that lives on, for
+    the key's next call to settle. The callers get the error no step names, not the discard's failure."""
     mngr = write_scripted_mngr_binary(tmp_path)
     mngr.refuse("destroy", "destroy ")
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr.binary)
@@ -12423,9 +12417,9 @@ def test_a_keys_first_call_whose_chat_cannot_be_discarded_after_an_error_no_step
 def test_a_keys_first_call_whose_agent_never_shows_the_opening_as_a_turn_fails_and_leaves_no_chat(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.1 and 6.2: mngr's create reported the opening message delivered, but the agent's transcript
-    showed no turn carrying it within the bound, so the agent did not accept it. The call fails as a failed create
-    does: the agent is destroyed, the key has no entry, and no chat is left."""
+    """mngr's create reported the opening message delivered, but the agent's transcript showed no turn carrying it
+    within the bound, so the agent did not accept it. The call fails as a failed create does: the agent is destroyed,
+    the key has no entry, and no chat is left."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(
         broadcaster,
@@ -12821,8 +12815,8 @@ def _codex_manager_whose_opening_message_does_not_land(
 def test_an_undo_that_cannot_destroy_the_agent_answers_failed_and_leaves_the_call_in_flight(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2, the warning: the agent lives on, so the key must go on naming it. Removing the entry
-    would leave an agent no key points at, and the next call would create a second chat beside it."""
+    """The agent lives on, so the key must go on naming it. Removing the entry would leave an agent no key points at,
+    and the next call would create a second chat beside it."""
     mngr_binary, argv_log = _write_mngr_binary_that_cannot_destroy(tmp_path)
     manager, store = _codex_manager_whose_opening_message_does_not_land(
         broadcaster, tmp_path, monkeypatch, mngr_binary
@@ -13347,9 +13341,8 @@ def _chat_to_take_up(
 def test_a_recurrence_of_a_chat_stops_renames_aside_creates_delivers_and_archives_in_that_order(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2: the previous agent is stopped and renamed aside before the next agent is created under the
-    chat's name, from the recipe, as an agent of a new recurrence; the opening message reaches it before the
-    previous agent is archived."""
+    """The previous agent is stopped and renamed aside before the next agent is created under the chat's name, from the
+    recipe, as an agent of a new recurrence; the opening message reaches it before the previous agent is archived."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -13385,8 +13378,8 @@ def test_a_recurrence_of_a_chat_stops_renames_aside_creates_delivers_and_archive
 def test_after_a_recurrence_the_record_has_closed_the_previous_agent_and_lists_the_next_as_starting_fresh(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 11.2: a finished recurrence is one more entry, marked as having started fresh, after an entry
-    closed with the time its agent ended; nothing is left in flight."""
+    """A finished recurrence is one more entry, marked as having started fresh, after an entry closed with the time its
+    agent ended; nothing is left in flight."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -13417,10 +13410,10 @@ _TIME_A_CALL_IS_GIVEN_TO_COMMIT_TOO_EARLY_SECONDS: Final[float] = 0.5
 def test_a_recurrence_commits_once_its_next_agent_takes_the_opening_message_and_not_when_mngr_delivers_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: the recurrence has started once the next agent has accepted the opening message,
-    which its transcript shows as a user turn carrying it. Until that turn appears the call is in flight and the
-    previous agent is not archived; once it appears inside the bound, the call commits as any other, and its answer
-    still opens on the switch event, not on that turn."""
+    """The recurrence has started once the next agent has accepted the opening message, which its transcript shows as a
+    user turn carrying it. Until that turn appears the call is in flight and the previous agent is not archived; once
+    it appears inside the bound, the call commits as any other, and its answer still opens on the switch event, not on
+    that turn."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -13456,9 +13449,8 @@ def test_a_recurrence_commits_once_its_next_agent_takes_the_opening_message_and_
 def test_a_turn_that_does_not_carry_the_opening_message_is_not_the_next_agent_taking_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: only a user turn carrying the opening message shows that the next agent accepted
-    it. Neither the model command the chat app sends first nor a genuine turn saying something else does, so the
-    call fails and is undone."""
+    """Only a user turn carrying the opening message shows that the next agent accepted it. Neither the model command
+    the chat app sends first nor a genuine turn saying something else does, so the call fails and is undone."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
@@ -13481,8 +13473,8 @@ def test_a_turn_that_does_not_carry_the_opening_message_is_not_the_next_agent_ta
 def test_a_recurrence_answers_started_on_the_next_recurrence_and_moves_the_keys_entry_on(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.1 and 11.1: the count goes up by one, the answer opens on the switch event after the previous
-    agent's segment, carries the next agent's recurrence id, and is kept for a repeat; the chat was not created."""
+    """The count goes up by one, the answer opens on the switch event after the previous agent's segment, carries the
+    next agent's recurrence id, and is kept for a repeat; the chat was not created."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -13530,8 +13522,8 @@ def test_a_recurrence_puts_the_next_agent_on_the_option_the_previous_agents_repo
     reported_model_id: str,
     option_id: str,
 ) -> None:
-    """Spec section 7.1: the chat's model carries. Claude's status line records the model as Claude reports it, which
-    is not the catalog option's id, so the next agent is put on the option that id matches."""
+    """The chat's model carries. Claude's status line records the model as Claude reports it, which is not the catalog
+    option's id, so the next agent is put on the option that id matches."""
     mngr = write_scripted_mngr_binary(tmp_path)
     messenger = RecordingMngrMessenger()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, messenger=messenger)
@@ -13562,9 +13554,8 @@ def _wait_until_logged(mngr: ScriptedMngr, line_start: str) -> None:
 def test_while_a_recurrence_runs_the_record_and_the_pointer_file_name_one_replacement_that_starts_fresh(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.2, step 2, and 11.2: the record's entry is a replacement that starts fresh, past the point a
-    user can call it off, holding nothing and naming the chat's account; the pointer file's call names it by its
-    id."""
+    """The record's entry is a replacement that starts fresh, past the point a user can call it off, holding nothing
+    and naming the chat's account; the pointer file's call names it by its id."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -13609,9 +13600,8 @@ def test_while_a_recurrence_runs_the_record_and_the_pointer_file_name_one_replac
 def test_a_message_sent_during_a_recurrence_is_held_and_reaches_the_next_agent_after_the_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, steps 2 and 8: from the opening writes every send to the chat is held, and is delivered to
-    the next agent once the call is answered; until then the record still carries the replacement, so another call
-    is converging."""
+    """From the opening writes every send to the chat is held, and is delivered to the next agent once the call is
+    answered; until then the record still carries the replacement, so another call is converging."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -13643,7 +13633,7 @@ def test_a_message_sent_during_a_recurrence_is_held_and_reaches_the_next_agent_a
 def test_the_resume_at_start_leaves_alone_a_replacement_the_pointer_file_names_and_resumes_any_other(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3: a recurrence in flight is never finished as a handoff; a user's switch still is."""
+    """A recurrence in flight is never finished as a handoff; a user's switch still is."""
     mngr = write_scripted_mngr_binary(tmp_path)
     recurring_id, ordinary_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -13718,7 +13708,7 @@ def test_the_resume_at_start_leaves_alone_a_replacement_the_pointer_file_names_a
 def test_a_recurrence_carries_the_chats_account_project_idle_compaction_and_fast_mode_to_the_next_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.1: the settings live on the chat, and its next agent is created with them."""
+    """The settings live on the chat, and its next agent is created with them."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     chat.manager.set_fast_mode_state(chat.chat_id, ChatFastModeState(mode=FastModeMode.ON))
@@ -13742,7 +13732,7 @@ def test_a_recurrence_carries_the_chats_account_project_idle_compaction_and_fast
 def test_a_recurrence_on_an_account_the_call_names_moves_the_chat_onto_that_account_and_its_harness(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.4: a named account becomes the chat's, on its own harness."""
+    """A named account becomes the chat's, on its own harness."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     codex_account = _openai_account()
@@ -13767,8 +13757,8 @@ def test_a_recurrence_on_an_account_the_call_names_moves_the_chat_onto_that_acco
 def test_a_recurrence_of_a_stopped_chat_is_not_busy_and_stops_its_agent_all_the_same(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a stopped chat is not busy. Its agent is stopped again all the same, since its tracked state
-    cannot say a process is gone."""
+    """A stopped chat is not busy. Its agent is stopped again all the same, since its tracked state cannot say a
+    process is gone."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, agent_state="STOPPED")
     try:
@@ -13784,7 +13774,7 @@ def test_a_recurrence_of_a_stopped_chat_is_not_busy_and_stops_its_agent_all_the_
 def test_a_recurrence_that_may_interrupt_replaces_a_working_chat_and_says_so(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: with ``interrupt`` a busy chat is stopped and replaced, and the answer says it was busy."""
+    """With ``interrupt`` a busy chat is stopped and replaced, and the answer says it was busy."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
     try:
@@ -13799,7 +13789,7 @@ def test_a_recurrence_that_may_interrupt_replaces_a_working_chat_and_says_so(
 def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_it_stops_that_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 3: the message belongs to the previous recurrence, and a stop would cut it off."""
+    """The message belongs to the previous recurrence, and a stop would cut it off."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -13821,8 +13811,8 @@ def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_i
 def test_a_recurrence_stamps_the_chat_as_messaged_and_makes_no_account_the_most_recently_used(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 10.3 and 7.4: the opening message moves the chat up the list, as a routine's run does; the
-    account it ran on is not the one the user's next new chat starts on."""
+    """The opening message moves the chat up the list, as a routine's run does; the account it ran on is not the one
+    the user's next new chat starts on."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     named_account = _signed_in_anthropic_account()
@@ -13841,7 +13831,7 @@ def test_a_recurrence_stamps_the_chat_as_messaged_and_makes_no_account_the_most_
 
 def _refuse_and_change_nothing(chat: _RecurringChat, mngr: ScriptedMngr, call: RecurrenceCall) -> RecurrenceRefused:
     """Make ``call``, which must be refused, and check that nothing was touched: the record, the pointer file and
-    mngr (spec section 6.1)."""
+    mngr."""
     record_before = chat.record_store.read(chat.chat_id)
     pointer_file_before = chat.pointer_store.read()
     try:
@@ -13872,7 +13862,7 @@ def test_a_busy_chat_is_refused_busy_when_the_call_may_not_interrupt_it(
     is_permission_pending: bool,
     status: str,
 ) -> None:
-    """Spec section 6.1: busy is the chat's status, as its snapshot reports it."""
+    """Busy is the chat's status, as its snapshot reports it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster, tmp_path, monkeypatch, mngr, agent_state=agent_state, activity_state=activity_state
@@ -13899,7 +13889,7 @@ def test_a_busy_chat_is_refused_busy_when_the_call_may_not_interrupt_it(
 def test_a_chat_in_a_handoff_or_left_in_a_failed_one_is_refused_converging_even_when_the_call_may_interrupt(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: ChatHandoffRecord
 ) -> None:
-    """Spec section 6.1: a switch the user started, or one that failed and waits for the user, is theirs to end."""
+    """A switch the user started, or one that failed and waits for the user, is theirs to end."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     chat.record_store.write(
@@ -13919,7 +13909,7 @@ def test_a_chat_in_a_handoff_or_left_in_a_failed_one_is_refused_converging_even_
 def test_a_chat_in_a_rebind_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a rebind the user started is a switch in flight like a handoff."""
+    """A rebind the user started is a switch in flight like a handoff."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     chat.record_store.write(
@@ -13939,7 +13929,7 @@ def test_a_chat_in_a_rebind_is_refused_converging(
 def test_a_chat_whose_account_was_signed_out_is_refused_signed_out_when_the_call_names_no_other(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.4: the chat's account is the default, and a recurrence does not move a chat off it unasked."""
+    """The chat's account is the default, and a recurrence does not move a chat off it unasked."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     delete_account(chat.account_id)
@@ -13963,7 +13953,7 @@ def test_a_call_naming_an_account_that_is_not_signed_in_is_refused_account_unava
 def test_a_chat_whose_agent_names_no_account_with_none_signed_in_is_refused_no_account(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.4: an agent that names no account takes the one a new chat would, and there is none."""
+    """An agent that names no account takes the one a new chat would, and there is none."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, account_id="")
     for account in read_index().accounts:
@@ -13977,7 +13967,7 @@ def test_a_chat_whose_agent_names_no_account_with_none_signed_in_is_refused_no_a
 def test_a_chat_the_user_switched_into_a_room_is_refused_room(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a room has no agent to replace."""
+    """A room has no agent to replace."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, account_id="", harness=HarnessType.ROOM)
 
@@ -13989,8 +13979,7 @@ def test_a_chat_the_user_switched_into_a_room_is_refused_room(
 def test_a_working_chat_whose_account_was_signed_out_is_refused_busy(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: what the chat is doing comes before where the next agent would run; once idle it reads
-    signed_out."""
+    """What the chat is doing comes before where the next agent would run; once idle it reads signed_out."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
     delete_account(chat.account_id)
@@ -14038,11 +14027,10 @@ _FAILURE_DETAIL_OPENINGS: Final[dict[str, str]] = {
 def test_a_recurrence_whose_step_fails_is_undone_and_the_chat_stays_on_its_previous_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    """Spec section 6.2: what the call did is undone in reverse, the next agent destroyed before the previous one
-    takes its name back; the previous agent is stopped and not archived, a message held
-    during the call reaches it, and the answer ``failed`` is kept for a repeat while a new request runs afresh. An
-    opening message mngr delivered and the next agent never took as a turn is a failure like any other (spec
-    section 5.2, step 7)."""
+    """What the call did is undone in reverse, the next agent destroyed before the previous one takes its name back;
+    the previous agent is stopped and not archived, a message held during the call reaches it, and the answer
+    ``failed`` is kept for a repeat while a new request runs afresh. An opening message mngr delivered and the next
+    agent never took as a turn is a failure like any other."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster,
@@ -14143,9 +14131,9 @@ _TIME_A_CALL_TAKES_BESIDE_ITS_WAIT_SECONDS: Final[float] = 4.0
 def test_a_call_whose_next_agent_never_takes_the_opening_message_is_answered_failed_once_the_bound_passes(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.2, step 7, and 6.2: the call waits for the next agent to take the opening message for the
-    bound and no longer, and is answered ``failed`` then. A wait that does not end at the bound fails this test once
-    the answer is late, and not at pytest's time limit."""
+    """The call waits for the next agent to take the opening message for the bound and no longer, and is answered
+    ``failed`` then. A wait that does not end at the bound fails this test once the answer is late, and not at pytest's
+    time limit."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
@@ -14212,9 +14200,9 @@ def _fail_next_agents_watch(chat: _RecurringChat, is_failing: threading.Event) -
 def test_a_recurrence_whose_step_raises_an_error_no_step_names_is_undone_and_its_callers_get_that_error(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: whatever goes wrong between the call written in flight and the commit is undone in reverse,
-    an error no step names included. Its callers get that error, the chat app's own, and it is not kept as the key's
-    last answer, so a repeat of the request starts the call again."""
+    """Whatever goes wrong between the call written in flight and the commit is undone in reverse, an error no step
+    names included. Its callers get that error, the chat app's own, and it is not kept as the key's last answer, so a
+    repeat of the request starts the call again."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     is_failing = threading.Event()
@@ -14252,9 +14240,8 @@ def test_a_recurrence_whose_undo_after_an_error_no_step_names_fails_is_left_stuc
     monkeypatch: pytest.MonkeyPatch,
     loguru_records: list[str],
 ) -> None:
-    """Spec section 6.2's warning: the undo's own failure is logged and does not hide the error the callers get. The
-    call stays in flight, keeping no answer, and the key's next call, here a repeat of it, runs the undo again and
-    is then taken in."""
+    """The undo's own failure is logged and does not hide the error the callers get. The call stays in flight, keeping
+    no answer, and the key's next call, here a repeat of it, runs the undo again and is then taken in."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     is_failing = threading.Event()
@@ -14284,7 +14271,7 @@ def test_a_recurrence_whose_undo_after_an_error_no_step_names_fails_is_left_stuc
 def test_a_recurrence_whose_undo_fails_answers_failed_keeps_no_answer_and_leaves_the_call_in_flight(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: the chat stays converging; nothing is kept as the key's last answer."""
+    """The chat stays converging; nothing is kept as the key's last answer."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -14304,8 +14291,7 @@ def test_a_recurrence_whose_undo_fails_answers_failed_keeps_no_answer_and_leaves
 def test_a_call_that_finds_a_stuck_undo_runs_it_again_keeps_failed_for_the_stuck_request_and_goes_ahead(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: once the undo succeeds the stuck request's answer is ``failed``, and the arriving
-    call is taken."""
+    """Once the undo succeeds the stuck request's answer is ``failed``, and the arriving call is taken."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.stop_refusing("back")
@@ -14328,9 +14314,8 @@ def test_a_call_that_finds_a_stuck_undo_runs_it_again_keeps_failed_for_the_stuck
 def test_a_call_that_finds_a_stuck_undo_it_cannot_run_either_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: the undo is tried again by the settle, and left for the next call when it fails
-    again. The settle destroys the next agent by its id though mngr lists none, since a create that was refused may
-    have made it all the same."""
+    """The undo is tried again by the settle, and left for the next call when it fails again. The settle destroys the
+    next agent by its id though mngr lists none, since a create that was refused may have made it all the same."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
@@ -14355,10 +14340,9 @@ def test_a_call_that_finds_a_stuck_undo_it_cannot_run_either_is_refused_convergi
 def test_a_call_arriving_while_a_stuck_undo_is_retried_is_refused_converging_and_the_undo_runs_once(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4, one call at a time for each key: the repeat of the stuck request, whose settle retries its
-    undo, holds the key for the whole settle, so a call arriving meanwhile is refused and starts no settle of its
-    own; the stuck request keeps its ``failed``. The settle destroys the next agent by its id once, though mngr lists
-    none."""
+    """One call at a time for each key: the repeat of the stuck request, whose settle retries its undo, holds the key
+    for the whole settle, so a call arriving meanwhile is refused and starts no settle of its own; the stuck request
+    keeps its ``failed``. The settle destroys the next agent by its id once, though mngr lists none."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, failed = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     chat.manager.note_agent_list_known()
@@ -14397,9 +14381,8 @@ def test_a_call_arriving_while_a_stuck_undo_is_retried_is_refused_converging_and
 def test_a_call_whose_stuck_undo_something_else_closed_is_not_undone_again_and_touches_no_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4, one call at a time for each key: a settle acts only on the call the key's entry names.
-    Once something else has closed that call, the key's next call finds none in flight, does nothing to the
-    agents, and goes ahead."""
+    """One call at a time for each key: a settle acts only on the call the key's entry names. Once something else has
+    closed that call, the key's next call finds none in flight, does nothing to the agents, and goes ahead."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
@@ -14436,8 +14419,8 @@ def test_a_call_whose_stuck_undo_something_else_closed_is_not_undone_again_and_t
 def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_call_archives_that_agent_after_its_commit(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: once the next agent has taken the opening message the recurrence has started; the
-    archival is finished by the key's next call, with its work after its own commit."""
+    """Once the next agent has taken the opening message the recurrence has started; the archival is finished by the
+    key's next call, with its work after its own commit."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     archival_rename = f"rename {chat.chat_id} archived-1-"
@@ -14474,10 +14457,10 @@ def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_c
 def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_started_and_holds_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: the record lists the next agent, so the recurrence has started. The entry stays in
-    flight, and once the call has let go of the key a repeat and another call are both refused while the file cannot
-    be written, since nothing of the answer is kept in memory; the settle of the key's next call once it can be
-    writes it first, and that call goes ahead."""
+    """The record lists the next agent, so the recurrence has started. The entry stays in flight, and once the call has
+    let go of the key a repeat and another call are both refused while the file cannot be written, since nothing of the
+    answer is kept in memory; the settle of the key's next call once it can be writes it first, and that call goes
+    ahead."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
     call = _digest_call()
@@ -14504,9 +14487,9 @@ def test_a_recurrence_whose_closing_write_of_the_pointer_file_fails_answers_star
 def test_a_call_whose_closing_write_fails_holds_its_key_while_it_delivers_the_held_sends(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One owner at a time for each key, until its work after the commit has returned (spec section 5.2, step 8): a
-    call whose entry stays in flight still holds its key while it delivers the sends it held, so a call that arrives
-    meanwhile is refused at once, starts no settle beside it, and the held send is delivered once."""
+    """One owner at a time for each key, until its work after the commit has returned: a call whose entry stays in
+    flight still holds its key while it delivers the sends it held, so a call that arrives meanwhile is refused at
+    once, starts no settle beside it, and the held send is delivered once."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
     chat.sender.gated_message_ids.add("m-held")
@@ -14565,8 +14548,7 @@ def test_a_call_whose_thread_dies_in_its_work_after_the_commit_lets_go_of_its_ke
 def test_a_recurrence_whose_chat_is_deleted_meanwhile_destroys_its_next_agent_answers_failed_and_drops_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: nothing is kept, so the key's next call creates a chat; an agent made after the delete goes
-    too."""
+    """Nothing is kept, so the key's next call creates a chat; an agent made after the delete goes too."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -14591,8 +14573,7 @@ def test_a_recurrence_whose_chat_is_deleted_meanwhile_destroys_its_next_agent_an
 def test_a_recurrence_the_chat_apps_stop_cuts_short_is_undone_keeps_no_answer_and_gives_its_caller_the_error(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: an undo the chat app's own stop caused stores no answer, so the caller's repeat starts the
-    recurrence."""
+    """An undo the chat app's own stop caused stores no answer, so the caller's repeat starts the recurrence."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -14624,8 +14605,8 @@ def test_a_recurrence_the_chat_apps_stop_cuts_short_is_undone_keeps_no_answer_an
 def test_a_recurrence_whose_undo_cannot_write_the_record_is_left_stuck_and_the_keys_next_call_finishes_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: an undo that cannot be finished leaves the call in flight, its callers are
-    answered ``failed`` and nothing is kept; the key's next call tries the undo again before anything else."""
+    """An undo that cannot be finished leaves the call in flight, its callers are answered ``failed`` and nothing is
+    kept; the key's next call tries the undo again before anything else."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -14663,9 +14644,9 @@ def test_a_recurrence_whose_undo_cannot_write_the_record_is_left_stuck_and_the_k
 def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_keeps_no_answer_so_a_repeat_runs_the_call_again(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: the call stays in flight, and its ``failed`` answer could not be written either,
-    so it is not remembered. The repeat's settle clears the call, and the repeat runs it again: mngr still refuses
-    the create, so it fails as the first did, and this time the answer is kept."""
+    """The call stays in flight, and its ``failed`` answer could not be written either, so it is not remembered. The
+    repeat's settle clears the call, and the repeat runs it again: mngr still refuses the create, so it fails as the
+    first did, and this time the answer is kept."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     pointer_store = chat.pointer_store
@@ -14697,9 +14678,9 @@ def test_a_recurrence_whose_undo_cannot_write_the_pointer_file_keeps_no_answer_s
 def test_a_recurrence_whose_call_cannot_take_what_its_stop_left_pending_fails_before_the_commit_and_is_undone(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.2 and 7.3: what the previous agent's stop left pending is written into the call in flight
-    right after the stop, and a write that fails there is a failure before the commit. Nothing is created, the chat
-    stays on its previous recurrence, and ``failed``, naming that step, is kept for a repeat."""
+    """What the previous agent's stop left pending is written into the call in flight right after the stop, and a write
+    that fails there is a failure before the commit. Nothing is created, the chat stays on its previous recurrence, and
+    ``failed``, naming that step, is kept for a repeat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.hold("stop", f"stop {_DIGEST_CHAT_NAME}")
@@ -14732,9 +14713,9 @@ def test_a_recurrence_whose_call_cannot_take_what_its_stop_left_pending_fails_be
 def test_a_recurrence_whose_commit_cannot_write_the_record_answers_started_and_the_keys_next_call_finishes_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: once the next agent has taken the opening message the recurrence has started.
-    What the commit could not write is finished by the settle of the key's next call, which is refused while it
-    cannot be, a repeat of the request included."""
+    """Once the next agent has taken the opening message the recurrence has started. What the commit could not write is
+    finished by the settle of the key's next call, which is refused while it cannot be, a repeat of the request
+    included."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -14766,8 +14747,8 @@ def test_a_recurrence_whose_commit_cannot_write_the_record_answers_started_and_t
 def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_be_written_is_settled_by_the_next_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a call that cannot be written down is refused ``unavailable``; when the pointer file cannot
-    be put back either, the key's next call clears it, keeps no answer for the refused call, and goes ahead."""
+    """A call that cannot be written down is refused ``unavailable``; when the pointer file cannot be put back either,
+    the key's next call clears it, keeps no answer for the refused call, and goes ahead."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore(is_refusing=True)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=1, record_store=record_store)
@@ -14794,8 +14775,8 @@ def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_b
 def test_a_recurrence_whose_chat_is_deleted_and_whose_next_agent_cannot_be_destroyed_keeps_the_key_until_it_is(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: an undo that cannot destroy the next agent removes nothing more; the key's next
-    call destroys it, and then finds no chat under the key, so it creates one."""
+    """An undo that cannot destroy the next agent removes nothing more; the key's next call destroys it, and then finds
+    no chat under the key, so it creates one."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.hold("create", "create ")
@@ -14824,9 +14805,9 @@ def test_a_recurrence_whose_chat_is_deleted_and_whose_next_agent_cannot_be_destr
 def test_a_key_whose_previous_agents_were_not_archived_takes_its_calls_and_archives_them_once_mngr_can(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: an archival a commit could not make is not kept, and holds no call. The key's next
-    call is taken in while the archival still fails, and the call that arrives once mngr archives again archives,
-    after its commit, every agent the record lists as ended that mngr still lists under another name."""
+    """An archival a commit could not make is not kept, and holds no call. The key's next call is taken in while the
+    archival still fails, and the call that arrives once mngr archives again archives, after its commit, every agent
+    the record lists as ended that mngr still lists under another name."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", " archived-")
@@ -14852,9 +14833,9 @@ def test_a_key_whose_previous_agents_were_not_archived_takes_its_calls_and_archi
 def test_an_archival_that_keeps_failing_holds_neither_the_keys_calls_nor_its_removal(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: an archival that is owed is not kept and holds nothing. Each commit closes the key's
-    entry though its previous agent could not be archived, so while mngr goes on refusing every archival each call
-    of the key is taken in and starts its recurrence, and the key can still be removed."""
+    """An archival that is owed is not kept and holds nothing. Each commit closes the key's entry though its previous
+    agent could not be archived, so while mngr goes on refusing every archival each call of the key is taken in and
+    starts its recurrence, and the key can still be removed."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", " archived-")
@@ -14878,10 +14859,10 @@ def test_an_archival_that_keeps_failing_holds_neither_the_keys_calls_nor_its_rem
 def test_a_settle_that_commits_a_call_after_its_chat_was_renamed_leaves_the_archived_previous_agent_as_it_is(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: an agent is archived under the name its entry on the record was closed with. A call
-    whose closing write failed stays in flight once its work after the commit has cleared the replacement off the
-    record, and the user renames the chat; the key's next call settles the call, and the previous agent, which the
-    commit archived before the rename, is not renamed again."""
+    """An agent is archived under the name its entry on the record was closed with. A call whose closing write failed
+    stays in flight once its work after the commit has cleared the replacement off the record, and the user renames the
+    chat; the key's next call settles the call, and the previous agent, which the commit archived before the rename, is
+    not renamed again."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
     try:
@@ -14904,8 +14885,8 @@ def test_a_settle_that_commits_a_call_after_its_chat_was_renamed_leaves_the_arch
 
 
 def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_is_still_owed_its_archival() -> None:
-    """Spec section 5.2, step 7: an agent the record lists as ended is owed its archival until mngr lists it under its
-    archival name and with its archival labels; the name alone does not make it archived."""
+    """An agent the record lists as ended is owed its archival until mngr lists it under its archival name and with its
+    archival labels; the name alone does not make it archived."""
     chat_id = ChatId("agent-first")
     ended = make_chat_agent_entry(1, chat_id, is_archived=True)
     record = ChatRecord(chat_id=chat_id, agents=(ended, make_chat_agent_entry(2, "agent-second", is_archived=False)))
@@ -14920,9 +14901,9 @@ def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_is_s
 def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_gets_them_by_mngr_label(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: an agent mngr lists under its archival name without its archival labels is given
-    them by ``mngr label``, since mngr renames nothing, and so sets no label, when an agent already has the name it is
-    given; the agent then stops being owed its archival."""
+    """An agent mngr lists under its archival name without its archival labels is given them by ``mngr label``, since
+    mngr renames nothing, and so sets no label, when an agent already has the name it is given; the agent then stops
+    being owed its archival."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", f"rename {chat.chat_id} archived-1-")
@@ -14975,9 +14956,9 @@ def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_gets
 def test_a_repeat_answered_from_the_pointer_file_is_answered_while_an_archival_its_key_owes_is_slow(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: only the call that holds the key archives the agents its chat ended that a commit
-    could not archive. A repeat of the key's last request, answered from the pointer file, holds nothing: while mngr
-    is slow to archive, it is answered at once and renames nothing."""
+    """Only the call that holds the key archives the agents its chat ended that a commit could not archive. A repeat of
+    the key's last request, answered from the pointer file, holds nothing: while mngr is slow to archive, it is
+    answered at once and renames nothing."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", " archived-")
@@ -15004,10 +14985,9 @@ def test_a_repeat_answered_from_the_pointer_file_is_answered_while_an_archival_i
 def test_a_call_whose_key_owes_an_archival_is_answered_while_it_is_slow_and_archives_with_its_work_after_the_commit(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, steps 7 and 8: the call that holds the key archives the agents its chat ended that an
-    earlier commit could not archive, with its work after the commit, so an archival that is slow delays no answer:
-    the call is answered at its commit while that archival is still under way, and archives the agent before it lets
-    go of the key."""
+    """The call that holds the key archives the agents its chat ended that an earlier commit could not archive, with
+    its work after the commit, so an archival that is slow delays no answer: the call is answered at its commit while
+    that archival is still under way, and archives the agent before it lets go of the key."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     archival_rename = f"rename {chat.chat_id} archived-1-"
@@ -15036,8 +15016,8 @@ def test_a_call_whose_key_owes_an_archival_is_answered_while_it_is_slow_and_arch
 def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: a rename mngr reports as failed may have happened all the same (one that ran out of time),
-    so the undo renames the previous agent back to the chat's name whatever the chat app thinks it is called."""
+    """A rename mngr reports as failed may have happened all the same (one that ran out of time), so the undo renames
+    the previous agent back to the chat's name whatever the chat app thinks it is called."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("aside", "recurrence-swap-")
@@ -15066,8 +15046,7 @@ def _admit_against(
 def test_a_call_whose_account_runs_on_a_lane_this_build_lacks_is_refused_account_unavailable(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: the next agent would run on an account the chat app cannot run, which waiting does not
-    cure."""
+    """The next agent would run on an account the chat app cannot run, which waiting does not cure."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     agent = chat.manager.get_agent_by_id(chat.chat_id)
@@ -15085,7 +15064,7 @@ def test_a_call_whose_account_runs_on_a_lane_this_build_lacks_is_refused_account
 def test_a_call_whose_chat_was_rebound_while_its_account_was_resolved_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.4: the next agent runs on the chat's account, and a rebind that lands meanwhile changed it."""
+    """The next agent runs on the chat's account, and a rebind that lands meanwhile changed it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     resolved_for = chat.manager.get_agent_by_id(chat.chat_id)
@@ -15106,8 +15085,8 @@ def test_a_call_whose_chat_was_rebound_while_its_account_was_resolved_is_refused
 def test_a_recurrence_whose_undo_cannot_destroy_the_next_agent_removes_nothing_more_and_stays_in_flight(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: the previous agent keeps its temporary name while the next one holds the chat's,
-    and the record and the key's entry still name the call, for the key's next call to finish."""
+    """The previous agent keeps its temporary name while the next one holds the chat's, and the record and the key's
+    entry still name the call, for the key's next call to finish."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("destroy", "destroy ")
@@ -15133,7 +15112,7 @@ def test_a_recurrence_whose_undo_cannot_destroy_the_next_agent_removes_nothing_m
 def test_a_recurrence_whose_pointer_file_cannot_be_written_is_refused_unavailable_with_nothing_touched(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a pointer file that cannot be written refuses the call before anything is touched."""
+    """A pointer file that cannot be written refuses the call before anything is touched."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=0)
 
@@ -15145,8 +15124,8 @@ def test_a_recurrence_whose_pointer_file_cannot_be_written_is_refused_unavailabl
 def test_a_recurrence_whose_record_cannot_be_written_is_refused_unavailable_and_its_pointer_file_put_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: the call is written down in the pointer file and then in the record; when the record
-    cannot be written, the pointer file is put back as it was and the call is refused."""
+    """The call is written down in the pointer file and then in the record; when the record cannot be written, the
+    pointer file is put back as it was and the call is refused."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster, tmp_path, monkeypatch, mngr, record_store=RefusingChatRecordStore(is_refusing=True)
@@ -15161,7 +15140,7 @@ def test_a_recurrence_whose_record_cannot_be_written_is_refused_unavailable_and_
 def test_a_recurrence_that_may_interrupt_replaces_a_chat_waiting_on_a_permission_request_and_says_so(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a recurrence blocked on a permission request is busy, and ``interrupt`` replaces it."""
+    """A recurrence blocked on a permission request is busy, and ``interrupt`` replaces it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, agent_state="WAITING")
     with chat.manager._lock:
@@ -15191,7 +15170,7 @@ def _windows_shown(shell: FakeShell) -> list[tuple[str, str | None]]:
 def test_a_keys_first_call_raises_its_chats_window_once(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 10.2: recurrence 1, which the call that creates the chat starts, raises the window too."""
+    """Recurrence 1, which the call that creates the chat starts, raises the window too."""
     mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
     reactor, shell = _reactor_over_one_client()
     manager, _store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr_binary, auto_open=reactor)
@@ -15214,8 +15193,7 @@ def _flush_once_owed(reactor: AutoOpenReactor, chat_id: ChatId) -> None:
 def test_each_later_call_of_a_key_raises_its_chats_window_again(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 10.2 and 15.1: the window is raised once for each recurrence, though the chat was shown
-    before."""
+    """The window is raised once for each recurrence, though the chat was shown before."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, shell = _reactor_over_one_client()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
@@ -15237,8 +15215,7 @@ def test_each_later_call_of_a_key_raises_its_chats_window_again(
 def test_a_call_that_starts_no_recurrence_and_a_users_handoff_raise_no_window(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
 ) -> None:
-    """Spec section 10.2: the window is raised after a commit, and only then; a switch inside a recurrence is no
-    commit of one."""
+    """The window is raised after a commit, and only then; a switch inside a recurrence is no commit of one."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, shell = _reactor_over_one_client()
     match ending:
@@ -15275,8 +15252,8 @@ def test_a_call_that_starts_no_recurrence_and_a_users_handoff_raise_no_window(
 def test_a_call_whose_closing_write_of_the_pointer_file_fails_still_raises_the_chats_window(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call_of_the_key: str
 ) -> None:
-    """Spec section 10.2: the recurrence has started once its agent has taken the opening message, whatever the
-    pointer file says, so its window is raised."""
+    """The recurrence has started once its agent has taken the opening message, whatever the pointer file says, so its
+    window is raised."""
     reactor, shell = _reactor_over_one_client()
     if call_of_the_key == "first":
         mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
@@ -15309,7 +15286,7 @@ def test_a_call_whose_closing_write_of_the_pointer_file_fails_still_raises_the_c
 def test_a_recurrence_is_owed_its_window_only_once_it_has_started(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 10.2: the window never opens on a run that has not begun, so it is asked for after the commit."""
+    """The window never opens on a run that has not begun, so it is asked for after the commit."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, shell = _reactor_over_one_client()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
@@ -15332,8 +15309,8 @@ def test_a_recurrence_is_owed_its_window_only_once_it_has_started(
 def test_a_commit_the_keys_next_call_finishes_asks_for_the_chats_window_as_it_finishes(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.3 and 10.2: asking for the window is a step of the commit, wherever the commit runs; here
-    the key's next call finishes it before its own create."""
+    """Asking for the window is a step of the commit, wherever the commit runs; here the key's next call finishes it
+    before its own create."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, _shell = _reactor_over_one_client()
     record_store = RefusingChatRecordStore()
@@ -15374,8 +15351,8 @@ def _has_settled_on_agents(store: ChatRecordStore, chat_id: ChatId, count: int) 
 def test_a_recurrences_switch_is_broadcast_with_the_divider_a_read_draws_and_a_handoff_inside_it_without_one(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 10.1: the event is fed both ways, live as the next agent is adopted and on a read of the chat,
-    and the two agree; a user's handoff inside the recurrence begins none."""
+    """The event is fed both ways, live as the next agent is adopted and on a read of the chat, and the two agree; a
+    user's handoff inside the recurrence begins none."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     state = build_test_state(agent_manager=chat.manager)
@@ -15537,9 +15514,9 @@ def _assert_the_switch_streamed_as_read(
 def test_an_open_stream_gets_a_recurrences_divider_before_the_first_event_of_its_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 10.1: a page streaming the chat while a recurrence starts gets the divider where a read of the
-    chat draws it, before the first event of the recurrence's agent, though that agent takes its opening message
-    before the switch to it is made."""
+    """A page streaming the chat while a recurrence starts gets the divider where a read of the chat draws it, before
+    the first event of the recurrence's agent, though that agent takes its opening message before the switch to it is
+    made."""
     mngr = write_scripted_mngr_binary(tmp_path)
     streamed_chat = _streamed_chat(broadcaster, tmp_path, monkeypatch, mngr)
     chat = streamed_chat.chat
@@ -15564,9 +15541,9 @@ def test_an_open_stream_gets_a_recurrences_divider_before_the_first_event_of_its
 def test_an_open_stream_gets_a_handoffs_chip_before_the_first_event_of_its_successor(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 10.1's rule for every switch: a page streaming the chat while a user's handoff runs gets the chip
-    where a read of the chat draws it, before the first event of the successor, though the successor writes to its
-    transcript before the switch to it is made."""
+    """As for every switch, a page streaming the chat while a user's handoff runs gets the chip where a read of the
+    chat draws it, before the first event of the successor, though the successor writes to its transcript before the
+    switch to it is made."""
     mngr = write_scripted_mngr_binary(tmp_path)
     streamed_chat = _streamed_chat(broadcaster, tmp_path, monkeypatch, mngr, is_keyed=False)
     chat = streamed_chat.chat
@@ -15593,8 +15570,8 @@ def test_an_open_stream_gets_a_handoffs_chip_before_the_first_event_of_its_succe
 def test_a_recurrence_undone_before_its_commit_streams_nothing_of_its_next_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: a call that fails before its commit leaves the chat on its previous recurrence, and a page
-    streaming the chat meanwhile is shown nothing of the next agent, as a read of the chat holds nothing of it."""
+    """A call that fails before its commit leaves the chat on its previous recurrence, and a page streaming the chat
+    meanwhile is shown nothing of the next agent, as a read of the chat holds nothing of it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     streamed_chat = _streamed_chat(
         broadcaster,
@@ -15682,8 +15659,8 @@ def test_reply_drafts_read_a_next_agent_only_once_the_chats_transcript_holds_it(
 def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: the recurrence begins when its agent takes the opening message, so the time of that
-    turn is the record's start of the next agent, the key's ``started_at`` and the time on the divider."""
+    """The recurrence begins when its agent takes the opening message, so the time of that turn is the record's start
+    of the next agent, the key's ``started_at`` and the time on the divider."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -15711,7 +15688,7 @@ def test_a_recurrence_begins_at_the_turn_its_next_agent_took_the_opening_message
 def test_a_keys_second_call_broadcasts_the_switch_into_recurrence_2_and_answers_with_that_events_id(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.1 and 10.1: the answer opens on the event the page draws the recurrence's divider on."""
+    """The answer opens on the event the page draws the recurrence's divider on."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     state = build_test_state(agent_manager=chat.manager)
@@ -15731,9 +15708,9 @@ def test_a_keys_second_call_broadcasts_the_switch_into_recurrence_2_and_answers_
 def test_taking_up_a_chat_stops_its_agent_creates_the_next_delivers_and_archives_with_no_rename_aside(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: the call goes on as in section 5.2, and the routine's agent, which does not hold the name the
-    next agent is created under, is not moved aside; the chat is entered as recurrence 1, so the answer is the
-    recurrence 2 that opens on the switch after it."""
+    """The call goes on as for a key that has a chat, and the routine's agent, which does not hold the name the next
+    agent is created under, is not moved aside; the chat is entered as recurrence 1, so the answer is the recurrence 2
+    that opens on the switch after it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(adopt_chat_id=chat.chat_id)
@@ -15757,8 +15734,8 @@ def test_taking_up_a_chat_stops_its_agent_creates_the_next_delivers_and_archives
 def test_a_chat_taken_up_is_the_keys_on_recurrence_2_and_its_record_closes_the_routines_agent_as_the_first(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.3, 11.1 and 11.2: the key points at the chat taken up, on the recurrence the call started, with
-    the answer kept for a repeat; the record closes the routine's agent and lists the next agent as starting fresh."""
+    """The key points at the chat taken up, on the recurrence the call started, with the answer kept for a repeat; the
+    record closes the routine's agent and lists the next agent as starting fresh."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(adopt_chat_id=chat.chat_id)
@@ -15787,8 +15764,8 @@ def test_a_chat_taken_up_is_the_keys_on_recurrence_2_and_its_record_closes_the_r
 def test_the_next_agent_of_a_chat_taken_up_is_created_from_the_recipe_as_the_first_agent_of_recurrence_2(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.3 and 11.3: the routine's agent carries no number, so the next agent is
-    stamped 2, under a recurrence id of its own, from the recipe's template and labels."""
+    """The routine's agent carries no number, so the next agent is stamped 2, under a recurrence id of its own, from
+    the recipe's template and labels."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(labels={"routine": _ROUTINE_ID, "workspace": "ws-1"}, adopt_chat_id=chat.chat_id)
@@ -15815,8 +15792,8 @@ def test_the_next_agent_of_a_chat_taken_up_is_created_from_the_recipe_as_the_fir
 def test_the_next_agent_of_a_chat_taken_up_is_named_after_the_chats_title_and_not_the_recipes(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.1 and 5.3: the title is the chat's, which its agent's ``display_name`` carries, and a recipe's
-    title is used only when the call creates the chat."""
+    """The title is the chat's, which its agent's ``display_name`` carries, and a recipe's title is used only when the
+    call creates the chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -15836,8 +15813,8 @@ def test_the_next_agent_of_a_chat_taken_up_is_named_after_the_chats_title_and_no
 def test_a_chat_taken_up_whose_title_another_chat_holds_is_given_the_first_free_number_which_renames_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: the next agent is named after the chat's title, and when another agent
-    holds that name the chat app adds the first free number, as it does when a call creates a chat."""
+    """The next agent is named after the chat's title, and when another agent holds that name the chat app adds the
+    first free number, as it does when a call creates a chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     seed_agent_state(
@@ -15858,8 +15835,8 @@ def test_a_chat_taken_up_whose_title_another_chat_holds_is_given_the_first_free_
 def test_a_chat_taken_up_whose_agent_holds_its_titles_name_moves_that_agent_aside_and_adds_no_number(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 4: the next agent is created under the name the routine's agent holds, which is renamed
-    aside first; its own names do not count against the title."""
+    """The next agent is created under the name the routine's agent holds, which is renamed aside first; its own names
+    do not count against the title."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, name="Daily-news")
     try:
@@ -15878,8 +15855,8 @@ def test_a_chat_taken_up_whose_agent_holds_its_titles_name_moves_that_agent_asid
 def test_while_a_chat_is_taken_up_the_key_holds_it_on_recurrence_1_with_the_call_in_flight_and_so_does_its_record(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: the chat is entered under the key as recurrence 1 and the call goes on as in section 5.2,
-    which writes it down in the pointer file and then in the record before anything is touched."""
+    """The chat is entered under the key as recurrence 1 and the call goes on as for a key that has a chat, which
+    writes it down in the pointer file and then in the record before anything is touched."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(adopt_chat_id=chat.chat_id)
@@ -15910,9 +15887,8 @@ def test_while_a_chat_is_taken_up_the_key_holds_it_on_recurrence_1_with_the_call
 def test_a_chat_taken_up_whose_agents_carry_numbers_continues_from_the_highest_one_mngr_lists(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: a chat whose key was removed is entered on the highest number among its agents mngr
-    still lists, and its next agent is numbered one above it; a member mngr no longer lists, and another chat's
-    agent, count for nothing."""
+    """A chat whose key was removed is entered on the highest number among its agents mngr still lists, and its next
+    agent is numbered one above it; a member mngr no longer lists, and another chat's agent, count for nothing."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     unlisted_id, active_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
@@ -15962,7 +15938,7 @@ def test_a_chat_taken_up_whose_agents_carry_numbers_continues_from_the_highest_o
 def test_a_room_named_to_take_up_is_refused_not_adoptable(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: only an agent's chat may be taken up, and waiting does not make a room one."""
+    """Only an agent's chat may be taken up, and waiting does not make a room one."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, harness=HarnessType.ROOM)
 
@@ -15974,7 +15950,7 @@ def test_a_room_named_to_take_up_is_refused_not_adoptable(
 def test_the_main_chat_named_to_take_up_is_refused_not_adoptable(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: the main chat is the user's, and is not taken up."""
+    """The main chat is the user's, and is not taken up."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     assert chat.manager.make_main_chat(chat.chat_id)
@@ -15987,7 +15963,7 @@ def test_the_main_chat_named_to_take_up_is_refused_not_adoptable(
 def test_a_chat_another_key_points_at_named_to_take_up_is_refused_not_adoptable(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: a chat is recurring under one key at most."""
+    """A chat is recurring under one key at most."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(
         broadcaster, tmp_path, monkeypatch, mngr, other_key=RecurringChatKey("routine:evening-digest")
@@ -16001,7 +15977,7 @@ def test_a_chat_another_key_points_at_named_to_take_up_is_refused_not_adoptable(
 def test_an_archived_members_id_named_to_take_up_is_refused_not_adoptable(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: an id the chat app knows, but does not list as a chat, names no chat that may be taken up."""
+    """An id the chat app knows, but does not list as a chat, names no chat that may be taken up."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     archived_id, active_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
@@ -16028,8 +16004,7 @@ def test_an_archived_members_id_named_to_take_up_is_refused_not_adoptable(
 def test_a_chat_in_a_switch_named_to_take_up_is_refused_converging_even_when_the_call_may_interrupt(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: str
 ) -> None:
-    """Spec section 5.3: waiting cures a switch, so the routine asks again and keeps its chat,
-    as section 6.1 refuses any chat in a switch."""
+    """Waiting cures a switch, so the routine asks again and keeps its chat, refused as any chat in a switch is."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     entry = make_chat_agent_entry(1, chat.chat_id, is_archived=False, account_id=chat.account_id)
@@ -16067,8 +16042,8 @@ def test_a_chat_in_a_switch_named_to_take_up_is_refused_converging_even_when_the
 def test_a_chat_named_to_take_up_is_refused_for_what_it_is_before_what_it_is_doing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    """Spec section 6.1: when several reasons hold, what the chat is comes first, then what it is doing; a room named
-    to take up is not_adoptable rather than room."""
+    """When several reasons hold, what the chat is comes first, then what it is doing; a room named to take up is
+    not_adoptable rather than room."""
     mngr = write_scripted_mngr_binary(tmp_path)
     if case == "room-that-is-the-main-chat":
         chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, harness=HarnessType.ROOM)
@@ -16098,7 +16073,7 @@ def test_a_chat_named_to_take_up_is_refused_for_what_it_is_before_what_it_is_doi
 def test_a_working_chat_named_to_take_up_is_refused_busy_when_the_call_may_not_interrupt_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: a chat taken up is checked as any chat a call replaces the agent of."""
+    """A chat taken up is checked as any chat a call replaces the agent of."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
 
@@ -16110,7 +16085,7 @@ def test_a_working_chat_named_to_take_up_is_refused_busy_when_the_call_may_not_i
 def test_a_working_chat_named_to_take_up_by_a_call_that_may_interrupt_it_is_replaced_and_the_answer_says_so(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.1: with ``interrupt`` the routine's busy run is stopped and its chat taken up."""
+    """With ``interrupt`` the routine's busy run is stopped and its chat taken up."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, activity_state=ActivityState.THINKING)
     try:
@@ -16127,7 +16102,7 @@ def test_a_working_chat_named_to_take_up_by_a_call_that_may_interrupt_it_is_repl
 def test_a_chat_named_to_take_up_whose_agents_account_was_signed_out_is_refused_signed_out(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.4: the next agent runs on the account the chat is on, and the chat app does not fall back."""
+    """The next agent runs on the account the chat is on, and the chat app does not fall back."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, is_account_labelled=True)
     delete_account(chat.account_id)
@@ -16141,8 +16116,8 @@ def test_a_chat_named_to_take_up_whose_agents_account_was_signed_out_is_refused_
 def test_a_call_naming_no_chat_at_all_to_take_up_creates_the_keys_chat_on_recurrence_1(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: a routine passes whatever its state remembers, and a stale id must not fail the run; the
-    argument is ignored and the call creates a chat, as in section 5.1."""
+    """A routine passes whatever its state remembers, and a stale id must not fail the run; the argument is ignored and
+    the call creates a chat, as for a key that has no chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     gone_id = ChatId(f"agent-{uuid4().hex}")
@@ -16160,7 +16135,7 @@ def test_a_call_naming_no_chat_at_all_to_take_up_creates_the_keys_chat_on_recurr
 def test_a_call_naming_a_chat_to_take_up_for_a_key_that_has_one_replaces_the_keys_chat_and_leaves_the_other(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: the argument applies only when the key has no chat."""
+    """The argument applies only when the key has no chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     other_id = ChatId(f"agent-{uuid4().hex}")
@@ -16185,9 +16160,9 @@ def test_a_call_naming_a_chat_to_take_up_for_a_key_that_has_one_replaces_the_key
 def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_key_on_recurrence_1(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.3 and 6.2: the routine's agent is stopped under its own name and not archived, the chat stays
-    under the key on the recurrence it was entered as with ``failed`` kept, and the next call, which names no chat,
-    stops that agent again and replaces it, naming its next agent after the chat's title."""
+    """The routine's agent is stopped under its own name and not archived, the chat stays under the key on the
+    recurrence it was entered as with ``failed`` kept, and the next call, which names no chat, stops that agent again
+    and replaces it, naming its next agent after the chat's title."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(adopt_chat_id=chat.chat_id)
@@ -16219,7 +16194,7 @@ def test_a_take_up_whose_next_agent_cannot_be_created_keeps_the_chat_under_the_k
 def test_a_failed_take_up_that_moved_the_routines_agent_aside_renames_it_back_to_its_own_name(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: the undo renames the previous agent back to the name that agent had."""
+    """The undo renames the previous agent back to the name that agent had."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr, name="Daily-news")
     mngr.refuse("create", "create ")
@@ -16238,8 +16213,8 @@ def test_a_failed_take_up_that_moved_the_routines_agent_aside_renames_it_back_to
 def test_a_take_up_the_chat_apps_stop_cuts_short_keeps_no_answer_and_its_repeat_after_a_restart_replaces_the_chat(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: an undo the chat app's own stop caused stores no answer; the chat stays
-    under the key on recurrence 1, so the caller's repeat replaces it."""
+    """An undo the chat app's own stop caused stores no answer; the chat stays under the key on recurrence 1, so the
+    caller's repeat replaces it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call(adopt_chat_id=chat.chat_id)
@@ -16290,9 +16265,8 @@ def test_a_take_up_the_chat_apps_stop_cuts_short_keeps_no_answer_and_its_repeat_
 def test_a_call_whose_chat_to_take_up_went_away_while_its_account_was_resolved_is_refused_converging(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: the account was resolved for the chat the call named, which mngr no longer lists by the time
-    the call is taken in; the call is asked again, and then finds no chat and creates one on an account checked for
-    that."""
+    """The account was resolved for the chat the call named, which mngr no longer lists by the time the call is taken
+    in; the call is asked again, and then finds no chat and creates one on an account checked for that."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     resolved_for = chat.manager.get_agent_by_id(chat.chat_id)
@@ -16311,9 +16285,9 @@ def test_a_call_whose_chat_to_take_up_went_away_while_its_account_was_resolved_i
 def test_a_chat_only_its_record_names_named_to_take_up_is_refused_not_adoptable_and_creates_no_chat(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: whether a named chat is gone is decided on the chat app's own view, which holds its records;
-    a chat whose agents mngr no longer lists is known, so it is no chat to create in its place, and it is not listed,
-    so it may not be taken up."""
+    """Whether a named chat is gone is decided on the chat app's own view, which holds its records; a chat whose agents
+    mngr no longer lists is known, so it is no chat to create in its place, and it is not listed, so it may not be
+    taken up."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _chat_to_take_up(broadcaster, tmp_path, monkeypatch, mngr)
     recorded_id = ChatId(f"agent-{uuid4().hex}")
@@ -16411,10 +16385,9 @@ _ACTIVE_AGENT_GONE_LISTINGS: Final[dict[str, Callable[[Path], Callable[[ChatId],
 def test_a_call_for_a_key_whose_chat_is_gone_drops_its_entry_and_creates_a_chat_on_recurrence_1(
     listing: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: once a fresh listing does not show the agent the key's chat runs on, the key points at
-    nothing, whether or not other agents of the chat are listed: a recurring chat keeps no settings of its own, so
-    with its active agent gone there is no chat to go on with. The call is a key's first, and the old chat is left
-    as it is."""
+    """Once a fresh listing does not show the agent the key's chat runs on, the key points at nothing, whether or not
+    other agents of the chat are listed: a recurring chat keeps no settings of its own, so with its active agent gone
+    there is no chat to go on with. The call is a key's first, and the old chat is left as it is."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store, gone_chat_id = _key_whose_chat_is_gone(
         broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_ACTIVE_AGENT_GONE_LISTINGS[listing](tmp_path)
@@ -16496,8 +16469,8 @@ def test_a_call_whose_chats_agent_the_chat_app_does_not_track_is_told_to_ask_aga
 def test_a_repeat_of_a_started_call_whose_agent_mngr_lists_but_the_chat_app_does_not_track_gets_the_answer_it_got(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: only the chat app's view lags mngr, which lists the agent the call started, so a repeat gets
-    the answer the call got, from what the key keeps of it, names included, and starts nothing."""
+    """Only the chat app's view lags mngr, which lists the agent the call started, so a repeat gets the answer the call
+    got, from what the key keeps of it, names included, and starts nothing."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     listing: list[AgentInfo] = []
     manager, store = _recurrence_manager(
@@ -16526,8 +16499,8 @@ def test_a_repeat_of_a_started_call_whose_agent_mngr_lists_but_the_chat_app_does
 def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_nothing_and_drops_the_entry(
     listing: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: a repeat starts nothing, and its caller hears
-    that the chat its run started in is gone; the next request creates a chat."""
+    """A repeat starts nothing, and its caller hears that the chat its run started in is gone; the next request creates
+    a chat."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store, gone_chat_id = _key_whose_chat_is_gone(
         broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_ACTIVE_AGENT_GONE_LISTINGS[listing](tmp_path)
@@ -16544,9 +16517,8 @@ def test_a_repeat_of_the_last_request_of_a_key_whose_chat_is_gone_fails_stores_n
 def test_a_repeat_whose_kept_answer_has_no_names_while_the_chat_app_does_not_track_its_listed_agent_is_told_to_ask_again(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: a chat that is not gone keeps its key. A started answer kept with no names has none to be
-    given under while the chat app does not track the agent mngr lists, so the caller asks again, and is not told
-    the call failed."""
+    """A chat that is not gone keeps its key. A started answer kept with no names has none to be given under while the
+    chat app does not track the agent mngr lists, so the caller asks again, and is not told the call failed."""
     mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
     manager, store, _chat_id = _key_whose_chat_is_gone(
         broadcaster, tmp_path, monkeypatch, mngr_binary, listing_of=_listing_of_the_chats_own_agent(tmp_path)
@@ -16608,7 +16580,7 @@ def test_removing_a_key_while_this_process_runs_a_call_for_it_is_refused_converg
 def test_removing_a_key_whose_undo_is_stuck_is_refused_converging_and_keeps_the_entry(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: what is left to undo is the key's next call's to finish."""
+    """What is left to undo is the key's next call's to finish."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, _call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     entry_before = chat.pointer_store.read().chats[_DIGEST_KEY]
@@ -16624,7 +16596,7 @@ def test_removing_a_key_whose_undo_is_stuck_is_refused_converging_and_keeps_the_
 def test_deleting_a_recurring_chat_drops_its_key_so_the_next_call_creates_a_chat_on_recurrence_1(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: the chat app drops the key's entry as part of deleting the chat."""
+    """The chat app drops the key's entry as part of deleting the chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -16642,8 +16614,8 @@ def test_deleting_a_recurring_chat_drops_its_key_so_the_next_call_creates_a_chat
 def test_deleting_a_recurring_chat_whose_undo_is_stuck_drops_the_undo_with_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: what is left to undo was the deleted chat's, so the key's next call, which creates a chat,
-    touches none of its agents."""
+    """What is left to undo was the deleted chat's, so the key's next call, which creates a chat, touches none of its
+    agents."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, _call, _failed_answer = _recurring_chat_with_a_stuck_undo(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.stop_refusing("back")
@@ -16662,8 +16634,7 @@ def test_deleting_a_recurring_chat_whose_undo_is_stuck_drops_the_undo_with_the_k
 def test_a_recurring_chat_cannot_be_made_the_main_chat(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.3: the chat app keeps the main chat awake, and a recurring chat is the first the memory guard
-    is told to take."""
+    """The chat app keeps the main chat awake, and a recurring chat is the first the memory guard is told to take."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     chat.manager.note_agent_list_known()
@@ -16679,8 +16650,7 @@ def test_a_recurring_chat_cannot_be_made_the_main_chat(
 def test_a_keys_first_chat_while_it_is_created_cannot_be_made_the_main_chat(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.3: the chat is listed as any chat being created is, and is recurring from its
-    first moment."""
+    """The chat is listed as any chat being created is, and is recurring from its first moment."""
     mngr = write_scripted_mngr_binary(tmp_path)
     manager, store = _recurrence_manager(broadcaster, tmp_path, monkeypatch, mngr.binary)
     mngr.hold("create", "create ")
@@ -16702,7 +16672,7 @@ def test_a_keys_first_chat_while_it_is_created_cannot_be_made_the_main_chat(
 def test_when_the_main_chat_is_gone_the_chat_app_does_not_choose_a_recurring_chat_in_its_place(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.3: the chat app passes over recurring chats as it passes over a chat another agent started."""
+    """The chat app passes over recurring chats as it passes over a chat another agent started."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     ordinary_id = ChatId(f"agent-{uuid4().hex}")
@@ -16741,8 +16711,8 @@ def _runner_ending_log(tmp_path: Path, mngr: ScriptedMngr) -> _RunnerEndingLog:
 def test_a_recurrence_ends_the_chats_runners_before_and_after_it_stops_the_previous_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 3: the chat's background tasks are ended before the stop, so none reports into the
-    next recurrence, and again after it, for one started in between; all before the previous agent is moved aside."""
+    """The chat's background tasks are ended before the stop, so none reports into the next recurrence, and again after
+    it, for one started in between; all before the previous agent is moved aside."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster, tmp_path, monkeypatch, mngr, background_tasks=_runner_ending_log(tmp_path, mngr)
@@ -16765,8 +16735,8 @@ def test_a_recurrence_ends_the_chats_runners_before_and_after_it_stops_the_previ
 def test_a_recurrence_whose_runners_cannot_be_ended_fails_naming_that_step_is_undone_and_the_next_call_goes_ahead(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_after_the_stop: bool
 ) -> None:
-    """Spec section 6.2: a runner that may still run would report into the next recurrence, so the call fails, is
-    undone, and the chat stays on its previous recurrence, stopped once the stop has run."""
+    """A runner that may still run would report into the next recurrence, so the call fails, is undone, and the chat
+    stays on its previous recurrence, stopped once the stop has run."""
     mngr = write_scripted_mngr_binary(tmp_path)
     runners = _runner_ending_log(tmp_path, mngr)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, background_tasks=runners)
@@ -16811,8 +16781,8 @@ _HELD_REPORT_TEXT: Final[str] = (
 def test_a_background_tasks_report_held_during_a_recurrence_reaches_no_agent_and_a_message_held_beside_it_does(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: a report held during the call is the previous recurrence's task's, so the commit's
-    delivery of the held sends drops it; a person's message held beside it reaches the next agent."""
+    """A report held during the call is the previous recurrence's task's, so the commit's delivery of the held sends
+    drops it; a person's message held beside it reaches the next agent."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.hold("create", "create ")
@@ -16837,8 +16807,8 @@ def test_a_background_tasks_report_held_during_a_recurrence_reaches_no_agent_and
 def test_a_background_tasks_report_held_during_a_recurrence_that_fails_reaches_the_previous_agent_with_the_rest(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.2 and 7.3: the chat stays on its previous recurrence, whose task the report is, so the undo
-    hands it to the previous agent with the message held beside it, in the order they came."""
+    """The chat stays on its previous recurrence, whose task the report is, so the undo hands it to the previous agent
+    with the message held beside it, in the order they came."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("cause", "create ")
@@ -16869,9 +16839,9 @@ def _seed_worker(manager: AgentManager, lead_id: str) -> tuple[str, str]:
 def test_after_a_recurrence_the_workers_its_previous_agents_launched_are_stopped_deepest_first_after_the_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.2, step 8, and 7.3: the workers whose lead is an archived agent of the chat are stopped,
-    each after the workers it launched, once the call is answered and after the held sends and the window; a
-    worker another chat's agent launched is left alone."""
+    """The workers whose lead is an archived agent of the chat are stopped, each after the workers it launched, once
+    the call is answered and after the held sends and the window; a worker another chat's agent launched is left
+    alone."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, _shell = _reactor_over_one_client()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
@@ -16907,8 +16877,8 @@ def test_after_a_recurrence_the_workers_its_previous_agents_launched_are_stopped
 def test_a_worker_whose_stop_fails_after_a_recurrence_is_logged_and_the_rest_of_the_work_goes_on(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
 ) -> None:
-    """Spec section 5.2, step 8: nothing after the commit can fail the call; a worker mngr will not stop is logged,
-    and the workers after it are still stopped, and pruning still runs."""
+    """Nothing after the commit can fail the call; a worker mngr will not stop is logged, and the workers after it are
+    still stopped, and pruning still runs."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
     worker_id, worker = _seed_worker(chat.manager, chat.chat_id)
@@ -16973,8 +16943,8 @@ def _hand_off_inside_the_recurrence(chat: _RecurringChat) -> str:
 def test_a_recurrence_notes_the_permission_requests_every_agent_of_the_previous_recurrence_left_pending(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: a request filed by an agent the user then handed off inside the recurrence is the
-    recurrence's too, and is known only once that agent's transcript is read, which the commit does first."""
+    """A request filed by an agent the user then handed off inside the recurrence is the recurrence's too, and is known
+    only once that agent's transcript is read, which the commit does first."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     transcripts = _watch_transcripts_with_pending_requests(chat)
@@ -17004,8 +16974,8 @@ def _read_secret_requests_from(chat: _RecurringChat) -> SecretRequestStore:
 def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_is_stopped_and_none_filed_after(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: the secret requests noted are those pending once the previous agent is stopped; a request
-    the next agent files before the commit is its own, and is not dropped later."""
+    """The secret requests noted are those pending once the previous agent is stopped; a request the next agent files
+    before the commit is its own, and is not dropped later."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     secret_requests = _read_secret_requests_from(chat)
@@ -17029,10 +16999,9 @@ def test_a_recurrence_notes_the_secret_requests_pending_once_its_previous_agent_
 def test_a_recurrence_writes_what_was_pending_at_the_stop_into_its_call_and_its_commit_notes_that_and_nothing_else(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: what a commit abandons is decided when the previous agent is stopped. The previous
-    recurrence's pending permission requests and the chat's pending secret requests are written into the call in
-    flight then, and the commit notes exactly those: a request the chat app learns of after the stop is not
-    abandoned."""
+    """What a commit abandons is decided when the previous agent is stopped. The previous recurrence's pending
+    permission requests and the chat's pending secret requests are written into the call in flight then, and the commit
+    notes exactly those: a request the chat app learns of after the stop is not abandoned."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     secret_requests = _read_secret_requests_from(chat)
@@ -17062,9 +17031,9 @@ def test_a_recurrence_writes_what_was_pending_at_the_stop_into_its_call_and_its_
 def test_the_requests_a_commit_that_could_not_write_the_record_abandons_are_noted_at_once_and_stay_noted(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: the recurrence has started, so the requests its call abandons are in the key's list from
-    then on, though the commit is unfinished and the entry in flight: a late answer must not reach the new agent
-    while the commit waits. The settle of the key's next call, which finishes the commit, leaves them listed once."""
+    """The recurrence has started, so the requests its call abandons are in the key's list from then on, though the
+    commit is unfinished and the entry in flight: a late answer must not reach the new agent while the commit waits.
+    The settle of the key's next call, which finishes the commit, leaves them listed once."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -17092,8 +17061,8 @@ def test_the_requests_a_commit_that_could_not_write_the_record_abandons_are_note
 def test_a_commit_that_could_not_write_the_record_is_finished_with_the_time_its_agent_took_the_opening_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: the key's next call finishes the commit, and the record's start of the next agent,
-    which the divider shows, is when that agent took its opening message, not when the commit was finished."""
+    """The key's next call finishes the commit, and the record's start of the next agent, which the divider shows, is
+    when that agent took its opening message, not when the commit was finished."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -17128,9 +17097,9 @@ def _permission_answer(request_id: str) -> str:
 def test_a_late_answer_held_during_the_recurrence_that_abandons_its_request_is_dropped_where_the_held_sends_go(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: the user answers while the call that replaces the asking run is in flight; the answer is
-    held, the commit notes the request as abandoned, and the handover of the held sends drops the answer, which
-    reaches no agent, and lets the request leave the list. A message held beside it is delivered."""
+    """The user answers while the call that replaces the asking run is in flight; the answer is held, the commit notes
+    the request as abandoned, and the handover of the held sends drops the answer, which reaches no agent, and lets the
+    request leave the list. A message held beside it is delivered."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     request_id = f"perm-{uuid4().hex}"
@@ -17158,8 +17127,8 @@ def test_a_late_answer_held_during_the_recurrence_that_abandons_its_request_is_d
 def test_the_answer_to_a_request_left_pending_across_a_users_handoff_reaches_the_agent_the_chat_moved_to(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_keyed: bool
 ) -> None:
-    """Spec section 7.3: a switch the user makes, in any chat and inside a recurrence too, abandons no request; the
-    answer, held while the chat moves, follows it to the next agent as in any switch."""
+    """A switch the user makes, in any chat and inside a recurrence too, abandons no request; the answer, held while
+    the chat moves, follows it to the next agent as in any switch."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, is_keyed=is_keyed)
     mngr.hold("create", "create ")
@@ -17193,8 +17162,8 @@ def _keyed_entry(chat_id: ChatId) -> RecurringChatEntry:
 def test_the_idle_recurring_chats_are_the_keyed_chats_whose_status_the_chat_list_reports_as_idle(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Spec section 8.1: "idle" is the chat's status word as every chat's status is answered, trusted as it is; a
-    working, background, attention, stopped or converging chat is not idle, and the set holds no ordinary chat."""
+    """A chat is idle when its status word is "idle", as every chat's status is answered, trusted as it is; a working,
+    background, attention, stopped or converging chat is not idle, and the set holds no ordinary chat."""
     idle, working, background, attention, stopped, converging, ordinary = (
         ChatId(f"agent-{uuid4().hex}") for _ in range(7)
     )
@@ -17238,8 +17207,8 @@ def test_the_idle_recurring_chats_are_the_keyed_chats_whose_status_the_chat_list
 
 
 def test_the_manager_gives_its_prioritizer_the_idle_recurring_chats(broadcaster: WebSocketBroadcaster) -> None:
-    """Spec section 8.1: the prioritizer reads the idle recurring chats from the manager on each pass. Its pass reads
-    pids from the workspace's registry and writes ``/proc``, so the wiring is pinned as the writer's is above."""
+    """The prioritizer reads the idle recurring chats from the manager on each pass. Its pass reads pids from the
+    workspace's registry and writes ``/proc``, so the wiring is pinned rather than run."""
     manager = AgentManager.build(broadcaster)
     try:
         assert manager._oom_prioritizer._list_idle_recurring_chat_ids == manager.list_idle_recurring_chat_ids
@@ -17250,9 +17219,9 @@ def test_the_manager_gives_its_prioritizer_the_idle_recurring_chats(broadcaster:
 def test_with_one_ended_recurrence_kept_the_third_recurrence_prunes_the_first_after_its_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
 ) -> None:
-    """Spec sections 9.1 and 9.2: with a finite K, pruning destroys, in one command and once the call is answered,
-    the agents of every recurrence older than the K most recent ended ones; the record keeps their entries, and the
-    transcript passes over them without logging it."""
+    """With a finite K, pruning destroys, in one command and once the call is answered, the agents of every recurrence
+    older than the K most recent ended ones; the record keeps their entries, and the transcript passes over them
+    without logging it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=1)
     try:
@@ -17282,7 +17251,7 @@ def test_with_one_ended_recurrence_kept_the_third_recurrence_prunes_the_first_af
 def test_with_every_recurrence_kept_no_recurrence_is_pruned(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 9.1: the chat app's K, as released, keeps every recurrence, as an archived agent."""
+    """The chat app's K, as released, keeps every recurrence, as an archived agent."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -17301,8 +17270,8 @@ def test_with_every_recurrence_kept_no_recurrence_is_pruned(
 def test_a_prune_whose_destroy_fails_is_logged_and_fails_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
 ) -> None:
-    """Spec section 9.2: a failure in pruning is logged and fails nothing; the agent mngr would not destroy stays
-    listed, and the key's next call starts its recurrence."""
+    """A failure in pruning is logged and fails nothing; the agent mngr would not destroy stays listed, and the key's
+    next call starts its recurrence."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
     mngr.refuse("prune", "destroy ")
@@ -17328,9 +17297,8 @@ def test_a_prune_whose_destroy_fails_is_logged_and_fails_nothing(
 def test_a_message_held_during_a_recurrence_that_carries_a_report_beside_a_persons_words_reaches_the_next_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: only a held send that is wholly a task's report is the previous recurrence's; one that
-    carries a person's words beside a report, as a queue flushed into one message does, is the person's, and the
-    commit delivers it."""
+    """Only a held send that is wholly a task's report is the previous recurrence's; one that carries a person's words
+    beside a report, as a queue flushed into one message does, is the person's, and the commit delivers it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.hold("create", "create ")
@@ -17354,9 +17322,9 @@ def test_a_message_held_during_a_recurrence_that_carries_a_report_beside_a_perso
 def test_when_mngr_cannot_be_started_after_a_commit_the_workers_step_is_logged_and_pruning_still_runs(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
 ) -> None:
-    """Spec section 5.2, step 8: none of the work after the commit can fail the call, and a step that fails is
-    logged and the next still runs; here mngr stops being runnable once the held sends are on their way, so the
-    workers' stop cannot even be started, and pruning is still tried, and logged too."""
+    """None of the work after the commit can fail the call, and a step that fails is logged and the next still runs;
+    here mngr stops being runnable once the held sends are on their way, so the workers' stop cannot even be started,
+    and pruning is still tried, and logged too."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
     worker_id, _worker = _seed_worker(chat.manager, chat.chat_id)
@@ -17443,19 +17411,18 @@ def _call_left_in_flight(
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
-    the previous one, closed, when ``is_next_agent_on_record``; the previous agent under
-    ``previous_name``; and the next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are
-    None. The record's replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The
-    manager is built with mngr listing exactly these agents, or failing to list them when
-    ``is_first_listing_failed``, raising windows through ``auto_open`` when it is given, and is not started. Other
-    chats' records and agents are there beside them when given. The manager is a secondary chat app when
-    ``is_secondary``. When ``taken_up_at_recurrence`` is given, the call took the chat up instead (spec section 5.3):
-    a routine's chat whose agent carries that number, entered under the key on it, whose next agent is named after
-    the chat's title. The manager stamps chats as messaged in ``message_stamps`` when it is given. The call wrote
-    ``abandoned_requests`` down as pending when it stopped the previous agent. The records are kept in
-    ``record_store`` when it is given, and mngr does not list the previous agent unless ``is_previous_agent_listed``.
-    The record lists the previous agent as ended, and not the next one, when ``is_previous_entry_closed``: a commit
-    closed its entry and could not append the next."""
+    the previous one, closed, when ``is_next_agent_on_record``; the previous agent under ``previous_name``; and the
+    next agent listed by mngr with ``next_agent_events`` as its transcript, unless they are None. The record's
+    replacement holds ``held_sends``, and the call says whether it stopped a busy recurrence. The manager is built with
+    mngr listing exactly these agents, or failing to list them when ``is_first_listing_failed``, raising windows
+    through ``auto_open`` when it is given, and is not started. Other chats' records and agents are there beside them
+    when given. The manager is a secondary chat app when ``is_secondary``. When ``taken_up_at_recurrence`` is given,
+    the call took the chat up instead: a routine's chat whose agent carries that number, entered under the key on it,
+    whose next agent is named after the chat's title. The manager stamps chats as messaged in ``message_stamps`` when
+    it is given. The call wrote ``abandoned_requests`` down as pending when it stopped the previous agent. The records
+    are kept in ``record_store`` when it is given, and mngr does not list the previous agent unless
+    ``is_previous_agent_listed``. The record lists the previous agent as ended, and not the next one, when
+    ``is_previous_entry_closed``: a commit closed its entry and could not append the next."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -17664,9 +17631,8 @@ def _wait_until_the_record_carries_no_replacement(store: ChatRecordStore, chat_i
 def test_a_restart_that_finds_a_call_only_the_file_names_clears_it_with_no_mngr_command_and_keeps_no_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.4 and 6.3: the call was cut short before it was written into the record, so nothing was done.
-    It is cleared, and an undo the restart caused stores no answer, so a repeat of the request starts the
-    recurrence."""
+    """The call was cut short before it was written into the record, so nothing was done. It is cleared, and an undo
+    the restart caused stores no answer, so a repeat of the request starts the recurrence."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, is_call_on_record=False)
     try:
@@ -17691,9 +17657,9 @@ def _held_send(message_id: str) -> HeldSend:
 def test_a_restart_that_finds_no_next_agent_clears_the_record_then_the_file_and_hands_the_held_sends_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 1: the call is undone. Its next agent, which mngr does not list, is destroyed by its id
-    all the same, since a create may have made it. The chat keeps its record, of its one agent, with no replacement
-    in progress, and what the call held goes to the agent the chat stays on."""
+    """The call is undone. Its next agent, which mngr does not list, is destroyed by its id all the same, since a
+    create may have made it. The chat keeps its record, of its one agent, with no replacement in progress, and what the
+    call held goes to the agent the chat stays on."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, held_sends=(_held_send("m-held"),))
     try:
@@ -17711,8 +17677,8 @@ def test_a_restart_that_finds_no_next_agent_clears_the_record_then_the_file_and_
 def test_a_restart_that_finds_the_previous_agent_under_its_temporary_name_renames_it_back_then_clears_the_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 1: the previous agent was renamed aside, and gets back the name it had,
-    which the record's replacement names, once the next agent is destroyed by its id; then the call is cleared."""
+    """The previous agent was renamed aside, and gets back the name it had, which the record's replacement names, once
+    the next agent is destroyed by its id; then the call is cleared."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID))
     try:
@@ -17731,8 +17697,8 @@ def test_a_restart_that_finds_the_previous_agent_under_its_temporary_name_rename
 def test_a_restart_that_finds_a_next_agent_whose_transcript_holds_no_turn_destroys_it_before_renaming_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 2: the next agent holds nothing, and holds the chat's name, which the rename
-    back needs; it is destroyed first, and the chat app no longer tracks it."""
+    """The next agent holds nothing, and holds the chat's name, which the rename back needs; it is destroyed first, and
+    the chat app no longer tracks it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -17761,8 +17727,8 @@ def test_a_restart_that_finds_a_next_agent_whose_transcript_holds_no_turn_destro
 def test_a_restart_counts_the_model_and_effort_commands_the_chat_app_sent_first_as_no_turn_and_undoes_the_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3: the test is the one a handoff uses for a genuine user turn, so the commands that put the next
-    agent on the chat's model before its opening message do not count."""
+    """The test is the one a handoff uses for a genuine user turn, so the commands that put the next agent on the
+    chat's model before its opening message do not count."""
     mngr = write_scripted_mngr_binary(tmp_path)
     model_commands = [
         {"event_id": "n-0", "type": "user_message", "display": "hidden", "timestamp": "2026-12-01T09:00:10+00:00"},
@@ -17802,9 +17768,9 @@ _NEXT_AGENT_TRANSCRIPTS: Final[dict[str, list[dict[str, Any]]]] = {
 def test_a_restart_and_a_running_call_agree_on_whether_a_next_agent_took_its_opening_message(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transcript: str
 ) -> None:
-    """Spec sections 5.2 and 6.3: one test decides whether the next agent accepted the opening message, for the call
-    that waits on it and for the settle of a call a restart cut short, so a transcript starts a recurrence in one
-    exactly when it does in the other."""
+    """One test decides whether the next agent accepted the opening message, for the call that waits on it and for the
+    settle of a call a restart cut short, so a transcript starts a recurrence in one exactly when it does in the
+    other."""
     events = _NEXT_AGENT_TRANSCRIPTS[transcript]
     running_dir, restarted_dir = tmp_path / "running", tmp_path / "restarted"
     running_dir.mkdir()
@@ -17845,9 +17811,9 @@ def test_a_restart_and_a_running_call_agree_on_whether_a_next_agent_took_its_ope
 def test_a_commit_a_restart_finishes_begins_the_recurrence_at_the_turn_the_next_agent_took_the_opening_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 3: the recurrence began when the next agent took the opening message, before the
-    restart, so the record's start of the next agent, which the divider shows, and the key's ``started_at`` are the
-    time of that turn and not the time of the restart."""
+    """The recurrence began when the next agent took the opening message, before the restart, so the record's start of
+    the next agent, which the divider shows, and the key's ``started_at`` are the time of that turn and not the time of
+    the restart."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -17871,9 +17837,9 @@ def test_a_commit_a_restart_finishes_begins_the_recurrence_at_the_turn_the_next_
 def test_a_commit_a_restart_finishes_dates_an_opening_turn_with_no_time_by_the_settles_read_of_the_transcript(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 3: for a turn carrying the opening message with no time the harness wrote, the
-    recurrence begins when the settle read the next agent's transcript and found the turn: after the restart, and
-    before the commit archives the previous agent."""
+    """For a turn carrying the opening message with no time the harness wrote, the recurrence begins when the settle
+    read the next agent's transcript and found the turn: after the restart, and before the commit archives the previous
+    agent."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -17904,10 +17870,10 @@ def test_a_commit_a_restart_finishes_dates_an_opening_turn_with_no_time_by_the_s
 def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a_repeat_of_it_gets_started(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.4 and 6.3, row 3: the opening message reached the next agent, so the recurrence has started.
-    The previous agent is archived in the one command a commit archives it with, the record moves onto the next
-    agent, and the key's entry is on the next recurrence with the call's answer kept, which says whether the call
-    stopped a busy recurrence and opens on the switch."""
+    """The opening message reached the next agent, so the recurrence has started. The previous agent is archived in the
+    one command a commit archives it with, the record moves onto the next agent, and the key's entry is on the next
+    recurrence with the call's answer kept, which says whether the call stopped a busy recurrence and opens on the
+    switch."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -17960,8 +17926,8 @@ def test_a_restart_that_finds_a_next_agent_holding_a_turn_commits_the_call_and_a
 def test_a_restart_that_finds_the_previous_agent_under_its_archival_name_finishes_the_commit_whatever_the_next_holds(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3: the archival is the commit's first step, so the commit had begun, and is
-    finished, though the next agent's transcript holds nothing; the archival is not made again."""
+    """The archival is the commit's first step, so the commit had begun, and is finished, though the next agent's
+    transcript holds nothing; the archival is not made again."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat_id = ChatId(f"agent-{uuid4().hex}")
     left = _call_left_in_flight(
@@ -17989,8 +17955,8 @@ def test_a_restart_that_finds_the_previous_agent_under_its_archival_name_finishe
 def test_a_restart_that_finds_the_next_agent_on_the_record_writes_only_the_files_part_of_the_commit(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 4: the commit was cut short between the record and the pointer file. The record is left
-    as it is, no mngr command runs, and the key's entry moves on to the next recurrence."""
+    """The commit was cut short between the record and the pointer file. The record is left as it is, no mngr command
+    runs, and the key's entry moves on to the next recurrence."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat_id = ChatId(f"agent-{uuid4().hex}")
     left = _call_left_in_flight(
@@ -18020,8 +17986,8 @@ def test_a_restart_that_finds_the_next_agent_on_the_record_writes_only_the_files
 def test_a_commit_a_restart_finds_on_the_record_gives_the_key_the_records_start_of_the_next_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 4: the record, whose start of the next agent the divider shows, was written before the
-    restart; the key's ``started_at`` is that time too, and not the time of the restart."""
+    """The record, whose start of the next agent the divider shows, was written before the restart; the key's
+    ``started_at`` is that time too, and not the time of the restart."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat_id = ChatId(f"agent-{uuid4().hex}")
     left = _call_left_in_flight(
@@ -18047,8 +18013,8 @@ def test_a_commit_a_restart_finds_on_the_record_gives_the_key_the_records_start_
 def test_a_commit_made_at_start_asks_for_the_chats_window_once_and_an_undo_asks_for_nothing(
     settlement: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.3 and 10.2: asking for the window is a step of the recurrence's
-    commit, wherever the commit runs; an undo starts no recurrence."""
+    """Asking for the window is a step of the recurrence's commit, wherever the commit runs; an undo starts no
+    recurrence."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, shell = _reactor_over_one_client()
     left = _call_left_in_flight(
@@ -18076,9 +18042,9 @@ def test_a_commit_made_at_start_asks_for_the_chats_window_once_and_an_undo_asks_
 def test_a_commit_made_at_start_delivers_the_held_sends_to_the_next_agent_and_is_never_resumed_as_a_handoff(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loguru_records: list[str]
 ) -> None:
-    """Spec section 6.3: the settle delivers what the call held, itself, and only then clears the
-    replacement off the record; the resume of handoffs at start, which runs while it does, leaves the replacement
-    alone, though the pointer file no longer names it."""
+    """The settle delivers what the call held, itself, and only then clears the replacement off the record; the resume
+    of handoffs at start, which runs while it does, leaves the replacement alone, though the pointer file no longer
+    names it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -18117,9 +18083,9 @@ def _secret_answer(request_id: str) -> str:
 def test_a_commit_made_at_start_notes_what_was_pending_at_the_stop_and_a_request_the_next_agent_filed_is_answered(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 7.3: what a commit abandons is decided when the previous agent is stopped, and the call in flight
-    keeps it. A commit made after a restart notes that set and nothing pending at the settle, so the secret request
-    the next agent filed before the restart is not abandoned, and its answer is not dropped."""
+    """What a commit abandons is decided when the previous agent is stopped, and the call in flight keeps it. A commit
+    made after a restart notes that set and nothing pending at the settle, so the secret request the next agent filed
+    before the restart is not abandoned, and its answer is not dropped."""
     mngr = write_scripted_mngr_binary(tmp_path)
     permission_at_the_stop, secret_at_the_stop = f"perm-{uuid4().hex}", f"secret-{uuid4().hex}"
     secret_of_the_next_agent = f"secret-{uuid4().hex}"
@@ -18219,8 +18185,8 @@ def _first_call_left_in_flight(
 def test_a_restart_that_finds_a_keys_first_call_made_no_agent_removes_its_entry_and_the_chats_folder(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, the last row: no chat was made, so the key has no entry again, and the folder the create
-    wrote the chat's settings into goes too."""
+    """No chat was made, so the key has no entry again, and the folder the create wrote the chat's settings into goes
+    too."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _first_call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, agent_events=None)
     try:
@@ -18236,8 +18202,8 @@ def test_a_restart_that_finds_a_keys_first_call_made_no_agent_removes_its_entry_
 def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and_removes_the_entry(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, the last row: the agent never took its opening message, so it holds nothing; it is
-    destroyed, the chat app no longer tracks it, and the key has no entry again."""
+    """The agent never took its opening message, so it holds nothing; it is destroyed, the chat app no longer tracks
+    it, and the key has no entry again."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _first_call_left_in_flight(
         broadcaster, tmp_path, monkeypatch, mngr, agent_events=[{"event_id": "n-0", "type": "assistant_message"}]
@@ -18257,8 +18223,8 @@ def test_a_restart_that_finds_a_keys_first_agent_holding_no_turn_destroys_it_and
 def test_a_keys_first_recurrence_a_restart_starts_begins_at_the_turn_its_agent_took_the_opening_message_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, the last row: recurrence 1 began when the chat's agent took the opening message, before the
-    restart, so the key's ``started_at`` is the time of that turn and not the time of the restart."""
+    """Recurrence 1 began when the chat's agent took the opening message, before the restart, so the key's
+    ``started_at`` is the time of that turn and not the time of the restart."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _first_call_left_in_flight(
         broadcaster,
@@ -18279,8 +18245,8 @@ def test_a_keys_first_recurrence_a_restart_starts_begins_at_the_turn_its_agent_t
 def test_the_record_a_keys_second_call_writes_after_a_restart_started_recurrence_1_begins_it_at_the_opening_turn(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.3, the last row, and 11.2: the restart started recurrence 1 at the turn the chat's agent took
-    the opening message in, so the record the key's next call writes begins the chat's first agent there too."""
+    """The restart started recurrence 1 at the turn the chat's agent took the opening message in, so the record the
+    key's next call writes begins the chat's first agent there too."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _first_call_left_in_flight(
         broadcaster,
@@ -18303,8 +18269,8 @@ def test_the_record_a_keys_second_call_writes_after_a_restart_started_recurrence
 def test_a_restart_that_finds_a_keys_first_agent_holding_its_opening_message_starts_recurrence_1_and_asks_its_window(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, the last row: an agent that has taken its opening message becomes recurrence 1,
-    with ``started`` kept for a repeat of the request, and the commit asks for the chat's window."""
+    """An agent that has taken its opening message becomes recurrence 1, with ``started`` kept for a repeat of the
+    request, and the commit asks for the chat's window."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, shell = _reactor_over_one_client()
     left = _first_call_left_in_flight(
@@ -18389,9 +18355,9 @@ def _restarted_over(
 def test_a_failed_call_whose_undo_was_stuck_keeps_its_failure_across_a_restart_and_a_repeat_gets_it_and_starts_nothing(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: only an undo the chat app's own stop or restart caused stores no answer. A call answered
-    ``failed`` whose undo was left stuck keeps that failure through a restart: the settle at the next start finishes
-    the undo and stores it, so a repeat of the request gets the same ``failed`` and starts nothing."""
+    """Only an undo the chat app's own stop or restart caused stores no answer. A call answered ``failed`` whose undo
+    was left stuck keeps that failure through a restart: the settle at the next start finishes the undo and stores it,
+    so a repeat of the request gets the same ``failed`` and starts nothing."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     model_state = get_model_state_path(HarnessType.CLAUDE, chat.manager._get_agent_state_dir(chat.chat_id))
@@ -18430,10 +18396,10 @@ def test_a_failed_call_whose_undo_was_stuck_keeps_its_failure_across_a_restart_a
 def test_a_failed_call_whose_stuck_undo_left_its_next_agent_is_undone_at_start_though_that_agent_took_the_opening(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.4 and 6.2: a call answered ``failed`` stays failed. Its next agent did not take the opening
-    message in time, and the undo could not destroy it; the agent took the message later. The settle at the next start
-    undoes the call all the same: it destroys the next agent, renames the previous one back, stores the failure, and
-    commits nothing, so a repeat of the request gets the same ``failed`` and starts nothing."""
+    """A call answered ``failed`` stays failed. Its next agent did not take the opening message in time, and the undo
+    could not destroy it; the agent took the message later. The settle at the next start undoes the call all the same:
+    it destroys the next agent, renames the previous one back, stores the failure, and commits nothing, so a repeat of
+    the request gets the same ``failed`` and starts nothing."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(
         broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
@@ -18486,9 +18452,9 @@ def test_a_failed_call_whose_stuck_undo_left_its_next_agent_is_undone_at_start_t
 def test_a_failed_call_whose_undo_stuck_after_clearing_the_record_keeps_its_failure_when_a_restart_clears_the_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 4.4 and 6.3: the undo renamed the previous agent back and cleared the record, and then could not
-    clear the pointer file, which took the call's failure on the next write. The restart finds a call only the file
-    names, clears it, and stores that failure, so a repeat of the request gets it and starts nothing."""
+    """The undo renamed the previous agent back and cleared the record, and then could not clear the pointer file,
+    which took the call's failure on the next write. The restart finds a call only the file names, clears it, and
+    stores that failure, so a repeat of the request gets it and starts nothing."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("cause", "create ")
@@ -18527,9 +18493,9 @@ def test_a_failed_call_whose_undo_stuck_after_clearing_the_record_keeps_its_fail
 def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_call_which_goes_ahead_once_it_succeeds(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2's warning: the call stays in flight and the chat converging. A call that
-    arrives for the key once the start's settle has let go of it runs the undo again: refused ``converging`` while the
-    undo still fails, and taken in once it succeeds."""
+    """The call stays in flight and the chat converging. A call that arrives for the key once the start's settle has
+    let go of it runs the undo again: refused ``converging`` while the undo still fails, and taken in once it
+    succeeds."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID))
     rename_back = f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"
@@ -18553,9 +18519,9 @@ def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_
 def test_a_call_left_in_flight_is_settled_only_once_mngrs_agents_are_read_which_the_observe_stream_may_do_first(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Fact 2, qualification 5: an empty listing would read every next agent as absent. While the first listing has
-    failed nothing is settled, and a call for the key is refused ``converging`` with nothing undone; the observe
-    stream's first full listing makes the agent list known, and the key is settled then."""
+    """An empty listing would read every next agent as absent. While the first listing has failed nothing is settled,
+    and a call for the key is refused ``converging`` with nothing undone; the observe stream's first full listing makes
+    the agent list known, and the key is settled then."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -18593,9 +18559,9 @@ def test_a_call_left_in_flight_is_settled_only_once_mngrs_agents_are_read_which_
 def test_a_call_whose_thread_died_is_settled_by_the_keys_next_call_which_is_then_taken_in(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: a call of this process whose thread died, here on an error its own undo raised, left its
-    entry in flight, which no call of this process runs any more. The key's next call settles it first, here by
-    undoing it, and is then taken in as usual."""
+    """A call of this process whose thread died, here on an error its own undo raised, left its entry in flight, which
+    no call of this process runs any more. The key's next call settles it first, here by undoing it, and is then taken
+    in as usual."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     chat.manager.note_agent_list_known()
@@ -18628,9 +18594,9 @@ def test_a_call_whose_thread_died_is_settled_by_the_keys_next_call_which_is_then
 def test_a_repeat_that_arrives_while_its_key_is_settled_waits_for_the_settle_and_is_then_taken_in(
     settlement: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: the repeat is not refused ``converging``, which would end the messaging script's
-    wait. It waits for the settle, and gets the ``started`` a commit stored, or starts the recurrence when the settle
-    undid the call, which stores no answer."""
+    """The repeat is not refused ``converging``, which would end the messaging script's wait. It waits for the settle,
+    and gets the ``started`` a commit stored, or starts the recurrence when the settle undid the call, which stores no
+    answer."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -18674,9 +18640,9 @@ def test_a_repeat_that_arrives_while_its_key_is_settled_waits_for_the_settle_and
 def test_a_repeat_that_waits_for_a_settle_is_answered_at_its_commit_while_the_settle_still_holds_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 8: none of the work after a commit delays its answer, a settle's commit included. The
-    repeat gets ``started`` while the settle is still delivering the send the call held, and the settle lets go of
-    the key only once it has delivered it."""
+    """None of the work after a commit delays its answer, a settle's commit included. The repeat gets ``started`` while
+    the settle is still delivering the send the call held, and the settle lets go of the key only once it has delivered
+    it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -18724,8 +18690,8 @@ class _GatedAutoOpenReactor(AutoOpenReactor):
 def test_a_repeat_that_settles_its_own_call_is_answered_at_the_settles_commit_while_the_settle_holds_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 8, for a settle the repeat claims itself: the call's closing write failed, so its entry
-    stays in flight once it lets go of the key; its repeat finds no settle running, settles the call, and gets
+    """One owner at a time for each key, for a settle the repeat claims itself: the call's closing write failed, so its
+    entry stays in flight once it lets go of the key; its repeat finds no settle running, settles the call, and gets
     ``started`` at that settle's commit, while the settle still asks for the window and holds the key."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor = _GatedAutoOpenReactor(ledger=AutoOpenLedger(path=None), shell=FakeShell())
@@ -18778,10 +18744,10 @@ def _profile_noting_a_wait(
 def test_a_repeat_that_reaches_admission_while_another_repeat_settles_its_call_waits_for_the_settle_and_gets_its_answer(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.4: a repeat of the call being settled waits for the settle and gets what it stored, also when
-    the settle was claimed after the repeat had passed the check for one, here while the repeat waited on a fresh
-    listing of mngr's agents because the chat app's view lagged mngr's. The settle answers no caller, so the repeat
-    must not be joined to it."""
+    """A repeat of the call being settled waits for the settle and gets what it stored, also when the settle was
+    claimed after the repeat had passed the check for one, here while the repeat waited on a fresh listing of mngr's
+    agents because the chat app's view lagged mngr's. The settle answers no caller, so the repeat must not be joined to
+    it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     is_listing_asked = threading.Event()
     is_listing_answered = threading.Event()
@@ -18847,9 +18813,8 @@ def test_a_repeat_that_reaches_admission_while_another_repeat_settles_its_call_w
 def test_a_users_handoff_left_in_flight_in_another_chat_is_resumed_at_the_start_that_settles_a_call(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3: the resume of handoffs, which runs while the call is being settled, leaves alone only the
-    replacements of calls; a switch the user made in an ordinary chat is picked up where it was left, as it was
-    before recurring chats."""
+    """The resume of handoffs, which runs while the call is being settled, leaves alone only the replacements of calls;
+    a switch the user made in an ordinary chat is picked up where it was left."""
     mngr = write_scripted_mngr_binary(tmp_path)
     ordinary_id = f"agent-{uuid4().hex}"
     ordinary_record = ChatRecord(
@@ -18899,8 +18864,8 @@ def test_a_users_handoff_left_in_flight_in_another_chat_is_resumed_at_the_start_
 def test_a_secondary_chat_app_settles_no_call_left_in_flight(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.2: a preview of the chat app leaves the work that acts on the workspace's agents to the live
-    one, at start and when a call arrives, which it refuses ``unavailable``."""
+    """A preview of the chat app leaves the work that acts on the workspace's agents to the live one, at start and when
+    a call arrives, which it refuses ``unavailable``."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID), is_secondary=True
@@ -18919,9 +18884,9 @@ def test_a_secondary_chat_app_settles_no_call_left_in_flight(
 def test_a_taken_up_chats_first_replacement_cut_short_is_undone_at_start_and_its_key_stays_on_its_entered_recurrence(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.3: a chat taken up is entered under the key on the recurrence its agents carry, and when its
-    replacement fails it stays under the key on that recurrence. Its agent, named after the routine, was not renamed
-    aside; the next agent, created under the chat's title, is destroyed."""
+    """A chat taken up is entered under the key on the recurrence its agents carry, and when its replacement fails it
+    stays under the key on that recurrence. Its agent, named after the routine, was not renamed aside; the next agent,
+    created under the chat's title, is destroyed."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -18947,9 +18912,9 @@ def test_a_taken_up_chats_first_replacement_cut_short_is_undone_at_start_and_its
 def test_a_restart_that_finds_the_next_agent_on_a_record_already_cleared_of_the_call_writes_the_files_part(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 4: a commit whose pointer file could not be written still delivers what
-    the call held, and clears the replacement off the record. The record lists the next agent, so the commit is
-    finished: the key's entry moves on, with the answer the call got, and the commit asks for the window."""
+    """A commit whose pointer file could not be written still delivers what the call held, and clears the replacement
+    off the record. The record lists the next agent, so the commit is finished: the key's entry moves on, with the
+    answer the call got, and the commit asks for the window."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, _shell = _reactor_over_one_client()
     chat_id = ChatId(f"agent-{uuid4().hex}")
@@ -18991,10 +18956,10 @@ def test_a_restart_that_finds_the_next_agent_on_a_record_already_cleared_of_the_
 def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_finishes_the_files_part_and_frees_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3, row 4: the commit stands as the record has it, though mngr no longer lists the next agent it
-    moved the record onto. The key's entry moves on, keeping ``started`` for a repeat, which opens on the switch into
-    that agent, since mngr still lists the previous agent before it; the commit asks for the window, touches no agent,
-    and leaves the key free, so that its removal is not refused."""
+    """The commit stands as the record has it, though mngr no longer lists the next agent it moved the record onto. The
+    key's entry moves on, keeping ``started`` for a repeat, which opens on the switch into that agent, since mngr still
+    lists the previous agent before it; the commit asks for the window, touches no agent, and leaves the key free, so
+    that its removal is not refused."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, _shell = _reactor_over_one_client()
     chat_id = ChatId(f"agent-{uuid4().hex}")
@@ -19040,9 +19005,9 @@ def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_fi
 def _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr: ScriptedMngr
 ) -> tuple[_CallLeftInFlight, ChatRecord | None]:
-    """A key's chat as the settle at start of spec section 6.3, row 4, leaves it: the key on recurrence 2, whose agent
-    the record lists and mngr does not, while mngr lists the previous agent under its archival name. The manager is
-    started; with it, the chat's record after the settle."""
+    """A key's chat as a settle at start leaves it: the key on recurrence 2, whose agent the record lists and mngr does
+    not, while mngr lists the previous agent under its archival name. The manager is started; with it, the chat's
+    record after the settle."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     left = _call_left_in_flight(
         broadcaster,
@@ -19077,9 +19042,8 @@ def _wait_until_no_call_holds_the_key(manager: AgentManager) -> None:
 def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.3, row 4, and 8.4: the settle leaves a chat whose active agent does not exist, which is gone
-    for the key as any such chat is: the call drops the entry and creates a chat on recurrence 1, and the old chat
-    is left as it is."""
+    """The settle leaves a chat whose active agent does not exist, which is gone for the key as any such chat is: the
+    call drops the entry and creates a chat on recurrence 1, and the old chat is left as it is."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left, record_after_the_settle = _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
         broadcaster, tmp_path, monkeypatch, mngr
@@ -19101,8 +19065,8 @@ def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_list
 def test_a_get_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.3, row 4, and 8.4: asked for the key's chat after the settle, the chat app answers there is
-    none, and drops the entry; the old chat is left as it is."""
+    """Asked for the key's chat after the settle, the chat app answers there is none, and drops the entry; the old chat
+    is left as it is."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left, record_after_the_settle = _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
         broadcaster, tmp_path, monkeypatch, mngr
@@ -19236,9 +19200,9 @@ def _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
 def test_an_undo_stuck_after_an_error_no_step_names_is_settled_at_the_next_start_by_whether_the_opening_was_taken(
     is_opening_taken: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.3: the call is left in flight with no answer, so the next start settles it by its table. A next
-    agent that took the opening message is the recurrence, and a repeat gets ``started`` on it; one that did not is
-    destroyed, and the repeat starts the recurrence on another agent."""
+    """The call is left in flight with no answer, so the next start settles it. A next agent that took the opening
+    message is the recurrence, and a repeat gets ``started`` on it; one that did not is destroyed, and the repeat
+    starts the recurrence on another agent."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, in_flight = _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
         broadcaster, tmp_path, monkeypatch, mngr, is_opening_taken
@@ -19266,9 +19230,9 @@ def test_an_undo_stuck_after_an_error_no_step_names_is_settled_at_the_next_start
 def test_an_undo_stuck_after_an_error_no_step_names_is_settled_by_the_keys_next_call_as_a_restart_settles_it(
     is_opening_taken: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One call has one ending, whichever process finishes it: the key's next call settles the call left in flight by
-    the table a restart settles it by. A next agent that took the opening message is the recurrence, and the repeat
-    gets ``started`` on it; one that did not is destroyed, and the repeat starts the recurrence on another agent."""
+    """One call has one ending, whichever process finishes it: the key's next call settles the call left in flight as a
+    restart settles it. A next agent that took the opening message is the recurrence, and the repeat gets ``started``
+    on it; one that did not is destroyed, and the repeat starts the recurrence on another agent."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat, call, in_flight = _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
         broadcaster, tmp_path, monkeypatch, mngr, is_opening_taken
@@ -19322,9 +19286,9 @@ def test_another_call_that_arrives_while_its_key_is_settled_is_refused_convergin
 def test_a_repeat_of_a_started_call_whose_commit_cannot_write_the_record_is_refused_converging_until_a_settle_can(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The call is answered ``started``, which is true, and left in flight. A repeat is answered by the settle and
-    not from memory: refused ``converging`` while the record still cannot be written, and ``started`` on the same
-    agent once the settle has finished the commit."""
+    """The call is answered ``started`` and left in flight. A repeat is answered by the settle and not from memory:
+    refused ``converging`` while the record still cannot be written, and ``started`` on the same agent once the settle
+    has finished the commit."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -19425,8 +19389,8 @@ def test_a_restart_between_a_commit_and_the_archival_it_could_not_make_ends_with
 def test_a_call_arriving_while_the_start_archives_what_its_key_owes_is_refused_and_the_agent_is_renamed_once(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: the start archives what a key's chat owes under the key's claim, as a call does, so
-    a call arriving meanwhile is refused ``converging``, and no two archivals of one agent run at once."""
+    """The start archives what a key's chat owes under the key's claim, as a call does, so a call arriving meanwhile is
+    refused ``converging``, and no two archivals of one agent run at once."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     archival_rename = f"rename {chat.chat_id} archived-1-"
@@ -19476,9 +19440,9 @@ def test_a_call_arriving_while_the_start_archives_what_its_key_owes_is_refused_a
 def test_a_restart_that_settles_a_keys_call_archives_what_its_chat_owes_before_the_settle_lets_go(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.2, step 7, and 6.3: a settle archives what its key's chat owes as a part of it, under the key's
-    claim. The key's first agent could not be archived, and its third call could not write its close; the next
-    start's settle commits that call and archives the first agent before it lets go of the key."""
+    """A settle archives what its key's chat owes as a part of it, under the key's claim. The key's first agent could
+    not be archived, and its third call could not write its close; the next start's settle commits that call and
+    archives the first agent before it lets go of the key."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", f"rename {chat.chat_id} archived-1-")
@@ -19524,9 +19488,9 @@ def test_a_restart_that_settles_a_keys_call_archives_what_its_chat_owes_before_t
 def test_a_restart_that_finds_a_call_whose_chat_was_deleted_destroys_its_next_agent_and_drops_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: a chat deleted under a call takes its key with it. A next agent the call could not destroy
-    leaves the call in flight, with no record and no agent of the chat left but that one; the next start's settle
-    destroys it and removes the key's entry, as the key's next call does in the process that made it."""
+    """A chat deleted under a call takes its key with it. A next agent the call could not destroy leaves the call in
+    flight, with no record and no agent of the chat left but that one; the next start's settle destroys it and removes
+    the key's entry, as the key's next call does in the process that made it."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.hold("create", "create ")
@@ -19581,10 +19545,9 @@ class _UnreadableChatRecordStore(InMemoryChatRecordStore):
 def test_a_restart_that_cannot_read_the_record_of_a_call_whose_first_agent_is_gone_touches_nothing_and_refuses(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: a record that cannot be read is not a deleted chat. A restart finds the chat's record
-    unreadable, its first agent no longer listed, and the call's next agent holding its opening turn: the settle
-    destroys nothing and drops nothing, the call stays in flight, and a call for the key is refused
-    ``unavailable``."""
+    """A record that cannot be read is not a deleted chat. A restart finds the chat's record unreadable, its first
+    agent no longer listed, and the call's next agent holding its opening turn: the settle destroys nothing and drops
+    nothing, the call stays in flight, and a call for the key is refused ``unavailable``."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster,
@@ -19629,10 +19592,10 @@ class _ChatRecordStoreUnreadableForAWhile(InMemoryChatRecordStore):
 def test_a_call_whose_chats_record_reads_again_after_a_start_that_could_not_read_it_settles_and_goes_ahead(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: a call for the key is refused ``unavailable`` until the chat's record can be read, not
-    until the chat app's next start. The start could not read the record, so the key's call is refused while it
-    stays unreadable; once it reads again, the key's next call takes it in, settles the call left in flight and
-    starts its recurrence on the same chat."""
+    """A call for the key is refused ``unavailable`` until the chat's record can be read, not until the chat app's next
+    start. The start could not read the record, so the key's call is refused while it stays unreadable; once it reads
+    again, the key's next call takes it in, settles the call left in flight and starts its recurrence on the same
+    chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = _ChatRecordStoreUnreadableForAWhile()
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -19679,9 +19642,9 @@ def _call_whose_untracked_next_agent_could_not_be_destroyed(
 def test_a_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_the_keys_next_call_settles_its_undo(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.2 and 6.3: a create that failed may have made the next agent all the same, and the chat app
-    then does not track it. When the undo's destroy of it fails, the settle of the key's next call destroys it by
-    its id, whether or not the chat app's view holds it, so that no such agent is left."""
+    """A create that failed may have made the next agent all the same, and the chat app then does not track it. When
+    the undo's destroy of it fails, the settle of the key's next call destroys it by its id, whether or not the chat
+    app's view holds it, so that no such agent is left."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     call = _digest_call()
@@ -19698,9 +19661,9 @@ def test_a_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_th
 def test_a_next_agent_mngr_does_not_list_is_destroyed_by_its_id_when_a_restart_settles_its_undo(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 6.2 and 6.3: the restart's settle of a call whose create failed after mngr made the next agent,
-    and whose undo could not destroy it, destroys it by its id though mngr's listing at the start does not show the
-    half-made agent, as the settle of the key's next call does in the process that made the call."""
+    """The restart's settle of a call whose create failed after mngr made the next agent, and whose undo could not
+    destroy it, destroys it by its id though mngr's listing at the start does not show the half-made agent, as the
+    settle of the key's next call does in the process that made the call."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     try:
@@ -19724,9 +19687,9 @@ def test_a_next_agent_mngr_does_not_list_is_destroyed_by_its_id_when_a_restart_s
 def test_a_deleted_chats_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_the_key_is_dropped(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 8.4: a chat deleted under a call takes its key with it, and its next agent too. A create that
-    failed after mngr made that agent leaves it untracked; when the undo's destroy of it fails, the settle of the
-    key's next call destroys it by its id before it drops the key, and the call creates a chat."""
+    """A chat deleted under a call takes its key with it, and its next agent too. A create that failed after mngr made
+    that agent leaves it untracked; when the undo's destroy of it fails, the settle of the key's next call destroys it
+    by its id before it drops the key, and the call creates a chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.hold("create", "create ")
@@ -19758,10 +19721,10 @@ def test_a_deleted_chats_next_agent_the_chat_app_does_not_track_is_destroyed_by_
 def test_a_recurrence_whose_next_agent_no_listed_agent_precedes_opens_on_no_event(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.1: ``opening_event_id`` names the switch event the chat's transcript holds for the call, and
-    is null when it holds none. A restart commits a call whose next agent took its opening message while mngr no
-    longer lists the previous agent, so the next agent's segment begins the chat's read and no switch marker comes
-    before it: the answer kept for a repeat opens on no event."""
+    """``opening_event_id`` names the switch event the chat's transcript holds for the call, and is null when it holds
+    none. A restart commits a call whose next agent took its opening message while mngr no longer lists the previous
+    agent, so the next agent's segment begins the chat's read and no switch marker comes before it: the answer kept for
+    a repeat opens on no event."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(
         broadcaster, tmp_path, monkeypatch, mngr, next_agent_events=[_OPENING_TURN], is_previous_agent_listed=False
@@ -19783,11 +19746,11 @@ def test_a_recurrence_whose_next_agent_no_listed_agent_precedes_opens_on_no_even
 def test_a_recurrence_whose_record_could_not_move_opens_on_the_switch_its_transcript_will_hold(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 4.1: ``opening_event_id`` names the switch event the chat's transcript holds for the call, or will
-    hold once the record has moved. A call commits, but its record cannot be moved: the live caller is answered on
-    the switch, which the chat's read does not hold yet, so a routine reading after it reads nothing and waits,
-    never the previous recurrence's reply. Once a restart settles the commit, the read holds that switch, with the
-    next agent's segment after it, and the answer kept for a repeat opens on it too."""
+    """``opening_event_id`` names the switch event the chat's transcript holds for the call, or will hold once the
+    record has moved. A call commits, but its record cannot be moved: the live caller is answered on the switch, which
+    the chat's read does not hold yet, so a routine reading after it reads nothing and waits, never the previous
+    recurrence's reply. Once a restart settles the commit, the read holds that switch, with the next agent's segment
+    after it, and the answer kept for a repeat opens on it too."""
     mngr = write_scripted_mngr_binary(tmp_path)
     record_store = RefusingChatRecordStore()
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
@@ -19834,10 +19797,10 @@ def test_a_recurrence_whose_record_could_not_move_opens_on_the_switch_its_transc
 def test_a_restart_that_undoes_a_call_whose_commit_closed_the_previous_agents_entry_keeps_the_chat_on_that_agent(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 6.2: an undo puts the chat back as it was before the call. A commit whose archival of the
-    previous agent failed closed that agent's entry on the record and could not append the next agent, which mngr
-    then no longer lists: the restart's settle undoes the call, reopens the previous agent's entry and leaves that
-    agent unarchived, so the key's next call starts recurrence 2 on the same chat."""
+    """An undo puts the chat back as it was before the call. A commit whose archival of the previous agent failed
+    closed that agent's entry on the record and could not append the next agent, which mngr then no longer lists: the
+    restart's settle undoes the call, reopens the previous agent's entry and leaves that agent unarchived, so the key's
+    next call starts recurrence 2 on the same chat."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, is_previous_entry_closed=True)
     try:
