@@ -128,6 +128,8 @@ from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
+from imbue.chat.models import AgentFilesInterruptResponse
+from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import CreateChatRequest
 from imbue.chat.models import CreatedChat
@@ -162,12 +164,14 @@ from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.suggestions import write_chat_suggestions
 from imbue.chat.testing import DiskFullStream
 from imbue.chat.testing import InlineExecutor
+from imbue.chat.testing import ONE_PIXEL_PNG
 from imbue.chat.testing import RecordingGateway
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import VanishedAgentMngrMessenger
 from imbue.chat.testing import block_onboarding_markers
 from imbue.chat.testing import build_test_state
 from imbue.chat.testing import close_ws
+from imbue.chat.testing import codex_image_generation_rollout_lines
 from imbue.chat.testing import compact_summary_record
 from imbue.chat.testing import drain_is_connecting_pushes
 from imbue.chat.testing import drain_pushes
@@ -185,6 +189,7 @@ from imbue.chat.testing import serve_app
 from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import wait_until_true
 from imbue.chat.testing import write_background_task_marker
+from imbue.chat.testing import write_codex_rollout
 from imbue.chat.testing import write_compacting_marker
 from imbue.chat.testing import write_gated_mngr_binary
 from imbue.chat.testing import write_plain_app_registry
@@ -837,6 +842,33 @@ def test_get_event_detail_serves_and_404s(client: FlaskClient, app: Flask, tmp_p
     assert missing.status_code == 404
 
 
+def test_event_image_route_serves_a_codex_generated_image_and_404s(client: FlaskClient, app: Flask) -> None:
+    """The bytes behind a tool result's ``image_count``: inline, as a download, and 404 past the end."""
+    write_codex_rollout(
+        Path(os.environ["MNGR_HOST_DIR"]) / "agents" / "agent-456", codex_image_generation_rollout_lines()
+    )
+    seed_agent_state(state_of(app).agent_manager, "agent-456", name="codex-agent", harness=HarnessType.CODEX)
+
+    events = client.get("/api/chats/agent-456/events").get_json()["events"]
+    result_event = next(e for e in events if e["type"] == "tool_result")
+    assert result_event["image_count"] == 1
+    assert result_event["is_generated_image"] is True
+
+    image_url = f"/api/chats/agent-456/events/{result_event['event_id']}/images/0"
+    inline = client.get(image_url)
+    assert inline.status_code == 200
+    assert inline.mimetype == "image/png"
+    assert inline.data == ONE_PIXEL_PNG
+    assert "attachment" not in inline.headers.get("Content-Disposition", "")
+
+    download = client.get(f"{image_url}?download")
+    assert download.data == ONE_PIXEL_PNG
+    assert download.headers["Content-Disposition"].startswith("attachment")
+
+    assert client.get(f"/api/chats/agent-456/events/{result_event['event_id']}/images/1").status_code == 404
+    assert client.get("/api/chats/agent-456/events/codex-result-unknown/images/0").status_code == 404
+
+
 def _claude_agent_info_with_one_message(tmp_path: Path, agent_id: str, state: str) -> AgentInfo:
     """A claude agent whose transcript on disk holds one user message, "hello"."""
     agent_state_dir = tmp_path / agent_id / "agent_state"
@@ -1280,6 +1312,23 @@ def test_a_watcher_released_while_it_starts_is_stopped_once_after_its_start() ->
         assert calls == ["start", "started", "stop"]
     finally:
         state.shutdown()
+
+
+def test_get_events_says_when_part_of_the_chats_history_was_deleted(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """The page can only explain a chat that shows less than it had if the read says so."""
+    claude_config_dir = tmp_path / "claude_config"
+    agent_state_dir = _track_claude_agent(app, "agent-123", "test-agent", claude_config_dir)
+    (claude_config_dir / "projects").mkdir(parents=True)
+    (agent_state_dir / "claude_session_id_history").write_text("deleted-session\n")
+    raw_copy = agent_state_dir / "logs" / "claude_transcript" / "events.jsonl"
+    raw_copy.parent.mkdir(parents=True)
+    raw_copy.write_text(json.dumps({"type": "user", "sessionId": "deleted-session"}) + "\n")
+
+    data = client.get("/api/chats/agent-123/events").get_json()
+    assert data["events"] == []
+    assert data["history_missing"] is True
 
 
 def test_get_events_caps_initial_load_to_tail(client: FlaskClient, app: Flask, tmp_path: Path) -> None:
@@ -1762,6 +1811,32 @@ def test_send_message_to_a_stopped_file_agent_marks_it_alive() -> None:
     assert tracked is not None and tracked.state == "WAITING"
 
 
+def test_a_message_delivered_to_an_interrupted_agent_ends_its_interrupted_state() -> None:
+    """A chat whose process died mid-turn reads interrupted until a message reaches its agent, Resume's or any other."""
+    agent_id = "agent-00000000000000000000000000000004"
+    agent_info = AgentInfo(
+        id=agent_id,
+        name="interrupted-agent",
+        state="DONE",
+        agent_state_dir=Path("/tmp/test"),
+        claude_config_dir=Path("/tmp/.claude"),
+    )
+    messenger = RecordingMngrMessenger()
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    manager.note_agent_list_known()
+    seed_agent_state(manager, agent_id, name="interrupted-agent", state="DONE")
+    manager._interrupted_agent_ids.add(agent_id)
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+    with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
+        response = client.post(
+            f"/api/chats/{agent_id}/message", json={"message": "Please continue where you left off."}
+        )
+
+    assert response.status_code == 200
+    assert messenger.sent == [(agent_id, "Please continue where you left off.")]
+    assert agent_id not in manager._interrupted_agent_ids
+
+
 def test_a_send_into_a_stopped_room_appends_and_leaves_the_room_stopped(tmp_path: Path) -> None:
     """A room's send appends to its transcript and starts nothing (the multiplayer spec, section 11): the room
     keeps reading as stopped, and its reader is revived by ``mngr message``, the start verb, or boot, not by a page."""
@@ -1982,9 +2057,8 @@ def test_send_message_codex_routes_through_the_ledger(tmp_path: Path) -> None:
 def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: Path) -> None:
     """No live ledger and a failed revive surface an explicit, retryable not-ready error.
 
-    A NOT_READY send first tries to revive the agent through the same start path the
-    start endpoint uses; when even that fails (here: mngr cannot start it), the honest
-    503 stands."""
+    A NOT_READY send first tries to revive the agent the way ``mngr message`` does; when
+    even that fails (here: mngr cannot start it), the honest 503 stands."""
     agent_id = "codex-agent-2"
     agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
     client = _codex_client(agent_info)
@@ -1996,7 +2070,7 @@ def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: P
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", failing_start),
+        patch("imbue.chat.server.start_agent_for_send", failing_start),
         patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(None)),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
@@ -2021,7 +2095,7 @@ def test_send_message_codex_revives_a_stopped_agent_then_sends(tmp_path: Path) -
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi", "message_id": "m9"})
@@ -2054,7 +2128,7 @@ def test_a_codex_send_with_no_live_connection_reads_as_connecting_while_it_reviv
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "ensure_live", record_connecting_at_connect),
     ):
@@ -2075,7 +2149,7 @@ def test_revive_and_retry_send_gives_up_after_the_budget(tmp_path: Path, agent_m
     sleeps: list[float] = []
     request_body = SendMessageRequest(message="hi", message_id="m10")
 
-    with patch("imbue.chat.server.start_agent", lambda name: None):
+    with patch("imbue.chat.server.start_agent_for_send", lambda name: None):
         outcome = _revive_and_retry_send(
             agent_info, agent_manager, session, request_body, "m10", sleep=sleeps.append, budget_seconds=0.0
         )
@@ -2092,7 +2166,7 @@ def test_revive_and_retry_send_keeps_the_senders_choice_on_repeating_it(
     request_body = SendMessageRequest(message="hi", message_id="m11", is_single_send=is_single_send)
 
     with (
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(session, "send", return_value=SendOutcome.OK) as mock_send,
     ):
         outcome = _revive_and_retry_send(agent_info, agent_manager, session, request_body, "m11", sleep=lambda _: None)
@@ -2109,7 +2183,7 @@ def test_a_send_delivered_by_a_second_send_on_the_revive_path_is_noted_on_its_ch
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "is_starting_up", return_value=False),
         patch.object(session, "send", side_effect=[SendOutcome.NOT_READY, SendOutcome.RESENT]),
@@ -3362,10 +3436,285 @@ def test_interrupt_keep_queue_restarts_and_resends_what_was_queued(client: Flask
     assert fake_watcher.clear_calls == [True]
 
 
-def test_message_chats_interrupt_asks_for_what_the_interrupt_route_takes() -> None:
+def test_message_chats_interrupt_asks_for_what_the_interrupt_route_takes(tmp_path: Path) -> None:
     """``message_chat.py --interrupt`` is standard-library only and carries its own copy of the route's
-    request; a rename here would leave it dropping the queue of every chat it restarts."""
-    assert InterruptAgentRequest.model_validate(message_chat.INTERRUPT_REQUEST).keep_queue is True
+    request and answer; a rename here would leave it dropping the queue of every chat it restarts, or
+    restarting them on files it never asked to upgrade."""
+    request = InterruptAgentRequest.model_validate(message_chat.interrupt_request(tmp_path))
+    assert request.keep_queue is True
+    assert request.upgrade_agent_files is True
+    answer_fields = AgentFilesInterruptResponse.model_fields
+    assert {message_chat.AGENT_FILES_FIELD, message_chat.AGENT_FILES_DETAIL_FIELD} <= set(answer_fields)
+    assert set(message_chat.AGENT_FILES_LEFT) == {AgentFilesUpgrade.FAILED, AgentFilesUpgrade.UNSUPPORTED}
+
+
+_UPGRADE_ARGV: Final = ["mngr", "upgrade", "claude-agent", "--force", "--format", "jsonl"]
+_RESTART_ARGV: Final = ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+
+
+def _upgrade_outcome(event: str, **fields: object) -> str:
+    """One line of ``mngr upgrade --format jsonl`` for the ``claude-agent`` agent."""
+    return json.dumps({"event": event, "agent_id": "agent-123", "agent_name": "claude-agent", **fields}) + "\n"
+
+
+class _FakeMngrRuns:
+    """Stands in for ``run_local_command_modern_version``: ``mngr upgrade`` answers what a test sets for the agent
+    it names, every other command a successful restart; records each command."""
+
+    def __init__(self, upgrades: Mapping[str, FinishedProcess]) -> None:
+        self._upgrades = upgrades
+        self.commands: list[list[str]] = []
+
+    def __call__(self, **kwargs: Any) -> FinishedProcess:
+        command = list(kwargs["command"])
+        self.commands.append(command)
+        if command[1] == "upgrade":
+            return self._upgrades[command[2]]
+        return _restart_ok()
+
+
+def _upgrade_run(stdout: str, returncode: int = 0, stderr: str = "", is_timed_out: bool = False) -> FinishedProcess:
+    return FinishedProcess(
+        returncode=returncode,
+        stdout=stdout,
+        stderr=stderr,
+        command=tuple(_UPGRADE_ARGV),
+        is_timed_out=is_timed_out,
+        is_output_already_logged=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("upgrade", "expected_commands", "expected_files", "expected_detail"),
+    [
+        (
+            _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE")),
+            [_UPGRADE_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "",
+        ),
+        (
+            _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_INTERRUPTING")),
+            [_UPGRADE_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "",
+        ),
+        (
+            _upgrade_run(_upgrade_outcome("agent_upgraded", plan="LEAVE_STOPPED")),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "",
+        ),
+        (
+            _upgrade_run(_upgrade_outcome("agent_current")),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.CURRENT,
+            "",
+        ),
+        (
+            _upgrade_run(
+                _upgrade_outcome(
+                    "agent_skipped",
+                    kind="UNSUPPORTED",
+                    detail="agent type 'pi' has no upgrade support; re-create it with "
+                    "`mngr create claude-agent --reuse --update`",
+                ),
+                returncode=9,
+            ),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.UNSUPPORTED,
+            "agent type 'pi' has no upgrade support",
+        ),
+        (
+            _upgrade_run(
+                _upgrade_outcome("agent_skipped", kind="NOT_IDLE", detail="its state could not be read"),
+                returncode=9,
+            ),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.FAILED,
+            "its state could not be read",
+        ),
+        (
+            _upgrade_run(
+                _upgrade_outcome("agent_failed", step="SWAP", error_message="disk full")
+                + json.dumps({"event": "upgrade_result", "failed_count": 1})
+                + "\n",
+                returncode=1,
+            ),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.FAILED,
+            "swap: disk full",
+        ),
+        (
+            _upgrade_run(
+                _upgrade_outcome(
+                    "agent_failed", step="READY", error_message="Agent did not signal readiness within 45.0s"
+                ),
+                returncode=1,
+            ),
+            [_UPGRADE_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "ready: Agent did not signal readiness within 45.0s",
+        ),
+        (
+            _upgrade_run(
+                _upgrade_outcome("agent_failed", step="UNLOCK", error_message="connection to the host lost"),
+                returncode=1,
+            ),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.UPGRADED,
+            "unlock: connection to the host lost",
+        ),
+        (
+            _upgrade_run("", returncode=2, stderr="Error: No such command 'upgrade'.\n"),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.FAILED,
+            "Error: No such command 'upgrade'.",
+        ),
+        (
+            _upgrade_run("", returncode=-15, is_timed_out=True),
+            [_UPGRADE_ARGV, _RESTART_ARGV],
+            AgentFilesUpgrade.FAILED,
+            "mngr upgrade did not finish within 120 s",
+        ),
+    ],
+    ids=[
+        "idle-restarted-on-new-files",
+        "busy-restarted-on-new-files",
+        "stopped-upgraded-then-started",
+        "current",
+        "unsupported",
+        "state-unreadable",
+        "swap-failed",
+        "not-ready-after-its-restart",
+        "host-lock-lost-after-the-swap",
+        "no-upgrade-command",
+        "timed-out",
+    ],
+)
+def test_an_interrupt_asked_to_upgrade_the_agent_files_restarts_through_mngr_upgrade_else_as_always(
+    client: FlaskClient,
+    upgrade: FinishedProcess,
+    expected_commands: list[list[str]],
+    expected_files: AgentFilesUpgrade,
+    expected_detail: str,
+) -> None:
+    """``mngr upgrade --force`` stops, rewrites and starts the agent under one hold of the host lock; when it
+    leaves the agent unrestarted, the plain restart brings it back on the files it has."""
+    runs = _FakeMngrRuns({"claude-agent": upgrade})
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=_agent_info(agent_id="agent-123")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=runs),
+        patch.object(AgentManager, "reset_activity_state") as mock_reset,
+    ):
+        response = client.post("/api/chats/agent-123/interrupt", json={"upgrade_agent_files": True})
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "status": "ok",
+        "agent_files": expected_files.value,
+        "agent_files_detail": expected_detail,
+    }
+    assert runs.commands == expected_commands
+    for command in runs.commands:
+        assert_mngr_argv_valid(command)
+    mock_reset.assert_called_once_with("agent-123")
+
+
+def test_an_interrupt_whose_restart_fails_after_a_failed_upgrade_answers_500(client: FlaskClient) -> None:
+    failed_restart = FinishedProcess(
+        returncode=1,
+        stdout="",
+        stderr="mngr start failed",
+        command=tuple(_RESTART_ARGV),
+        is_output_already_logged=False,
+    )
+    runs: list[list[str]] = []
+
+    def run(**kwargs: Any) -> FinishedProcess:
+        runs.append(list(kwargs["command"]))
+        if kwargs["command"][1] == "upgrade":
+            return _upgrade_run(_upgrade_outcome("agent_failed", step="LOCK", error_message="host lock held"), 1)
+        return failed_restart
+
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=_agent_info(agent_id="agent-123")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=run),
+    ):
+        response = client.post("/api/chats/agent-123/interrupt", json={"upgrade_agent_files": True})
+
+    assert response.status_code == 500
+    assert response.get_json()["detail"] == "Failed to interrupt agent 'claude-agent': mngr start failed"
+    assert runs == [_UPGRADE_ARGV, _RESTART_ARGV]
+
+
+def test_an_interrupt_keeping_the_queue_and_upgrading_the_files_resends_the_queue_and_says_what_it_did(
+    client: FlaskClient,
+) -> None:
+    fake_watcher = _fake_queue_watcher("first message\nsecond message")
+    runs = _FakeMngrRuns({"claude-agent": _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE"))})
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=_agent_info()),
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=fake_watcher),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=runs),
+        patch.object(AgentManager, "reset_activity_state"),
+        patch.object(AgentManager, "send_message_to_agent", return_value=SendDelivery.DELIVERED) as mock_send,
+    ):
+        response = client.post(
+            "/api/chats/agent-123/interrupt", json={"keep_queue": True, "upgrade_agent_files": True}
+        )
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok", "agent_files": "upgraded", "agent_files_detail": ""}
+    assert runs.commands == [_UPGRADE_ARGV]
+    assert [call.args[1] for call in mock_send.call_args_list] == ["first message\nsecond message"]
+    assert fake_watcher.clear_calls == [True]
+
+
+@pytest.mark.parametrize("body", [None, {"keep_queue": True}, {"only_if_idle": True}])
+def test_an_interrupt_not_asked_to_upgrade_the_files_restarts_as_it_always_has(
+    client: FlaskClient, app: Flask, body: dict[str, bool] | None
+) -> None:
+    agent_id = f"agent-{uuid4().hex}"
+    _register_agent(app, agent_id, "claude-agent", "WAITING")
+    runs = _FakeMngrRuns({})
+    with (
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=_fake_queue_watcher("")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=runs),
+    ):
+        response = client.post(f"/api/chats/{agent_id}/interrupt", json=body)
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "ok"}
+    assert runs.commands == [_RESTART_ARGV]
+
+
+@pytest.mark.parametrize("body", [{"upgrade_agent_files": True}, {"keep_queue": True, "upgrade_agent_files": True}])
+def test_an_interrupt_upgrading_the_files_lets_go_of_the_sends_kept_for_resending_throughout(
+    app: Flask, client: FlaskClient, body: dict[str, bool]
+) -> None:
+    agent_info = _agent_info()
+    manager = state_of(app).agent_manager
+    manager._keep_unrecorded_send(agent_info.id, "what is 5+5?", time.time(), stops_begun_before_send=0)
+    letting_go_during_commands: list[bool] = []
+
+    def run(**kwargs: Any) -> FinishedProcess:
+        letting_go_during_commands.append(agent_info.id in manager._letting_go_counts_by_agent)
+        if kwargs["command"][1] == "upgrade":
+            return _upgrade_run(_upgrade_outcome("agent_current"))
+        return _restart_ok()
+
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=_fake_queue_watcher("")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=run),
+        patch.object(AgentManager, "reset_activity_state"),
+    ):
+        response = client.post(f"/api/chats/{agent_info.id}/interrupt", json=body)
+
+    assert response.status_code == 200
+    assert letting_go_during_commands == [True, True]
+    assert manager._unrecorded_sends_by_agent.get(agent_info.id, []) == []
 
 
 class _TestClientHttp(update_runtime.HttpClient):
@@ -3389,18 +3738,21 @@ class _TestClientHttp(update_runtime.HttpClient):
 
 def test_update_selfs_agent_restarts_restart_only_the_idle_chats_this_app_lists(tmp_path: Path) -> None:
     """update-self's restart pass, run against this app: it restarts the idle chat, leaves the busy ones and
-    the switching one running and says why, and skips its own chat, a stopped chat and a room.
+    the switching one running and says why, and skips its own chat, a stopped chat, an interrupted chat and a room.
 
     The pass is standard-library only and reads this app's chat list and interrupt answers from its
-    own copies of their wire names, so this is what fails when the two drift apart."""
+    own copies of their wire names, so this is what fails when the two drift apart. With the update's agent
+    upgrade off it asks no restart to upgrade an agent's files, so each is the plain restart."""
     app, _log_path = _recording_app(tmp_path)
     manager: AgentManager = state_of(app).agent_manager
-    own, idle, working, backgrounded, stopped, room = (f"agent-{uuid4().hex}" for _ in range(6))
+    own, idle, working, backgrounded, stopped, interrupted, room = (f"agent-{uuid4().hex}" for _ in range(7))
     _register_agent(app, own, "Chat-own", "WAITING")
     _register_agent(app, idle, "Chat-idle", "WAITING")
     _register_agent(app, working, "Chat-working", "RUNNING")
     _register_agent(app, backgrounded, "Chat-backgrounded", BACKGROUND_LIFECYCLE_STATE)
     _register_agent(app, stopped, "Chat-stopped", "STOPPED")
+    _register_agent(app, interrupted, "Chat-interrupted", "DONE")
+    manager._interrupted_agent_ids.add(interrupted)
     seed_agent_state(manager, room, name="Lounge", harness=HarnessType.ROOM)
     switching, _successor = _converging_claude_chat(app, tmp_path, HandoffPhase.SUMMARIZING)
     workspace = tmp_path / "workspace"
@@ -3409,7 +3761,14 @@ def test_update_selfs_agent_restarts_restart_only_the_idle_chats_this_app_lists(
     registry.write_text('[[apps]]\nname = "chat"\nurl = "http://chat.test"\n')
 
     with patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as mock_run:
-        report = update_agent_restarts.restart_idle_agents(workspace, own, set(), _TestClientHttp(app.test_client()))
+        report = update_agent_restarts.restart_idle_agents(
+            workspace,
+            own,
+            set(),
+            _TestClientHttp(app.test_client()),
+            is_only_out_of_date=False,
+            out_of_date_agents=None,
+        )
 
     assert [entry["chat_id"] for entry in report["restarted"]] == [idle]
     assert sorted((entry["chat_id"], entry["busy_with"]) for entry in report["left_running"]) == sorted(
@@ -3421,6 +3780,68 @@ def test_update_selfs_agent_restarts_restart_only_the_idle_chats_this_app_lists(
     )
     assert report["failed"] == []
     assert mock_run.call_count == 1
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "Chat-idle", "--restart", "--no-resume"]
+
+
+def test_update_selfs_restart_of_out_of_date_chats_brings_each_back_on_the_files_this_apps_mngr_writes(
+    tmp_path: Path,
+) -> None:
+    """update-self's restart pass with the agent upgrade on, run against this app: only the chats whose agent
+    files mngr would rewrite are restarted, each through ``mngr upgrade`` while it is down, and one whose
+    upgrade failed is restarted as always and reported not updated."""
+    app, _log_path = _recording_app(tmp_path)
+    own, stale, current, stale_busy, failing, pi = (f"agent-{uuid4().hex}" for _ in range(6))
+    _register_agent(app, own, "Chat-own", "WAITING")
+    _register_agent(app, stale, "Chat-stale", "WAITING")
+    _register_agent(app, current, "Chat-current", "WAITING")
+    _register_agent(app, stale_busy, "Chat-stale-busy", "RUNNING")
+    _register_agent(app, failing, "Chat-failing", "WAITING")
+    _register_agent(app, pi, "Chat-pi", "WAITING")
+    workspace = tmp_path / "workspace"
+    registry = workspace / APPS_REGISTRY_PATH
+    registry.parent.mkdir(parents=True)
+    registry.write_text('[[apps]]\nname = "chat"\nurl = "http://chat.test"\n')
+    asked: list[list[str]] = []
+
+    def out_of_date_agents(agent_ids: Sequence[str]) -> set[str]:
+        asked.append(list(agent_ids))
+        return {own, stale, stale_busy, failing, pi} & set(agent_ids)
+
+    runs = _FakeMngrRuns(
+        {
+            "Chat-stale": _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE")),
+            "Chat-failing": _upgrade_run(_upgrade_outcome("agent_failed", step="SWAP", error_message="disk full"), 1),
+            "Chat-pi": _upgrade_run(
+                _upgrade_outcome("agent_skipped", kind="UNSUPPORTED", detail="agent type 'pi' has no upgrade support"),
+                9,
+            ),
+        }
+    )
+
+    with patch("imbue.chat.server.run_local_command_modern_version", side_effect=runs):
+        report = update_agent_restarts.restart_idle_agents(
+            workspace,
+            own,
+            set(),
+            _TestClientHttp(app.test_client()),
+            is_only_out_of_date=True,
+            out_of_date_agents=out_of_date_agents,
+        )
+
+    assert [sorted(ids) for ids in asked] == [sorted([own, stale, current, stale_busy, failing, pi])]
+    assert sorted(entry["chat_id"] for entry in report["restarted"]) == sorted([stale, failing, pi])
+    assert [(entry["chat_id"], entry["busy_with"]) for entry in report["left_running"]] == [(stale_busy, "working")]
+    assert [(entry["chat_id"], entry["detail"]) for entry in report["not_updated"]] == [(failing, "swap: disk full")]
+    assert report["own_chat_out_of_date"] is True
+    assert sorted(runs.commands) == sorted(
+        [
+            ["mngr", "upgrade", "Chat-stale", "--force", "--format", "jsonl"],
+            ["mngr", "upgrade", "Chat-failing", "--force", "--format", "jsonl"],
+            ["mngr", "start", "Chat-failing", "--restart", "--no-resume"],
+            ["mngr", "upgrade", "Chat-pi", "--force", "--format", "jsonl"],
+            ["mngr", "start", "Chat-pi", "--restart", "--no-resume"],
+        ]
+    )
 
 
 @pytest.mark.parametrize("route", ["interrupt", "flush-queue"])
@@ -5517,11 +5938,10 @@ def test_start_unknown_agent_returns_404(client: FlaskClient) -> None:
 
 
 def test_start_invokes_in_process_start_with_agent_name(client: FlaskClient, app: Flask) -> None:
-    """The endpoint delegates to the in-process ``start_agent`` keyed by name.
+    """The endpoint delegates to the in-process additive ``start_agent`` keyed by name.
 
-    Opening a terminal must go through the same in-process mngr start path that
-    messaging an agent uses, so the two cannot diverge. The endpoint therefore
-    calls ``start_agent(<name>)`` rather than shelling out to ``mngr start``.
+    It calls ``start_agent(<name>)`` in this process, so mngr's config, env and cwd apply as
+    they do to every other in-process mngr call here, rather than shelling out to ``mngr start``.
     """
     _register_agent(app, "agent-running", "running-agent", "RUNNING")
 

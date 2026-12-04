@@ -123,6 +123,21 @@ observe`, its own supervised service) writes, and serves:
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone.
+- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
+  `mngr start --restart --no-resume` (each harness resumes its own session),
+  refusing the services agent and a chat that is converging. Its optional body
+  (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
+  has not ended its turn running and answers 409 with what it is doing
+  (`busy_with`); `keep_queue` resends what was queued for the agent as one turn
+  after the restart; `upgrade_agent_files` (what `update-self`'s restarts and
+  `message_chat.py --interrupt` send) runs the restart as `mngr upgrade
+  <agent> --force`, which stops the agent, rewrites its mngr-written files with
+  the workspace's mngr and starts it again under one hold of mngr's host lock,
+  so no send or other start brings it up in between, and answers what it did
+  with them (`agent_files`: `upgraded`, `current`, `unsupported` or `failed`,
+  with `agent_files_detail` saying why for the last two). When that leaves the
+  agent unrestarted (current, unsupported, or failed) the plain restart
+  follows, so the chat always comes back.
 - `/api/ws`: the chat pages' socket, carrying `chats_updated` (a `ChatSnapshot`
   per chat, the agent-level facts under `active_agent` and the epoch seconds of
   its last message as `last_messaged_at`, which the chat root's list orders on;
@@ -205,12 +220,13 @@ attribute a request to a client, and the app asks the shell for windows,
 through one client of the `workspace_layout` library that asks as the chat app
 (`shell_client.py`), which the send routes, the auto-open reactor, and the
 focus-chat route share. A chat's status (`ChatStatus` in
-`primitives.py`: working, background, idle, attention, stopped, or error) comes
-from its active agent's activity state, a pending permission request, the
-lifecycle, and the chat's pending background tasks, and rides the
+`primitives.py`: working, background, idle, attention, stopped, interrupted, or
+error) comes from its active agent's activity state, a pending permission
+request, the lifecycle, and the chat's pending background tasks, and rides the
 `chats_updated` snapshots the chat root's list draws its status dots from. The
-first that holds wins: stopped, attention, working, background, idle; a chat
-switching agents is working, or error once the switch failed.
+first that holds wins: interrupted (the agent's process died mid-turn and no
+message has reached it since), stopped, attention, working, background, idle; a
+chat switching agents is working, or error once the switch failed.
 
 A chat is busy when its agent will resume on its own: a turn is in flight, or a
 background task is pending whose completion starts one. The pending tasks are
@@ -292,16 +308,21 @@ Claude turn is in flight (its `active` marker), the app
 reads the reply being written off the agent's terminal pane three times a
 second, through mngr's `stream_snapshot` converter
 (`harnesses/claude/reply_draft.py`), and sends what changed:
-`{"type": "assistant_draft", "agent_id", "after_event_id", "text"}`. The page
-shows the draft while `after_event_id` is still the last event it holds, so the
-reply landing replaces it at once; an empty `text` clears it. It shows where the
-reply will land: while a step is open, as that step's caption (or at the end of
-its work, when the step is expanded), and otherwise as a bubble at the end of
-the agent's output (see the stretch layout below). A step left open from an
-earlier turn takes it only once the agent works in it again in the new turn. A
-draft that matches a reply the transcript already holds is never sent. The
-terminal's rendering loses heading levels and code-fence languages, which the
-landed reply restores. Codex also writes an agent message
+`{"type": "assistant_draft", "agent_id", "after_event_id", "text"}`. It reads
+only a reply Claude is still writing: Claude keeps finished replies on screen
+(the previous turn's, and this turn's above its tool calls), and the converter
+reports none once a tool call, the end of the turn or the next message is
+drawn under a reply, so the app sends no draft then. The page shows the draft
+while `after_event_id` is still the last event it holds, so the reply landing
+replaces it at once; an empty `text` clears it. It shows where the reply will
+land: while a step is open, as that step's caption (or at the end of its work,
+when the step is expanded), and otherwise as a bubble at the end of the agent's
+output (see the stretch layout below). A step left open from an earlier turn
+takes it only once the agent works in it again in the new turn. A draft that
+matches a reply the transcript already holds is never sent. The terminal's
+rendering loses heading levels and code-fence languages, which the landed
+reply restores, and numbers a list `1. 2. 3.` however the reply numbered it,
+which the match ignores. Codex also writes an agent message
 to its rollout only once it is finished; its draft comes from the
 `item/agentMessage/delta` notifications the agent's live app-server connection
 already receives (`harnesses/codex/reply_stream.py`), and is dropped once the
@@ -313,6 +334,15 @@ generating; the watcher takes the newest such row as the draft and drops it
 in the scan that sees the row settle. A chat in the background (no page, a hidden
 or unfocused window, or a frame the chat root keeps loaded out of sight) is
 never read.
+
+Every `/events` read also carries `history_missing`: whether a segment read so
+far holds history that existed and is gone. For Claude that is a session the
+agent ran whose file a scan cannot find while mngr's raw copy
+(`logs/claude_transcript/events.jsonl` in the agent's state dir) holds it;
+Claude deletes a session file left unwritten past `cleanupPeriodDays`, and a
+session not written yet has no lines in the raw copy, so a new chat is never
+flagged. The page shows a strip above the transcript (in an empty chat, in
+place of the ready line) until a read reports it false.
 
 A handoff (`chat_handoffs.py`) is how a chat moves to another harness:
 `POST /api/chats/<chat-id>/handoff` with an `account_id` and the message typed
@@ -1300,14 +1330,17 @@ the pair replaces it. The state comes from two signals:
   state dir, and `PostCompact` removes it and writes `last_compaction.json`. The
   chat app polls the marker every second. This covers every compaction of a
   Claude chat: the sweep's, a `/compact` typed in the composer or the terminal,
-  and Claude's own. mngr writes hooks only when it creates an agent, so only
-  Claude agents created after the workspace's mngr gained these hooks have them
-  (a handoff's successor is a new agent; a rebind keeps the old one).
+  and Claude's own. mngr writes these hooks when it creates an agent, and an
+  update that moves mngr writes them into an older Claude agent that is stopped
+  when the update lands or that the update restarts (`update-self`); until then
+  an older agent lacks them (a handoff's successor is a new agent; a rebind
+  keeps the old one).
 - The chat app's own requests: the sweep's and a composer `/compact`'s, on every
   harness mngr can compact.
 
 So the status does not show for a Codex or Pi chat's own compaction, or for an
-older Claude agent's own compaction or a `/compact` typed in its terminal. It
+older Claude agent's own compaction or a `/compact` typed in its terminal until
+that upgrade has reached it. It
 clears when the compaction finishes: the "Context was compacted" event arrives,
 or for Claude the marker goes or `last_compaction.json` records a finish after
 the request, or for Pi a user turn starts after it. One that never reports completion (cancelled, failed, or crashed)
@@ -1662,7 +1695,7 @@ out by its tags.
 
 # Tests
 cd system/apps/chat
-uv run --no-sync pytest                   # skips the browser and real_claude tests
+uv run --no-sync pytest                   # skips the browser, real_claude and real_codex tests
 uv run --no-sync pytest -m ''             # everything, as CI runs it
 uv run --no-sync pytest --no-cov -m browser   # just the browser tests
 ```
