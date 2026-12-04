@@ -1,0 +1,31 @@
+contract = 1
+id = "solarized-light"
+name = "Solarized Light"
+description = "Warm cream base, low glare, calm blue and cyan accents, Source Sans 3 and Source Code Pro, from the Solarized palette."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+[chrome]
+title_align = "start"
+leading = ["icon", "title"]
+trailing = ["refresh", "menu", "minimize", "maximize", "close"]
+
+[[attribution]]
+name = "Solarized palette (Ethan Schoonover)"
+url = "https://ethanschoonover.com/solarized/"
+license = "MIT"
+files = ["tokens.css", "LICENSE-solarized.txt"]
+
+[[attribution]]
+name = "Source Sans 3"
+url = "https://fonts.google.com/specimen/Source+Sans+3"
+license = "OFL-1.1"
+files = ["fonts/SourceSans3-VariableFont_wght.ttf", "fonts/LICENSE-SourceSans3.txt"]
+
+[[attribution]]
+name = "Source Code Pro"
+url = "https://fonts.google.com/specimen/Source+Code+Pro"
+license = "OFL-1.1"
+files = ["fonts/SourceCodePro-VariableFont_wght.ttf", "fonts/LICENSE-SourceCodePro.txt"]

@@ -1,0 +1,29 @@
+contract = 1
+id = "k-state"
+name = "The K-State"
+description = "Cream paper, ink outlines, pill buttons with hard offset shadows, orange and purple accents, Jost and Figtree, after thekstate.com."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+apps = ["chat"]
+
+
+
+[[attribution]]
+name = "Jost"
+url = "https://fonts.google.com/specimen/Jost"
+license = "OFL-1.1"
+files = ["fonts/Jost-VariableFont_wght.ttf", "fonts/LICENSE-Jost.txt"]
+
+[[attribution]]
+name = "Figtree"
+url = "https://fonts.google.com/specimen/Figtree"
+license = "OFL-1.1"
+files = ["fonts/Figtree-VariableFont_wght.ttf", "fonts/LICENSE-Figtree.txt"]
+
+[[attribution]]
+name = "JetBrains Mono"
+url = "https://github.com/JetBrains/JetBrainsMono"
+license = "OFL-1.1"
+files = ["fonts/JetBrainsMono-Regular.ttf", "fonts/LICENSE-JetBrainsMono.txt"]

@@ -1,0 +1,37 @@
+contract = 1
+id = "bold-sport"
+name = "Bold Sport"
+description = "Heavy black condensed type, high contrast, sharp corners, hard shadows, and one loud volt yellow."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+[chrome]
+title_align = "start"
+leading = ["icon", "title"]
+trailing = ["refresh", "menu", "minimize", "maximize", "close"]
+
+[[attribution]]
+name = "Anton"
+url = "https://fonts.google.com/specimen/Anton"
+license = "OFL-1.1"
+files = ["fonts/Anton-Regular.ttf", "fonts/LICENSE-Anton.txt"]
+
+[[attribution]]
+name = "Barlow"
+url = "https://fonts.google.com/specimen/Barlow"
+license = "OFL-1.1"
+files = ["fonts/Barlow-Regular.ttf", "fonts/Barlow-Medium.ttf", "fonts/Barlow-SemiBold.ttf", "fonts/Barlow-Bold.ttf", "fonts/Barlow-ExtraBold.ttf", "fonts/LICENSE-Barlow.txt"]
+
+[[attribution]]
+name = "Barlow Condensed"
+url = "https://fonts.google.com/specimen/Barlow+Condensed"
+license = "OFL-1.1"
+files = ["fonts/BarlowCondensed-SemiBold.ttf", "fonts/BarlowCondensed-Bold.ttf", "fonts/BarlowCondensed-ExtraBold.ttf", "fonts/LICENSE-BarlowCondensed.txt"]
+
+[[attribution]]
+name = "JetBrains Mono"
+url = "https://github.com/JetBrains/JetBrainsMono"
+license = "OFL-1.1"
+files = ["fonts/JetBrainsMono-VariableFont_wght.ttf", "fonts/LICENSE-JetBrainsMono.txt"]

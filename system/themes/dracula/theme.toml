@@ -1,0 +1,31 @@
+contract = 1
+id = "dracula"
+name = "Dracula"
+description = "Purple, pink, and cyan on dark grey, mid-rounded corners, Inter and Fira Code, from the Dracula palette."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+[chrome]
+title_align = "start"
+leading = ["icon", "title"]
+trailing = ["refresh", "menu", "minimize", "maximize", "close"]
+
+[[attribution]]
+name = "Dracula palette"
+url = "https://draculatheme.com"
+license = "MIT"
+files = ["tokens.css", "LICENSE-dracula.txt"]
+
+[[attribution]]
+name = "Inter"
+url = "https://fonts.google.com/specimen/Inter"
+license = "OFL-1.1"
+files = ["fonts/Inter-VariableFont_opsz_wght.ttf", "fonts/LICENSE-Inter.txt"]
+
+[[attribution]]
+name = "Fira Code"
+url = "https://github.com/tonsky/FiraCode"
+license = "OFL-1.1"
+files = ["fonts/FiraCode-VariableFont_wght.ttf", "fonts/LICENSE-FiraCode.txt"]
