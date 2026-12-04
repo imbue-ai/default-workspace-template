@@ -1157,7 +1157,7 @@ class HandoffRunner:
             if not self._track_successor_on_its_model(chat_id, handoff_id, successor_state, handoff):
                 return
             self._replacement.adopt_successor(
-                chat_id, handoff_id, closed_retiring, _successor_entry(handoff, self._deps.now())
+                chat_id, handoff_id, closed_retiring, successor_entry(handoff, self._deps.now())
             )
         self._deliver_prompt(chat_id, handoff_id)
         self._replacement.deliver_held_sends(chat_id, handoff_id, handoff.next_agent_id)
@@ -1428,8 +1428,8 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
 
 
 @pure
-def _successor_entry(handoff: ChatHandoffRecord, started_at: datetime) -> ChatAgentEntry:
-    """The entry a handoff's successor joins the record with.
+def successor_entry(handoff: ChatHandoffRecord, started_at: datetime) -> ChatAgentEntry:
+    """The entry a replacement's successor joins the record with, a handoff's and a recurrence's alike.
 
     It keeps the message the user switched with when a prompt was built, which is what folded it in (a fresh
     start builds none and delivers the message as a turn of its own), so the chip can show it.
