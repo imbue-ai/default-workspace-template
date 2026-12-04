@@ -824,8 +824,9 @@ class RecurrenceDeps(ReplacementDeps):
     # replacement; raises ``RecurringChatsError`` when the file cannot be written, and ``HandoffCancelledError``
     # when the key's entry no longer names the call.
     note_abandoned_requests: Callable[[RecurringChatKey, str, tuple[str, ...]], None]
-    # Answer a started call whose commit could not finish, and let go of it: the key's entry stays in flight, for
-    # the settle of spec section 6.3 to finish the commit from the pointer file, the record and mngr.
+    # Answer a started call whose commit could not move the record onto the next agent, and let go of it: the key's
+    # entry stays in flight, for the settle of spec section 6.3 to finish the commit from the pointer file, the
+    # record and mngr.
     leave_commit_unfinished: Callable[[RecurringChatKey, RecurrenceStarted], None]
     # Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2).
     request_window: Callable[[ChatId], None]
