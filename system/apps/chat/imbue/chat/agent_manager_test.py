@@ -14512,6 +14512,34 @@ def test_a_call_whose_closing_write_fails_holds_its_key_while_it_delivers_the_he
     assert mngr.lines().count(f"deliver {started.answer.agent_id} m-held") == 1
 
 
+class _WindowlessAutoOpenReactor(AutoOpenReactor):
+    """A reactor whose request for a chat's window raises an error no step of a recurrence names."""
+
+    def request_open_again(self, chat_id: ChatId) -> None:
+        raise RuntimeError(f"the window of chat {chat_id} could not be asked for")
+
+
+# The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_call_whose_thread_dies_in_its_work_after_the_commit_lets_go_of_its_key(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The handler of a call's thread that died lets go of that call's own hold on the key, answered or not: a call
+    answered ``started`` at its commit whose work after the commit ends on an error no step names gives the key back,
+    and the key's next call goes ahead."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor = _WindowlessAutoOpenReactor(ledger=AutoOpenLedger(path=None), shell=FakeShell())
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, auto_open=reactor)
+    try:
+        second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        chat.manager.stop()
+
+    assert (second.answer.recurrence, third.answer.recurrence) == (2, 3)
+
+
 def test_a_recurrence_whose_chat_is_deleted_meanwhile_destroys_its_next_agent_answers_failed_and_drops_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
