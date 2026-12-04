@@ -18821,6 +18821,53 @@ def test_a_repeat_that_waits_for_a_settle_is_answered_at_its_commit_while_the_se
     assert mngr.lines().count(f"deliver {left.next_agent_id} m-held") == 1
 
 
+class _GatedAutoOpenReactor(AutoOpenReactor):
+    """A reactor whose request for a chat's window waits for ``gate`` while ``is_gated`` is set."""
+
+    is_gated: threading.Event = Field(default_factory=threading.Event)
+    gate: threading.Event = Field(default_factory=threading.Event)
+
+    def request_open_again(self, chat_id: ChatId) -> None:
+        if self.is_gated.is_set():
+            self.gate.wait(timeout=30)
+        super().request_open_again(chat_id)
+
+
+def test_a_repeat_that_settles_its_own_call_is_answered_at_the_settles_commit_while_the_settle_holds_the_key(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 8, for a settle the repeat claims itself: the call's closing write failed, so its entry
+    stays in flight once it lets go of the key; its repeat finds no settle running, settles the call, and gets
+    ``started`` at that settle's commit, while the settle still asks for the window and holds the key."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reactor = _GatedAutoOpenReactor(ledger=AutoOpenLedger(path=None), shell=FakeShell())
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE, auto_open=reactor
+    )
+    call = _digest_call()
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+        reactor.is_gated.set()
+        repeat = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, call)
+        wait_until_true(repeat.done, 4, "an answer to the repeat while its settle asks for the window")
+        with chat.manager._lock:
+            is_key_held_after_the_answer = _DIGEST_KEY in chat.manager._recurrence_settles_by_key
+        reactor.gate.set()
+        _wait_until_no_call_holds_the_key(chat.manager)
+        entry = chat.pointer_store.read().chats[_DIGEST_KEY]
+    finally:
+        reactor.gate.set()
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert _started(repeat.result()).answer == started.answer
+    assert is_key_held_after_the_answer
+    assert entry.in_flight is None and entry.recurrence == 2
+
+
 def _profile_noting_a_wait(
     is_armed: threading.Event, is_waiting: threading.Event
 ) -> Callable[[FrameType, str, Any], None]:
