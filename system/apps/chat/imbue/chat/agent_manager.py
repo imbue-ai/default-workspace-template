@@ -5067,7 +5067,7 @@ class AgentManager:
             case LeftInFlightSettlement.START_FIRST_RECURRENCE:
                 self._start_first_recurrence_left_in_flight(settle, read)
             case LeftInFlightSettlement.DROP_KEY:
-                self._drop_key_of_call_left_in_flight(settle, read)
+                self._drop_key_of_call_left_in_flight(settle)
             case _ as unreachable:
                 assert_never(unreachable)
         return None
@@ -5285,23 +5285,23 @@ class AgentManager:
         )
         return self._recurrence_runner().retry_undo(settle.key, undo)
 
-    def _drop_key_of_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """End a call whose chat was deleted under it (spec section 8.4): destroy its next agent, when mngr lists
-        one, and remove the key's entry, keeping no answer, so that the key's next call creates a chat. False when
-        the agent cannot be destroyed or the file cannot be written, which leaves the call in flight."""
+    def _drop_key_of_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """End a call whose chat was deleted under it (spec section 8.4): destroy its next agent by its id, whether
+        or not the chat app's view holds it, as the settle's undo does, and remove the key's entry, keeping no answer,
+        so that the key's next call creates a chat. False when the agent cannot be destroyed or the file cannot be
+        written, which leaves the call in flight."""
         next_agent_id = settle.in_flight.next_agent_id
-        if read.findings.next_agent is not NextAgentFinding.ABSENT:
-            try:
-                self.destroy_agent_process(next_agent_id)
-            except AgentDestroyError as e:
-                _loguru_logger.error(
-                    "Recurring chat {}: the next agent {} of its deleted chat could not be destroyed: {}",
-                    settle.key,
-                    next_agent_id,
-                    e,
-                )
-                return False
-            self.remove_agent(next_agent_id)
+        try:
+            self.destroy_agent_process(next_agent_id)
+        except AgentDestroyError as e:
+            _loguru_logger.error(
+                "Recurring chat {}: the next agent {} of its deleted chat could not be destroyed: {}",
+                settle.key,
+                next_agent_id,
+                e,
+            )
+            return False
+        self.remove_agent(next_agent_id)
         with self._lock:
             recurring_chats = self._recurring_chats_locked()
             entry = recurring_chats.chats.get(settle.key)
