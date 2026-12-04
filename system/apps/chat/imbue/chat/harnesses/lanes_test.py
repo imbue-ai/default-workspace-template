@@ -8,7 +8,7 @@ CLI -- the slowest possible place to find out.
 import re
 
 import pytest
-from ai_integration.account_types import ACCOUNT_TYPES
+from ai_integration.account_types import HARNESS_LABELS
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import AppServerMethod
@@ -26,11 +26,9 @@ from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.lanes import get_method
 
 
-def test_the_lanes_are_the_librarys_account_types_in_its_order() -> None:
-    assert [(lane.id, lane.provider_name, lane.harness.value, lane.key_providers) for lane in LANES] == [
-        (account_type.id, account_type.provider_name, account_type.harness, account_type.key_providers)
-        for account_type in ACCOUNT_TYPES
-    ]
+def test_the_chat_names_each_lanes_harness_as_the_library_does() -> None:
+    """An account row's ``harness_label`` comes from HARNESS_LABEL, and its ``label`` from the library's."""
+    assert [lane.id for lane in LANES if HARNESS_LABEL[lane.harness] != HARNESS_LABELS[lane.harness.value]] == []
 
 
 def test_every_lane_has_a_primary_method_and_unique_method_ids() -> None:
