@@ -95,6 +95,7 @@ import { AgentWorkingReport } from "./AgentWorkingReport";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
+import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
 import { SwitchDialog } from "./SwitchDialog";
 import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
@@ -1095,6 +1096,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 m(HandoffFailedNotice, { chatId }),
                 m(AgentWorkingReport, { chatId }),
                 m(ChatSuggestions, { chatId, isGutterHeld }),
+                m(InterruptedNotice, { chatId }),
                 m(MessageInput, {
                   chatId,
                   leading: isGutterHeld
