@@ -4893,12 +4893,12 @@ class AgentManager:
                 )
             owed = self._owed_archivals_by_key.pop(key, ())
             stuck = self._claim_stuck_undo_locked(key)
-        runner = self._recurrence_runner() if owed or stuck is not None else None
-        still_owed = tuple(archival for archival in owed if runner is not None and not runner.archive_owed(archival))
+        runner = self._recurrence_runner()
+        still_owed = tuple(archival for archival in owed if not runner.archive_owed(archival))
         if still_owed:
             with self._lock:
                 self._owed_archivals_by_key[key] = (*still_owed, *self._owed_archivals_by_key.get(key, ()))
-        if stuck is None or runner is None:
+        if stuck is None:
             return None
         is_undone = False
         try:
