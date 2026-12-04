@@ -990,40 +990,38 @@ def _read_message(
             # A create needs no first message (the chat then just opens), nor a restart a
             # message to follow it; a recurrence's opening message is required.
             return ""
-        _reject_arguments(
-            parser,
-            args,
-            "no message given (use -m, --message-file, or pipe the text on stdin)",
+        parser.error(
+            "no message given (use -m, --message-file, or pipe the text on stdin)"
         )
     return stdin.read()
 
 
 def _parse_labels(
-    parser: argparse.ArgumentParser, args: argparse.Namespace
+    parser: argparse.ArgumentParser, raw_labels: list[str]
 ) -> dict[str, str]:
     labels: dict[str, str] = {}
-    for raw in args.label:
+    for raw in raw_labels:
         key, separator, value = raw.partition("=")
         if not separator or not key:
-            _reject_arguments(parser, args, f"--label takes NAME=VALUE, not {raw!r}")
+            parser.error(f"--label takes NAME=VALUE, not {raw!r}")
         labels[key] = value
     return labels
 
 
-def _reject_arguments(
-    parser: argparse.ArgumentParser, args: argparse.Namespace, complaint: str
-) -> NoReturn:
-    """Refuse the arguments as argparse does, except that once ``--recurrence-key`` is parsed the
-    status is 1 and not argparse's 2: 2 means the chat app cannot take the call, and the caller
-    gives the update a chat of its own."""
-    if args.recurrence_key is None:
-        parser.error(complaint)
-    parser.print_usage(sys.stderr)
-    parser.exit(EXIT_FAILED, f"{parser.prog}: error: {complaint}\n")
+class _Parser(argparse.ArgumentParser):
+    """argparse's parser, with the status its usage errors exit with held in ``usage_error_status``: argparse's
+    own 2, until ``main`` has parsed ``--recurrence-key`` and sets it to 1. For a recurrence 2 means the chat app
+    cannot take the call, and the caller gives the update a chat of its own."""
+
+    usage_error_status: int = 2
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(self.usage_error_status, f"{self.prog}: error: {message}\n")
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+def _build_parser() -> _Parser:
+    parser = _Parser(
         description=(
             "Send a message to a chat through the chat app, falling back to `mngr message` only when the "
             "chat app cannot take it; or, with --create, make a new chat there; or, with --recurrence-key, "
@@ -1116,21 +1114,15 @@ def _build_parser() -> argparse.ArgumentParser:
 def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.recurrence_key is not None:
         if args.chat_id is not None:
-            _reject_arguments(
-                parser,
-                args,
-                "--recurrence-key names its chat by the key; it takes no chat id",
+            parser.error(
+                "--recurrence-key names its chat by the key; it takes no chat id"
             )
         if args.create:
-            _reject_arguments(
-                parser, args, "--recurrence-key and --create are two modes; give one"
-            )
+            parser.error("--recurrence-key and --create are two modes; give one")
         if args.browser_fleet:
-            _reject_arguments(
-                parser,
-                args,
+            parser.error(
                 "--browser-fleet marks a message to an existing chat; it does not apply to "
-                "--recurrence-key",
+                "--recurrence-key"
             )
         return
     if (
@@ -1289,6 +1281,8 @@ def main(
 ) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.recurrence_key is not None:
+        parser.usage_error_status = EXIT_FAILED
     _validate_mode(parser, args)
     resolved_environ = os.environ if environ is None else environ
     resolved_stdin = sys.stdin if stdin is None else stdin
@@ -1303,7 +1297,7 @@ def main(
         request = CreateRequest(
             name=args.name,
             message=text,
-            labels=_parse_labels(parser, args),
+            labels=_parse_labels(parser, args.label),
         )
         return _create(
             chat_app_url(resolved_environ, Path.cwd()), request, clock, sleep
@@ -1336,7 +1330,7 @@ def _run_recurrence_mode(
         template=DEFAULT_RECURRENCE_TEMPLATE
         if args.template is None
         else args.template,
-        labels=_parse_labels(parser, args),
+        labels=_parse_labels(parser, args.label),
         opening_message=_read_message(parser, args, stdin),
         request_id=uuid.uuid4().hex if args.request_id is None else args.request_id,
         is_interrupting=args.interrupt,
