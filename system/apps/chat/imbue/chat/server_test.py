@@ -92,7 +92,6 @@ from imbue.chat.chat_naming import chat_naming_prompt
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
-from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
 from imbue.chat.chat_seed import SeedRole
@@ -145,6 +144,7 @@ from imbue.chat.models import HandoffPhase
 from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import ModelPick
+from imbue.chat.models import NewRecurrenceRequest
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
 from imbue.chat.models import SendMessageRequest
@@ -9682,7 +9682,7 @@ def test_the_messaging_scripts_recurrence_request_is_the_routes_path_and_body_ke
     )
     body = message_chat.recurrence_request_body(request)
 
-    assert RecurrenceCall.model_validate(body).model_dump(mode="json") == body
+    assert NewRecurrenceRequest.model_validate(body).model_dump(mode="json") == body
     adapter = app.url_map.bind("localhost")
     assert adapter.match(message_chat.recurrence_request_path(request.key), method="POST") == (
         "_new_recurrence_endpoint",
