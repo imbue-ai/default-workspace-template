@@ -1,0 +1,1 @@
+The Codex-specific instructions in `.mngr/settings.toml` add a short reminder: when a workspace check refuses, commit the user's unsaved files too and never hide a change from git, and only the user's answer to a `final-creation` gate approves it.

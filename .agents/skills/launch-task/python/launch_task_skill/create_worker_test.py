@@ -93,6 +93,21 @@ class _RecordingRunner(create_worker_mod.Runner):
         return canned
 
 
+# The two git commands launch's clean-tree check runs, in order.
+_CLEAN_CHECK_ARGVS = (
+    ["git", "status", "--porcelain", "--untracked-files=no"],
+    [
+        "git",
+        "ls-files",
+        "--others",
+        "--exclude-per-directory=.gitignore",
+        "--directory",
+        "--no-empty-directory",
+        "--",
+        ":/",
+    ],
+)
+
 # A fixed archive stamp for tests that pin the ``consumed/`` filename, so the
 # assertions do not depend on the wall clock. Deliberately far from any real run.
 _PINNED_STAMP = "20260102T030405Z"
@@ -227,7 +242,7 @@ def test_happy_path_no_artifacts(
     argvs = [c.argv for c in runner.calls]
     assert argvs == [
         ["git", "rev-parse", "--show-toplevel"],
-        ["git", "status", "--porcelain"],
+        *_CLEAN_CHECK_ARGVS,
         ["mngr", "list", "--format", "jsonl", "--on-error", "continue"],
         _create_argv(runtime),
         [
@@ -789,6 +804,7 @@ def test_launch_proceeds_when_report_path_is_clear(tmp_path: Path) -> None:
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
+        ["git", "ls-files"],
         ["mngr", "list"],
         ["mngr", "create"],
         ["mngr", "rsync"],
@@ -820,12 +836,95 @@ def test_launch_refuses_dirty_worktree(
 
     assert rc == 2
     # The clean check ran, and nothing was handed to mngr.
-    assert ["git", "status", "--porcelain"] in [c.argv for c in runner.calls]
+    assert _CLEAN_CHECK_ARGVS[0] in [c.argv for c in runner.calls]
     assert not any(c.argv[:1] == ["mngr"] for c in runner.calls)
     err = capsys.readouterr().err
     assert "uncommitted changes" in err
     assert "Commit" in err
     assert "stash" in err
+    assert "Files the user left unsaved are committed too" in err
+    assert "Never hide a change from git" in err
+
+
+def test_launch_refuses_an_untracked_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An untracked path the repository does not ignore is a dirty tree, even
+    when ``git status`` without untracked files reports nothing."""
+    runtime, task, _ = _make_layout(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(("git", "ls-files"), _StubResult(stdout="notes/\n"))
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 2
+    assert [c.argv for c in runner.calls][1:] == list(_CLEAN_CHECK_ARGVS)
+    assert "uncommitted changes" in capsys.readouterr().err
+
+
+def _repo_with_an_untracked_note(tmp_path: Path) -> Path:
+    """A repo with one commit, a committed ``.gitignore`` that ignores
+    ``build/``, an ignored ``build/out.txt`` and an untracked
+    ``notes/draft.md``."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "--quiet", "--initial-branch=main")
+    (repo / ".gitignore").write_text("build/\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "--quiet", "-m", "base")
+    (repo / "build").mkdir()
+    (repo / "build" / "out.txt").write_text("generated\n")
+    (repo / "notes").mkdir()
+    (repo / "notes" / "draft.md").write_text("the user's draft\n")
+    return repo
+
+
+def test_clean_check_sees_a_file_hidden_by_excludes_outside_the_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An untracked file stays dirty when ``core.excludesFile`` (set through
+    the environment for one command) or ``.git/info/exclude`` lists it, or when
+    ``status.showUntrackedFiles`` is off: none of these is the repository's own
+    ignore rules."""
+    repo = _repo_with_an_untracked_note(tmp_path)
+    excludes = tmp_path / "excludes"
+    excludes.write_text("/notes/\n")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.excludesFile")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(excludes))
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", "status.showUntrackedFiles")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "no")
+    (repo / ".git" / "info" / "exclude").write_text("/notes/\n")
+
+    assert _git(repo, "status", "--porcelain") == ""
+    assert not create_worker_mod._worktree_is_clean(_RealGitRunner(repo=repo))
+
+
+def test_clean_check_honours_the_repositorys_gitignore(tmp_path: Path) -> None:
+    """A path the committed ``.gitignore`` ignores does not make the tree dirty."""
+    repo = _repo_with_an_untracked_note(tmp_path)
+    shutil.rmtree(repo / "notes")
+
+    assert create_worker_mod._worktree_is_clean(_RealGitRunner(repo=repo))
+
+
+def test_clean_check_sees_an_untracked_file_outside_the_working_directory(
+    tmp_path: Path,
+) -> None:
+    """Run from a subdirectory, the check still covers the whole repository."""
+    repo = _repo_with_an_untracked_note(tmp_path)
+    (repo / "sub").mkdir()
+    (repo / "sub" / "kept.txt").write_text("tracked\n")
+    _git(repo, "add", "sub/kept.txt")
+    _git(repo, "commit", "--quiet", "-m", "sub")
+
+    assert not create_worker_mod._worktree_is_clean(_RealGitRunner(repo=repo / "sub"))
 
 
 def test_launch_proceeds_when_not_a_git_repo(tmp_path: Path) -> None:
@@ -1041,6 +1140,7 @@ def test_unresolved_lead_agent_without_env_is_fatal(
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
+        ["git", "ls-files"],
         ["mngr", "list"],
     ]
     assert "lead_agent is unresolved" in capsys.readouterr().err
@@ -1345,6 +1445,7 @@ def test_mngr_failure_is_fatal(tmp_path: Path) -> None:
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
+        ["git", "ls-files"],
         ["mngr", "list"],
         ["mngr", "create"],
         ["mngr", "list"],
@@ -1413,7 +1514,7 @@ def test_common_transcript_flushed_before_message_send(
     expected_script = str(state_dir / "commands" / "common_transcript.sh")
     assert argvs == [
         ["git", "rev-parse", "--show-toplevel"],
-        ["git", "status", "--porcelain"],
+        *_CLEAN_CHECK_ARGVS,
         ["mngr", "list", "--format", "jsonl", "--on-error", "continue"],
         _create_argv(runtime),
         [
@@ -3097,6 +3198,7 @@ def test_a_taken_name_is_refused_before_anything_is_stamped_or_created(
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
+        ["git", "ls-files"],
         ["mngr", "list"],
     ]
     assert "task_file:" not in task.read_text()

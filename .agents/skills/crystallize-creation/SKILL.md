@@ -22,7 +22,8 @@ Standing instructions:
 - **Never crystallize a turn whose process would not repeat recognizably on a
   re-run.** Model-judgement steps within a stable process do NOT disqualify it.
 - **Never harden inline.** Hardening always runs in the background worker.
-  Commit pending changes, never stash them, then dispatch.
+  Commit pending changes, the user's unsaved files included (in a commit of
+  their own), then dispatch. Never stash a change or hide it from git.
 - **The worker owns outline and implementation decisions**; do not second-guess
   its structure unless something is clearly wrong.
 - **You own the poll** from launch until the worker's terminal status, even
@@ -234,7 +235,8 @@ decisions, the "do not interrupt more recent user work" rule, terminal
 statuses), and re-arm this poll after every gate and every milestone. For a
 crystallize pass:
 
-- Gates: **skill** → `outline-approval` (Gate 1) and `final-creation` (Gate 2);
+- Gates: **skill** → `outline-approval` (Gate 1) and `final-creation` (Gate 2,
+  approved only by the user's answer to it);
   **app** → none, since the user confirmed the live app already (the worker
   goes straight to `done`). A `question` gate can arrive at any point.
 - Milestones: any name, non-blocking → read
