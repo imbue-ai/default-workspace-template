@@ -1539,6 +1539,21 @@ def _commit_answer_of_settle(settle: _RecurrenceSettle) -> RecurrenceStarted | N
     return None
 
 
+@pure
+def _ended_agents_left_unarchived(
+    record: ChatRecord, agents: Mapping[str, AgentStateItem]
+) -> tuple[tuple[ChatAgentEntry, str, str], ...]:
+    """Each agent the record lists as ended that mngr still lists under another name than its archival one, with
+    that name and the title its archival display name is made from, which the agent still carries."""
+    unarchived: list[tuple[ChatAgentEntry, str, str]] = []
+    for ended in record.agents:
+        state = agents.get(ended.agent_id)
+        if ended.ended_at is None or ended.archived_name is None or state is None or state.name == ended.archived_name:
+            continue
+        unarchived.append((ended, ended.archived_name, state.labels.get("display_name") or state.name))
+    return tuple(unarchived)
+
+
 def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: UnstartedRecurrenceEnding) -> None:
     """Tell every caller of a call that started no recurrence how it ended."""
     match ending:
@@ -4785,6 +4800,7 @@ class AgentManager:
         answer_of_settle = self._settle_what_the_keys_last_call_left(key, call)
         if answer_of_settle is not None:
             return answer_of_settle
+        self._archive_ended_agents_of_key(key)
         looked = self._look_at_untracked_chat(key)
         if isinstance(looked, RecurrenceRefused):
             return looked
@@ -4904,6 +4920,36 @@ class AgentManager:
             reason=RecurrenceRefusalReason.CONVERGING,
             detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
         )
+
+    def _archive_ended_agents_of_key(self, key: RecurringChatKey) -> None:
+        """Archive every agent of the key's chat that its record lists as ended and that mngr still lists under
+        another name than the record's archival one: what a commit that could not archive its previous agent left,
+        read here and never kept (spec section 5.2, step 7). A failure is logged, and stops nothing. A secondary chat
+        app archives nothing. Lock not held."""
+        with self._lock:
+            entry = self._keyed_chats_locked().chats.get(key)
+            record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
+            if self._is_secondary or record is None:
+                return
+            unarchived = _ended_agents_left_unarchived(record, self._agents)
+        for ended, archival_name, chat_title in unarchived:
+            self._recurrence_runner().archive_ended_agent(record.chat_id, ended, archival_name, chat_title)
+
+    def _start_archiving_ended_agents(self) -> None:
+        """Archive, on a thread of the creation group, the agents each key's chat ended that a commit could not
+        archive, as the chat app starts."""
+        try:
+            self._creation_cg.start_new_thread(
+                target=self._archive_ended_agents_of_every_key, name="recurrence-archivals", is_checked=False
+            )
+        except ConcurrencyGroupError as e:
+            _loguru_logger.warning("The recurring chats' ended agents were not archived at start: {}", e)
+
+    def _archive_ended_agents_of_every_key(self) -> None:
+        with self._lock:
+            keys = tuple(self._keyed_chats_locked().chats)
+        for key in keys:
+            self._archive_ended_agents_of_key(key)
 
     def _running_settle_or_claim(
         self, key: RecurringChatKey
@@ -8046,6 +8092,7 @@ class AgentManager:
         if opened_main_chat is not None:
             self._publish_seeded_chat(opened_main_chat)
         self._start_settles(settles)
+        self._start_archiving_ended_agents()
 
         for agent_info in agents:
             self._ensure_activity_tracking(agent_info.id)
@@ -8294,6 +8341,7 @@ class AgentManager:
             if opened_main_chat is not None:
                 self._publish_seeded_chat(opened_main_chat)
             self._start_settles(settles)
+            self._start_archiving_ended_agents()
         else:
             for agent_id in added_agent_ids:
                 added = details_by_id.get(agent_id)

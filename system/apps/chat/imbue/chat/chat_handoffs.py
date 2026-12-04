@@ -598,11 +598,11 @@ class ReplacementSteps:
         self._deps.note_agent_renamed(agent_id, name, {})
 
     def archive_retiring_agent(
-        self, chat_id: ChatId, retiring: ChatAgentEntry, chat_name: str, chat_title: str
+        self, chat_id: ChatId, retiring: ChatAgentEntry, archival_name: str, chat_title: str
     ) -> None:
-        """Archive the retiring agent with one ``mngr rename`` carrying every label: the archival display name, the
-        membership, ``archived_at``. An agent that has its archival name already is left as it is, and so is one
-        mngr no longer lists.
+        """Archive the retiring agent under ``archival_name`` with one ``mngr rename`` carrying every label: the
+        archival display name, the membership, ``archived_at``. An agent that has its archival name already is left
+        as it is, and so is one mngr no longer lists.
 
         Raises ``ReplacementStepError`` when mngr refuses the rename.
         """
@@ -612,7 +612,6 @@ class ReplacementSteps:
                 "{} of chat {}: agent {} is gone and cannot be archived", self._operation, chat_id, retiring.agent_id
             )
             return
-        archival_name = archived_agent_name(retiring.seq, chat_name, retiring.agent_id)
         if agent_state.name == archival_name:
             return
         labels = {
@@ -1145,7 +1144,12 @@ class HandoffRunner:
         if record.agents[-1].agent_id != handoff.next_agent_id:
             retiring = _retiring_entry(record, handoff)
             try:
-                self._replacement.archive_retiring_agent(chat_id, retiring, handoff.chat_name, handoff.chat_title)
+                self._replacement.archive_retiring_agent(
+                    chat_id,
+                    retiring,
+                    archived_agent_name(retiring.seq, handoff.chat_name, retiring.agent_id),
+                    handoff.chat_title,
+                )
             except ReplacementStepError:
                 # The switch fails here, past the point of no return: the agent the chat still lists stops anyway.
                 self._replacement.stop_retiring_agent(chat_id, retiring.agent_id)

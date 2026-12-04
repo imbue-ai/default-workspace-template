@@ -14798,32 +14798,57 @@ def test_a_recurrence_whose_chat_is_deleted_and_whose_next_agent_cannot_be_destr
     assert following.answer.is_chat_created and following.chat_id != chat.chat_id
 
 
-def test_a_key_whose_commit_still_owes_an_archival_takes_no_call_until_a_settle_can_archive_the_previous_agent(
+def test_a_key_whose_previous_agents_were_not_archived_takes_its_calls_and_archives_them_once_mngr_can(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: an archival a commit could not make is part of what the call left, so the key's
-    entry stays in flight. The key's next call is refused while the archival still fails, and goes ahead once its
-    settle has archived the previous agent."""
+    """Spec section 5.2, step 7: an archival a commit could not make is not kept, and holds no call. The key's next
+    call is taken in while the archival still fails, and the call that arrives once mngr archives again first
+    archives every agent the record lists as ended that mngr still lists under another name."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", " archived-")
     try:
         second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        _wait_until_settled(chat.record_store, chat.chat_id)
-        refusal_while_owed = _refused(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        entry_while_owed = chat.pointer_store.read().chats[_DIGEST_KEY]
-        mngr.stop_refusing("archive")
+        _wait_until_no_call_holds_the_key(chat.manager)
         third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
-        first_agent = chat.manager.get_agent_by_id(chat.chat_id)
-        second_agent = chat.manager.get_agent_by_id(second.answer.agent_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
+        mngr.stop_refusing("archive")
+        fourth = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        agents = [
+            chat.manager.get_agent_by_id(agent_id)
+            for agent_id in (chat.chat_id, second.answer.agent_id, third.answer.agent_id)
+        ]
     finally:
         chat.manager.stop()
 
-    assert refusal_while_owed.reason is RecurrenceRefusalReason.CONVERGING
-    assert entry_while_owed.in_flight is not None and entry_while_owed.recurrence == 1
+    assert (third.answer.recurrence, fourth.answer.recurrence) == (3, 4)
+    assert all(agent is not None and "archived_at" in agent.labels for agent in agents)
+
+
+def test_an_archival_that_keeps_failing_holds_neither_the_keys_calls_nor_its_removal(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: an archival that is owed is not kept and holds nothing. Each commit closes the key's
+    entry though its previous agent could not be archived, so while mngr goes on refusing every archival each call
+    of the key is taken in and starts its recurrence, and the key can still be removed."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("archive", " archived-")
+    try:
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        entry_after_the_commit = chat.pointer_store.read().chats[_DIGEST_KEY]
+        third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        removal = chat.manager.remove_recurring_chat_key(_DIGEST_KEY)
+        first_agent = chat.manager.get_agent_by_id(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert entry_after_the_commit.in_flight is None and entry_after_the_commit.recurrence == 2
     assert third.answer.recurrence == 3
-    assert first_agent is not None and "archived_at" in first_agent.labels
-    assert second_agent is not None and "archived_at" in second_agent.labels
+    assert removal is None
+    assert first_agent is not None and "archived_at" not in first_agent.labels
 
 
 def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
@@ -19107,8 +19132,9 @@ def test_a_failed_answer_that_could_not_be_written_down_is_not_remembered_and_a_
 def test_a_restart_between_a_commit_and_the_archival_it_could_not_make_ends_with_the_previous_agent_archived(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An archival the commit could not make is part of what the call left: the key's entry stays in flight, with
-    the record on the next agent, and the next start's settle archives the previous agent and closes the entry."""
+    """An archival the commit could not make holds nothing and is not kept: the commit closes the key's entry, and
+    the next start archives the previous agent, which the record lists as ended and mngr still lists under another
+    name."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     archival_rename = f"rename {chat.chat_id} archived-1-"
@@ -19117,27 +19143,29 @@ def test_a_restart_between_a_commit_and_the_archival_it_could_not_make_ends_with
     try:
         started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
         _wait_until_settled(chat.record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
         previous = chat.manager.get_agent_by_id(chat.chat_id)
     finally:
         chat.manager.stop()
     assert previous is not None and "archived_at" not in previous.labels
+    entry = chat.pointer_store.read().chats[_DIGEST_KEY]
     mngr.stop_refusing("archive")
-    restarted = _restarted_over(
-        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name, next_agent_events=[]
-    )
+    restarted = _restarted_over(chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name)
     lines_before = len(mngr.lines())
     try:
         restarted.start_without_observe()
-        entry = _wait_until_no_call_in_flight(chat.pointer_store)
-        previous_after_the_restart = restarted.get_agent_by_id(chat.chat_id)
+        wait_until_true(
+            lambda: (agent := restarted.get_agent_by_id(chat.chat_id)) is not None and "archived_at" in agent.labels,
+            8,
+            "the previous agent to be archived",
+        )
     finally:
         restarted.stop()
 
-    assert any(line.startswith(archival_rename) for line in mngr.lines()[lines_before:])
-    assert previous_after_the_restart is not None and "archived_at" in previous_after_the_restart.labels
-    assert entry is not None and entry.recurrence == 2
+    assert entry.in_flight is None and entry.recurrence == 2
     assert entry.last_request is not None and entry.last_request.request_id == call.request_id
     assert entry.last_request.answer == started.answer
+    assert any(line.startswith(archival_rename) for line in mngr.lines()[lines_before:])
 
 
 def test_a_restart_that_finds_a_call_whose_chat_was_deleted_destroys_its_next_agent_and_drops_the_key(

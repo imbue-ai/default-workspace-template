@@ -32,6 +32,7 @@ from imbue.chat.chat_handoffs import SuccessorAccountError
 from imbue.chat.chat_handoffs import SuccessorCreation
 from imbue.chat.chat_handoffs import SuccessorModelError
 from imbue.chat.chat_handoffs import SuccessorUntrackedError
+from imbue.chat.chat_handoffs import archived_agent_name
 from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_handoffs import is_genuine_user_turn
 from imbue.chat.chat_handoffs import successor_entry
@@ -1068,13 +1069,18 @@ class RecurrenceRunner:
             case _ as unreachable:
                 assert_never(unreachable)
 
-    def _archive_previous_agent(self, replacement: RecurrenceReplacement) -> bool:
-        """Archive the previous agent, which one that has its archival name already skips; False when it cannot be
-        archived."""
+    def _archive_previous_agent(self, replacement: RecurrenceReplacement) -> None:
+        """Archive the previous agent, which one that has its archival name already skips. One that cannot be archived
+        is logged, and holds nothing: the record lists it as ended, so the key's next call, or the chat app's next
+        start, archives it."""
         handoff = replacement.handoff
+        retiring = replacement.retiring
         try:
             self._replacement.archive_retiring_agent(
-                replacement.chat_id, replacement.retiring, handoff.chat_name, handoff.chat_title
+                replacement.chat_id,
+                retiring,
+                archived_agent_name(retiring.seq, handoff.chat_name, retiring.agent_id),
+                handoff.chat_title,
             )
         except ReplacementStepError as e:
             logger.warning(
@@ -1082,8 +1088,14 @@ class RecurrenceRunner:
                 replacement.key,
                 e,
             )
-            return False
-        return True
+
+    def archive_ended_agent(self, chat_id: ChatId, ended: ChatAgentEntry, archival_name: str, chat_title: str) -> None:
+        """Archive an agent the chat's record lists as ended that mngr still lists under another name, which the
+        commit that ended it could not archive (spec section 5.2, step 7). A failure is logged, and stops nothing."""
+        try:
+            self._replacement.archive_retiring_agent(chat_id, ended, archival_name, chat_title)
+        except ReplacementStepError as e:
+            logger.warning("Chat {}: its ended agent {} is still not archived: {}", chat_id, ended.agent_id, e)
 
     def commit(self, replacement: RecurrenceReplacement, started_at: datetime) -> None:
         """Commit a replacement whose recurrence started at ``started_at``, when its agent took the opening message
@@ -1094,9 +1106,9 @@ class RecurrenceRunner:
         stopped.
 
         A commit that cannot finish answers ``started`` all the same, since the recurrence has started, and leaves the
-        key's entry in flight for the settle: when the record cannot be written, and when the previous agent cannot
-        be archived. The entry is not closed while that archival is owed, so the settle finds it there."""
-        is_previous_agent_archived = self._archive_previous_agent(replacement)
+        key's entry in flight for the settle: when the record cannot be written, or the pointer file cannot be
+        closed. A previous agent that cannot be archived does not keep the entry from closing."""
+        self._archive_previous_agent(replacement)
         self._deps.record_message_sent(replacement.chat_id)
         started = _started_of_replacement(replacement)
         try:
@@ -1118,10 +1130,7 @@ class RecurrenceRunner:
             )
             self._deps.leave_commit_unfinished(replacement.key, started)
             return
-        if is_previous_agent_archived:
-            self._deps.close_replacement_started(replacement.key, replacement.request_id, started, recorded_start)
-        else:
-            self._deps.leave_commit_unfinished(replacement.key, started)
+        self._deps.close_replacement_started(replacement.key, replacement.request_id, started, recorded_start)
         self._after_commit(replacement)
 
     def _move_record_onto_next(self, replacement: RecurrenceReplacement, started_at: datetime) -> datetime:
