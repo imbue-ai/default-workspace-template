@@ -6675,6 +6675,47 @@ def test_a_switch_into_a_segment_that_begins_the_read_streams_the_successors_eve
     assert state_of(app).agent_manager.opening_event_id_of_switch(ChatId(first), 2) is None
 
 
+def test_a_routine_reads_nothing_after_the_switch_of_a_record_not_moved_yet_until_the_record_moves(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Spec section 4.1: a commit whose record could not move answers on the switch the chat's transcript will hold.
+    A routine reading after it reads nothing while the record still runs the chat on the previous agent, so it waits
+    rather than taking the previous recurrence's reply, and reads the next agent's turn once the record has moved."""
+    first, second, third = _recurring_chat_of_three_agents(app, tmp_path)
+    manager = state_of(app).agent_manager
+    moved = manager._chat_record_store.read(ChatId(first))
+    assert moved is not None
+    unmoved = moved.model_copy_update(
+        to_update(moved.field_ref().agents, (moved.agents[0], make_chat_agent_entry(2, second, is_archived=False)))
+    )
+    manager._chat_record_store.write(unmoved)
+    manager.refresh_chat_records()
+
+    opening_event_id = manager.opening_event_id_of_switch(ChatId(first), 2)
+    while_unmoved = client.get(f"/api/chats/{first}/events?after={opening_event_id}").get_json()["events"]
+    manager._chat_record_store.write(moved)
+    manager.refresh_chat_records()
+    once_moved = client.get(f"/api/chats/{first}/events?after={opening_event_id}").get_json()["events"]
+
+    assert opening_event_id == f"{first}:switch:2"
+    assert while_unmoved == []
+    assert [event["agent_id"] for event in once_moved] == [third]
+
+
+def test_a_routine_given_no_opening_event_reads_only_the_next_agents_turn_when_no_listed_agent_precedes_it(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Spec section 4.1: with mngr listing no agent of the chat before the recurrence's, the answer opens on no
+    event, and a routine reads from the transcript's start, which is the next agent's own turn."""
+    first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({1, 2}))
+
+    opening_event_id = state_of(app).agent_manager.opening_event_id_of_switch(ChatId(first), 2)
+    from_the_start = client.get(f"/api/chats/{first}/events?offset=0&limit=200").get_json()["events"]
+
+    assert opening_event_id is None
+    assert [(event["type"], event["agent_id"]) for event in from_the_start] == [("user_message", third)]
+
+
 def test_a_chat_no_key_points_at_keeps_the_dividers_its_agents_labels_draw(config: Config, tmp_path: Path) -> None:
     """Spec section 10.1, "After a key is removed": no command removes a label, so the chat keeps its dividers; where
     one falls is read off the agents' labels, never off the pointer file, which here names only another chat."""
