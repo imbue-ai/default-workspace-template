@@ -1485,7 +1485,7 @@ def _start_update_recurrence(
     ``attempt`` is a recent attempt sent this way that got no answer. It is repeated as it was sent, under its own
     id and with its own message, whatever target this dispatch has, as the call may have started; otherwise a new
     attempt for ``release`` is minted. An attempt ends with an answer, and a call that got
-    none keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a chat of
+    none, or a repeat refused ``converging``, keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a chat of
     its own when the chat app cannot be reached: that create could double a recurrence the chat app settles at its
     restart. The update waits instead.
     """
@@ -1509,6 +1509,14 @@ def _start_update_recurrence(
     finally:
         os.unlink(message_path)
     match call["reach"]:
+        case RecurrenceReach.ANSWERED if attempt is not None and _is_refused_converging(
+            call["answer"]
+        ):
+            # The refusal does not say whether this attempt started the update, so it is kept as one with no answer.
+            return attempt_id, create_result(
+                OUTCOME_CREATE_FAILED,
+                _bounded_detail(str(call["answer"].get("detail") or "")),
+            )
         case RecurrenceReach.ANSWERED:
             _end_dispatch_attempt()
             return attempt_id, _result_of_recurrence_answer(call["answer"])
@@ -1523,6 +1531,10 @@ def _start_update_recurrence(
             return attempt_id, create_result(OUTCOME_NO_ANSWER, call["detail"])
         case _ as unreachable:
             assert_never(unreachable)
+
+
+def _is_refused_converging(answer: Mapping[str, object]) -> bool:
+    return answer.get("outcome") == "refused" and answer.get("reason") == "converging"
 
 
 def _result_of_recurrence_answer(answer: Mapping[str, object]) -> CreateResult | None:
