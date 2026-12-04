@@ -1,1 +1,0 @@
-The `manage-desktop` skill defines a client as one person's view of the workspace in one browser, which is what the shell keeps a client for: two people signed in on the same browser are two clients, each with its own active desktop and placements.
