@@ -418,7 +418,7 @@ _RESENT_SENDS_KEPT_PER_CHAT: Final[int] = 20
 _FINISHED_TASK_TURN_GRACE_PASSES: Final[int] = 3
 
 # How long a recurrence waits for a send already on its way to the chat's previous agent before it stops that agent:
-# a send's own wait for a stopped agent to start is 15 seconds, and mngr's delivery takes a few more.
+# longer than a send's own wait for a stopped agent to start, with mngr's delivery on top.
 _RECURRENCE_SEND_LANDING_WAIT_SECONDS: Final[float] = 60.0
 _RECURRENCE_SEND_LANDING_POLL_SECONDS: Final[float] = 0.1
 
@@ -1483,8 +1483,8 @@ class _RunningRecurrenceCall(FrozenModel):
 
 class _RecurrenceSettle(FrozenModel):
     """A settle of a call in flight on a key that no call of this process runs: an earlier process's, one whose
-    thread died, or one this process answered and could not finish (spec section 6.3). It holds the key from its
-    claim until it lets go."""
+    thread died, or one this process answered and could not finish. It holds the key from its claim until it
+    lets go."""
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -1501,7 +1501,7 @@ class _RecurrenceSettle(FrozenModel):
 
 
 class _CallLeftInFlightRead(FrozenModel):
-    """What a settle read of its call: what decides the row of spec section 6.3, and what the row then acts on."""
+    """What a settle read of its call: what decides how the settle ends the call, and what that ending acts on."""
 
     findings: LeftInFlightFindings = Field(description="What decides the row")
     chat_id: ChatId = Field(description="The key's chat")
@@ -1980,7 +1980,7 @@ class AgentManager:
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
-    # the file reader suppresses them (Fix 1), so this is how a ledger-owned user-turn reaches the
+    # the file reader suppresses them, so this is how a ledger-owned user-turn reaches the
     # UI. Keyed by agent id: the app state streams to the chat whose transcript holds the agent. Set
     # once at composition (``set_transcript_broadcaster``) because the manager is built before the
     # event-queue fan-out exists; ``None`` (tests) makes ledger user-turns a no-op.
@@ -2073,8 +2073,8 @@ class AgentManager:
         ``agent_lister`` lists mngr's agents afresh, to confirm that a recurring chat the manager no longer tracks is
         gone; a test passes one that lists what it says.
         ``kept_recurrences`` is how many ended recurrences pruning keeps of each recurring chat; the default keeps
-        every one, and a test gives a finite one (spec section 9.1). ``opening_acceptance_seconds`` is how long a
-        call of ``new_recurrence`` waits for its agent to take the opening message; a test gives a short one.
+        every one, and a test gives a finite one. ``opening_acceptance_seconds`` is how long a call of
+        ``new_recurrence`` waits for its agent to take the opening message; a test gives a short one.
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -2509,7 +2509,7 @@ class AgentManager:
     def _main_chat_candidates_locked(self) -> list[MainChatCandidate]:
         """The chats that can be the main chat: every listed chat a user started that is not a room (make-main
         never picks a room, though the main chat may be switched into one), and every chat still provisional; none
-        that a key points at, a key's first chat while it is created included (spec section 8.3). Lock held."""
+        that a key points at, a key's first chat while it is created included. Lock held."""
         last_messaged = self._message_stamps.read()
         recurring_chat_ids = frozenset(entry.chat_id for entry in self._keyed_chats_locked().chats.values())
         candidate_ids = [
@@ -2849,9 +2849,9 @@ class AgentManager:
 
     def opening_event_id_of_switch(self, chat_id: ChatId, retiring_seq: int) -> str | None:
         """The id of the switch event the chat's transcript holds, or will hold once the record has moved, for the
-        switch that retired ``retiring_seq``, which a recurrence's ``started`` answer opens on (spec section 4.1); None
-        when no agent mngr lists precedes the successor, whose segment then begins the read. Decided as the live
-        stream decides it (``switch_event_id``)."""
+        switch that retired ``retiring_seq``, which a recurrence's ``started`` answer opens on; None when no agent mngr
+        lists precedes the successor, whose segment then begins the read. Decided as the live stream decides it
+        (``switch_event_id``)."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
         if record is None:
@@ -2942,8 +2942,7 @@ class AgentManager:
 
     def list_idle_recurring_chat_ids(self) -> list[ChatId]:
         """The chats a key points at whose status, as the chat list reports it, is ``idle``: the OOM prioritizer
-        places them first in the kill order (spec section 8.1). The status is trusted as it is answered for every
-        chat."""
+        places them first in the kill order. The status is trusted as it is answered for every chat."""
         with self._lock:
             keyed_chat_ids = {entry.chat_id for entry in self._keyed_chats_locked().chats.values()}
             return [
@@ -3491,8 +3490,7 @@ class AgentManager:
         self._handoff_capabilities = capabilities
 
     def set_pending_secret_request_ids_reader(self, reader: Callable[[ChatId], tuple[str, ...]]) -> None:
-        """Install the reader of a chat's pending secret requests, which a recurrence's commit notes as abandoned
-        (``create_application`` calls this once, beside ``set_handoff_capabilities``)."""
+        """Install the reader of a chat's pending secret requests, which a recurrence's commit notes as abandoned."""
         self._pending_secret_request_ids_reader = reader
 
     def _pending_secret_request_ids(self, chat_id: ChatId) -> tuple[str, ...]:
@@ -3553,7 +3551,7 @@ class AgentManager:
         on_begun: Callable[[], None] | None = None,
     ) -> tuple[TransitionKind, HandoffPhase, str]:
         """Continue a chat on ``account_id``, or as a room when ``kind`` says so: a rebind when the account is on
-        the chat's own harness and lane and that harness can be rebound, else a handoff (spec 5.2).
+        the chat's own harness and lane and that harness can be rebound, else a handoff.
 
         Returns which it was, the phase the chat is in once draining is done, and the queued
         text draining returned for the composer. ``model_pick`` is the model the chat runs on
@@ -3807,7 +3805,7 @@ class AgentManager:
     def _first_record_locked(self, chat_id: ChatId, agent_state: AgentStateItem, now: datetime) -> ChatRecord:
         """The record a chat gets at its first switch: its one agent so far, as seq 1, begun when mngr created it,
         or, for a key's chat still on recurrence 1, when that recurrence began, which the key's entry holds: when the
-        agent took the opening message (spec section 10.1). Lock held."""
+        agent took the opening message. Lock held."""
         account_label = account_id_of(agent_state.harness, agent_state.labels) or ""
         details = self._agent_details_by_id.get(agent_state.id)
         created_at = details.create_time if details is not None else now
@@ -4327,15 +4325,15 @@ class AgentManager:
 
     def _keyed_chats_locked(self) -> RecurringChatsFile:
         """The pointer file for whatever only asks which chats a key points at, and what their entries hold: a file
-        with no keys when the read at build failed, so that no chat is recurring then and no entry is there to write
-        (spec section 11.1). Lock held."""
+        with no keys when the read at build failed, so that no chat is recurring then and no entry is there to
+        write. Lock held."""
         recurring_chats = self._recurring_chats
         return RecurringChatsFile() if isinstance(recurring_chats, RecurringChatsError) else recurring_chats
 
     def drop_late_answer(self, chat_id: ChatId, text: str) -> bool:
         """Whether ``text``, as the chat's agent would be handed it, announces the answer to a request a previous
-        recurrence of the chat left pending; such a message is dropped, and the request leaves the key's list
-        (spec section 7.3). A write of the list that fails is logged, and the message is still dropped."""
+        recurrence of the chat left pending; such a message is dropped, and the request leaves the key's list. A
+        write of the list that fails is logged, and the message is still dropped."""
         request_id = answered_request_id(text)
         if request_id is None:
             return False
@@ -4383,9 +4381,8 @@ class AgentManager:
         has now.
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
-        message. The entry then stays in flight, for the settle to finish (spec section 6.3). A chat deleted after
-        its agent took the opening message has no agent left to name, and the call is closed as one whose chat was
-        deleted.
+        message. The entry then stays in flight, for the settle to finish. A chat deleted after its agent took the
+        opening message has no agent left to name, and the call is closed as one whose chat was deleted.
         """
         with self._lock:
             started = self._started_recurrence_locked(chat_id, first_recurrence_answer(chat_id))
@@ -4400,12 +4397,12 @@ class AgentManager:
         running.answer.set_result(started)
 
     def _request_recurrence_window(self, chat_id: ChatId) -> None:
-        """Ask for the chat's window again, a step of every recurrence's commit (spec section 10.2). Lock not held."""
+        """Ask for the chat's window again, a step of every recurrence's commit. Lock not held."""
         self._auto_open.request_open_again(chat_id)
 
     def _pending_permission_requests_before(self, chat_id: ChatId, next_agent_id: str) -> tuple[str, ...]:
         """The permission requests every agent of the recurrence before ``next_agent_id`` on the chat's record left
-        pending (spec section 7.3).
+        pending.
 
         The pending requests are known only for an agent whose transcript was read since the chat app started, so
         each agent's is read first, through its watcher; a watcher built for that alone is let go again. Lock not
@@ -4436,8 +4433,8 @@ class AgentManager:
 
     def _prune_recurrences(self, chat_id: ChatId) -> None:
         """Destroy, in one ``mngr destroy --force``, the agents mngr still lists of every recurrence of the chat older
-        than the ended ones it keeps (spec section 9.2). The record keeps their entries. A failure, a destroy mngr
-        could not even be started included, is logged and fails nothing. Lock not held."""
+        than the ended ones it keeps. The record keeps their entries. A failure, a destroy mngr could not even be
+        started included, is logged and fails nothing. Lock not held."""
         with self._lock:
             pruned_ids = prunable_agent_ids(self._recurrences_of_chat_locked(chat_id), self._kept_recurrences)
         if not pruned_ids:
@@ -4478,8 +4475,8 @@ class AgentManager:
     def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
         """Stop every worker whose ``lead_agent`` chain reaches an agent of the chat's record other than its active
         one, each after the workers it launched. Run after a commit, so that no worker of the chat's ended recurrences
-        runs on (spec section 7.3). A stop that fails is logged, a stop mngr could not even be started included, and
-        the next is still tried. Lock not held."""
+        runs on. A stop that fails is logged, a stop mngr could not even be started included, and the next is still
+        tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
@@ -4500,9 +4497,8 @@ class AgentManager:
         self, key: RecurringChatKey, handoff_id: str, abandoned_requests: tuple[str, ...]
     ) -> None:
         """Write the requests the previous recurrence left pending into the key's call in flight, the one of
-        ``handoff_id``, for its commit to note wherever it runs (spec section 7.3). Raises ``RecurringChatsError`` when
-        the file cannot be written, and ``HandoffCancelledError`` when the key's entry no longer names the call. Lock
-        not held."""
+        ``handoff_id``, for its commit to note wherever it runs. Raises ``RecurringChatsError`` when the file cannot be
+        written, and ``HandoffCancelledError`` when the key's entry no longer names the call. Lock not held."""
         with self._lock:
             recurring_chats = self._recurring_chats_locked()
             entry = recurring_chats.chats.get(key)
@@ -4523,7 +4519,7 @@ class AgentManager:
         answer its callers.
 
         The answer is ``started`` even when the file cannot be written: the next agent has taken its opening message
-        and the record lists it. The entry then stays in flight, for the settle to finish (spec section 6.3).
+        and the record lists it. The entry then stays in flight, for the settle to finish.
         """
         with self._lock:
             entry = self._recurring_chats_locked().chats[key]
@@ -4544,8 +4540,8 @@ class AgentManager:
         flight, so the settle finishes the commit, and a repeat of the request is answered by that settle.
 
         The requests the call wrote down as abandoned are noted in the key's list now: the recurrence has started,
-        and a late answer to one of them must not reach its agent while the commit waits (spec section 7.3). A write
-        that fails is logged; the settle's close notes them again."""
+        and a late answer to one of them must not reach its agent while the commit waits. A write that fails is
+        logged; the settle's close notes them again."""
         with self._lock:
             running = self._recurrence_calls_by_key.pop(key)
             recurring_chats = self._keyed_chats_locked()
@@ -4641,9 +4637,8 @@ class AgentManager:
         self, key: RecurringChatKey, undo: RecurrenceUndo, ending: UnstartedRecurrenceEnding
     ) -> None:
         """End a call whose undo failed for its callers, and let go of it. The key's entry and the record stay as
-        the call wrote them, so the chat stays converging, and the settle finishes the undo (spec section 6.3); the
-        call in flight takes the failure the call is answered with, so that the settle keeps that failure for a
-        repeat (spec section 4.4)."""
+        the call wrote them, so the chat stays converging, and the settle finishes the undo; the call in flight
+        takes the failure the call is answered with, so that the settle keeps that failure for a repeat."""
         with self._lock:
             running = self._recurrence_calls_by_key.pop(key)
             if undo.failure is not None:
@@ -4724,8 +4719,7 @@ class AgentManager:
 
     def _deliver_unless_late_answer(self, agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
         """The switch capabilities' send, through which every held send is handed over, except that the late answer
-        to a request a previous recurrence of the agent's chat left pending is dropped, and counts as delivered (spec
-        section 7.3)."""
+        to a request a previous recurrence of the agent's chat left pending is dropped, and counts as delivered."""
         if self.drop_late_answer(self.chat_id_of_agent(agent_info.id), text):
             return SendOutcome.OK
         return self._require_switch_capabilities().deliver(agent_info, text, message_id)
@@ -4796,8 +4790,8 @@ class AgentManager:
             )
 
     def new_recurrence(self, key: RecurringChatKey, call: RecurrenceCall) -> RecurrenceAnswer:
-        """Start the next recurrence of the key's chat (spec section 4.1); a key with no chat takes up the chat the
-        call names (spec section 5.3), or else gets a new one, on its recurrence 1.
+        """Start the next recurrence of the key's chat; a key with no chat takes up the chat the call names, or
+        else gets a new one, on its recurrence 1.
 
         The key's entry is written with the call in flight before anything is created, so that a restart in the
         middle of the call finds what to finish or undo. A refusal comes before that write, and touches nothing.
@@ -4899,10 +4893,10 @@ class AgentManager:
 
     def _run_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
         """Run a call that replaces its chat's agent, then let go of its key: the call holds the key until its work
-        after the commit has returned (spec section 5.2, step 8), although it answers at the commit. As the key's
-        owner, it then archives the agents its chat ended that a commit could not archive, so that no other call
-        renames them beside it, and no answer waits on their archival. A call that ended without a commit let go of
-        the key at its ending, and archives nothing."""
+        after the commit has returned, although it answers at the commit. As the key's owner, it then archives the
+        agents its chat ended that a commit could not archive, so that no other call renames them beside it, and no
+        answer waits on their archival. A call that ended without a commit let go of the key at its ending, and
+        archives nothing."""
         self._recurrence_runner().replace_chat_agent(replacement)
         with self._lock:
             running = self._recurrence_calls_by_key.get(replacement.key)
@@ -4922,17 +4916,16 @@ class AgentManager:
     def _settle_what_the_keys_last_call_left(
         self, key: RecurringChatKey, call: RecurrenceCall
     ) -> RecurrenceRefused | RecurrenceStarted | None:
-        """Before a call is taken in, settle the call the key's entry has in flight that no call of this process runs
-        (spec section 6.3): an earlier process's, or one this process could not finish, whose undo, commit or
-        archival was left for the settle. The pointer file, the record and mngr are all a settle reads, so it ends
-        the call the same way whichever process runs it.
+        """Before a call is taken in, settle the call the key's entry has in flight that no call of this process
+        runs: an earlier process's, or one this process could not finish, whose undo, commit or archival was left for
+        the settle. The pointer file, the record and mngr are all a settle reads, so it ends the call the same way
+        whichever process runs it.
 
         A settle holds its key, and runs on a thread of its own, whoever claimed it. While one runs, a repeat of the
-        call it settles waits for it, and is answered at the settle's commit, or gets what the settle stored (spec
-        section 4.4); any other call is refused ``converging``, unless it claimed the settle itself, when it waits
-        for the settle to let go of the key. The commit's ``started`` for a repeat, the refusal of the call too when
-        the settle could not finish (``unavailable`` while the chat's record cannot be read, else ``converging``),
-        else None."""
+        call it settles waits for it, and is answered at the settle's commit, or gets what the settle stored; any
+        other call is refused ``converging``, unless it claimed the settle itself, when it waits for the settle to
+        let go of the key. The commit's ``started`` for a repeat, the refusal of the call too when the settle could
+        not finish (``unavailable`` while the chat's record cannot be read, else ``converging``), else None."""
         running, claimed = self._running_settle_or_claim(key)
         while running is not None:
             if running.in_flight.request_id != call.request_id:
@@ -4964,7 +4957,7 @@ class AgentManager:
     def _commit_answer_of_settle(self, settle: _RecurrenceSettle) -> RecurrenceStarted | None:
         """Wait until the settle answers its call at a commit that closed the key's entry, or lets go of the key: that
         commit's ``started``, or None once the settle has let go without one. A commit whose close could not be
-        written leaves the call in flight, so a repeat gets no answer from it (spec section 4.4)."""
+        written leaves the call in flight, so a repeat gets no answer from it."""
         wait((settle.running.answer, settle.done), return_when=FIRST_COMPLETED)
         answer = settle.running.answer
         if answer.done() and answer.exception() is None:
@@ -4983,8 +4976,8 @@ class AgentManager:
     def _archive_ended_agents_of_key(self, key: RecurringChatKey) -> None:
         """Archive every agent of the key's chat that its record lists as ended and that mngr still lists without its
         archival name and labels: what a commit that could not archive its previous agent left, read here and never
-        kept (spec section 5.2, step 7). Only what holds the key calls it. A failure is logged, and stops nothing. A
-        secondary chat app archives nothing. Lock not held."""
+        kept. Only what holds the key calls it. A failure is logged, and stops nothing. A secondary chat app archives
+        nothing. Lock not held."""
         with self._lock:
             entry = self._keyed_chats_locked().chats.get(key)
             record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
@@ -5084,8 +5077,8 @@ class AgentManager:
                 self._let_go_of_settle(settle, None)
 
     def _settle_call_left_in_flight(self, settle: _RecurrenceSettle) -> None:
-        """Settle a call in flight that no call of this process runs (spec section 6.3), archive what the key's chat
-        owes, as the key's owner, then let go of its key."""
+        """Settle a call in flight that no call of this process runs, archive what the key's chat owes, as the key's
+        owner, then let go of its key."""
         refusal: RecurrenceRefused | None = None
         try:
             refusal = self._settle_claimed_call(settle)
@@ -5101,9 +5094,9 @@ class AgentManager:
         settle.done.set_result(refusal)
 
     def _settle_claimed_call(self, settle: _RecurrenceSettle) -> RecurrenceRefused | None:
-        """Settle the claimed call by the row of spec section 6.3 what is found matches; the refusal
+        """Settle the claimed call as ``settlement_of_call_left_in_flight`` decides from what is found; the refusal
         ``unavailable`` when the chat's record cannot be read, which leaves the call in flight, since a record that
-        cannot be read is not a deleted chat (spec section 8.4)."""
+        cannot be read is not a deleted chat."""
         try:
             read = self._read_call_left_in_flight(settle)
         except ChatRecordError as e:
@@ -5241,9 +5234,8 @@ class AgentManager:
         return NextAgentFinding.WITH_TURN, taken_at
 
     def _start_first_recurrence_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last
-        row), stamping the chat as messaged, keeping ``started`` for a repeat and asking for the chat's window, as the
-        call's own close does."""
+        """Close a key's first call whose agent took its opening message as recurrence 1, stamping the chat as
+        messaged, keeping ``started`` for a repeat and asking for the chat's window, as the call's own close does."""
         self.record_message_sent(read.chat_id)
         self._close_started_recurrence(
             settle.key,
@@ -5256,8 +5248,8 @@ class AgentManager:
             return entry is None or entry.in_flight is None
 
     def _discard_first_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """Remove what a key's first call that made no chat left (spec section 6.3, the last row): its agent, which
-        may be half made, the chat's folder, and the key's entry, keeping no answer."""
+        """Remove what a key's first call that made no chat left: its agent, which may be half made, the chat's
+        folder, and the key's entry, keeping no answer."""
         if not self._discard_recurring_chat_create(read.chat_id):
             return False
         self._drop_first_recurrence_call(settle.key)
@@ -5265,9 +5257,9 @@ class AgentManager:
             return settle.key not in self._recurring_chats_locked().chats
 
     def _commit_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """Commit a call whose recurrence started before the restart (spec section 6.3, rows 3 and 4). A record that
-        lists a next agent mngr no longer lists gives no replacement to commit through, whose steps need that agent's
-        names: the commit then stands as the record has it."""
+        """Commit a call whose recurrence started before the restart. A record that lists a next agent mngr no longer
+        lists gives no replacement to commit through, whose steps need that agent's names: the commit then stands as
+        the record has it."""
         handoff = read.handoff
         previous = read.previous
         if handoff is None or previous is None:
@@ -5293,10 +5285,9 @@ class AgentManager:
             return entry is None or entry.in_flight is None
 
     def _finish_file_of_commit_on_record(self, settle: _RecurrenceSettle) -> bool:
-        """Finish the pointer file's part of a commit whose record lists its next agent (spec section 6.3, row 4): the
-        key's entry moves on to the recurrence the record began, keeping ``started`` for a repeat, and the commit asks
-        for the chat's window. No agent is touched. False when the record does not list the next agent, or the file
-        cannot be written."""
+        """Finish the pointer file's part of a commit whose record lists its next agent: the key's entry moves on to
+        the recurrence the record began, keeping ``started`` for a repeat, and the commit asks for the chat's window.
+        No agent is touched. False when the record does not list the next agent, or the file cannot be written."""
         in_flight = settle.in_flight
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(settle.key)
@@ -5339,8 +5330,8 @@ class AgentManager:
         return True
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
-        """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it unless it was
-        answered ``failed`` before the restart, with its undo stuck, which keeps that failure (spec section 4.4).
+        """Undo a call the restart cut short, keeping no answer for it unless it was answered ``failed`` before the
+        restart, with its undo stuck, which keeps that failure.
 
         The next agent is destroyed by its id whether or not the chat app's view holds it: a create that failed may
         have made it all the same, and mngr destroys nothing, and says so, under an id it does not know."""
@@ -5360,10 +5351,10 @@ class AgentManager:
         return self._recurrence_runner().retry_undo(settle.key, undo)
 
     def _drop_key_of_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
-        """End a call whose chat was deleted under it (spec section 8.4): destroy its next agent by its id, whether
-        or not the chat app's view holds it, as the settle's undo does, and remove the key's entry, keeping no answer,
-        so that the key's next call creates a chat. False when the agent cannot be destroyed or the file cannot be
-        written, which leaves the call in flight."""
+        """End a call whose chat was deleted under it: destroy its next agent by its id, whether or not the chat app's
+        view holds it, as the settle's undo does, and remove the key's entry, keeping no answer, so that the key's
+        next call creates a chat. False when the agent cannot be destroyed or the file cannot be written, which leaves
+        the call in flight."""
         next_agent_id = settle.in_flight.next_agent_id
         try:
             self.destroy_agent_process(next_agent_id)
@@ -5392,8 +5383,7 @@ class AgentManager:
 
     def _clear_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
         """Clear a call that only the key's entry names, keeping no answer for it, since the restart undid it, unless
-        it was answered ``failed`` before the restart, with its undo stuck, which keeps that failure (spec section
-        4.4)."""
+        it was answered ``failed`` before the restart, with its undo stuck, which keeps that failure."""
         failure = settle.in_flight.failure
         finished = (
             FinishedRecurrenceRequest(request_id=settle.in_flight.request_id, answer=failure)
@@ -5425,9 +5415,9 @@ class AgentManager:
         return self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
 
     def _replacement_account(self, call: RecurrenceCall, active_agent: AgentStateItem) -> Account | RecurrenceRefused:
-        """The account a call's next agent runs on (spec section 7.4): the one the call names, which must be signed
-        in on a lane this build has; else the chat's own, which must still be signed in; else, for an agent that names
-        none, the account a new chat would take."""
+        """The account a call's next agent runs on: the one the call names, which must be signed in on a lane this
+        build has; else the chat's own, which must still be signed in; else, for an agent that names none, the account
+        a new chat would take."""
         own_account_id = account_id_of(active_agent.harness, active_agent.labels)
         try:
             account = resolve_binding(call.account or own_account_id or "")
@@ -5539,9 +5529,9 @@ class AgentManager:
         resolved_for: AgentStateItem | None,
         replacement_account: Account | RecurrenceRefused | None,
     ) -> _RecurrenceAdmission:
-        """Take in a call that names a chat to take up for a key that has none (spec section 5.3): refuse a chat that
-        may not be taken up, else enter it under the key, on the recurrence its agents carry, and take the call in as
-        one that replaces its agent. Lock held."""
+        """Take in a call that names a chat to take up for a key that has none: refuse a chat that may not be taken
+        up, else enter it under the key, on the recurrence its agents carry, and take the call in as one that
+        replaces its agent. Lock held."""
         agent = next((agent for agent, chat in self._listed_chats_locked() if chat.chat_id == chat_id), None)
         refusal = take_up_refusal(
             chat_id,
@@ -5568,8 +5558,8 @@ class AgentManager:
         resolved_for: AgentStateItem | None,
         replacement_account: Account | RecurrenceRefused | None,
     ) -> _RecurrenceAdmission:
-        """Take in a call that replaces its chat's agent: refuse it as section 6.1 says, or write it down as in
-        flight, in the pointer file and then in the chat's record, and register it. Raises
+        """Take in a call that replaces its chat's agent: refuse it as ``replacement_refusal`` decides, or write it
+        down as in flight, in the pointer file and then in the chat's record, and register it. Raises
         ``RecurrenceNotReadyError`` when this process does not track the chat's active agent. Lock held."""
         chat = self._resolve_chat_locked(entry.chat_id)
         agent = self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
@@ -5675,9 +5665,9 @@ class AgentManager:
         )
 
     def current_recurrence(self, key: RecurringChatKey) -> CurrentRecurrence | RecurrenceRefused | None:
-        """The key's chat and its current recurrence (spec section 4.3); None until the key's first recurrence has
-        started, and for a key whose chat is gone, whose entry is dropped then (spec section 8.4); refused
-        ``unavailable`` in a secondary chat app, and where the pointer file cannot be read or written."""
+        """The key's chat and its current recurrence; None until the key's first recurrence has started, and for a
+        key whose chat is gone, whose entry is dropped then; refused ``unavailable`` in a secondary chat app, and
+        where the pointer file cannot be read or written."""
         looked = self._look_at_untracked_chat(key)
         if isinstance(looked, RecurrenceRefused):
             return looked
@@ -5695,9 +5685,9 @@ class AgentManager:
             )
 
     def remove_recurring_chat_key(self, key: RecurringChatKey) -> RecurrenceRefused | None:
-        """Remove the key, whose chat stays as an ordinary chat (spec section 8.4); None once the key points at
-        nothing, whether or not it pointed at a chat before; refused ``converging`` while a call holds the key, and
-        ``unavailable`` in a secondary chat app and where the pointer file cannot be read or written."""
+        """Remove the key, whose chat stays as an ordinary chat; None once the key points at nothing, whether or
+        not it pointed at a chat before; refused ``converging`` while a call holds the key, and ``unavailable`` in
+        a secondary chat app and where the pointer file cannot be read or written."""
         with self._lock:
             refusal = self._recurring_chats_unavailable_locked()
             if refusal is not None:
@@ -5807,8 +5797,8 @@ class AgentManager:
 
     def _names_no_chat_locked(self, chat_id: ChatId) -> bool:
         """Whether an id names nothing this process knows: no chat being created, no agent mngr lists, and no
-        record's member. A chat named to take up that is gone so is no chat at all (spec section 5.3), decided on this
-        process's own view of mngr's agents rather than on a fresh listing. Lock held."""
+        record's member. A chat named to take up that is gone so is no chat at all, decided on this process's own view
+        of mngr's agents rather than on a fresh listing. Lock held."""
         return (
             chat_id not in self._provisional_chats
             and str(chat_id) not in self._agents
@@ -5859,8 +5849,8 @@ class AgentManager:
         )
 
     def _first_recurrence_account_refusal(self, call: RecurrenceCall) -> RecurrenceRefused | None:
-        """The refusal of a call that would create its key's chat on an account that cannot run it (spec section
-        6.1), or None when the account can."""
+        """The refusal of a call that would create its key's chat on an account that cannot run it, or None when
+        the account can."""
         try:
             self._creation_target(ChatKind.AGENT, call.account or "", None)
         except NoProviderAccountError as e:
@@ -5870,7 +5860,7 @@ class AgentManager:
         return None
 
     def _resume_handoffs(self) -> None:
-        """Pick every unfinished switch up where the last process left it (spec 5.11, spec 6)."""
+        """Pick every unfinished switch up where the last process left it."""
         if self._handoff_capabilities is None:
             return
         with self._lock:
@@ -6200,9 +6190,9 @@ class AgentManager:
             self.remove_agent(agent_id)
 
     def _drop_key_of_deleted_chat_locked(self, chat_id: ChatId) -> None:
-        """Drop the key that points at a chat just deleted, so that the key's next call creates a new chat (spec
-        section 8.4). A call or a settle this process is running on the chat is left to close the entry itself, as
-        it does for any chat deleted under it. Lock held.
+        """Drop the key that points at a chat just deleted, so that the key's next call creates a new chat. A call
+        or a settle this process is running on the chat is left to close the entry itself, as it does for any chat
+        deleted under it. Lock held.
 
         An entry that cannot be dropped is logged; the key's next call finds the chat gone.
         """
@@ -7418,9 +7408,9 @@ class AgentManager:
         send path, the way a handoff's successor gets its prompt; a pick the agent refuses is
         logged and the chat runs on its harness's default.
 
-        ``kind`` makes the chat a room instead (the multiplayer spec, section 7.3): its agent is the room's
-        reader on the ``room`` harness, bound to no account, so ``account_id`` and ``model_pick`` are refused
-        beside it, and its first message is appended to the room once the agent is up.
+        ``kind`` makes the chat a room instead: its agent is the room's reader on the ``room`` harness, bound
+        to no account, so ``account_id`` and ``model_pick`` are refused beside it, and its first message is
+        appended to the room once the agent is up.
 
         ``create_template`` is the role template the agent is built from in place of ``chat``.
 
@@ -7551,8 +7541,7 @@ class AgentManager:
         # next launch picks. Set here rather than by the page so a chat started from the
         # rail's shortcut counts the same.
         #
-        # Best-effort, and deliberately so: the mru is a convenience, not an input to
-        # correctness. It runs AFTER the provisional chat is registered and outside the try
+        # Best-effort: it runs after the provisional chat is registered and outside the try
         # that converts AccountError above, so an account deleted in this window would
         # otherwise escape as a 500 before the creation thread starts -- leaving a provisional
         # record nothing ever pops, its name burned forever and every new socket replaying a
@@ -8772,9 +8761,9 @@ class AgentManager:
         """Wire the transcript-event fan-out (the composition root calls this once).
 
         The manager is built before the event-queue fan-out exists, so the codex ledger's live
-        user-turn broadcast (Fix 1) is injected here rather than at ``build``. A codex agent's
-        ledger emits each committed user-turn through :meth:`_broadcast_codex_user_turn`, which
-        routes to this. Keyed by agent id: it streams to the chat whose transcript holds the agent."""
+        user-turn broadcast is injected here rather than at ``build``. A codex agent's ledger emits
+        each committed user-turn through :meth:`_broadcast_codex_user_turn`, which routes to this.
+        Keyed by agent id: it streams to the chat whose transcript holds the agent."""
         self._transcript_broadcaster = broadcaster
 
     def set_switch_publisher(self, publisher: Callable[[ChatId, int, Callable[[], object]], None]) -> None:
