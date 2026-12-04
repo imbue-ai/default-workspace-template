@@ -44,15 +44,17 @@ def _chat(
     name: str = "",
     kind: str = "agent",
     agent_id: str = "",
+    recurrence_id: str = "",
 ) -> dict[str, Any]:
     """One chat of ``GET /api/chats``, in the chat app's ``ChatSnapshot`` shape (the fields read here); its
-    active agent is ``agent_id``, else the agent the chat started on."""
+    active agent is ``agent_id``, else the agent the chat started on, and carries ``recurrence_id`` when given."""
     return {
         "chat_id": chat_id,
         "title": title,
         "name": name or title.lower().replace(" ", "-"),
         "status": status,
         "kind": kind,
+        "labels": {"recurrence_id": recurrence_id} if recurrence_id else {},
         "active_agent": {"agent_id": agent_id or chat_id},
     }
 
@@ -466,6 +468,7 @@ def test_the_pass_is_restarted_once_the_chat_app_finds_it_idle(tmp_path: Path) -
         _OWN_CHAT,
         http,
         False,
+        None,
         _FakeClock(0.0),
         lambda _: None,
     )
@@ -485,6 +488,7 @@ def test_a_pass_still_busy_at_the_deadline_is_not_restarted(tmp_path: Path) -> N
         _OWN_CHAT,
         http,
         False,
+        None,
         _FakeClock(update_agent_restarts.SELF_RESTART_DEADLINE_SECONDS),
         lambda _: None,
     )
@@ -637,6 +641,7 @@ def test_a_self_restart_that_never_happens_tells_the_chat_so(
         update_runtime.HttpClient(),
         update_runtime.Runner(),
         True,
+        None,
         _FakeClock(update_agent_restarts.SELF_RESTART_DEADLINE_SECONDS),
         lambda _: None,
     )
@@ -677,6 +682,7 @@ def test_a_self_restart_that_kept_its_old_agent_files_is_logged_and_still_confir
         update_runtime.HttpClient(),
         update_runtime.Runner(),
         True,
+        None,
         _FakeClock(0.0),
         lambda _: None,
     )
@@ -688,3 +694,43 @@ def test_a_self_restart_that_kept_its_old_agent_files_is_logged_and_still_confir
         f"Chat {_OWN_CHAT}'s agent files were not upgraded (failed): swap: disk full"
         in capsys.readouterr().out
     )
+
+
+def test_a_self_restart_leaves_the_chat_alone_once_it_runs_another_recurrence(
+    fake_chat_app: FakeChatAppServer, recording_messengers: RecordingMessengers
+) -> None:
+    """Every update runs in the one Updates chat, so a helper still waiting when the next update's lead has taken
+    the chat would restart that lead mid-run: it tells its own update's lead by the recurrence id."""
+    workspace = fake_chat_app.workspace
+    recording_messengers.install_message_chat(workspace)
+    fake_chat_app.answers = [
+        (
+            200,
+            {
+                "chats": [
+                    _chat(
+                        _OWN_CHAT,
+                        "Updates",
+                        "idle",
+                        agent_id="agent-next-lead",
+                        recurrence_id="recurrence-agent-next-lead",
+                    )
+                ]
+            },
+        )
+    ]
+
+    rc = update_agent_restarts.restart_self_when_idle(
+        repo_root=workspace,
+        chat_id=_OWN_CHAT,
+        http=update_runtime.HttpClient(),
+        runner=update_runtime.Runner(),
+        is_agent_files_upgrade_asked=True,
+        recurrence_id="recurrence-agent-lead",
+        monotonic=_FakeClock(0.0),
+        sleep=lambda _: None,
+    )
+
+    assert fake_chat_app.interrupts == []
+    assert recording_messengers.calls() == []
+    assert rc == 0
