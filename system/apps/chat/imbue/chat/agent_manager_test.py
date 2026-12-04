@@ -19057,3 +19057,174 @@ def test_an_undo_stuck_after_an_error_no_step_names_is_settled_at_the_next_start
 
     assert answer_to_the_repeat.answer.recurrence == 2
     assert (answer_to_the_repeat.answer.agent_id == in_flight.next_agent_id) is is_opening_taken
+
+
+@pytest.mark.parametrize(
+    "is_opening_taken",
+    [
+        pytest.param(
+            True,
+            marks=pytest.mark.xfail(strict=True, reason="DC-22: the settle alone finishes what a call left"),
+            id="opening_taken",
+        ),
+        pytest.param(False, id="no_turn"),
+    ],
+)
+def test_an_undo_stuck_after_an_error_no_step_names_is_settled_by_the_keys_next_call_as_a_restart_settles_it(
+    is_opening_taken: bool, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One call has one ending, whichever process finishes it: the key's next call settles the call left in flight by
+    the table a restart settles it by. A next agent that took the opening message is the recurrence, and the repeat
+    gets ``started`` on it; one that did not is destroyed, and the repeat starts the recurrence on another agent."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat, call, in_flight = _recurring_chat_whose_undo_stuck_after_an_error_no_step_names(
+        broadcaster, tmp_path, monkeypatch, mngr, is_opening_taken
+    )
+    try:
+        answer_to_the_repeat = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        chat.manager.stop()
+
+    assert answer_to_the_repeat.answer.recurrence == 2
+    assert (answer_to_the_repeat.answer.agent_id == in_flight.next_agent_id) is is_opening_taken
+
+
+@pytest.mark.xfail(strict=True, reason="DC-22: the settle alone finishes what a call left")
+def test_another_call_that_arrives_while_its_key_is_settled_is_refused_converging_and_does_not_wait(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One owner at a time for each key: the settle holds the key, and a call of another request starts no settle of
+    its own and is refused at once. Only a repeat of the call being settled waits for it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[_OPENING_TURN],
+    )
+    held_step = f"rename {left.chat_id} archived-1-"
+    mngr.hold("settle", held_step)
+    is_held = True
+    answers: list[RecurrenceAnswer] = []
+    arriving = threading.Thread(
+        target=lambda: answers.append(left.manager.new_recurrence(_DIGEST_KEY, _digest_call())), daemon=True
+    )
+    try:
+        left.manager.start_without_observe()
+        _wait_until_logged(mngr, held_step)
+        arriving.start()
+        wait_until_true(lambda: bool(answers), 4, "an answer to the call arriving during the settle")
+        mngr.release("settle")
+        is_held = False
+        _wait_until_no_call_in_flight(left.pointer_store)
+    finally:
+        if is_held:
+            mngr.release("settle")
+        left.manager.stop()
+
+    assert _refused(answers[0]).reason is RecurrenceRefusalReason.CONVERGING
+
+
+@pytest.mark.xfail(strict=True, reason="DC-22: the settle alone finishes what a call left")
+def test_a_repeat_of_a_started_call_whose_commit_cannot_write_the_record_is_refused_converging_until_a_settle_can(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The call is answered ``started``, which is true, and left in flight. A repeat is answered by the settle and
+    not from memory: refused ``converging`` while the record still cannot be written, and ``started`` on the same
+    agent once the settle has finished the commit."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    chat.manager.note_agent_list_known()
+    call = _digest_call()
+    mngr.hold("archive", f"rename {chat.chat_id} archived-1-")
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, f"rename {chat.chat_id} archived-1-")
+        record_store.is_refusing = True
+        mngr.release("archive")
+        started = _started(answer.result(timeout=30))
+        refusal = _refused(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        entry_while_unfinished = chat.pointer_store.read().chats[_DIGEST_KEY]
+        record_store.is_refusing = False
+        answer_to_the_repeat = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        entry_once_finished = chat.pointer_store.read().chats[_DIGEST_KEY]
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert entry_while_unfinished.in_flight is not None and entry_while_unfinished.recurrence == 1
+    assert answer_to_the_repeat.answer.agent_id == started.answer.agent_id
+    assert (entry_once_finished.in_flight, entry_once_finished.recurrence) == (None, 2)
+
+
+@pytest.mark.xfail(strict=True, reason="DC-22: the settle alone finishes what a call left")
+def test_a_failed_answer_that_could_not_be_written_down_is_not_remembered_and_a_repeat_starts_the_recurrence(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undo cleared the record and could not write the pointer file, so neither the cleared call nor its
+    ``failed`` answer is on disk. The key's next call finds what a restart would: a call only the file names, which
+    is cleared with no answer kept, so the repeat starts the recurrence."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.note_agent_list_known()
+    pointer_store = chat.pointer_store
+    mngr.refuse("cause", "create ")
+    mngr.hold("create", "create ")
+    call = _digest_call()
+    pool, answer = _start_recurrence_in_the_background(chat, call)
+    try:
+        _wait_until_logged(mngr, "create ")
+        pointer_store.writes_left = 0
+        mngr.release("create")
+        _failed(answer.result(timeout=30))
+        entry_while_stuck = pointer_store.read().chats[_DIGEST_KEY]
+        pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+        mngr.stop_refusing("cause")
+        answer_to_the_repeat = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert entry_while_stuck.in_flight is not None and entry_while_stuck.in_flight.failure is None
+    assert answer_to_the_repeat.answer.recurrence == 2
+
+
+@pytest.mark.xfail(strict=True, reason="DC-22: the settle alone finishes what a call left")
+def test_a_restart_between_a_commit_and_the_archival_it_could_not_make_ends_with_the_previous_agent_archived(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An archival the commit could not make is part of what the call left: the key's entry stays in flight, with
+    the record on the next agent, and the next start's settle archives the previous agent and closes the entry."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    archival_rename = f"rename {chat.chat_id} archived-1-"
+    mngr.refuse("archive", archival_rename)
+    call = _digest_call()
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+    finally:
+        chat.manager.stop()
+    assert previous is not None and "archived_at" not in previous.labels
+    mngr.stop_refusing("archive")
+    restarted = _restarted_over(
+        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name, next_agent_events=[]
+    )
+    lines_before = len(mngr.lines())
+    try:
+        restarted.start_without_observe()
+        entry = _wait_until_no_call_in_flight(chat.pointer_store)
+        previous_after_the_restart = restarted.get_agent_by_id(chat.chat_id)
+    finally:
+        restarted.stop()
+
+    assert any(line.startswith(archival_rename) for line in mngr.lines()[lines_before:])
+    assert previous_after_the_restart is not None and "archived_at" in previous_after_the_restart.labels
+    assert entry is not None and entry.recurrence == 2
+    assert entry.last_request is not None and entry.last_request.request_id == call.request_id
+    assert entry.last_request.answer == started.answer
