@@ -32,6 +32,7 @@ from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import SUBAGENT_KEY_SEPARATOR
 from imbue.chat.recurring_chats import RecurrenceOutcome
+from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurrenceRefusalReason
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
@@ -1259,6 +1260,24 @@ class StopAgentResponse(FrozenModel):
     """Response from the agent stop endpoint."""
 
     status: str = Field(description="Result of the stop operation")
+
+
+class NewRecurrenceRequest(FrozenModel):
+    """The body of ``POST /api/recurring-chats/<key>/recurrences``: every argument of ``newRecurrence`` but the key,
+    under the names of spec section 4.1."""
+
+    recipe: RecurrenceRecipe = Field(description="What the recurrence's agent is created from")
+    opening_message: str = Field(min_length=1, description="The first message of the recurrence, delivered as written")
+    request_id: str = Field(
+        min_length=1, description="The caller's id for the call; a repeat of it gets the first answer"
+    )
+    interrupt: bool = Field(default=False, description="Whether the call may stop a busy recurrence")
+    account: str | None = Field(
+        default=None, description="The account the recurrence runs on; null for the chat's own account"
+    )
+    adopt_chat_id: ChatId | None = Field(
+        default=None, description="An ordinary chat to enter under the key when the key has no chat; else null"
+    )
 
 
 class StartedRecurrenceResponse(FrozenModel):

@@ -124,18 +124,15 @@ class RunnersNotEndedError(ChatAppError, RuntimeError):
 
 
 class RecurrenceCall(FrozenModel):
-    """One call of ``newRecurrence`` on a key: every argument but the key, under the names of spec section 4.1. It is
-    also the body of ``POST /api/recurring-chats/<key>/recurrences``."""
+    """One call of ``newRecurrence`` on a key: every argument but the key."""
 
     recipe: RecurrenceRecipe = Field(description="What the recurrence's agent is created from")
     opening_message: str = Field(min_length=1, description="The first message of the recurrence, delivered as written")
     request_id: str = Field(
         min_length=1, description="The caller's id for the call; a repeat of it gets the first answer"
     )
-    interrupt: bool = Field(default=False, description="Whether the call may stop a busy recurrence")
-    account: str | None = Field(
-        default=None, description="The account the recurrence runs on; null for the chat's own account"
-    )
+    interrupt: bool = Field(description="Whether the call may stop a busy recurrence")
+    account: str | None = Field(description="The account the recurrence runs on, or None when the call names none")
     # CLEANUP: drop adopt_chat_id, and the take-up it asks for, once the oldest release the desktop app updates in
     # place carries newRecurrence (spec section 13.4): a routine that has not run once by then gets a new chat.
     adopt_chat_id: ChatId | None = Field(

@@ -229,6 +229,7 @@ from imbue.chat.models import InvalidRecurrenceResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
+from imbue.chat.models import NewRecurrenceRequest
 from imbue.chat.models import NoProviderAccountError
 from imbue.chat.models import OkResponse
 from imbue.chat.models import ParticipantsResponse
@@ -3237,7 +3238,16 @@ def _new_recurrence_endpoint(key: str) -> Response:
     agent_manager: AgentManager = get_state().agent_manager
     try:
         recurring_chat_key = RecurringChatKey(key)
-        answer = agent_manager.new_recurrence(recurring_chat_key, parse_request_body(RecurrenceCall))
+        request_body = parse_request_body(NewRecurrenceRequest)
+        call = RecurrenceCall(
+            recipe=request_body.recipe,
+            opening_message=request_body.opening_message,
+            request_id=request_body.request_id,
+            interrupt=request_body.interrupt,
+            account=request_body.account,
+            adopt_chat_id=request_body.adopt_chat_id,
+        )
+        answer = agent_manager.new_recurrence(recurring_chat_key, call)
     except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
         return _invalid_recurrence_request_response(e)
     except (RecurrenceInterruptedError, RecurrenceNotReadyError) as e:
@@ -3664,7 +3674,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
         response_model=RecurringChatKeyRemoved, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
     ),
     ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
-        request_model=RecurrenceCall,
+        request_model=NewRecurrenceRequest,
         response_model=StartedRecurrenceResponse,
         alternate_responses=(
             _RECURRENCE_REFUSED,
