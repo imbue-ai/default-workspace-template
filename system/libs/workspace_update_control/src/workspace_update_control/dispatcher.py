@@ -604,11 +604,12 @@ def _is_agent_archived(agent: Mapping[str, str]) -> bool:
 def _find_recurrence_agent(
     agents: Sequence[Mapping[str, str]], recurrence_id: str
 ) -> Mapping[str, str] | None:
-    """The recurrence's agent the chat has not moved on from, a live one first; None when none is listed."""
+    """The recurrence's agent the chat has not moved on from, a live one first; None when none is listed, and
+    for ''."""
     members = [
         agent
-        for agent in agents
-        if recurrence_id_of(agent) == recurrence_id and not _is_agent_archived(agent)
+        for agent in recurrence_agents(agents, recurrence_id)
+        if not _is_agent_archived(agent)
     ]
     live_members = [agent for agent in members if not is_agent_ended(agent)]
     candidates = live_members or members
@@ -670,12 +671,22 @@ def find_run_lead(
     """
     name = str(run.get("chat_agent_name") or "")
     recurrence_id = str(run.get(RUN_RECORD_RECURRENCE_ID_FIELD) or "")
-    lead = _find_recurrence_agent(agents, recurrence_id) if recurrence_id else None
-    if lead is not None:
-        return lead
-    # CLEANUP: drop the lookup by name between a record and an agent of which only one carries a recurrence id
-    # (for a record with an id, an older build's switch in the run's chat after a rollback), so that a record
-    # with an id is looked up by its id alone and one with none among agents with none, once
+    lead = _find_recurrence_agent(agents, recurrence_id)
+    if lead is None:
+        lead = _find_lead_by_name(
+            agents, recurrence_id, name, _dispatched_chat_id(name)
+        )
+    return lead
+
+
+def _find_lead_by_name(
+    agents: Sequence[Mapping[str, str]], recurrence_id: str, name: str, chat_id: str
+) -> Mapping[str, str] | None:
+    """The lead of a record or a mark whose recurrence ('' for none) no unarchived agent carries: the chat by
+    ``name``, else by ``chat_id`` ('' for none), and never an agent of another recurrence."""
+    # CLEANUP: drop the lookup by name between a record or a mark and an agent of which only one carries a
+    # recurrence id (for one with an id, an older build's switch in its chat after a rollback), so that one with
+    # an id is looked up by its id alone and one with none among agents with none, once
     # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats and the update skill that stamps
     # the id; then such a pair is two runs.
     candidates = (
@@ -683,7 +694,7 @@ def find_run_lead(
         if recurrence_id
         else agents
     )
-    return find_chat(candidates, name, _dispatched_chat_id(name))
+    return find_chat(candidates, name, chat_id)
 
 
 def busy_chat_rows(agent_environment: AgentEnvironment) -> list[dict[str, object]]:
@@ -1836,22 +1847,11 @@ def _is_marked_lead_gone(
     if agents is None:
         return False
     marked_recurrence_id = str(schedule.get(SCHEDULE_MARKED_RECURRENCE_ID_FIELD) or "")
-    lead = (
-        _find_recurrence_agent(agents, marked_recurrence_id)
-        if marked_recurrence_id
-        else None
-    )
+    lead = _find_recurrence_agent(agents, marked_recurrence_id)
     if lead is None:
-        # CLEANUP: drop the lookup by name between a mark and an agent of which only one carries a recurrence id
-        # (for a mark with an id, an older build's switch in its chat after a rollback), so that a mark with an id
-        # is looked up by its id alone and one with none among agents with none, once
-        # ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships the chat app's recurring chats.
-        candidates = (
-            [agent for agent in agents if not recurrence_id_of(agent)]
-            if marked_recurrence_id
-            else agents
+        lead = _find_lead_by_name(
+            agents, marked_recurrence_id, str(schedule.get("marked_chat") or ""), ""
         )
-        lead = _find_agent(candidates, str(schedule.get("marked_chat") or ""))
     if lead is not None:
         return is_agent_ended(lead)
     if is_recurrence_between_agents(agents, marked_recurrence_id):
