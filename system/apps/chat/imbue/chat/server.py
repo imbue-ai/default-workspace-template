@@ -129,7 +129,6 @@ from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import TranscriptSegment
-from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
@@ -477,9 +476,9 @@ def _read_chat_from_switch(state: ChatAppState, chat_id: ChatId, retiring_seq: i
     transcript = chat_transcript_of(state, chat_id)
     if transcript is None:
         return []
-    offset = transcript.get_event_offset(agent_switch_event_id(chat_id, retiring_seq))
+    offset = transcript.get_switch_offset(retiring_seq)
     if offset < 0:
-        logger.warning("Chat {}: a read of it has no switch after seq {}; nothing is streamed", chat_id, retiring_seq)
+        logger.warning("Chat {}: a read of it has no agent after seq {}; nothing is streamed", chat_id, retiring_seq)
         return []
     return transcript.get_events_at_offset(offset, transcript.get_total_event_count() - offset)
 
