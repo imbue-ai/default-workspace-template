@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from imbue.chat.recurring_chats import RECURRING_CHAT_KEY_PATTERN
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from update_self_skill import update_agent_upgrade
 
@@ -1678,6 +1679,15 @@ def test_a_recurrence_key_of_128_characters_is_sent_as_it_is(
         f"/api/recurring-chats/{key}/recurrences"
     ]
     assert _mngr_calls(fake_mngr) == []
+
+
+def test_the_scripts_rule_of_a_key_is_the_chat_apps_own() -> None:
+    """The script keeps a copy of the chat app's rule, which it cannot import; were the two to differ,
+    it would refuse a key the chat app takes, or send one the chat app refuses."""
+    assert (
+        message_chat.RECURRENCE_KEY_PATTERN.pattern,
+        message_chat.RECURRENCE_KEY_PATTERN.flags,
+    ) == (RECURRING_CHAT_KEY_PATTERN.pattern, RECURRING_CHAT_KEY_PATTERN.flags)
 
 
 @pytest.mark.parametrize(
