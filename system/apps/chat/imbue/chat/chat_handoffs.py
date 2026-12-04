@@ -232,6 +232,16 @@ def archive_rename_command(
 
 
 @pure
+def archive_label_command(mngr_binary: str, agent_id: str, labels: Mapping[str, str]) -> list[str]:
+    """The ``mngr label`` that gives an agent already under its archival name its archival labels: mngr renames
+    nothing, and so sets no label, when an agent already has the name it is given. Pure argv assembly (see above)."""
+    command = [mngr_binary, "label", agent_id]
+    for key, value in labels.items():
+        command.extend(["--label", f"{key}={value}"])
+    return command
+
+
+@pure
 def summary_path(chat_files_root: Path, chat_id: ChatId, retiring_seq: int) -> Path:
     """Where the retiring agent's summary goes: beside the chat's record, named by its sequence number."""
     return chat_files_root / chat_id / _SUMMARIES_DIRNAME / f"{retiring_seq}.md"
@@ -604,10 +614,11 @@ class ReplacementSteps:
         self, chat_id: ChatId, retiring: ChatAgentEntry, archival_name: str, chat_title: str
     ) -> None:
         """Archive the retiring agent under ``archival_name`` with one ``mngr rename`` carrying every label: the
-        archival display name, the membership, ``archived_at``. An agent that has its archival name already is left
-        as it is, and so is one mngr no longer lists.
+        archival display name, the membership, ``archived_at``. An agent that has its archival name already gets the
+        labels with one ``mngr label`` unless it carries ``archived_at``; one that carries both is left as it is, and
+        so is one mngr no longer lists.
 
-        Raises ``ReplacementStepError`` when mngr refuses the rename.
+        Raises ``ReplacementStepError`` when mngr refuses the rename or the labels.
         """
         agent_state = self._deps.get_agent_state(retiring.agent_id)
         if agent_state is None:
@@ -615,7 +626,8 @@ class ReplacementSteps:
                 "{} of chat {}: agent {} is gone and cannot be archived", self._operation, chat_id, retiring.agent_id
             )
             return
-        if agent_state.name == archival_name:
+        is_named = agent_state.name == archival_name
+        if is_named and ARCHIVED_AT_LABEL_KEY in agent_state.labels:
             return
         labels = {
             "display_name": _archived_display_name(chat_title, retiring.seq),
@@ -623,8 +635,11 @@ class ReplacementSteps:
             "chat_seq": str(retiring.seq),
             ARCHIVED_AT_LABEL_KEY: self._deps.now().isoformat(),
         }
+        verb = "label" if is_named else "rename"
         result = run_local_command_modern_version(
-            command=archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),
+            command=archive_label_command(self._deps.mngr_binary, retiring.agent_id, labels)
+            if is_named
+            else archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),
             cwd=None,
             is_checked=False,
             timeout=_RENAME_TIMEOUT_SECONDS,
@@ -632,7 +647,7 @@ class ReplacementSteps:
         if result.returncode != 0:
             raise ReplacementStepError(
                 f"could not archive agent {retiring.agent_id} of chat {chat_id}: "
-                f"{mngr_failure_reason('rename', result, _RENAME_TIMEOUT_SECONDS)}"
+                f"{mngr_failure_reason(verb, result, _RENAME_TIMEOUT_SECONDS)}"
             )
         self._deps.note_agent_renamed(retiring.agent_id, archival_name, labels)
 
