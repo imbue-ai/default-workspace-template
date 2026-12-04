@@ -110,6 +110,10 @@ class RecurrenceRecipe(FrozenModel):
     labels: dict[str, str] = Field(description="The labels the agent carries beside the ones the chat app sets")
 
 
+# What a call in flight carried in builds of this branch before its release, and nothing read.
+_FIELDS_NOTHING_READS: Final[frozenset[str]] = frozenset(("interrupt", "account"))
+
+
 class FailedRecurrenceAnswer(FrozenModel):
     """The answer to a call that failed."""
 
@@ -130,8 +134,6 @@ class RecurrenceCallInFlight(FrozenModel):
     next_agent_id: str = Field(description="The id minted for the agent the call creates")
     recipe: RecurrenceRecipe = Field(description="What the call creates the agent from")
     opening_message: str = Field(description="The first message of the recurrence")
-    account: str | None = Field(description="The account the call named, or None when it named none")
-    interrupt: bool = Field(description="Whether the call may stop a busy recurrence")
     is_busy_replaced: bool = Field(
         description=(
             "Whether the call stopped a busy recurrence, so that a call committed after a restart can still say so "
@@ -152,6 +154,16 @@ class RecurrenceCallInFlight(FrozenModel):
             "once the undo is done, whichever process finishes it; None for every other call"
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_the_fields_nothing_reads(cls, data: Any) -> Any:
+        """A call written down with ``interrupt`` and ``account`` reads without them."""
+        # CLEANUP: drop this once no development workspace holds a pointer file written before the two fields
+        # went; no release wrote them.
+        if not isinstance(data, dict):
+            return data
+        return {name: value for name, value in data.items() if name not in _FIELDS_NOTHING_READS}
 
 
 class StartedRecurrenceAnswer(FrozenModel):

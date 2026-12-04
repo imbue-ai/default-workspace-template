@@ -5537,8 +5537,6 @@ class AgentManager:
             next_agent_id=handoff.next_agent_id,
             recipe=call.recipe,
             opening_message=call.opening_message,
-            account=call.account,
-            interrupt=call.interrupt,
             is_busy_replaced=is_busy_replaced,
         )
         try:

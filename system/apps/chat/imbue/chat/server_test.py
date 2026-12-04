@@ -9334,8 +9334,6 @@ def _store_with_a_first_call_in_flight() -> InMemoryRecurringChatsStore:
         next_agent_id=f"agent-{uuid4().hex}",
         recipe=RecurrenceRecipe(title="Morning digest", template=CreateTemplate.AUTOMATION, labels={}),
         opening_message="Write today's digest",
-        account=None,
-        interrupt=False,
         is_busy_replaced=False,
     )
     entry = RecurringChatEntry(
