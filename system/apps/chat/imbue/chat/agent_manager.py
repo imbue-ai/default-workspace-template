@@ -1488,7 +1488,10 @@ class _RecurrenceSettle(FrozenModel):
         description="The settle's registration as the key's running call, through which the closes a commit reaches "
         "find the key"
     )
-    done: Future[None] = Field(description="Resolved once the settle has let go of the key")
+    done: Future[RecurrenceRefused | None] = Field(
+        description="Resolved once the settle has let go of the key: with the refusal the key's calls get while it "
+        "cannot read what the call left, else with None"
+    )
 
 
 class _CallLeftInFlightRead(FrozenModel):
@@ -4891,7 +4894,8 @@ class AgentManager:
         call it settles waits for it, and is answered at the settle's commit, or gets what the settle stored (spec
         section 4.4); any other call is refused ``converging``, unless it claimed the settle itself, when it waits
         for the settle to let go of the key. The commit's ``started`` for a repeat, the refusal of the call too when
-        the settle could not finish, else None."""
+        the settle could not finish (``unavailable`` while the chat's record cannot be read, else ``converging``),
+        else None."""
         running, claimed = self._running_settle_or_claim(key)
         while running is not None:
             if running.in_flight.request_id != call.request_id:
@@ -4910,10 +4914,11 @@ class AgentManager:
             started = self._commit_answer_of_settle(claimed)
             if started is not None:
                 return started
-        else:
-            claimed.done.result()
+        refusal = claimed.done.result()
         if not self._is_still_in_flight(claimed):
             return None
+        if refusal is not None:
+            return refusal
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.CONVERGING,
             detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
@@ -5014,50 +5019,63 @@ class AgentManager:
                 )
             except ConcurrencyGroupError as e:
                 _loguru_logger.warning("Recurring chat {}: its call left in flight was not settled: {}", settle.key, e)
-                self._let_go_of_settle(settle)
+                self._let_go_of_settle(settle, None)
 
-    def _settle_call_left_in_flight(self, settle: _RecurrenceSettle) -> bool:
-        """Settle a call in flight that no call of this process runs (spec section 6.3), then let go of its key;
-        whether it was settled."""
+    def _settle_call_left_in_flight(self, settle: _RecurrenceSettle) -> None:
+        """Settle a call in flight that no call of this process runs (spec section 6.3), then let go of its key."""
+        refusal: RecurrenceRefused | None = None
         try:
-            return self._settle_claimed_call(settle)
+            refusal = self._settle_claimed_call(settle)
         finally:
-            self._let_go_of_settle(settle)
+            self._let_go_of_settle(settle, refusal)
 
-    def _let_go_of_settle(self, settle: _RecurrenceSettle) -> None:
+    def _let_go_of_settle(self, settle: _RecurrenceSettle, refusal: RecurrenceRefused | None) -> None:
         with self._lock:
             self._recurrence_settles_by_key.pop(settle.key, None)
             if self._recurrence_calls_by_key.get(settle.key) is settle.running:
                 del self._recurrence_calls_by_key[settle.key]
-        settle.done.set_result(None)
+        settle.done.set_result(refusal)
 
-    def _settle_claimed_call(self, settle: _RecurrenceSettle) -> bool:
+    def _settle_claimed_call(self, settle: _RecurrenceSettle) -> RecurrenceRefused | None:
+        """Settle the claimed call by the row of spec section 6.3 what is found matches; the refusal
+        ``unavailable`` when the chat's record cannot be read, which leaves the call in flight, since a record that
+        cannot be read is not a deleted chat (spec section 8.4)."""
         try:
             read = self._read_call_left_in_flight(settle)
+        except ChatRecordError as e:
+            _loguru_logger.warning(
+                "Recurring chat {}: its call left in flight waits for its chat's record: {}", settle.key, e
+            )
+            return RecurrenceRefused(
+                reason=RecurrenceRefusalReason.UNAVAILABLE,
+                detail=f"The record of the recurring chat {settle.key}'s chat cannot be read: {e}",
+            )
         except (HandoffError, OSError) as e:
             _loguru_logger.warning("Recurring chat {}: its call left in flight cannot be read yet: {}", settle.key, e)
-            return False
+            return None
         if read is None:
-            return True
+            return None
         match settlement_of_call_left_in_flight(read.findings):
             case LeftInFlightSettlement.CLEAR_CALL:
-                return self._clear_call_left_in_flight(settle)
+                self._clear_call_left_in_flight(settle)
             case LeftInFlightSettlement.UNDO:
-                return self._undo_call_left_in_flight(settle, read)
+                self._undo_call_left_in_flight(settle, read)
             case LeftInFlightSettlement.COMMIT:
-                return self._commit_call_left_in_flight(settle, read)
+                self._commit_call_left_in_flight(settle, read)
             case LeftInFlightSettlement.DISCARD_CHAT:
-                return self._discard_first_call_left_in_flight(settle, read)
+                self._discard_first_call_left_in_flight(settle, read)
             case LeftInFlightSettlement.START_FIRST_RECURRENCE:
-                return self._start_first_recurrence_left_in_flight(settle, read)
+                self._start_first_recurrence_left_in_flight(settle, read)
             case LeftInFlightSettlement.DROP_KEY:
-                return self._drop_key_of_call_left_in_flight(settle, read)
+                self._drop_key_of_call_left_in_flight(settle, read)
             case _ as unreachable:
                 assert_never(unreachable)
+        return None
 
     def _read_call_left_in_flight(self, settle: _RecurrenceSettle) -> _CallLeftInFlightRead | None:
         """What the record and mngr show of the call; None when the key's entry no longer names it. Raises
-        ``HandoffError`` or ``OSError`` when the next agent's transcript cannot be read."""
+        ``ChatRecordError`` when the chat's record cannot be read, and ``HandoffError`` or ``OSError`` when the next
+        agent's transcript cannot be read."""
         in_flight = settle.in_flight
         with self._lock:
             entry = self._recurring_chats_locked().chats.get(settle.key)
@@ -5086,6 +5104,8 @@ class AgentManager:
                 else None
             )
             previous_state = self._agents.get(previous.agent_id) if previous is not None else None
+        if record is None and in_flight.handoff_id is not None:
+            self._require_no_record_on_disk(entry.chat_id)
         next_agent, opening_taken_at = self._read_next_agent(in_flight.next_agent_id, in_flight.opening_message)
         is_previous_agent_archived = (
             previous is not None
@@ -5110,6 +5130,12 @@ class AgentManager:
             previous_name=previous_state.name if previous_state is not None else None,
             opening_taken_at=opening_taken_at,
         )
+
+    def _require_no_record_on_disk(self, chat_id: ChatId) -> None:
+        """Raise ``ChatRecordError`` unless the chat has no record at all: a record this process left unread, because
+        it could not read it, is still the chat's."""
+        if self._chat_record_store.read(chat_id) is not None:
+            raise ChatRecordError(f"the record of chat {chat_id} has not been read by this chat app")
 
     def _replacement_of_committed_call_locked(
         self, in_flight: RecurrenceCallInFlight, record: ChatRecord

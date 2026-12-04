@@ -17257,6 +17257,8 @@ def _call_left_in_flight(
     taken_up_at_recurrence: int | None = None,
     message_stamps: MessageStampStore | None = None,
     abandoned_requests: tuple[str, ...] = (),
+    record_store: InMemoryChatRecordStore | None = None,
+    is_previous_agent_listed: bool = True,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -17269,7 +17271,8 @@ def _call_left_in_flight(
     ``is_secondary``. When ``taken_up_at_recurrence`` is given, the call took the chat up instead (spec section 5.3):
     a routine's chat whose agent carries that number, entered under the key on it, whose next agent is named after
     the chat's title. The manager stamps chats as messaged in ``message_stamps`` when it is given. The call wrote
-    ``abandoned_requests`` down as pending when it stopped the previous agent."""
+    ``abandoned_requests`` down as pending when it stopped the previous agent. The records are kept in
+    ``record_store`` when it is given, and mngr does not list the previous agent unless ``is_previous_agent_listed``."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -17287,7 +17290,7 @@ def _call_left_in_flight(
         chat_title=_DIGEST_CHAT_TITLE if taken_up_at_recurrence is None else _ROUTINE_CHAT_TITLE,
         project_label="inbox",
     )
-    record_store = InMemoryChatRecordStore()
+    record_store = record_store if record_store is not None else InMemoryChatRecordStore()
     for other_record in other_records:
         record_store.write(other_record)
     recorded_agents = (
@@ -17368,7 +17371,10 @@ def _call_left_in_flight(
             RECURRENCE_SEQ_LABEL_KEY: str(taken_up_at_recurrence),
         }
     )
-    listing = [_listed_agent(tmp_path, chat_id, previous_name, previous_labels), *other_agents]
+    listing = [
+        *((_listed_agent(tmp_path, chat_id, previous_name, previous_labels),) if is_previous_agent_listed else ()),
+        *other_agents,
+    ]
     transcripts: dict[str, list[dict[str, Any]]] = {
         chat_id: [{"event_id": "e-1", "type": "user_message", "timestamp": "2026-11-30T09:00:00+00:00"}]
     }
@@ -19264,3 +19270,49 @@ def test_a_restart_that_finds_a_call_whose_chat_was_deleted_destroys_its_next_ag
         restarted.stop()
 
     assert mngr.lines().count(f"destroy {in_flight.next_agent_id} --force") == 2
+
+
+class _UnreadableChatRecordStore(InMemoryChatRecordStore):
+    """A store none of whose records can be read, as the file store finds a corrupt record, or one a newer build
+    wrote: a read of one raises, and a read of them all leaves them out."""
+
+    def read(self, chat_id: ChatId) -> ChatRecord | None:
+        if chat_id in self.record_by_chat_id:
+            raise ChatRecordError(f"chat record for {chat_id} is version 3, but this build understands 2")
+        return None
+
+    def read_all(self) -> dict[ChatId, ChatRecord]:
+        return {}
+
+
+def test_a_restart_that_cannot_read_the_record_of_a_call_whose_first_agent_is_gone_touches_nothing_and_refuses(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.4: a record that cannot be read is not a deleted chat. A restart finds the chat's record
+    unreadable, its first agent no longer listed, and the call's next agent holding its opening turn: the settle
+    destroys nothing and drops nothing, the call stays in flight, and a call for the key is refused
+    ``unavailable``."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        next_agent_events=[_OPENING_TURN],
+        record_store=_UnreadableChatRecordStore(),
+        is_previous_agent_listed=False,
+    )
+    try:
+        left.manager.start_without_observe()
+        _wait_until_the_keys_settle_lets_go(left.manager)
+        lines_after_the_settle = mngr.lines()
+        entry_after_the_settle = left.pointer_store.read().chats.get(_DIGEST_KEY)
+        next_agent = left.manager.get_agent_by_id(left.next_agent_id)
+        answer = left.manager.new_recurrence(_DIGEST_KEY, _digest_call())
+    finally:
+        left.manager.stop()
+
+    assert lines_after_the_settle == []
+    assert entry_after_the_settle == left.entry
+    assert next_agent is not None
+    assert _refused(answer).reason is RecurrenceRefusalReason.UNAVAILABLE
