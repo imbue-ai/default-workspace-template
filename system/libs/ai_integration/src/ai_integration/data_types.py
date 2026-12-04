@@ -90,7 +90,7 @@ class AIResult(BaseModel):
         description="The model that ran; None when the account's default ran unreported"
     )
     usage: AIUsage | None = Field(
-        description="Token counts; input_tokens excludes cache reads and writes"
+        description="Token counts, or None when the CLI reported none; input_tokens excludes cache reads and writes"
     )
     billing: AIBilling = Field(description="How the call is paid for")
     cost_usd: float | None = Field(
