@@ -1484,10 +1484,10 @@ def _start_update_recurrence(
 
     ``attempt`` is a recent attempt sent this way that got no answer. It is repeated as it was sent, under its own
     id and with its own message, whatever target this dispatch has, as the call may have started; otherwise a new
-    attempt for ``release`` is minted. An attempt ends with an answer, and a call that got
-    none, or a repeat refused ``converging``, keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a chat of
-    its own when the chat app cannot be reached: that create could double a recurrence the chat app settles at its
-    restart. The update waits instead.
+    attempt for ``release`` is minted. An attempt ends with an answer, and a call that got none, or a repeat refused
+    ``converging``, keeps it for the next dispatch to repeat. While an unanswered attempt is recent, no update gets a
+    chat of its own when the chat app cannot be reached: that create could double a recurrence the chat app settles
+    at its restart. The update waits instead.
     """
     if attempt is not None:
         attempt_id = str(attempt["attempt_id"])
