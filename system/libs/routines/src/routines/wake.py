@@ -86,22 +86,21 @@ def _wait_for_turn(
     clock: ClockInterface,
     chat_id: str,
     is_fresh_chat: bool,
-    sent_at: datetime,
-    start_grace: timedelta,
     cursor: str | None,
     deadline: datetime,
     warnings: tuple[RunWarning, ...],
     on_blocked: Callable[[], None],
 ) -> WakeOutcome:
-    """Wait for the turn: poll the chat until the agent has answered, never started (within start_grace of the
-    send), stopped, finished without answering, or the deadline passes, telling on_blocked once when the agent
-    waits on the user."""
+    """Wait for the turn: poll the chat until the agent has answered, never started (within START_DEADLINE of
+    the wait's start), stopped, finished without answering, or the deadline passes, telling on_blocked once when the
+    agent waits on the user."""
     is_blocked_told = False
     has_worked = False
     has_been_up = not is_fresh_chat
     idle_without_answer_since: datetime | None = None
     unreachable_since: datetime | None = None
     now = clock.now()
+    wait_began_at = now
     while now <= deadline:
         try:
             status = chat_app.chat_status(chat_id)
@@ -116,7 +115,7 @@ def _wait_for_turn(
             now = clock.now()
             continue
         unreachable_since = None
-        if not has_been_up and status in _NOT_YET_UP_STATUSES and now - sent_at <= START_DEADLINE:
+        if not has_been_up and status in _NOT_YET_UP_STATUSES and now - wait_began_at <= START_DEADLINE:
             clock.pause(POLL_PAUSE_SECONDS)
             now = clock.now()
             continue
@@ -143,7 +142,7 @@ def _wait_for_turn(
                     chat_id=chat_id,
                     warnings=warnings,
                 )
-            if not has_worked and now - sent_at > start_grace:
+            if not has_worked and now - wait_began_at > START_DEADLINE:
                 return WakeOutcome(
                     outcome=RunOutcome.FAILED, summary=NEVER_STARTED_SUMMARY, chat_id=chat_id, warnings=warnings
                 )
@@ -187,8 +186,6 @@ def _wait_for_started_turn(
             clock,
             started.chat_id,
             started.is_chat_created,
-            clock.now(),
-            START_DEADLINE,
             started.opening_event_id,
             deadline,
             warnings,
