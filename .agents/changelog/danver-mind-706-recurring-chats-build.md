@@ -8,4 +8,8 @@
 
 - The lease check reads a lease's `recurrence_id:`: your own earlier attempt when it is your id, held while an unarchived running or waiting agent carries it. A kept pass is set aside when `run.json`'s id is not yours.
 
+- The helper `restart-self` detaches to restart the update's own chat holds its lead's recurrence id, and once the Updates chat runs another recurrence (a later update's lead) it restarts nothing and sends no note.
+
+- The upgrade of stopped agents after an apply passes over every agent carrying an `archived_at` label (an earlier recurrence's agent, a handoff's predecessor, or a worker stopped with `mngr stop --archive`), so the archived agents a recurring chat keeps cannot push the ordinary stopped chats past the upgrade's time limit.
+
 The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence. It and the `manage-routines` skill say that each run of a routine is a new agent in the routine's one chat, carrying nothing of the earlier runs but what they wrote to disk, where they said the runner clears the chat with `/clear`.
