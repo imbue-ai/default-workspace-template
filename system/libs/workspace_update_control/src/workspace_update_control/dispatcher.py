@@ -1886,8 +1886,8 @@ def _is_marked_lead_gone(
         )
     if lead is not None:
         return is_agent_ended(lead)
-    if is_recurrence_between_agents(agents, marked_recurrence_id):
-        return False
+    if recurrence_agents(agents, marked_recurrence_id):
+        return not is_recurrence_between_agents(agents, marked_recurrence_id)
     # A create the chat app answered as still running is not listed until it lands.
     marked_at = epoch_or_none(schedule.get("marked_at"))
     if marked_at is None:
