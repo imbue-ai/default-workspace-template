@@ -648,8 +648,10 @@ rejected as delivered too. The call waits for that turn for
 agent gets its archival name and labels, the record gains the next agent, and
 the key's count goes up. An archival mngr refuses holds nothing: the commit
 goes on, and the agent, which the record now lists as ended, is archived under
-the record's archival name when the key's next call arrives, before it is taken
-in, or at the app's next start; a failure there is logged and stops nothing.
+the record's archival name by the key's next call that is taken in, before its
+steps, or at the app's next start; a failure there is logged and stops nothing.
+Only the call that holds the key archives, so a repeat or a refused call waits
+on no archival.
 The recurrence began at the time the harness wrote on that turn, or, for a
 turn that carries none, when the chat app read the transcript and found the
 turn (the call's look while it waits, or the settle's read after a restart),
@@ -693,7 +695,9 @@ pointer file, the chat's record and mngr and nothing this app kept in memory,
 so it ends the call the same way whichever process runs it: at the app's next
 start, or before the
 key's next call is taken in, which is refused `converging` while the settle
-still cannot finish. A settle holds the key until the work after its commit
+still cannot finish, or `unavailable` while the chat's record cannot be read (a
+record this app could not read at its start is read again by each settle, and
+taken in once it reads). A settle holds the key until the work after its commit
 has returned: a repeat of the call it settles, whether it claimed the settle
 itself or found it running, is answered at the settle's commit once that
 commit has closed the key's entry, and another call arriving meanwhile is
