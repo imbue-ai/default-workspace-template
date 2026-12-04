@@ -6,6 +6,7 @@ import queue
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 import tomllib
@@ -18,6 +19,7 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
+from types import FrameType
 from typing import Any
 from typing import Final
 from uuid import uuid4
@@ -13488,14 +13490,16 @@ def _recurring_chat(
     kept_recurrences: int | None = KEPT_RECURRENCES,
     messenger: RecordingMngrMessenger | None = None,
     opening_acceptance_seconds: float | None = None,
+    agent_lister: Callable[[], Sequence[AgentInfo]] | None = None,
 ) -> _RecurringChat:
     """A key's chat as its first call left it: one claude agent, ``state``, on a signed-in Anthropic account unless
     ``account_id`` names another, and the key's entry at recurrence 1 with nothing in flight. The pointer file takes
     ``pointer_writes_left`` writes when it is given, the records are kept in memory unless a store is given, the
     manager raises windows through ``auto_open`` and reads background tasks through ``background_tasks`` when each
     is given. Unless ``is_keyed``, the pointer file names no chat, and the chat is an ordinary one. Pruning keeps
-    ``kept_recurrences`` ended recurrences. The manager messages agents through ``messenger`` when it is given, and
-    waits ``opening_acceptance_seconds`` for a next agent to take its opening message when it is given."""
+    ``kept_recurrences`` ended recurrences. The manager messages agents through ``messenger`` when it is given,
+    waits ``opening_acceptance_seconds`` for a next agent to take its opening message when it is given, and lists
+    mngr's agents afresh through ``agent_lister`` when it is given."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     account = account_id if account_id is not None else _signed_in_anthropic_account()
     recurring_chats = RecurringChatsFile(
@@ -13537,6 +13541,7 @@ def _recurring_chat(
         kept_recurrences=kept_recurrences,
         **({} if messenger is None else {"messenger": messenger}),
         **({} if opening_acceptance_seconds is None else {"opening_acceptance_seconds": opening_acceptance_seconds}),
+        **({} if agent_lister is None else {"agent_lister": agent_lister}),
     )
     sender = _LoggingSender(mngr=mngr)
     manager.set_handoff_capabilities(
@@ -18674,6 +18679,94 @@ def test_a_repeat_that_arrives_while_its_key_is_settled_waits_for_the_settle_and
         assert answer.answer.agent_id == left.next_agent_id
     else:
         assert answer.answer.agent_id != left.next_agent_id
+
+
+def _profile_noting_a_wait(
+    is_armed: threading.Event, is_waiting: threading.Event
+) -> Callable[[FrameType, str, Any], None]:
+    """A profile function for ``sys.setprofile`` that sets ``is_waiting`` once the thread it profiles starts to wait
+    on a condition after ``is_armed`` is set: how a test learns that a call has stopped to wait, at a step no
+    stand-in sees."""
+
+    def profile(frame: FrameType, event: str, _arg: Any) -> None:
+        if (
+            event == "call"
+            and is_armed.is_set()
+            and frame.f_code.co_name == "wait"
+            and frame.f_code.co_filename == threading.__file__
+        ):
+            is_waiting.set()
+
+    return profile
+
+
+def test_a_repeat_that_reaches_admission_while_another_repeat_settles_its_call_waits_for_the_settle_and_gets_its_answer(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.4: a repeat of the call being settled waits for the settle and gets what it stored, also when
+    the settle was claimed after the repeat had passed the check for one, here while the repeat waited on a fresh
+    listing of mngr's agents because the chat app's view lagged mngr's. The settle answers no caller, so the repeat
+    must not be joined to it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    is_listing_asked = threading.Event()
+    is_listing_answered = threading.Event()
+    listing: list[AgentInfo] = []
+
+    def gated_listing() -> list[AgentInfo]:
+        is_listing_asked.set()
+        is_listing_answered.wait(timeout=30)
+        return list(listing)
+
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, agent_lister=gated_listing)
+    agent_info = chat.manager.get_agent_info_by_id(chat.chat_id)
+    assert agent_info is not None
+    listing.append(agent_info)
+    with chat.manager._lock:
+        tracked = chat.manager._agents.pop(chat.chat_id)
+    call = _digest_call()
+    rename_back = f"rename {chat.chat_id} {_DIGEST_CHAT_NAME}"
+    is_waiting = threading.Event()
+    answers: list[RecurrenceAnswer] = []
+
+    def repeat_whose_view_lags() -> None:
+        sys.setprofile(_profile_noting_a_wait(is_listing_answered, is_waiting))
+        try:
+            answers.append(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        finally:
+            sys.setprofile(None)
+
+    lagging = threading.Thread(target=repeat_whose_view_lags, daemon=True)
+    pool = ThreadPoolExecutor(max_workers=1)
+    is_held = False
+    try:
+        lagging.start()
+        wait_until_true(is_listing_asked.is_set, 4, "the lagging repeat's fresh listing")
+        with chat.manager._lock:
+            chat.manager._agents[chat.chat_id] = tracked
+        mngr.refuse("create", "create ")
+        mngr.refuse("back", rename_back)
+        failed = _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        mngr.stop_refusing("back")
+        mngr.hold("settle", rename_back)
+        is_held = True
+        lines_before = len(mngr.lines())
+        settling = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, call)
+        wait_until_true(lambda: rename_back in mngr.lines()[lines_before:], 4, "the settle's rename back")
+        is_listing_answered.set()
+        wait_until_true(is_waiting.is_set, 4, "the lagging repeat's wait for an answer")
+        mngr.release("settle")
+        is_held = False
+        answer_to_the_settling_repeat = settling.result(timeout=30)
+        wait_until_true(lambda: bool(answers), 8, "an answer to the repeat admitted while the settle held its key")
+    finally:
+        is_listing_answered.set()
+        if is_held:
+            mngr.release("settle")
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert answer_to_the_settling_repeat == failed
+    assert answers == [failed]
 
 
 def test_a_users_handoff_left_in_flight_in_another_chat_is_resumed_at_the_start_that_settles_a_call(
