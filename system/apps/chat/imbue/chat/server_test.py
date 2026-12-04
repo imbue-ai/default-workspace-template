@@ -9453,6 +9453,44 @@ def test_a_recurrence_call_while_an_interrupt_restarts_the_chats_agent_is_refuse
     assert interrupt_statuses == [200]
 
 
+@pytest.mark.parametrize(
+    ("restart", "interrupt_status"),
+    [
+        (_restart_ok(), 200),
+        (
+            FinishedProcess(
+                returncode=1, stdout="", stderr="mngr start failed", command=("mngr",), is_output_already_logged=False
+            ),
+            500,
+        ),
+        (OSError("mngr could not be run"), 500),
+    ],
+    ids=["restarted", "restart-failed", "restart-raised"],
+)
+def test_a_recurrence_call_once_an_interrupts_restart_has_ended_is_admitted(
+    signed_in_account: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    restart: FinishedProcess | OSError,
+    interrupt_status: int,
+) -> None:
+    """However the restart ended, it no longer holds the chat: the call goes ahead, here to the refused create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    chat = _keyed_idle_chat(tmp_path, monkeypatch, mngr.binary, signed_in_account)
+    try:
+        with patch("imbue.chat.server.run_local_command_modern_version", side_effect=[restart]):
+            interrupted = chat.client.post(f"/api/chats/{chat.chat_id}/interrupt")
+        response = chat.client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+    finally:
+        chat.manager.stop()
+
+    assert interrupted.status_code == interrupt_status
+    assert response.status_code == 502, response.get_data(as_text=True)
+    assert response.get_json()["outcome"] == "failed"
+    assert any(line.startswith("create ") for line in mngr.lines())
+
+
 # The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_keys_first_call_whose_wait_raises_an_error_no_step_names_is_answered_500_and_leaves_no_chat(
