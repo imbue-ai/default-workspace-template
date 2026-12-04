@@ -4787,9 +4787,17 @@ class AgentManager:
         replacement_account = self._replacement_account(call, active_agent) if active_agent is not None else None
         account_refusal = self._first_recurrence_account_refusal(call) if active_agent is None else None
         with self._lock:
-            admission = self._admit_recurrence_call_locked(
-                key, call, account_refusal, active_agent, replacement_account, sight
+            # A settle claimed since the call's check for one answers no caller, so a repeat must not join it: the
+            # call starts over, and that check decides whether it waits for the settle or is refused.
+            admission = (
+                None
+                if key in self._recurrence_settles_by_key
+                else self._admit_recurrence_call_locked(
+                    key, call, account_refusal, active_agent, replacement_account, sight
+                )
             )
+        if admission is None:
+            return self.new_recurrence(key, call)
         if admission.replacement is not None:
             self._broadcast_chats_updated()
             self._start_replacement(admission.replacement)
