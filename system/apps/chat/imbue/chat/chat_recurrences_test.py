@@ -276,7 +276,9 @@ def _replacement_in_flight(tmp_path: Path, account: Account, harness: HarnessTyp
     workspace.store.write(ChatRecord(chat_id=chat_id, agents=(retiring,), handoff=handoff))
     replacement = RecurrenceReplacement(
         key=RecurringChatKey("update"),
-        call=call,
+        request_id=call.request_id,
+        opening_message=call.opening_message,
+        recipe=call.recipe,
         chat_id=chat_id,
         handoff=handoff,
         retiring=retiring,
@@ -332,7 +334,7 @@ def test_the_next_agent_on_the_same_harness_takes_the_previous_agents_model_befo
 
     next_id = in_flight.replacement.handoff.next_agent_id
     assert in_flight.workspace.applied == [(next_id, _PREVIOUS_MODEL)]
-    assert in_flight.workspace.steps == ["apply", f"deliver:recurrence-{in_flight.replacement.call.request_id}"]
+    assert in_flight.workspace.steps == ["apply", f"deliver:recurrence-{in_flight.replacement.request_id}"]
     assert [told[0] for told in in_flight.told] == ["started"]
 
 
@@ -344,7 +346,7 @@ def test_the_next_agent_on_another_harness_starts_on_that_harnesss_default_model
     next_id = in_flight.replacement.handoff.next_agent_id
     assert in_flight.workspace.applied == []
     assert in_flight.workspace.launch_fast_applied == [(in_flight.replacement.chat_id, next_id)]
-    assert in_flight.workspace.steps == [f"deliver:recurrence-{in_flight.replacement.call.request_id}"]
+    assert in_flight.workspace.steps == [f"deliver:recurrence-{in_flight.replacement.request_id}"]
 
 
 def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_names_the_model(tmp_path: Path) -> None:
@@ -433,7 +435,7 @@ def test_a_turn_with_no_time_it_can_read_begins_the_recurrence_when_the_look_tha
     workspace = in_flight.workspace
     opening_turn = {
         key: value
-        for key, value in genuine_user_turn(in_flight.replacement.call.opening_message, "turn-opening").items()
+        for key, value in genuine_user_turn(in_flight.replacement.opening_message, "turn-opening").items()
         if key != "timestamp"
     }
     turn_shown_after_seconds = 1.0

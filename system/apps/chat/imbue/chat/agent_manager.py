@@ -4844,7 +4844,7 @@ class AgentManager:
             undo = RecurrenceUndo(
                 chat_id=replacement.chat_id,
                 handoff_id=replacement.handoff.handoff_id,
-                request_id=replacement.call.request_id,
+                request_id=replacement.request_id,
                 previous_agent_id=replacement.retiring.agent_id,
                 chat_name=replacement.handoff.chat_name,
                 failure=None,
@@ -5145,13 +5145,9 @@ class AgentManager:
         in_flight = settle.in_flight
         replacement = RecurrenceReplacement(
             key=settle.key,
-            call=RecurrenceCall(
-                recipe=in_flight.recipe,
-                opening_message=in_flight.opening_message,
-                request_id=in_flight.request_id,
-                interrupt=in_flight.interrupt,
-                account=in_flight.account,
-            ),
+            request_id=in_flight.request_id,
+            opening_message=in_flight.opening_message,
+            recipe=in_flight.recipe,
             chat_id=read.chat_id,
             handoff=handoff,
             retiring=previous,
@@ -5523,7 +5519,9 @@ class AgentManager:
             chat_id_to_create=None,
             replacement=RecurrenceReplacement(
                 key=key,
-                call=call,
+                request_id=call.request_id,
+                opening_message=call.opening_message,
+                recipe=call.recipe,
                 chat_id=chat.chat_id,
                 handoff=handoff,
                 retiring=record.agents[-1],

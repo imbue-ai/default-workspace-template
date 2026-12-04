@@ -732,7 +732,9 @@ class RecurrenceReplacement(FrozenModel):
     """A call admitted to replace its chat's agent: what the runner needs to run it."""
 
     key: RecurringChatKey = Field(description="The key the call is for")
-    call: RecurrenceCall = Field(description="The call")
+    request_id: str = Field(description="The caller's id for the call")
+    opening_message: str = Field(description="The first message of the recurrence")
+    recipe: RecurrenceRecipe = Field(description="What the call creates the next agent from")
     chat_id: ChatId = Field(description="The key's chat")
     handoff: ChatHandoffRecord = Field(description="The record's entry the call wrote")
     retiring: ChatAgentEntry = Field(description="The previous agent's entry on the record")
@@ -919,7 +921,7 @@ class RecurrenceRunner:
                 step = ReplacementStep.OPENING_ACCEPTANCE
                 opening_taken = self._wait_for_opening_message_taken(
                     handoff.next_agent_id,
-                    replacement.call.opening_message,
+                    replacement.opening_message,
                     lambda: self._raise_unless_current(replacement),
                 )
                 if not isinstance(opening_taken, datetime):
@@ -1004,8 +1006,8 @@ class RecurrenceRunner:
             raise SuccessorUntrackedError(f"agent {next_id} of chat {replacement.chat_id} is untracked")
         self._deps.ensure_watcher(next_info)
         opening = HeldSend(
-            message_id=opening_message_id(replacement.call.request_id),
-            text=replacement.call.opening_message,
+            message_id=opening_message_id(replacement.request_id),
+            text=replacement.opening_message,
             origin=HeldSendOrigin.SCRIPT,
             received_at=self._deps.now(),
         )
@@ -1121,7 +1123,7 @@ class RecurrenceRunner:
             )
             return False
         self._deps.close_replacement_started(
-            replacement.key, replacement.call.request_id, unfinished.started, recorded_start
+            replacement.key, replacement.request_id, unfinished.started, recorded_start
         )
         self._after_commit(replacement)
         return True
@@ -1248,7 +1250,7 @@ class RecurrenceRunner:
         undo = RecurrenceUndo(
             chat_id=replacement.chat_id,
             handoff_id=replacement.handoff.handoff_id,
-            request_id=replacement.call.request_id,
+            request_id=replacement.request_id,
             previous_agent_id=replacement.retiring.agent_id,
             chat_name=replacement.handoff.chat_name,
             failure=None,
@@ -1340,7 +1342,7 @@ def _undo_of_replacement(
     return RecurrenceUndo(
         chat_id=replacement.chat_id,
         handoff_id=replacement.handoff.handoff_id,
-        request_id=replacement.call.request_id,
+        request_id=replacement.request_id,
         previous_agent_id=replacement.retiring.agent_id,
         chat_name=replacement.handoff.chat_name,
         failure=failure,
@@ -1425,8 +1427,8 @@ def _successor_creation(replacement: RecurrenceReplacement) -> SuccessorCreation
         harness=handoff.target_harness,
         account_id=handoff.target_account_id,
         project_label=handoff.project_label,
-        create_template=replacement.call.recipe.template,
-        labels=tuple(f"{key}={value}" for key, value in replacement.call.recipe.labels.items()),
+        create_template=replacement.recipe.template,
+        labels=tuple(f"{key}={value}" for key, value in replacement.recipe.labels.items()),
         recurrence=RecurrenceMembership(
             recurrence_id=recurrence_id_of_first_agent(handoff.next_agent_id), recurrence_seq=replacement.recurrence
         ),
