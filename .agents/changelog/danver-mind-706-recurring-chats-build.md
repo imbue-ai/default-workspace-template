@@ -10,6 +10,8 @@
 
 - The helper `restart-self` detaches to restart the update's own chat holds its lead's recurrence id, and once the Updates chat runs another recurrence (a later update's lead) it restarts nothing and sends no note.
 
-- The upgrade of stopped agents after an apply passes over every agent carrying an `archived_at` label (an earlier recurrence's agent, a handoff's predecessor, or a worker stopped with `mngr stop --archive`), so the archived agents a recurring chat keeps cannot push the ordinary stopped chats past the upgrade's time limit.
+- The upgrade of stopped agents after an apply passes over a recurrence's archived agents (labelled both `archived_at` and `recurrence_id`), which never run again, so the ones a recurring chat keeps cannot push the ordinary stopped chats past the upgrade's time limit; a worker stopped with `mngr stop --archive` is still upgraded, since a reply revives it.
+
+- `run-status resume-chats` neither starts nor tells a paused agent that its recurring chat archived during the pause (a routine's next run can replace a paused routine chat).
 
 The Caretaker's skill no longer tells its agent to show its own chat window after its introduction or its hello, as the chat app raises a recurring chat's window itself at every recurrence. It and the `manage-routines` skill say that each run of a routine is a new agent in the routine's one chat, carrying nothing of the earlier runs but what they wrote to disk, where they said the runner clears the chat with `/clear`.
