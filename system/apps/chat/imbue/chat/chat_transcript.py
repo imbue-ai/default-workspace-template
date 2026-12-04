@@ -101,6 +101,13 @@ def agent_switch_event_id(chat_id: ChatId, retiring_seq: int) -> str:
     return f"{chat_id}:switch:{retiring_seq}"
 
 
+@pure
+def _switch_into_event_id(chat_id: ChatId, successor: TranscriptSegment) -> str:
+    """The id of the marker that begins ``successor``'s segment: that of the switch into it, which retired the entry
+    before it on the record (a record's seqs count up from 1), whether or not mngr still lists that entry's agent."""
+    return agent_switch_event_id(chat_id, successor.seq - 1)
+
+
 def recurrence_membership_of_labels(agent_id: str, labels: Mapping[str, str]) -> RecurrenceMembership | None:
     """The recurrence an agent's ``recurrence_id`` and ``recurrence_seq`` labels name; None for an agent without
     ``recurrence_id``.
@@ -169,7 +176,7 @@ def agent_switch_event(
     """
     event: dict[str, Any] = {
         "type": AGENT_SWITCH_EVENT_TYPE,
-        "event_id": agent_switch_event_id(chat_id, retiring.seq),
+        "event_id": _switch_into_event_id(chat_id, successor),
         "timestamp": retiring.ended_at.isoformat() if retiring.ended_at is not None else "",
         "source": AGENT_SWITCH_SOURCE,
         "agent_id": successor.agent_id,
@@ -302,7 +309,7 @@ class ChatTranscript:
         (a cursor is most often near the tail, and each miss costs a load).
         """
         for index in range(len(self._segments) - 1):
-            if event_id == agent_switch_event_id(self._chat_id, self._segments[index].seq):
+            if event_id == _switch_into_event_id(self._chat_id, self._segments[index + 1]):
                 return _EventPosition(segment_index=index, local_offset=None)
         for index in sorted(self._reader_by_index):
             local_offset = self._reader_by_index[index].get_event_offset(event_id)

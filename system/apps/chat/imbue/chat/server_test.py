@@ -90,6 +90,7 @@ from imbue.chat.chat_naming import chat_naming_prompt
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
+from imbue.chat.chat_recurrences import replacement_started_answer
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
 from imbue.chat.chat_seed import SeedRole
@@ -173,6 +174,7 @@ from imbue.chat.server import _send_room_mention
 from imbue.chat.server import _stream_events
 from imbue.chat.server import _stream_filtered_events
 from imbue.chat.server import create_application
+from imbue.chat.server import publish_switch
 from imbue.chat.state import ChatAppState
 from imbue.chat.state import state_of
 from imbue.chat.suggestions import ChatSuggestions
@@ -6522,6 +6524,30 @@ def test_a_recurring_chats_divider_is_decided_from_the_agents_mngr_still_lists(
     (switch,) = _switches(events)
     assert (switch["from_agent_id"], switch["to_agent_id"]) == (first, third)
     assert switch["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T12:03:00+00:00"}
+
+
+def test_a_switch_whose_retiring_agent_mngr_no_longer_lists_streams_from_the_event_its_answer_names(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Spec sections 4.1 and 10.1: a switch streams its successor from the marker that begins the successor's
+    segment, and a recurrence's ``opening_event_id`` names that marker, which a read holds, also when mngr no
+    longer lists the retiring agent and a read has no segment of it."""
+    first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({2}))
+    state = state_of(app)
+    opening_event_id = replacement_started_answer(ChatId(first), third, 2, 2, False).opening_event_id
+    stream = state.event_queues.register(first)
+    try:
+        publish_switch(state, ChatId(first), 2, lambda: None)
+        streamed = [stream.get_nowait() for _ in range(stream.qsize())]
+    finally:
+        state.event_queues.unregister(first, stream)
+
+    after_the_opening = client.get(f"/api/chats/{first}/events?after={opening_event_id}").get_json()["events"]
+    assert [(event["type"], event["event_id"]) for event in _switches(streamed)] == [
+        ("agent_switch", opening_event_id)
+    ]
+    assert [event["agent_id"] for event in streamed] == [third, third]
+    assert [event["agent_id"] for event in after_the_opening] == [third]
 
 
 def test_a_chat_no_key_points_at_keeps_the_dividers_its_agents_labels_draw(config: Config, tmp_path: Path) -> None:
