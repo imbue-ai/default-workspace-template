@@ -4274,7 +4274,6 @@ class AgentManager:
             discard_created_chat=self._discard_recurring_chat_create,
             remove_first_call_entry=self._remove_first_call_entry,
             close_undone_first_call=self._close_undone_first_recurrence_call,
-            leave_first_call_in_flight=self._leave_first_recurrence_call_in_flight,
         )
         return RecurrenceRunner.build(deps)
 
@@ -4747,13 +4746,6 @@ class AgentManager:
 
     def _close_undone_first_recurrence_call(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
         _end_unstarted_recurrence_call(self._drop_first_recurrence_call(key), ending)
-
-    def _leave_first_recurrence_call_in_flight(self, key: RecurringChatKey, ending: UnstartedRecurrenceEnding) -> None:
-        """End a call whose undo failed for its callers, and let go of it. Its entry stays in flight, which refuses
-        every call for the key until what the call left is settled."""
-        with self._lock:
-            running = self._recurrence_calls_by_key.pop(key)
-        _end_unstarted_recurrence_call(running, ending)
 
     def _drop_first_recurrence_call(self, key: RecurringChatKey) -> _RunningRecurrenceCall:
         """Remove the entry of a key whose first call made no chat, and let go of the call, which is returned for

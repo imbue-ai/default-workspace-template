@@ -853,9 +853,6 @@ class RecurrenceDeps(ReplacementDeps):
     # Close a call whose create was undone, and end it for its callers: the key has no entry again, and no answer
     # is stored.
     close_undone_first_call: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
-    # End a call whose undo failed for its callers, and leave its entry in flight, which keeps the key naming the
-    # agent that lives on.
-    leave_first_call_in_flight: Callable[[RecurringChatKey, UnstartedRecurrenceEnding], None]
 
 
 class RecurrenceRunner:
@@ -1347,7 +1344,7 @@ class RecurrenceRunner:
         if self._deps.discard_created_chat(chat_id):
             self._deps.close_undone_first_call(key, ending)
         else:
-            self._deps.leave_first_call_in_flight(key, ending)
+            self._deps.end_call(key, ending)
 
 
 @pure
