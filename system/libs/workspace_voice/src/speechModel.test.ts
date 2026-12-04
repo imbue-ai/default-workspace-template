@@ -1,7 +1,7 @@
 import { QueryObserver, environmentManager, onlineManager } from "@tanstack/query-core";
 import type { QueryClient } from "@tanstack/query-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
+import { STUDIO_DESCRIBE_TIMEOUT_MS, chooseEngineTransport, pageWorkerTransport } from "./engineTransport";
 import { NO_FILE_STORE } from "./fileStore";
 import { TranscriptionScheduler } from "./scheduler";
 import {
@@ -1546,6 +1546,70 @@ describe("a page that learns late that the app offers its speech service", () =>
     await settled();
     expect(page.studio.describes.length).toBe(1);
     expect(changedProbe(page)).toBeUndefined();
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    expect(page.studio.connects).toEqual([]);
+    page.pagePort().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+  });
+
+  /** A page whose own store has not yet answered the composer's first question: the test answers it when it says. */
+  const pageStillAskingItsStore = () => {
+    const page = studioHarness({ isOffered: false });
+    let answer: (probe: { isDownloaded: boolean; totalBytes: number }) => void = () => undefined;
+    page.probeDownload.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const mounting = page.models.probe(OPTIONS);
+    const storeAnswers = (): void => answer({ isDownloaded: false, totalBytes: 66_910_619 });
+    return { page, mounting, storeAnswers };
+  };
+
+  it("is the app's to serve when the page's own store answers a composer's first question while the app, on its late yes, is being asked", async () => {
+    const { page, mounting, storeAnswers } = pageStillAskingItsStore();
+    await settled();
+    page.studio.becomeOffered();
+    await settled();
+    expect(page.studio.describes.length).toBe(1);
+
+    storeAnswers();
+    await settled();
+    await page.offer();
+
+    // The composer draws its mic from the app's answer, and a press connects to the app.
+    expect(await mounting).toEqual(AT_HAND);
+    const requested = page.models.request(OPTIONS);
+    await settled();
+    expect(page.studio.connects.length).toBe(1);
+    page.studio.connection().accept();
+    await settled();
+    page.studio.connection().say(READY);
+    await expect(requested).resolves.toEqual(LOADED);
+    expect(page.pagePorts).toEqual([]);
+  });
+
+  it("tells a composer what the app says when the page's own store answers its first question after the app has taken the engine", async () => {
+    const { page, mounting, storeAnswers } = pageStillAskingItsStore();
+    await settled();
+    page.studio.becomeOffered();
+    await page.offer();
+    expect(changedProbe(page)).toEqual(AT_HAND);
+
+    storeAnswers();
+    expect(await mounting).toEqual(AT_HAND);
+  });
+
+  it("tells a composer its own store's answer once an app that said yes and then answers nothing has been waited out", async () => {
+    const { page, mounting, storeAnswers } = pageStillAskingItsStore();
+    let answered: unknown = "nothing yet";
+    void mounting.then((probe) => (answered = probe));
+    await settled();
+    page.studio.becomeOffered();
+    await settled();
+    storeAnswers();
+    await settled();
+    expect(answered).toBe("nothing yet");
+
+    await vi.advanceTimersByTimeAsync(STUDIO_DESCRIBE_TIMEOUT_MS);
+    expect(answered).toEqual({ isDownloaded: false, totalBytes: 66_910_619, isAtHand: false });
     const requested = page.models.request(OPTIONS);
     await settled();
     expect(page.studio.connects).toEqual([]);
