@@ -144,7 +144,7 @@ class ListedAgent:
     is_worker: bool
     lead_agent_id: str
     chat_label: str
-    # Stopped for good: an earlier agent of its chat, or stopped with ``mngr stop --archive``.
+    # Carries a non-empty ``archived_at``: an earlier agent of its chat, or one ``mngr stop --archive`` stopped.
     is_archived: bool
 
     @property
