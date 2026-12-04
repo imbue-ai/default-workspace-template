@@ -6657,6 +6657,38 @@ def test_an_interrupt_waits_out_a_landed_handoffs_deliveries_and_then_stops_the_
     assert run.call_args.kwargs["command"][:3] == ["mngr", "start", successor]
 
 
+def test_an_interrupt_restarts_the_agent_its_chat_runs_on_once_it_finds_no_switch_never_the_retired_one(
+    tmp_path: Path,
+) -> None:
+    """A switch, a recurrence's included, can finish between the interrupt's arrival and its check for a switch in
+    flight; the agent it restarts is the one the chat runs on after that check, never the agent the switch retired
+    and stopped."""
+    app, _log_path = _recording_app(tmp_path)
+    first, successor = _converging_claude_chat(app, tmp_path, HandoffPhase.SWITCHING)
+    _track_claude_agent(app, successor, "Chat-1", tmp_path / "claude_config")
+    manager: AgentManager = state_of(app).agent_manager
+    switched = ChatRecord(
+        chat_id=ChatId(first),
+        agents=(
+            make_chat_agent_entry(1, first, is_archived=True),
+            make_chat_agent_entry(2, successor, is_archived=False),
+        ),
+    )
+
+    def finish_the_switch(_chat_id: str) -> None:
+        manager._chat_record_store.write(switched)
+        manager.refresh_chat_records()
+
+    with (
+        patch("imbue.chat.server._wait_for_landed_switch", side_effect=finish_the_switch),
+        patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as run,
+    ):
+        response = app.test_client().post(f"/api/chats/{first}/interrupt")
+
+    assert response.status_code == 200
+    assert [call.kwargs["command"][:3] for call in run.call_args_list] == [["mngr", "start", successor]]
+
+
 def test_a_converging_chat_holds_sends_answers_409_to_the_verbs_and_can_be_cancelled(tmp_path: Path) -> None:
     app, log_path = _recording_app(tmp_path)
     client = app.test_client()
