@@ -4811,7 +4811,6 @@ class AgentManager:
         answer_of_settle = self._settle_what_the_keys_last_call_left(key, call)
         if answer_of_settle is not None:
             return answer_of_settle
-        self._archive_ended_agents_of_key(key)
         looked = self._look_at_untracked_chat(key)
         if isinstance(looked, RecurrenceRefused):
             return looked
@@ -4890,7 +4889,10 @@ class AgentManager:
 
     def _run_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
         """Run a call that replaces its chat's agent, then let go of its key: the call holds the key until its work
-        after the commit has returned (spec section 5.2, step 8), although it answers at the commit."""
+        after the commit has returned (spec section 5.2, step 8), although it answers at the commit. As the key's
+        owner, it first archives the agents its chat ended that earlier commits could not archive, so that no other
+        call renames them beside it or waits on their archival."""
+        self._archive_ended_agents_of_key(replacement.key)
         self._recurrence_runner().replace_chat_agent(replacement)
         self._let_go_of_recurrence_call(replacement.key, answer)
 
@@ -4964,10 +4966,10 @@ class AgentManager:
             return entry is not None and entry.in_flight == settle.in_flight
 
     def _archive_ended_agents_of_key(self, key: RecurringChatKey) -> None:
-        """Archive every agent of the key's chat that its record lists as ended and that mngr still lists under
-        another name than the record's archival one: what a commit that could not archive its previous agent left,
-        read here and never kept (spec section 5.2, step 7). A failure is logged, and stops nothing. A secondary chat
-        app archives nothing. Lock not held."""
+        """Archive every agent of the key's chat that its record lists as ended and that mngr still lists without its
+        archival name and labels: what a commit that could not archive its previous agent left, read here and never
+        kept (spec section 5.2, step 7). A failure is logged, and stops nothing. A secondary chat app archives
+        nothing. Lock not held."""
         with self._lock:
             entry = self._keyed_chats_locked().chats.get(key)
             record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
