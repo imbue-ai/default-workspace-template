@@ -9,7 +9,7 @@ It supersedes the tabbed-dock vocabulary of the [workspace app model](../workspa
 ## 1. What stays
 
 An **app** is a supervised program with a manifest, a registry row, an icon, and its own origin.
-A **client** is one browser context with a stored id.
+A **client** is one person's view of the workspace in one browser context.
 The **registry**, the **inventory** of apps and whether they run, the **browser-side contract** between the shell and the pages it frames, and the **embedder relay** to the minds chrome all stay, with the contract revised as section 7 of the plan says.
 
 The principles stay: one owner per fact, the shell is generic and names no app, truth is shared while arrangement is scoped, minimal shell state, no two-phase commits.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from imbue.chat.activity_state import ActivityState
+from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
 from imbue.chat.harnesses.antigravity.activity import AntigravityActivityTracker
 from imbue.chat.harnesses.antigravity.activity_state import derive
 
@@ -122,3 +123,21 @@ def test_a_finished_turn_with_no_marker_is_idle() -> None:
         _derive(is_active_marker_present=False, tail_event_type="assistant_message", tail_is_final_answer=True)
         == ActivityState.IDLE
     )
+
+
+def test_a_planner_step_tail_is_mid_turn_and_a_final_answer_is_not() -> None:
+    """A process that dies after agy's planner step died inside its turn; one that dies after its answer did not."""
+    tracker = AntigravityActivityTracker.build()
+    tracker.observe(
+        [
+            {"type": "user_message", "timestamp": "2026-01-01T00:00:00Z", "content": "hi"},
+            {"type": "assistant_message", "timestamp": "2026-01-01T00:00:01Z", "text": "", "thinking": "hmm"},
+        ]
+    )
+    tail_at = parse_iso_timestamp_to_epoch("2026-01-01T00:00:01Z")
+    assert tail_at is not None
+    assert tracker.is_tail_mid_turn(tail_at - 10) is True
+    assert tracker.is_tail_mid_turn(tail_at + 10) is False
+
+    tracker.observe([{"type": "assistant_message", "timestamp": "2026-01-01T00:00:02Z", "text": "here it is"}])
+    assert tracker.is_tail_mid_turn(tail_at - 10) is False
