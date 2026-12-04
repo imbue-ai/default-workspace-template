@@ -978,6 +978,7 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
             HttpClient(),
             Runner(),
             is_agent_upgrade_on(repo_root),
+            recurrence_id_from_environ(),
         )
     if not args.reason or args.restart_report is None:
         print(
