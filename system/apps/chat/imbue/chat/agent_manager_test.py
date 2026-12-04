@@ -15213,6 +15213,35 @@ def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_is_s
     assert _ended_agents_left_unarchived(record, {chat_id: named_only}) == ((ended, ended.archived_name, "Digest"),)
 
 
+def test_a_repeat_answered_from_the_pointer_file_is_answered_while_an_archival_its_key_owes_is_slow(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: only the call that holds the key archives the agents its chat ended that a commit
+    could not archive. A repeat of the key's last request, answered from the pointer file, holds nothing: while mngr
+    is slow to archive, it is answered at once and renames nothing."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("archive", " archived-")
+    call = _digest_call()
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        mngr.stop_refusing("archive")
+        mngr.hold("archive", " archived-")
+        lines_before = len(mngr.lines())
+        repeat = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, call)
+        wait_until_true(repeat.done, 4, "an answer to the repeat while an archival is slow")
+        lines_of_the_repeat = mngr.lines()[lines_before:]
+    finally:
+        mngr.release("archive")
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert _started(repeat.result()).answer == started.answer
+    assert lines_of_the_repeat == []
+
+
 def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
