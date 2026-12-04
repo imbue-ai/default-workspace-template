@@ -1621,8 +1621,7 @@ service (plus `&mcp_endpoint=<url>` when the request signs in to the service's o
 account's connections yet, the workspace is not shared (nobody is granted it or one of its apps,
 and no visiting agent is admitted), the request comes from the owner, and one of the account's
 connectors is taken to be for the service. The answer names that connector (`connector_name`),
-and the card's line says so ("Your Anthropic account already has a ClickUp connection."), so the
-user can judge the match.
+and the card's button says so ("Use existing ClickUp connection"), so the user can judge the match.
 
 A connector is for a catalog service when it is named like it: its name contains the service's
 catalog key read as words and without a trailing `-mcp` (`google-gmail` as "google gmail"), or the
@@ -1648,8 +1647,9 @@ for a claude agent whatever its own file says: the interactive shell it is launc
 the host's file again (`~/.bashrc`) after mngr has applied the agent's. The variable must stay out
 of the agents' own files, since the codex daemon's shell reads those last.
 
-The offer is one line under the card's button; opening it shows that it circumvents Imbue
-Studio's permission guarantees and a button that takes it,
+The offer is a second button beside the card's "Review & respond"; pressing it opens a panel
+under the two that says which connection the account has, warns that taking the offer circumvents
+Imbue Studio's permission guarantees, and holds the button that takes it,
 `POST /api/chats/<chat-id>/cloud-connections/enable` with the request's id. That turns the
 workspace's switch on (for every agent that starts from then on: new chats, restarted ones, and
 background agents, each with the connections of the account it runs on), removes the

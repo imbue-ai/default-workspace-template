@@ -4,7 +4,8 @@
  * the agent's reason, a review button or the user's verdict, and a raw-request
  * disclosure) rather than a generic "Tool: Bash" block. A pending request for a
  * service the user's provider account already has connected also carries a
- * quiet offer to turn those connections on instead (`cloud-connections-offer.ts`).
+ * second button, which offers to turn those connections on instead
+ * (`cloud-connections-offer.ts`).
  *
  * The card has one seam: `PermissionCard` is the live component (it parses the
  * request once and looks up the gateway catalog so a scope like `slack-api`
@@ -412,72 +413,98 @@ export interface CloudConnectionsOfferView {
   onEnable: () => void;
 }
 
-/** The offer under a pending card's actions: one quiet line, which opens onto
- *  a warning and the button that takes it. */
-function renderCloudConnectionsOffer(offer: CloudConnectionsOfferView): m.Vnode {
-  return m("div", { class: "permission-request-cloud-offer mt-2.5" }, [
-    m(
-      "button",
-      {
-        class:
-          "permission-request-cloud-offer-toggle cursor-pointer border-none bg-transparent p-0 text-left " +
-          "text-(length:--font-size-helper) text-faint transition-[color] duration-(--dur-base) hover:text-secondary",
-        type: "button",
-        "aria-expanded": offer.isOpen ? "true" : "false",
-        onclick(e: Event) {
-          e.preventDefault();
-          e.stopPropagation();
-          offer.onToggle();
-        },
+/** What the offer's button in the actions row says: the connection the account
+ *  already has for the requested service, by name when the backend found one. */
+function cloudOfferLabel(offer: CloudConnectionsOfferView): string {
+  return offer.connectorName !== null
+    ? `Use existing ${offer.connectorName} connection`
+    : `Use existing ${offer.providerName} connections`;
+}
+
+/** The offer's button, beside the review button: it opens the offer's detail
+ *  (and closes it again), and reads as held down while the detail is open. */
+function renderCloudConnectionsOfferToggle(offer: CloudConnectionsOfferView): m.Vnode {
+  return m(
+    Button,
+    {
+      variant: "secondary",
+      pressed: offer.isOpen,
+      extra: "permission-request-cloud-offer-toggle",
+      "aria-expanded": offer.isOpen ? "true" : "false",
+      onclick(e: Event) {
+        e.preventDefault();
+        e.stopPropagation();
+        offer.onToggle();
       },
-      offer.connectorName !== null
-        ? `Your ${offer.providerName} account already has a ${offer.connectorName} connection. Alternatively, you ` +
-            "could enable the existing connections associated with that account."
-        : `Alternatively, you could enable the existing connections associated with your ${offer.providerName} account.`,
-    ),
-    offer.isOpen
-      ? m("div", { class: "permission-request-cloud-offer-detail mt-2 flex flex-col items-start gap-2" }, [
+    },
+    cloudOfferLabel(offer),
+  );
+}
+
+/** The opened offer, under the card's actions: what it is, the warning, and the
+ *  button that takes it. */
+function renderCloudConnectionsOfferDetail(offer: CloudConnectionsOfferView): m.Vnode {
+  return m(
+    "div",
+    {
+      class:
+        "permission-request-cloud-offer-detail mt-2.5 flex flex-col items-start gap-2 rounded-md border " +
+        "border-default bg-surface px-3 py-2.5",
+    },
+    [
+      m(
+        "div",
+        {
+          class:
+            "permission-request-cloud-offer-summary text-(length:--font-size-helper) leading-[1.45] text-secondary",
+        },
+        offer.connectorName !== null
+          ? `Your ${offer.providerName} account already has a ${offer.connectorName} connection. Instead of ` +
+              "answering this request, you can enable the existing connections associated with that account."
+          : "Instead of answering this request, you can enable the existing connections associated with your " +
+              `${offer.providerName} account.`,
+      ),
+      m(
+        "div",
+        {
+          class:
+            "permission-request-cloud-offer-warning flex items-start gap-1.5 " +
+            "text-(length:--font-size-helper) leading-[1.45] text-warning",
+        },
+        [
+          m.trust(icon("alert", { size: 13, className: "mt-0.5 shrink-0" })),
           m(
+            "span",
+            "This circumvents Imbue Studio's permission guarantees: every agent in this workspace will be able to " +
+              `use every service connected on your ${offer.providerName} account, or on whichever account it ` +
+              "runs on, without the permissions you grant here. This chat restarts to apply it; other chats " +
+              "pick it up when they next restart.",
+          ),
+        ],
+      ),
+      m(
+        Button,
+        {
+          variant: "secondary",
+          extra: "permission-request-cloud-offer-enable",
+          disabled: offer.isBusy,
+          onclick(e: Event) {
+            e.preventDefault();
+            e.stopPropagation();
+            offer.onEnable();
+          },
+        },
+        offer.isBusy ? "Restarting the chat\u2026" : "Enable existing cloud connections",
+      ),
+      offer.error !== null
+        ? m(
             "div",
-            {
-              class:
-                "permission-request-cloud-offer-warning flex items-start gap-1.5 " +
-                "text-(length:--font-size-helper) leading-[1.45] text-warning",
-            },
-            [
-              m.trust(icon("alert", { size: 13, className: "mt-0.5 shrink-0" })),
-              m(
-                "span",
-                "This circumvents Imbue Studio's permission guarantees: every agent in this workspace will be able to " +
-                  `use every service connected on your ${offer.providerName} account, or on whichever account it ` +
-                  "runs on, without the permissions you grant here. This chat restarts to apply it; other chats " +
-                  "pick it up when they next restart.",
-              ),
-            ],
-          ),
-          m(
-            Button,
-            {
-              variant: "secondary",
-              disabled: offer.isBusy,
-              onclick(e: Event) {
-                e.preventDefault();
-                e.stopPropagation();
-                offer.onEnable();
-              },
-            },
-            offer.isBusy ? "Restarting the chat\u2026" : "Enable existing cloud connections",
-          ),
-          offer.error !== null
-            ? m(
-                "div",
-                { class: "permission-request-cloud-offer-error text-(length:--font-size-helper) text-warning" },
-                offer.error,
-              )
-            : null,
-        ])
-      : null,
-  ]);
+            { class: "permission-request-cloud-offer-error text-(length:--font-size-helper) text-warning" },
+            offer.error,
+          )
+        : null,
+    ],
+  );
 }
 
 /**
@@ -494,7 +521,8 @@ function renderCloudConnectionsOffer(offer: CloudConnectionsOfferView): m.Vnode 
  *   - Resolved (`resolution` non-null): a compact one-line receipt -- badge,
  *     title, and the Approved / Denied / Couldn't-complete verdict.
  *   - Pending and parsed (`details` non-null): badge, title, the agent's
- *     rationale, and a solid "Review & respond" button that opens the modal.
+ *     rationale, and a solid "Review & respond" button that opens the modal,
+ *     with the offer's button beside it when there is one.
  *   - Pending and unparsed (`details` null): `hasResult` picks between the two
  *     buttonless status lines -- the result hasn't arrived yet (still
  *     waiting), or it arrived but no request id could be read from it (so the
@@ -573,21 +601,25 @@ export function renderPermissionCard(
       ]),
     ]),
     m("div", { class: "permission-request-actions mt-3 flex items-center justify-between gap-2.5" }, [
-      m(
-        Button,
-        {
-          variant: "primary",
-          onclick(e: Event) {
-            e.preventDefault();
-            e.stopPropagation();
-            openPermissionRequest(details.requestId);
+      // The two ways to go on sit side by side, and wrap on a card too narrow for both.
+      m("div", { class: "permission-request-choices flex min-w-0 flex-wrap items-center gap-2" }, [
+        m(
+          Button,
+          {
+            variant: "primary",
+            onclick(e: Event) {
+              e.preventDefault();
+              e.stopPropagation();
+              openPermissionRequest(details.requestId);
+            },
           },
-        },
-        "Review & respond",
-      ),
+          "Review & respond",
+        ),
+        cloudOffer !== null ? renderCloudConnectionsOfferToggle(cloudOffer) : null,
+      ]),
       rawToggle,
     ]),
-    cloudOffer !== null ? renderCloudConnectionsOffer(cloudOffer) : null,
+    cloudOffer !== null && cloudOffer.isOpen ? renderCloudConnectionsOfferDetail(cloudOffer) : null,
     rawBlock,
   ]);
 }

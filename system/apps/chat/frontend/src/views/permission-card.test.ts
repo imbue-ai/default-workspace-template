@@ -739,16 +739,21 @@ describe("the cloud-connections offer on the card", () => {
     vi.restoreAllMocks();
   });
 
-  it("is one quiet line under the review button until it is opened", () => {
+  it("is a second button beside the review button until it is opened", () => {
     const onToggle = vi.fn();
     const vnode = renderCardWithOffer({ onToggle });
 
     const toggle = findByClass(vnode, "permission-request-cloud-offer-toggle");
-    expect(textOf(toggle)).toBe(
-      "Alternatively, you could enable the existing connections associated with your Anthropic account.",
-    );
-    expect(findByClass(vnode, "permission-request-cloud-offer-warning")).toBeNull();
-    expect(findByClass(vnode, "btn--secondary")).toBeNull();
+    expect(textOf(toggle)).toBe("Use existing Anthropic connections");
+    // A real button, in the same row as the review button, and not held down.
+    expect(String(toggle?.attrs?.className).split(" ")).toContain("btn--secondary");
+    expect(String(toggle?.attrs?.className).split(" ")).toContain("bg-surface");
+    expect(toggle?.attrs?.["aria-expanded"]).toBe("false");
+    const choices = findByClass(vnode, "permission-request-choices");
+    expect(findByClass(choices, "btn--primary")).not.toBeNull();
+    expect(findByClass(choices, "permission-request-cloud-offer-toggle")).not.toBeNull();
+    expect(findByClass(vnode, "permission-request-cloud-offer-detail")).toBeNull();
+    expect(findByClass(vnode, "permission-request-cloud-offer-enable")).toBeNull();
     // The request itself is still there to review.
     expect(findReviewButton(vnode)).not.toBeNull();
 
@@ -760,8 +765,12 @@ describe("the cloud-connections offer on the card", () => {
     const vnode = renderCardWithOffer({ connectorName: "ClickUp" });
 
     expect(textOf(findByClass(vnode, "permission-request-cloud-offer-toggle"))).toBe(
-      "Your Anthropic account already has a ClickUp connection. Alternatively, you could enable the existing " +
-        "connections associated with that account.",
+      "Use existing ClickUp connection",
+    );
+    const opened = renderCardWithOffer({ connectorName: "ClickUp", isOpen: true });
+    expect(textOf(findByClass(opened, "permission-request-cloud-offer-summary"))).toBe(
+      "Your Anthropic account already has a ClickUp connection. Instead of answering this request, you can " +
+        "enable the existing connections associated with that account.",
     );
   });
 
@@ -800,8 +809,8 @@ describe("the cloud-connections offer on the card", () => {
       },
     } as unknown as Parameters<typeof card.view>[0]);
 
-    expect(textOf(findByClass(vnode, "permission-request-cloud-offer-toggle"))).toContain(
-      "Your OpenAI account already has a ClickUp connection.",
+    expect(textOf(findByClass(vnode, "permission-request-cloud-offer-toggle"))).toBe(
+      "Use existing ClickUp connection",
     );
   });
 
@@ -809,11 +818,19 @@ describe("the cloud-connections offer on the card", () => {
     const onEnable = vi.fn();
     const vnode = renderCardWithOffer({ isOpen: true, providerName: "OpenAI", onEnable });
 
+    // The offer's own button stays where it was, held down while the detail is open.
+    const toggle = findByClass(vnode, "permission-request-cloud-offer-toggle");
+    expect(toggle?.attrs?.["aria-expanded"]).toBe("true");
+    expect(String(toggle?.attrs?.className).split(" ")).toContain("bg-fill-active");
+    expect(textOf(findByClass(vnode, "permission-request-cloud-offer-summary"))).toBe(
+      "Instead of answering this request, you can enable the existing connections associated with your " +
+        "OpenAI account.",
+    );
     const warning = findByClass(vnode, "permission-request-cloud-offer-warning");
     expect(textOf(warning)).toContain("This circumvents Imbue Studio's permission guarantees");
     expect(textOf(warning)).toContain("your OpenAI account");
     expect(trustedHtmlIn(warning)).toContain("<svg");
-    const button = findByClass(vnode, "btn--secondary");
+    const button = findByClass(vnode, "permission-request-cloud-offer-enable");
     expect(textOf(button)).toBe("Enable existing cloud connections");
 
     (button?.attrs?.onclick as (e: Event) => void)(CLICK);
@@ -822,7 +839,7 @@ describe("the cloud-connections offer on the card", () => {
 
   it("says the chat is restarting while the offer is being taken, and shows why it failed", () => {
     const busy = renderCardWithOffer({ isOpen: true, isBusy: true });
-    const button = findByClass(busy, "btn--secondary");
+    const button = findByClass(busy, "permission-request-cloud-offer-enable");
     expect(textOf(button)).toBe("Restarting the chat\u2026");
     expect(button?.attrs?.disabled).toBe(true);
 
@@ -838,7 +855,8 @@ describe("the cloud-connections offer on the card", () => {
   it("is gone from a resolved card, whose receipt says the connections were enabled instead", () => {
     const vnode = renderCardWithOffer({ isOpen: true }, "cloud_connections");
 
-    expect(findByClass(vnode, "permission-request-cloud-offer")).toBeNull();
+    expect(findByClass(vnode, "permission-request-cloud-offer-toggle")).toBeNull();
+    expect(findByClass(vnode, "permission-request-cloud-offer-detail")).toBeNull();
     const verdict = findByClass(vnode, "permission-request-verdict");
     expect(textOf(verdict)).toBe("Cloud connections enabled instead");
     expect(findByClass(vnode, "permission-request-verdict--cloud_connections")).not.toBeNull();
@@ -869,7 +887,7 @@ describe("the cloud-connections offer on the card", () => {
         },
       }) as unknown as Parameters<typeof card.view>[0];
 
-    expect(findByClass(card.view(attrsFor("chat-2")), "permission-request-cloud-offer")).toBeNull();
+    expect(findByClass(card.view(attrsFor("chat-2")), "permission-request-cloud-offer-toggle")).toBeNull();
     const pending = card.view(attrsFor("chat-1"));
     const toggle = findByClass(pending, "permission-request-cloud-offer-toggle");
     expect(toggle).not.toBeNull();
@@ -884,7 +902,7 @@ describe("the cloud-connections offer on the card", () => {
 
     const taken = card.view(attrsFor("chat-1"));
     expect(textOf(findByClass(taken, "permission-request-verdict"))).toBe("Cloud connections enabled instead");
-    expect(findByClass(taken, "permission-request-cloud-offer")).toBeNull();
+    expect(findByClass(taken, "permission-request-cloud-offer-toggle")).toBeNull();
   });
 });
 
