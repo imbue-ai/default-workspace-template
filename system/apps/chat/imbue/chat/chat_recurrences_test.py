@@ -146,15 +146,13 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         pending_permission_requests_before=lambda chat_id, next_agent_id: (),
         pending_secret_requests=lambda chat_id: (),
         note_abandoned_requests=lambda key, handoff_id, abandoned_requests: None,
-        keep_commit_unfinished=lambda key, unfinished: None,
-        note_archival_owed=lambda key, owed: None,
+        leave_commit_unfinished=lambda key, started: None,
         request_window=lambda chat_id: None,
         stop_workers=lambda chat_id: None,
         prune=lambda chat_id: None,
         close_undone_replacement=lambda key, undo: _CLOSED,
         end_call=lambda key, ending: None,
         leave_undo_stuck=lambda key, undo, ending: None,
-        keep_undo_stuck=lambda key, undo: None,
         close_call_of_deleted_chat=lambda key, ending: None,
     )
 
@@ -573,22 +571,25 @@ _TURN: Final[NextAgentFinding] = NextAgentFinding.WITH_TURN
         "next_agent",
         "is_archived",
         "is_answered_failed",
+        "is_chat_deleted",
         "expected",
     ),
     [
-        (True, False, False, _ABSENT, False, False, LeftInFlightSettlement.DISCARD_CHAT),
-        (True, False, False, _NO_TURN, False, False, LeftInFlightSettlement.DISCARD_CHAT),
-        (True, False, False, _TURN, False, False, LeftInFlightSettlement.START_FIRST_RECURRENCE),
-        (False, False, False, _ABSENT, False, False, LeftInFlightSettlement.CLEAR_CALL),
-        (False, True, False, _ABSENT, False, False, LeftInFlightSettlement.UNDO),
-        (False, True, False, _NO_TURN, False, False, LeftInFlightSettlement.UNDO),
-        (False, True, False, _TURN, False, False, LeftInFlightSettlement.COMMIT),
-        (False, True, False, _ABSENT, True, False, LeftInFlightSettlement.COMMIT),
-        (False, True, False, _NO_TURN, True, False, LeftInFlightSettlement.COMMIT),
-        (False, True, True, _NO_TURN, True, False, LeftInFlightSettlement.COMMIT),
-        (False, False, True, _TURN, True, False, LeftInFlightSettlement.COMMIT),
-        (False, True, False, _TURN, False, True, LeftInFlightSettlement.UNDO),
-        (False, False, False, _ABSENT, False, True, LeftInFlightSettlement.CLEAR_CALL),
+        (True, False, False, _ABSENT, False, False, False, LeftInFlightSettlement.DISCARD_CHAT),
+        (True, False, False, _NO_TURN, False, False, False, LeftInFlightSettlement.DISCARD_CHAT),
+        (True, False, False, _TURN, False, False, False, LeftInFlightSettlement.START_FIRST_RECURRENCE),
+        (False, False, False, _ABSENT, False, False, False, LeftInFlightSettlement.CLEAR_CALL),
+        (False, True, False, _ABSENT, False, False, False, LeftInFlightSettlement.UNDO),
+        (False, True, False, _NO_TURN, False, False, False, LeftInFlightSettlement.UNDO),
+        (False, True, False, _TURN, False, False, False, LeftInFlightSettlement.COMMIT),
+        (False, True, False, _ABSENT, True, False, False, LeftInFlightSettlement.COMMIT),
+        (False, True, False, _NO_TURN, True, False, False, LeftInFlightSettlement.COMMIT),
+        (False, True, True, _NO_TURN, True, False, False, LeftInFlightSettlement.COMMIT),
+        (False, False, True, _TURN, True, False, False, LeftInFlightSettlement.COMMIT),
+        (False, True, False, _TURN, False, True, False, LeftInFlightSettlement.UNDO),
+        (False, False, False, _ABSENT, False, True, False, LeftInFlightSettlement.CLEAR_CALL),
+        (False, False, False, _NO_TURN, False, False, True, LeftInFlightSettlement.DROP_KEY),
+        (False, False, False, _TURN, False, True, True, LeftInFlightSettlement.DROP_KEY),
     ],
     ids=[
         "first-call-no-agent",
@@ -604,6 +605,8 @@ _TURN: Final[NextAgentFinding] = NextAgentFinding.WITH_TURN
         "record-lists-the-next-agent-and-its-held-sends-were-delivered",
         "answered-failed-next-agent-took-its-opening-message-since",
         "answered-failed-and-cleared-off-the-record",
+        "chat-deleted-next-agent-without-a-turn",
+        "chat-deleted-after-the-call-was-answered-failed",
     ],
 )
 def test_a_call_left_in_flight_is_settled_by_the_row_of_spec_6_3_that_what_is_found_matches(
@@ -613,12 +616,14 @@ def test_a_call_left_in_flight_is_settled_by_the_row_of_spec_6_3_that_what_is_fo
     next_agent: NextAgentFinding,
     is_archived: bool,
     is_answered_failed: bool,
+    is_chat_deleted: bool,
     expected: LeftInFlightSettlement,
 ) -> None:
     """Spec section 6.3, with the cases its table lacks: only the file names the call (nothing to undo); the
     previous agent carries its archival name (the commit had begun, so it is finished whatever the next agent's
-    transcript holds); and the call was answered ``failed``, its undo stuck (undone whatever the next agent has
-    taken since, spec sections 4.4 and 6.2)."""
+    transcript holds); the call was answered ``failed``, its undo stuck (undone whatever the next agent has
+    taken since, spec sections 4.4 and 6.2); and the chat was deleted under the call (its key goes with it, spec
+    section 8.4)."""
     findings = LeftInFlightFindings(
         is_chat_being_created=is_chat_being_created,
         is_call_on_record=is_call_on_record,
@@ -626,6 +631,7 @@ def test_a_call_left_in_flight_is_settled_by_the_row_of_spec_6_3_that_what_is_fo
         next_agent=next_agent,
         is_previous_agent_archived=is_archived,
         is_answered_failed=is_answered_failed,
+        is_chat_deleted=is_chat_deleted,
     )
 
     assert settlement_of_call_left_in_flight(findings) is expected

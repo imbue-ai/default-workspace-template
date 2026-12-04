@@ -693,18 +693,29 @@ read or write. A call that fails after that (`502`, `failed`, the reason in
 wait included, is undone. A key's first call then leaves no chat and no entry
 and keeps no answer, so its repeat creates the chat again; a later call is
 undone in reverse (the next agent destroyed, the previous one renamed back, the
-call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight and is tried again by
-the key's next call, which is refused `converging` while it still fails, as it
-is while the last call's commit cannot be finished. That call holds the key for
-the whole try, so another call arriving meanwhile is refused `converging` and
-undoes nothing itself, and an undo whose call the key's entry no longer names is
-dropped without touching an agent. Such a call's failure is
-written into the call in flight too, so the undo keeps it as the key's answer
-whichever process finishes it. An error no step names, raised anywhere between
+call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight.
+What a call leaves in flight (an undo that failed, a commit that could not write
+the record or the pointer file, an archival of the previous agent that could not
+be made) is finished by one settle, which reads the pointer file, the chat's
+record and mngr and nothing this app kept in memory, so it ends the call the
+same way whichever process runs it: at the app's next start, or before the
+key's next call is taken in, which is refused `converging` while the settle
+still cannot finish. A settle holds the key: a repeat of the call it settles
+waits for it, and another call arriving meanwhile is refused `converging` and
+settles nothing itself; a call the key's entry no longer names is left alone
+without touching an agent. A call answered `failed` has its failure
+written into the call in flight too, so the settle keeps it as the key's answer;
+a failure that could not be written is not remembered, and a repeat then runs
+the call again. A call answered `started` whose commit could not finish keeps
+its entry in flight, and its repeat is answered by the settle: `started` once
+the commit is finished. An error no step names, raised anywhere between
 the call written in flight and the commit, is undone the same way, and the call
 is answered with that error, the app's own `500`, which is not kept: a repeat
 starts the call again. An undo that fails then is left in flight as above,
-keeping no answer, and the caller still gets the error. A call on a key whose chat's active agent this
+keeping no answer, and the caller still gets the error; the settle ends it by
+what it finds, a next agent that took the opening message having started its
+recurrence. A chat deleted under a call takes its key with it, and a next agent
+the call could not destroy then is destroyed by the settle. A call on a key whose chat's active agent this
 app does not track looks at a fresh listing of mngr's agents first. When it
 does not show the active agent, the chat is gone for the key, whatever other
 agents of it are listed: a recurring chat keeps no settings of its own, and
