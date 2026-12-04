@@ -4,6 +4,194 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-03
+
+### .agents
+
+The `manage-desktop` skill defines a client as one person's view of the workspace in one browser, which is what the shell keeps a client for: two people signed in on the same browser are two clients, each with its own active desktop and placements.
+
+The update-self lead no longer asks a worker's report for architecture-gate verdicts, and the worker's report format no longer lists them: a worker's review gate is the test gate in `.agents/shared/references/review-gates.md`, and no worker runs code-guardian's architecture check. The update-self clean-pull rule explains its skip by what the test gate would do to upstream's code.
+
+- update-self's apply now treats `system/node_modules` as stale when it lags `package-lock.json`, not only when it is missing. It compares npm's own record of the installed tree (`node_modules/.package-lock.json`) with the lockfile. A build, in the forward apply or a rollback, now reinstalls first instead of failing on a dependency the lockfile added.
+
+- An apply that installs the worker's prebuilt bundles still skips `npm ci` before the restart. Once the update is live and healthy, it now reinstalls `node_modules` if they lag the landed lockfile, and an apply that keeps a rollback point does so before offering the rollback. This step can be shed under memory pressure, and a failure only prints a warning; the next build-time check reinstalls it.
+
+- The update lead escalates a step of the update that broke, whatever it believes caused it, unless it can name the workspace's own commit that did. After repairing a failed apply's cause by hand (state, not code), it may retry the apply once.
+
+The `agentic-browser-fleet` skill is renamed `use-browser`, and its command is renamed `browser`, the way the `use-screen` skill's command is `screen`. The old names no longer exist. Replace `uv run --no-sync agentic-browser-fleet <verb>` with `uv run --no-sync browser <verb>`. There is no alias.
+
+- The verbs (`ls`, `new`, `close`, `acquire`, `release`, `handoff`) and their exit codes are unchanged.
+
+- The skill's text changes only where it names itself or its command. Its restructure is separate work, so it keeps its `size` exemption.
+
+- `connect-external-service`, `use-screen` and `publish-template`'s readme recipe name the skill and the command by the new names.
+
+The lifecycle skills, the harden worker and the shared references they rest on follow the skill authoring guide, and none of `crystallize-creation`, `update-creation`, `heal-creation`, `harden-worker`, `launch-task` and `fetch-process-show` carries an exemption.
+
+- **`harden-lead.md`** (new, under `.agents/shared/references/`) holds the dispatch steps the three lifecycle skills each spelled out: names and paths, the single-flight check, what the ticket's title and description are for, the task-file fields, the launch rules, what holds for a harden lead while the worker runs, and the go-live by creation type.
+
+- **`crystallize-creation`, `update-creation`, `heal-creation`** are checklists: standing instructions, what to settle before starting, a numbered step list, each step's own commands and task-file template, and the shared section the step needs. Naming the pass is part of the step that opens its ticket, and `crystallize-creation`'s Step 1 carries the pointer to `when-to-crystallize.md` that a section restating the description used to. `update-creation`'s critical-app carve-outs moved to `references/critical-app-handoff.md`, which only a lead sent by `update-app`'s careful flow reads. Where these skills sent their reader into `update-app`'s critical-app reference, they name the `update-app` skill. Step numbers and the sections other skills cite are unchanged.
+
+- **`lead-proxy.md` and `harden-contention.md`** each split into a core that keeps its path and holds what every reader needs, and a directory of the same name with one file for each path only some take: `lead-proxy/liveness.md`, `lead-proxy/milestones.md`, `lead-proxy/intermediate-lead.md`, `lead-proxy/rsync.md`, `harden-contention/catch-up.md`, `harden-contention/takeover.md`, `harden-contention/supersede.md`. The core links each one where its condition arises, and the sections that only handed off are gone.
+
+- **The lead-proxy flow names no harden file.** The two checks every lead runs before merging a worker's branch are now `lead-proxy.md`'s "Before a merge": wait out an editing lease, and abort a conflicted merge when the lead's skill has a catch-up rule. `harden-contention.md` keeps the freshness check and everything else particular to a harden pass, and it and `harden-lead.md` link `lead-proxy.md` by path. The failure flow, `lead-proxy/worker-failure.md`, names no harden file; `harden-lead.md` says what becomes of a stopped harden pass. No shared reference names a file inside a skill: a lead's message tells the worker what to do, and the worker's own table routes it, and `harden-contention.md` says in its own terms that a critical app's merge is the `update-app` skill's.
+
+- **The harden worker.** `harden-creation.md` keeps the contract every pass follows; the data rules, splitting the pass, carried work and catching up moved to `data-and-storage.md`, `splitting-the-pass.md`, `carried-work.md` and `catching-up.md`. Running the test gate, and a run that is not a clean pass, are the shared `review-gates.md`'s alone: `harden-creation.md` keeps how a harden pass selects the gate. `harden-worker/SKILL.md` opens with its standing instructions and step list, which has a step for doing the pass, and its tables list every one of those files with the condition that loads it. It and its references name a shared reference by its full path wherever they name one. "Critical-app handoff" and "Critical-app exception" are headings.
+
+- **After a compaction**, the shared references a lead or a worker follows from start to end are named in a standing instruction of its skill, `launch-task` included, and no longer in a line inside `lead-proxy.md` or `harden-creation.md`, which a compaction drops.
+
+- **Each step says what to read before it acts.** In the lead skills, the harden worker's references and these shared references, a file a step cannot be done without is an instruction at that step ("Before you act on the poll's first message, read `lead-proxy.md`"), not a citation ("as `lead-proxy.md` says"). `update-creation` names `critical-app-handoff.md` at the top of Step 1.
+
+- **Checking whether a worker is alive** uses `mngr capture <worker> --full --no-start`, which reads the agent's pane on any harness and does not start a stopped one. The pane is saved to a file and its last lines read from there: the workspace's hook refuses a pipe into `tail`, which the old `tmux capture-pane` line used.
+
+- **`launch-task`** has a numbered step list, with its guidelines above it. **`fetch-process-show`** is under the 14,000-byte cap.
+
+- **`interactive-delivery.md` is deleted.** Nothing reads it any more. `fetch-process-show` states each of its phases in its own words (what to ask, the defaults, the plan, the sample loop, the hard gate, the background pass), where it used to fill in that file's numbered phases, and `do-something-new` lists the loop for a task that is neither a data fetch nor a web view. The stops are the ones each flow had. `update-app` carries no exemption now that every shared reference it links has a contents list.
+
+- **Two rules made exact.** `crystallize-creation` says what to do with the freshness check while the skill it is building is not on the lead's branch yet (every merge before the first that brings it): skip it, since `pass-scope` refuses a creation that does not exist and nothing could have moved under it. `lead-proxy.md` has a lead close its ticket where its skill says to, which for the three lifecycle skills is after go-live, as they always did; it used to say before. A chat that takes over an orphaned pass (`harden-contention/takeover.md`) finishes it as the dispatching skill would, under the pass's own ticket and worker: on a `done` nobody merged, it merges, goes live and closes the ticket.
+
+- **Descriptions.** `crystallize-creation`, `update-creation` and `heal-creation` are in the third person, with their triggers unchanged.
+
+- **Wording.** A worker's own workers are called that, not sub-workers or siblings; a service is no longer said to have a tab; stale lines in `post-crystallize-migration.md` (a PR description, a missing `tk` list command) are corrected; `type-skill.md` gives SKILL.md's limits as the guide does, 14,000 bytes and 500 body lines.
+
+The exemptions of `do-something-new`, `migrate-workspace` and `publish-template` lose the checks these shared files were the only cause of.
+
+`update-self` is restructured: SKILL.md is the lead's checklist, and each step's detail is in a reference the step names. No command of the update changed, apart from one teardown step that is gone and three things the worker does: its environment gate checks the workspace's own packages on a clean pull too, it reruns a failing test without the merge before it holds a `done` back for it, and it cleans its worktree before it reports `done`.
+
+- **SKILL.md is 13.6 KB** (was 61.6 KB): standing instructions, a numbered step list with one entry per step, then each step in a few lines. Step 3a's ask of the machine (`references/asking-the-machine.md`), the launch, the question gates, the audit, the apply, the report-driven remainder and teardown each moved to a reference. The step headings are unchanged, so a lead arriving from an older release still enters at "Step 3".
+
+- **`references/older-workspaces.md`** (new) holds what the lead does differently on a workspace older than some release, and `references/worker/older-workspaces.md` what the worker does. The step that meets such a difference states the test for it, as something the agent can observe and not a version, and points at its section in one line. Each section ends with a `CLEANUP:` line. What holds on every pass because older launchers and older copies of Steps 1-2 exist stays in `references/handoff-contract.md`, which now lists what can go as the floor rises. `heal-shallow-history.md` is folded into them.
+
+- **Teardown no longer tears down a preview of a critical app.** No pass of this skill has stood one up since minds-v0.4.3, and the `<name>-preview` it looked for is the `update-app` skill's careful flow's, which is that flow's to tear down.
+
+- **The worker guide is a core plus rare-path references**: `references/worker.md` (was `update-self-worker.md`), and the files only the worker follows in `references/worker/`. Conflict triage, the impact analysis, the provisioning classes, the validation items, the review gates, the `done` report and the catch-up each have a file there, and the worker's task file tells it to re-read the guide after a compaction.
+
+- **The impact analysis covers every name an update retires.** `update_self.py retired-names --base <ref> --target <ref>` (new) lists removed `[project.scripts]` commands and removed or renamed skill directories as JSON. The worker also reads the template's and mngr's changelog entries for removed flags, environment variables, ports and routes, and searches the user's creations for each name. A use with a stated replacement is rewritten in its branch; any other hit is reported.
+
+- **One home each** for the ceiling's rules, what the pass does on each exit of the apply (what an exit means for any caller is the shared `apply-exit-codes.md`, read from its staged copy, and each exit's section names the part of it to read first), and the licence to stop chats and apps.
+
+- **A read every run needs is an instruction at its step**, ahead of the action ("Read `references/auditing-the-report.md` and check the report against it"), not a citation ("per", "as ... says"). A reference that takes over part of the work names the file to read itself, not the step of another file that names it.
+
+- **The skill-exemption commit is not an edit of the worker's.** The worker commits what `validate_skill.py --stamp` wrote, alone, as `Record skill-check exemptions`. That commit selects no suite, and does not end the clean-pull skip of the review gates. The commits of the worker's `app-install` steps are edits: an app they change gets its suites and boot, and the review gates run.
+
+- **The environment gate checks the workspace's own packages on a clean pull.** The worker runs `user_packages.py check --lock` whenever the merge changed a `pyproject.toml` or `uv.lock`, merged or pulled in, and relocks a package the update left stale. The gate ran only when a manifest or lockfile was in the merged set, so a release that moved a shared library or the mngr pin left every app the workspace built with a stale lock until a later test caught it.
+
+- **A test that fails without the merge does not hold an update back.** The worker reruns a failing test on the workspace before the update and on the release alone. One that fails the same way on either is reported as pre-existing, with the tree it fails on, which the lead's audit checks, and the worker still reports `done`. Any other failing test holds `done` back; one the worker believes the merge did not cause is a `question`, which the lead answers from the worker's evidence, and in doubt the failure holds. The guide said never to report `done` while a suite failed, and named no path for a test that fails on the workspace's machine whatever is merged.
+
+- **A `done` report is delivered once, from a clean worktree.** The worker commits or discards whatever `git status --porcelain` prints before it copies the report, and leaves its branch and the report alone afterwards until the lead writes back.
+
+- **Description.** It is in the third person and no longer states the default target release, which its standing instructions carry.
+
+- **Fixed**: the catch-up's "all three" frontend bundles (there are eight), and a browser README path that does not exist.
+
+- **Taking over a pass whose holder is gone.** Step 1 says which names the shared takeover steps mean for an update pass: the open `update-self` ticket, the `update-self` worker, a lease closed like one of the chat's own, and Steps 4 and 5 for what the worker last reported.
+
+`update-self` now passes every skill check and carries no exemption. It links no file inside another skill: the review gates, the page-driving rules and the packaging migration guide it sends the worker to are shared references, named by their staged paths.
+
+### system
+
+New Codex agents no longer load OpenAI's plugins or Codex's built-in skills: only the plugins enabled in `[agent_types.codex]` (code-guardian) are loaded. Before this, every plugin on the signed-in ChatGPT account (`visualize`, `sites`, ...) and the built-in skills (`imagegen`, `skill-installer`, ...) competed with the workspace's own skills. In one case `visualize` had the agent reply with raw `visualize{...}` markup in place of a mock, because the chat cannot render that markup.
+
+The pinned mngr reads only the reply Claude is still writing off its terminal (`stream_snapshot`), and reads a bare URL and a wrapped table cell back as written. The chat app's reply preview takes its text from there.
+
+mngr is pinned to a public export of the mngr `gabriel/codex-done-chat-revive` branch. It carries mngr's `start_agent_for_delivery`, which the chat app's sends now call, and its reading of a codex agent whose daemon died as DONE.
+
+The chat app's tests gain a `real_codex` marker for tests that run the real codex binary against a loopback stand-in for the OpenAI Responses API. Like `real_claude`, a plain run and CI's offload groups leave them out.
+
+The desktop-interface contracts tell a browser id (the uuid a browser keeps under `si-client-id`) from a client id (one person's view in that browser, which the shell derives from the browser id and who is signed in), and describe the arrival and lookup routes under `/api/browsers/`. `workspace_ui`'s `ClientIdentity` exports `getBrowserId` for the first; `getClientId` still answers the client the shell handed a page, else that id.
+
+The comments on the `worker` create template in `.mngr/settings.toml` describe what a worker runs: code-guardian's stop hook for its uncommitted-changes gate only, with its review gates off, and the test gate in `.agents/shared/references/review-gates.md` as the worker's own gate. They no longer say a worker runs `/autofix` or `/verify-architecture`.
+
+`system/test_python_launch_rules.py` reads the third-party skill listing and the app records once per scan instead of once per tracked file. In a workspace with user apps, the per-file reload had pushed `test_prevent_running_the_workspaces_own_code_as_a_process` from about 4.6 s to 8.8 s on an idle 4-CPU slice, and past its 10 s timeout under an update's test load; it now takes about 5.6 s there. What the scans count is unchanged.
+
+The `agentic-browser-fleet` command is renamed `browser`, and its skill `use-browser`; the old name no longer exists.
+
+- `message_chat.py --browser-fleet` wraps a nudge in `<use-browser>...</use-browser>`, where it used `<agentic-browser-fleet>`. The flag and `wrap_browser_fleet_nudge` keep their names.
+
+- The Screen spec, the window-bound resources spec's audience line and `system/apps/README.md` name the new command and skill. Parts of the specs that describe the removed browser app keep the name that app's command had.
+
+The skills best-practices plan (`docs/system/blueprint/skills-best-practices/plan-skills-best-practices.md`) records that `interactive-delivery.md` is deleted and why: `build-app`, `update-app`, `fetch-process-show` and `do-something-new` state the loop themselves.
+
+`system/test_python_launch_rules.py`: the deliberate plain `uv run` exception for the update worker's `app-manifest` calls is keyed to the three references those commands moved into (`worker/impact-analysis.md`, `worker/validation.md`, `worker/catch-up.md`) when `update-self`'s worker guide was split.
+
+### system/apps/chat
+
+A Claude chat no longer shows an earlier reply as the narration of the step it is on. While a turn only ran tools, the reply streaming preview read the last reply on Claude's screen, which was often the previous turn's, and showed it whenever it failed to match the transcript: a bare URL near its start or a list written `1. 1. 1.` read back differently from what was written, and after about 30 tool calls the previous reply was not compared at all. The preview now comes only from a reply Claude is still writing, which the pinned mngr tells apart on Claude's screen, and shows nothing otherwise. A reply that has landed but is still the last thing on screen (while a turn's Stop hooks run, for one) also stays hidden when it has a bare URL, a renumbered list or a table with wrapping cells near its start.
+
+A tool call waiting to start, such as `Skill(name)`, no longer shows for a moment as the step's narration before its chip appears. The pinned mngr read the call's row on Claude's screen as a reply when it sat under another tool's output.
+
+Sending a message to a codex chat whose agent was shed for memory now brings the chat back. Before, the send tried an additive start that left a DONE agent (process exited, tmux session still open) as it was. Every send then failed with 503 until someone restarted the agent by hand. Sends now start the agent the way `mngr message` does, which relaunches a DONE agent. The terminal's start is unchanged.
+
+A Claude chat left idle for more than 30 days no longer loses its history. A chat whose history is already gone now says so instead of opening blank, and no longer times out.
+
+Claude Code deletes a session file it has not written to in `cleanupPeriodDays` days (30 by default). That file is the only transcript the chat app reads and the only thing `claude --resume` can continue. Each Claude account's `settings.json` now sets `cleanupPeriodDays` to 3650 when it is not already set: at sign-in, and for existing accounts at every chat app boot. A value the user set is kept.
+
+When some of a chat's messages were deleted, the chat shows a line saying they are no longer available and that an agent in another chat can restore them. A session counts as deleted when its file is gone but mngr's raw copy (`logs/claude_transcript/events.jsonl`) still holds it, so a brand-new chat is never flagged. `/api/chats/<id>/events` reports this as `history_missing`.
+
+When a chat's session file is missing, the chat app no longer scans the account's whole `projects/` tree several times in one request, or once a minute forever. All of a chat's missing sessions are found in one scan, and the next scan is timed from when the last one finished. After a miss at the one-minute ceiling, only the session's expected path is checked. On a workspace with 3,214 project directories, opening such a chat took 9-18 seconds, and under load it ran past the page's 30-second limit.
+
+A long message sent to a Claude chat shows as the user wrote it. Claude Code 2.1.331 and later record a large paste inside a `<pasted_content id="...">` pair, and mngr delivers every message of 1024 characters or more as a paste, so the chat app read each such message with the tags around it. The user's bubble showed the tags, a file attached to the message showed as its raw markdown, and a message the app recognises by how it starts (a seeded chat's context, a handoff prompt, another person's `[from: <name>]` message) showed whole as a plain bubble. A long message still waiting in the queue showed the tags too, and took them into the composer when the queue was handed back.
+
+The chat app now puts each paste in place of its wrapper where it reads Claude's session: a message sent while Claude was idle, one sent while a turn was running, and one waiting in the queue. A message Claude Code injected itself is read as written.
+
+A browser nudge (the message that tells an agent its browser is free or was handed back) now arrives wrapped in `<use-browser>`, following the rename of the `agentic-browser-fleet` skill to `use-browser`. The chat shows a nudge wrapped in either tag as a "Browser fleet" chip, so a transcript from before the rename, which still holds `<agentic-browser-fleet>`, reads as it did.
+
+### system/apps/screen
+
+The integration test of a script's `playwright-cli` session runs its scripts from its own temporary directory, so the page snapshots `playwright-cli` writes into `.playwright-cli/` under its working directory no longer land in the checkout running the tests.
+
+The `agentic-browser-fleet` command is renamed `browser`; the old name no longer exists. Replace `uv run --no-sync agentic-browser-fleet <verb>` with `uv run --no-sync browser <verb>`. There is no alias. The verbs, their output and their exit codes are unchanged.
+
+The messages the Screen prints that tell an agent what to run (a stopped browser, a lost lease, a browser that is not yours, a CDP call that would close the last page, a missing `MNGR_AGENT_ID`) name `browser`, as does the README.
+
+### system/apps/system_interface
+
+The shell now keeps a client for each person who signs in on one browser, where a browser used to be one client whoever was signed in. Switching accounts in one browser (the accounts of one Imbue Studio, or a web browser) could land the owner on the desktop a visitor had left that browser on, viewing it, and two people shared one window layout of a desktop they both opened there. Each now comes back to their own desktop and their own layout.
+
+A page learns which client it is from the shell. `POST /api/browsers/<browser_id>/arrive` replaces `POST /api/clients/<client_id>/arrive` and answers `client_id` beside the landing, and `GET /api/browsers/<browser_id>/client` answers it without recording anything, for a page whose arrival failed; until one of the two answers, the page says the workspace is not responding instead of staying blank. The owner's client is still the browser's own id, so the owner's layouts stay as they were. A visitor's client recorded by an earlier shell moves to that visitor, with its layouts, the next time its browser arrives.
+
+The backup download route tests no longer fail when the temporary directory has less than 1 GiB free, as in a workspace, whose `/tmp` is a memory-backed filesystem of about 1 GiB. They ask for a single byte of free room; the refusal for too little room keeps its own test, which sets the room it needs.
+
+### system/libs/app_manifest
+
+The README's account of `select-tests` names the chat suite's new `real_codex` marker beside `real_claude` among the tests its default run deselects. The selection itself is unchanged: it reads the suite's markers.
+
+### system/libs/auth_sandbox
+
+The mngr packages the sign-in sandbox installs (`imbue-common`, `imbue-mngr-latchkey`) move with the workspace's mngr pin. Nothing they provide to the sandbox changes.
+
+The library's mngr packages (`imbue-common`, `imbue-mngr-latchkey`) are pinned, with its lock, to the same public export of the mngr `gabriel/codex-done-chat-revive` branch as the root workspace. Nothing in the library changes.
+
+### system/libs/github_sync
+
+Two app history tests no longer time out in a workspace's root test suite. The test that `git subtree` alone stops at dash's recursion limit has to walk some 500 commits, so it gets a 120 s timeout in place of the suite's 10 s. The test of an installed app's split builds a 3-commit history before the install instead of 40, and gets a 60 s timeout for its splits and `git subtree`'s own split of the whole history.
+
+### system/libs/workspace_backups
+
+The backup export tests no longer fail when pytest's temporary directory has less than 1 GiB free, as in a workspace, whose `/tmp` is a memory-backed filesystem of about 1 GiB. They ask for a single byte of free room; the free-space check keeps its own test, which sets the room it needs.
+
+### system/libs/workspace_layout
+
+`ClientId` and `ClientRecord` are documented as one person's view of the workspace in one browser, which is what the shell now keeps a client for. Nothing about their values changes.
+
+### system/services/host_backup
+
+The README's pointer to the harden worker's "Keep rebuildable data out of the backup" rule names the file that section moved to, `.agents/skills/harden-worker/references/data-and-storage.md`.
+
+### system/services/oom_priority
+
+README: the command that starts a stopped browser again is `uv run --no-sync browser new`. The `agentic-browser-fleet` command is renamed `browser`; the old name no longer exists.
+
+### system/services/share_gateway
+
+A workspace framed by the hosted web client is shown as the account the page shows. The frame's session cookie is kept in one partition for every account the browser signs in to there, so after switching accounts the workspace went on treating the visitor as the account before (the owner, for one's own workspace shared with the other).
+
+- The web client names its account on every address it loads in a frame (`imbue_expected_user_id`). `/_auth/verify` sends a page load whose session is anyone else's, or nobody's, through the broker again, passing the account on as `expected_user_id`, and sends one whose session is that account's on to the same address without the parameter.
+
+- The parameter admits nothing: the address the page lands on is verified like any other, and a request that is not a page load ignores it.
+
+- `/_health` answers a browser holding a session whose it is (`user_id`), which the web client compares with its own account before signing a workspace in again.
+
 ## 2026-12-02
 
 ### .agents

@@ -1,1 +1,0 @@
-The library's mngr packages (`imbue-common`, `imbue-mngr-latchkey`) are pinned, with its lock, to the same public export of the mngr `gabriel/codex-done-chat-revive` branch as the root workspace. Nothing in the library changes.
