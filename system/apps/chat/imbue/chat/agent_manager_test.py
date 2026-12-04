@@ -19705,3 +19705,37 @@ def test_a_next_agent_mngr_does_not_list_is_destroyed_by_its_id_when_a_restart_s
     assert mngr.lines().count(f"destroy {stuck.next_agent_id} --force") == 2
     assert settled is not None and settled.last_request is not None
     assert settled.last_request.answer == failed.answer
+
+
+def test_a_deleted_chats_next_agent_the_chat_app_does_not_track_is_destroyed_by_its_id_when_the_key_is_dropped(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.4: a chat deleted under a call takes its key with it, and its next agent too. A create that
+    failed after mngr made that agent leaves it untracked; when the undo's destroy of it fails, the settle of the
+    key's next call destroys it by its id before it drops the key, and the call creates a chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        in_flight = chat.pointer_store.read().chats[_DIGEST_KEY].in_flight
+        assert in_flight is not None
+        chat.manager.destroy_chat(chat.chat_id)
+        mngr.refuse("made-then-failed", "create ")
+        mngr.refuse("next", f"destroy {in_flight.next_agent_id}")
+        mngr.release("create")
+        _failed(answer.result(timeout=30))
+        entry_while_stuck = chat.pointer_store.read().chats.get(_DIGEST_KEY)
+        is_next_agent_tracked = chat.manager.get_agent_by_id(in_flight.next_agent_id) is not None
+        mngr.stop_refusing("next")
+        mngr.stop_refusing("made-then-failed")
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert entry_while_stuck is not None and entry_while_stuck.in_flight is not None
+    assert not is_next_agent_tracked
+    assert mngr.lines().count(f"destroy {in_flight.next_agent_id} --force") == 2
+    assert following.answer.is_chat_created and following.chat_id != chat.chat_id
