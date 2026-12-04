@@ -10,7 +10,7 @@ values keeps them current (``refresh_followed_schedule``, which the dispatcher r
 with a client's values is that client's to refresh.
 
 They are the modes of the update program the Imbue Studio desktop app ships into a workspace
-(``workspace_programs/update_workspace.py`` in the mngr repository), with four differences: nothing is copied
+(``workspace_programs/update_workspace.py`` in the mngr repository), with these differences: nothing is copied
 into the workspace, since the dispatcher is this tree's own code; reading changes nothing, since the refresh, the
 skip and the dismissals each have an operation of their own; starting an update answers at once, with how the
 start went recorded in ``last-start.json`` when it ends; and an update starts as the dispatcher starts one, as

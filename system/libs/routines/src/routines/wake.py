@@ -206,9 +206,8 @@ def wake_skill(
     # Told the chat id as soon as one is known, so the state keeps it even if the run is cut short.
     on_chat_known: Callable[[str], None],
 ) -> WakeOutcome:
-    """Section 6.4 of the spec: call newRecurrence under the routine's key with its slash command, asking again
-    while the chat is converging or the chat app gives no answer, until the deadline; then wait for the turn and
-    summarize."""
+    """Call newRecurrence under the routine's key with its slash command, asking again while the chat is converging
+    or the chat app gives no answer, until the deadline; then wait for the turn and summarize."""
     deadline = clock.now() + timeout
     # What kept the recurrence from starting, which a wake that runs out of time reports, and how such a wake ends.
     hold_up = NOT_STARTED_IN_TIME_SUMMARY
