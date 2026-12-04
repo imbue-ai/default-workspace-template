@@ -701,7 +701,7 @@ class ReplacementSteps:
 
     def _resolved_account_id(self, creation: SuccessorCreation) -> str:
         """The id of the account the successor is created on, once it is known to be there still; '' for a room,
-        which runs on no account (the multiplayer spec, section 7.6)."""
+        which runs on no account."""
         if creation.harness is HarnessType.ROOM:
             return ""
         try:

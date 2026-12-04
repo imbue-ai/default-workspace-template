@@ -367,7 +367,7 @@ function buildDecorationMap(events: TranscriptEvent[], toolResults: Map<string, 
 
   for (const e of events) {
     if (e.type === "agent_switch" && e.recurrence_start !== undefined) {
-      // A recurrence has steps of its own (spec 7.3): the earlier ones are no longer pending.
+      // A recurrence has steps of its own: the earlier ones are no longer pending.
       createdOrder.splice(0);
       continue;
     }
@@ -735,7 +735,7 @@ export function buildSections(
     recurrenceDivider: RecurrenceDivider | null = null,
   ): void => {
     const previous = current;
-    // A step does not cross into another recurrence (spec 7.3).
+    // A step does not cross into another recurrence.
     carryover = previous === null || recurrenceDivider !== null ? [] : openStepsAtEnd(previous);
     current = ensureSection(user_event, key, isAfterSwitch, recurrenceDivider);
     if (isNewRequest) {

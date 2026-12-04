@@ -523,7 +523,7 @@ def stand_in_real_claude_agent(
             yield api, agent
 
 
-# The two openings of spec 15.2's tests: the first recurrence is given a made-up word, the second is asked for it.
+# The two openings of the made-up word tests: the first recurrence is given the word, the second is asked for it.
 MADE_UP_WORD_FIRST_ASK: Final[str] = "Remember this made-up word"
 MADE_UP_WORD_SECOND_ASK: Final[str] = "What made-up word were you asked to remember?"
 MADE_UP_WORD_UNKNOWN_ANSWER: Final[str] = "Nobody has given me a word to remember."
@@ -1414,8 +1414,7 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     (flask-sock needs a real listener). The server runs in a daemon thread and
     is shut down on exit.
 
-    The listener binds port 0, so nothing else can take its port before it
-    binds, and listens once constructed, so a client may connect before the
+    The server listens once constructed, so a client may connect before the
     thread runs.
     """
     host = "127.0.0.1"
