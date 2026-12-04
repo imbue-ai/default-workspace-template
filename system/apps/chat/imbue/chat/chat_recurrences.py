@@ -32,7 +32,7 @@ from imbue.chat.chat_handoffs import SuccessorAccountError
 from imbue.chat.chat_handoffs import SuccessorCreation
 from imbue.chat.chat_handoffs import SuccessorModelError
 from imbue.chat.chat_handoffs import SuccessorUntrackedError
-from imbue.chat.chat_handoffs import archived_agent_name
+from imbue.chat.chat_handoffs import archival_name_of
 from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_handoffs import is_genuine_user_turn
 from imbue.chat.chat_handoffs import successor_entry
@@ -1100,7 +1100,7 @@ class RecurrenceRunner:
             self._replacement.archive_retiring_agent(
                 replacement.chat_id,
                 retiring,
-                archived_agent_name(retiring.seq, handoff.chat_name, retiring.agent_id),
+                archival_name_of(retiring, handoff.chat_name),
                 handoff.chat_title,
             )
         except ReplacementStepError as e:

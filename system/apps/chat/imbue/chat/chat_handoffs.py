@@ -1103,7 +1103,7 @@ class HandoffRunner:
         # A seeded chat's seed segment is no agent mngr knows (``chat_seed.py``): it has no state
         # dir and no transcript ``mngr transcript`` could read, so it is not a predecessor here.
         predecessors = "\n".join(
-            f"- seq {entry.seq}: {_predecessor_archival_name(entry, handoff.chat_name)}, id "
+            f"- seq {entry.seq}: {archival_name_of(entry, handoff.chat_name)}, id "
             f"{entry.agent_id}, harness {entry.harness.value}, state dir {agent_state_dir(self._deps.host_dir, entry.agent_id)}"
             for entry in record.agents
             if not is_seed_entry(entry)
@@ -1477,7 +1477,7 @@ def _refuse_a_create_with_no_prompt(chat_id: ChatId, handoff: ChatHandoffRecord)
 
 
 @pure
-def _predecessor_archival_name(entry: ChatAgentEntry, chat_name: str) -> str:
+def archival_name_of(entry: ChatAgentEntry, chat_name: str) -> str:
     """The archival name a member carries, or will: the one recorded when it was archived (a chat rename
     since then leaves it untouched), else the one the retiring agent is about to get under the current name."""
     if entry.archived_name is not None:
