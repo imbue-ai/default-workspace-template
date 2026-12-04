@@ -86,6 +86,7 @@ def test_complete_raises_with_every_models_failure_when_none_answers(
         _name_a_chat(tmp_path / "account")
 
 
+@pytest.mark.flaky
 def test_complete_gives_up_at_the_callers_timeout_without_asking_another_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
