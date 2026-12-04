@@ -2540,12 +2540,7 @@ class AgentManager:
         never picks a room, though the main chat may be switched into one), and every chat still provisional; none
         that a key points at, a key's first chat while it is created included (spec section 8.3). Lock held."""
         last_messaged = self._message_stamps.read()
-        recurring_chats = self._recurring_chats
-        recurring_chat_ids: frozenset[ChatId] = (
-            frozenset()
-            if isinstance(recurring_chats, RecurringChatsError)
-            else frozenset(entry.chat_id for entry in recurring_chats.chats.values())
-        )
+        recurring_chat_ids = frozenset(entry.chat_id for entry in self._keyed_chats_locked().chats.values())
         candidate_ids = [
             chat.chat_id
             for agent, chat in self._listed_chats_locked()
@@ -2973,10 +2968,7 @@ class AgentManager:
         places them first in the kill order (spec section 8.1). The status is trusted as it is answered for every
         chat."""
         with self._lock:
-            recurring_chats = self._recurring_chats
-            if isinstance(recurring_chats, RecurringChatsError):
-                return []
-            keyed_chat_ids = {entry.chat_id for entry in recurring_chats.chats.values()}
+            keyed_chat_ids = {entry.chat_id for entry in self._keyed_chats_locked().chats.values()}
             return [
                 chat.chat_id
                 for agent, chat in self._listed_chats_locked()
@@ -3860,9 +3852,7 @@ class AgentManager:
     def _first_recurrence_start_locked(self, chat_id: ChatId) -> datetime | None:
         """When a key's chat that is still on recurrence 1 began it, as the key's entry holds it; None for a chat no
         key points at, and for one on a later recurrence. Lock held."""
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return None
+        recurring_chats = self._keyed_chats_locked()
         key = recurring_chats.key_for_chat(chat_id)
         entry = recurring_chats.chats.get(key) if key is not None else None
         return entry.started_at if entry is not None and entry.recurrence == 1 else None
@@ -4349,7 +4339,8 @@ class AgentManager:
         )
 
     def _recurring_chats_locked(self) -> RecurringChatsFile:
-        """The pointer file as this process last read or wrote it. Lock held.
+        """The pointer file as this process last read or wrote it, for whatever answers a recurring chats' route or
+        changes an entry. Lock held.
 
         Raises ``UnreadableRecurringChatsError`` when the read at build failed.
         """
@@ -4357,6 +4348,13 @@ class AgentManager:
         if isinstance(recurring_chats, RecurringChatsError):
             raise UnreadableRecurringChatsError(str(recurring_chats))
         return recurring_chats
+
+    def _keyed_chats_locked(self) -> RecurringChatsFile:
+        """The pointer file for whatever only asks which chats a key points at, and what their entries hold: a file
+        with no keys when the read at build failed, so that no chat is recurring then and no entry is there to write
+        (spec section 11.1). Lock held."""
+        recurring_chats = self._recurring_chats
+        return RecurringChatsFile() if isinstance(recurring_chats, RecurringChatsError) else recurring_chats
 
     def drop_late_answer(self, chat_id: ChatId, text: str) -> bool:
         """Whether ``text``, as the chat's agent would be handed it, announces the answer to a request a previous
@@ -4366,9 +4364,7 @@ class AgentManager:
         if request_id is None:
             return False
         with self._lock:
-            recurring_chats = self._recurring_chats
-            if isinstance(recurring_chats, RecurringChatsError):
-                return False
+            recurring_chats = self._keyed_chats_locked()
             key = recurring_chats.key_for_chat(chat_id)
             entry = recurring_chats.chats[key] if key is not None else None
             if key is None or entry is None or request_id not in entry.abandoned_requests:
@@ -4391,16 +4387,11 @@ class AgentManager:
 
     def _recurring_chat_key_locked(self, chat_id: ChatId) -> RecurringChatKey | None:
         """The key that points at the chat, or None for a chat that is not recurring. Lock held."""
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return None
-        return recurring_chats.key_for_chat(chat_id)
+        return self._keyed_chats_locked().key_for_chat(chat_id)
 
     def _is_recurrence_call_in_flight_locked(self, chat_id: ChatId) -> bool:
         """Whether a call of ``new_recurrence`` is in flight on the chat, by the pointer file. Lock held."""
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return False
+        recurring_chats = self._keyed_chats_locked()
         key = recurring_chats.key_for_chat(chat_id)
         return key is not None and recurring_chats.chats[key].in_flight is not None
 
@@ -4980,8 +4971,7 @@ class AgentManager:
         stuck = self._stuck_recurrence_undos_by_key.get(key)
         if stuck is None:
             return None
-        recurring_chats = self._recurring_chats
-        entry = recurring_chats.chats.get(key) if not isinstance(recurring_chats, RecurringChatsError) else None
+        entry = self._keyed_chats_locked().chats.get(key)
         in_flight = entry.in_flight if entry is not None else None
         if in_flight is None or (in_flight.request_id, in_flight.handoff_id) != (stuck.request_id, stuck.handoff_id):
             _loguru_logger.info("Recurring chat {}: its stuck undo names a call already closed, and is dropped", key)
@@ -5010,25 +5000,16 @@ class AgentManager:
 
     def _claim_calls_left_in_flight_locked(self) -> tuple[_RecurrenceSettle, ...]:
         """Claim every key's call in flight that no call of this process runs, for a settle each. Lock held."""
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return ()
-        claimed = (self._claim_call_left_in_flight_locked(key) for key in recurring_chats.chats)
+        claimed = (self._claim_call_left_in_flight_locked(key) for key in self._keyed_chats_locked().chats)
         return tuple(settle for settle in claimed if settle is not None)
 
     def _claim_call_left_in_flight_locked(self, key: RecurringChatKey) -> _RecurrenceSettle | None:
         """Claim the key's call in flight for a settle, when no call of this process runs it, and only once mngr's
         agents have been read: an empty listing would read every next agent as absent. A secondary chat app settles
         nothing. Lock held."""
-        recurring_chats = self._recurring_chats
-        if (
-            self._is_secondary
-            or self._handoff_capabilities is None
-            or not self._is_agent_list_known
-            or isinstance(recurring_chats, RecurringChatsError)
-        ):
+        if self._is_secondary or self._handoff_capabilities is None or not self._is_agent_list_known:
             return None
-        entry = recurring_chats.chats.get(key)
+        entry = self._keyed_chats_locked().chats.get(key)
         if (
             entry is None
             or entry.in_flight is None
@@ -5319,10 +5300,7 @@ class AgentManager:
     def _agent_the_call_replaces_locked(self, key: RecurringChatKey, call: RecurrenceCall) -> AgentStateItem | None:
         """The tracked agent the key's chat runs on, or for a key with no chat the one the chat the call names to take
         up runs on; None when there is none this process can read. Lock held."""
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return None
-        entry = recurring_chats.chats.get(key)
+        entry = self._keyed_chats_locked().chats.get(key)
         chat_id = entry.chat_id if entry is not None else call.adopt_chat_id
         chat = self._resolve_chat_locked(chat_id) if chat_id is not None else None
         return self._agents.get(chat.active_agent_id) if chat is not None and chat.active_agent_id else None
@@ -5711,10 +5689,9 @@ class AgentManager:
     def _entry_of_untracked_chat_locked(self, key: RecurringChatKey) -> RecurringChatEntry | None:
         """The key's entry when its chat's active agent is not one the manager tracks, with no call on the key, in a
         live chat app that has read mngr's agents; else None. Lock held."""
-        recurring_chats = self._recurring_chats
-        if self._is_secondary or not self._is_agent_list_known or isinstance(recurring_chats, RecurringChatsError):
+        if self._is_secondary or not self._is_agent_list_known:
             return None
-        entry = recurring_chats.chats.get(key)
+        entry = self._keyed_chats_locked().chats.get(key)
         if entry is None or self._is_call_on_key_locked(key, entry):
             return None
         chat = self._resolve_chat_locked(entry.chat_id)
@@ -5830,10 +5807,8 @@ class AgentManager:
         """The replacements the pointer file names as calls in flight, and those of the calls being settled, which
         stay on the record after the file is closed until their held sends are delivered: only a recurrence may
         finish them. Lock held."""
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return frozenset()
-        in_flight = [entry.in_flight for entry in recurring_chats.chats.values() if entry.in_flight is not None]
+        entries = self._keyed_chats_locked().chats.values()
+        in_flight = [entry.in_flight for entry in entries if entry.in_flight is not None]
         settled = [settle.in_flight for settle in self._recurrence_settles_by_key.values()]
         return frozenset(call.handoff_id for call in (*in_flight, *settled) if call.handoff_id is not None)
 
@@ -6144,9 +6119,7 @@ class AgentManager:
 
         An entry that cannot be dropped is logged; the key's next call finds the chat gone.
         """
-        recurring_chats = self._recurring_chats
-        if isinstance(recurring_chats, RecurringChatsError):
-            return
+        recurring_chats = self._keyed_chats_locked()
         key = recurring_chats.key_for_chat(chat_id)
         if key is None:
             return
