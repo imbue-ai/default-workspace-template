@@ -30,6 +30,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: After an update or rollback, `update-self` runs `mngr upgrade` on stopped agents and has restarted chats' mngr-written files rewritten (the chat interrupt route's `upgrade_agent_files`); `upgrade_agents = false` in the new `system/config/updates.toml` turns this off.
 - Added: Images a Codex agent generates show in the chat and open full size with a download button.
 - Added: The Screen ends `playwright-cli` sessions that were replaced, whose browser stopped, or idle for 30 minutes, and `screen.browser_session.driven_browser` gives scripts a session that is cleaned up on exit; the phone bar gains a text field and a Paste button.
+- Added: `update_self.py retired-names --base <ref> --target <ref>` lists commands and skills an update removes or renames, and the update worker rewrites or reports the user's creations that use them.
 
 ### Changed
 
@@ -58,6 +59,12 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: Latchkey is bumped to 3.30.1 (was 3.22.1) and Claude Code to 2.1.331 (was 2.1.323).
 - Changed: `app-manifest select-tests` no longer has a user app's test run do the shared `system/` npm install and build.
 - Changed: The `crystallize-creation` skill tells the chat agent to offer a reusable version of work it just did by hand when the user will do it again.
+- Changed: The shell keeps a client per person signed in on a browser rather than per browser, so switching accounts in one browser no longer lands someone on another person's desktop or shares their window layout; `POST /api/browsers/<browser_id>/arrive` replaces `POST /api/clients/<client_id>/arrive` and returns `client_id`, `GET /api/browsers/<browser_id>/client` is new, and `ClientIdentity` gains `getBrowserId`.
+- Changed: The `agentic-browser-fleet` command is renamed `browser` and its skill `use-browser`, with no alias (`uv run --no-sync browser <verb>`); browser nudges are wrapped in `<use-browser>`, and the chat still shows old `<agentic-browser-fleet>` nudges as a chip.
+- Changed: New Codex agents load only the plugins enabled in `[agent_types.codex]`, no longer the signed-in ChatGPT account's plugins or Codex's built-in skills.
+- Changed: Major restructure of `update-self`: SKILL.md is a short checklist with detail in references (`update-self-worker.md` becomes `references/worker.md` plus `references/worker/`); its worker now checks the workspace's own package locks on a clean pull, reports a test that fails without the merge as pre-existing instead of holding `done`, and cleans its worktree before reporting.
+- Changed: Major restructure of `crystallize-creation`, `update-creation`, `heal-creation`, `harden-worker`, `launch-task`, `fetch-process-show` and their shared references: new `.agents/shared/references/harden-lead.md`, `lead-proxy.md` and `harden-contention.md` split into cores plus subdirectories, and `interactive-delivery.md` deleted.
+- Changed: mngr is pinned to a public export of its main branch (`b47ff9d`), which carries the `start_agent_for_delivery` the chat app's sends now call and the `stream_snapshot` reading of only the reply Claude is still writing.
 
 ### Removed
 
@@ -83,6 +90,12 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: A chat left on screen (for example on a sleeping laptop) no longer counts as in use for memory shedding; only messages, key or pointer presses and turns do.
 - Fixed: `render_grants` quotes per-app scope names outside ASCII letters, digits, `-` and `_`, which used to produce an invalid grants file.
 - Fixed: The roster no longer lists the owner a second time as an invited address.
+- Fixed: A Claude chat no longer shows an earlier reply, or a pending tool call such as `Skill(name)`, as the current step's narration; the streaming preview now shows only a reply Claude is still writing.
+- Fixed: Sending to a Codex chat whose agent was shed for memory relaunches it instead of failing with 503 until restarted by hand.
+- Fixed: Claude chats idle over 30 days no longer lose their history: each account's `settings.json` gets `cleanupPeriodDays = 3650` unless set, and a chat whose history is already gone says so (`history_missing`) instead of opening blank.
+- Fixed: Opening a chat whose Claude session file is missing no longer rescans the account's whole `projects/` tree repeatedly, which took 9-18 seconds or timed out on large workspaces.
+- Fixed: `update-self`'s apply reinstalls `system/node_modules` when they lag `package-lock.json`, not only when missing, so a build or rollback no longer fails on a dependency the lockfile added.
+- Fixed: A workspace framed by the hosted web client follows the account the page is signed in as after switching accounts (`imbue_expected_user_id`; `/_health` returns `user_id`), instead of keeping the previous account's session.
 
 ### Security
 
