@@ -45,6 +45,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from typing import Final
+from typing import Self
 from unittest.mock import patch
 
 import httpx
@@ -128,9 +129,11 @@ from imbue.mngr.primitives import AgentName
 from imbue.mngr.primitives import HostId
 from imbue.mngr.primitives import HostName
 from imbue.mngr.primitives import ProviderInstanceName
+from imbue.mngr.utils.polling import poll_until
 from imbue.mngr.utils.polling import wait_for
 from imbue.mngr_claude.claude_config import COMPACTING_MARKER_FILENAME
 from imbue.mngr_claude.claude_config import LAST_COMPACTION_FILENAME
+from imbue.mngr_codex.codex_config import parse_codex_cli_version
 from imbue.system_interface.app_context import SystemInterfaceState
 from imbue.system_interface.config import Config as ShellConfig
 from imbue.system_interface.server import create_application as create_shell_application
@@ -190,16 +193,18 @@ class StandInToolUse(FrozenModel):
     arguments: dict[str, Any] = Field(description="The tool's input")
 
 
-class StandInAnthropicApi:
-    """A loopback stand-in for the Anthropic API, to point Claude Code at with ``ANTHROPIC_BASE_URL``.
+# What a stand-in answers a request with: its status, its content type and its body.
+_StandInAnswer = tuple[int, str, bytes]
 
-    It records every request's path, auth headers and body. With ``reply_for`` set, ``POST /v1/messages`` gets a
-    valid answer carrying the text or tool call ``reply_for`` picks from the request body: the server-sent events of
-    a streamed message when the request asks for a stream, else the message as JSON. Every other request, and every
-    request when ``reply_for`` is None, is answered 401, which is enough to observe the credential a request carries.
+
+class _LoopbackStandInApi:
+    """A loopback HTTP server that records every request it gets and answers each with ``answer``.
+
+    Each record in ``captured`` holds the request's method, path, ``x-api-key`` and ``authorization`` headers and
+    JSON body; ``answer`` gets the method, the path without its query, and the body.
     """
 
-    def __init__(self, reply_for: Callable[[dict[str, Any]], str | StandInToolUse] | None = None) -> None:
+    def __init__(self, answer: Callable[[str, str, dict[str, Any]], _StandInAnswer]) -> None:
         self.captured: list[dict[str, Any]] = []
         self.first_request_event = threading.Event()
         captured = self.captured
@@ -215,6 +220,7 @@ class StandInAnthropicApi:
                     body = {}
                 captured.append(
                     {
+                        "method": self.command,
                         "path": self.path,
                         "x-api-key": self.headers.get("x-api-key"),
                         "authorization": self.headers.get("authorization"),
@@ -222,26 +228,14 @@ class StandInAnthropicApi:
                     }
                 )
                 first_request_event.set()
-                if reply_for is not None and self.command == "POST" and self.path.split("?")[0] == "/v1/messages":
-                    self._answer_message(body, reply_for(body))
-                    return
-                self._send(401, "application/json", _anthropic_error("authentication_error", "stand-in"))
-
-            do_GET = do_POST
-
-            def _answer_message(self, body: dict[str, Any], reply: str | StandInToolUse) -> None:
-                model = str(body.get("model", "claude-haiku-4-5"))
-                if body.get("stream"):
-                    self._send(200, "text/event-stream", _streamed_message_events(model, reply))
-                else:
-                    self._send(200, "application/json", json.dumps(_message(model, reply)).encode())
-
-            def _send(self, status: int, content_type: str, payload: bytes) -> None:
+                status, content_type, payload = answer(self.command, self.path.split("?")[0], body)
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+
+            do_GET = do_POST
 
             # Signature mirrors BaseHTTPRequestHandler.log_message (including
             # the builtin-shadowing `format` name) to satisfy override checks.
@@ -252,13 +246,35 @@ class StandInAnthropicApi:
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
-    def __enter__(self) -> "StandInAnthropicApi":
+    def __enter__(self) -> Self:
         self._thread.start()
         return self
 
     def __exit__(self, *_exc: object) -> None:
         self._server.shutdown()
         self._server.server_close()
+
+
+class StandInAnthropicApi(_LoopbackStandInApi):
+    """A loopback stand-in for the Anthropic API, to point Claude Code at with ``ANTHROPIC_BASE_URL``.
+
+    It records every request's path, auth headers and body. With ``reply_for`` set, ``POST /v1/messages`` gets a
+    valid answer carrying the text or tool call ``reply_for`` picks from the request body: the server-sent events of
+    a streamed message when the request asks for a stream, else the message as JSON. Every other request, and every
+    request when ``reply_for`` is None, is answered 401, which is enough to observe the credential a request carries.
+    """
+
+    def __init__(self, reply_for: Callable[[dict[str, Any]], str | StandInToolUse] | None = None) -> None:
+        def _answer(method: str, path: str, body: dict[str, Any]) -> _StandInAnswer:
+            if reply_for is None or method != "POST" or path != "/v1/messages":
+                return 401, "application/json", _anthropic_error("authentication_error", "stand-in")
+            model = str(body.get("model", "claude-haiku-4-5"))
+            reply = reply_for(body)
+            if body.get("stream"):
+                return 200, "text/event-stream", _streamed_message_events(model, reply)
+            return 200, "application/json", json.dumps(_message(model, reply)).encode()
+
+        super().__init__(_answer)
 
     @property
     def base_url(self) -> str:
@@ -341,26 +357,112 @@ def anthropic_thinking_block_signature(block_kind: str) -> str:
     return base64.b64encode(bytes([0x08, 4]) + _protobuf_bytes_field(2, envelope)).decode()
 
 
+class StandInOpenAiResponsesApi(_LoopbackStandInApi):
+    """A loopback stand-in for the OpenAI Responses API, for a codex model provider whose ``base_url`` is ``base_url``.
+
+    It records every request's method, path, ``authorization`` header and body. ``POST /v1/responses`` gets the
+    server-sent events of a completed response carrying the text ``reply_for`` picks from the request body; every
+    other request is answered 404.
+    """
+
+    def __init__(self, reply_for: Callable[[dict[str, Any]], str]) -> None:
+        def _answer(method: str, path: str, body: dict[str, Any]) -> _StandInAnswer:
+            if method == "POST" and path == "/v1/responses":
+                events = _streamed_response_events(str(body.get("model", "gpt-stand-in")), reply_for(body))
+                return 200, "text/event-stream", events
+            error = {"error": {"message": "stand-in", "type": "invalid_request_error", "code": "not_found"}}
+            return 404, "application/json", json.dumps(error).encode()
+
+        super().__init__(_answer)
+
+    @property
+    def base_url(self) -> str:
+        """The provider ``base_url``: codex posts a turn to ``<base_url>/responses``."""
+        return f"http://127.0.0.1:{self.port}/v1"
+
+    def response_requests(self) -> list[dict[str, Any]]:
+        """The ``POST /v1/responses`` requests recorded so far, the turns codex sent."""
+        return [request for request in list(self.captured) if request["path"].split("?")[0] == "/v1/responses"]
+
+
+def _streamed_response_events(model: str, reply: str) -> bytes:
+    """A completed response carrying ``reply`` as one assistant message, the events codex's stream reader takes."""
+    message_id = "msg_stand_in"
+    opening_message = {
+        "id": message_id,
+        "type": "message",
+        "role": "assistant",
+        "status": "in_progress",
+        "content": [],
+    }
+    finished_message = {
+        **opening_message,
+        "status": "completed",
+        "content": [{"type": "output_text", "text": reply, "annotations": []}],
+    }
+    response = {"id": "resp_stand_in", "object": "response", "model": model}
+    events: list[dict[str, Any]] = [
+        {"type": "response.created", "response": {**response, "status": "in_progress"}},
+        {"type": "response.output_item.added", "output_index": 0, "item": opening_message},
+        {"type": "response.output_text.delta", "item_id": message_id, "output_index": 0, "delta": reply},
+        {"type": "response.output_item.done", "output_index": 0, "item": finished_message},
+        {
+            "type": "response.completed",
+            "response": {
+                **response,
+                "status": "completed",
+                "output": [finished_message],
+                "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+            },
+        },
+    ]
+    return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+
+
+def _skip_unless_pinned(agent_type: str, is_pinned: Callable[[str, str], bool]) -> None:
+    """Skip the calling test unless ``is_pinned(<agent_type> --version output, pin)`` holds for the binary on PATH."""
+    if shutil.which(agent_type) is None:
+        pytest.skip(f"{agent_type} binary not on PATH")
+    installed = subprocess.run([agent_type, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+    settings = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
+    pinned = settings["agent_types"][agent_type]["version"]
+    if not is_pinned(installed, pinned):
+        pytest.skip(f"{agent_type} on PATH is {installed!r}, not the pinned {pinned!r}; these tests assert the pin")
+
+
 def skip_unless_pinned_claude() -> None:
     """Skip the calling test unless ``claude`` on PATH is the version ``.mngr/settings.toml`` pins.
 
     For the ``real_claude`` tests, which assert behaviours of the exact binary workspaces ship.
     """
-    if shutil.which("claude") is None:
-        pytest.skip("claude binary not on PATH")
-    installed = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
-    settings = tomllib.loads((Path(__file__).parents[5] / ".mngr" / "settings.toml").read_text())
-    pinned = settings["agent_types"]["claude"]["version"]
-    if not installed.startswith(pinned):
-        pytest.skip(f"claude on PATH is {installed!r}, not the pinned {pinned!r}; these tests assert the pin")
+    _skip_unless_pinned("claude", lambda installed, pinned: installed.startswith(pinned))
 
 
-def skip_unless_real_claude_agent_can_start() -> None:
-    """Skip the calling test unless ``real_claude_agent`` can start the pinned ``claude`` (mngr, tmux and git)."""
-    skip_unless_pinned_claude()
+def skip_unless_pinned_codex() -> None:
+    """Skip the calling test unless ``codex`` on PATH is the version ``.mngr/settings.toml`` pins.
+
+    For the ``real_codex`` tests, which assert behaviours of the exact binary workspaces ship.
+    """
+    _skip_unless_pinned("codex", lambda installed, pinned: parse_codex_cli_version(installed) == pinned)
+
+
+def skip_unless_mngr_agent_can_start() -> None:
+    """Skip the calling test unless a real ``mngr create`` can start an agent here (mngr, tmux and git on PATH)."""
     for binary in ("mngr", "tmux", "git"):
         if shutil.which(binary) is None:
             pytest.skip(f"{binary} not on PATH")
+
+
+def skip_unless_real_claude_agent_can_start() -> None:
+    """Skip the calling test unless ``real_claude_agent`` can start the pinned ``claude``."""
+    skip_unless_pinned_claude()
+    skip_unless_mngr_agent_can_start()
+
+
+def skip_unless_real_codex_agent_can_start() -> None:
+    """Skip the calling test unless ``real_codex_agent`` can start the pinned ``codex``."""
+    skip_unless_pinned_codex()
+    skip_unless_mngr_agent_can_start()
 
 
 def prepare_isolated_mngr_host_dir(host_dir: Path) -> None:
@@ -378,12 +480,44 @@ def prepare_isolated_mngr_host_dir(host_dir: Path) -> None:
     (profile_dir / "tmux_onboarding_shown").write_text("")
 
 
-_REAL_CLAUDE_CREATE_TIMEOUT_SECONDS: Final[float] = 300.0
+_REAL_AGENT_CREATE_TIMEOUT_SECONDS: Final[float] = 300.0
 
 
 def environment_without_own_agent_identity() -> dict[str, str]:
     """This process's environment without the conftest's own-agent identity, which would make mngr act as that agent."""
     return {key: value for key, value in os.environ.items() if not key.startswith("MNGR_AGENT_")}
+
+
+def run_mngr_in(project_dir: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run the ``mngr`` CLI in ``project_dir`` as no agent of its own, capturing its output."""
+    return subprocess.run(
+        ["mngr", *args],
+        cwd=project_dir,
+        env=environment_without_own_agent_identity(),
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+
+
+def published_agent_state(project_dir: Path, agent_name: str) -> str:
+    """The lifecycle state ``mngr list`` publishes for the local agent ``agent_name``."""
+    listing = run_mngr_in(project_dir, "list", "--provider", "local", "--format", "json")
+    assert listing.returncode == 0, f"mngr list failed:\n{listing.stdout}\n{listing.stderr}"
+    (agent,) = [agent for agent in json.loads(listing.stdout)["agents"] if agent["name"] == agent_name]
+    return agent["state"]
+
+
+def wait_for_published_agent_state(project_dir: Path, agent_name: str, is_wanted: Callable[[str], bool]) -> str:
+    """Poll the agent's published state until ``is_wanted`` accepts it; return the last state read either way."""
+    states_read: list[str] = []
+
+    def _is_wanted_state_read() -> bool:
+        states_read.append(published_agent_state(project_dir, agent_name))
+        return is_wanted(states_read[-1])
+
+    poll_until(_is_wanted_state_read, timeout=60)
+    return states_read[-1]
 
 
 @contextmanager
@@ -454,17 +588,19 @@ def prepare_stand_in_claude_profile(host_dir: Path, api: StandInAnthropicApi, ap
 
 
 @contextmanager
-def real_claude_agent(project_dir: Path, log_path: Path, agent_name: str) -> Generator[AgentInfo, None, None]:
-    """A Claude agent ``mngr create`` starts in ``project_dir``, destroyed on exit; mngr's output goes to ``log_path``."""
+def _real_mngr_agent(
+    agent_type: str, project_dir: Path, log_path: Path, agent_name: str
+) -> Generator[AgentInfo, None, None]:
+    """An agent of ``agent_type`` ``mngr create`` starts in ``project_dir``, destroyed on exit; mngr's output goes to ``log_path``."""
     try:
         with open(log_path, "ab") as log:
             created = subprocess.run(
-                ["mngr", "create", agent_name, "--type", "claude", "--no-connect", "--transfer", "none", "--yes"],
+                ["mngr", "create", agent_name, "--type", agent_type, "--no-connect", "--transfer", "none", "--yes"],
                 cwd=project_dir,
                 env=environment_without_own_agent_identity(),
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                timeout=_REAL_CLAUDE_CREATE_TIMEOUT_SECONDS,
+                timeout=_REAL_AGENT_CREATE_TIMEOUT_SECONDS,
             )
         assert created.returncode == 0, f"mngr create failed:\n{log_path.read_text()[-4000:]}"
         (agent,) = [candidate for candidate in discover_agents() if candidate.name == agent_name]
@@ -479,6 +615,13 @@ def real_claude_agent(project_dir: Path, log_path: Path, agent_name: str) -> Gen
                 stderr=subprocess.STDOUT,
                 timeout=120,
             )
+
+
+@contextmanager
+def real_claude_agent(project_dir: Path, log_path: Path, agent_name: str) -> Generator[AgentInfo, None, None]:
+    """A Claude agent ``mngr create`` starts in ``project_dir``, destroyed on exit; mngr's output goes to ``log_path``."""
+    with _real_mngr_agent("claude", project_dir, log_path, agent_name) as agent:
+        yield agent
 
 
 @contextmanager
@@ -506,6 +649,96 @@ def stand_in_real_claude_agent(
     ):
         prepare_stand_in_claude_profile(Path(os.environ["MNGR_HOST_DIR"]), api, api_key)
         with real_claude_agent(project_dir, mngr_log_path, agent_name) as agent:
+            yield api, agent
+
+
+def last_user_message_text(body: dict[str, Any]) -> str:
+    """The latest ``user`` message of a stand-in request, as JSON; a ``system`` message carrying hook output can
+    follow it."""
+    user_messages = [message for message in body.get("messages") or [] if message.get("role") == "user"]
+    return json.dumps(user_messages[-1]) if user_messages else ""
+
+
+@contextmanager
+def chat_state_over(agent: AgentInfo) -> Generator[tuple[ChatAppState, AgentManager], None, None]:
+    """A chat app state whose manager tracks only ``agent``, shut down on exit."""
+    manager = AgentManager.build(WebSocketBroadcaster())
+    seed_agent_state(manager, agent.id, name=agent.name, labels=agent.labels, harness=agent.harness)
+    state = build_test_state(agent_manager=manager)
+    try:
+        yield state, manager
+    finally:
+        state.shutdown()
+
+
+def send_to_real_agent(manager: AgentManager, agent: AgentInfo, text: str) -> None:
+    """Send ``text`` to ``agent`` through mngr; the send must be delivered."""
+    result = manager.send_message_to_agent(AgentId(agent.id), text)
+    assert isinstance(result, SendDelivery), f"mngr could not deliver {text!r}: {result}"
+
+
+# The provider id the stand-in codex profile defines; codex reserves ``openai``, ``ollama`` and ``lmstudio``.
+_STAND_IN_CODEX_PROVIDER_ID: Final[str] = "mngr_stand_in"
+# The variable the stand-in provider's ``env_key`` names, which holds the key codex sends the stand-in.
+STAND_IN_CODEX_API_KEY_ENV_VAR: Final[str] = "MNGR_STAND_IN_OPENAI_API_KEY"
+
+
+def prepare_stand_in_codex_profile(host_dir: Path, api: StandInOpenAiResponsesApi, api_key: str) -> None:
+    """An isolated mngr profile whose codex agents start without dialogs and talk to ``api``.
+
+    codex reads a custom model provider only from the agent's own ``CODEX_HOME`` config (a project's
+    ``.codex/config.toml`` ignores ``model_providers``), which mngr writes from ``config_overrides``. The provider's
+    ``env_key`` names a variable codex reads from the daemon's environment; the agent type's ``env``
+    puts it in the agent's env file, which the daemon's window sources on every launch, a relaunch included.
+    """
+    prepare_isolated_mngr_host_dir(host_dir)
+    with (host_dir / "profiles" / "isolated" / "settings.toml").open("a") as settings:
+        settings.write(
+            "\n[agent_types.codex]\nauto_dismiss_dialogs_at_startup = true\n"
+            f'env = ["{STAND_IN_CODEX_API_KEY_ENV_VAR}={api_key}"]\n'
+            f'\n[agent_types.codex.config_overrides]\nmodel_provider = "{_STAND_IN_CODEX_PROVIDER_ID}"\n'
+            f"\n[agent_types.codex.config_overrides.model_providers.{_STAND_IN_CODEX_PROVIDER_ID}]\n"
+            'name = "Stand-in OpenAI"\n'
+            f'base_url = "{api.base_url}"\n'
+            f'env_key = "{STAND_IN_CODEX_API_KEY_ENV_VAR}"\n'
+            'wire_api = "responses"\n'
+        )
+
+
+@contextmanager
+def real_codex_agent(project_dir: Path, log_path: Path, agent_name: str) -> Generator[AgentInfo, None, None]:
+    """A codex agent ``mngr create`` starts in ``project_dir``, destroyed on exit; mngr's output goes to ``log_path``."""
+    with _real_mngr_agent("codex", project_dir, log_path, agent_name) as agent:
+        yield agent
+
+
+@contextmanager
+def stand_in_real_codex_agent(
+    project_dir: Path,
+    mngr_log_path: Path,
+    agent_name: str,
+    reply_for: Callable[[dict[str, Any]], str],
+    api_key: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[tuple[StandInOpenAiResponsesApi, AgentInfo], None, None]:
+    """A ``real_codex_agent`` in a fresh git project at ``project_dir``, talking to a ``StandInOpenAiResponsesApi``.
+
+    Skips the calling test unless the agent can start. Yields the stand-in, whose ``captured`` requests stay readable
+    after the block, and the agent.
+    """
+    skip_unless_real_codex_agent_can_start()
+    make_git_project(project_dir)
+    # The user's codex home: mngr records its trust of the project in this home's config.toml and links each
+    # agent's auth.json to this home's, so it must not be the developer's own ~/.codex.
+    user_codex_home = project_dir.parent / "user-codex-home"
+    user_codex_home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(user_codex_home))
+    with (
+        StandInOpenAiResponsesApi(reply_for=reply_for) as api,
+        private_tmux_server(monkeypatch),
+    ):
+        prepare_stand_in_codex_profile(Path(os.environ["MNGR_HOST_DIR"]), api, api_key)
+        with real_codex_agent(project_dir, mngr_log_path, agent_name) as agent:
             yield api, agent
 
 
@@ -1587,6 +1820,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             is_resending_after_sign_in=False,
             is_busy=False,
             background_tasks=(),
+            is_interrupted=False,
         ),
         last_messaged_at=last_messaged_at,
     )

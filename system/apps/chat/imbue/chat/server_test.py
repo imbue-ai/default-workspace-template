@@ -1276,6 +1276,23 @@ def test_a_watcher_released_while_it_starts_is_stopped_once_after_its_start() ->
         state.shutdown()
 
 
+def test_get_events_says_when_part_of_the_chats_history_was_deleted(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """The page can only explain a chat that shows less than it had if the read says so."""
+    claude_config_dir = tmp_path / "claude_config"
+    agent_state_dir = _track_claude_agent(app, "agent-123", "test-agent", claude_config_dir)
+    (claude_config_dir / "projects").mkdir(parents=True)
+    (agent_state_dir / "claude_session_id_history").write_text("deleted-session\n")
+    raw_copy = agent_state_dir / "logs" / "claude_transcript" / "events.jsonl"
+    raw_copy.parent.mkdir(parents=True)
+    raw_copy.write_text(json.dumps({"type": "user", "sessionId": "deleted-session"}) + "\n")
+
+    data = client.get("/api/chats/agent-123/events").get_json()
+    assert data["events"] == []
+    assert data["history_missing"] is True
+
+
 def test_get_events_caps_initial_load_to_tail(client: FlaskClient, app: Flask, tmp_path: Path) -> None:
     """The no-`before` events response is capped to the most recent N events,
     and older events remain reachable via the `before` backfill branch."""
@@ -1756,6 +1773,32 @@ def test_send_message_to_a_stopped_file_agent_marks_it_alive() -> None:
     assert tracked is not None and tracked.state == "WAITING"
 
 
+def test_a_message_delivered_to_an_interrupted_agent_ends_its_interrupted_state() -> None:
+    """A chat whose process died mid-turn reads interrupted until a message reaches its agent, Resume's or any other."""
+    agent_id = "agent-00000000000000000000000000000004"
+    agent_info = AgentInfo(
+        id=agent_id,
+        name="interrupted-agent",
+        state="DONE",
+        agent_state_dir=Path("/tmp/test"),
+        claude_config_dir=Path("/tmp/.claude"),
+    )
+    messenger = RecordingMngrMessenger()
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    manager.note_agent_list_known()
+    seed_agent_state(manager, agent_id, name="interrupted-agent", state="DONE")
+    manager._interrupted_agent_ids.add(agent_id)
+    client = create_application(build_test_state(agent_manager=manager)).test_client()
+    with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
+        response = client.post(
+            f"/api/chats/{agent_id}/message", json={"message": "Please continue where you left off."}
+        )
+
+    assert response.status_code == 200
+    assert messenger.sent == [(agent_id, "Please continue where you left off.")]
+    assert agent_id not in manager._interrupted_agent_ids
+
+
 def test_a_send_into_a_stopped_room_appends_and_leaves_the_room_stopped(tmp_path: Path) -> None:
     """A room's send appends to its transcript and starts nothing (the multiplayer spec, section 11): the room
     keeps reading as stopped, and its reader is revived by ``mngr message``, the start verb, or boot, not by a page."""
@@ -1979,9 +2022,8 @@ def test_send_message_codex_routes_through_the_ledger(tmp_path: Path) -> None:
 def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: Path) -> None:
     """No live ledger and a failed revive surface an explicit, retryable not-ready error.
 
-    A NOT_READY send first tries to revive the agent through the same start path the
-    start endpoint uses; when even that fails (here: mngr cannot start it), the honest
-    503 stands."""
+    A NOT_READY send first tries to revive the agent the way ``mngr message`` does; when
+    even that fails (here: mngr cannot start it), the honest 503 stands."""
     agent_id = "codex-agent-2"
     agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
     client = _codex_client(agent_info)
@@ -1993,7 +2035,7 @@ def test_send_message_codex_returns_503_when_the_daemon_is_not_ready(tmp_path: P
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", failing_start),
+        patch("imbue.chat.server.start_agent_for_send", failing_start),
         patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(None)),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi"})
@@ -2018,7 +2060,7 @@ def test_send_message_codex_revives_a_stopped_agent_then_sends(tmp_path: Path) -
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
     ):
         response = client.post(f"/api/chats/{agent_id}/message", json={"message": "hi", "message_id": "m9"})
@@ -2051,7 +2093,7 @@ def test_a_codex_send_with_no_live_connection_reads_as_connecting_while_it_reviv
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", fake_start),
+        patch("imbue.chat.server.start_agent_for_send", fake_start),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "ensure_live", record_connecting_at_connect),
     ):
@@ -2072,7 +2114,7 @@ def test_revive_and_retry_send_gives_up_after_the_budget(tmp_path: Path, agent_m
     sleeps: list[float] = []
     request_body = SendMessageRequest(message="hi", message_id="m10")
 
-    with patch("imbue.chat.server.start_agent", lambda name: None):
+    with patch("imbue.chat.server.start_agent_for_send", lambda name: None):
         outcome = _revive_and_retry_send(
             agent_info, agent_manager, session, request_body, "m10", sleep=sleeps.append, budget_seconds=0.0
         )
@@ -2089,7 +2131,7 @@ def test_revive_and_retry_send_keeps_the_senders_choice_on_repeating_it(
     request_body = SendMessageRequest(message="hi", message_id="m11", is_single_send=is_single_send)
 
     with (
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(session, "send", return_value=SendOutcome.OK) as mock_send,
     ):
         outcome = _revive_and_retry_send(agent_info, agent_manager, session, request_body, "m11", sleep=lambda _: None)
@@ -2106,7 +2148,7 @@ def test_a_send_delivered_by_a_second_send_on_the_revive_path_is_noted_on_its_ch
 
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
-        patch("imbue.chat.server.start_agent", lambda name: None),
+        patch("imbue.chat.server.start_agent_for_send", lambda name: None),
         patch.object(AgentManager, "get_or_create_session", return_value=session),
         patch.object(session, "is_starting_up", return_value=False),
         patch.object(session, "send", side_effect=[SendOutcome.NOT_READY, SendOutcome.RESENT]),
@@ -3661,19 +3703,21 @@ class _TestClientHttp(update_runtime.HttpClient):
 
 def test_update_selfs_agent_restarts_restart_only_the_idle_chats_this_app_lists(tmp_path: Path) -> None:
     """update-self's restart pass, run against this app: it restarts the idle chat, leaves the busy ones and
-    the switching one running and says why, and skips its own chat, a stopped chat and a room.
+    the switching one running and says why, and skips its own chat, a stopped chat, an interrupted chat and a room.
 
     The pass is standard-library only and reads this app's chat list and interrupt answers from its
     own copies of their wire names, so this is what fails when the two drift apart. With the update's agent
     upgrade off it asks no restart to upgrade an agent's files, so each is the plain restart."""
     app, _log_path = _recording_app(tmp_path)
     manager: AgentManager = state_of(app).agent_manager
-    own, idle, working, backgrounded, stopped, room = (f"agent-{uuid4().hex}" for _ in range(6))
+    own, idle, working, backgrounded, stopped, interrupted, room = (f"agent-{uuid4().hex}" for _ in range(7))
     _register_agent(app, own, "Chat-own", "WAITING")
     _register_agent(app, idle, "Chat-idle", "WAITING")
     _register_agent(app, working, "Chat-working", "RUNNING")
     _register_agent(app, backgrounded, "Chat-backgrounded", BACKGROUND_LIFECYCLE_STATE)
     _register_agent(app, stopped, "Chat-stopped", "STOPPED")
+    _register_agent(app, interrupted, "Chat-interrupted", "DONE")
+    manager._interrupted_agent_ids.add(interrupted)
     seed_agent_state(manager, room, name="Lounge", harness=HarnessType.ROOM)
     switching, _successor = _converging_claude_chat(app, tmp_path, HandoffPhase.SUMMARIZING)
     workspace = tmp_path / "workspace"
@@ -5859,11 +5903,10 @@ def test_start_unknown_agent_returns_404(client: FlaskClient) -> None:
 
 
 def test_start_invokes_in_process_start_with_agent_name(client: FlaskClient, app: Flask) -> None:
-    """The endpoint delegates to the in-process ``start_agent`` keyed by name.
+    """The endpoint delegates to the in-process additive ``start_agent`` keyed by name.
 
-    Opening a terminal must go through the same in-process mngr start path that
-    messaging an agent uses, so the two cannot diverge. The endpoint therefore
-    calls ``start_agent(<name>)`` rather than shelling out to ``mngr start``.
+    It calls ``start_agent(<name>)`` in this process, so mngr's config, env and cwd apply as
+    they do to every other in-process mngr call here, rather than shelling out to ``mngr start``.
     """
     _register_agent(app, "agent-running", "running-agent", "RUNNING")
 

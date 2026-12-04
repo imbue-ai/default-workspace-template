@@ -55,6 +55,8 @@ SELF_RESTART_LOG_NAME = "helper.log"
 # answers). A ``system/apps/chat`` server test runs ``restart_idle_agents`` against the real app, so
 # it fails when these drift from it.
 STOPPED_CHAT_STATUS = "stopped"
+# A chat whose agent died mid-turn and has not been resumed; a restart would drop its offer to resume.
+INTERRUPTED_CHAT_STATUS = "interrupted"
 ROOM_CHAT_KIND = "room"
 ACTIVE_AGENT_FIELD = "active_agent"
 INTERRUPT_IF_IDLE_REQUEST: Mapping[str, object] = {"only_if_idle": True}
@@ -250,7 +252,7 @@ def restart_idle_agents(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> RestartReport:
-    """Restart each idle chat but the pass's, its worker's and rooms, with ``is_only_out_of_date`` only out-of-date ones; the report."""
+    """Restart each idle chat but the pass's, its worker's, rooms and interrupted ones, with ``is_only_out_of_date`` only out-of-date ones; the report."""
     report: RestartReport = {
         "restarted": [],
         "left_running": [],
@@ -266,7 +268,7 @@ def restart_idle_agents(
         for chat in chats
         if chat.chat_id != own_chat_id
         and chat.name != UPDATE_WORKER_NAME
-        and chat.status != STOPPED_CHAT_STATUS
+        and chat.status not in (STOPPED_CHAT_STATUS, INTERRUPTED_CHAT_STATUS)
         and chat.kind != ROOM_CHAT_KIND
         and chat.chat_id not in started_after_landing
     ]
