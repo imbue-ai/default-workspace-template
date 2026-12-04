@@ -1,1 +1,1 @@
-`uv.lock` records the chat app's new dependency on the `ai-integration` library; no other package moves.
+`uv.lock` records the chat app's new dependency on the `ai-integration` library; no other package moves. `AGENTS.md` lists `system/libs/ai_integration` among the shared libraries that take the careful flow for critical apps.
