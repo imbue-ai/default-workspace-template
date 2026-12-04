@@ -1493,24 +1493,17 @@ class _CreationSettlement(MutableModel):
 
 
 class _RunningRecurrenceCall(FrozenModel):
-    """A call of ``new_recurrence`` that this process runs."""
+    """A call of ``new_recurrence`` that this process runs, or has answered ``started`` and not finished writing."""
 
     model_config = {"arbitrary_types_allowed": True}
 
     request_id: str = Field(description="The caller's id for the call, by which a repeat of it is known")
     answer: Future[RecurrenceAnswer] = Field(description="Where the call's answer lands, for every caller of it")
-    unwritten_entry: RecurringChatEntry | None = Field(
+    left_to_finish: RecurringChatEntry | UnfinishedCommit | None = Field(
         default=None,
         description=(
-            "The key's entry a started call could not write at its close, which the key's next call writes first; "
-            "None while the call runs"
-        ),
-    )
-    unfinished_commit: UnfinishedCommit | None = Field(
-        default=None,
-        description=(
-            "The commit of a started call that could not write the record, which the key's next call finishes "
-            "first; None while the call runs"
+            "What a started call could not write, which the key's next call finishes first: the key's entry its "
+            "close could not write, or the commit that could not write the record; None while the call runs"
         ),
     )
 
@@ -4584,7 +4577,7 @@ class AgentManager:
         with self._lock:
             running = self._recurrence_calls_by_key[key]
             self._recurrence_calls_by_key[key] = _RunningRecurrenceCall(
-                request_id=running.request_id, answer=running.answer, unfinished_commit=unfinished
+                request_id=running.request_id, answer=running.answer, left_to_finish=unfinished
             )
         running.answer.set_result(unfinished.started)
 
@@ -4606,7 +4599,7 @@ class AgentManager:
                 e,
             )
             self._recurrence_calls_by_key[key] = _RunningRecurrenceCall(
-                request_id=running.request_id, answer=running.answer, unwritten_entry=entry
+                request_id=running.request_id, answer=running.answer, left_to_finish=entry
             )
         else:
             del self._recurrence_calls_by_key[key]
@@ -4945,10 +4938,8 @@ class AgentManager:
             )
         with self._lock:
             running = self._recurrence_calls_by_key.get(key)
-            unfinished = (
-                running.unfinished_commit if running is not None and running.request_id != call.request_id else None
-            )
-        if unfinished is not None and not self._recurrence_runner().finish_commit(unfinished):
+            left = running.left_to_finish if running is not None and running.request_id != call.request_id else None
+        if isinstance(left, UnfinishedCommit) and not self._recurrence_runner().finish_commit(left):
             return RecurrenceRefused(
                 reason=RecurrenceRefusalReason.CONVERGING,
                 detail=f"The last recurrence of the recurring chat {key} started, and its commit is not finished",
@@ -5406,9 +5397,10 @@ class AgentManager:
         running = self._recurrence_calls_by_key.get(key)
         if running is not None and running.request_id == call.request_id:
             return _RecurrenceAdmission(answer=running.answer, chat_id_to_create=None)
-        if running is not None and running.unwritten_entry is not None:
+        unwritten_entry = running.left_to_finish if running is not None else None
+        if isinstance(unwritten_entry, RecurringChatEntry):
             try:
-                recurring_chats = recurring_chats.with_entry(key, running.unwritten_entry)
+                recurring_chats = recurring_chats.with_entry(key, unwritten_entry)
                 self._write_recurring_chats_locked(recurring_chats)
             except RecurringChatsError as e:
                 _loguru_logger.warning("Recurring chat {}: the last call's close is still not written: {}", key, e)
@@ -6161,7 +6153,7 @@ class AgentManager:
         if key is None:
             return
         running = self._recurrence_calls_by_key.get(key)
-        if running is not None and running.unwritten_entry is None and running.unfinished_commit is None:
+        if running is not None and running.left_to_finish is None:
             return
         self._recurrence_calls_by_key.pop(key, None)
         self._stuck_recurrence_undos_by_key.pop(key, None)
