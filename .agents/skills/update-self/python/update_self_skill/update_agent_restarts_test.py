@@ -734,3 +734,44 @@ def test_a_self_restart_leaves_the_chat_alone_once_it_runs_another_recurrence(
     assert fake_chat_app.interrupts == []
     assert recording_messengers.calls() == []
     assert rc == 0
+
+
+def test_a_self_restart_restarts_its_own_lead_while_the_chat_runs_its_recurrence(
+    fake_chat_app: FakeChatAppServer, recording_messengers: RecordingMessengers
+) -> None:
+    workspace = fake_chat_app.workspace
+    recording_messengers.install_message_chat(workspace)
+    note_dir = workspace / update_agent_restarts.SELF_RESTART_DIR_REL
+    note_dir.mkdir(parents=True)
+    (note_dir / update_agent_restarts.SELF_RESTART_NOTE_NAME).write_text("the note")
+    fake_chat_app.answers = [
+        (
+            200,
+            {
+                "chats": [
+                    _chat(
+                        _OWN_CHAT,
+                        "Updates",
+                        "idle",
+                        agent_id="agent-lead",
+                        recurrence_id="recurrence-agent-lead",
+                    )
+                ]
+            },
+        )
+    ]
+
+    rc = update_agent_restarts.restart_self_when_idle(
+        repo_root=workspace,
+        chat_id=_OWN_CHAT,
+        http=update_runtime.HttpClient(),
+        runner=update_runtime.Runner(),
+        is_agent_files_upgrade_asked=True,
+        recurrence_id="recurrence-agent-lead",
+        monotonic=_FakeClock(0.0),
+        sleep=lambda _: None,
+    )
+
+    assert rc == 0
+    assert fake_chat_app.interrupts == [(_OWN_CHAT, _ONLY_IF_IDLE_UPGRADING_FILES)]
+    assert [call["text"] for call in recording_messengers.calls()] == ["the note"]
