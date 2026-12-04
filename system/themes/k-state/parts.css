@@ -1,0 +1,359 @@
+/* The K-State, part by part: ink outlines, pill buttons that sit on a hard shadow and press down into it,
+   uppercase Jost labels with wide tracking, and the site's pastel panels for whatever is chosen. */
+
+::selection {
+  background: var(--theme-lilac);
+  color: var(--theme-ink);
+}
+code,
+pre,
+kbd {
+  font-family: var(--font-mono);
+}
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+/* Windows: a cream card with a two-pixel ink outline on a hard ink shadow; a window in the background drops
+   to a lilac shadow, as the site's resting cards do. */
+[data-part="window-frame"] {
+  border: var(--theme-outline);
+  background: transparent;
+}
+[data-part="window"][data-focused="false"] {
+  --desk-window-shadow: 6px 6px 0 var(--theme-lilac-2);
+}
+
+/* The title bar: the site's header, cream with an ink rule under it; the focused window's title bar is peach. */
+[data-part="title-bar"] {
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: var(--theme-outline);
+  background: var(--theme-paper);
+}
+[data-part="title-bar"][data-focused="true"] {
+  background: var(--theme-peach);
+}
+[data-part="window-title"] {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--theme-ink);
+  opacity: 1;
+  padding-right: 6px;
+}
+[data-part="title-bar"][data-focused="false"] [data-part="window-title"] {
+  color: var(--c-text-faint);
+}
+
+/* Window controls: outlined circles. Close, minimize, and maximize are filled coral, butter, and mint, the
+   three dots on the site's cards; the window's own actions are bare ink glyphs. */
+[data-part="window-control"] {
+  border-radius: 999px;
+  color: var(--theme-ink);
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+[data-part="window-control"]:is([data-control="close"], [data-control="minimize"], [data-control="maximize"], [data-control="restore"]) {
+  width: var(--desk-window-control-size);
+  height: var(--desk-window-control-size);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: var(--theme-outline);
+  box-shadow: 2px 2px 0 var(--theme-ink);
+}
+[data-part="window-control"]:is([data-control="close"], [data-control="minimize"], [data-control="maximize"], [data-control="restore"]) > * {
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  transition: opacity var(--dur-fast) ease;
+}
+[data-part="title-bar"]:hover [data-part="window-control"] > * {
+  opacity: 1;
+}
+[data-part="window-control"][data-control="close"] {
+  background: var(--theme-coral);
+}
+[data-part="window-control"][data-control="minimize"] {
+  background: var(--theme-butter-2);
+}
+[data-part="window-control"]:is([data-control="maximize"], [data-control="restore"]) {
+  background: var(--theme-mint-2);
+}
+[data-part="title-bar"][data-focused="false"] [data-part="window-control"]:is([data-control="close"], [data-control="minimize"], [data-control="maximize"], [data-control="restore"]) {
+  background: var(--theme-card);
+  box-shadow: none;
+}
+[data-part="window-control"]:is([data-control="close"], [data-control="minimize"], [data-control="maximize"], [data-control="restore"]):active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+[data-part="window-control"]:is([data-control="refresh"], [data-control="menu"], [data-control="app-chat"], [data-control="share"]):hover {
+  background: rgb(32 33 36 / 0.08);
+}
+
+/* Push buttons: pills with an ink outline on a hard ink shadow; the label in uppercase Jost. Hovering lifts
+   the pill off its shadow a little, pressing pushes it flat. Primary is the site's orange, secondary cream. */
+[data-part="button"] {
+  border-width: 2px;
+  border-style: solid;
+  border-color: var(--theme-ink);
+  border-radius: 999px;
+  background: var(--theme-card);
+  color: var(--theme-ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 3px 3px 0 var(--theme-ink);
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease, background-color var(--dur-fast) ease;
+}
+[data-part="button"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: var(--theme-ink);
+  background: var(--theme-butter);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--theme-ink);
+}
+[data-part="button"]:not(:disabled):not([aria-disabled="true"]):active {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--theme-ink);
+}
+[data-part="button"]:is(:disabled, [aria-disabled="true"]) {
+  box-shadow: none;
+  opacity: 0.5;
+}
+[data-part="button"][data-variant="primary"],
+[data-part="button"][data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--theme-orange);
+  color: var(--theme-ink);
+}
+[data-part="button"][data-variant="destructive"],
+[data-part="button"][data-variant="destructive"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--theme-coral);
+  color: var(--theme-ink);
+}
+[data-part="button"]:is([data-variant="inverse"], [data-variant="stop"]),
+[data-part="button"]:is([data-variant="inverse"], [data-variant="stop"]):not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--theme-ink);
+  color: var(--theme-paper);
+}
+/* Quiet buttons and icon buttons carry no outline or shadow; they tint on hover. */
+[data-part="button"]:is([data-variant="ghost"], [data-variant="ghost-destructive"], [data-variant="ghost-inverse"]),
+[data-part="button"][data-shape="icon"] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  letter-spacing: 0.04em;
+}
+[data-part="button"]:is([data-variant="ghost"], [data-variant="ghost-destructive"], [data-variant="ghost-inverse"]):not(:disabled):not([aria-disabled="true"]):hover,
+[data-part="button"][data-shape="icon"]:not(:disabled):not([aria-disabled="true"]):hover {
+  border-color: transparent;
+  background: var(--c-fill-hover);
+  transform: none;
+  box-shadow: none;
+}
+[data-part="button"]:is([data-variant="ghost"], [data-variant="ghost-destructive"], [data-variant="ghost-inverse"]):not(:disabled):not([aria-disabled="true"]):active,
+[data-part="button"][data-shape="icon"]:not(:disabled):not([aria-disabled="true"]):active {
+  transform: none;
+  background: var(--c-fill-active);
+}
+[data-part="button"][data-variant="ghost-destructive"] {
+  color: var(--c-danger);
+}
+[data-part="button"][data-variant="ghost-inverse"] {
+  color: #ffffff;
+}
+[data-part="button"][data-variant="ghost-inverse"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: rgb(255 255 255 / 0.15);
+}
+[data-part="button"][data-shape="icon"][aria-pressed="true"],
+[data-part="button"][data-shape="icon"][aria-pressed="true"]:not(:disabled):not([aria-disabled="true"]):hover {
+  background: var(--theme-lilac);
+  color: var(--theme-ink);
+}
+
+/* Fields: cream with an ink outline; focus adds the purple ring. */
+[data-part="field"],
+[data-part="select"],
+input[type="text"],
+input[type="search"],
+input[type="email"],
+input[type="url"],
+input[type="password"],
+input[type="number"],
+textarea,
+select {
+  border: var(--theme-outline);
+  border-radius: var(--radius-md);
+  background: var(--theme-card);
+  color: var(--theme-ink);
+}
+select,
+[data-part="select"] {
+  padding-left: 10px;
+}
+[data-part="field"]:focus-within,
+[data-part="select"]:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--theme-lilac-2);
+  outline-offset: 1px;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--theme-purple);
+}
+
+/* Menus: a cream card with an ink outline and hard shadow; the row under the pointer turns butter. */
+[data-part="menu"] {
+  border: var(--theme-outline);
+  border-radius: var(--radius-lg);
+  background: var(--theme-card);
+  box-shadow: 4px 4px 0 var(--theme-ink);
+  padding: 4px;
+}
+[data-part="menu-item"] {
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+[data-part="menu-item"]:not([aria-disabled="true"]):is(:hover, [data-highlighted="true"]) {
+  background: var(--theme-butter);
+  color: var(--theme-ink);
+}
+[data-part="menu-separator"] {
+  background: var(--c-border);
+}
+
+/* Dialogs: the site's big cards, outlined in ink on a hard shadow, the title in Jost. */
+[data-part="dialog"] {
+  border: var(--theme-outline);
+  border-radius: var(--radius-xl);
+  background: var(--theme-card);
+  box-shadow: 8px 8px 0 var(--theme-ink);
+}
+[data-part="dialog-title"] {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+[data-part="tooltip"] {
+  border-radius: var(--radius-sm);
+  background: var(--theme-ink);
+  color: var(--theme-paper);
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+/* Badges: the site's mono pills. */
+[data-part="badge"] {
+  border: 1.5px solid var(--theme-ink);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.06em;
+}
+
+/* The taskbar: the site's header bar, cream above an ink rule; the window you are in is an orange pill. */
+[data-part="taskbar"] {
+  border-top: var(--theme-outline);
+  background: var(--theme-paper);
+}
+[data-part="taskbar-entry"] {
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+[data-part="taskbar-entry"]:hover {
+  background: var(--theme-butter);
+}
+[data-part="taskbar-entry"][data-focused="true"] {
+  border-color: var(--theme-ink);
+  background: var(--theme-peach);
+  box-shadow: 2px 2px 0 var(--theme-ink);
+}
+/* The launcher is one pill: the field inside it drops its own outline. */
+[data-part="launcher-field"] input,
+[data-part="launcher-field"] textarea {
+  border: none;
+  background: transparent;
+  outline: none;
+}
+[data-part="launcher-field"] {
+  border: var(--theme-outline);
+  border-radius: 999px;
+  background: var(--theme-card);
+  box-shadow: 3px 3px 0 var(--theme-ink);
+}
+
+/* Desktop icon names: ink Jost on the pastel wallpaper, with a cream halo so they read over any colour. */
+[data-part="shortcut-label"] > * {
+  color: var(--theme-ink);
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: none;
+}
+
+/* Lists: the current row in lilac, with an ink edge down its left. */
+[data-part="list-row"] {
+  border-radius: var(--radius-sm);
+}
+[data-part="list-row"][aria-current="true"] {
+  background: var(--theme-lilac);
+  color: var(--theme-ink);
+  box-shadow: inset 3px 0 0 var(--theme-ink);
+}
+
+/* Tiles: the site's cards, cream with an ink outline on a hard shadow, lifting on hover; a chosen one is mint. */
+[data-part="tile"] {
+  border: var(--theme-outline);
+  border-radius: var(--radius-lg);
+  background: var(--theme-card);
+  box-shadow: 4px 4px 0 var(--theme-ink);
+  transition: transform var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+[data-part="tile"]:not([aria-disabled="true"]):hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 var(--theme-ink);
+}
+[data-part="tile"][aria-pressed="true"] {
+  background: var(--theme-mint);
+}
+
+/* The desktop character keeps its squash-and-stretch, drawn the way the icons are: a two-pixel ink outline
+   (kept two pixels at any size) on a hard ink shadow offset down and right. */
+[data-character-path] {
+  stroke: var(--theme-ink);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+/* The shadow goes on the whole drawing: the browser draws a CSS shadow on an SVG drawing, not on a shape inside it. */
+[data-part="avatar"][data-avatar-kind="character"] {
+  filter: drop-shadow(3px 3px 0 var(--theme-ink));
+}
+
+/* The taskbar's words in the brand's display face, set like the desktop icon names: ink Jost, bold. */
+[data-part="taskbar-entry"],
+[data-part="taskbar-entry"] *,
+[data-part="launcher-field"],
+[data-part="launcher-field"] input,
+[data-part="launcher-field"] textarea,
+[data-part="launcher-field"] input::placeholder,
+[data-part="launcher-field"] textarea::placeholder {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+[data-part="taskbar-entry"] *,
+[data-part="launcher-field"] input::placeholder,
+[data-part="launcher-field"] textarea::placeholder {
+  color: var(--theme-ink);
+}
+
