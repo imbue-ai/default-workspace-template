@@ -1812,20 +1812,22 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     endpoint directly (curl, scripted use, etc.).
 
     A recurrence call on the chat is refused as converging from the check for a
-    switch in flight until the restart, and any resend, has ended.
+    switch in flight until the restart, and any resend, has ended. The agent is
+    looked up after that check, so a switch that finished before it cannot have
+    the agent it retired restarted.
     """
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
     _wait_for_landed_switch(chat_id)
     with get_state().agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
         if switch is not None:
             return _converging_response(switch)
-        return _interrupt_agent(chat_id, agent_info)
+        return _interrupt_agent(chat_id)
 
 
-def _interrupt_agent(chat_id: str, agent_info: AgentInfo) -> Response:
+def _interrupt_agent(chat_id: str) -> Response:
     """The interrupt of a chat no switch is moving, its restart registered as in flight."""
+    agent_info = _find_active_agent(chat_id)
+    if agent_info is None:
+        return _chat_not_found_response(chat_id)
     if agent_info.labels.get("is_primary") == "true":
         return error_response(
             f"Refusing to interrupt agent '{agent_info.name}': it carries "
