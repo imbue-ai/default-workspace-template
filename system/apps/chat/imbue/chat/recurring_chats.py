@@ -1,4 +1,4 @@
-"""The recurring chats' pointer file: which chat each key names, and the call in flight on it (spec section 11.1).
+"""The recurring chats' pointer file: which chat each key names, and the call in flight on it.
 
 A recurring chat is an ordinary chat that a key in this file points at; everything about it that an ordinary chat
 does not have lives here, in ``data/.apps/chat/recurring_chats.json`` beside the main chat's pointer.
@@ -44,7 +44,7 @@ class InvalidRecurringChatKeyError(ChatAppError, ValueError):
 
 
 class RecurringChatKey(str):
-    """The name by which a program knows its recurring chat (spec section 4.3); it goes unescaped in a route's path."""
+    """The name by which a program knows its recurring chat; it goes unescaped in a route's path."""
 
     def __new__(cls, value: str) -> Self:
         if not RECURRING_CHAT_KEY_PATTERN.fullmatch(value):
@@ -110,7 +110,7 @@ class RecurrenceRecipe(FrozenModel):
     labels: dict[str, str] = Field(description="The labels the agent carries beside the ones the chat app sets")
 
 
-# What a call in flight carried in builds of this branch before its release, and nothing read.
+# What a call in flight carried in development builds before any release, which nothing reads.
 _FIELDS_NOTHING_READS: Final[frozenset[str]] = frozenset(("interrupt", "account"))
 
 
@@ -122,7 +122,7 @@ class FailedRecurrenceAnswer(FrozenModel):
 
 
 class RecurrenceCallInFlight(FrozenModel):
-    """The call now running on a key: what a restart needs to finish or undo it (spec section 6.3)."""
+    """The call now running on a key: what a restart needs to finish or undo it."""
 
     request_id: str = Field(description="The caller's id for the call")
     handoff_id: str | None = Field(

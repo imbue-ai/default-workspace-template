@@ -43,7 +43,7 @@ logger = _loguru_logger
 # number, the event-id rule of ``harnesses/events``, so it is stable across reloads.
 AGENT_SWITCH_EVENT_TYPE: Final[str] = "agent_switch"
 AGENT_SWITCH_SOURCE: Final[str] = "chat"
-# The switch chip's field that marks where a recurrence begins, which the page draws as a divider (spec 10.1).
+# The switch chip's field that marks where a recurrence begins, which the page draws as a divider.
 RECURRENCE_START_FIELD: Final[str] = "recurrence_start"
 
 
@@ -116,7 +116,7 @@ def switch_event_id(chat_id: ChatId, segment_seqs: Sequence[int], retiring_seq: 
     """The id of the marker that begins the segment of the agent after ``retiring_seq`` in a read whose segments carry
     ``segment_seqs``, whether or not the read holds that agent's segment yet; None when no segment comes before it,
     which then begins the read. A marker needs a segment before it, whether or not that segment is the retiring
-    entry's (spec section 10.1)."""
+    entry's."""
     if not any(seq <= retiring_seq for seq in segment_seqs):
         return None
     return agent_switch_event_id(chat_id, retiring_seq)
@@ -165,10 +165,10 @@ def recurrence_membership_of_labels(agent_id: str, labels: Mapping[str, str]) ->
 def carried_recurrence_ids(memberships: Sequence[RecurrenceMembership | None]) -> tuple[RecurrenceId | None, ...]:
     """The recurrence each of a chat's agents belongs to, given the agents' memberships in the chat's order: an
     agent's own id, or, for an agent that carries none, the id carried forward from the agents before it, which is
-    None until one of them carries an id (spec 10.1).
+    None until one of them carries an id.
 
     A recurrence begins at an agent whose id here differs from that of the agent before it, a "none" before it
-    included. Everything that asks where a recurrence begins, or which one a chat is on, reads it from here.
+    included.
     """
     carried: RecurrenceId | None = None
     carried_ids: list[RecurrenceId | None] = []

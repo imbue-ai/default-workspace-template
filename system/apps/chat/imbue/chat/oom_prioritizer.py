@@ -117,7 +117,7 @@ class ChatOomPrioritizer:
     ``list_idle_recurring_chat_ids`` returns the chats a key points at whose status
     word is ``idle``, as the chat app answers every chat's status, and trusted as it is.
     Each pass places those chats at ``bands.IDLE_RECURRING_CHAT`` whatever their other
-    signals, and every other chat as before; a chat that turns idle with no event to ask
+    signals, and every other chat by its signals; a chat that turns idle with no event to ask
     for a pass gets there at the next sweep. The default names no chat.
     """
 
