@@ -1,4 +1,4 @@
-"""The library imports only the standard library and its declared dependencies, and importing ``ai_integration.ai`` loads neither litellm nor openai."""
+"""The library imports only the standard library and its declared dependencies, and importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm nor openai."""
 
 import ast
 import importlib.metadata
@@ -17,8 +17,11 @@ _PACKAGE: Final = "ai_integration"
 # Standard library modules sys.stdlib_module_names leaves out: sysconfig's build data, named for the
 # platform (e.g. _sysconfigdata__darwin_darwin), and multiprocessing's alias of __main__
 _UNLISTED_STANDARD_LIBRARY_PREFIXES: Final = ("_sysconfigdata_", "__mp_main__")
-_PRINT_MODULES_LOADED_BY_IMPORTING_AI: Final = (
-    "import json, sys; before = set(sys.modules); import ai_integration.ai; "
+# Top-level packages several distributions install into, e.g. imbue.imbue_common and imbue.mngr
+_NAMESPACE_PACKAGES: Final = frozenset({"imbue"})
+_PRINT_MODULES_LOADED_BY_IMPORTING: Final = (
+    "import importlib, json, sys; before = set(sys.modules); "
+    "importlib.import_module(sys.argv[1]); "
     "print(json.dumps(sorted(set(sys.modules) - before)))"
 )
 
@@ -71,19 +74,39 @@ def _top_level(module: str) -> str:
     return module.partition(".")[0]
 
 
-def _undeclared(modules: Iterable[str], distributions: frozenset[str]) -> list[str]:
-    """The top-level modules of ``modules`` that neither the standard library, this library nor ``distributions`` provide."""
+def _import_root(module: str) -> str:
+    """The package a distribution installs ``module`` under: its top-level one, or one level down in a namespace package."""
+    top_level, _, rest = module.partition(".")
+    if top_level in _NAMESPACE_PACKAGES and rest:
+        return f"{top_level}.{_top_level(rest)}"
+    return top_level
+
+
+def _provided_import_roots(distributions: frozenset[str]) -> set[str]:
+    owners_by_top_level = importlib.metadata.packages_distributions()
     provided = {
-        module
-        for module, owners in importlib.metadata.packages_distributions().items()
+        top_level
+        for top_level, owners in owners_by_top_level.items()
         if any(canonicalize_name(owner) in distributions for owner in owners)
     }
+    for namespace in _NAMESPACE_PACKAGES:
+        for owner in owners_by_top_level.get(namespace, []):
+            if canonicalize_name(owner) in distributions:
+                provided.update(
+                    f"{namespace}.{Path(file.parts[1]).stem}"
+                    for file in importlib.metadata.files(owner) or ()
+                    if len(file.parts) > 2 and file.parts[0] == namespace
+                )
+    return provided
+
+
+def _undeclared(modules: Iterable[str], distributions: frozenset[str]) -> list[str]:
+    """The import roots of ``modules`` that neither the standard library, this library nor ``distributions`` provide."""
+    provided = _provided_import_roots(distributions)
     return sorted(
-        module
-        for module in {_top_level(name) for name in modules}
-        if module != _PACKAGE
-        and module not in provided
-        and not _is_standard_library(module)
+        root
+        for root in {_import_root(name) for name in modules}
+        if root != _PACKAGE and root not in provided and not _is_standard_library(root)
     )
 
 
@@ -105,10 +128,10 @@ def _library_sources() -> list[Path]:
     ]
 
 
-def _modules_loaded_by_importing_ai() -> list[str]:
-    """The modules a fresh interpreter loads to import ``ai_integration.ai``."""
+def _modules_loaded_by_importing(module: str) -> list[str]:
+    """The modules a fresh interpreter loads to import ``module``."""
     completed = subprocess.run(
-        [sys.executable, "-I", "-c", _PRINT_MODULES_LOADED_BY_IMPORTING_AI],
+        [sys.executable, "-I", "-c", _PRINT_MODULES_LOADED_BY_IMPORTING, module],
         capture_output=True,
         text=True,
         check=True,
@@ -129,14 +152,36 @@ def test_the_librarys_code_imports_only_its_direct_dependencies() -> None:
     } == {path.name: [] for path in sources}
 
 
+def test_a_module_in_a_namespace_package_is_provided_only_by_its_own_distribution() -> (
+    None
+):
+    assert _undeclared(
+        ["imbue", "imbue.imbue_common.frozen_model", "imbue.mngr.main"],
+        frozenset({"imbue-common"}),
+    ) == ["imbue.mngr"]
+
+
 def test_importing_ai_loads_only_declared_dependencies() -> None:
-    loaded = _modules_loaded_by_importing_ai()
+    loaded = _modules_loaded_by_importing("ai_integration.ai")
 
     assert "ai_integration.ai" in loaded
     assert _undeclared(loaded, _dependency_closure()) == []
 
 
 def test_importing_ai_loads_neither_litellm_nor_openai() -> None:
-    loaded = _modules_loaded_by_importing_ai()
+    loaded = _modules_loaded_by_importing("ai_integration.ai")
 
     assert sorted({_top_level(name) for name in loaded} & {"litellm", "openai"}) == []
+
+
+def test_importing_the_account_index_loads_neither_litellm_openai_nor_mngr() -> None:
+    loaded = _modules_loaded_by_importing("ai_integration.account_index")
+
+    assert "ai_integration.account_index" in loaded
+    assert (
+        sorted(
+            {_import_root(name) for name in loaded}
+            & {"litellm", "openai", "imbue.mngr"}
+        )
+        == []
+    )

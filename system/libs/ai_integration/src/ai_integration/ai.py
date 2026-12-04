@@ -2,9 +2,9 @@ from pathlib import Path
 from typing import Final
 
 from ai_integration.account_calls import complete_on_account, run_task_on_account
+from ai_integration.account_index import find_accounts_root
 from ai_integration.ai_accounts import (
     AIAccount,
-    accounts_root,
     list_ai_accounts,
     list_ai_providers,
     pin_anthropic_key_of_account,
@@ -81,14 +81,14 @@ def run_task(
 def list_accounts() -> list[AIAccountListing]:
     """The workspace's accounts, with the default marked and how a call on each is billed."""
     return list_ai_accounts(
-        accounts_root(), anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
+        find_accounts_root(), anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
     )
 
 
 def list_providers() -> list[AIProviderListing]:
     """The providers a call can name with ``provider=``, each with the account such a call runs on."""
     return list_ai_providers(
-        accounts_root(), anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
+        find_accounts_root(), anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
     )
 
 
@@ -100,13 +100,13 @@ def _resolve_call_account(
             f"Pass account= or provider=, not both (got account={account!r}, provider={str(provider)!r})."
         )
     if provider is not None:
-        return resolve_provider_account(provider, accounts_root())
-    return resolve_ai_account(account, accounts_root())
+        return resolve_provider_account(provider, find_accounts_root())
+    return resolve_ai_account(account, find_accounts_root())
 
 
 def pin_anthropic_key(account: str | None = None) -> str:
     """Snapshot the API key of the named account, else of the one a ``provider="anthropic"`` call runs on, for every Anthropic call from code; returns the snapshot's path."""
     return pin_anthropic_key_of_account(
-        resolve_anthropic_pin_account(account, accounts_root()),
+        resolve_anthropic_pin_account(account, find_accounts_root()),
         anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH,
     )
