@@ -1907,6 +1907,31 @@ def _write_recurrence_dispatch(staged: StagedUpdateWorkspace, chat_id: str) -> N
 
 
 @pytest.mark.parametrize(
+    ("one", "other", "expected"),
+    [
+        ("recurrence-agent-a", "recurrence-agent-a", True),
+        ("recurrence-agent-a", "recurrence-agent-b", False),
+        ("recurrence-agent-a", "", None),
+        ("", "recurrence-agent-b", None),
+        ("", "", None),
+    ],
+    ids=(
+        "the_same_id",
+        "two_ids",
+        "an_id_on_one_side",
+        "an_id_on_the_other_side",
+        "no_id",
+    ),
+)
+def test_two_records_are_of_one_recurrence_by_their_ids_only_when_both_carry_one(
+    one: str, other: str, expected: bool | None
+) -> None:
+    """Spec section 12.2: ids decide by equality when both sides carry one; a pair of which one side carries none
+    is left to the caller's match by the chat's name."""
+    assert dispatcher.is_same_recurrence(one, other) is expected
+
+
+@pytest.mark.parametrize(
     ("run_recurrence_id", "run_started_at", "is_pending"),
     [
         (_RUN_RECURRENCE_ID, _IN_WINDOW - 600, False),

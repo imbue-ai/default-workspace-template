@@ -38,6 +38,7 @@ from workspace_update_control.control import (
 from workspace_update_control.dispatcher import (
     UPDATE_PROGRAM_SCHEMA,
     AgentEnvironment,
+    is_same_recurrence,
     pending_dispatched_chat,
     read_json_object,
     run_started_at,
@@ -109,11 +110,9 @@ def _is_version_held_back(facts: ArmingFacts, target_ref: str) -> bool:
 def _is_last_dispatchs_run(facts: ArmingFacts, last_dispatch: LastDispatch) -> bool:
     """Whether the run the verdict is of is the last dispatch's: by their recurrence ids when both have one, else
     by name."""
-    if facts.run_recurrence_id and last_dispatch.recurrence_id:
-        return facts.run_recurrence_id == last_dispatch.recurrence_id
-    # CLEANUP: drop the match by name for a record and a dispatch of which only one carries a recurrence id, as
-    # they are then two runs, once ``OLDEST_IN_PLACE_UPDATABLE_VERSION`` ships this template's update client and
-    # the update skill that stamps the id.
+    is_same = is_same_recurrence(facts.run_recurrence_id, last_dispatch.recurrence_id)
+    if is_same is not None:
+        return is_same
     return last_dispatch.chat_agent_name == facts.run_chat_agent_name
 
 
