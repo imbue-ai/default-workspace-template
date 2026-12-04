@@ -1,1 +1,0 @@
-A change to `system/libs/ai_integration` now takes the careful flow for critical apps, as `workspace_ui`, `workspace_layout` and `workspace_themes` do: the chat imports the library's model-call runners at start, so update-app and update-self take the chat's lease for it and update-app's staleness check covers it.
