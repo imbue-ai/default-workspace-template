@@ -775,3 +775,65 @@ def test_a_self_restart_restarts_its_own_lead_while_the_chat_runs_its_recurrence
     assert rc == 0
     assert fake_chat_app.interrupts == [(_OWN_CHAT, _ONLY_IF_IDLE_UPGRADING_FILES)]
     assert [call["text"] for call in recording_messengers.calls()] == ["the note"]
+
+
+def test_restart_self_helper_holds_the_recurrence_id_of_the_lead_that_started_it(
+    fake_chat_app: FakeChatAppServer, recording_messengers: RecordingMessengers
+) -> None:
+    workspace = fake_chat_app.workspace
+    recording_messengers.install_message_chat(workspace)
+    fake_chat_app.answers = [
+        (
+            200,
+            {
+                "chats": [
+                    _chat(
+                        _OWN_CHAT,
+                        "Updates",
+                        "idle",
+                        agent_id="agent-next-lead",
+                        recurrence_id="recurrence-agent-next-lead",
+                    )
+                ]
+            },
+        )
+    ]
+    env = {key: value for key, value in os.environ.items() if key != "MINDS_CHAT_ID"}
+    env["MNGR_AGENT_ID"] = _OWN_CHAT
+    env["MINDS_RECURRENCE_ID"] = "recurrence-agent-lead"
+
+    started = subprocess.run(
+        [
+            sys.executable,
+            str(_UPDATE_SELF_SCRIPT),
+            "restart-self",
+            "--reason",
+            "Claude Code 2.1.300",
+            "--restart-report",
+            str(workspace / "no-report.json"),
+            "--repo-root",
+            str(workspace),
+        ],
+        cwd=workspace,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert started.returncode == 0, started.stderr
+
+    helper_log = (
+        workspace
+        / update_agent_restarts.SELF_RESTART_DIR_REL
+        / update_agent_restarts.SELF_RESTART_LOG_NAME
+    )
+    deadline = time.monotonic() + _DELIVERY_DEADLINE_SECONDS
+    while not any(
+        ending in helper_log.read_text()
+        for ending in ("left it alone", "Restarted chat", "was not restarted")
+    ):
+        assert time.monotonic() < deadline, "the helper never ended"
+        time.sleep(0.1)
+    assert "now runs recurrence-agent-next-lead" in helper_log.read_text()
+    assert fake_chat_app.interrupts == []
+    assert recording_messengers.calls() == []
