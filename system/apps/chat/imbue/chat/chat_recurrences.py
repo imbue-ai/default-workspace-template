@@ -743,10 +743,12 @@ class LeftInFlightSettlement(LowerCaseStrEnum):
 
 @pure
 def settlement_of_call_left_in_flight(findings: LeftInFlightFindings) -> LeftInFlightSettlement:
-    """How a call left in flight is settled, by what is found. The recurrence has started once the next agent has taken
-    its opening message; a record that lists it, or a previous agent under its archival name, means the commit had
-    begun. A call answered ``failed`` is undone whatever its next agent has taken since, since its callers were told it
-    failed. A chat deleted under the call takes its key with it, whatever else is found."""
+    """How a call left in flight is settled, by what is found. A key's first call, still creating its chat, starts
+    recurrence 1 when its agent has taken the opening message, and otherwise discards the chat; nothing else is looked
+    at. For any other call, a chat deleted under it takes its key with it, whatever else is found, and a call answered
+    ``failed`` is undone whatever its next agent has taken since, since its callers were told it failed. Otherwise the
+    recurrence has started once the next agent has taken its opening message; a record that lists it, or a previous
+    agent under its archival name, means the commit had begun."""
     if findings.is_chat_being_created:
         if findings.next_agent is NextAgentFinding.WITH_TURN:
             return LeftInFlightSettlement.START_FIRST_RECURRENCE
