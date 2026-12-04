@@ -1731,6 +1731,47 @@ def test_an_argument_error_beside_a_recurrence_key_exits_one_and_sends_nothing(
     assert _mngr_calls(fake_mngr) == []
 
 
+@pytest.mark.parametrize(
+    ("argv", "expected_status"),
+    [
+        (["--recurrence-key", "update", "--no-such-option", "-m", "x"], 1),
+        (["--recurrence-key", "update", "-m", "x", "--name"], 1),
+        (["--recurrence-key=update", "--no-such-option"], 1),
+        (["--recurrence-key"], 1),
+        # Without a key the parser's own complaints keep argparse's status.
+        (["--no-such-option", "-m", "x"], 2),
+        (["agent-1", "-m", "x", "--name"], 2),
+    ],
+    ids=[
+        "key-and-unknown-option",
+        "key-and-option-without-its-value",
+        "key-with-equals-and-unknown-option",
+        "key-without-its-value",
+        "unknown-option",
+        "option-without-its-value",
+    ],
+)
+def test_a_complaint_of_the_parser_itself_beside_a_recurrence_key_exits_one_too(
+    fake_chat_app: Any,
+    fake_mngr: Path,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    expected_status: int,
+) -> None:
+    """An option argparse does not know, or one given no value, is refused by the parser before the script
+    reads the arguments. With a key among them it must still not exit 2, which the caller reads as a chat app
+    that cannot take the call."""
+    with pytest.raises(SystemExit) as raised:
+        message_chat.main(
+            argv, stdin=_Tty(), clock=_FakeClock(0.0), sleep=lambda _: None
+        )
+
+    assert raised.value.code == expected_status
+    assert capsys.readouterr().out == ""
+    assert fake_chat_app.posted == []
+    assert _mngr_calls(fake_mngr) == []
+
+
 def test_a_recurrence_answered_404_after_a_dropped_request_exits_one_with_nothing_on_stdout(
     fake_chat_app: Any, fake_mngr: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
