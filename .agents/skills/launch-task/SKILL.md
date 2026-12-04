@@ -132,7 +132,10 @@ failed launch surfaces immediately.
 **Commit any pending changes first.** The worker is created from your committed
 HEAD (`mngr create` refuses a dirty tree), so uncommitted work never reaches it.
 Commit -- never stash (stashed work gets lost during multi-agent coordination)
--- then launch.
+-- then launch. Files the user left unsaved (a draft, a note) are pending
+changes too: commit them unchanged, in a commit of their own, which keeps them
+exactly as they are. Never hide a change from git (an excludes file, injected
+git config) to get a launch or a check through.
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
