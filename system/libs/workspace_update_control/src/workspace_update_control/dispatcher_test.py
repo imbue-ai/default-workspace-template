@@ -1,5 +1,6 @@
 """The dispatcher: its window, its dispatch decisions, its watchdog, and whole cron ticks."""
 
+import ast
 import json
 import shutil
 import subprocess
@@ -2216,9 +2217,43 @@ def test_a_converging_updates_chat_reads_as_an_update_in_flight(
     assert staged.chat_creates() == []
 
 
-# The longest the template's chat app can take to answer a recurrence call: the messenger's retries while the chat app
-# is not ready, the previous agent's stop, the next agent's create, and the wait for it to take the opening message.
-_CHAT_APP_LONGEST_RECURRENCE_ANSWER_SECONDS = 30 + 120 + 300 + 120
+_TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
+# The chat app's own bounds on answering a recurrence call, each as (its file, its name): the messenger's retries while
+# the chat app is not ready, the previous agent's stop, the next agent's create, and the wait for it to take the
+# opening message.
+_CHAT_APP_RECURRENCE_ANSWER_BOUNDS = (
+    (
+        "system/scripts/workspace_bare_scripts/message_chat.py",
+        "NOT_READY_RETRY_WINDOW_SECONDS",
+    ),
+    ("system/apps/chat/imbue/chat/agent_manager.py", "DESTROY_TIMEOUT_SECONDS"),
+    ("system/apps/chat/imbue/chat/chat_handoffs.py", "_CREATE_TIMEOUT_SECONDS"),
+    ("system/apps/chat/imbue/chat/chat_recurrences.py", "OPENING_ACCEPTANCE_SECONDS"),
+)
+
+
+def _top_level_number(relative_path: str, name: str) -> float:
+    """The number a file of the template assigns to ``name`` at its top level, read from its source.
+
+    Read, not imported: this library is stdlib-only and its tests import nothing of the chat app. A name that is
+    gone, or no longer a plain number, fails the test that reads it rather than letting it pass.
+    """
+    module = ast.parse((_TEMPLATE_ROOT / relative_path).read_text())
+    for statement in module.body:
+        if isinstance(statement, ast.Assign):
+            targets, value = statement.targets, statement.value
+        elif isinstance(statement, ast.AnnAssign):
+            targets, value = [statement.target], statement.value
+        else:
+            continue
+        if any(
+            isinstance(target, ast.Name) and target.id == name for target in targets
+        ):
+            assert isinstance(value, ast.Constant) and isinstance(
+                value.value, int | float
+            ), f"{relative_path}: {name} is not a plain number"
+            return float(value.value)
+    raise AssertionError(f"{relative_path} assigns no {name} at its top level")
 
 
 def test_a_recurrence_call_waits_longer_than_the_chat_app_can_take_to_answer_it(
@@ -2241,7 +2276,10 @@ def test_a_recurrence_call_waits_longer_than_the_chat_app_can_take_to_answer_it(
 
     assert call["answer"] == STAGED_UPDATE_RECURRENCE
     assert len(bounds) == 1
-    assert bounds[0] > _CHAT_APP_LONGEST_RECURRENCE_ANSWER_SECONDS
+    assert bounds[0] > sum(
+        _top_level_number(relative_path, name)
+        for relative_path, name in _CHAT_APP_RECURRENCE_ANSWER_BOUNDS
+    )
 
 
 _NO_ANSWER = ScriptedToolAnswer(
