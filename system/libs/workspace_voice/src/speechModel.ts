@@ -551,6 +551,17 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
     if (held !== undefined && letGoByPage.has(held)) connections.delete(engineId);
   };
 
+  /** What a load costs where the engine runs (``probe``). An engine can move while one transport is being asked:
+   *  to the app's on its late yes, or back to the page's own worker. The answer of the transport it left would
+   *  draw a surface from the wrong engine, so the one it is on by then is asked instead. */
+  const probe = (options: PageDictationOptions): Promise<EngineLoadProbe | null> =>
+    withTransport(options.engineId, async (transport) => {
+      probed.set(options.engineId, options);
+      const cost = await transport.probe(options);
+      // Read as it stands, a choice still being made included: settling one here would end the app's late offer.
+      return transportOf(options.engineId) === transport ? cost : probe(options);
+    });
+
   return {
     loadQueryOptions,
     progressQueryKey,
@@ -563,13 +574,7 @@ export function createSpeechModels(deps: SpeechModelsDeps): SpeechModels {
       );
       return queryClient.query(loadQueryOptions(options));
     },
-    probe: (options) =>
-      withTransport(options.engineId, async (transport) => {
-        probed.set(options.engineId, options);
-        const cost = await transport.probe(options);
-        // An answer that took long enough for the page to fall back meanwhile is of an engine it is no longer on.
-        return settledTransport(options.engineId) === transport ? cost : deps.pageWorker.probe(options);
-      }),
+    probe,
     fallBackProbeQueryKey,
     discover(options, isDownloaded) {
       comeBack(options.engineId);
