@@ -88,7 +88,7 @@ def test_an_account_whose_models_are_unknown_runs_entirely_on_its_defaults() -> 
     assert choose_codex_one_shot_model((), OneShotModelTier.SMALL, None) == CodexOneShotChoice()
 
 
-# Answers as codex exec --json does, with the space around the message codex can leave.
+# What codex exec --json prints for one answer; the answer drops the space around the message.
 _ANSWER_EVENTS = (
     """printf '%s\\n' '{"type":"item.completed","item":{"id":"item_0","type":"agent_message","""
     """"text":"  Rome trip: plan five days\\n"}}'\n"""
