@@ -277,6 +277,33 @@ def test_list_ai_accounts_labels_accounts_as_the_chat_does(
     assert resolve_provider_account("openrouter", root).label == "OpenRouter (Pi)"
 
 
+def test_list_ai_accounts_labels_an_unknown_lanes_accounts_by_name_numbered_on_the_lane(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts",
+        [
+            _UNKNOWN_ROW,
+            ("x2", "future-lane", "Future"),
+            ("x3", "future-lane", "Future"),
+            ("y1", "other-lane", "Future"),
+        ],
+    )
+    index_path = root / "index.json"
+    index = json.loads(index_path.read_text())
+    index["accounts"][1]["name"] = "Work"
+    index_path.write_text(json.dumps(index))
+
+    listing = list_ai_accounts(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert [(row.account_id, row.label) for row in listing] == [
+        ("x1", "Future"),
+        ("x2", "Work"),
+        ("x3", "Future 2"),
+        ("y1", "Future"),
+    ]
+
+
 def test_list_ai_accounts_without_an_index_is_empty(tmp_path: Path) -> None:
     assert (
         list_ai_accounts(tmp_path, anthropic_snapshot_path=str(tmp_path / "none.env"))

@@ -18,6 +18,7 @@ from ai_integration.account_index import (
     AccountIndex,
     choose_default_account,
     number_accounts,
+    numbered_provider,
     read_account_index,
 )
 from ai_integration.account_types import ACCOUNT_TYPES, ACCOUNT_TYPES_BY_ID
@@ -159,11 +160,16 @@ def _provider_name(row: Account) -> str:
 
 
 def _labels(rows: Sequence[Account]) -> dict[str, str]:
-    """Each account's label as the chat shows it, e.g. "Anthropic 2 (Claude Code)"; on a lane this build lacks, its provider's name."""
-    labels = {row.id: _provider_name(row) for row in rows}
-    labels.update(
-        (numbered.account.id, numbered.label) for numbered in number_accounts(rows)
-    )
+    """Each account's label as the chat shows it, e.g. "Anthropic 2 (Claude Code)"; on a lane this build lacks, without the harness, e.g. "Future 2"."""
+    labels = {numbered.account.id: numbered.label for numbered in number_accounts(rows)}
+    shown: dict[tuple[str, str], int] = {}
+    for row in rows:
+        if row.id in labels:
+            continue
+        name = row.name or _provider_name(row)
+        key = (name, row.lane)
+        shown[key] = shown.get(key, 0) + 1
+        labels[row.id] = numbered_provider(name, shown[key])
     return labels
 
 
