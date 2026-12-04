@@ -8010,7 +8010,8 @@ class AgentManager:
 
         mngr tears down an agent that never signalled ready, but not one whose create failed later
         (provisioning, the first message), and it refuses a create whose id is still in use. When
-        the failed create left nothing, mngr refuses the destroy, which is expected.
+        the failed create left nothing, mngr's ``destroy --force`` of the unknown id destroys nothing, says "No
+        agents found to destroy", and exits 0.
         """
         try:
             self.destroy_agent_process(agent_id)
