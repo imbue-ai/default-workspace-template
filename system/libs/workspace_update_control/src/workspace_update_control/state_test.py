@@ -496,6 +496,28 @@ def test_a_run_between_two_agents_of_its_recurrence_keeps_its_chat(
     assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
 
 
+def test_a_run_whose_chat_has_moved_on_to_another_recurrence_is_stalled_and_keeps_its_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The run ended without a verdict, but the Updates chat it ran in is there to open."""
+    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": _RECURRENCE_ID})
+    archived = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": _RECURRENCE_ID,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+    next_recurrence = {
+        **_agent("Updates", "WAITING", f"agent-{uuid4().hex}", chat_id=_CHAT_ID),
+        "labels.recurrence_id": "recurrence-agent-next",
+    }
+
+    state = _read(staged, read_agents=_listing(archived, next_recurrence))
+
+    assert state.activity is UpdateActivity.STALLED
+    assert state.run is not None
+    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
+
+
 def test_a_stalled_run_the_user_dismissed_is_idle_with_nothing_to_show(
     staged: StagedUpdateWorkspace,
 ) -> None:

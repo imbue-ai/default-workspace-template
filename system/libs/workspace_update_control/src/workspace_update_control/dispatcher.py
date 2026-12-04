@@ -638,6 +638,24 @@ def recurrence_agents(
     ]
 
 
+def listed_run_chat_id(
+    agents: Sequence[Mapping[str, str]],
+    lead: Mapping[str, str] | None,
+    recurrence_id: str,
+) -> str:
+    """The chat a run is in, by the listing: its lead's, else that of any listed agent of its recurrence, archived
+    or not; '' when neither is listed.
+
+    A recurrence whose agents are all archived still has its chat, whether it is between two of its agents or its
+    chat has moved on to another recurrence.
+    """
+    if lead is not None:
+        return chat_id_of(lead)
+    return next(
+        (chat_id_of(agent) for agent in recurrence_agents(agents, recurrence_id)), ""
+    )
+
+
 def is_recurrence_between_agents(
     agents: Sequence[Mapping[str, str]], recurrence_id: str
 ) -> bool:
