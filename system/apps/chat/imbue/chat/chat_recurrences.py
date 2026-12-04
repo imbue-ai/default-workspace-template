@@ -937,7 +937,7 @@ class RecurrenceRunner:
                 detail = replacement_failure_detail(step, str(e), model_pick)
             else:
                 is_steps_ended = True
-                self._commit(replacement, opening_taken)
+                self.commit(replacement, opening_taken)
                 return
             is_steps_ended = True
             logger.warning("Recurring chat {}: {}", replacement.key, detail)
@@ -1053,34 +1053,6 @@ class RecurrenceRunner:
             "delivery"
         )
 
-    def _commit(self, replacement: RecurrenceReplacement, started_at: datetime) -> None:
-        """Archive the previous agent, move the record onto the next, close the key's entry noting the requests the
-        call wrote down as abandoned, and answer; then the work after the commit, which cannot fail the call. The
-        recurrence began at ``started_at``, when its agent took the opening message."""
-        handoff = replacement.handoff
-        chat_id = replacement.chat_id
-        self._archive_or_owe(replacement)
-        self._deps.record_message_sent(chat_id)
-        started = _started_of_replacement(replacement)
-        try:
-            recorded_start = self._move_record_onto_next(replacement, started_at)
-        except HandoffCancelledError as e:
-            logger.info("Recurring chat {}: chat {} was deleted during the commit: {}", replacement.key, chat_id, e)
-            self._end_call_of_deleted_chat(replacement, handoff.next_agent_id)
-            return
-        except (ChatRecordError, OSError) as e:
-            logger.error(
-                "Recurring chat {}: the recurrence started, but the record could not be moved on: {}",
-                replacement.key,
-                e,
-            )
-            self._deps.keep_commit_unfinished(
-                replacement.key, UnfinishedCommit(replacement=replacement, started=started, started_at=started_at)
-            )
-            return
-        self._deps.close_replacement_started(replacement.key, replacement.call.request_id, started, recorded_start)
-        self._after_commit(replacement)
-
     def _archive_or_owe(self, replacement: RecurrenceReplacement) -> None:
         """Archive the previous agent; one that cannot be archived is owed, for the key's next call to archive first:
         the recurrence has started all the same."""
@@ -1105,11 +1077,12 @@ class RecurrenceRunner:
                 ),
             )
 
-    def commit_left_in_flight(self, replacement: RecurrenceReplacement, started_at: datetime) -> bool:
-        """Commit a replacement whose recurrence started at ``started_at``, before its call was cut short by a restart
-        of the chat app or by its thread's end (spec section 6.3), from wherever its commit stopped: archive the
-        previous agent, which one that has its archival name already skips, stamp the chat as messaged, then finish
-        the commit, noting the requests the call wrote down as abandoned when it stopped the previous agent. False
+    def commit(self, replacement: RecurrenceReplacement, started_at: datetime) -> bool:
+        """Commit a replacement whose recurrence started at ``started_at``, when its agent took the opening message
+        (spec section 5.2, step 7): archive the previous agent, which one that has its archival name already skips,
+        stamp the chat as messaged, then finish the commit, noting the requests the call wrote down as abandoned when
+        it stopped the previous agent. It is the one commit: the live call's, and that of a call cut short by a
+        restart of the chat app or by its thread's end (spec section 6.3), from wherever its commit stopped. False
         when the record cannot be written, which keeps the commit for the key's next call to finish."""
         self._archive_or_owe(replacement)
         self._deps.record_message_sent(replacement.chat_id)
@@ -1122,8 +1095,8 @@ class RecurrenceRunner:
         return False
 
     def finish_commit(self, unfinished: UnfinishedCommit) -> bool:
-        """Finish a commit that could not write the record, then the key's entry and the work after the commit;
-        False when the record still cannot be written."""
+        """Move the record onto the next agent, then close the key's entry and answer, then the work after the
+        commit, which cannot fail the call; False when the record cannot be written."""
         replacement = unfinished.replacement
         try:
             recorded_start = self._move_record_onto_next(replacement, unfinished.started_at)
@@ -1137,7 +1110,11 @@ class RecurrenceRunner:
             self._end_call_of_deleted_chat(replacement, replacement.handoff.next_agent_id)
             return True
         except (ChatRecordError, OSError) as e:
-            logger.error("Recurring chat {}: the record still cannot be moved on: {}", replacement.key, e)
+            logger.error(
+                "Recurring chat {}: the recurrence started, but the record could not be moved on: {}",
+                replacement.key,
+                e,
+            )
             return False
         self._deps.close_replacement_started(
             replacement.key, replacement.call.request_id, unfinished.started, recorded_start
