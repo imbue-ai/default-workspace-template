@@ -307,6 +307,7 @@ def test_a_fresh_chat_listed_as_stopped_before_its_harness_is_up_is_waited_for(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
     """The chat app reads a just-created agent whose harness has not started yet as stopped; that is not a stop."""
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script(
         "agent-created",
         (ChatStatusWord.STOPPED, ChatStatusWord.STOPPED, ChatStatusWord.WORKING, ChatStatusWord.IDLE),
@@ -322,6 +323,7 @@ def test_a_fresh_chat_listed_as_stopped_before_its_harness_is_up_is_waited_for(
 def test_a_fresh_chat_still_stopped_after_the_start_grace_is_a_failed_run(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.STOPPED,), None)
 
     outcome, _, _ = _wake(chat_app, clock, None)
@@ -332,6 +334,7 @@ def test_a_fresh_chat_still_stopped_after_the_start_grace_is_a_failed_run(
 
 
 def test_a_fresh_chat_that_was_up_and_then_stops_fails_at_once(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-created", is_chat_created=True)]
     chat_app.script("agent-created", (ChatStatusWord.WORKING, ChatStatusWord.STOPPED), None)
 
     outcome, _, _ = _wake(chat_app, clock, None)
@@ -339,6 +342,19 @@ def test_a_fresh_chat_that_was_up_and_then_stops_fails_at_once(chat_app: Scripte
     assert outcome.outcome is RunOutcome.FAILED
     assert outcome.summary == "The agent stopped before it finished."
     assert sum(clock.pauses) < 5
+
+
+def test_a_replaced_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
+    """A repeat of a call that started is answered from what the chat app stored, while its own view may not yet
+    track the agent mngr lists for the chat: the chat app does not list the chat for that moment."""
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+    chat_app.unlisted_polls_by_chat["agent-1"] = 2
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert outcome.summary == "Done."
 
 
 def test_a_fresh_chat_still_unlisted_after_the_start_grace_is_a_failed_run(
