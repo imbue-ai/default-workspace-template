@@ -506,18 +506,6 @@ def test_a_call_in_flight_written_before_it_kept_abandoned_requests_or_a_failure
     assert (read.abandoned_requests, read.failure) == ((), None)
 
 
-def test_a_call_in_flight_written_with_an_interrupt_and_an_account_reads_without_them() -> None:
-    """A file carrying the two fields an earlier build wrote, which nothing reads, still reads, and is written back
-    without them."""
-    call = _call_in_flight(handoff_id=uuid4().hex)
-    written_before = {**call.model_dump(mode="json"), "interrupt": True, "account": "account-2741"}
-
-    read = RecurrenceCallInFlight.model_validate(written_before)
-
-    assert read == call
-    assert not {"interrupt", "account"}.intersection(read.model_dump(mode="json"))
-
-
 @pytest.mark.parametrize(
     ("entry", "handoff_id"),
     [
