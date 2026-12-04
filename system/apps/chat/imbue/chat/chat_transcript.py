@@ -123,19 +123,31 @@ def recurrence_membership_of_labels(agent_id: str, labels: Mapping[str, str]) ->
 
 
 @pure
-def recurrence_start_of_switch(segments: Sequence[TranscriptSegment], retiring_index: int) -> RecurrenceStart | None:
-    """The divider of the switch after ``segments[retiring_index]``, or None where no recurrence begins.
+def carried_recurrence_ids(memberships: Sequence[RecurrenceMembership | None]) -> tuple[RecurrenceId | None, ...]:
+    """The recurrence each of a chat's agents belongs to, given the agents' memberships in the chat's order: an
+    agent's own id, or, for an agent that carries none, the id carried forward from the agents before it, which is
+    None until one of them carries an id (spec 10.1).
 
-    The recurrence id is carried forward through the segments up to the retiring one: an agent with no id belongs
-    to the recurrence of the agent before it (spec 10.1). The successor begins a recurrence when it carries an id
-    that differs from the one carried, a carried "none" included.
+    A recurrence begins at an agent whose id here differs from that of the agent before it, a "none" before it
+    included. Everything that asks where a recurrence begins, or which one a chat is on, reads it from here.
     """
     carried: RecurrenceId | None = None
-    for segment in segments[: retiring_index + 1]:
-        if segment.recurrence is not None:
-            carried = segment.recurrence.recurrence_id
+    carried_ids: list[RecurrenceId | None] = []
+    for membership in memberships:
+        if membership is not None:
+            carried = membership.recurrence_id
+        carried_ids.append(carried)
+    return tuple(carried_ids)
+
+
+@pure
+def recurrence_start_of_switch(segments: Sequence[TranscriptSegment], retiring_index: int) -> RecurrenceStart | None:
+    """The divider of the switch after ``segments[retiring_index]``, or None where no recurrence begins: the
+    successor begins one when the recurrence it belongs to is not the retiring agent's (``carried_recurrence_ids``).
+    """
+    carried = carried_recurrence_ids([segment.recurrence for segment in segments[: retiring_index + 2]])
     successor = segments[retiring_index + 1]
-    if successor.recurrence is None or successor.recurrence.recurrence_id == carried:
+    if successor.recurrence is None or carried[-1] == carried[-2]:
         return None
     if successor.started_at is None:
         raise ChatTranscriptError(f"agent {successor.agent_id} begins a recurrence but has no start time")

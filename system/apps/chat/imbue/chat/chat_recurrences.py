@@ -40,6 +40,7 @@ from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_transcript import agent_switch_event_id
+from imbue.chat.chat_transcript import carried_recurrence_ids
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -539,15 +540,14 @@ def recurrence_of_chat_taken_up(listed_agents: Sequence[AgentStateItem]) -> int:
 
 
 def current_recurrence_id(chat_id: ChatId, listed_members: Sequence[AgentStateItem]) -> RecurrenceId:
-    """The id of a chat's current recurrence, carried forward through its agents that mngr still lists, in order: an
-    agent with no id belongs to the recurrence of the agent before it (spec section 10.1). When none carries
-    one, the chat is on its first recurrence, whose id is ``recurrence-<chat id>`` (spec section 3)."""
-    carried: RecurrenceId | None = None
-    for agent in listed_members:
-        membership = recurrence_membership_of_labels(agent.id, agent.labels)
-        if membership is not None:
-            carried = membership.recurrence_id
-    return carried if carried is not None else recurrence_id_of_first_agent(chat_id)
+    """The id of a chat's current recurrence: the one the last of its agents that mngr still lists belongs to
+    (``carried_recurrence_ids``). When none carries an id, the chat is on its first recurrence, whose id is
+    ``recurrence-<chat id>`` (spec section 3)."""
+    carried = carried_recurrence_ids(
+        [recurrence_membership_of_labels(agent.id, agent.labels) for agent in listed_members]
+    )
+    current = carried[-1] if carried else None
+    return current if current is not None else recurrence_id_of_first_agent(chat_id)
 
 
 @pure
