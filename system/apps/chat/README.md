@@ -692,8 +692,9 @@ so it ends the call the same way whichever process runs it: at the app's next
 start, or before the
 key's next call is taken in, which is refused `converging` while the settle
 still cannot finish. A settle holds the key until the work after its commit
-has returned: a repeat of the call it settles waits for it, and is answered at
-the settle's commit when it makes one, and another call arriving meanwhile is
+has returned: a repeat of the call it settles, whether it claimed the settle
+itself or found it running, is answered at the settle's commit once that
+commit has closed the key's entry, and another call arriving meanwhile is
 refused `converging` and settles nothing itself; a call the key's entry no
 longer names is left alone without touching an agent. A call answered `failed`
 has its failure

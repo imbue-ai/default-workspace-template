@@ -1527,19 +1527,6 @@ class _RecurrenceAdmission(FrozenModel):
     )
 
 
-def _commit_answer_of_settle(settle: _RecurrenceSettle) -> RecurrenceStarted | None:
-    """Wait until the settle answers its call at the commit, or lets go of the key: the commit's ``started``, or
-    None once the settle has let go without one."""
-    wait((settle.running.answer, settle.done), return_when=FIRST_COMPLETED)
-    answer = settle.running.answer
-    if answer.done() and answer.exception() is None:
-        started = answer.result()
-        if isinstance(started, RecurrenceStarted):
-            return started
-    settle.done.result()
-    return None
-
-
 @pure
 def _ended_agents_left_unarchived(
     record: ChatRecord, agents: Mapping[str, AgentStateItem]
@@ -4900,10 +4887,11 @@ class AgentManager:
         archival was left for the settle. The pointer file, the record and mngr are all a settle reads, so it ends
         the call the same way whichever process runs it.
 
-        A settle holds its key. While one runs, a repeat of the call it settles waits for it, and is answered at the
-        settle's commit, or gets what the settle stored (spec section 4.4); any other call is refused
-        ``converging``. The commit's ``started`` for a repeat, the refusal of the call too when the settle could not
-        finish, else None."""
+        A settle holds its key, and runs on a thread of its own, whoever claimed it. While one runs, a repeat of the
+        call it settles waits for it, and is answered at the settle's commit, or gets what the settle stored (spec
+        section 4.4); any other call is refused ``converging``, unless it claimed the settle itself, when it waits
+        for the settle to let go of the key. The commit's ``started`` for a repeat, the refusal of the call too when
+        the settle could not finish, else None."""
         running, claimed = self._running_settle_or_claim(key)
         while running is not None:
             if running.in_flight.request_id != call.request_id:
@@ -4911,16 +4899,44 @@ class AgentManager:
                     reason=RecurrenceRefusalReason.CONVERGING,
                     detail=f"The call left in flight for the recurring chat {key} is being settled",
                 )
-            started = _commit_answer_of_settle(running)
+            started = self._commit_answer_of_settle(running)
             if started is not None:
                 return started
             running, claimed = self._running_settle_or_claim(key)
-        if claimed is None or self._settle_call_left_in_flight(claimed):
+        if claimed is None:
+            return None
+        self._start_settles((claimed,))
+        if claimed.in_flight.request_id == call.request_id:
+            started = self._commit_answer_of_settle(claimed)
+            if started is not None:
+                return started
+        else:
+            claimed.done.result()
+        if not self._is_still_in_flight(claimed):
             return None
         return RecurrenceRefused(
             reason=RecurrenceRefusalReason.CONVERGING,
             detail=f"The call left in flight for the recurring chat {key} could not be settled yet",
         )
+
+    def _commit_answer_of_settle(self, settle: _RecurrenceSettle) -> RecurrenceStarted | None:
+        """Wait until the settle answers its call at a commit that closed the key's entry, or lets go of the key: that
+        commit's ``started``, or None once the settle has let go without one. A commit whose close could not be
+        written leaves the call in flight, so a repeat gets no answer from it (spec section 4.4)."""
+        wait((settle.running.answer, settle.done), return_when=FIRST_COMPLETED)
+        answer = settle.running.answer
+        if answer.done() and answer.exception() is None:
+            started = answer.result()
+            if isinstance(started, RecurrenceStarted) and not self._is_still_in_flight(settle):
+                return started
+        settle.done.result()
+        return None
+
+    def _is_still_in_flight(self, settle: _RecurrenceSettle) -> bool:
+        """Whether the key's entry still has in flight the call the settle settles, by the pointer file."""
+        with self._lock:
+            entry = self._keyed_chats_locked().chats.get(settle.key)
+            return entry is not None and entry.in_flight == settle.in_flight
 
     def _archive_ended_agents_of_key(self, key: RecurringChatKey) -> None:
         """Archive every agent of the key's chat that its record lists as ended and that mngr still lists under
