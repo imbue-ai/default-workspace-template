@@ -4893,7 +4893,7 @@ class AgentManager:
                     args=(key, call, admission.chat_id_to_create),
                     name=f"recurrence-{str(admission.chat_id_to_create)[:14]}",
                     is_checked=False,
-                    on_failure=lambda error: self._abandon_recurrence_call(key, error),
+                    on_failure=lambda error: self._abandon_recurrence_call(key, admission.answer, error),
                 )
             except ConcurrencyGroupError as e:
                 # Nothing ran for the call, so nothing is left to undo but its entry.
@@ -4912,7 +4912,7 @@ class AgentManager:
                 args=(replacement, answer),
                 name=f"recurrence-{str(replacement.chat_id)[:14]}",
                 is_checked=False,
-                on_failure=lambda error: self._abandon_recurrence_call(key, error),
+                on_failure=lambda error: self._abandon_recurrence_call(key, answer, error),
             )
         except ConcurrencyGroupError as e:
             # Nothing ran for the call, so nothing is left to undo but what it wrote.
@@ -5355,19 +5355,19 @@ class AgentManager:
             return RecurrenceRefused(reason=reason, detail=str(e))
         return account
 
-    def _abandon_recurrence_call(self, key: RecurringChatKey, error: BaseException) -> None:
-        """Let go of a call whose thread ended on an error it had no answer for, and give its callers that error
-        rather than leave them waiting.
+    def _abandon_recurrence_call(
+        self, key: RecurringChatKey, answer: Future[RecurrenceAnswer], error: BaseException
+    ) -> None:
+        """Let go of the key for a call whose thread ended on an error, and give its callers that error unless they
+        were answered already, rather than leave them waiting. Only the call's own hold on the key is let go, so a
+        call or a settle registered under the key since is left alone.
 
-        What the call left behind is not known, so the key's entry stays in flight, for the key's next call or the
-        next start to settle.
+        What the call left behind is not known, so the key's entry stays as the call left it, for the key's next call
+        or the next start to settle.
         """
-        with self._lock:
-            running = self._recurrence_calls_by_key.get(key)
-            if running is None or running.answer.done():
-                return
-            del self._recurrence_calls_by_key[key]
-        running.answer.set_exception(error)
+        self._let_go_of_recurrence_call(key, answer)
+        if not answer.done():
+            answer.set_exception(error)
 
     def _admit_recurrence_call_locked(
         self,
