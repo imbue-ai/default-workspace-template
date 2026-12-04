@@ -9381,6 +9381,78 @@ def test_a_refused_recurrence_call_is_answered_409_with_its_reason_and_a_failed_
     assert sorted(failed.get_json()) == ["detail", "outcome"] and failed.get_json()["outcome"] == "failed"
 
 
+class _KeyedIdleChat(FrozenModel):
+    """A key's chat on its first recurrence, its one agent idle on a signed-in account, and the app around it."""
+
+    client: FlaskClient = Field(description="The chat app")
+    manager: AgentManager = Field(description="Its manager")
+    store: InMemoryRecurringChatsStore = Field(description="The pointer file")
+    records: InMemoryChatRecordStore = Field(description="The chats' records")
+    chat_id: ChatId = Field(description="The chat, its one agent's id")
+
+    model_config = {"arbitrary_types_allowed": True}
+
+
+def _keyed_idle_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr_binary: str, account_id: str
+) -> _KeyedIdleChat:
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    store = _store_pointing_at(chat_id)
+    records = InMemoryChatRecordStore()
+    client, manager, _store = _recurrence_client(
+        tmp_path, monkeypatch, mngr_binary, store=store, chat_record_store=records
+    )
+    seed_agent_state(manager, chat_id, name="Morning-digest", state="WAITING", labels={"account": account_id})
+    return _KeyedIdleChat(client=client, manager=manager, store=store, records=records, chat_id=chat_id)
+
+
+def test_a_recurrence_call_while_an_interrupt_restarts_the_chats_agent_is_refused_converging_and_touches_nothing(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupt's restart and a recurrence exclude each other: the recurrence would rename the agent the restart
+    is about aside and give the chat's name to its next agent while the restart runs. A call let through would end
+    at the refused create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    chat = _keyed_idle_chat(tmp_path, monkeypatch, mngr.binary, signed_in_account)
+    restart_begun = threading.Event()
+    restart_may_end = threading.Event()
+
+    def held_restart(**_kwargs: Any) -> FinishedProcess:
+        restart_begun.set()
+        restart_may_end.wait(timeout=10)
+        return _restart_ok()
+
+    interrupt_statuses: list[int] = []
+    interrupter = ObservableThread(
+        target=lambda: interrupt_statuses.append(
+            chat.client.application.test_client().post(f"/api/chats/{chat.chat_id}/interrupt").status_code
+        ),
+        name="interrupter",
+    )
+    pointer_file_before = chat.store.read()
+    with patch("imbue.chat.server.run_local_command_modern_version", side_effect=held_restart):
+        interrupter.start()
+        try:
+            assert restart_begun.wait(timeout=10)
+            response = chat.client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+        finally:
+            restart_may_end.set()
+            interrupter.join(timeout=10)
+            chat.manager.stop()
+
+    assert response.get_json() == {
+        "outcome": "refused",
+        "reason": "converging",
+        "detail": "An interrupt is restarting the chat's agent; try again once it has restarted.",
+    }
+    assert response.status_code == 409
+    assert chat.store.read() == pointer_file_before
+    assert chat.records.read(chat.chat_id) is None
+    assert mngr.lines() == []
+    assert interrupt_statuses == [200]
+
+
 # The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_keys_first_call_whose_wait_raises_an_error_no_step_names_is_answered_500_and_leaves_no_chat(

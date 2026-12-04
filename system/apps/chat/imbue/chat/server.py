@@ -1810,15 +1810,22 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     list the app pushes already omits ``is_primary=true`` agents (they are
     never a chat), so this is defense-in-depth for callers that hit the
     endpoint directly (curl, scripted use, etc.).
+
+    A recurrence call on the chat is refused as converging from the check for a
+    switch in flight until the restart, and any resend, has ended.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
         return _chat_not_found_response(chat_id)
     _wait_for_landed_switch(chat_id)
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    with get_state().agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
+        if switch is not None:
+            return _converging_response(switch)
+        return _interrupt_agent(chat_id, agent_info)
 
+
+def _interrupt_agent(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The interrupt of a chat no switch is moving, its restart registered as in flight."""
     if agent_info.labels.get("is_primary") == "true":
         return error_response(
             f"Refusing to interrupt agent '{agent_info.name}': it carries "
