@@ -252,6 +252,61 @@ def test_a_paused_chat_deleted_before_the_resume_does_not_hold_it_open(
     assert all(entry.is_told for entry in _record(tmp_path).stopped_agents)
 
 
+def test_a_paused_chat_whose_recurrence_moved_on_during_the_pause_is_left_stopped_and_untold(
+    tmp_path: Path, fake_agents: FakeAgents
+) -> None:
+    """A routine's chat paused mid-turn ends its run, and the routine's next run can start a new recurrence
+    before the resume: the paused agent is then archived, never to run again, and the chat's new agent knows
+    nothing of the paused work."""
+    fake_agents.set_agents(
+        [
+            chat("agent-lead", _LEAD, "RUNNING"),
+            chat(
+                "agent-run-1",
+                "Nightly-digest",
+                "RUNNING",
+                recurrence_id="recurrence-agent-run-1",
+                recurrence_seq="1",
+            ),
+            chat("agent-b", "Chat-B", "RUNNING"),
+        ]
+    )
+    assert _main(tmp_path, "run-status", "start") == 0
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+    fake_agents.set_agents(
+        [
+            chat("agent-lead", _LEAD, "RUNNING"),
+            chat(
+                "agent-run-1",
+                "Nightly-digest-1-agent-run-1",
+                "STOPPED",
+                recurrence_id="recurrence-agent-run-1",
+                recurrence_seq="1",
+                chat_id="agent-run-1",
+                chat_seq="1",
+                archived_at="2026-12-04T10:00:00+00:00",
+            ),
+            chat(
+                "agent-run-2",
+                "Nightly-digest",
+                "RUNNING",
+                recurrence_id="recurrence-agent-run-2",
+                recurrence_seq="2",
+                chat_id="agent-run-1",
+                chat_seq="2",
+            ),
+            chat("agent-b", "Chat-B", "STOPPED"),
+        ]
+    )
+    fake_agents.clear_calls()
+
+    assert _main(tmp_path, "run-status", "resume-chats") == 0
+
+    assert fake_agents.mngr_verbs() == [["start", "agent-b"]]
+    assert set(fake_agents.notes()) == {"agent-b"}
+    assert all(entry.is_told for entry in _record(tmp_path).stopped_agents)
+
+
 def test_stop_chats_pauses_from_a_listing_that_exited_non_zero(
     tmp_path: Path, fake_agents: FakeAgents
 ) -> None:
