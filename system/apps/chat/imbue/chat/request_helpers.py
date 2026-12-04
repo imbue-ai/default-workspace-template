@@ -19,7 +19,6 @@ from imbue.app_sdk.identity import IDENTITY_HEADER
 from imbue.app_sdk.identity import is_loopback_address
 from imbue.app_sdk.identity import is_loopback_host
 from imbue.app_sdk.routes import error_response
-from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.errors import ChatAppError
 
 # The peer addresses a loopback-only route answers, as the shell's routes of that kind do.
@@ -50,15 +49,8 @@ def require_program_in_the_workspace() -> Response | None:
     return None
 
 
-def answer_chat_app_error(error: ChatAppError) -> Response | HTTPException:
-    """The error handler for the chat app's own errors: a 400 with a ``{\"detail\"}`` body, which tells the caller
-    its request was at fault.
-
-    A recurrence call the chat app's stop cut short is the one that is not the request's fault: its caller has to
-    repeat it, so it is answered as any failure of the chat app's own is.
-    """
-    if isinstance(error, RecurrenceInterruptedError):
-        return handle_unhandled_exception(error)
+def answer_chat_app_error(error: ChatAppError) -> Response:
+    """The error handler for the chat app's own errors: a 400 with a ``{\"detail\"}`` body."""
     return error_response(str(error), 400)
 
 

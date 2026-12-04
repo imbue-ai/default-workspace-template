@@ -29,7 +29,6 @@ from app_manifest.manifest import load_manifest
 from app_manifest.testing import assert_document_policy_admits_page
 from chat_background_tasks.listing import chats_from_agents_payload
 from flask import Flask
-from flask import Response
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
@@ -91,7 +90,6 @@ from imbue.chat.chat_naming import chat_naming_prompt
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
-from imbue.chat.chat_recurrences import RecurrenceInterruptedError
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
 from imbue.chat.chat_seed import SeedRole
@@ -9083,27 +9081,6 @@ def test_a_seeded_chat_launched_as_a_room_with_a_message_appends_the_words_alone
     (annotation,) = state_of(app).authors.annotations(ChatId(seeded))
     assert (turn["content"], turn["message_id"]) == ("hello everyone", annotation.message_id)
     assert (turn["author"], turn["author_name"]) == ("user:user-bob-4471", "bob")
-
-
-def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_not_answered_as_a_request_it_could_not_read() -> None:
-    """The chat app answers its own errors with a 400, which tells a caller its request was at fault. A call the
-    stop cut short is the chat app's doing, and its caller has to repeat it."""
-    state = build_test_state()
-    application = create_application(state)
-
-    def start_a_recurrence_as_the_chat_app_stops() -> Response:
-        raise RecurrenceInterruptedError("The chat app stopped while the recurrence was starting")
-
-    application.add_url_rule(
-        "/a-recurrence-call-cut-short", view_func=start_a_recurrence_as_the_chat_app_stops, methods=["POST"]
-    )
-    try:
-        response = application.test_client().post("/a-recurrence-call-cut-short")
-    finally:
-        state.shutdown()
-
-    assert response.status_code == 500
-    assert "stopped while the recurrence was starting" in response.get_json()["detail"]
 
 
 _RECURRING_KEY: Final[str] = "routine:morning-digest"
