@@ -13662,6 +13662,8 @@ def test_after_a_recurrence_the_record_has_closed_the_previous_agent_and_lists_t
         "anthropic",
         HarnessType.CLAUDE,
     )
+    # The opening message is a turn of the next agent's own, so the entry folds none in.
+    assert (following.opening_message_id, following.opening_message) == (None, None)
     assert following.ended_at is None and record.handoff is None and record.rebind is None
 
 
