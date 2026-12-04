@@ -73,6 +73,8 @@ CHAT_ID_LABEL = "chat_id"
 
 ARCHIVED_AT_LABEL = "archived_at"
 
+RECURRENCE_ID_LABEL = "recurrence_id"
+
 MNGR_LIST_FIELDS = (
     "id",
     "name",
@@ -83,6 +85,7 @@ MNGR_LIST_FIELDS = (
     f"labels.{LEAD_AGENT_LABEL}",
     f"labels.{CHAT_ID_LABEL}",
     f"labels.{ARCHIVED_AT_LABEL}",
+    f"labels.{RECURRENCE_ID_LABEL}",
 )
 
 MNGR_LIST_FIELD_SEPARATOR = "|"
@@ -146,12 +149,20 @@ class ListedAgent:
     chat_label: str
     # Carries a non-empty ``archived_at``: an earlier agent of its chat, or one ``mngr stop --archive`` stopped.
     is_archived: bool
+    # The recurrence of a recurring chat it belongs to (its ``recurrence_id`` label); empty for any other agent.
+    recurrence_id: str
 
     @property
     def chat_id(self) -> str:
         """The chat the agent belongs to: its ``chat_id`` label, else its own id (a chat's
         first agent is its own chat, and so is a worker)."""
         return self.chat_label or self.id
+
+    @property
+    def is_archived_recurrence_agent(self) -> bool:
+        """Whether its recurring chat archived it at a switch, after which it never runs again. No worker passes:
+        only the chat app stamps ``recurrence_id``, and only on its own chats' agents."""
+        return self.is_archived and bool(self.recurrence_id)
 
     @property
     def is_live(self) -> bool:
@@ -261,6 +272,7 @@ def parse_agent_listing(stdout: str) -> list[ListedAgent]:
                 lead_agent_id=values[f"labels.{LEAD_AGENT_LABEL}"],
                 chat_label=values[f"labels.{CHAT_ID_LABEL}"],
                 is_archived=bool(values[f"labels.{ARCHIVED_AT_LABEL}"]),
+                recurrence_id=values[f"labels.{RECURRENCE_ID_LABEL}"],
             )
         )
     return agents
