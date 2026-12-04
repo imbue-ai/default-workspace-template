@@ -125,10 +125,9 @@ def choose_default_account(
 ) -> Account | None:
     """The account a launch or call that names none runs on, among the accounts on ``lanes``; None when there is none.
 
-    The pinned default, else the most recently used account, else the oldest. The chat's picker
-    shows the same rule (``Providers.ts``, ``getSelectedAccount``), so a launch that names no
-    account lands on the account the picker shows. A pin on a lane outside ``lanes`` is skipped
-    rather than refused, and so is one on a lane this build lacks, which ``lanes`` leaves out by default.
+    The pinned default, else the most recently used account, else the oldest. A pin on a lane
+    outside ``lanes`` is skipped rather than refused, and so is one on a lane this build lacks,
+    which ``lanes`` leaves out by default.
     """
     usable = [account for account in index.accounts if account.lane in lanes]
     if not usable:
