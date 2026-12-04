@@ -5236,7 +5236,7 @@ class AgentManager:
             is_busy_replaced=in_flight.is_busy_replaced,
             is_previous_agent_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
-        return self._recurrence_runner().commit_left_in_flight(
+        return self._recurrence_runner().commit(
             replacement, read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc)
         )
 
