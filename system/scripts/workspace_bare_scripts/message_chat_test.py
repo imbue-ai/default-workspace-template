@@ -1507,7 +1507,7 @@ def test_a_recurrence_whose_request_was_dropped_is_repeated_with_the_same_reques
     fake_chat_app: Any, fake_mngr: Path, request_id_args: list[str]
 ) -> None:
     """The dropped attempt may have started the recurrence; the same request id is what makes
-    the repeat get that start's answer rather than a second one (spec section 4.4)."""
+    the repeat get that start's answer rather than a second one."""
     fake_chat_app.requests_left_to_drop = 1
     fake_chat_app.answers = [(200, _STARTED_BODY)]
 
