@@ -41,7 +41,7 @@ worker, only after the user approves the shape.
 
 **Never edit a critical app's tree in the served checkout.** Do not run
 `Edit`/`Write` on files under its `system/apps/<package>/` (or under
-`system/libs/workspace_ui/`, `system/libs/workspace_layout/`, or `system/libs/workspace_themes/`) here, and do not rebuild or restart the live app
+`system/libs/workspace_ui/`, `system/libs/workspace_layout/`, `system/libs/workspace_themes/`, or `system/libs/ai_integration/`) here, and do not rebuild or restart the live app
 from uncommitted edits. Every change is made in the worktree, built and
 previewed there, and landed on the live tree only through the apply once the
 user has approved it and the worker has hardened it. (A heal of a critical app
@@ -76,7 +76,9 @@ time", describes. Three differences:
   `system/libs/workspace_layout/` changes what the shell, the chat, and the
   terminal read each other's layout messages with, and a change under
   `system/libs/workspace_themes/` changes how all three read and serve their
-  themes, so each takes `system_interface`, `chat`, and `terminal`. Take them all or none,
+  themes, so each takes `system_interface`, `chat`, and `terminal`; a change
+  under `system/libs/ai_integration/` changes the model-call runners the chat
+  imports at start, so it takes `chat`. Take them all or none,
   before editing any of them: check each one in `tk ready`
   (`grep -E -- "- editing critical app <name>$"`), take them in name order, and
   if any is held by another agent, release the ones you took before surfacing
@@ -397,7 +399,7 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
        > /tmp/update-$SLUG-paths.txt
    git diff --name-only --no-renames "$BASE" "mngr/update-$SLUG" >> /tmp/update-$SLUG-paths.txt
    git diff --name-only "$BASE" HEAD -- system/libs/workspace_ui/ system/libs/workspace_layout/ \
-       system/libs/workspace_themes/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
+       system/libs/workspace_themes/ system/libs/ai_integration/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
    ```
 
    Empty output means fresh: continue. Any output means the pass is stale; do
