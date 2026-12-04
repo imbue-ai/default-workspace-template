@@ -168,6 +168,14 @@ EXIT_RECURRENCE_REFUSED = 9
 # ``--recurrence-key``'s status when nothing started and this chat app cannot take the call: it
 # cannot be reached, or has no such route.
 EXIT_RECURRENCE_NOT_TAKEN = 2
+# The exit status for each ``outcome`` of an answer from ``newRecurrence``'s route. ``invalid`` is a request the chat
+# app cannot read at all (an unknown template, a label it owns).
+EXIT_BY_RECURRENCE_OUTCOME: Mapping[str, int] = {
+    "started": EXIT_DELIVERED,
+    "refused": EXIT_RECURRENCE_REFUSED,
+    "failed": EXIT_FAILED,
+    "invalid": EXIT_FAILED,
+}
 
 # The events ``mngr message --format jsonl`` emits per agent the text reached, and per agent
 # it did not (or reached behind a dialog), with the reason.
@@ -237,16 +245,6 @@ class Outcome(Enum):
     # window (a chat the app does not know, or a chat app from before the route), or a
     # create route from before the fields a create sends, which refuses them by name.
     NOT_FOUND = "not_found"
-
-
-class RecurrenceOutcome(Enum):
-    """The ``outcome`` of an answer from ``newRecurrence``'s route."""
-
-    STARTED = "started"
-    REFUSED = "refused"
-    FAILED = "failed"
-    # A request the chat app cannot read at all (an unknown template, a label it owns).
-    INVALID = "invalid"
 
 
 class ChatAppAnswer:
@@ -715,22 +713,17 @@ def _start_recurrence(
         return _print_recurrence_answer(answer)
 
 
-def _recurrence_outcome_of(answer: ChatAppAnswer) -> RecurrenceOutcome | None:
-    """The answer's ``outcome``; None when it carries none this script knows."""
-    if not isinstance(answer.body, dict):
-        return None
-    outcome = answer.body.get("outcome")
-    outcome_by_value = {member.value: member for member in RecurrenceOutcome}
-    return outcome_by_value.get(outcome) if isinstance(outcome, str) else None
-
-
 def _print_recurrence_answer(answer: ChatAppAnswer) -> int:
-    """Print the answer as the route gave it, on one line, and exit with its outcome's status."""
-    outcome = _recurrence_outcome_of(answer)
-    if outcome is None:
+    """Print the answer as the route gave it, on one line, and exit with its outcome's status; an answer with no
+    ``outcome`` this script knows is no answer to print."""
+    outcome = answer.body.get("outcome") if isinstance(answer.body, dict) else None
+    status = (
+        EXIT_BY_RECURRENCE_OUTCOME.get(outcome) if isinstance(outcome, str) else None
+    )
+    if status is None:
         return _end_a_recurrence_with_no_answer_to_print(answer.detail)
     print(json.dumps(answer.body))
-    return _exit_for_recurrence_outcome(outcome)
+    return status
 
 
 def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
@@ -738,18 +731,6 @@ def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
     which would tell the caller that nothing started, behind a call that may yet start."""
     print(f"The chat app gave the recurrence no answer: {detail}", file=sys.stderr)
     return EXIT_FAILED
-
-
-def _exit_for_recurrence_outcome(outcome: RecurrenceOutcome) -> int:
-    match outcome:
-        case RecurrenceOutcome.STARTED:
-            return EXIT_DELIVERED
-        case RecurrenceOutcome.REFUSED:
-            return EXIT_RECURRENCE_REFUSED
-        case RecurrenceOutcome.FAILED | RecurrenceOutcome.INVALID:
-            return EXIT_FAILED
-        case _ as unreachable:
-            assert_never(unreachable)
 
 
 def _run_mngr(
