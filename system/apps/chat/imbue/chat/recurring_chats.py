@@ -81,7 +81,7 @@ class RecurringChatsWriteError(RecurringChatsError, OSError):
 
 
 class RecurrenceOutcome(LowerCaseStrEnum):
-    """How a call of ``newRecurrence`` ended (spec section 4.1), the ``outcome`` of its answer."""
+    """How a call of ``newRecurrence`` ended, the ``outcome`` of its answer."""
 
     STARTED = auto()
     REFUSED = auto()
@@ -89,8 +89,8 @@ class RecurrenceOutcome(LowerCaseStrEnum):
 
 
 class RecurrenceRefusalReason(LowerCaseStrEnum):
-    """Why a call was refused before anything was touched; the values are the codes a caller branches on (spec
-    section 6.1)."""
+    """Why a call was refused before anything was touched, so that the chat is as it was; the values are the codes
+    a caller branches on."""
 
     BUSY = auto()
     CONVERGING = auto()

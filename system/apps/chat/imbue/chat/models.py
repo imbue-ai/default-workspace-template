@@ -1285,7 +1285,7 @@ class StopAgentResponse(FrozenModel):
 
 class NewRecurrenceRequest(FrozenModel):
     """The body of ``POST /api/recurring-chats/<key>/recurrences``: every argument of ``newRecurrence`` but the key,
-    under the names of spec section 4.1."""
+    which the path carries."""
 
     recipe: RecurrenceRecipe = Field(description="What the recurrence's agent is created from")
     opening_message: str = Field(min_length=1, description="The first message of the recurrence, delivered as written")
@@ -1348,7 +1348,7 @@ class RefusedRecurrenceResponse(FrozenModel):
     """The answer ``refused`` of the recurring chats' routes: nothing was touched."""
 
     outcome: Literal[RecurrenceOutcome.REFUSED] = Field(description="Always refused")
-    reason: RecurrenceRefusalReason = Field(description="The code a caller branches on (spec section 6.1)")
+    reason: RecurrenceRefusalReason = Field(description="Why the call was refused, as a code a caller branches on")
     detail: str = Field(description="A sentence for a log")
 
 

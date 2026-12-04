@@ -3256,8 +3256,9 @@ def _invalid_recurrence_request_response(error: ChatAppError | InvalidRequestBod
 
 
 def _new_recurrence_endpoint(key: str) -> Response:
-    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence`` (spec section 4.3), answered once the next
-    agent has taken the opening message, or with why the recurrence did not start."""
+    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence``, which starts the next recurrence of the
+    key's chat, or gives a key that has none its chat; answered once the next agent has taken the opening message, or
+    with why the recurrence did not start."""
     refusal = _refuse_before_reading_a_recurring_chat()
     if refusal is not None:
         return refusal
@@ -3282,8 +3283,8 @@ def _new_recurrence_endpoint(key: str) -> Response:
 
 
 def _current_recurrence_endpoint(key: str) -> Response:
-    """``GET /api/recurring-chats/<key>``: the key's chat, and the number and the id of its current recurrence (spec
-    section 4.3); 404 until the key's first recurrence has started, and for a key whose chat is gone."""
+    """``GET /api/recurring-chats/<key>``: the key's chat, and the number and the id of its current recurrence; 404
+    until the key's first recurrence has started, and for a key whose chat is gone."""
     refusal = _refuse_before_reading_a_recurring_chat()
     if refusal is not None:
         return refusal
@@ -3301,8 +3302,8 @@ def _current_recurrence_endpoint(key: str) -> Response:
 
 
 def _remove_recurring_chat_key_endpoint(key: str) -> Response:
-    """``DELETE /api/recurring-chats/<key>``: remove the key; its chat stays, as an ordinary chat (spec section 8.4).
-    200 whether or not the key had an entry."""
+    """``DELETE /api/recurring-chats/<key>``: remove the key; its chat stays, as an ordinary chat. 200 whether or not
+    the key had an entry."""
     refusal = _refuse_before_reading_a_recurring_chat()
     if refusal is not None:
         return refusal
