@@ -1010,14 +1010,26 @@ def _parse_labels(
 
 class _Parser(argparse.ArgumentParser):
     """argparse's parser, with the status its usage errors exit with held in ``usage_error_status``: argparse's
-    own 2, until ``main`` has parsed ``--recurrence-key`` and sets it to 1. For a recurrence 2 means the chat app
-    cannot take the call, and the caller gives the update a chat of its own."""
+    own 2, which ``main`` sets to 1 before it parses arguments that name ``--recurrence-key``. For a recurrence 2
+    means the chat app cannot take the call, and the caller gives the update a chat of its own."""
 
     usage_error_status: int = 2
 
     def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
         self.exit(self.usage_error_status, f"{self.prog}: error: {message}\n")
+
+
+def _names_a_recurrence_key(arguments: list[str]) -> bool:
+    """Whether ``--recurrence-key`` is among the arguments, spelled out or cut short as argparse allows, with or
+    without its value."""
+    finder = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    finder.add_argument("--recurrence-key")
+    try:
+        found, _others = finder.parse_known_args(arguments)
+    except argparse.ArgumentError:
+        return True
+    return found.recurrence_key is not None
 
 
 def _build_parser() -> _Parser:
@@ -1280,9 +1292,10 @@ def main(
     post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer] = post_json,
 ) -> int:
     parser = _build_parser()
-    args = parser.parse_args(argv)
-    if args.recurrence_key is not None:
+    arguments = sys.argv[1:] if argv is None else argv
+    if _names_a_recurrence_key(arguments):
         parser.usage_error_status = EXIT_FAILED
+    args = parser.parse_args(arguments)
     _validate_mode(parser, args)
     resolved_environ = os.environ if environ is None else environ
     resolved_stdin = sys.stdin if stdin is None else stdin
