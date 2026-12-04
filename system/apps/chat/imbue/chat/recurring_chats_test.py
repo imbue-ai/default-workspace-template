@@ -31,7 +31,7 @@ from imbue.chat.recurring_chats import StartedRecurrenceAnswer
 from imbue.chat.recurring_chats import UnknownRecurringChatsVersionError
 from imbue.chat.recurring_chats import UnreadableRecurringChatsError
 
-# The example of spec section 11.1, with the started answer carrying every field it has.
+# The pointer file's example, with the started answer carrying every field it has.
 _EXAMPLE_FILE: Final[str] = """
 {
   "version": 1,
@@ -145,7 +145,7 @@ def _replacement_in_flight_entry() -> RecurringChatEntry:
 
 
 def _first_call_entry() -> RecurringChatEntry:
-    """A key's entry while its first call creates the chat (spec section 5.1, between steps 2 and 4)."""
+    """A key's entry while its first call creates the chat."""
     return RecurringChatEntry(
         chat_id=ChatId(_agent_id()),
         recurrence=0,
@@ -507,8 +507,8 @@ def test_a_call_in_flight_written_before_it_kept_abandoned_requests_or_a_failure
 
 
 def test_a_call_in_flight_written_with_an_interrupt_and_an_account_reads_without_them() -> None:
-    """A build of this branch from before the two fields went wrote them into the file, where nothing read them: a
-    file that still carries them reads, and is written back without them."""
+    """A file carrying the two fields an earlier build wrote, which nothing reads, still reads, and is written back
+    without them."""
     call = _call_in_flight(handoff_id=uuid4().hex)
     written_before = {**call.model_dump(mode="json"), "interrupt": True, "account": "account-2741"}
 

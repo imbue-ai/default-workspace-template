@@ -69,7 +69,7 @@ from imbue.imbue_common.frozen_model import FrozenModel
 
 
 def test_the_refusal_reasons_are_exactly_the_codes_of_the_spec() -> None:
-    """Spec section 6.1: a caller branches on these strings, so none may be added, dropped or respelled unnoticed."""
+    """A caller branches on these strings, so none may be added, dropped or respelled unnoticed."""
     assert sorted(reason.value for reason in RecurrenceRefusalReason) == [
         "account_unavailable",
         "busy",
@@ -84,7 +84,7 @@ def test_the_refusal_reasons_are_exactly_the_codes_of_the_spec() -> None:
 
 @pytest.mark.parametrize("empty_field", ["opening_message", "request_id"])
 def test_a_call_with_no_opening_message_or_no_request_id_is_not_a_call(empty_field: str) -> None:
-    """Spec section 4.1: the opening message is required, and a repeat is known only by its request id."""
+    """The opening message is required, and a repeat is known only by its request id."""
     arguments: dict[str, Any] = {
         "recipe": RecurrenceRecipe(title="Updates", template=CreateTemplate.CHAT, labels={}),
         "opening_message": "/update-self",
@@ -329,7 +329,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
 def test_the_next_agent_on_the_same_harness_takes_the_previous_agents_model_before_its_opening_message(
     tmp_path: Path,
 ) -> None:
-    """Spec section 7.1: the model and the effort carry, and are in force before the first turn."""
+    """The model and the effort carry, and are in force before the first turn."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
 
@@ -340,7 +340,7 @@ def test_the_next_agent_on_the_same_harness_takes_the_previous_agents_model_befo
 
 
 def test_the_next_agent_on_another_harness_starts_on_that_harnesss_default_model(tmp_path: Path) -> None:
-    """Spec section 7.1: a model is the harness's own, so an account on another harness resets it."""
+    """A model is the harness's own, so an account on another harness resets it."""
     in_flight = _replacement_in_flight(tmp_path, _OPENAI_ACCOUNT, HarnessType.CODEX)
     _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
 
@@ -351,8 +351,8 @@ def test_the_next_agent_on_another_harness_starts_on_that_harnesss_default_model
 
 
 def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_names_the_model(tmp_path: Path) -> None:
-    """Spec section 6.2: a setting the next agent refuses fails the call, which falls back to nothing and says which
-    setting was refused."""
+    """A setting the next agent refuses fails the call, which falls back to nothing and says which setting was
+    refused."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     in_flight.workspace.is_model_apply_refused = True
     _replacement_runner(in_flight).replace_chat_agent(in_flight.replacement)
@@ -368,8 +368,8 @@ def test_a_model_the_next_agent_refuses_fails_the_call_with_a_sentence_that_name
 
 
 def test_a_read_of_the_previous_agents_model_that_raises_is_undone_and_its_error_goes_on(tmp_path: Path) -> None:
-    """Spec section 6.2: the read of the previous agent's model comes after the call is written in flight, so an error
-    it raises, which no step names, is undone, keeping no answer, and goes on to the thread's handler."""
+    """The read of the previous agent's model comes after the call is written in flight, so an error it raises, which
+    no step names, is undone, keeping no answer, and goes on to the thread's handler."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
 
     def read_model_pick(agent_id: str) -> ModelPick | None:
@@ -382,7 +382,7 @@ def test_a_read_of_the_previous_agents_model_that_raises_is_undone_and_its_error
 
 
 def test_a_next_agent_that_is_not_tracked_fails_the_call_with_a_sentence_that_names_no_model(tmp_path: Path) -> None:
-    """Spec section 6.2: the sentence names the step that failed, and a model only when the model was refused."""
+    """The sentence names the step that failed, and a model only when the model was refused."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     _replacement_runner(in_flight, note_agent_created=lambda agent_state: None).replace_chat_agent(
         in_flight.replacement
@@ -400,9 +400,9 @@ def test_a_next_agent_that_is_not_tracked_fails_the_call_with_a_sentence_that_na
 def test_a_message_carrying_the_opening_words_that_is_no_user_turn_is_not_the_opening_taken(
     tmp_path: Path, display: DisplayKind
 ) -> None:
-    """Spec section 5.2, step 7: the next agent has accepted the opening message once a genuine user turn carries it.
-    A hidden line or a chip carrying the same words is not one, so the call waits out the bound and fails as a call
-    whose opening message was not taken."""
+    """The next agent has accepted the opening message once a genuine user turn carries it. A hidden line or a chip
+    carrying the same words is not one, so the call waits out the bound and fails as a call whose opening message was
+    not taken."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     workspace = in_flight.workspace
 
@@ -429,8 +429,8 @@ def test_a_message_carrying_the_opening_words_that_is_no_user_turn_is_not_the_op
 def test_a_next_agent_gone_before_it_takes_the_opening_message_fails_the_call_with_a_sentence_that_says_so(
     tmp_path: Path,
 ) -> None:
-    """Spec section 6.2: the sentence says why the call failed. A next agent mngr stops listing before a turn carrying
-    the opening message reaches its transcript ends the wait at once, with no bound run out."""
+    """The sentence says why the call failed. A next agent mngr stops listing before a turn carrying the opening
+    message reaches its transcript ends the wait at once, with no bound run out."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     workspace = in_flight.workspace
 
@@ -454,9 +454,9 @@ def test_a_next_agent_gone_before_it_takes_the_opening_message_fails_the_call_wi
 def test_a_turn_with_no_time_it_can_read_begins_the_recurrence_when_the_look_that_found_it_read_the_transcript(
     tmp_path: Path,
 ) -> None:
-    """Spec section 5.2, step 7: a recurrence begins when its agent takes the opening message, which is the time the
-    harness wrote on the turn. For a turn that carries none, it is the time of the look at the transcript that found
-    the turn: later than the delivery, and earlier than the commit, which here takes five seconds."""
+    """A recurrence begins when its agent takes the opening message, which is the time the harness wrote on the turn.
+    For a turn that carries none, it is the time of the look at the transcript that found the turn: later than the
+    delivery, and earlier than the commit, which here takes five seconds."""
     in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
     workspace = in_flight.workspace
     opening_turn = {
@@ -519,7 +519,7 @@ def test_a_replacement_is_refused_for_what_the_chat_is_then_what_it_is_doing_the
     account_refusal: RecurrenceRefused | None,
     expected: RecurrenceRefusalReason | None,
 ) -> None:
-    """Spec section 6.1: when several refusals hold, the call is refused for the first in that order."""
+    """When several refusals hold, the call is refused for the first in that order."""
     refusal = replacement_refusal(
         ReplacementCheck(
             is_room=is_room,
@@ -534,7 +534,7 @@ def test_a_replacement_is_refused_for_what_the_chat_is_then_what_it_is_doing_the
 
 
 def test_the_abandoned_requests_a_commit_notes_keep_the_newest_64() -> None:
-    """Spec section 11.1: the list keeps the newest 64, so the oldest leave it first."""
+    """The list keeps the newest 64, so the oldest leave it first."""
     noted_before = tuple(f"perm-{uuid4().hex}" for _ in range(MAX_ABANDONED_REQUEST_COUNT - 1))
     newly_abandoned = tuple(f"perm-{uuid4().hex}" for _ in range(3))
     entry = RecurringChatEntry(
@@ -647,11 +647,10 @@ def test_a_call_left_in_flight_is_settled_by_the_row_of_spec_6_3_that_what_is_fo
     is_chat_deleted: bool,
     expected: LeftInFlightSettlement,
 ) -> None:
-    """Spec section 6.3, with the cases its table lacks: only the file names the call (nothing to undo); the
-    previous agent carries its archival name (the commit had begun, so it is finished whatever the next agent's
-    transcript holds); the call was answered ``failed``, its undo stuck (undone whatever the next agent has
-    taken since, spec sections 4.4 and 6.2); and the chat was deleted under the call (its key goes with it, spec
-    section 8.4)."""
+    """What settles a call left in flight, case by case, among them: only the file names the call (nothing to undo);
+    the previous agent carries its archival name (the commit had begun, so it is finished whatever the next agent's
+    transcript holds); the call was answered ``failed``, its undo stuck (undone whatever the next agent has taken
+    since); and the chat was deleted under the call (its key goes with it)."""
     findings = LeftInFlightFindings(
         is_chat_being_created=is_chat_being_created,
         is_call_on_record=is_call_on_record,
@@ -709,8 +708,8 @@ def _recurrence_labels(first_agent_id: str, number: int) -> dict[str, str]:
 
 
 def test_a_chats_current_recurrence_is_the_id_carried_forward_through_its_listed_agents() -> None:
-    """Spec section 10.1: an agent with no id belongs to the recurrence of the agent before it, and a chat none of
-    whose listed agents carries one is on its first, whose id is the prefix followed by the chat's id."""
+    """An agent with no id belongs to the recurrence of the agent before it, and a chat none of whose listed agents
+    carries one is on its first, whose id is the prefix followed by the chat's id."""
     chat_id = ChatId(f"agent-{uuid4().hex}")
     second_first, third_first = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
     taken_up = _listed_agent(chat_id, {"routine": "morning-digest"})

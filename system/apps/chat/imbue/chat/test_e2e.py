@@ -4575,9 +4575,9 @@ def _start_digest_recurrence(server: RunningWorkspace) -> RecurrenceStarted:
 def test_a_recurrence_that_lands_while_its_chat_is_open_draws_its_divider_at_once_and_after_a_reload(
     tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 10.1 and 15.1: the page of a key's first chat draws no divider; when the key's second call
-    lands, the divider numbered 2 appears without a reload, and a reload draws it again from the read. Each agent
-    takes its opening message into a Claude session, as a recurrence needs."""
+    """The page of a key's first chat draws no divider; when the key's second call lands, the divider numbered 2
+    appears without a reload, and a reload draws it again from the read. Each agent takes its opening message into a
+    Claude session, as a recurrence needs."""
     monkeypatch.setenv(FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV, str(tmp_path / "created_claude_config"))
     with _running_e2e_server(tmp_path, messenger=SessionWritingMngrMessenger()) as server:
         chat_id = _start_digest_recurrence(server).chat_id

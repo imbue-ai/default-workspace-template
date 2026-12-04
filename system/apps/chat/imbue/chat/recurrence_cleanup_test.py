@@ -142,8 +142,8 @@ def _labels_of_recurrence(first_agent_id: str, number: int) -> dict[str, str]:
 
 
 def test_a_chats_agents_group_into_recurrences_where_the_carried_recurrence_id_changes() -> None:
-    """Spec section 11.2: an agent whose id differs from the one carried, a carried "none" included, starts a
-    recurrence; an agent with no id belongs to the one before it; an agent mngr no longer lists is left out."""
+    """An agent whose id differs from the one carried, a carried "none" included, starts a recurrence; an agent with no
+    id belongs to the one before it; an agent mngr no longer lists is left out."""
     taken_up_first, taken_up_second = _agent_id(), _agent_id()
     second_first, second_handed_off_to, second_unlabelled = _agent_id(), _agent_id(), _agent_id()
     destroyed, third_first = _agent_id(), _agent_id()

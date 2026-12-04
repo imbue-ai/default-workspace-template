@@ -1,4 +1,4 @@
-"""Two recurrences of a recurring chat in a row, each one's agent a real Claude that mngr creates (spec 15.2).
+"""Two recurrences of a recurring chat in a row, each one's agent a real Claude that mngr creates.
 
 The chat app's own route starts both: ``POST /api/recurring-chats/<key>/recurrences``, with the chat app creating
 and replacing the agents through a real ``mngr`` on a private tmux server, under an isolated host dir. Only the model
@@ -175,7 +175,7 @@ def test_the_second_recurrences_agent_answers_its_own_opening_message_knowing_no
         assert _assistant_texts(events, second["agent_id"]) == [MADE_UP_WORD_UNKNOWN_ANSWER], transcript
         after_switch = events[events.index(switch) + 1 :]
         assert word not in json.dumps(after_switch), transcript
-        # The model the chat carries is applied first, by the harness's own commands (spec 5.2, step 6).
+        # The model the chat carries is applied first, by the harness's own commands.
         second_user_turns = [event["content"] for event in after_switch if event["type"] == "user_message"]
         assert second_user_turns[-1] == second_message, transcript
 
@@ -184,9 +184,9 @@ def test_the_second_recurrences_agent_answers_its_own_opening_message_knowing_no
 def test_an_opening_message_the_next_agent_rejects_fails_the_call_and_leaves_the_chat_on_its_previous_recurrence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec sections 5.2 and 6.2: a slash command for a skill the agent does not have is typed in, and mngr reports
-    it delivered, but Claude rejects it and writes no turn for it. The next agent has not accepted the opening
-    message, so the call answers failed, the next agent is destroyed, and the chat stays on its first recurrence."""
+    """A slash command for a skill the agent does not have is typed in, and mngr reports it delivered, but Claude
+    rejects it and writes no turn for it. The next agent has not accepted the opening message, so the call answers
+    failed, the next agent is destroyed, and the chat stays on its first recurrence."""
     word = f"zorblat{uuid4().hex}"
     with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word)) as served:
         first = _new_recurrence(served, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.", uuid4().hex)
@@ -210,10 +210,9 @@ def test_an_opening_message_the_next_agent_rejects_fails_the_call_and_leaves_the
 def test_a_skill_opening_message_with_lines_of_arguments_is_accepted_and_starts_the_recurrence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec section 5.2, step 7: a slash command for a skill the agent has, with arguments over several lines, as an
-    update's opening message is, reaches the next agent's transcript as a user turn carrying it, which Claude records
-    in its own form. The chat app reads that turn as the agent accepting the opening, and the recurrence starts, its
-    divider timed at that turn."""
+    """A slash command for a skill the agent has, with arguments over several lines, as an update's opening message is,
+    reaches the next agent's transcript as a user turn carrying it, which Claude records in its own form. The chat app
+    reads that turn as the agent accepting the opening, and the recurrence starts, its divider timed at that turn."""
     word = f"zorblat{uuid4().hex}"
     with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word), (_SKILL_FILE,)) as served:
         first = _new_recurrence(served, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.", uuid4().hex)
