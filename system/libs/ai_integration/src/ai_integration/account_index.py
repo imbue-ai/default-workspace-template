@@ -91,7 +91,8 @@ def read_account_index(root: Path) -> AccountIndex:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return AccountIndex()
-    except (OSError, ValueError) as e:
+    # json.loads raises RecursionError on deeply nested input.
+    except (OSError, ValueError, RecursionError) as e:
         raise UnreadableAccountIndexError(
             f"account index at {path} is unreadable: {e}"
         ) from e
