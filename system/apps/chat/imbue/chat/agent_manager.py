@@ -143,6 +143,7 @@ from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import entry_of_replacement_undone
 from imbue.chat.chat_recurrences import entry_with_call_in_flight
 from imbue.chat.chat_recurrences import entry_without_abandoned_request
+from imbue.chat.chat_recurrences import first_recurrence_answer
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import opening_taken_at
@@ -298,7 +299,6 @@ from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import FinishedRecurrenceRequest
 from imbue.chat.recurring_chats import InMemoryRecurringChatsStore
 from imbue.chat.recurring_chats import RecurrenceCallInFlight
-from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurringChatEntry
 from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsError
@@ -4349,14 +4349,10 @@ class AgentManager:
         self._recurring_chats = recurring_chats
 
     def _close_started_recurrence(
-        self,
-        key: RecurringChatKey,
-        request_id: str,
-        chat_id: ChatId,
-        answer: StartedRecurrenceAnswer,
-        started_at: datetime,
+        self, key: RecurringChatKey, request_id: str, chat_id: ChatId, started_at: datetime
     ) -> None:
-        """Close a call that started a recurrence at ``started_at``, and answer it under the names the chat has now.
+        """Close a call that started the chat's recurrence 1 at ``started_at``, and answer it under the names the chat
+        has now.
 
         The answer is ``started`` even when the file cannot be written: the agent exists and has taken its opening
         message. The entry then stays in flight, for the key's next call or the next start to finish, and the call
@@ -4364,7 +4360,7 @@ class AgentManager:
         took the opening message has no agent left to name, and the call is closed as one whose chat was deleted.
         """
         with self._lock:
-            started = self._started_recurrence_locked(chat_id, answer)
+            started = self._started_recurrence_locked(chat_id, first_recurrence_answer(chat_id))
             if started is not None:
                 entry = entry_of_first_recurrence_started(request_id, started, started_at)
                 running = self._close_started_call_locked(key, entry, started)
@@ -5127,20 +5123,11 @@ class AgentManager:
         """Close a key's first call whose agent took its opening message as recurrence 1 (spec section 6.3, the last
         row), stamping the chat as messaged, keeping ``started`` for a repeat and asking for the chat's window, as the
         call's own close does."""
-        answer = StartedRecurrenceAnswer(
-            outcome=RecurrenceOutcome.STARTED,
-            agent_id=str(read.chat_id),
-            recurrence=1,
-            is_chat_created=True,
-            is_busy_replaced=False,
-            opening_event_id=None,
-        )
         self.record_message_sent(read.chat_id)
         self._close_started_recurrence(
             settle.key,
             settle.in_flight.request_id,
             read.chat_id,
-            answer,
             read.opening_taken_at if read.opening_taken_at is not None else datetime.now(timezone.utc),
         )
         with self._lock:

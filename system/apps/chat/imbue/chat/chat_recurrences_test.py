@@ -175,8 +175,8 @@ def _runner_recording_its_steps(
             create_chat=create_chat,
             wait_for_chat_creation=lambda chat_id: ChatCreationOutcome(is_created=False, error="mngr said no"),
             record_message_sent=lambda chat_id: steps.append(("record_message_sent", chat_id)),
-            close_started=lambda key, request_id, chat_id, answer, started_at: steps.append(
-                ("close_started", key, request_id, chat_id, answer)
+            close_started=lambda key, request_id, chat_id, started_at: steps.append(
+                ("close_started", key, request_id, chat_id)
             ),
             discard_created_chat=discard_created_chat,
             close_undone_first_call=lambda key, ending: steps.append(("close_undone_first_call", key, ending)),
@@ -312,7 +312,7 @@ def _replacement_runner(in_flight: _ReplacementInFlight, **overrides: Any) -> Re
         "create_chat": lambda call, chat_id: None,
         "wait_for_chat_creation": lambda chat_id: None,
         "record_message_sent": lambda chat_id: None,
-        "close_started": lambda key, request_id, chat_id, answer, started_at: None,
+        "close_started": lambda key, request_id, chat_id, started_at: None,
         "discard_created_chat": lambda chat_id: True,
         "close_undone_first_call": lambda key, ending: None,
         "remove_first_call_entry": lambda key: None,

@@ -16237,20 +16237,7 @@ def test_a_keys_first_call_whose_chat_was_deleted_once_its_agent_took_the_openin
             admission = manager._admit_recurrence_call_locked(_DIGEST_KEY, call, None, None, None, None)
         chat_id = admission.chat_id_to_create
         assert chat_id is not None
-        manager._close_started_recurrence(
-            _DIGEST_KEY,
-            call.request_id,
-            chat_id,
-            StartedRecurrenceAnswer(
-                outcome=RecurrenceOutcome.STARTED,
-                agent_id=chat_id,
-                recurrence=1,
-                is_chat_created=True,
-                is_busy_replaced=False,
-                opening_event_id=None,
-            ),
-            _OPENING_TAKEN_AT,
-        )
+        manager._close_started_recurrence(_DIGEST_KEY, call.request_id, chat_id, _OPENING_TAKEN_AT)
         answer = _failed(admission.answer.result(timeout=5))
     finally:
         manager.stop()
