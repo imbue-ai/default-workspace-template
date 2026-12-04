@@ -213,8 +213,6 @@ def entry_of_first_call_in_flight(call: RecurrenceCall, chat_id: ChatId) -> Recu
             next_agent_id=str(chat_id),
             recipe=call.recipe,
             opening_message=call.opening_message,
-            account=call.account,
-            interrupt=call.interrupt,
             is_busy_replaced=False,
         ),
         abandoned_requests=(),

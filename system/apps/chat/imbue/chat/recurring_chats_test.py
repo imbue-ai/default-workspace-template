@@ -128,8 +128,6 @@ def _call_in_flight(handoff_id: str | None) -> RecurrenceCallInFlight:
             labels={"routine_id": "morning-digest", "routine_run": uuid4().hex},
         ),
         opening_message="Write today's digest.",
-        account="account-2741",
-        interrupt=True,
         is_busy_replaced=True,
     )
 
@@ -506,6 +504,18 @@ def test_a_call_in_flight_written_before_it_kept_abandoned_requests_or_a_failure
     read = RecurrenceCallInFlight.model_validate(written_before)
 
     assert (read.abandoned_requests, read.failure) == ((), None)
+
+
+def test_a_call_in_flight_written_with_an_interrupt_and_an_account_reads_without_them() -> None:
+    """A build of this branch from before the two fields went wrote them into the file, where nothing read them: a
+    file that still carries them reads, and is written back without them."""
+    call = _call_in_flight(handoff_id=uuid4().hex)
+    written_before = {**call.model_dump(mode="json"), "interrupt": True, "account": "account-2741"}
+
+    read = RecurrenceCallInFlight.model_validate(written_before)
+
+    assert read == call
+    assert not {"interrupt", "account"}.intersection(read.model_dump(mode="json"))
 
 
 @pytest.mark.parametrize(
