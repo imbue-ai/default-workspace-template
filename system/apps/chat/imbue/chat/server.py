@@ -3241,8 +3241,7 @@ def _presence_endpoint(chat_id: str) -> Response:
 
 def _refuse_before_reading_a_recurring_chat() -> Response | None:
     """What every recurring chats' route answers before it reads its request, else None: 403 to a caller that is
-    not a program inside the workspace (spec section 4.2), and 503 until mngr's agents are read, before which every
-    chat reads as gone (spec section 4.3)."""
+    not a program inside the workspace, and 503 until mngr's agents are read, before which every chat reads as gone."""
     refusal = require_program_in_the_workspace()
     if refusal is not None:
         return refusal
@@ -3319,7 +3318,7 @@ def _remove_recurring_chat_key_endpoint(key: str) -> Response:
 
 
 def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
-    """A call's answer as the route gives it (spec section 4.3)."""
+    """A call's answer as the route gives it."""
     match answer:
         case RecurrenceStarted(answer=started):
             return model_response(
@@ -3639,7 +3638,7 @@ _SEND_FAILURES: Final[tuple[AlternateResponse, ...]] = (
 # A create refused for its account (nothing signed in, or a signed-out account named), with the refusal's kind.
 _CREATE_REFUSAL: Final[AlternateResponse] = AlternateResponse(status=400, model=SendFailureResponse)
 
-# What the recurring chats' routes refuse with, and answer a request they cannot read with (spec section 4.3).
+# What the recurring chats' routes refuse with, and answer a request they cannot read with.
 _RECURRENCE_REFUSED: Final[AlternateResponse] = AlternateResponse(status=409, model=RefusedRecurrenceResponse)
 _RECURRENCE_INVALID: Final[AlternateResponse] = AlternateResponse(status=400, model=InvalidRecurrenceResponse)
 

@@ -1,7 +1,7 @@
 /**
  * Where a recurrence of a recurring chat begins: a rule across the conversation carrying the recurrence's number and
- * when it began (spec 10.1), drawn as a row of its own above the stretch of the recurrence's first agent. The chat
- * app decides where a recurrence begins and puts it on the switch (`recurrence_start`); the page only draws it.
+ * when it began, drawn as a row of its own above the stretch of the recurrence's first agent. The chat app decides
+ * where a recurrence begins and puts it on the switch (`recurrence_start`); the page only draws it.
  */
 
 import m from "mithril";
