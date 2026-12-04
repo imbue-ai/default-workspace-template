@@ -2476,3 +2476,46 @@ def test_a_repeat_refused_as_a_room_gives_the_update_a_chat_of_its_own_for_the_c
     assert len(creates) == 1 and "- Target: minds-v0.9.0" in creates[0][-1]
     dispatch = staged.read_state("last-dispatch.json")
     assert dispatch is not None and dispatch["target_ref"] == "minds-v0.9.0"
+
+
+_CONVERGING = recurrence_answer(reason="converging", detail="A call is in flight.")
+
+
+def test_a_repeat_refused_as_converging_stays_unanswered_and_is_repeated_until_it_is_answered(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The refusal does not say whether the attempt itself started the update, so the attempt keeps its standing, as
+    after a repeat that got no answer, and an update it starts is recorded under the release it aimed at."""
+    staged.write_state("schedule.json", _schedule(ceiling="minds-v0.8.0"))
+    staged.script_update_recurrence(
+        [_NO_ANSWER, _CONVERGING, recurrence_answer(**STAGED_UPDATE_RECURRENCE)]
+    )
+    staged.tick(_IN_WINDOW)
+    _refresh_schedule_ceiling(staged, "minds-v0.9.0")
+
+    staged.tick(_IN_WINDOW + 60)
+    refused = staged.read_state("schedule.json")
+    staged.tick(_IN_WINDOW + 120)
+
+    assert _request_ids(staged) == [_request_ids(staged)[0]] * 3
+    assert refused is not None and refused["pending_skip_reason"] == "DISPATCH_FAILED"
+    dispatch = staged.read_state("last-dispatch.json")
+    assert dispatch is not None and dispatch["target_ref"] == "minds-v0.8.0"
+    assert staged.chat_creates() == []
+
+
+def test_a_first_send_refused_as_converging_is_an_update_already_starting_and_its_attempt_ends(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Nothing this dispatcher sent before can have started the update that is on its way, so the next dispatch
+    mints a new attempt."""
+    staged.write_state("schedule.json", _schedule())
+    staged.script_update_recurrence([_CONVERGING, _BUSY])
+
+    staged.tick(_IN_WINDOW)
+    refused = staged.read_state("schedule.json")
+    staged.tick(_IN_WINDOW + 60)
+
+    assert refused is not None and refused["pending_skip_reason"] == "UPDATE_IN_FLIGHT"
+    first, after_refusal = _request_ids(staged)
+    assert after_refusal != first
