@@ -423,6 +423,31 @@ def test_a_message_carrying_the_opening_words_that_is_no_user_turn_is_not_the_op
     assert workspace.clock >= OPENING_ACCEPTANCE_SECONDS
 
 
+def test_a_next_agent_gone_before_it_takes_the_opening_message_fails_the_call_with_a_sentence_that_says_so(
+    tmp_path: Path,
+) -> None:
+    """Spec section 6.2: the sentence says why the call failed. A next agent mngr stops listing before a turn carrying
+    the opening message reaches its transcript ends the wait at once, with no bound run out."""
+    in_flight = _replacement_in_flight(tmp_path, _ANTHROPIC_ACCOUNT, HarnessType.CLAUDE)
+    workspace = in_flight.workspace
+
+    def deliver_then_go(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        outcome = workspace.deliver(agent_info, text, message_id)
+        del workspace.agents[agent_info.id]
+        return outcome
+
+    _replacement_runner(in_flight, deliver=deliver_then_go).replace_chat_agent(in_flight.replacement)
+
+    gone = RecurrenceFailed(
+        answer=FailedRecurrenceAnswer(
+            outcome=RecurrenceOutcome.FAILED,
+            detail="The chat's next agent did not accept the opening message: mngr no longer lists it",
+        )
+    )
+    assert in_flight.told == [("undone", gone.answer), ("ended", gone)]
+    assert workspace.clock < OPENING_ACCEPTANCE_SECONDS
+
+
 def test_a_turn_with_no_time_it_can_read_begins_the_recurrence_when_the_look_that_found_it_read_the_transcript(
     tmp_path: Path,
 ) -> None:
