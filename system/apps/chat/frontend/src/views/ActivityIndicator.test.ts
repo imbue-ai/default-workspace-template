@@ -20,12 +20,14 @@ import { handoffStateFixture, rebindStateFixture } from "../models/chatSnapshotF
 // The component reads the agent's server-derived state through the chats model; the
 // mock factory is hoisted, so the state it serves lives in a mutable holder.
 const agentState: {
+  state: string;
   activity_state: string | null;
   compaction_cause: CompactionCause | null;
   harness: string;
   queued_messages: QueuedMessage[];
   background_tasks: BackgroundTask[];
 } = {
+  state: "RUNNING",
   activity_state: null,
   compaction_cause: null,
   harness: "claude",
