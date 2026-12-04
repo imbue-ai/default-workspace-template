@@ -19666,6 +19666,57 @@ def test_a_restart_between_a_commit_and_the_archival_it_could_not_make_ends_with
     assert any(line.startswith(archival_rename) for line in mngr.lines()[lines_before:])
 
 
+def test_a_call_arriving_while_the_start_archives_what_its_key_owes_is_refused_and_the_agent_is_renamed_once(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: the start archives what a key's chat owes under the key's claim, as a call does, so
+    a call arriving meanwhile is refused ``converging``, and no two archivals of one agent run at once."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    archival_rename = f"rename {chat.chat_id} archived-1-"
+    mngr.refuse("archive", archival_rename)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+        current = chat.manager.get_agent_by_id(started.answer.agent_id)
+    finally:
+        chat.manager.stop()
+    assert previous is not None and current is not None
+    mngr.stop_refusing("archive")
+    listing = [_listed_agent(tmp_path, agent.id, agent.name, dict(agent.labels)) for agent in (previous, current)]
+    restarted, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=chat.pointer_store,
+        chat_record_store=chat.record_store,
+        agent_lister=lambda: listing,
+    )
+    lines_before = len(mngr.lines())
+    mngr.hold("archive", archival_rename)
+    try:
+        restarted.start_without_observe()
+        try:
+            wait_until_true(
+                lambda: any(line.startswith(archival_rename) for line in mngr.lines()[lines_before:]),
+                8,
+                "the start's archival of the previous agent",
+            )
+            refusal = _refused(restarted.new_recurrence(_DIGEST_KEY, _digest_call()))
+        finally:
+            mngr.release("archive")
+        _wait_until_no_call_holds_the_key(restarted)
+        archived = restarted.get_agent_by_id(chat.chat_id)
+    finally:
+        restarted.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.CONVERGING
+    assert len([line for line in mngr.lines()[lines_before:] if line.startswith(archival_rename)]) == 1
+    assert archived is not None and "archived_at" in archived.labels
+
+
 def test_a_restart_that_finds_a_call_whose_chat_was_deleted_destroys_its_next_agent_and_drops_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

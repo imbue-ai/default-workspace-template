@@ -1514,7 +1514,10 @@ class _RunningRecurrenceCall(FrozenModel):
 
     model_config = {"arbitrary_types_allowed": True}
 
-    request_id: str = Field(description="The caller's id for the call, by which a repeat of it is known")
+    request_id: str | None = Field(
+        description="The caller's id for the call, by which a repeat of it is known; None for the start's archival of "
+        "what a key's chat owes, which holds the key for no caller"
+    )
     answer: Future[RecurrenceAnswer] = Field(description="Where the call's answer lands, for every caller of it")
 
 
@@ -5050,8 +5053,8 @@ class AgentManager:
     def _archive_ended_agents_of_key(self, key: RecurringChatKey) -> None:
         """Archive every agent of the key's chat that its record lists as ended and that mngr still lists without its
         archival name and labels: what a commit that could not archive its previous agent left, read here and never
-        kept (spec section 5.2, step 7). A failure is logged, and stops nothing. A secondary chat app archives
-        nothing. Lock not held."""
+        kept (spec section 5.2, step 7). Only what holds the key calls it. A failure is logged, and stops nothing. A
+        secondary chat app archives nothing. Lock not held."""
         with self._lock:
             entry = self._keyed_chats_locked().chats.get(key)
             record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
@@ -5061,21 +5064,46 @@ class AgentManager:
         for ended, archival_name, chat_title in unarchived:
             self._recurrence_runner().archive_ended_agent(record.chat_id, ended, archival_name, chat_title)
 
-    def _start_archiving_ended_agents(self) -> None:
-        """Archive, on a thread of the creation group, the agents each key's chat ended that a commit could not
-        archive, as the chat app starts."""
-        try:
-            self._creation_cg.start_new_thread(
-                target=self._archive_ended_agents_of_every_key, name="recurrence-archivals", is_checked=False
-            )
-        except ConcurrencyGroupError as e:
-            _loguru_logger.warning("The recurring chats' ended agents were not archived at start: {}", e)
+    def _claim_keys_owing_archivals_locked(self) -> tuple[tuple[RecurringChatKey, _RunningRecurrenceCall], ...]:
+        """Claim, for the start's archival, every key with no call in flight whose chat owes archivals, once mngr's
+        agents have been read; a key with a call in flight is its settle's. A secondary chat app claims nothing. Lock
+        held."""
+        if self._is_secondary or not self._is_agent_list_known:
+            return ()
+        claimed: list[tuple[RecurringChatKey, _RunningRecurrenceCall]] = []
+        for key, entry in self._keyed_chats_locked().chats.items():
+            record = self._chat_record_by_id.get(entry.chat_id)
+            if (
+                entry.in_flight is not None
+                or key in self._recurrence_calls_by_key
+                or record is None
+                or not _ended_agents_left_unarchived(record, self._agents)
+            ):
+                continue
+            running = _RunningRecurrenceCall(request_id=None, answer=Future())
+            self._recurrence_calls_by_key[key] = running
+            claimed.append((key, running))
+        return tuple(claimed)
 
-    def _archive_ended_agents_of_every_key(self) -> None:
-        with self._lock:
-            keys = tuple(self._keyed_chats_locked().chats)
-        for key in keys:
+    def _start_archivals(self, claims: Sequence[tuple[RecurringChatKey, _RunningRecurrenceCall]]) -> None:
+        """Archive what each claimed key's chat owes on a thread of its own, then let go of the key."""
+        for key, running in claims:
+            try:
+                self._creation_cg.start_new_thread(
+                    target=self._archive_ended_agents_of_claimed_key,
+                    args=(key, running.answer),
+                    name=f"recurrence-archival-{key[:20]}",
+                    is_checked=False,
+                )
+            except ConcurrencyGroupError as e:
+                _loguru_logger.warning("Recurring chat {}: its ended agents were not archived at start: {}", key, e)
+                self._let_go_of_recurrence_call(key, running.answer)
+
+    def _archive_ended_agents_of_claimed_key(self, key: RecurringChatKey, answer: Future[RecurrenceAnswer]) -> None:
+        try:
             self._archive_ended_agents_of_key(key)
+        finally:
+            self._let_go_of_recurrence_call(key, answer)
 
     def _running_settle_or_claim(
         self, key: RecurringChatKey
@@ -8272,6 +8300,7 @@ class AgentManager:
             self._is_agent_list_known = True
             opened_main_chat = self._open_main_chat_on_upgrade_locked()
             settles = self._claim_calls_left_in_flight_locked()
+            archivals = self._claim_keys_owing_archivals_locked()
             labels_by_chat_id = {
                 self._chat_id_of_agent_locked(agent_info.id): agent_info.labels
                 for agent_info in agents
@@ -8281,7 +8310,7 @@ class AgentManager:
         if opened_main_chat is not None:
             self._publish_seeded_chat(opened_main_chat)
         self._start_settles(settles)
-        self._start_archiving_ended_agents()
+        self._start_archivals(archivals)
 
         for agent_info in agents:
             self._ensure_activity_tracking(agent_info.id)
@@ -8509,6 +8538,7 @@ class AgentManager:
                 self._is_agent_list_known = True
             opened_main_chat = None if was_agent_list_known else self._open_main_chat_on_upgrade_locked()
             settles = () if was_agent_list_known else self._claim_calls_left_in_flight_locked()
+            archivals = () if was_agent_list_known else self._claim_keys_owing_archivals_locked()
 
         for agent_id in added_agent_ids:
             added_agent_state = new_agents.get(agent_id)
@@ -8554,7 +8584,7 @@ class AgentManager:
             if opened_main_chat is not None:
                 self._publish_seeded_chat(opened_main_chat)
             self._start_settles(settles)
-            self._start_archiving_ended_agents()
+            self._start_archivals(archivals)
         else:
             for agent_id in added_agent_ids:
                 added = details_by_id.get(agent_id)
