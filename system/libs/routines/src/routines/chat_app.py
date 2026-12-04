@@ -80,6 +80,10 @@ def _routine_key_path(routine_id: RoutineId) -> str:
     return f"/api/recurring-chats/{urllib.parse.quote(key, safe=':')}"
 
 
+def _page_after(cursor_event_id: str) -> str:
+    return f"after={urllib.parse.quote(cursor_event_id)}&limit={_EVENTS_PAGE_LIMIT}"
+
+
 def _newest_assistant_text(events: list[dict[str, Any]]) -> str | None:
     for event in reversed(events):
         if event.get("type") == _ASSISTANT_MESSAGE_TYPE and isinstance(event.get("text"), str):
@@ -187,13 +191,12 @@ class HttpChatApp(ChatAppInterface):
         # The transcript answers an empty page for a cursor it cannot place, never a refusal: a cleared chat
         # keeps its earlier events readable, so the cursor taken before the send stays good. A page after a
         # cursor holds the events that immediately follow it, so a long turn is read page by page to its end;
-        # without a cursor one page is the newest events, which is all there is to read.
-        if cursor_event_id is None:
-            return _newest_assistant_text(self._events(chat_id, f"limit={_EVENTS_PAGE_LIMIT}"))
+        # without a cursor the reading begins at the transcript's first event.
         newest: str | None = None
-        cursor: str | None = cursor_event_id
-        while cursor is not None:
-            events = self._events(chat_id, f"after={urllib.parse.quote(cursor)}&limit={_EVENTS_PAGE_LIMIT}")
+        cursor = cursor_event_id
+        query: str | None = f"offset=0&limit={_EVENTS_PAGE_LIMIT}" if cursor is None else _page_after(cursor)
+        while query is not None:
+            events = self._events(chat_id, query)
             text = _newest_assistant_text(events)
             if text is not None:
                 newest = text
@@ -202,6 +205,7 @@ class HttpChatApp(ChatAppInterface):
                 len(events) < _EVENTS_PAGE_LIMIT or not isinstance(last_event_id, str) or last_event_id == cursor
             )
             cursor = None if is_last_page else last_event_id
+            query = None if cursor is None else _page_after(cursor)
         return newest
 
     def new_recurrence(

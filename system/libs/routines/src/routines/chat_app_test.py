@@ -128,6 +128,22 @@ def test_a_turn_longer_than_a_page_is_read_to_its_end_for_the_newest_message(
     ]
 
 
+def test_with_no_opening_event_the_turn_is_read_from_the_start_of_the_transcript(
+    http_chat_app: HttpChatApp, http_server: FakeHttpServer
+) -> None:
+    """A call that opens on no event (a chat it created, or a next agent no listed agent precedes) leaves the whole
+    transcript to the run: it is read from its first event, page by page to its end, so an answer older than the
+    newest page is still found."""
+    tool_events = [{"event_id": f"e{index}", "type": "tool_use", "text": "x"} for index in range(400)]
+    first_page = [{"event_id": "e0", "type": "assistant_message", "text": "Done."}, *tool_events[1:200]]
+    http_server.answer("GET", "/api/chats/a/events?limit=200", (200, {"events": tool_events[200:]}))
+    http_server.answer("GET", "/api/chats/a/events?offset=0&limit=200", (200, {"events": first_page}))
+    http_server.answer("GET", "/api/chats/a/events?after=e199&limit=200", (200, {"events": tool_events[200:]}))
+    http_server.answer("GET", "/api/chats/a/events?after=e399&limit=200", (200, {"events": []}))
+
+    assert http_chat_app.assistant_text_after("a", None) == "Done."
+
+
 def test_an_unreachable_chat_app_is_an_error_not_a_crash(tmp_path: Path, clock: FakeClock) -> None:
     registry = tmp_path / "apps.toml"
     registry.write_text('[[apps]]\nname = "chat"\nurl = "http://127.0.0.1:9"\n')
