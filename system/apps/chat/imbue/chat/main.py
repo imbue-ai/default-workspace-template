@@ -41,6 +41,7 @@ from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_boot_welcome import start_opening_welcome_chat_owed_from_first_boot
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import reap_orphaned_auth_processes
+from imbue.chat.harnesses.binding import ensure_every_account_settings
 from imbue.chat.harnesses.claude.auth import ClaudeAuthService
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.one_shot import OneShotCompletion
@@ -291,7 +292,8 @@ def _reconcile_account_store() -> None:
     An account is a row plus a folder, and boot is where the two are made to agree. A
     folder with no row is an abandoned sign-in nothing can reach; a row with no folder is
     an account that LOOKS usable and silently is not, which is worse. `reconcile` logs
-    both, so a dropped row is visible rather than a mystery.
+    both, so a dropped row is visible rather than a mystery. Each surviving account's harness
+    settings are then brought up to what this build needs (``ensure_every_account_settings``).
 
     The workspace's `mngr create` defaults are then rewritten from the index, whether or not
     the sweep changed it: a workspace updated onto this build has accounts that no file yet
@@ -311,6 +313,7 @@ def _reconcile_account_store() -> None:
         if reaped:
             logger.warning("Reaped {} sign-in process(es) left by a previous run", reaped)
         reconcile()
+        ensure_every_account_settings()
         regenerate_create_defaults()
     except (AccountError, OSError) as e:
         # OSError as well as AccountError: the sweep walks the accounts root, reads and writes

@@ -455,6 +455,15 @@ class ClientArrivalOutcome(FrozenModel):
     )
 
 
+class BrowserArrivalOutcome(FrozenModel):
+    """What a browser's arrival came to: the client it is for the requester, and where that client lands."""
+
+    client_id: ClientId = Field(description="The client the browser is for the requester")
+    landing: ClientArrivalOutcome | None = Field(
+        description="Where the client lands; None while the workspace has no desktop"
+    )
+
+
 class DesktopDeleteOutcome(FrozenModel):
     """What deleting a desktop came to: the desktop that went, and where its clients fall back to."""
 

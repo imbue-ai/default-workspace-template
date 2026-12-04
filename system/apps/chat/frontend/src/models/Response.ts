@@ -208,6 +208,12 @@ export interface ToolResultEvent extends BaseTranscriptEvent {
   // The secret request the request script echoed on stdout, parsed the same way; the
   // secret card renders from this field.
   secret_request?: Record<string, unknown>;
+  // How many images the output carries, each served by the result's images route;
+  // absent when it carries none.
+  image_count?: number;
+  // True when those images were made by image generation, rather than one the agent
+  // only looked at (codex's view_image).
+  is_generated_image?: boolean;
   // NEVER on the wire: only the frontend-synthesized skill-expansion results (see
   // buildToolResultsWithSkillExpansions) carry inline output.
   output?: string;
@@ -300,6 +306,9 @@ export interface EventsResponse {
   // more history exists above (offset > 0) and below (offset + events < total).
   offset?: number;
   total?: number;
+  // Part of the chat's history existed and is gone (claude deleted a session file mngr's raw copy
+  // still holds), so the page says so rather than showing less without a word.
+  history_missing?: boolean;
 }
 
 // Hard cap on every transcript fetch. A request that never settles (e.g. a
@@ -577,6 +586,8 @@ const notFoundChatIds = new Set<string>();
 // things -- an empty transcript, or one that has not loaded (or whose load failed) -- and a caller
 // that acts on "this chat has no user turn" must be able to tell them apart.
 const loadedChatIds = new Set<string>();
+// Chats whose latest transcript read reported deleted history (`EventsResponse.history_missing`).
+const historyMissingChatIds = new Set<string>();
 
 /** Where a chat's transcript snapshot stands: in flight, failed, or settled. */
 export interface TranscriptLoadState {
@@ -648,6 +659,11 @@ export function hasMoreAfter(chatId: string): boolean {
 
 export function isConversationNotFound(chatId: string): boolean {
   return notFoundChatIds.has(chatId);
+}
+
+/** Whether this chat's latest transcript read said part of its history was deleted. */
+export function isHistoryMissing(chatId: string): boolean {
+  return historyMissingChatIds.has(chatId);
 }
 
 /** Whether a transcript snapshot for this chat has landed, so an empty window means an empty
@@ -859,6 +875,17 @@ export function evictEvents(chatId: string, side: "older" | "newer", count: numb
   return removed;
 }
 
+/** Record what a read said about deleted history. Any read counts, not just the snapshot: the server
+ *  reports on every segment loaded so far, and an earlier agent's segment is first loaded by a page
+ *  that reaches it. */
+export function noteHistoryMissing(chatId: string, result: EventsResponse): void {
+  if (result.history_missing === true) {
+    historyMissingChatIds.add(chatId);
+  } else {
+    historyMissingChatIds.delete(chatId);
+  }
+}
+
 function placeWindow(chatId: string, result: EventsResponse): void {
   const offset = result.offset ?? 0;
   const total = result.total ?? offset + result.events.length;
@@ -941,6 +968,7 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
       return result.events;
     }
     placeWindow(chatId, result);
+    noteHistoryMissing(chatId, result);
     loadStateByChat.set(chatId, IDLE_LOAD_STATE);
     loadedChatIds.add(chatId);
     // A read the root made resolves in the root's window, which redraws the root rather than this page.
@@ -973,6 +1001,7 @@ export async function fetchWindowAtOffset(chatId: string, offset: number, limit:
       config: applyEventsRequestTimeout,
     });
     placeWindow(chatId, result);
+    noteHistoryMissing(chatId, result);
   } catch (error) {
     console.warn(`Failed to load events at offset ${offset} for chat ${chatId}`, error);
   }
@@ -1003,6 +1032,7 @@ export async function fetchBackfillEvents(chatId: string, limit: number): Promis
       console.warn(`[si-transcript] discarding stale backfill page for chat ${chatId} (window changed)`);
       return;
     }
+    noteHistoryMissing(chatId, result);
     if (result.events.length > 0) {
       prependEvents(chatId, result.events, result.offset, result.total);
     } else {
@@ -1040,6 +1070,7 @@ export async function fetchForwardEvents(chatId: string, limit: number): Promise
       console.warn(`[si-transcript] discarding stale forward page for chat ${chatId} (window changed)`);
       return;
     }
+    noteHistoryMissing(chatId, result);
     if (result.events.length > 0) {
       appendForwardEvents(chatId, result.events, result.total);
     } else if (result.total !== undefined) {
