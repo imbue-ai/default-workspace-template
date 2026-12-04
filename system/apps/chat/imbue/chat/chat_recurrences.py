@@ -842,9 +842,10 @@ class RecurrenceDeps(ReplacementDeps):
     wait_for_chat_creation: Callable[[ChatId], ChatCreationOutcome | None]
     # Stamp the chat as just messaged, as a send to it does: the opening message is one.
     record_message_sent: Callable[[ChatId], None]
-    # Close the call of the given request id as started, and answer it under the names the chat then has: the key's
-    # entry on its new recurrence, begun at the given time, with the answer kept for a repeat.
-    close_started: Callable[[RecurringChatKey, str, ChatId, StartedRecurrenceAnswer, datetime], None]
+    # Close the call of the given request id as having started the chat's recurrence 1, and answer it under the
+    # names the chat then has: the key's entry on that recurrence, begun at the given time, with the answer kept for
+    # a repeat.
+    close_started: Callable[[RecurringChatKey, str, ChatId, datetime], None]
     # Remove what the create of a key's first chat left: its agent, its provisional chat and its folder. False
     # when the agent could not be destroyed, and so lives on.
     discard_created_chat: Callable[[ChatId], bool]
@@ -1310,7 +1311,7 @@ class RecurrenceRunner:
         match opening:
             case datetime() as started_at:
                 self._deps.record_message_sent(chat_id)
-                self._deps.close_started(key, call.request_id, chat_id, _first_recurrence_answer(chat_id), started_at)
+                self._deps.close_started(key, call.request_id, chat_id, started_at)
             case OpeningMissed.AGENT_GONE:
                 logger.info("Recurring chat {}: chat {} was deleted before its agent took its opening", key, chat_id)
                 self._deps.close_call_of_deleted_chat(key, chat_deleted_while_starting())
@@ -1405,7 +1406,7 @@ def replacement_started_answer(
 
 
 @pure
-def _first_recurrence_answer(chat_id: ChatId) -> StartedRecurrenceAnswer:
+def first_recurrence_answer(chat_id: ChatId) -> StartedRecurrenceAnswer:
     """The answer of a call that created its key's chat: recurrence 1, on the chat's first agent, opening on no
     event."""
     return StartedRecurrenceAnswer(
