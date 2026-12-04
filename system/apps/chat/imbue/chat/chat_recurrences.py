@@ -925,7 +925,7 @@ class RecurrenceRunner:
                     lambda: self._raise_unless_current(replacement),
                 )
                 if not isinstance(opening_taken, datetime):
-                    raise ReplacementStepError(self._opening_not_taken_reason())
+                    raise ReplacementStepError(self._opening_missed_reason(opening_taken))
             except HandoffCancelledError as e:
                 is_steps_ended = True
                 logger.info("Recurring chat {}: chat {} was deleted during the call: {}", replacement.key, chat_id, e)
@@ -1058,6 +1058,15 @@ class RecurrenceRunner:
             f"no turn carrying it reached its transcript within {self._deps.opening_acceptance_seconds:g}s of its "
             "delivery"
         )
+
+    def _opening_missed_reason(self, missed: OpeningMissed) -> str:
+        match missed:
+            case OpeningMissed.NOT_TAKEN:
+                return self._opening_not_taken_reason()
+            case OpeningMissed.AGENT_GONE:
+                return "mngr no longer lists it"
+            case _ as unreachable:
+                assert_never(unreachable)
 
     def _archive_previous_agent(self, replacement: RecurrenceReplacement) -> bool:
         """Archive the previous agent, which one that has its archival name already skips; False when it cannot be
