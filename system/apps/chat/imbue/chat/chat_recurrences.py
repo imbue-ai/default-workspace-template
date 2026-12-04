@@ -684,6 +684,25 @@ def entry_of_replacement_undone(
     )
 
 
+@pure
+def record_of_replacement_undone(record: ChatRecord) -> ChatRecord:
+    """A chat's record once the call it carries has been undone: no replacement, and the previous agent's entry open
+    again when a commit closed it and could not append the next agent."""
+    handoff = record.handoff
+    last = record.agents[-1]
+    if handoff is None or last.seq != handoff.retiring_seq or last.ended_at is None:
+        return record.with_converging(None)
+    reopened = last.model_copy_update(
+        to_update(last.field_ref().ended_at, None),
+        to_update(last.field_ref().archived_name, None),
+        to_update(last.field_ref().final_event_count, None),
+    )
+    return record.model_copy_update(
+        to_update(record.field_ref().agents, (*record.agents[:-1], reopened)),
+        to_update(record.field_ref().handoff, None),
+    )
+
+
 class NextAgentFinding(LowerCaseStrEnum):
     """What mngr shows of the agent a call left in flight was creating."""
 

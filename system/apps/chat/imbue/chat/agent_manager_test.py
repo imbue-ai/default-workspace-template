@@ -17265,6 +17265,7 @@ def _call_left_in_flight(
     abandoned_requests: tuple[str, ...] = (),
     record_store: InMemoryChatRecordStore | None = None,
     is_previous_agent_listed: bool = True,
+    is_previous_entry_closed: bool = False,
 ) -> _CallLeftInFlight:
     """A chat of one agent at recurrence 1, whose key's second call an earlier process of the chat app left in flight:
     written down in the pointer file, and in the record when ``is_call_on_record``, which lists the next agent after
@@ -17278,7 +17279,9 @@ def _call_left_in_flight(
     a routine's chat whose agent carries that number, entered under the key on it, whose next agent is named after
     the chat's title. The manager stamps chats as messaged in ``message_stamps`` when it is given. The call wrote
     ``abandoned_requests`` down as pending when it stopped the previous agent. The records are kept in
-    ``record_store`` when it is given, and mngr does not list the previous agent unless ``is_previous_agent_listed``."""
+    ``record_store`` when it is given, and mngr does not list the previous agent unless ``is_previous_agent_listed``.
+    The record lists the previous agent as ended, and not the next one, when ``is_previous_entry_closed``: a commit
+    closed its entry and could not append the next."""
     chat_id = chat_id if chat_id is not None else ChatId(f"agent-{uuid4().hex}")
     next_agent_id = f"agent-{uuid4().hex}"
     account_id = _signed_in_anthropic_account()
@@ -17299,13 +17302,14 @@ def _call_left_in_flight(
     record_store = record_store if record_store is not None else InMemoryChatRecordStore()
     for other_record in other_records:
         record_store.write(other_record)
+    closed_previous_entry = previous_entry.model_copy_update(
+        to_update(previous_entry.field_ref().ended_at, _LEFT_STARTED_AT),
+        to_update(previous_entry.field_ref().archived_name, f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}"),
+        to_update(previous_entry.field_ref().final_event_count, 1),
+    )
     recorded_agents = (
         (
-            previous_entry.model_copy_update(
-                to_update(previous_entry.field_ref().ended_at, _LEFT_STARTED_AT),
-                to_update(previous_entry.field_ref().archived_name, f"archived-1-{_DIGEST_CHAT_NAME}-{chat_id}"),
-                to_update(previous_entry.field_ref().final_event_count, 1),
-            ),
+            closed_previous_entry,
             ChatAgentEntry(
                 seq=2,
                 agent_id=next_agent_id,
@@ -17317,7 +17321,7 @@ def _call_left_in_flight(
             ),
         )
         if is_next_agent_on_record
-        else (previous_entry,)
+        else (closed_previous_entry if is_previous_entry_closed else previous_entry,)
     )
     if is_call_on_record or is_next_agent_on_record:
         record_store.write(
@@ -19454,3 +19458,28 @@ def test_a_recurrence_whose_next_agent_no_listed_agent_precedes_opens_on_no_even
     answer = settled.last_request.answer
     assert isinstance(answer, StartedRecurrenceAnswer) and answer.recurrence == 2
     assert answer.opening_event_id is None
+
+
+def test_a_restart_that_undoes_a_call_whose_commit_closed_the_previous_agents_entry_keeps_the_chat_on_that_agent(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 6.2: an undo puts the chat back as it was before the call. A commit whose archival of the
+    previous agent failed closed that agent's entry on the record and could not append the next agent, which mngr
+    then no longer lists: the restart's settle undoes the call, reopens the previous agent's entry and leaves that
+    agent unarchived, so the key's next call starts recurrence 2 on the same chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, is_previous_entry_closed=True)
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+        _wait_until_no_call_holds_the_key(left.manager)
+        record = left.record_store.read(left.chat_id)
+        archivals = [line for line in mngr.lines() if line.startswith(f"rename {left.chat_id} archived-")]
+        answer = _started(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+    finally:
+        left.manager.stop()
+
+    assert record is not None and record.handoff is None
+    assert record.active_entry is not None and record.active_entry.agent_id == left.chat_id
+    assert archivals == []
+    assert (answer.chat_id, answer.answer.recurrence) == (left.chat_id, 2)
