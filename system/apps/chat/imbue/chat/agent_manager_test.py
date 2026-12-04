@@ -73,6 +73,7 @@ from imbue.chat.agent_manager import _build_chat_create_command
 from imbue.chat.agent_manager import _build_chat_display_label_command
 from imbue.chat.agent_manager import _build_chat_rename_command
 from imbue.chat.agent_manager import _chat_project_label
+from imbue.chat.agent_manager import _ended_agents_left_unarchived
 from imbue.chat.agent_manager import _has_new_user_turn_saying
 from imbue.chat.agent_manager import _ids_of_user_turns_saying
 from imbue.chat.agent_manager import _rename_failure_detail
@@ -14885,6 +14886,20 @@ def test_a_settle_that_commits_a_call_after_its_chat_was_renamed_leaves_the_arch
     assert [line for line in mngr.lines()[lines_before:] if line.startswith(f"rename {chat.chat_id} ")] == []
     assert record is not None and previous is not None and previous.name == record.agents[0].archived_name
     assert following.answer.recurrence == 3
+
+
+def test_an_ended_agent_under_its_archival_name_without_its_archival_labels_is_still_owed_its_archival() -> None:
+    """Spec section 5.2, step 7: an agent the record lists as ended is owed its archival until mngr lists it under its
+    archival name and with its archival labels; the name alone does not make it archived."""
+    chat_id = ChatId("agent-first")
+    ended = make_chat_agent_entry(1, chat_id, is_archived=True)
+    record = ChatRecord(chat_id=chat_id, agents=(ended, make_chat_agent_entry(2, "agent-second", is_archived=False)))
+    assert ended.archived_name is not None
+    named_only = AgentStateItem(
+        id=chat_id, name=ended.archived_name, state="RUNNING", labels={"display_name": "Digest"}, work_dir=None
+    )
+
+    assert _ended_agents_left_unarchived(record, {chat_id: named_only}) == ((ended, ended.archived_name, "Digest"),)
 
 
 def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
