@@ -40,7 +40,6 @@ from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import ChatRecordError
-from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.chat_transcript import carried_recurrence_ids
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
@@ -797,6 +796,8 @@ class RecurrenceDeps(ReplacementDeps):
     recurrence does."""
 
     read_record: Callable[[ChatId], ChatRecord | None]
+    # The id of the switch marker the chat's read holds for the switch that retired the given seq; None for none.
+    opening_event_id_of_switch: Callable[[ChatId, int], str | None]
     # The previous agent's model, on all three axes, as it last recorded it; None when it recorded none.
     read_model_pick: Callable[[str], ModelPick | None]
     # Wait, bounded, while a send is on its way to the agent.
@@ -1111,7 +1112,6 @@ class RecurrenceRunner:
         closed. A previous agent that cannot be archived does not keep the entry from closing."""
         self._archive_previous_agent(replacement)
         self._deps.record_message_sent(replacement.chat_id)
-        started = _started_of_replacement(replacement)
         try:
             recorded_start = self._move_record_onto_next(replacement, started_at)
         except HandoffCancelledError as e:
@@ -1129,10 +1129,19 @@ class RecurrenceRunner:
                 replacement.key,
                 e,
             )
-            self._deps.leave_commit_unfinished(replacement.key, started)
+            self._deps.leave_commit_unfinished(replacement.key, self._started_of(replacement))
             return
-        self._deps.close_replacement_started(replacement.key, replacement.request_id, started, recorded_start)
+        self._deps.close_replacement_started(
+            replacement.key, replacement.request_id, self._started_of(replacement), recorded_start
+        )
         self._after_commit(replacement)
+
+    def _started_of(self, replacement: RecurrenceReplacement) -> RecurrenceStarted:
+        """The answer of a replacement whose recurrence started, opening on the switch event the chat's read holds
+        for it once the record is as the commit left it, or on none."""
+        return _started_of_replacement(
+            replacement, self._deps.opening_event_id_of_switch(replacement.chat_id, replacement.retiring.seq)
+        )
 
     def _move_record_onto_next(self, replacement: RecurrenceReplacement, started_at: datetime) -> datetime:
         """Close the previous agent's entry on the record and append the next agent's, begun at ``started_at``,
@@ -1349,16 +1358,12 @@ def _undo_of_replacement(
 
 
 @pure
-def _started_of_replacement(replacement: RecurrenceReplacement) -> RecurrenceStarted:
+def _started_of_replacement(replacement: RecurrenceReplacement, opening_event_id: str | None) -> RecurrenceStarted:
     """The answer of a replacement whose recurrence started: under the names the next agent was created with, opening
-    on the switch after the previous agent's segment."""
+    on ``opening_event_id``."""
     handoff = replacement.handoff
     answer = replacement_started_answer(
-        replacement.chat_id,
-        handoff.next_agent_id,
-        replacement.recurrence,
-        replacement.retiring.seq,
-        replacement.is_busy_replaced,
+        handoff.next_agent_id, replacement.recurrence, opening_event_id, replacement.is_busy_replaced
     )
     return RecurrenceStarted(
         chat_id=replacement.chat_id,
@@ -1371,17 +1376,20 @@ def _started_of_replacement(replacement: RecurrenceReplacement) -> RecurrenceSta
 
 @pure
 def replacement_started_answer(
-    chat_id: ChatId, next_agent_id: str, recurrence: int, retiring_seq: int, is_busy_replaced: bool
+    next_agent_id: str,
+    recurrence: int,
+    # The switch event the chat's read holds for the call, as ``switch_in_read`` finds it; None when it holds none.
+    opening_event_id: str | None,
+    is_busy_replaced: bool,
 ) -> StartedRecurrenceAnswer:
-    """The answer of a call that replaced its chat's agent, as the key keeps it for a repeat: the recurrence opens on
-    the switch after the previous agent's segment."""
+    """The answer of a call that replaced its chat's agent, as the key keeps it for a repeat."""
     return StartedRecurrenceAnswer(
         outcome=RecurrenceOutcome.STARTED,
         agent_id=next_agent_id,
         recurrence=recurrence,
         is_chat_created=False,
         is_busy_replaced=is_busy_replaced,
-        opening_event_id=agent_switch_event_id(chat_id, retiring_seq),
+        opening_event_id=opening_event_id,
     )
 
 

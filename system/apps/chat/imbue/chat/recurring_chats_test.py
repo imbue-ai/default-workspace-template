@@ -536,26 +536,34 @@ def test_a_call_in_flight_names_a_replacement_exactly_when_the_chat_exists(
         entry.model_validate({**entry.model_dump(), "in_flight": call})
 
 
-@pytest.mark.parametrize(
-    ("is_chat_created", "opening_event_id"),
-    [
-        pytest.param(True, f"evt-{uuid4().hex}", id="created_with_an_opening_event"),
-        pytest.param(False, None, id="replaced_with_no_opening_event"),
-    ],
-)
-def test_a_started_answer_has_an_opening_event_exactly_when_the_chat_existed(
-    is_chat_created: bool, opening_event_id: str | None
-) -> None:
+def test_a_started_answer_that_created_its_chat_opens_on_no_event() -> None:
     """A chat the call created has no boundary event before recurrence 1: the caller reads it from the start."""
     with pytest.raises(ValidationError, match="opening_event_id"):
         StartedRecurrenceAnswer(
             outcome=RecurrenceOutcome.STARTED,
             agent_id=_agent_id(),
             recurrence=1,
-            is_chat_created=is_chat_created,
+            is_chat_created=True,
             is_busy_replaced=False,
-            opening_event_id=opening_event_id,
+            opening_event_id=f"evt-{uuid4().hex}",
         )
+
+
+def test_a_started_answer_that_replaced_its_chats_agent_opens_on_no_event_when_the_transcript_holds_no_switch() -> (
+    None
+):
+    """A recurrence whose next agent no listed agent precedes has no switch event in the chat's transcript, and its
+    answer names none."""
+    answer = StartedRecurrenceAnswer(
+        outcome=RecurrenceOutcome.STARTED,
+        agent_id=_agent_id(),
+        recurrence=2,
+        is_chat_created=False,
+        is_busy_replaced=False,
+        opening_event_id=None,
+    )
+
+    assert answer.opening_event_id is None
 
 
 @pytest.mark.parametrize(

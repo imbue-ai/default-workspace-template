@@ -19117,8 +19117,9 @@ def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_fi
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 6.3, row 4: the commit stands as the record has it, though mngr no longer lists the next agent it
-    moved the record onto. The key's entry moves on, keeping ``started`` for a repeat; the commit asks for the window,
-    touches no agent, and leaves the key free, so that its removal is not refused."""
+    moved the record onto. The key's entry moves on, keeping ``started`` for a repeat, which opens on no event, since
+    the chat's transcript holds none of the switch with that agent gone; the commit asks for the window, touches no
+    agent, and leaves the key free, so that its removal is not refused."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, _shell = _reactor_over_one_client()
     chat_id = ChatId(f"agent-{uuid4().hex}")
@@ -19156,7 +19157,7 @@ def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_fi
         recurrence=2,
         is_chat_created=False,
         is_busy_replaced=True,
-        opening_event_id=f"{left.chat_id}:switch:1",
+        opening_event_id=None,
     )
     assert removal is None and _DIGEST_KEY not in left.pointer_store.read().chats
 
@@ -19739,3 +19740,28 @@ def test_a_deleted_chats_next_agent_the_chat_app_does_not_track_is_destroyed_by_
     assert not is_next_agent_tracked
     assert mngr.lines().count(f"destroy {in_flight.next_agent_id} --force") == 2
     assert following.answer.is_chat_created and following.chat_id != chat.chat_id
+
+
+def test_a_recurrence_whose_next_agent_no_listed_agent_precedes_opens_on_no_event(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.1: ``opening_event_id`` names the switch event the chat's transcript holds for the call, and
+    is null when it holds none. A restart commits a call whose next agent took its opening message while mngr no
+    longer lists the previous agent, so the next agent's segment begins the chat's read and no switch marker comes
+    before it: the answer kept for a repeat opens on no event."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster, tmp_path, monkeypatch, mngr, next_agent_events=[_OPENING_TURN], is_previous_agent_listed=False
+    )
+    try:
+        left.manager.start_without_observe()
+        settled = _wait_until_no_call_in_flight(left.pointer_store)
+        segments = left.manager.get_chat_segments(left.chat_id)
+    finally:
+        left.manager.stop()
+
+    assert segments is not None and [segment.agent.id for segment in segments] == [left.next_agent_id]
+    assert settled is not None and settled.last_request is not None
+    answer = settled.last_request.answer
+    assert isinstance(answer, StartedRecurrenceAnswer) and answer.recurrence == 2
+    assert answer.opening_event_id is None

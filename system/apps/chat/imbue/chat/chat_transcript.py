@@ -102,6 +102,30 @@ def agent_switch_event_id(chat_id: ChatId, retiring_seq: int) -> str:
     return f"{chat_id}:switch:{retiring_seq}"
 
 
+class SwitchInRead(FrozenModel):
+    """Where a chat's read holds a switch: its successor's segment, and the marker that begins that segment."""
+
+    successor_index: int = Field(ge=0, description="The index of the successor's segment in the read")
+    marker_event_id: str | None = Field(
+        description="The id of the marker before the successor's segment; None when that segment begins the read, "
+        "which then holds no event of the switch"
+    )
+
+
+@pure
+def switch_in_read(chat_id: ChatId, segment_seqs: Sequence[int], retiring_seq: int) -> SwitchInRead | None:
+    """Where a read whose segments carry ``segment_seqs``, in order, holds the switch that retired ``retiring_seq``;
+    None when no segment is its successor's. A marker begins the successor's segment only when a segment comes before
+    it in the read, whether or not that segment is the retiring entry's (spec section 10.1)."""
+    for index, seq in enumerate(segment_seqs):
+        if seq == retiring_seq + 1:
+            return SwitchInRead(
+                successor_index=index,
+                marker_event_id=agent_switch_event_id(chat_id, retiring_seq) if index > 0 else None,
+            )
+    return None
+
+
 @pure
 def _switch_into_event_id(chat_id: ChatId, successor: TranscriptSegment) -> str:
     """The id of the marker that begins ``successor``'s segment: that of the switch into it, which retired the entry
@@ -441,10 +465,12 @@ class ChatTranscript:
         """Where the switch that retired ``retiring_seq`` begins in the whole chat: at the marker that begins its
         successor's segment, or at that segment's first event when no segment comes before it to make a marker; -1
         when no segment is the successor's."""
-        for index, segment in enumerate(self._segments):
-            if segment.seq == retiring_seq + 1:
-                return self._segment_start(index) - 1 if index > 0 else 0
-        return -1
+        found = switch_in_read(self._chat_id, tuple(segment.seq for segment in self._segments), retiring_seq)
+        if found is None:
+            return -1
+        if found.marker_event_id is None:
+            return 0
+        return self._segment_start(found.successor_index) - 1
 
     def get_total_event_count(self) -> int:
         """How many events the whole chat holds, the switch markers included."""

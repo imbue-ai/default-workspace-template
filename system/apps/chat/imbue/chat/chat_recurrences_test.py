@@ -38,6 +38,7 @@ from imbue.chat.chat_recurrences import opening_message_turn
 from imbue.chat.chat_recurrences import replacement_handoff_record
 from imbue.chat.chat_recurrences import replacement_refusal
 from imbue.chat.chat_recurrences import settlement_of_call_left_in_flight
+from imbue.chat.chat_transcript import agent_switch_event_id
 from imbue.chat.errors import ChatAppError
 from imbue.chat.harnesses.claude.session_parser import parse_lines
 from imbue.chat.harnesses.events import DisplayKind
@@ -136,6 +137,8 @@ def _replacement_deps(workspace: FakeHandoffWorkspace) -> dict[str, Any]:
         now=lambda: None,
         sleep=workspace.sleep,
         read_record=workspace.read_record,
+        # The stand-in's read holds the marker of every switch.
+        opening_event_id_of_switch=agent_switch_event_id,
         read_model_pick=lambda agent_id: None,
         wait_for_sends_to_land=lambda agent_id: None,
         monotonic=workspace.monotonic,
