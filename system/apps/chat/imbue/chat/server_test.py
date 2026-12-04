@@ -6628,6 +6628,21 @@ def test_a_recurring_chats_divider_is_decided_from_the_agents_mngr_still_lists(
     assert switch["recurrence_start"] == {"recurrence": 2, "started_at": "2026-09-01T12:03:00+00:00"}
 
 
+def _streamed_by_switch(state: ChatAppState, chat_id: str, retiring_seq: int) -> list[dict[str, Any]]:
+    """What a page streaming the chat is sent when the switch that retired ``retiring_seq`` is published, its
+    successor already on the record."""
+    stream = state.event_queues.register(chat_id)
+    try:
+        publish_switch(state, ChatId(chat_id), retiring_seq, lambda: None)
+        sent = [stream.get_nowait() for _ in range(stream.qsize())]
+    finally:
+        state.event_queues.unregister(chat_id, stream)
+    events = [event for event in sent if event is not None]
+    if len(events) != len(sent):
+        raise AssertionError("the switch ended the page's stream")
+    return events
+
+
 def test_a_switch_whose_retiring_agent_mngr_no_longer_lists_streams_from_the_event_its_answer_names(
     client: FlaskClient, app: Flask, tmp_path: Path
 ) -> None:
@@ -6635,14 +6650,9 @@ def test_a_switch_whose_retiring_agent_mngr_no_longer_lists_streams_from_the_eve
     segment, and a recurrence's ``opening_event_id`` names that marker, which a read holds, also when mngr no
     longer lists the retiring agent and a read has no segment of it."""
     first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({2}))
-    state = state_of(app)
     opening_event_id = replacement_started_answer(ChatId(first), third, 2, 2, False).opening_event_id
-    stream = state.event_queues.register(first)
-    try:
-        publish_switch(state, ChatId(first), 2, lambda: None)
-        streamed = [stream.get_nowait() for _ in range(stream.qsize())]
-    finally:
-        state.event_queues.unregister(first, stream)
+
+    streamed = _streamed_by_switch(state_of(app), first, 2)
 
     after_the_opening = client.get(f"/api/chats/{first}/events?after={opening_event_id}").get_json()["events"]
     assert [(event["type"], event["event_id"]) for event in _switches(streamed)] == [
@@ -6659,13 +6669,8 @@ def test_a_switch_into_a_segment_that_begins_the_read_streams_the_successors_eve
     chat before the successor, a read has no marker before its segment, which begins the transcript, and the
     switch streams that segment from its start."""
     first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({1, 2}))
-    state = state_of(app)
-    stream = state.event_queues.register(first)
-    try:
-        publish_switch(state, ChatId(first), 2, lambda: None)
-        streamed = [stream.get_nowait() for _ in range(stream.qsize())]
-    finally:
-        state.event_queues.unregister(first, stream)
+
+    streamed = _streamed_by_switch(state_of(app), first, 2)
 
     assert [(event["type"], event["agent_id"]) for event in streamed] == [("user_message", third)]
 
