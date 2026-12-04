@@ -5266,7 +5266,10 @@ class AgentManager:
 
     def _undo_call_left_in_flight(self, settle: _RecurrenceSettle, read: _CallLeftInFlightRead) -> bool:
         """Undo a call the restart cut short (spec section 6.3, rows 1 and 2), keeping no answer for it unless it was
-        answered ``failed`` before the restart, with its undo stuck, which keeps that failure (spec section 4.4)."""
+        answered ``failed`` before the restart, with its undo stuck, which keeps that failure (spec section 4.4).
+
+        The next agent is destroyed by its id whether or not the chat app's view holds it: a create that failed may
+        have made it all the same, and mngr destroys nothing, and says so, under an id it does not know."""
         handoff = read.handoff
         previous = read.previous
         assert handoff is not None and previous is not None, "an undo is chosen only for a call on the record"
@@ -5277,9 +5280,7 @@ class AgentManager:
             previous_agent_id=previous.agent_id,
             chat_name=handoff.chat_name,
             failure=settle.in_flight.failure,
-            next_agent_id=(
-                None if read.findings.next_agent is NextAgentFinding.ABSENT else settle.in_flight.next_agent_id
-            ),
+            next_agent_id=settle.in_flight.next_agent_id,
             is_renamed_aside=read.previous_name == swap_name(handoff.handoff_id),
         )
         return self._recurrence_runner().retry_undo(settle.key, undo)
