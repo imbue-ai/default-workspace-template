@@ -51,11 +51,14 @@ from imbue.chat.mentions import MENTIONS_DIRNAME
 from imbue.chat.mentions import MentionStore
 from imbue.chat.message_stamps import MessageStampStore
 from imbue.chat.message_stamps import STAMPS_FILENAME
+from imbue.chat.recurring_chats import FileRecurringChatsStore
+from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
+from imbue.chat.server import publish_switch
 from imbue.chat.server import read_chat_tail_events
 from imbue.chat.shell_client import build_live_chat_shell_client
 from imbue.chat.state import ChatAppState
@@ -167,12 +170,10 @@ def build_production_state(
         # Reading a chat marks it read in the Imbue Studio app; a secondary's windows are a preview's, not the user's.
         imbue_studio_gateway=None if is_secondary else GatewayAccess.from_environ(os.environ),
         background_tasks=BackgroundTaskReader(root=data_dir / BACKGROUND_TASKS_DIRNAME),
+        # Which chat each recurring chat's key names, beside the main chat's pointer.
+        recurring_chats_store=FileRecurringChatsStore(path=data_dir / RECURRING_CHATS_FILENAME),
     )
-    # The codex ledger owns live user-turns; route each committed user-turn it emits onto
-    # the same per-chat event fan-out the session watchers use. Wired here (not at manager build)
-    # because the manager is constructed before its event-queue collaborator.
     event_queues = AgentEventQueues()
-    agent_manager.set_transcript_broadcaster(event_queues.broadcast_batch)
     # The shell's tray hears every message and every chat-list change from here; a secondary's are a preview's.
     tray_feed = None if is_secondary else TrayFeed(shell=shell)
     if tray_feed is not None:
@@ -237,6 +238,13 @@ def build_production_state(
     agent_manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     agent_manager.set_session_watcher_check(state.has_watcher)
     agent_manager.set_chat_stream_ender(state.event_queues.end_streams)
+    # The codex ledger owns live user-turns; route each committed user-turn it emits onto the same
+    # stream the session watchers' events take. Wired here (not at manager build) because the manager
+    # is constructed before the state that holds the streams.
+    agent_manager.set_transcript_broadcaster(state.stream_agent_events)
+    agent_manager.set_switch_publisher(
+        lambda chat_id, retiring_seq, append_successor: publish_switch(state, chat_id, retiring_seq, append_successor)
+    )
     # A secondary's chats are the live chat's, which works out their suggestions.
     if not is_secondary:
         install_suggestion_generator(state, build_one_shot_completion, DaemonThreadExecutor())

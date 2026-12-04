@@ -535,8 +535,8 @@ class UpdateStartAttempt(FrozenModel):
 
     attempt_id: str = Field(description="The attempt's id, which the start answered")
     outcome: str | None = Field(
-        description="CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED or NEEDS_SIGN_IN once the attempt has ended; null "
-        "while the chat is being created"
+        description="CREATED, CHAT_APP_UNREACHABLE, CREATE_FAILED, NEEDS_SIGN_IN, CHAT_BUSY, ALREADY_RUNNING or "
+        "NO_ANSWER once the attempt has ended, and any a later template adds; null while the chat is being created"
     )
     detail: str = Field(default="", description="One line about the outcome")
     chat_agent_name: str = Field(default="", description="The update's chat, once created")
@@ -573,6 +573,12 @@ class UpdateRunModel(FrozenModel):
     chat_agent_name: str = Field(description="The name of the run's chat; '' while it is being created")
     chat_id: str = Field(description="That chat's id, for opening it; '' when it is unknown, or the chat is gone")
     is_chat_gone: bool = Field(description="Whether the run's chat was deleted, so there is no chat left to open")
+    recurrence_id: str = Field(
+        default="",
+        description="The recurrence of the Updates chat the run is: its record's, or its dispatch's while it has "
+        "recorded no run. '' while its chat is being created, and for a run outside a recurring chat (a chat of its "
+        "own, or an update started by hand)",
+    )
     started_by: UpdateStartedBy | None = Field(
         description="Whether a schedule or a start now began the run; null when nothing recorded it"
     )
@@ -604,7 +610,12 @@ class UpdateStartFailureModel(FrozenModel):
     """The last accepted start that made no chat."""
 
     attempt_id: str = Field(description="The attempt, which the start answered, and which a dismissal names")
-    code: UpdateStartFailureCode = Field(description="Why no chat was made")
+    code: UpdateStartFailureCode = Field(
+        description="Why no chat was made. CHAT_BUSY: the user is talking in the Updates chat, so the update did not "
+        "start. ALREADY_RUNNING: another update was already starting there, as the detail says. NO_ANSWER: the start "
+        "got no answer in time (its call was cut off, or the process making it is gone); the update may have "
+        "started, and starting again repeats the call"
+    )
     detail: str = Field(description="What the create said, or '' when it said nothing")
 
 
@@ -619,9 +630,16 @@ class UpdateScheduleModel(FrozenModel):
         "(a moment in the past), else the next. Null for a schedule that holds no window, which starts nothing"
     )
     window_closes_at: float | None = Field(description="When that window closes; null with window_opens_at")
+    last_skip_code: str = Field(
+        default="",
+        description="Why the last window closed without the update starting, as the workspace recorded it: "
+        "UPDATE_IN_FLIGHT, LEASE_HELD, NEEDS_SIGN_IN, DISPATCH_FAILED, WINDOW_CLOSED or CHAT_BUSY (the user was "
+        "talking in the Updates chat), and any a later template adds; '' when it did not. Open, so a client meets "
+        "a value it does not know without failing",
+    )
     last_skip_reason: UpdateSkipReason | None = Field(
-        description="Why the last window closed without the update starting; null when it did not, and for a "
-        "reason this template does not know"
+        description="The same reason as last_skip_code when this closed list has it, and null otherwise; kept for "
+        "clients that do not read last_skip_code"
     )
 
 

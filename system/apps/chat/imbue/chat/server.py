@@ -116,10 +116,19 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
+from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
+from imbue.chat.chat_recurrences import RecurrenceAnswer
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
+from imbue.chat.chat_recurrences import RecurrenceNotReadyError
+from imbue.chat.chat_recurrences import RecurrenceRefused
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import TranscriptSegment
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.compaction_status import compact_command_instructions
@@ -192,6 +201,7 @@ from imbue.chat.models import ConvergingResponse
 from imbue.chat.models import CreateChatRequest
 from imbue.chat.models import CreateChatResponse
 from imbue.chat.models import CreatedChat
+from imbue.chat.models import CurrentRecurrence
 from imbue.chat.models import DestroyAgentResponse
 from imbue.chat.models import DrainToComposerResponse
 from imbue.chat.models import FastModeStateResponse
@@ -214,9 +224,11 @@ from imbue.chat.models import IntakeTarget
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
 from imbue.chat.models import InterruptBusyResponse
+from imbue.chat.models import InvalidRecurrenceResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
+from imbue.chat.models import NewRecurrenceRequest
 from imbue.chat.models import NoProviderAccountError
 from imbue.chat.models import OkResponse
 from imbue.chat.models import ParticipantsResponse
@@ -224,6 +236,8 @@ from imbue.chat.models import PendingIntakeView
 from imbue.chat.models import PoweredByResponse
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
+from imbue.chat.models import RecurringChatKeyRemoved
+from imbue.chat.models import RefusedRecurrenceResponse
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
 from imbue.chat.models import ScreenCaptureResponse
@@ -235,6 +249,7 @@ from imbue.chat.models import SetModelChoiceRequest
 from imbue.chat.models import ShoulderTapAtomicResponse
 from imbue.chat.models import SignedOutAccountError
 from imbue.chat.models import StartAgentResponse
+from imbue.chat.models import StartedRecurrenceResponse
 from imbue.chat.models import StopAgentResponse
 from imbue.chat.models import SwitchChatRequest
 from imbue.chat.models import SwitchChatResponse
@@ -252,10 +267,15 @@ from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
+from imbue.chat.recurring_chats import RecurrenceOutcome
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.request_helpers import answer_chat_app_error
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
 from imbue.chat.request_helpers import require_loopback
+from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.secret_requests import ChatLookup
 from imbue.chat.secret_requests import NoticeDeliveryError
 from imbue.chat.secret_requests import SecretRequestChatBridge
@@ -414,12 +434,33 @@ def chat_transcript_of(state: ChatAppState, chat_id: ChatId) -> ChatTranscript |
                 opening_message_id=segment.opening_message_id,
                 opening_message=segment.opening_message,
                 is_fresh_start=segment.is_fresh_start,
+                recurrence=recurrence_membership_of_labels(segment.agent.id, segment.agent.labels),
+                started_at=segment.started_at,
             )
             for segment in segments
         ),
         reader_by_agent_id,
         lambda transcript_segment: _segment_reader(state, info_by_agent_id[transcript_segment.agent_id]),
     )
+
+
+def publish_switch(
+    state: ChatAppState, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]
+) -> None:
+    """Append a switch's successor to the chat's record, then stream the chat's transcript from the switch's marker
+    on, as a read of the chat holds it: the marker, then every event of the successor's so far."""
+    state.stream_switch(chat_id, append_successor, lambda: _read_chat_from_switch(state, chat_id, retiring_seq))
+
+
+def _read_chat_from_switch(state: ChatAppState, chat_id: ChatId, retiring_seq: int) -> list[dict[str, Any]]:
+    transcript = chat_transcript_of(state, chat_id)
+    if transcript is None:
+        return []
+    offset = transcript.get_switch_offset(retiring_seq)
+    if offset < 0:
+        logger.warning("Chat {}: a read of it has no agent after seq {}; nothing is streamed", chat_id, retiring_seq)
+        return []
+    return transcript.get_events_at_offset(offset, transcript.get_total_event_count() - offset)
 
 
 def read_chat_tail_events(state: ChatAppState, chat_id: ChatId, limit: int) -> list[dict[str, Any]] | None:
@@ -854,7 +895,7 @@ def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
     return HandoffCapabilities(
         ensure_watcher=state.get_or_create_watcher,
         drain_to_composer=lambda agent_info: state.drain_to_composer(
-            agent_info, lambda: _restart_agent_process(agent_info.name)
+            agent_info, lambda: _restart_agent_process(agent_info.id)
         ),
         deliver=lambda agent_info, text, message_id: _deliver_message(state, agent_info, text, message_id),
     )
@@ -940,6 +981,10 @@ def _send_to_chat(
     while the chat converges, else deliver it to the active agent; either way record the client's activity and the
     chat's last message. A send that could not be taken is the refusal the caller answers or logs."""
     agent_manager: AgentManager = state.agent_manager
+    # The late answer to a request a previous recurrence left pending reaches no agent; its sender is told it was
+    # delivered, so it stops repeating it.
+    if agent_manager.drop_late_answer(chat_id, delivered_text):
+        return _SendAccepted(held_phase=None)
     # While the chat converges on a new agent every send is held for it (spec 5.7): accepted,
     # persisted on the record, and delivered in order once the successor runs.
     held_phase = agent_manager.hold_send(chat_id, message_id, delivered_text, _held_send_origin(send_message_request))
@@ -1113,15 +1158,27 @@ def _attributed_send(
     )
 
 
+def _attribution_for_chat(
+    state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
+) -> _AttributedSend:
+    """The text the agent is handed for a send to an existing chat, and its annotation, for the harness the chat's
+    state says the words are for; nothing is recorded yet."""
+    return _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
+
+
+def _recorded_delivery(state: ChatAppState, chat_id: ChatId, attributed: _AttributedSend) -> str:
+    """The text the agent is handed, its annotation recorded before delivery."""
+    if attributed.annotation is not None:
+        state.authors.record(chat_id, attributed.annotation)
+    return attributed.delivered_text
+
+
 def _attributed_delivery(
     state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
 ) -> str:
     """The text the agent is handed for a send to an existing chat, its annotation recorded before delivery, for
     the harness the chat's state says the words are for."""
-    attributed = _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
-    if attributed.annotation is not None:
-        state.authors.record(chat_id, attributed.annotation)
-    return attributed.delivered_text
+    return _recorded_delivery(state, chat_id, _attribution_for_chat(state, chat_id, message, message_id, identity))
 
 
 def _is_author_prefixed(state: ChatAppState, chat_id: ChatId, target_kind: ChatKind | None) -> bool:
@@ -1305,7 +1362,12 @@ def _send_message(
     # chats' folders for an id that is no chat's, such as ``..``).
     if _find_active_agent(chat_id) is None and not _is_chat_being_created(agent_manager, parsed):
         return _chat_not_found_response(chat_id)
-    delivered_text = _attributed_delivery(state, parsed, send_message_request.message, message_id, request_identity())
+    attributed = _attribution_for_chat(state, parsed, send_message_request.message, message_id, request_identity())
+    # A late answer to a request a previous recurrence left pending reaches no chat, so it has no effect on one: no
+    # annotation is recorded, and no chat is named from it.
+    if agent_manager.drop_late_answer(parsed, attributed.delivered_text):
+        return model_response(SendMessageResponse(status="ok"))
+    delivered_text = _recorded_delivery(state, parsed, attributed)
     if _find_active_agent(chat_id) is None:
         if _hold_send_for_chat_being_created(
             state, parsed, send_message_request, delivered_text, message_id, request_identity()
@@ -1720,15 +1782,24 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     list the app pushes already omits ``is_primary=true`` agents (they are
     never a chat), so this is defense-in-depth for callers that hit the
     endpoint directly (curl, scripted use, etc.).
+
+    A recurrence call on the chat is refused as converging from the check for a
+    switch in flight until the restart, and any resend, has ended. The agent is
+    looked up after that check, so a switch that finished before it cannot have
+    the agent it retired restarted.
     """
+    _wait_for_landed_switch(chat_id)
+    with get_state().agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
+        if switch is not None:
+            return _converging_response(switch)
+        return _interrupt_agent(chat_id)
+
+
+def _interrupt_agent(chat_id: str) -> Response:
+    """The interrupt of a chat no switch is moving, its restart registered as in flight."""
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
         return _chat_not_found_response(chat_id)
-    _wait_for_landed_switch(chat_id)
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
-
     if agent_info.labels.get("is_primary") == "true":
         return error_response(
             f"Refusing to interrupt agent '{agent_info.name}': it carries "
@@ -1760,7 +1831,7 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
             chat_id,
             agent_info,
             watcher,
-            lambda: _restart_upgrading_agent_files(agent_info.name, upgrades),
+            lambda: _restart_upgrading_agent_files(agent_info.id, upgrades),
             lambda: _settle_after_interrupt(agent_info),
             lambda status: _agent_files_answer(status, upgrades),
         )
@@ -1769,9 +1840,9 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
 
     with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
         is_restarted, output = (
-            _restart_upgrading_agent_files(agent_name, upgrades)
+            _restart_upgrading_agent_files(agent_info.id, upgrades)
             if is_files_upgrade_asked
-            else _restart_agent_process(agent_name)
+            else _restart_agent_process(agent_info.id)
         )
     if not is_restarted:
         return error_response(f"Failed to interrupt agent '{agent_name}': {output}", 500)
@@ -1814,8 +1885,8 @@ def _parse_interrupt_request() -> InterruptAgentRequest:
         raise InvalidRequestBodyError(describe_validation_error(e)) from e
 
 
-def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
-    """Run ``mngr start <agent> --restart --no-resume``; return ``(is_restarted, output)``.
+def _restart_agent_process(agent_id: str) -> tuple[bool, str]:
+    """Run ``mngr start <agent id> --restart --no-resume``; return ``(is_restarted, output)``.
 
     Stops the agent (ending any in-progress turn) and relaunches it fresh without
     a resume prompt: conversation history is preserved (each harness resumes its
@@ -1825,7 +1896,7 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
     clearer 400 before calling.
     """
     result = run_local_command_modern_version(
-        command=["mngr", "start", agent_name, "--restart", "--no-resume"],
+        command=["mngr", "start", agent_id, "--restart", "--no-resume"],
         cwd=None,
         is_checked=False,
         timeout=60.0,
@@ -1857,13 +1928,13 @@ class _AgentFilesUpgradeResult(FrozenModel):
     is_restarted: bool = Field(description="Whether it restarted the agent")
 
 
-def _restart_upgrading_agent_files(agent_name: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
+def _restart_upgrading_agent_files(agent_id: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
     """Restart the agent with ``mngr upgrade --force``, else ``_restart_agent_process``; records it in ``upgrades``."""
-    upgrade = _upgrade_agent_files(agent_name)
+    upgrade = _upgrade_agent_files(agent_id)
     upgrades.append(upgrade)
     if upgrade.is_restarted:
         return True, ""
-    return _restart_agent_process(agent_name)
+    return _restart_agent_process(agent_id)
 
 
 def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult]) -> Response:
@@ -1875,10 +1946,10 @@ def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult
     )
 
 
-def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
-    """What ``mngr upgrade <agent> --force`` did with the agent."""
+def _upgrade_agent_files(agent_id: str) -> _AgentFilesUpgradeResult:
+    """What ``mngr upgrade <agent id> --force`` did with the agent."""
     result = run_local_command_modern_version(
-        command=["mngr", "upgrade", agent_name, "--force", "--format", "jsonl"],
+        command=["mngr", "upgrade", agent_id, "--force", "--format", "jsonl"],
         cwd=None,
         is_checked=False,
         timeout=_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS,
@@ -1891,7 +1962,7 @@ def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
         upgrade = _agent_files_upgrade_of(event) if isinstance(event, dict) else None
         if upgrade is not None:
             if upgrade.agent_files is AgentFilesUpgrade.UPGRADED and upgrade.detail:
-                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_name, upgrade.detail)
+                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_id, upgrade.detail)
             return upgrade
     if result.is_timed_out:
         detail = f"mngr upgrade did not finish within {_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS:g} s"
@@ -1971,7 +2042,7 @@ def _interrupt_capabilities(
     watcher = state.get_or_create_watcher(agent_info)
     return (
         watcher,
-        lambda: _restart_agent_process(agent_info.name),
+        lambda: _restart_agent_process(agent_info.id),
         lambda: state.agent_manager.reset_activity_state(agent_info.id),
     )
 
@@ -2133,7 +2204,7 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
         return model_response(DrainToComposerResponse(block="\n".join(connecting)))
 
     try:
-        block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.name))
+        block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.id))
     except AgentRestartError as e:
         return error_response(str(e), 500)
     except OSError as e:
@@ -3140,6 +3211,118 @@ def _presence_endpoint(chat_id: str) -> Response:
     return model_response(OkResponse())
 
 
+def _refuse_before_reading_a_recurring_chat() -> Response | None:
+    """What every recurring chats' route answers before it reads its request, else None: 403 to a caller that is
+    not a program inside the workspace, and 503 until mngr's agents are read, before which every chat reads as gone."""
+    refusal = require_program_in_the_workspace()
+    if refusal is not None:
+        return refusal
+    if not get_state().agent_manager.is_agent_list_known():
+        return _agent_list_not_known_response()
+    return None
+
+
+def _invalid_recurrence_request_response(error: ChatAppError | InvalidRequestBodyError) -> Response:
+    _loguru_logger.warning("{} {} cannot be read: {}", request.method, request.path, error)
+    return model_response(InvalidRecurrenceResponse(outcome="invalid", detail=str(error)), 400)
+
+
+def _new_recurrence_endpoint(key: str) -> Response:
+    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence``, which starts the next recurrence of the
+    key's chat, or gives a key that has none its chat; answered once the next agent has taken the opening message, or
+    with why the recurrence did not start."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    agent_manager: AgentManager = get_state().agent_manager
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+        request_body = parse_request_body(NewRecurrenceRequest)
+        call = RecurrenceCall(
+            recipe=request_body.recipe,
+            opening_message=request_body.opening_message,
+            request_id=request_body.request_id,
+            interrupt=request_body.interrupt,
+            account=request_body.account,
+            adopt_chat_id=request_body.adopt_chat_id,
+        )
+        answer = agent_manager.new_recurrence(recurring_chat_key, call)
+    except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
+        return _invalid_recurrence_request_response(e)
+    except (RecurrenceInterruptedError, RecurrenceNotReadyError) as e:
+        return error_response(str(e), 503)
+    return _recurrence_answer_response(answer)
+
+
+def _current_recurrence_endpoint(key: str) -> Response:
+    """``GET /api/recurring-chats/<key>``: the key's chat, and the number and the id of its current recurrence; 404
+    until the key's first recurrence has started, and for a key whose chat is gone."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+    except InvalidRecurringChatKeyError as e:
+        return _invalid_recurrence_request_response(e)
+    agent_manager: AgentManager = get_state().agent_manager
+    current = agent_manager.current_recurrence(recurring_chat_key)
+    if current is None:
+        return error_response(f"The key {key} points at no chat that has started a recurrence", 404)
+    if isinstance(current, RecurrenceRefused):
+        return _recurrence_refusal_response(current)
+    return model_response(current)
+
+
+def _remove_recurring_chat_key_endpoint(key: str) -> Response:
+    """``DELETE /api/recurring-chats/<key>``: remove the key; its chat stays, as an ordinary chat. 200 whether or not
+    the key had an entry."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+    except InvalidRecurringChatKeyError as e:
+        return _invalid_recurrence_request_response(e)
+    agent_manager: AgentManager = get_state().agent_manager
+    refused = agent_manager.remove_recurring_chat_key(recurring_chat_key)
+    if refused is not None:
+        return _recurrence_refusal_response(refused)
+    return model_response(RecurringChatKeyRemoved())
+
+
+def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
+    """A call's answer as the route gives it."""
+    match answer:
+        case RecurrenceStarted(answer=started):
+            return model_response(
+                StartedRecurrenceResponse(
+                    outcome=started.outcome,
+                    chat_id=answer.chat_id,
+                    agent_id=started.agent_id,
+                    recurrence=started.recurrence,
+                    recurrence_id=answer.recurrence_id,
+                    is_chat_created=started.is_chat_created,
+                    is_busy_replaced=started.is_busy_replaced,
+                    opening_event_id=started.opening_event_id,
+                    name=answer.name,
+                    display_name=answer.display_name,
+                )
+            )
+        case RecurrenceRefused():
+            return _recurrence_refusal_response(answer)
+        case RecurrenceFailed(answer=failed):
+            return model_response(failed, 502)
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _recurrence_refusal_response(refusal: RecurrenceRefused) -> Response:
+    return model_response(
+        RefusedRecurrenceResponse(outcome=RecurrenceOutcome.REFUSED, reason=refusal.reason, detail=refusal.detail),
+        409,
+    )
+
+
 def _watchers_endpoint(chat_id: str) -> Response:
     """The page instances watching this chat now, for the notify script inside the workspace (loopback only)."""
     refusal = require_loopback()
@@ -3427,6 +3610,10 @@ _SEND_FAILURES: Final[tuple[AlternateResponse, ...]] = (
 # A create refused for its account (nothing signed in, or a signed-out account named), with the refusal's kind.
 _CREATE_REFUSAL: Final[AlternateResponse] = AlternateResponse(status=400, model=SendFailureResponse)
 
+# What the recurring chats' routes refuse with, and answer a request they cannot read with.
+_RECURRENCE_REFUSED: Final[AlternateResponse] = AlternateResponse(status=409, model=RefusedRecurrenceResponse)
+_RECURRENCE_INVALID: Final[AlternateResponse] = AlternateResponse(status=400, model=InvalidRecurrenceResponse)
+
 # The events exchange JSON but are schemaless: their shape is the harness's, not a model's.
 _LOOSE_EVENTS_REASON: Final[str] = (
     "Loosely shaped harness events the chat page consumes; their shape is the harness's, not a model's"
@@ -3479,6 +3666,21 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ),
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
+    ("GET", "/api/recurring-chats/{key}"): RouteModels(
+        response_model=CurrentRecurrence, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
+    ),
+    ("DELETE", "/api/recurring-chats/{key}"): RouteModels(
+        response_model=RecurringChatKeyRemoved, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
+    ),
+    ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
+        request_model=NewRecurrenceRequest,
+        response_model=StartedRecurrenceResponse,
+        alternate_responses=(
+            _RECURRENCE_REFUSED,
+            AlternateResponse(status=502, model=FailedRecurrenceAnswer),
+            _RECURRENCE_INVALID,
+        ),
+    ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
         request_model=RenameChatRequest, response_model=RenameChatResponse
     ),
@@ -3620,6 +3822,9 @@ def create_application(state: ChatAppState) -> Flask:
     # The handoff borrows the watchers and the send path from here; wired where the routes
     # are, so a manager built by a test that never assembles the app refuses to hand off.
     state.agent_manager.set_handoff_capabilities(_build_handoff_capabilities(state))
+    state.agent_manager.set_pending_secret_request_ids_reader(
+        lambda chat_id: tuple(request.request_id for request in state.secret_requests.pending_requests(str(chat_id)))
+    )
     application.register_error_handler(Exception, handle_unhandled_exception)
     application.register_error_handler(ChatAppError, answer_chat_app_error)
     sock = build_sock(application)
@@ -3699,6 +3904,16 @@ def create_application(state: ChatAppState) -> Flask:
     )
     for suffix, view_func, methods in _PER_CHAT_ROUTES:
         _add_chat_route(application, suffix, view_func, methods)
+    application.add_url_rule(
+        "/api/recurring-chats/<key>/recurrences", view_func=_new_recurrence_endpoint, methods=["POST"]
+    )
+    application.add_url_rule("/api/recurring-chats/<key>", view_func=_current_recurrence_endpoint, methods=["GET"])
+    application.add_url_rule(
+        "/api/recurring-chats/<key>",
+        view_func=_remove_recurring_chat_key_endpoint,
+        methods=["DELETE"],
+        endpoint="_remove_recurring_chat_key_endpoint",
+    )
     application.add_url_rule(
         "/api/chats/<chat_id>/agents/<agent_id>/subagents/<subagent_session_id>/events",
         view_func=_get_subagent_events,

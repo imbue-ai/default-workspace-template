@@ -99,23 +99,41 @@ grep "updating workspace" /tmp/update-self-inflight.txt
 ```
 
 A match is decided by rule, never by asking. `tk show <id>` names its holder
-(`Held by <name>`). A lease held under your own name is this chat's from an
-earlier attempt: close it (`tk close <id> "Superseded: its holder is gone."`)
-and take your own. Any other holder is **live** when
-`mngr list --format "{name}	{state}"` shows that agent `RUNNING` or `WAITING`:
-another update is running, so tell the user that one is already under way and
-end this pass, recording nothing (the run record is that pass's). Otherwise its
-holder is gone: take the pass over as its lead, or supersede it once its worker
-is gone too, per `.agents/shared/references/harden-contention.md`, without
-stopping to ask. With no match, or once your own is closed, take it (each `tk`
-call as its own command, never chained):
+(`Held by <name>`) and, for a lease taken in a recurring chat, the holder's
+recurrence (`recurrence_id: <id>`). Every update in the Updates chat runs under
+the same name, so a lease that names a recurrence is decided by it alone:
+
+- **With a `recurrence_id:`**, the lease is this run's own from an earlier
+  attempt when that id is your `$MINDS_RECURRENCE_ID`: close it (`tk close <id>
+  "Superseded: its holder is gone."`) and take your own. Otherwise its holder
+  is **live** when an agent listed by
+  `mngr list --format "{name}	{state}	{labels.recurrence_id}	{labels.archived_at}"`
+  carries that id, has no `archived_at`, and is `RUNNING` or `WAITING`.
+- **With none**, a lease held under your own name is this chat's from an
+  earlier attempt: close it the same way and take your own. Any other holder is
+  **live** when `mngr list --format "{name}	{state}"` shows that agent
+  `RUNNING` or `WAITING`.
+  <!-- CLEANUP: once the oldest release the app updates in place records the
+  holder's recurrence_id on a lease taken in a recurring chat, a lease with none
+  is another run's whenever you have a $MINDS_RECURRENCE_ID, and this match by
+  name stays only for a run outside a recurring chat. -->
+
+A live holder means another update is running, so tell the user that one is
+already under way and end this pass, recording nothing (the run record is that
+pass's). Otherwise its holder is gone: take the pass over as its lead, or
+supersede it once its worker is gone too, per
+`.agents/shared/references/harden-contention.md`, without stopping to ask. With
+no match, or once your own is closed, take it (each `tk` call as its own
+command, never chained):
 
 ```bash
 UPDATE_LEASE_ID=$(tk create "updating workspace" -t chore \
     -d "Held by $MNGR_AGENT_NAME across the update-self pass; released at teardown.")
 ```
 
-then `tk start "$UPDATE_LEASE_ID"`.
+then `tk start "$UPDATE_LEASE_ID"`. In a recurring chat `tk` stamps the lease
+with your `$MINDS_RECURRENCE_ID`, which is how the next update tells it from
+its own.
 
 **Record the run for the Imbue Studio app** -- as soon as the lease is yours, so the
 app can see a run is under way:

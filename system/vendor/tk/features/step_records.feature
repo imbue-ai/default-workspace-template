@@ -149,3 +149,71 @@ Feature: Step records (turn-bound progress markers)
     When I run "ticket unassign tt-unassignable"
     Then the command should succeed
     And ticket "tt-unassignable" should not contain "temp-agent"
+
+  Scenario: A step made in a recurrence is scoped to the recurrence, and a regular ticket to the chat
+    When I run "ticket create 'Gather the news' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "recurrence-agent-r2"
+    When I run "ticket create 'Follow up on the outage'" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+
+  Scenario: tk steps in a recurrence lists that recurrence's steps only
+    When I run "ticket create 'Step of the last run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket create 'Step of this run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket create 'Step of the chat' --step" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    When I run "ticket steps" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of this run"
+    And the output should not contain "Step of the last run"
+    And the output should not contain "Step of the chat"
+
+  Scenario: Another agent of the same recurrence lists the recurrence's steps
+    # As after a switch inside the recurrence, which gives the chat a new agent
+    # carrying the same recurrence id.
+    When I run "ticket create 'Step before the switch' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket steps" as agent "digest-switched" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step before the switch"
+
+  Scenario: A step made outside a recurrence, or in an empty one, is scoped to the chat
+    When I run "ticket create 'Step with no recurrence' --step" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+    When I run "ticket create 'Step with an empty recurrence' --step" as agent "digest" of chat "agent-c" in recurrence ""
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "agent-c"
+    When I run "ticket steps" as agent "digest" of chat "agent-c"
+    Then the command should succeed
+    And the output should contain "Step with no recurrence"
+    And the output should contain "Step with an empty recurrence"
+    When I run "ticket steps" as agent "digest" of chat "agent-c" in recurrence ""
+    Then the command should succeed
+    And the output should contain "Step with no recurrence"
+    And the output should contain "Step with an empty recurrence"
+
+  Scenario: A step made by an agent with no chat and no recurrence is scoped to the agent's name
+    When I run "ticket create 'Step of a lone agent' --step" as agent "lone-agent"
+    Then the command should succeed
+    And the created ticket should have field "agent" with value "lone-agent"
+    When I run "ticket steps" as agent "lone-agent"
+    Then the command should succeed
+    And the output should contain "Step of a lone agent"
+
+  Scenario: tk steps --agent names a recurrence, and --all-agents lists every scope
+    When I run "ticket create 'Step of the last run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r1"
+    Then the command should succeed
+    When I run "ticket create 'Step of this run' --step" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    When I run "ticket steps --agent=recurrence-agent-r1" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of the last run"
+    And the output should not contain "Step of this run"
+    When I run "ticket steps --all-agents" as agent "digest" of chat "agent-c" in recurrence "recurrence-agent-r2"
+    Then the command should succeed
+    And the output should contain "Step of the last run"
+    And the output should contain "Step of this run"

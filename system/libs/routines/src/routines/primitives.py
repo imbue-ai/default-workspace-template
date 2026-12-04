@@ -50,6 +50,10 @@ class RunId(RandomId):
     PREFIX = "run"
 
 
+class RecurrenceRequestId(NonEmptyStr):
+    """The id a wake gives every attempt of its call of ``newRecurrence``, so that a repeat gets the first answer."""
+
+
 class DurationUnit(UpperCaseStrEnum):
     """The units a duration is written in."""
 
@@ -201,19 +205,17 @@ class RoutineHealth(UpperCaseStrEnum):
     WORKING = auto()
 
 
-class SendVerdict(UpperCaseStrEnum):
-    """How the chat app took a message: handed to the agent, or held for the agent the chat is moving to."""
+class RecurrenceRefusalReason(UpperCaseStrEnum):
+    """Why ``newRecurrence`` refused a call, the chat untouched."""
 
-    ACCEPTED = "ACCEPTED"
-    HELD = "HELD"
-
-
-class RestartVerdict(UpperCaseStrEnum):
-    """How a restarted chat came back: ready, gone for good, or not within the run's time."""
-
-    IDLE = auto()
-    GONE = auto()
-    TIMED_OUT = auto()
+    UNAVAILABLE = auto()
+    NOT_ADOPTABLE = auto()
+    ROOM = auto()
+    CONVERGING = auto()
+    BUSY = auto()
+    SIGNED_OUT = auto()
+    ACCOUNT_UNAVAILABLE = auto()
+    NO_ACCOUNT = auto()
 
 
 class ChatStatusWord(UpperCaseStrEnum):

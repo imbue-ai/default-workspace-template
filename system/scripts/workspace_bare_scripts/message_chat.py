@@ -1,4 +1,5 @@
-"""Send a message to a chat, by chat id, through the chat app; or create a chat there.
+"""Send a message to a chat, by chat id, through the chat app; or create a chat there; or start
+a recurring chat's next recurrence there.
 
 Usage, from the repo root (every skill's cwd)::
 
@@ -8,17 +9,18 @@ Usage, from the repo root (every skill's cwd)::
     python3 system/scripts/message_chat.py <chat-id> --browser-fleet -m "a browser-fleet nudge"
     python3 system/scripts/message_chat.py <chat-id> --interrupt [-m "text to send once it is back"]
     python3 system/scripts/message_chat.py --create --name "assist-1a2b3c" --label auto_open=true -m "/assist ..."
+    python3 system/scripts/message_chat.py --recurrence-key update --name Updates --request-id a1 -m "/update-self"
 
 This is the in-workspace replacement for ``mngr message <agent>``, for a chat with an
 agent. A chat room (a chat among the people here, with no agent of its own) is answered
 with ``mngr message --start <room>`` and never through this script: a send no proxy
 vouched for is nobody's speech, so it would raise no bubble in anyone's tray and its
-``@mentions`` would act on nothing. A chat is
-addressed by its chat id (``$MINDS_CHAT_ID`` on an agent the chat app created; the
-id of its first agent, so ``$MNGR_AGENT_ID`` for an agent that is its own chat),
-never by its mngr name: a rename changes the name mid-task, and once a chat can
-hand off between agents (``docs/system/blueprint/chat-agent-split/``) the chat
-app is the only thing that knows which agent is currently taking its messages.
+``@mentions`` would act on nothing. A chat is addressed by its chat id
+(``$MINDS_CHAT_ID`` on an agent the chat app created; the id of its first agent, so
+``$MNGR_AGENT_ID`` for an agent that is its own chat), never by its mngr name: a rename
+changes the name mid-task, and once a chat can hand off between agents the chat app is
+what knows which agent is currently taking its messages (mngr's labels only mirror its
+record).
 The message is POSTed to the chat app's own send route on loopback, and the
 route's verdict is the script's exit status, in ``mngr message``'s vocabulary:
 
@@ -27,7 +29,7 @@ route's verdict is the script's exit status, in ``mngr message``'s vocabulary:
     7  delivered, but the agent's input is blocked on a dialog (``mngr
        message``'s "delivered but blocked" code)
     8  the chat is gone: the chat app does not know it and mngr has no agent
-       by its id, so no later try can deliver it (``mngr``'s code for a target
+       for it, so no later try can deliver it (``mngr``'s code for a target
        that does not exist)
 
 ``mngr message`` is used only as a BACKOFF, when the chat app cannot take the
@@ -41,6 +43,16 @@ already put the text in the pane. The backoff passes ``--start``: the chat app's
 route revives a stopped agent on send, so the backoff does the same. Its verdict
 is read from mngr's JSONL events as well as its exit status, because an id that
 matches no agent exits 0 having sent nothing.
+
+The backoff addresses the chat's active agent, which is not always the one the
+chat's id names: once the chat has moved to another agent, that first agent is
+archived, and ``--start`` on it would relaunch it into its old conversation. So
+it first lists the chat's members with ``mngr list``, by the ``chat_id`` label
+each carries, and takes the one with the highest ``chat_seq`` that is not
+archived. A chat with no member listed never moved, and is addressed by its
+id. When the listing names no one agent (there is no ``mngr``, ``mngr list``
+fails, a line of it cannot be read, every member is archived, or two share the
+highest ``chat_seq``), the backoff does nothing and the script exits 1.
 
 A 503 means the chat app is up but not ready (it has not read its agent list
 from mngr yet, or the agent's daemon is still starting), so it is retried for a
@@ -68,8 +80,9 @@ final there too, and so is a resend of the queue that failed after the restart
 (1, nothing sent); a resend that landed behind a dialog is a blocked send (7
 when no message follows; a message still follows it, and its send's code is
 the exit). Only when the chat app cannot take the restart does
-``mngr start --restart --no-resume`` do it, and ``mngr message`` then carries
-the text. A restart with no message exits 0 once the agent is back.
+``mngr start --restart --no-resume`` do it, on the active agent the send's
+backoff would address, and ``mngr message`` then carries the text to that same
+agent. A restart with no message exits 0 once the agent is back.
 
 ``--create`` makes a new chat instead of messaging one, through the chat app's
 create route, so the chat is what a launcher-started chat would be: the app mints its id,
@@ -83,6 +96,33 @@ chat`` with the same name, labels, and message, taken on the same terms as the
 send's: only when the chat app cannot be reached, has no create route, or has a
 create route from before these fields (which refuses them by name).
 
+``--recurrence-key`` starts the next recurrence of the recurring chat under that key
+(``newRecurrence``) through the chat app's ``POST /api/recurring-chats/<key>/recurrences``,
+and only there: this mode has no backoff and never runs ``mngr``. ``--name`` is the recipe's
+title (empty when absent), ``--label`` its labels, ``--template`` its create template
+(``chat`` when absent), and the message is the opening message, sent as written.
+``--interrupt`` is the call's own: it stops
+a busy recurrence and replaces it rather than being refused, and the interrupt route is not
+called. ``--account`` and ``--adopt-chat`` are the call's account and the ordinary chat to
+take up. ``--request-id`` is the call's id, minted once for the run when absent, and every
+attempt carries the same body. Stdout is one line, the route's answer as it gave it, and
+nothing else; the status is its outcome's:
+
+    0  started
+    9  refused
+    1  failed, or ``invalid`` (a request the chat app cannot read); with nothing on
+       stdout, also a key this script cannot accept, any other argument error beside
+       the key, and a call left with no answer to print (a 503 past its window, or
+       an answer with no outcome this script knows)
+    2  nothing started and this chat app cannot take the call: it cannot be
+       connected to, or has no such route (404).
+
+A 503 is asked again within the same window as a send's. A connection dropped after the
+request was sent is repeated after a pause: the dropped attempt may have started the
+recurrence, and the request id makes the repeat get its answer. From then on only an answer
+ends the call (a failed connect and a 503 are repeated too), so the caller's own limit bounds
+it, and a 404 exits 1: the script never exits 2 once an attempt was dropped.
+
 Standard library only: skills run this as ``python3 system/scripts/...`` and
 cron runs it before any venv exists. The chat app is found through its row in
 the app registry (``data/.state/apps.toml``, or ``$MINDS_APPS_FILE``), with the
@@ -95,6 +135,7 @@ import argparse
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -105,7 +146,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from enum import Enum
 from pathlib import Path
-from typing import IO, assert_never
+from typing import IO, NoReturn, assert_never
 
 DEFAULT_APPS_FILE = "data/.state/apps.toml"
 ENV_APPS_FILE = "MINDS_APPS_FILE"
@@ -121,6 +162,19 @@ EXIT_DELIVERED = 0
 EXIT_FAILED = 1
 EXIT_DELIVERED_BUT_BLOCKED = 7
 EXIT_CHAT_GONE = 8
+# ``--recurrence-key``'s own status, for a call the chat app refused.
+EXIT_RECURRENCE_REFUSED = 9
+# ``--recurrence-key``'s status when nothing started and this chat app cannot take the call: it
+# cannot be reached, or has no such route.
+EXIT_RECURRENCE_NOT_TAKEN = 2
+# The exit status for each ``outcome`` of an answer from ``newRecurrence``'s route. ``invalid`` is a request the chat
+# app cannot read at all (an unknown template, a label it owns).
+EXIT_BY_RECURRENCE_OUTCOME: Mapping[str, int] = {
+    "started": EXIT_DELIVERED,
+    "refused": EXIT_RECURRENCE_REFUSED,
+    "failed": EXIT_FAILED,
+    "invalid": EXIT_FAILED,
+}
 
 # The events ``mngr message --format jsonl`` emits per agent the text reached, and per agent
 # it did not (or reached behind a dialog), with the reason.
@@ -157,6 +211,13 @@ AGENT_FILES_LEFT: Mapping[str, str] = {
 UPDATES_CONFIG_PATH = "system/config/updates.toml"
 UPGRADE_AGENTS_KEY = "upgrade_agents"
 
+RECURRING_CHATS_PATH = "/api/recurring-chats"
+DEFAULT_RECURRENCE_TEMPLATE = "chat"
+# The rule of a recurring chat's key, the chat app's own: this script is standard library only and
+# cannot import it.
+MAX_RECURRENCE_KEY_LENGTH = 128
+RECURRENCE_KEY_PATTERN = re.compile(rf"[a-z0-9:_.-]{{1,{MAX_RECURRENCE_KEY_LENGTH}}}")
+
 CONNECT_TIMEOUT_SECONDS = 3.0
 # How long a 503 (chat app up, not ready) is retried before it is a failure. The
 # route's own revive-and-retry budget for a starting daemon is 15 seconds.
@@ -167,6 +228,9 @@ NOT_READY_RETRY_INTERVAL_SECONDS = 1.0
 # second or two of its create.
 UNKNOWN_RETRY_WINDOW_SECONDS = 5.0
 UNKNOWN_RETRY_INTERVAL_SECONDS = 0.5
+# The pause before a recurrence's call is repeated after its connection dropped, and before
+# each repeat that follows it.
+DROPPED_RETRY_INTERVAL_SECONDS = 1.0
 
 
 class Outcome(Enum):
@@ -539,6 +603,135 @@ class CreateRequest:
         self.labels = dict(labels)
 
 
+class RecurrenceRequest:
+    """What ``--recurrence-key`` asks of ``newRecurrence``: the key, the recipe, the opening message, and the call's terms."""
+
+    def __init__(
+        self,
+        key: str,
+        title: str,
+        template: str,
+        labels: Mapping[str, str],
+        opening_message: str,
+        request_id: str,
+        is_interrupting: bool,
+        account: str | None,
+        adopt_chat_id: str | None,
+    ) -> None:
+        self.key = key
+        self.title = title
+        self.template = template
+        self.labels = dict(labels)
+        self.opening_message = opening_message
+        self.request_id = request_id
+        self.is_interrupting = is_interrupting
+        self.account = account
+        self.adopt_chat_id = adopt_chat_id
+
+
+def recurrence_request_path(key: str) -> str:
+    """The route of ``newRecurrence`` for the key, which goes into the path as it is: no character a key may
+    hold needs escaping there."""
+    return f"{RECURRING_CHATS_PATH}/{key}/recurrences"
+
+
+def recurrence_request_body(request: RecurrenceRequest) -> dict[str, object]:
+    """The JSON ``newRecurrence``'s route is posted; a test in the chat app pins these keys against the route's
+    model."""
+    return {
+        "recipe": {
+            "title": request.title,
+            "template": request.template,
+            "labels": dict(request.labels),
+        },
+        "opening_message": request.opening_message,
+        "request_id": request.request_id,
+        "interrupt": request.is_interrupting,
+        "account": request.account,
+        "adopt_chat_id": request.adopt_chat_id,
+    }
+
+
+def _start_recurrence(
+    base_url: str,
+    request: RecurrenceRequest,
+    post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> int:
+    """Make the call of ``newRecurrence``, every attempt with the same body, and print its answer.
+
+    Once an attempt was dropped after its request was sent, the call may have
+    started, and a 2 would tell the caller that nothing started, which it would then start another
+    way; so from then on only an answer ends the call. A failed connect and a 503 are repeated too, with no bound but the
+    caller's own, and a 404 leaves the call with no answer to print.
+    """
+    path = recurrence_request_path(request.key)
+    body = recurrence_request_body(request)
+    started_at = clock()
+    is_any_attempt_dropped = False
+    while True:
+        try:
+            answer = post(base_url, path, body)
+        except ChatAppUnreachableError as exc:
+            if not is_any_attempt_dropped:
+                print(
+                    f"The chat app cannot take the recurrence: {exc}", file=sys.stderr
+                )
+                return EXIT_RECURRENCE_NOT_TAKEN
+            print(
+                f"The chat app is not back since it dropped the recurrence's request: {exc}",
+                file=sys.stderr,
+            )
+            sleep(DROPPED_RETRY_INTERVAL_SECONDS)
+            continue
+        except (OSError, http.client.HTTPException) as exc:
+            is_any_attempt_dropped = True
+            print(
+                f"The chat app dropped the recurrence's request, which is repeated: {exc}",
+                file=sys.stderr,
+            )
+            sleep(DROPPED_RETRY_INTERVAL_SECONDS)
+            continue
+        if answer.status == 404:
+            if is_any_attempt_dropped:
+                return _end_a_recurrence_with_no_answer_to_print(answer.detail)
+            print(
+                f"The chat app has no route for recurrences: {answer.detail}",
+                file=sys.stderr,
+            )
+            return EXIT_RECURRENCE_NOT_TAKEN
+        if answer.status == 503:
+            if (
+                not is_any_attempt_dropped
+                and clock() - started_at >= NOT_READY_RETRY_WINDOW_SECONDS
+            ):
+                return _end_a_recurrence_with_no_answer_to_print(answer.detail)
+            sleep(NOT_READY_RETRY_INTERVAL_SECONDS)
+            continue
+        return _print_recurrence_answer(answer)
+
+
+def _print_recurrence_answer(answer: ChatAppAnswer) -> int:
+    """Print the answer as the route gave it, on one line, and exit with its outcome's status; an answer with no
+    ``outcome`` this script knows is no answer to print."""
+    outcome = answer.body.get("outcome") if isinstance(answer.body, dict) else None
+    status = (
+        EXIT_BY_RECURRENCE_OUTCOME.get(outcome) if isinstance(outcome, str) else None
+    )
+    if status is None:
+        return _end_a_recurrence_with_no_answer_to_print(answer.detail)
+    print(json.dumps(answer.body))
+    return status
+
+
+def _end_a_recurrence_with_no_answer_to_print(detail: str) -> int:
+    """With no answer to print, the script exits 1 with nothing on stdout, never 2,
+    which would tell the caller that nothing started, behind a call that may yet start."""
+    print(f"The chat app gave the recurrence no answer: {detail}", file=sys.stderr)
+    return EXIT_FAILED
+
+
 def _run_mngr(
     argv_before_file: list[str],
     text: str | None,
@@ -590,8 +783,96 @@ def _script_exit_for_mngr_exit(returncode: int) -> int:
     return EXIT_FAILED
 
 
-def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
-    """The backoff: ``mngr message --start`` straight to the agent, its verdict in this script's codes.
+def _members_listing_argv(chat_id: str) -> list[str]:
+    """The ``mngr list`` of the chat's members, one ``id|chat_seq|archived_at`` line each.
+
+    The template format, not ``--format json``, and the local provider: inside a workspace
+    every agent is the local provider's, and a label an agent lacks renders empty.
+    """
+    return [
+        "mngr",
+        "list",
+        "--provider",
+        "local",
+        "--include",
+        f"labels.chat_id == {json.dumps(chat_id)}",
+        "--format",
+        "{id}|{labels.chat_seq}|{labels.archived_at}",
+    ]
+
+
+class _ActiveAgentUnknownError(Exception):
+    """mngr's listing of a chat's members cannot say which agent is taking its messages."""
+
+
+def _find_active_agent_id(chat_id: str, cwd: Path | None) -> str:
+    """The id of the agent taking the chat's messages, for the backoffs to address.
+
+    Every agent a chat moved to carries the chat's id as its ``chat_id`` label, and so does
+    each agent it archived; the active one is the member with the highest ``chat_seq`` that
+    is not archived. No member at all is a chat that never moved, whose agent is the one its
+    id names. Raises ``_ActiveAgentUnknownError`` when the listing names no one agent: it
+    could not be run or read, every member it shows is archived, or two unarchived members
+    share the highest ``chat_seq``.
+    """
+    completed = _run_mngr(
+        _members_listing_argv(chat_id), None, [], capture_stdout=True, cwd=cwd
+    )
+    if completed is None:
+        raise _ActiveAgentUnknownError("there is no `mngr` to list the chat's agents")
+    if completed.returncode != 0:
+        raise _ActiveAgentUnknownError(
+            f"`mngr list` exited with code {completed.returncode}"
+        )
+    lines = completed.stdout.splitlines()
+    if not lines:
+        # No agent carries the chat's label, so it never changed agent and is its own first.
+        return chat_id
+    unarchived_by_seq: dict[int, list[str]] = {}
+    for line in lines:
+        fields = [field.strip() for field in line.split("|")]
+        if len(fields) != 3 or not fields[0]:
+            raise _ActiveAgentUnknownError(
+                f"`mngr list` printed a line that is not an agent's id|chat_seq|archived_at: {line!r}"
+            )
+        agent_id, seq, archived_at = fields
+        if archived_at:
+            continue
+        if not seq.isdecimal():
+            raise _ActiveAgentUnknownError(
+                f"agent {agent_id} has no readable chat_seq ({seq!r}) and is not archived"
+            )
+        unarchived_by_seq.setdefault(int(seq), []).append(agent_id)
+    if not unarchived_by_seq:
+        raise _ActiveAgentUnknownError(
+            "every agent `mngr list` shows for the chat is archived"
+        )
+    highest_seq = max(unarchived_by_seq)
+    match unarchived_by_seq[highest_seq]:
+        case [active_agent_id]:
+            return active_agent_id
+        case tied_agent_ids:
+            raise _ActiveAgentUnknownError(
+                f"agents {', '.join(tied_agent_ids)} share chat_seq {highest_seq}, "
+                "and none of them is archived"
+            )
+
+
+def _backoff_agent_id(chat_id: str, cwd: Path | None) -> str | None:
+    """The agent a backoff addresses for the chat; None, said on stderr, when there is none to name."""
+    try:
+        return _find_active_agent_id(chat_id, cwd)
+    except _ActiveAgentUnknownError as exc:
+        print(
+            f"The backoff cannot tell which agent is taking chat {chat_id}'s messages, "
+            f"so it did nothing: {exc}",
+            file=sys.stderr,
+        )
+        return None
+
+
+def send_through_mngr(agent_id: str, text: str, cwd: Path | None = None) -> int:
+    """The backoff: ``mngr message --start`` to the chat's active agent, its verdict in this script's codes.
 
     ``EXIT_CHAT_GONE`` when mngr has no agent by that id: it then exits 0 having sent nothing
     (its ``--on-error`` default is ``continue``), and only the missing ``message_sent`` event
@@ -599,7 +880,7 @@ def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
     ``message_error`` event in that output, so it is passed on to stderr.
     """
     completed = _run_mngr(
-        ["mngr", "message", chat_id, "--start"],
+        ["mngr", "message", agent_id, "--start"],
         text,
         ["--format", "jsonl"],
         capture_stdout=True,
@@ -615,19 +896,19 @@ def send_through_mngr(chat_id: str, text: str, cwd: Path | None = None) -> int:
     if completed.returncode == EXIT_DELIVERED and not _jsonl_events(
         completed.stdout, MESSAGE_SENT_EVENT
     ):
-        print(f"`mngr message` found no agent with id {chat_id}", file=sys.stderr)
+        print(f"`mngr message` found no agent with id {agent_id}", file=sys.stderr)
         return EXIT_CHAT_GONE
     return _script_exit_for_mngr_exit(completed.returncode)
 
 
-def restart_through_mngr(chat_id: str) -> int:
-    """The backoff: ``mngr start --restart --no-resume`` on the agent, its verdict in this script's codes.
+def restart_through_mngr(agent_id: str) -> int:
+    """The backoff: ``mngr start --restart --no-resume`` on the chat's active agent, its verdict in this script's codes.
 
     ``EXIT_CHAT_GONE`` when mngr matched no agent by that id, which it answers with exit 0
     and no ``start_result`` event.
     """
     completed = _run_mngr(
-        ["mngr", "start", chat_id, "--restart", "--no-resume", "--format", "jsonl"],
+        ["mngr", "start", agent_id, "--restart", "--no-resume", "--format", "jsonl"],
         None,
         [],
         capture_stdout=True,
@@ -637,7 +918,7 @@ def restart_through_mngr(chat_id: str) -> int:
     if completed.returncode == EXIT_DELIVERED and not _jsonl_events(
         completed.stdout, START_RESULT_EVENT
     ):
-        print(f"`mngr start` found no agent with id {chat_id}", file=sys.stderr)
+        print(f"`mngr start` found no agent with id {agent_id}", file=sys.stderr)
         return EXIT_CHAT_GONE
     return _script_exit_for_mngr_exit(completed.returncode)
 
@@ -703,9 +984,9 @@ def _read_message(
     if args.message_file is not None:
         return Path(args.message_file).read_text(encoding="utf-8")
     if stdin.isatty():
-        if args.create or args.interrupt:
+        if args.recurrence_key is None and (args.create or args.interrupt):
             # A create needs no first message (the chat then just opens), nor a restart a
-            # message to follow it.
+            # message to follow it; a recurrence's opening message is required.
             return ""
         parser.error(
             "no message given (use -m, --message-file, or pipe the text on stdin)"
@@ -725,11 +1006,36 @@ def _parse_labels(
     return labels
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+class _Parser(argparse.ArgumentParser):
+    """argparse's parser, with the status its usage errors exit with held in ``usage_error_status``: argparse's
+    own 2, which ``main`` sets to 1 before it parses arguments that name ``--recurrence-key``. For a recurrence 2
+    means the chat app cannot take the call, and the caller gives the update a chat of its own."""
+
+    usage_error_status: int = 2
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(self.usage_error_status, f"{self.prog}: error: {message}\n")
+
+
+def _names_a_recurrence_key(arguments: list[str]) -> bool:
+    """Whether ``--recurrence-key`` is among the arguments, spelled out or cut short as argparse allows, with or
+    without its value."""
+    finder = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    finder.add_argument("--recurrence-key")
+    try:
+        found, _others = finder.parse_known_args(arguments)
+    except argparse.ArgumentError:
+        return True
+    return found.recurrence_key is not None
+
+
+def _build_parser() -> _Parser:
+    parser = _Parser(
         description=(
             "Send a message to a chat through the chat app, falling back to `mngr message` only when the "
-            "chat app cannot take it; or, with --create, make a new chat there."
+            "chat app cannot take it; or, with --create, make a new chat there; or, with --recurrence-key, "
+            "start a recurring chat's next recurrence there."
         ),
     )
     parser.add_argument(
@@ -738,7 +1044,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="The chat's id ($MINDS_CHAT_ID, or the id of an agent that is its own chat); never a name.",
     )
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("-m", "--message", help="The message text.")
+    source.add_argument(
+        "-m",
+        "--message",
+        help="The message text; with --recurrence-key, the recurrence's opening message, sent as written.",
+    )
     source.add_argument("--message-file", help="A file whose contents are the message.")
     parser.add_argument(
         "--browser-fleet",
@@ -755,7 +1065,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--interrupt",
         action="store_true",
         help="Restart the chat's agent first (ending any turn in progress; its conversation carries over), "
-        "rewriting its mngr-written files with the workspace's mngr, then send the message, if one is given.",
+        "rewriting its mngr-written files with the workspace's mngr, then send the message, if one is given. "
+        "With --recurrence-key: stop a busy recurrence and replace it, rather than be refused.",
     )
     create = parser.add_argument_group("creating a chat")
     create.add_argument(
@@ -766,19 +1077,73 @@ def _build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--name",
         default="",
-        help="The new chat's name; the chat app mints one when absent.",
+        help="The new chat's name; the chat app mints one when absent. With --recurrence-key: the recipe's "
+        "title.",
     )
     create.add_argument(
         "--label",
         action="append",
         default=[],
         metavar="NAME=VALUE",
-        help="A label for the new chat's agent (auto_open=true surfaces its window); repeatable.",
+        help="A label for the new chat's agent (auto_open=true surfaces its window); with --recurrence-key, "
+        "one of the recipe's labels; repeatable.",
+    )
+    recurrence = parser.add_argument_group(
+        "starting a recurring chat's next recurrence"
+    )
+    recurrence.add_argument(
+        "--recurrence-key",
+        metavar="KEY",
+        help="Start the next recurrence of the recurring chat under this key, through the chat app, "
+        "and print its answer as JSON.",
+    )
+    recurrence.add_argument(
+        "--template",
+        metavar="NAME",
+        help=f"The create template of the recurrence's agent; {DEFAULT_RECURRENCE_TEMPLATE} when absent.",
+    )
+    recurrence.add_argument(
+        "--account",
+        metavar="ID",
+        help="The account the recurrence runs on; the chat's own when absent.",
+    )
+    recurrence.add_argument(
+        "--adopt-chat",
+        metavar="CHAT_ID",
+        help="An existing ordinary chat to enter under the key, when the key has no chat yet.",
+    )
+    recurrence.add_argument(
+        "--request-id",
+        metavar="ID",
+        help="The call's own id, which makes a repeat of it get the first one's answer; minted once for "
+        "this run when absent.",
     )
     return parser
 
 
 def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    if args.recurrence_key is not None:
+        if args.chat_id is not None:
+            parser.error(
+                "--recurrence-key names its chat by the key; it takes no chat id"
+            )
+        if args.create:
+            parser.error("--recurrence-key and --create are two modes; give one")
+        if args.browser_fleet:
+            parser.error(
+                "--browser-fleet marks a message to an existing chat; it does not apply to "
+                "--recurrence-key"
+            )
+        return
+    if (
+        args.template is not None
+        or args.account is not None
+        or args.adopt_chat is not None
+        or args.request_id is not None
+    ):
+        parser.error(
+            "--template, --account, --adopt-chat and --request-id apply only with --recurrence-key"
+        )
     if args.create:
         if args.chat_id is not None:
             parser.error("--create makes a new chat; it takes no chat id")
@@ -788,9 +1153,11 @@ def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
             )
         return
     if args.chat_id is None:
-        parser.error("a chat id is required (or --create to make a new chat)")
+        parser.error(
+            "a chat id is required (or --create to make a new chat, or --recurrence-key)"
+        )
     if args.name or args.label:
-        parser.error("--name and --label apply only with --create")
+        parser.error("--name and --label apply only with --create or --recurrence-key")
 
 
 def send(
@@ -835,8 +1202,11 @@ def send(
                 f"Falling back to `mngr message` for chat {chat_id}: {result.detail}",
                 file=sys.stderr,
             )
+            agent_id = _backoff_agent_id(chat_id, resolved_cwd)
+            if agent_id is None:
+                return EXIT_FAILED
             return _backoff_verdict(
-                send_through_mngr(chat_id, text, resolved_cwd), result.outcome
+                send_through_mngr(agent_id, text, resolved_cwd), result.outcome
             )
         case _ as unreachable:
             assert_never(unreachable)
@@ -846,8 +1216,9 @@ def _backoff_verdict(returncode: int, chat_app_outcome: Outcome) -> int:
     """A backoff ``mngr`` run's status, except that a missing agent is a gone chat only when the
     chat app said it does not know the chat either.
 
-    Only the chat app knows which chats exist; the id names the chat's first agent, which is
-    not the chat once a handoff has retired it.
+    Only the chat app knows which chats exist: the agent addressed was chosen from mngr's
+    labels, which only mirror the chat's record, so mngr not having it says nothing about the
+    chat itself.
     """
     if returncode == EXIT_CHAT_GONE and chat_app_outcome is Outcome.UNREACHABLE:
         return EXIT_FAILED
@@ -897,10 +1268,15 @@ def _interrupt(
                 f"Falling back to `mngr start --restart` for chat {chat_id}: {result.detail}",
                 file=sys.stderr,
             )
-            returncode = _backoff_verdict(restart_through_mngr(chat_id), result.outcome)
+            agent_id = _backoff_agent_id(chat_id, None)
+            if agent_id is None:
+                return EXIT_FAILED
+            returncode = _backoff_verdict(
+                restart_through_mngr(agent_id), result.outcome
+            )
             if returncode != EXIT_DELIVERED or not text:
                 return returncode
-            return _backoff_verdict(send_through_mngr(chat_id, text), result.outcome)
+            return _backoff_verdict(send_through_mngr(agent_id, text), result.outcome)
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -911,12 +1287,21 @@ def main(
     stdin: IO[str] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer] = post_json,
 ) -> int:
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    if _names_a_recurrence_key(arguments):
+        parser.usage_error_status = EXIT_FAILED
+    args = parser.parse_args(arguments)
     _validate_mode(parser, args)
     resolved_environ = os.environ if environ is None else environ
-    text = _read_message(parser, args, sys.stdin if stdin is None else stdin)
+    resolved_stdin = sys.stdin if stdin is None else stdin
+    if args.recurrence_key is not None:
+        return _run_recurrence_mode(
+            parser, args, resolved_environ, resolved_stdin, post, clock, sleep
+        )
+    text = _read_message(parser, args, resolved_stdin)
     if args.browser_fleet:
         text = wrap_browser_fleet_nudge(text)
     if args.create:
@@ -931,6 +1316,41 @@ def main(
     if args.interrupt:
         return _interrupt(args.chat_id, text, resolved_environ, clock, sleep)
     return send(args.chat_id, text, resolved_environ, clock, sleep)
+
+
+def _run_recurrence_mode(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    environ: Mapping[str, str],
+    stdin: IO[str],
+    post: Callable[[str, str, Mapping[str, object]], ChatAppAnswer],
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> int:
+    if not RECURRENCE_KEY_PATTERN.fullmatch(args.recurrence_key):
+        print(
+            f"--recurrence-key {args.recurrence_key!r} is not a key: a key is 1 to "
+            f"{MAX_RECURRENCE_KEY_LENGTH} lower-case letters, digits, and the characters "
+            "':', '-', '_' and '.'",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
+    request = RecurrenceRequest(
+        key=args.recurrence_key,
+        title=args.name,
+        template=DEFAULT_RECURRENCE_TEMPLATE
+        if args.template is None
+        else args.template,
+        labels=_parse_labels(parser, args.label),
+        opening_message=_read_message(parser, args, stdin),
+        request_id=uuid.uuid4().hex if args.request_id is None else args.request_id,
+        is_interrupting=args.interrupt,
+        account=args.account,
+        adopt_chat_id=args.adopt_chat,
+    )
+    return _start_recurrence(
+        chat_app_url(environ, Path.cwd()), request, post, clock, sleep
+    )
 
 
 def _create(

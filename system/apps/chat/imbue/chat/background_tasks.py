@@ -5,7 +5,8 @@ its chat has a pending background task, whose completion starts one. Only the ch
 first (the ``system/scripts/background_tasks.py`` CLI's file fallback, used when the app cannot
 answer, sees the tasks alone). The pending tasks are one marker file each under
 ``<chat data dir>/background_tasks/<chat-id>/``, written by ``run_in_background.py`` and by a
-harness's hooks. This module wraps what the library reads in this app's types.
+harness's hooks. This module wraps what the library reads, and its ending of a chat's runners, in this
+app's types.
 """
 
 from datetime import datetime
@@ -88,6 +89,15 @@ class BackgroundTaskReader(FrozenModel):
                 continue
             claimed.append(BackgroundTask(**task._asdict()))
         return tuple(sorted(claimed, key=lambda task: task.started_at))
+
+    def end_runners(self, chat_id: ChatId) -> tuple[BackgroundTask, ...]:
+        """End the chat's ``run_in_background.py`` runners, their commands with them, and remove their markers, so
+        that none reports into the agent that takes the chat over next; returns those it signalled, oldest first.
+
+        An OSError from listing the chat's directory or reading a marker in it propagates: the chat's runners may
+        then still be running, which the caller must not take for none.
+        """
+        return tuple(BackgroundTask(**task._asdict()) for task in markers.end_runners(self.root, str(chat_id)))
 
     def create_root(self) -> None:
         """Create the marker root, so the shell's avatar, which watches it only once it exists, sees the first task

@@ -1,4 +1,5 @@
-"""A skill run: wake the routine's chat with its slash command and wait for the agent's turn to end."""
+"""A skill run: start a new recurrence of the routine's chat with its slash command and wait for the agent's turn
+to end."""
 
 from collections.abc import Callable
 from datetime import datetime
@@ -7,37 +8,41 @@ from typing import Final
 from typing import assert_never
 
 from loguru import logger
-from pydantic import Field
 
-from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
+from routines.data_types import RecurrenceFailed
+from routines.data_types import RecurrenceRefused
+from routines.data_types import RecurrenceStarted
 from routines.data_types import WakeOutcome
 from routines.errors import ChatAppError
-from routines.errors import ChatCreateError
+from routines.errors import ChatAppNoAnswerError
+from routines.errors import ChatAppNoRouteError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.primitives import ChatStatusWord
-from routines.primitives import RestartVerdict
+from routines.primitives import RecurrenceRefusalReason
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
 from routines.primitives import RunWarning
-from routines.primitives import SendVerdict
 
 POLL_PAUSE_SECONDS: Final[float] = 1.0
-# A chat that neither works nor answers this long after the send never started; one that worked and has been
-# idle this long with no answer has nothing to say; a chat the app does not list yet this long after its
-# create, or after a restart, is gone rather than still being registered.
+# A chat that neither works nor answers this long after the recurrence started never started; one that worked
+# and has been idle this long with no answer has nothing to say; a chat the app does not list yet this long after
+# the call started it is gone rather than still being registered.
 START_DEADLINE: Final[timedelta] = timedelta(seconds=60)
 # How long the chat app may go unreachable mid-turn before the run is given up as failed.
 CHAT_APP_OUTAGE_GRACE: Final[timedelta] = timedelta(minutes=2)
-# How long a message the chat app held for a handoff may take to reach the agent before the run is given up.
-HELD_SEND_GRACE: Final[timedelta] = timedelta(minutes=2)
+# How long one call waits for its answer: somewhat longer than the chat app gives a replacement.
+CALL_WAIT: Final[timedelta] = timedelta(seconds=330)
+# How long a wake waits before it asks again, of a chat in the middle of a change or a chat app that gave no answer.
+RETRY_PAUSE_SECONDS: Final[float] = 5.0
 SUMMARY_MAX_CHARS: Final[int] = 200
-CLEAR_COMMAND: Final[str] = "/clear"
 NEVER_STARTED_SUMMARY: Final[str] = "The agent never started on the message."
 NO_ANSWER_SUMMARY: Final[str] = "The agent finished without answering."
 STOPPED_SUMMARY: Final[str] = "The agent stopped before it finished."
 NEVER_LISTED_SUMMARY: Final[str] = "The chat app never listed the agent's chat."
+NOT_STARTED_IN_TIME_SUMMARY: Final[str] = "The time ran out before the chat app could start the run."
 _BUSY_STATUSES: Final[frozenset[ChatStatusWord]] = frozenset(
     (ChatStatusWord.WORKING, ChatStatusWord.BACKGROUND, ChatStatusWord.ATTENTION)
 )
@@ -63,147 +68,34 @@ def slash_command_of(skill: str) -> str:
     return f"/{skill}"
 
 
-def _wait_until_idle(
-    chat_app: ChatAppInterface, clock: ClockInterface, chat_id: str, deadline: datetime
-) -> RestartVerdict:
-    """Poll a chat that is coming back (from a restart, or a handoff delivering a held message) until it is idle;
-    one still unlisted, stopped or in error past the start grace is gone."""
-    grace_until = clock.now() + START_DEADLINE
-    while clock.now() < deadline:
-        status = chat_app.chat_status(chat_id)
-        if status is ChatStatusWord.IDLE:
-            return RestartVerdict.IDLE
-        if status in _GONE_STATUSES and clock.now() >= grace_until:
-            return RestartVerdict.GONE
-        clock.pause(POLL_PAUSE_SECONDS)
-    return RestartVerdict.TIMED_OUT
-
-
-class _ChatToWake(FrozenModel):
-    """The chat a wake found or made, as the wait needs to know it."""
-
-    chat_id: str = Field(description="The chat's id")
-    status: ChatStatusWord | None = Field(description="How the chat app listed it; None for one just made")
-    is_fresh: bool = Field(description="Whether it was just made with the command as its first message")
-
-
-def _find_or_create_chat(
-    routine_id: RoutineId,
-    title: str,
-    command: str,
-    known_chat_id: str | None,
-    chat_app: ChatAppInterface,
-    on_chat_known: Callable[[str], None],
-) -> _ChatToWake | WakeOutcome:
-    """Find the chat: the one the state names, else one that outlived its state (its agent still carries the
-    routine's label, and mngr would refuse to create another under the same name), else make it with the
-    command as its first message; the outcome that ends the wake when none of that can be done."""
-    chat_id = known_chat_id
-    try:
-        status = chat_app.chat_status(chat_id) if chat_id is not None else None
-        if status is None:
-            found_chat_id = chat_app.find_chat(routine_id)
-            status = chat_app.chat_status(found_chat_id) if found_chat_id is not None else None
-            if status is not None:
-                assert found_chat_id is not None
-                logger.info("Taking up the chat {} of {}, which its agent still carries", found_chat_id, routine_id)
-                chat_id = found_chat_id
-                on_chat_known(chat_id)
-    except ChatAppError as e:
-        # The chat the state names is still the routine's; only the chat app could not say how it is.
-        return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
-    if status is None:
-        try:
-            chat_id = chat_app.create_chat(title, routine_id, command)
-        except ChatCreateError as e:
-            return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=None, warnings=())
-        on_chat_known(chat_id)
-        return _ChatToWake(chat_id=chat_id, status=None, is_fresh=True)
-    assert chat_id is not None
-    return _ChatToWake(chat_id=chat_id, status=status, is_fresh=False)
-
-
-def _restart_busy_chat(
-    chat_app: ChatAppInterface,
-    clock: ClockInterface,
-    routine_id: RoutineId,
-    chat_id: str,
-    deadline: datetime,
-    warnings: tuple[RunWarning, ...],
-) -> WakeOutcome | None:
-    """Make sure the chat is free: a busy chat is the previous run still going, so it is stopped and started
-    again; the outcome that ends the wake when it does not come back idle, else None."""
-    logger.warning("Restarting the chat {} of {}: the previous run was still going", chat_id, routine_id)
-    chat_app.stop_chat(chat_id)
-    chat_app.start_chat(chat_id)
-    match _wait_until_idle(chat_app, clock, chat_id, deadline):
-        case RestartVerdict.IDLE:
-            return None
-        case RestartVerdict.GONE:
-            return WakeOutcome(
-                outcome=RunOutcome.FAILED,
-                summary="The agent stopped after the restart.",
-                chat_id=chat_id,
-                warnings=warnings,
-            )
-        case RestartVerdict.TIMED_OUT:
-            return WakeOutcome(
-                outcome=RunOutcome.TIMED_OUT,
-                summary="The chat did not come back after a restart.",
-                chat_id=chat_id,
-                warnings=warnings,
-            )
-        case _ as unreachable:
-            assert_never(unreachable)
-
-
-def _settle_held_send(
-    chat_app: ChatAppInterface,
-    clock: ClockInterface,
-    routine_id: RoutineId,
-    chat_id: str,
-    deadline: datetime,
-    warnings: tuple[RunWarning, ...],
-) -> WakeOutcome | None:
-    """Wait for a message the chat app held for a handoff to have been delivered and acted on: the chat is listed
-    and idle again; the outcome that ends the wake when it is gone or the time runs out, else None."""
-    logger.info("The chat app held the clear for the chat {} of {} while it changes agents", chat_id, routine_id)
-    match _wait_until_idle(chat_app, clock, chat_id, min(deadline, clock.now() + HELD_SEND_GRACE)):
-        case RestartVerdict.IDLE:
-            return None
-        case RestartVerdict.GONE:
-            return WakeOutcome(outcome=RunOutcome.FAILED, summary=STOPPED_SUMMARY, chat_id=chat_id, warnings=warnings)
-        case RestartVerdict.TIMED_OUT:
-            return WakeOutcome(
-                outcome=RunOutcome.TIMED_OUT,
-                summary="The chat did not come back from a change of agents.",
-                chat_id=chat_id,
-                warnings=warnings,
-            )
-        case _ as unreachable:
-            assert_never(unreachable)
+# CLEANUP: drop the chat to take up, and the lookup by label behind it, once the oldest release the desktop app
+# updates in place carries newRecurrence.
+def _chat_to_take_up(chat_app: ChatAppInterface, routine_id: RoutineId, known_chat_id: str | None) -> str | None:
+    """The chat a routine had before it had a key: the one its state names, when the chat app lists it, else the
+    one an agent carrying the routine's label belongs to; None for neither."""
+    if known_chat_id is not None and chat_app.chat_status(known_chat_id) is not None:
+        return known_chat_id
+    return chat_app.find_chat(routine_id)
 
 
 def _wait_for_turn(
     chat_app: ChatAppInterface,
     clock: ClockInterface,
     chat_id: str,
-    is_fresh_chat: bool,
-    sent_at: datetime,
-    start_grace: timedelta,
     cursor: str | None,
     deadline: datetime,
     warnings: tuple[RunWarning, ...],
     on_blocked: Callable[[], None],
 ) -> WakeOutcome:
-    """Wait for the turn: poll the chat until the agent has answered, never started (within start_grace of the
-    send), stopped, finished without answering, or the deadline passes, telling on_blocked once when the agent
-    waits on the user."""
+    """Wait for the turn: poll the chat until the agent has answered, never started (within START_DEADLINE of
+    the wait's start), stopped, finished without answering, or the deadline passes, telling on_blocked once when the
+    agent waits on the user."""
     is_blocked_told = False
     has_worked = False
     idle_without_answer_since: datetime | None = None
     unreachable_since: datetime | None = None
     now = clock.now()
+    wait_began_at = now
     while now <= deadline:
         try:
             status = chat_app.chat_status(chat_id)
@@ -218,8 +110,9 @@ def _wait_for_turn(
             now = clock.now()
             continue
         unreachable_since = None
-        if status is None and is_fresh_chat and now - sent_at <= START_DEADLINE:
-            # The chat app lists a just-created agent once its follower has seen it.
+        if status is None and now - wait_began_at <= START_DEADLINE:
+            # The chat app lists a chat's new agent once its follower has seen it, and may answer a repeat of the
+            # call that started it before then.
             clock.pause(POLL_PAUSE_SECONDS)
             now = clock.now()
             continue
@@ -245,7 +138,7 @@ def _wait_for_turn(
                     chat_id=chat_id,
                     warnings=warnings,
                 )
-            if not has_worked and now - sent_at > start_grace:
+            if not has_worked and now - wait_began_at > START_DEADLINE:
                 return WakeOutcome(
                     outcome=RunOutcome.FAILED, summary=NEVER_STARTED_SUMMARY, chat_id=chat_id, warnings=warnings
                 )
@@ -271,11 +164,40 @@ def _wait_for_turn(
     )
 
 
+def _wait_for_started_turn(
+    chat_app: ChatAppInterface,
+    clock: ClockInterface,
+    started: RecurrenceStarted,
+    deadline: datetime,
+    on_blocked: Callable[[], None],
+    on_chat_known: Callable[[str], None],
+) -> WakeOutcome:
+    """Tell the run the chat, and wait for the turn of the recurrence the call started, whose reply follows the
+    event that opens it."""
+    on_chat_known(started.chat_id)
+    warnings = (RunWarning.RESTARTED_PREVIOUS_RUN,) if started.is_busy_replaced else ()
+    try:
+        return _wait_for_turn(
+            chat_app,
+            clock,
+            started.chat_id,
+            started.opening_event_id,
+            deadline,
+            warnings,
+            on_blocked,
+        )
+    except ChatAppError as e:
+        return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=started.chat_id, warnings=warnings)
+
+
 def wake_skill(
     routine_id: RoutineId,
     title: str,
     skill: str,
+    # The chat the routine's state names: offered to be taken up, and what a wake that starts nothing reports.
     known_chat_id: str | None,
+    # Carried by every attempt, so that a repeat of a call that did start gets that call's answer.
+    request_id: RecurrenceRequestId,
     timeout: timedelta,
     chat_app: ChatAppInterface,
     clock: ClockInterface,
@@ -284,44 +206,51 @@ def wake_skill(
     # Told the chat id as soon as one is known, so the state keeps it even if the run is cut short.
     on_chat_known: Callable[[str], None],
 ) -> WakeOutcome:
-    """Section 6.4 of the spec: find the chat, make sure it is free, start fresh, wait for the turn, summarize."""
+    """Call newRecurrence under the routine's key with its slash command, asking again while the chat is converging
+    or the chat app gives no answer, until the deadline; then wait for the turn and summarize."""
     deadline = clock.now() + timeout
-    command = slash_command_of(skill)
-    chat = _find_or_create_chat(routine_id, title, command, known_chat_id, chat_app, on_chat_known)
-    if isinstance(chat, WakeOutcome):
-        return chat
-    warnings: tuple[RunWarning, ...] = ()
-    try:
-        cursor: str | None = None
-        start_grace = START_DEADLINE
-        if not chat.is_fresh:
-            if chat.status in _BUSY_STATUSES:
-                warnings = (RunWarning.RESTARTED_PREVIOUS_RUN,)
-                not_back = _restart_busy_chat(chat_app, clock, routine_id, chat.chat_id, deadline, warnings)
-                if not_back is not None:
-                    return not_back
-            # Start fresh: the send answers once the harness has accepted the text, or once the chat app has
-            # held it for the agent the chat is moving to; a held clear is waited out before the cursor is read,
-            # since the cursor must sit after the clear, not before it.
-            if chat_app.send_message(chat.chat_id, CLEAR_COMMAND) is SendVerdict.HELD:
-                not_settled = _settle_held_send(chat_app, clock, routine_id, chat.chat_id, deadline, warnings)
-                if not_settled is not None:
-                    return not_settled
-            cursor = chat_app.latest_event_id(chat.chat_id)
-            if chat_app.send_message(chat.chat_id, command) is SendVerdict.HELD:
-                # The agent starts on the command once the handoff delivers it, which takes longer than a send.
-                start_grace = HELD_SEND_GRACE
-        return _wait_for_turn(
-            chat_app,
-            clock,
-            chat.chat_id,
-            chat.is_fresh,
-            clock.now(),
-            start_grace,
-            cursor,
-            deadline,
-            warnings,
-            on_blocked,
-        )
-    except ChatAppError as e:
-        return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=chat.chat_id, warnings=warnings)
+    # What kept the recurrence from starting, which a wake that runs out of time reports, and how such a wake ends.
+    hold_up = NOT_STARTED_IN_TIME_SUMMARY
+    hold_up_outcome = RunOutcome.TIMED_OUT
+    # Once the chat app says the chat may not be taken up, the routine gets a new chat, and the old one stays.
+    is_taking_up = True
+    while clock.now() < deadline:
+        try:
+            adopt_chat_id = _chat_to_take_up(chat_app, routine_id, known_chat_id) if is_taking_up else None
+            answer = chat_app.new_recurrence(
+                routine_id,
+                title,
+                slash_command_of(skill),
+                request_id,
+                adopt_chat_id,
+                min(CALL_WAIT, deadline - clock.now()),
+            )
+        except ChatAppNoAnswerError as e:
+            # The attempt may have started the recurrence; the same request id makes the repeat safe either way.
+            logger.warning("No answer from the chat app for {}; asking again: {}", routine_id, e)
+            hold_up = str(e)
+            # A route still missing when the time runs out was never coming, so the run failed.
+            hold_up_outcome = RunOutcome.FAILED if isinstance(e, ChatAppNoRouteError) else RunOutcome.TIMED_OUT
+            clock.pause(RETRY_PAUSE_SECONDS)
+            continue
+        except ChatAppError as e:
+            return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=known_chat_id, warnings=())
+        match answer:
+            case RecurrenceStarted():
+                return _wait_for_started_turn(chat_app, clock, answer, deadline, on_blocked, on_chat_known)
+            case RecurrenceRefused(reason=RecurrenceRefusalReason.CONVERGING):
+                hold_up = answer.detail
+                hold_up_outcome = RunOutcome.TIMED_OUT
+                clock.pause(RETRY_PAUSE_SECONDS)
+            case RecurrenceRefused(reason=RecurrenceRefusalReason.NOT_ADOPTABLE) if adopt_chat_id is not None:
+                logger.info(
+                    "The chat {} of {} may not be taken up; the routine gets a new chat", adopt_chat_id, routine_id
+                )
+                is_taking_up = False
+            case RecurrenceRefused() | RecurrenceFailed():
+                return WakeOutcome(
+                    outcome=RunOutcome.FAILED, summary=answer.detail, chat_id=known_chat_id, warnings=()
+                )
+            case _ as unreachable:
+                assert_never(unreachable)
+    return WakeOutcome(outcome=hold_up_outcome, summary=hold_up, chat_id=known_chat_id, warnings=())

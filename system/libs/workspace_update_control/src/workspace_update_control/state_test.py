@@ -24,7 +24,8 @@ from workspace_update_control.state import (
     read_update_state,
 )
 from workspace_update_control.testing import (
-    STAGED_CREATED_CHAT,
+    STAGED_UPDATE_RECURRENCE,
+    UPDATES_CHAT_IS_A_ROOM,
     RecordingFeed,
     ScriptedToolAnswer,
     StagedUpdateWorkspace,
@@ -36,6 +37,7 @@ from workspace_update_control.testing import (
     listed_agent,
     observed_agent,
     observed_services_agent,
+    recurrence_answer,
     run_in_place,
     stage_update_workspace,
     update_settings_document,
@@ -47,6 +49,7 @@ _CEILING = "minds-v0.9.0"
 _LEAD = "update-to-minds-v0-9-0"
 _LEAD_ID = f"agent-{uuid4().hex}"
 _CHAT_ID = f"agent-{uuid4().hex}"
+_RECURRENCE_ID = f"recurrence-{_LEAD_ID}"
 _WORKER = "update-self-worker"
 _WORKER_ID = f"agent-{uuid4().hex}"
 _RUN_STARTED_AT = _NOW - 600.0
@@ -208,6 +211,7 @@ def test_the_state_as_json_values_spells_every_nested_part_out(
             "chat_agent_name": _LEAD,
             "chat_id": "",
             "is_chat_gone": False,
+            "recurrence_id": "",
             "started_by": None,
             "target_ref": "",
             "override_ref": "",
@@ -241,6 +245,7 @@ def test_a_run_whose_lead_is_working_is_running_with_its_chat(
         chat_agent_name=_LEAD,
         chat_id=_CHAT_ID,
         is_chat_gone=False,
+        recurrence_id="",
         started_by=UpdateStartedBy.SCHEDULED,
         target_ref=_CEILING,
         override_ref="",
@@ -457,6 +462,62 @@ def test_a_stalled_run_reads_as_under_way_again_once_its_lead_is_back(
     )
 
 
+def test_a_run_between_two_agents_of_its_recurrence_reads_as_running_not_stalled(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """While the chat switches agents, the retiring agent is archived before its successor is listed."""
+    recurrence_id = f"recurrence-{_LEAD_ID}"
+    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": recurrence_id})
+    retiring = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": recurrence_id,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+
+    state = _read(staged, read_agents=_listing(retiring))
+
+    assert state.activity is UpdateActivity.RUNNING
+
+
+def test_a_run_between_two_agents_of_its_recurrence_keeps_its_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its chat was not deleted: it is switching agents, and stays the chat to open."""
+    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": _RECURRENCE_ID})
+    retiring = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": _RECURRENCE_ID,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+
+    state = _read(staged, read_agents=_listing(retiring))
+
+    assert state.run is not None
+    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
+
+
+def test_a_run_whose_chat_has_moved_on_to_another_recurrence_is_stalled_and_keeps_its_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The run ended without a verdict, but the Updates chat it ran in is there to open."""
+    staged.write_state("run.json", {**_OPEN_RUN, "recurrence_id": _RECURRENCE_ID})
+    archived = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": _RECURRENCE_ID,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+    next_recurrence = {
+        **_agent("Updates", "WAITING", f"agent-{uuid4().hex}", chat_id=_CHAT_ID),
+        "labels.recurrence_id": "recurrence-agent-next",
+    }
+
+    state = _read(staged, read_agents=_listing(archived, next_recurrence))
+
+    assert state.activity is UpdateActivity.STALLED
+    assert state.run is not None
+    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
+
+
 def test_a_stalled_run_the_user_dismissed_is_idle_with_nothing_to_show(
     staged: StagedUpdateWorkspace,
 ) -> None:
@@ -582,6 +643,7 @@ def test_a_run_with_a_verdict_is_idle_and_shows_how_it_ended(
         chat_agent_name=_LEAD,
         chat_id=_CHAT_ID,
         is_chat_gone=False,
+        recurrence_id="",
         # The record's own word outranks the dispatch's.
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref=_CEILING,
@@ -751,6 +813,7 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
         chat_agent_name="",
         chat_id="",
         is_chat_gone=False,
+        recurrence_id="",
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref="minds-v0.8.7",
         override_ref="minds-v0.8.7",
@@ -770,9 +833,10 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
     assert running.activity is UpdateActivity.RUNNING
     assert running.run == UpdateRun(
         started_at=_NOW,
-        chat_agent_name=STAGED_CREATED_CHAT["name"],
-        chat_id=STAGED_CREATED_CHAT["chat_id"],
+        chat_agent_name="Updates",
+        chat_id=str(STAGED_UPDATE_RECURRENCE["chat_id"]),
         is_chat_gone=False,
+        recurrence_id=str(STAGED_UPDATE_RECURRENCE["recurrence_id"]),
         started_by=UpdateStartedBy.IMMEDIATE,
         target_ref="minds-v0.8.7",
         override_ref="minds-v0.8.7",
@@ -785,6 +849,189 @@ def test_a_start_reads_as_starting_until_its_chat_is_made_then_as_running_with_t
     )
     assert running.last_start is not None
     assert running.last_start["outcome"] == "CREATED"
+
+
+def test_the_run_on_show_carries_its_recurrence_id(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """None while the start creates its chat; the dispatch's while the recurrence has not recorded its run; the
+    record's once it has; and none for a run outside a recurring chat."""
+    staged.write_state("run.json", {**_OPEN_RUN, "verdict": "STUCK"})
+    outside = _read(staged, read_agents=_unreadable_agents)
+    queued: list[Callable[[], None]] = []
+    _start(staged, run_in_background=queued.append)
+    starting = _read(staged)
+    queued[0]()
+    dispatched = _read(staged, read_agents=_unreadable_agents)
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _NOW,
+            "recurrence_id": STAGED_UPDATE_RECURRENCE["recurrence_id"],
+        },
+    )
+    recorded = _read(staged, read_agents=_unreadable_agents)
+
+    assert [
+        state.run.recurrence_id if state.run is not None else None
+        for state in (outside, starting, dispatched, recorded)
+    ] == [
+        "",
+        "",
+        STAGED_UPDATE_RECURRENCE["recurrence_id"],
+        STAGED_UPDATE_RECURRENCE["recurrence_id"],
+    ]
+    assert (dispatched.activity, recorded.activity) == (
+        UpdateActivity.RUNNING,
+        UpdateActivity.RUNNING,
+    )
+    assert recorded.run is not None and recorded.run.started_at == _NOW
+
+
+def test_a_dispatch_is_the_runs_by_its_recurrence_id_whatever_its_times(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A run whose record says it began before its dispatch, as a repeated call's dispatch is stamped when it is
+    answered."""
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _RUN_STARTED_AT,
+            "recurrence_id": _RECURRENCE_ID,
+        },
+    )
+    _write_dispatch(
+        staged,
+        _RUN_STARTED_AT + 60.0,
+        chat_agent_name="Updates",
+        recurrence_id=_RECURRENCE_ID,
+    )
+
+    state = _read(staged, read_agents=_unreadable_agents)
+
+    assert state.run is not None
+    assert (state.run.started_by, state.run.target_ref, state.run.chat_id) == (
+        UpdateStartedBy.SCHEDULED,
+        _CEILING,
+        _CHAT_ID,
+    )
+
+
+def test_a_later_dispatch_into_the_updates_chat_is_not_the_runs(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Every update in the Updates chat has its name, and a dispatch's time says nothing of which update it made:
+    the next update's dispatch, stamped no later than this run's recorded start, is not this run's."""
+    staged.write_state(
+        "run.json",
+        {
+            "chat_agent_name": "Updates",
+            "started_at": _RUN_STARTED_AT,
+            "recurrence_id": _RECURRENCE_ID,
+            "verdict": "UPDATED",
+            "resulting_ref": _CEILING,
+        },
+    )
+    _write_dispatch(
+        staged,
+        _RUN_STARTED_AT - 3600.0,
+        chat_agent_name="Updates",
+        recurrence_id="recurrence-agent-next",
+    )
+
+    state = _read(staged, read_agents=_unreadable_agents)
+
+    assert state.run is not None
+    assert (state.run.started_by, state.run.target_ref) == (None, "")
+
+
+def test_the_version_a_start_named_is_read_from_its_dispatch_and_not_told_by_a_time(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The user named the channel's own version, which no comparison with the ceiling can tell, and the dispatch was
+    stamped after the start, as a repeated call's is."""
+    staged.write_state(
+        "last-start.json",
+        {
+            "schema": 1,
+            "attempt_id": "a-1",
+            "started_at": _NOW - 120.0,
+            "pid": 0,
+            "outcome": "CREATE_FAILED",
+            "detail": "The chat app gave the recurrence no answer: 503",
+            "target_ref": _CEILING,
+            "override_ref": _CEILING,
+        },
+    )
+    _write_dispatch(
+        staged,
+        _NOW - 60.0,
+        started_by="immediate",
+        override_ref=_CEILING,
+        recurrence_id=_RECURRENCE_ID,
+    )
+
+    state = _read(staged, read_agents=_unreadable_agents)
+
+    assert state.run is not None
+    assert (state.run.target_ref, state.run.override_ref) == (_CEILING, _CEILING)
+
+
+def test_a_dispatched_recurrence_is_read_from_its_own_agent_and_not_from_another_chat_under_its_name(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The user renamed the Updates chat, and another chat took the name: the recurrence's own agent is the one that
+    waits on the user, in its own chat."""
+    _write_dispatch(
+        staged, _NOW - 60.0, chat_agent_name="Updates", recurrence_id=_RECURRENCE_ID
+    )
+    own_agent = {
+        **_agent(
+            "my-updates",
+            "WAITING",
+            _LEAD_ID,
+            chat_id=_CHAT_ID,
+            turn_ended_at=_NOW - 600.0,
+        ),
+        "labels.recurrence_id": _RECURRENCE_ID,
+    }
+    another_chat = _agent("Updates", "RUNNING", f"agent-{uuid4().hex}")
+
+    state = _read(
+        staged,
+        read_agents=_listing(own_agent, another_chat),
+        read_busy_agents=_nobody_is_busy,
+    )
+
+    assert state.activity is UpdateActivity.WAITING
+    assert state.run is not None and state.run.chat_id == _CHAT_ID
+
+
+def test_a_dispatched_recurrence_whose_agents_are_all_archived_keeps_its_chat(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Its chat has moved on to another recurrence, so the run is over without a record; but the chat is there to
+    open."""
+    _write_dispatch(
+        staged, _NOW - 60.0, chat_agent_name="Updates", recurrence_id=_RECURRENCE_ID
+    )
+    archived = {
+        **_lead("STOPPED"),
+        "labels.recurrence_id": _RECURRENCE_ID,
+        "labels.archived_at": "2026-10-20T10:00:00Z",
+    }
+    next_recurrence = {
+        **_agent("Updates", "WAITING", f"agent-{uuid4().hex}", chat_id=_CHAT_ID),
+        "labels.recurrence_id": "recurrence-agent-next",
+    }
+
+    state = _read(staged, read_agents=_listing(archived, next_recurrence))
+
+    assert state.activity is UpdateActivity.STALLED
+    assert state.run is not None
+    assert (state.run.chat_id, state.run.is_chat_gone) == (_CHAT_ID, False)
 
 
 def test_a_start_at_the_channels_version_names_no_version_of_the_users(
@@ -942,6 +1189,8 @@ def test_a_chat_made_long_ago_that_never_recorded_a_run_is_no_run(
 
 
 def _fail_the_create(staged: StagedUpdateWorkspace, stderr: str) -> None:
+    """The update gets a chat of its own, its Updates chat being a room, and the chat app refuses that create."""
+    staged.script_update_recurrence([UPDATES_CHAT_IS_A_ROOM])
     staged.script_tool(
         "system/scripts/message_chat.py",
         [ScriptedToolAnswer(exit_code=1, stderr=stderr)],
@@ -978,9 +1227,67 @@ def test_a_start_that_made_no_chat_is_told_until_the_user_dismisses_it(
     assert UpdateAction.DISMISS_OUTCOME not in dismissed.allowed_actions
 
 
-def test_a_start_whose_process_is_gone_is_told_as_a_failed_create(
+def test_a_start_whose_call_got_no_answer_is_told_as_no_answer_and_no_longer_as_starting(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The call was cut off at its bound: the start is over, though the update may have started, and the state
+    says so."""
+    cut_off = "failed to run python3: Command '[...]' timed out after 630 seconds"
+    staged.script_update_recurrence(
+        [ScriptedToolAnswer(exit_code=127, stderr=cut_off + "\n")]
+    )
+
+    attempt_id = _start(staged)["attempt_id"]
+    state = _read(staged)
+
+    assert state.activity is UpdateActivity.IDLE
+    assert state.start_failure == UpdateStartFailure(
+        attempt_id=attempt_id,
+        code=UpdateStartFailureCode.NO_ANSWER,
+        detail=cut_off,
+    )
+
+
+def test_a_start_the_busy_updates_chat_refused_is_a_chat_busy_start_failure(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="busy", detail="The chat is working.")]
+    )
+
+    attempt_id = _start(staged)["attempt_id"]
+    state = _read(staged)
+
+    assert state.activity is UpdateActivity.IDLE
+    assert state.start_failure == UpdateStartFailure(
+        attempt_id=attempt_id,
+        code=UpdateStartFailureCode.CHAT_BUSY,
+        detail="The chat is working.",
+    )
+
+
+def test_a_start_the_converging_updates_chat_refused_says_an_update_is_already_starting(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """Another call or a switch is under way in the Updates chat, and no update was in flight when this one began."""
+    staged.script_update_recurrence(
+        [recurrence_answer(reason="converging", detail="A call is in flight.")]
+    )
+
+    attempt_id = _start(staged)["attempt_id"]
+    state = _read(staged)
+
+    assert state.start_failure == UpdateStartFailure(
+        attempt_id=attempt_id,
+        code=UpdateStartFailureCode.ALREADY_RUNNING,
+        detail="An update is already starting in this workspace.",
+    )
+
+
+def test_a_start_whose_process_is_gone_is_told_as_no_answer(
     staged: StagedUpdateWorkspace, exited_pid: int
 ) -> None:
+    """The process making the call died mid-call: the update may have started, as after a call cut off."""
     attempt_id = _start(staged, run_in_background=lambda work: None)["attempt_id"]
     record = staged.read_state("last-start.json")
     assert record is not None
@@ -992,7 +1299,7 @@ def test_a_start_whose_process_is_gone_is_told_as_a_failed_create(
     assert state.start_failure is not None
     assert (state.start_failure.attempt_id, state.start_failure.code) == (
         attempt_id,
-        UpdateStartFailureCode.CREATE_FAILED,
+        UpdateStartFailureCode.NO_ANSWER,
     )
 
 
@@ -1175,6 +1482,7 @@ def test_a_schedule_names_the_window_open_now_or_the_next_to_open(
         is_auto_armed=True,
         window_opens_at=epoch_at(opens_at),
         window_closes_at=epoch_at(opens_at) + 3 * 3600.0,
+        last_skip_code="",
         last_skip_reason=None,
     )
     assert UpdateAction.CANCEL_SCHEDULE in state.allowed_actions
@@ -1220,6 +1528,42 @@ def test_a_schedule_with_no_skip_or_one_this_template_does_not_know_names_none(
 
     assert state.schedule is not None
     assert state.schedule.last_skip_reason is None
+
+
+def test_a_window_skipped_for_a_busy_updates_chat_carries_its_code_and_no_closed_reason(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """The closed list is kept for clients that read nothing else, and none of them knows CHAT_BUSY."""
+    staged.write_state(
+        "schedule.json",
+        armed_schedule(_NOW, last_skip_reason="CHAT_BUSY", last_skip_at=_NOW - 60.0),
+    )
+
+    state = _read(staged)
+
+    assert state.schedule is not None
+    assert (state.schedule.last_skip_code, state.schedule.last_skip_reason) == (
+        "CHAT_BUSY",
+        None,
+    )
+
+
+@pytest.mark.parametrize("reason", list(UpdateSkipReason))
+def test_a_window_skipped_for_a_reason_every_client_knows_carries_it_as_its_code_and_its_reason(
+    staged: StagedUpdateWorkspace, reason: UpdateSkipReason
+) -> None:
+    staged.write_state(
+        "schedule.json",
+        armed_schedule(_NOW, last_skip_reason=reason.value, last_skip_at=_NOW - 60.0),
+    )
+
+    state = _read(staged)
+
+    assert state.schedule is not None
+    assert (state.schedule.last_skip_code, state.schedule.last_skip_reason) == (
+        reason.value,
+        reason,
+    )
 
 
 def test_a_schedule_at_a_version_the_user_named_goes_to_that_version(

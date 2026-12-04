@@ -17,16 +17,22 @@ never disagree within one transcript.
 
 from collections.abc import Callable
 from collections.abc import Mapping
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 from typing import Final
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from pydantic import ValidationError
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session_watcher import TranscriptReader
+from imbue.chat.models import RecurrenceMembership
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
+from imbue.chat.primitives import RecurrenceId
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
@@ -37,6 +43,8 @@ logger = _loguru_logger
 # number, the event-id rule of ``harnesses/events``, so it is stable across reloads.
 AGENT_SWITCH_EVENT_TYPE: Final[str] = "agent_switch"
 AGENT_SWITCH_SOURCE: Final[str] = "chat"
+# The switch chip's field that marks where a recurrence begins, which the page draws as a divider.
+RECURRENCE_START_FIELD: Final[str] = "recurrence_start"
 
 
 class ChatTranscriptError(RuntimeError):
@@ -64,6 +72,19 @@ class TranscriptSegment(FrozenModel):
         default=False,
         description="Whether the switch to this segment was a fresh start: no summary asked for, no prompt delivered",
     )
+    recurrence: RecurrenceMembership | None = Field(
+        default=None, description="The recurrence the agent's labels name; None for an agent that carries none"
+    )
+    started_at: datetime | None = Field(
+        default=None, description="When the agent's entry in the chat's record began; None for a chat with no record"
+    )
+
+
+class RecurrenceStart(FrozenModel):
+    """The divider a switch carries into the first agent of a recurrence."""
+
+    recurrence: int = Field(ge=1, description="The recurrence's number, its first agent's ``recurrence_seq`` label")
+    started_at: datetime = Field(description="When that agent's entry in the chat's record began")
 
 
 class _EventPosition(FrozenModel):
@@ -80,18 +101,115 @@ def agent_switch_event_id(chat_id: ChatId, retiring_seq: int) -> str:
     return f"{chat_id}:switch:{retiring_seq}"
 
 
+class SwitchInRead(FrozenModel):
+    """Where a chat's read holds a switch: its successor's segment, and the marker that begins that segment."""
+
+    successor_index: int = Field(ge=0, description="The index of the successor's segment in the read")
+    marker_event_id: str | None = Field(
+        description="The id of the marker before the successor's segment; None when that segment begins the read, "
+        "which then holds no event of the switch"
+    )
+
+
 @pure
-def agent_switch_event(chat_id: ChatId, retiring: TranscriptSegment, successor: TranscriptSegment) -> dict[str, Any]:
+def switch_event_id(chat_id: ChatId, segment_seqs: Sequence[int], retiring_seq: int) -> str | None:
+    """The id of the marker that begins the segment of the agent after ``retiring_seq`` in a read whose segments carry
+    ``segment_seqs``, whether or not the read holds that agent's segment yet; None when no segment comes before it,
+    which then begins the read. A marker needs a segment before it, whether or not that segment is the retiring
+    entry's."""
+    if not any(seq <= retiring_seq for seq in segment_seqs):
+        return None
+    return agent_switch_event_id(chat_id, retiring_seq)
+
+
+@pure
+def switch_in_read(chat_id: ChatId, segment_seqs: Sequence[int], retiring_seq: int) -> SwitchInRead | None:
+    """Where a read whose segments carry ``segment_seqs``, in order, holds the switch that retired ``retiring_seq``;
+    None when no segment is its successor's."""
+    for index, seq in enumerate(segment_seqs):
+        if seq == retiring_seq + 1:
+            return SwitchInRead(
+                successor_index=index, marker_event_id=switch_event_id(chat_id, segment_seqs, retiring_seq)
+            )
+    return None
+
+
+@pure
+def _switch_into_event_id(chat_id: ChatId, successor: TranscriptSegment) -> str:
+    """The id of the marker that begins ``successor``'s segment: that of the switch into it, which retired the entry
+    before it on the record (a record's seqs count up from 1), whether or not mngr still lists that entry's agent."""
+    return agent_switch_event_id(chat_id, successor.seq - 1)
+
+
+def recurrence_membership_of_labels(agent_id: str, labels: Mapping[str, str]) -> RecurrenceMembership | None:
+    """The recurrence an agent's ``recurrence_id`` and ``recurrence_seq`` labels name; None for an agent without
+    ``recurrence_id``.
+
+    Labels that name no recurrence, or no number for it, are logged and read as none: a label must never fail a read.
+    """
+    if RECURRENCE_ID_LABEL_KEY not in labels:
+        return None
+    try:
+        return RecurrenceMembership.model_validate(
+            {
+                "recurrence_id": labels[RECURRENCE_ID_LABEL_KEY],
+                "recurrence_seq": labels.get(RECURRENCE_SEQ_LABEL_KEY),
+            }
+        )
+    except ValidationError as e:
+        logger.warning("Agent {}'s recurrence labels do not read, so it is taken as in no recurrence: {}", agent_id, e)
+        return None
+
+
+@pure
+def carried_recurrence_ids(memberships: Sequence[RecurrenceMembership | None]) -> tuple[RecurrenceId | None, ...]:
+    """The recurrence each of a chat's agents belongs to, given the agents' memberships in the chat's order: an
+    agent's own id, or, for an agent that carries none, the id carried forward from the agents before it, which is
+    None until one of them carries an id.
+
+    A recurrence begins at an agent whose id here differs from that of the agent before it, a "none" before it
+    included.
+    """
+    carried: RecurrenceId | None = None
+    carried_ids: list[RecurrenceId | None] = []
+    for membership in memberships:
+        if membership is not None:
+            carried = membership.recurrence_id
+        carried_ids.append(carried)
+    return tuple(carried_ids)
+
+
+@pure
+def recurrence_start_of_switch(segments: Sequence[TranscriptSegment], retiring_index: int) -> RecurrenceStart | None:
+    """The divider of the switch after ``segments[retiring_index]``, or None where no recurrence begins: the
+    successor begins one when the recurrence it belongs to is not the retiring agent's (``carried_recurrence_ids``).
+    """
+    carried = carried_recurrence_ids([segment.recurrence for segment in segments[: retiring_index + 2]])
+    successor = segments[retiring_index + 1]
+    if successor.recurrence is None or carried[-1] == carried[-2]:
+        return None
+    if successor.started_at is None:
+        raise ChatTranscriptError(f"agent {successor.agent_id} begins a recurrence but has no start time")
+    return RecurrenceStart(recurrence=successor.recurrence.recurrence_seq, started_at=successor.started_at)
+
+
+@pure
+def agent_switch_event(
+    chat_id: ChatId,
+    retiring: TranscriptSegment,
+    successor: TranscriptSegment,
+    recurrence_start: RecurrenceStart | None = None,
+) -> dict[str, Any]:
     """The chip between two segments: the chat moved from one agent to the next.
 
     It carries the message the user switched with, when the handoff folded that message into
     the successor's prompt: the page shows it as the successor's opening turn, since no event of
     the successor's own holds it. It also says whether the switch was a fresh start, which asked
-    for no summary and delivered no prompt.
+    for no summary and delivered no prompt, and, only where a recurrence begins, its divider.
     """
-    return {
+    event: dict[str, Any] = {
         "type": AGENT_SWITCH_EVENT_TYPE,
-        "event_id": agent_switch_event_id(chat_id, retiring.seq),
+        "event_id": _switch_into_event_id(chat_id, successor),
         "timestamp": retiring.ended_at.isoformat() if retiring.ended_at is not None else "",
         "source": AGENT_SWITCH_SOURCE,
         "agent_id": successor.agent_id,
@@ -104,6 +222,12 @@ def agent_switch_event(chat_id: ChatId, retiring: TranscriptSegment, successor: 
         "message": successor.opening_message,
         "is_fresh_start": successor.is_fresh_start,
     }
+    if recurrence_start is not None:
+        event[RECURRENCE_START_FIELD] = {
+            "recurrence": recurrence_start.recurrence,
+            "started_at": recurrence_start.started_at.isoformat(),
+        }
+    return event
 
 
 class ChatTranscript:
@@ -203,7 +327,12 @@ class ChatTranscript:
         return sum(self._count(earlier) + 1 for earlier in range(index))
 
     def _marker(self, index: int) -> dict[str, Any]:
-        return agent_switch_event(self._chat_id, self._segments[index], self._segments[index + 1])
+        return agent_switch_event(
+            self._chat_id,
+            self._segments[index],
+            self._segments[index + 1],
+            recurrence_start_of_switch(self._segments, index),
+        )
 
     def _locate(self, event_id: str) -> _EventPosition | None:
         """Where an event id sits, or None when no segment holds it.
@@ -213,7 +342,7 @@ class ChatTranscript:
         (a cursor is most often near the tail, and each miss costs a load).
         """
         for index in range(len(self._segments) - 1):
-            if event_id == agent_switch_event_id(self._chat_id, self._segments[index].seq):
+            if event_id == _switch_into_event_id(self._chat_id, self._segments[index + 1]):
                 return _EventPosition(segment_index=index, local_offset=None)
         for index in sorted(self._reader_by_index):
             local_offset = self._reader_by_index[index].get_event_offset(event_id)
@@ -335,6 +464,17 @@ class ChatTranscript:
         if position.local_offset is None:
             return self._segment_start(position.segment_index) + self._count(position.segment_index)
         return self._segment_start(position.segment_index) + position.local_offset
+
+    def get_switch_offset(self, retiring_seq: int) -> int:
+        """Where the switch that retired ``retiring_seq`` begins in the whole chat: at the marker that begins its
+        successor's segment, or at that segment's first event when no segment comes before it to make a marker; -1
+        when no segment is the successor's."""
+        found = switch_in_read(self._chat_id, tuple(segment.seq for segment in self._segments), retiring_seq)
+        if found is None:
+            return -1
+        if found.marker_event_id is None:
+            return 0
+        return self._segment_start(found.successor_index) - 1
 
     def get_total_event_count(self) -> int:
         """How many events the whole chat holds, the switch markers included."""

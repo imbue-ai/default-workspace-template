@@ -6,6 +6,8 @@ above every built-in service but below the agent bands, and the built-in
 services must keep the documented least- to most-expendable order.
 """
 
+import pytest
+
 from oom_priority import bands
 
 _HOUR = 3600.0
@@ -364,6 +366,57 @@ def test_unknown_idle_time_is_treated_as_fresh() -> None:
         idle_seconds=None,
         is_mid_turn=False,
     )
+
+
+def test_an_idle_recurring_chat_is_shed_first_however_engaged_it_looks() -> None:
+    adj = bands.chat_agent_oom_score_adj(
+        is_open=True,
+        is_visible=True,
+        recency_rank=0,
+        idle_seconds=0.0,
+        is_mid_turn=False,
+        is_idle_recurring=True,
+    )
+    assert adj == bands.IDLE_RECURRING_CHAT
+
+
+def test_an_idle_recurring_chat_ties_with_an_aged_ordinary_chat() -> None:
+    assert bands.IDLE_RECURRING_CHAT == list(bands.CHAT_STAGES.values())[-1].adj == 1000
+
+
+@pytest.mark.parametrize(
+    (
+        "is_open",
+        "is_visible",
+        "recency_rank",
+        "idle_seconds",
+        "is_mid_turn",
+        "expected_adj",
+    ),
+    [
+        (True, True, 0, 0.0, False, 300),
+        (True, False, 2, 4.5 * _HOUR, False, 695),
+        (True, True, None, 30 * _DAY, True, 400),
+        (False, False, None, 8 * _HOUR, False, 1000),
+    ],
+)
+def test_a_chat_that_is_not_an_idle_recurring_one_scores_as_it_always_has(
+    is_open: bool,
+    is_visible: bool,
+    recency_rank: int | None,
+    idle_seconds: float,
+    is_mid_turn: bool,
+    expected_adj: int,
+) -> None:
+    adj = bands.chat_agent_oom_score_adj(
+        is_open=is_open,
+        is_visible=is_visible,
+        recency_rank=recency_rank,
+        idle_seconds=idle_seconds,
+        is_mid_turn=is_mid_turn,
+        is_idle_recurring=False,
+    )
+    assert adj == expected_adj
 
 
 def test_a_registered_apps_priority_resolves_its_program_through_the_band_table() -> (

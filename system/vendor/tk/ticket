@@ -4,6 +4,13 @@ set -euo pipefail
 # ticket - minimal ticket system with dependency tracking
 # Stores markdown files with YAML frontmatter in .tickets/
 
+# A recurring chat's recurrence id: the variable every agent of the recurrence
+# carries it in, and the frontmatter field each ticket such an agent makes is
+# stamped with. The chat app keeps both names in
+# system/apps/chat/imbue/chat/primitives.py; a renaming changes both places.
+RECURRENCE_ID_ENV_VAR="MINDS_RECURRENCE_ID"
+RECURRENCE_ID_FIELD="recurrence_id"
+
 # Find .tickets directory by walking parent directories
 find_tickets_dir() {
     # Explicit env var takes priority
@@ -64,14 +71,24 @@ else
     _grep() { grep "$@"; }
 fi
 
-# The creator a step record is scoped to. The chat's id when the chat app
+# The creator a regular ticket is stamped with, and the scope of a step made
+# outside a recurrence (see tk_step_scope). The chat's id when the chat app
 # set one (MINDS_CHAT_ID), so the steps follow the chat: a chat that moves
 # to a new agent keeps its open steps, and a rename of the agent (which
-# changes MNGR_AGENT_NAME under a running process) no longer orphans them.
+# changes MNGR_AGENT_NAME under a running process) does not orphan them.
 # The agent's name otherwise, which is every agent the chat app did not
 # create. Empty outside an mngr context.
 tk_creator() {
     printf '%s' "${MINDS_CHAT_ID:-${MNGR_AGENT_NAME:-}}"
+}
+
+# The scope a step record is stamped with and listed by: the recurrence's id
+# when the agent is in one, so each recurrence of a recurring chat starts with
+# a list of its own while its steps still follow the chat within it, and
+# tk_creator otherwise.
+tk_step_scope() {
+    local recurrence_id="${!RECURRENCE_ID_ENV_VAR:-}"
+    printf '%s' "${recurrence_id:-$(tk_creator)}"
 }
 
 # Portable, fixed-width microsecond UTC ISO-8601 timestamp, e.g.
@@ -264,7 +281,7 @@ cmd_create() {
 
     # Default assignee to git user.name if available, BUT only when
     # running outside an mngr-managed agent. Inside an mngr context the
-    # creator (see tk_creator) is stamped separately as `agent:` and
+    # owner (see tk_creator, tk_step_scope) is stamped as `agent:` and
     # `assignee:` is the load-bearing "who is currently working it"
     # signal -- tickets are unassigned until `tk start` (auto) or
     # `tk assign` (explicit).
@@ -309,6 +326,12 @@ cmd_create() {
     fi
 
     title="${title:-Untitled}"
+    local owner
+    if [[ "$is_step" -eq 1 ]]; then
+        owner=$(tk_step_scope)
+    else
+        owner=$(tk_creator)
+    fi
     local id
     id=$(generate_id "$is_step")
     local file="$TICKETS_DIR/${id}.md"
@@ -325,11 +348,12 @@ cmd_create() {
         echo "type: $issue_type"
         echo "priority: $priority"
         [[ -n "$assignee" ]] && echo "assignee: $assignee"
-        # Stamp the creator when running inside an mngr-managed agent, so
-        # consumers (e.g. the minds workspace server's progress view) can
-        # attribute each ticket to its source. Absent when not in an mngr
-        # context -- no-op upstream.
-        [[ -n "$(tk_creator)" ]] && echo "agent: $(tk_creator)"
+        # Stamp the owner when running inside an mngr-managed agent (a step's
+        # scope, a regular ticket's creator), so consumers (e.g. the minds
+        # workspace server's progress view) can attribute each ticket to its
+        # source. Absent when not in an mngr context -- no-op upstream.
+        [[ -n "$owner" ]] && echo "agent: $owner"
+        [[ -n "${!RECURRENCE_ID_ENV_VAR:-}" ]] && echo "$RECURRENCE_ID_FIELD: ${!RECURRENCE_ID_ENV_VAR}"
         # `step: true` marks turn-bound progress records to distinguish
         # them from regular tickets. Cross-agent surfaces (`tk ready`,
         # `tk ls`, the open-tickets reminder hook) hide step records by
@@ -1063,14 +1087,14 @@ cmd_closed() {
     ' | head -n "$limit"
 }
 
-# List step records belonging to a specific agent (default: current
-# tk_creator). Step records are turn-bound progress markers and
+# List step records belonging to a specific agent (default: the current
+# tk_step_scope). Step records are turn-bound progress markers and
 # are by design creator-private -- this command is the canonical way
 # for the chat-progress reminder hooks and for an agent to see its own
 # outstanding steps. Use `--all-agents` to peek at every agent's steps
 # (debugging / observability).
 cmd_steps() {
-    local agent_filter="$(tk_creator)" status_filter="" all_agents=0
+    local agent_filter="$(tk_step_scope)" status_filter="" all_agents=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --status=*) status_filter="${1#--status=}"; shift ;;
@@ -1646,7 +1670,7 @@ Commands:
   ready [-a X] [-T X] [--include-steps|--only-steps]
                            List open/in-progress tickets with deps resolved
   steps [--agent=X] [--status=X] [--all-agents]
-                           List this agent's open step records
+                           List the open step records of this agent's scope
   blocked [-a X] [-T X] [--include-steps|--only-steps]
                            List open/in-progress tickets with unresolved deps
   closed [--limit=N] [-a X] [-T X] [--include-steps|--only-steps]

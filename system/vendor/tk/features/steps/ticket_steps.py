@@ -15,10 +15,6 @@ import parse
 use_step_matcher("re")
 
 
-# ============================================================================
-# Helper Functions
-# ============================================================================
-
 def created_id_from_output(stdout):
     """Resolve the created ticket id from `tk create` stdout.
 
@@ -72,9 +68,39 @@ Description
     return ticket_path
 
 
-# ============================================================================
-# Given Steps
-# ============================================================================
+def run_command_as_agent(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command as the agent ``agent_name``, of the chat ``chat_id`` and
+    in the recurrence ``recurrence_id``. A chat or recurrence of None leaves
+    its variable out of the environment, whatever the runner's own holds."""
+    command = command.replace('\\"', '"')
+    ticket_script = get_ticket_script(context)
+    cmd = command.replace('ticket ', f'{ticket_script} ', 1)
+    env = os.environ.copy()
+    env['MNGR_AGENT_NAME'] = agent_name
+    for name, value in (('MINDS_CHAT_ID', chat_id), ('MINDS_RECURRENCE_ID', recurrence_id)):
+        env.pop(name, None)
+        if value is not None:
+            env[name] = value
+    cwd = getattr(context, 'working_dir', context.test_dir)
+    result = subprocess.run(
+        cmd,
+        shell=True,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        env=env,
+    )
+    context.result = result
+    context.stdout = result.stdout.strip()
+    context.stderr = result.stderr.strip()
+    context.returncode = result.returncode
+    context.last_command = command
+    # Mirror step_run_command: track the created ticket id so subsequent
+    # "the created ticket should ..." assertions can find the file.
+    if 'ticket create' in command and result.returncode == 0:
+        context.last_created_id = created_id_from_output(result.stdout)
+
 
 @given(r'a clean tickets directory')
 def step_clean_tickets_directory(context):
@@ -228,10 +254,6 @@ Description
     ticket_path.write_text(content)
 
 
-# ============================================================================
-# When Steps
-# ============================================================================
-
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" in non-TTY mode')
 def step_run_command_non_tty(context, command):
     """Run a command simulating non-TTY mode."""
@@ -277,35 +299,35 @@ def step_run_command_no_stdin(context, command):
     context.returncode = result.returncode
 
 
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" on the created ticket')
+def step_run_command_on_created_ticket(context, command):
+    """Run a command with the most recently created ticket's id as its last argument."""
+    step_run_command(context, f"{command} {context.last_created_id}")
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" in recurrence "(?P<recurrence_id>[^"]+)"')
+def step_run_command_as_agent_in_recurrence(context, command, agent_name, recurrence_id):
+    """Run a command as an agent of a recurring chat, which carries its
+    recurrence's id in MINDS_RECURRENCE_ID."""
+    run_command_as_agent(context, command, agent_name, None, recurrence_id)
+
+
+@when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)" of chat "(?P<chat_id>[^"]+)"(?: in recurrence "(?P<recurrence_id>[^"]*)")?')
+def step_run_command_as_agent_of_chat(context, command, agent_name, chat_id, recurrence_id):
+    """Run a command as an agent the chat app made for the chat ``chat_id``
+    (MINDS_CHAT_ID), in the recurrence ``recurrence_id`` (MINDS_RECURRENCE_ID)
+    when the step names one, which may be empty, and with no recurrence
+    otherwise."""
+    run_command_as_agent(context, command, agent_name, chat_id, recurrence_id)
+
+
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" as agent "(?P<agent_name>[^"]+)"')
 def step_run_command_as_agent(context, command, agent_name):
     """Run a command with MNGR_AGENT_NAME set so create/start exercise
     the agent-aware code paths (stamping `agent:`, auto-self-assign on
     start, etc)."""
-    command = command.replace('\\"', '"')
-    ticket_script = get_ticket_script(context)
-    cmd = command.replace('ticket ', f'{ticket_script} ', 1)
-    env = os.environ.copy()
-    env['MNGR_AGENT_NAME'] = agent_name
-    cwd = getattr(context, 'working_dir', context.test_dir)
-    result = subprocess.run(
-        cmd,
-        shell=True,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        stdin=subprocess.DEVNULL,
-        env=env,
-    )
-    context.result = result
-    context.stdout = result.stdout.strip()
-    context.stderr = result.stderr.strip()
-    context.returncode = result.returncode
-    context.last_command = command
-    # Mirror step_run_command: track the created ticket id so subsequent
-    # "the created ticket should ..." assertions can find the file.
-    if 'ticket create' in command and result.returncode == 0:
-        context.last_created_id = created_id_from_output(result.stdout)
+    run_command_as_agent(context, command, agent_name, None, None)
+
 
 
 @when(r'I run "(?P<command>(?:[^"\\]|\\.)+)" with TICKETS_DIR set to "(?P<tickets_dir>[^"]+)"')
@@ -376,10 +398,6 @@ def step_run_command(context, command):
     if 'ticket create' in command and result.returncode == 0:
         context.last_created_id = created_id_from_output(result.stdout)
 
-
-# ============================================================================
-# Then Steps
-# ============================================================================
 
 @then(r'the command should succeed')
 def step_command_succeed(context):
@@ -709,10 +727,6 @@ def step_dep_tree_order(context, first_id, second_id):
     assert first_line < second_line, \
         f"Expected '{first_id}' (line {first_line + 1}) before '{second_id}' (line {second_line + 1})\nOutput:\n{output}"
 
-
-# ============================================================================
-# Plugin Steps
-# ============================================================================
 
 def create_plugin(context, name, content):
     """Helper to create a plugin script in a temporary bin directory."""

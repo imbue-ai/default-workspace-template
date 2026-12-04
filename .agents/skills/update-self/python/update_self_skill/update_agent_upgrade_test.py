@@ -1,13 +1,17 @@
 import json
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 
 from update_self_skill import update_agent_upgrade, update_runtime
-from update_self_skill.update_chat_pause import MNGR_LIST_ARGV
+from update_self_skill.update_chat_pause import (
+    MNGR_LIST_ARGV,
+    MNGR_LIST_FIELD_SEPARATOR,
+    MNGR_LIST_FIELDS,
+)
 
 
 class _FakeMngr(update_runtime.Runner):
@@ -36,8 +40,32 @@ class _FakeMngr(update_runtime.Runner):
         return [argv for argv in self.calls if argv[:2] == ["mngr", "upgrade"]]
 
 
-def _row(agent_id: str, state: str, *, is_primary: bool = False) -> str:
-    return f"{agent_id}|{agent_id.removeprefix('agent-')}|{state}|{'true' if is_primary else ''}|true|||\n"
+def _row(
+    agent_id: str,
+    state: str,
+    *,
+    is_primary: bool = False,
+    labels: Mapping[str, str] | None = None,
+) -> str:
+    """One row of the ``MNGR_LIST_ARGV`` listing: a chat's agent, unless ``labels`` are given."""
+    values = {
+        "id": agent_id,
+        "name": agent_id.removeprefix("agent-"),
+        "state": state,
+        "labels.is_primary": "true" if is_primary else "",
+        **{
+            f"labels.{key}": value
+            for key, value in (
+                labels if labels is not None else {"user_created": "true"}
+            ).items()
+        },
+    }
+    return (
+        MNGR_LIST_FIELD_SEPARATOR.join(
+            values.get(field, "") for field in MNGR_LIST_FIELDS
+        )
+        + "\n"
+    )
 
 
 def _outcome(event: str, agent_id: str, **fields: object) -> str:
@@ -100,6 +128,54 @@ def test_only_the_stopped_agents_are_upgraded_and_none_is_forced(
         for argv, kwargs in zip(mngr.calls, mngr.kwargs)
         if argv[1] == "upgrade"
     )
+
+
+def test_a_recurrences_archived_agent_is_not_upgraded_and_an_archived_worker_is(
+    tmp_path: Path, capsys
+) -> None:
+    """A recurrence's archived agent never runs again and keeps its files as they were, and a chat that recurs
+    hourly archives 24 a day, which would crowd the ordinary stopped chats out of the upgrade's time limit. A
+    worker its lead stopped with ``mngr stop --archive`` is archived too, but a reply revives it, so it is
+    upgraded like any stopped agent."""
+    mngr = _FakeMngr(
+        _row(
+            "agent-earlier-run",
+            "STOPPED",
+            labels={
+                "user_created": "true",
+                "chat_id": "agent-routine",
+                "chat_seq": "1",
+                "recurrence_id": "recurrence-agent-earlier-run",
+                "recurrence_seq": "3",
+                "archived_at": "2026-12-04T10:00:00+00:00",
+            },
+        )
+        + _row(
+            "agent-stopped-worker",
+            "STOPPED",
+            labels={
+                "agent_created": "true",
+                "lead_agent": "agent-lead",
+                "archived_at": "2026-12-04T09:00:00+00:00",
+            },
+        )
+        + _row("agent-a", "STOPPED")
+    )
+
+    _pass_output(mngr, tmp_path, capsys)
+
+    assert mngr.upgrades() == [
+        [
+            "mngr",
+            "upgrade",
+            "agent-stopped-worker",
+            "agent-a",
+            "--on-error",
+            "continue",
+            "--format",
+            "jsonl",
+        ]
+    ]
 
 
 def test_no_stopped_agent_means_no_upgrade(tmp_path: Path, capsys) -> None:

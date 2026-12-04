@@ -1423,6 +1423,35 @@ describe("carryover", () => {
     expect(carried.map((s) => s.ticket_id)).toEqual(["s1"]);
     expect(carried[0].events.map((e) => e.event_id)).toEqual(["a-w2"]);
   });
+
+  // A recurrence starts fresh: a step the previous recurrence left in progress is not its successor's, even once the
+  // successor works.
+  it("carries no step into another recurrence, and still carries one over a switch inside a recurrence", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
+    const freshStart = agentSwitch("t3", "sw1", "claude", "claude", null, true);
+    const transcript = (switchEvent: AgentSwitchEvent): TranscriptEvent[] => [
+      userMsg("t0", "run the routine", "u1"),
+      tkMsg("t1", "tk start cod-step-aaaa", "k1"),
+      result("t1", "k1", startOut("cod-step-aaaa", "Check the inbox")),
+      workMsg("t2", "Bash", "w1"),
+      result("t2", "w1", "ok"),
+      switchEvent,
+      userMsg("t4", "run the routine again", "u2"),
+      workMsg("t5", "Bash", "w2"),
+      result("t5", "w2", "ok"),
+    ];
+
+    const across = run(transcript({ ...freshStart, recurrence_start: start }), /* idle */ false);
+    expect(across.map((s) => s.user_event?.event_id ?? null)).toEqual(["u1", null, "u2"]);
+    expect(stepItems(across[2].items)).toEqual([]);
+    expect(across[2].items.map((i) => i.kind)).toEqual(["ungrouped"]);
+    expect(across[2].live_step_id).toBeNull();
+
+    const inside = run(transcript(freshStart), /* idle */ false);
+    const carried = stepItems(inside[2].items);
+    expect(carried.map((s) => s.ticket_id)).toEqual(["cod-step-aaaa"]);
+    expect(carried[0].events.map((e) => e.event_id)).toEqual(["a-w2"]);
+  });
 });
 
 describe("pending roster", () => {
@@ -1460,6 +1489,29 @@ describe("pending roster", () => {
     // The pending step shows only in the tail (second) section.
     expect(stepItems(sections[0].items).map((s) => s.ticket_id)).toEqual(["cod-step-main"]);
     expect(stepItems(sections[1].items).map((s) => s.ticket_id)).toEqual(["cod-step-later"]);
+  });
+
+  // Each recurrence has its own steps: those an earlier recurrence created and never started are no longer pending at
+  // the chat's tail.
+  it("lists at the tail only the steps created since the last recurrence began, and every one without one", () => {
+    const freshStart = agentSwitch("t3", "sw1", "claude", "claude", null, true);
+    const transcript = (switchEvent: AgentSwitchEvent): TranscriptEvent[] => [
+      userMsg("t0", "run the routine", "u1"),
+      tkMsg("t1", "tk create --step 'Old one'\ntk create --step 'Old two'", "c1"),
+      result("t1", "c1", "Created cod-step-old1: Old one\nCreated cod-step-old2: Old two"),
+      switchEvent,
+      userMsg("t4", "run the routine again", "u2"),
+      tkMsg("t5", "tk create --step 'New one'", "c2"),
+      result("t5", "c2", "Created cod-step-new1: New one"),
+    ];
+    const pendingAtTail = (sections: ReturnType<typeof run>): string[] =>
+      stepItems(sections[sections.length - 1].items)
+        .filter((step) => step.status === "pending")
+        .map((step) => step.ticket_id);
+
+    const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
+    expect(pendingAtTail(run(transcript({ ...freshStart, recurrence_start: start })))).toEqual(["cod-step-new1"]);
+    expect(pendingAtTail(run(transcript(freshStart)))).toEqual(["cod-step-old1", "cod-step-old2", "cod-step-new1"]);
   });
 });
 
@@ -2433,6 +2485,23 @@ function handoffNodeOf(item: TimelineItem | undefined): HandoffNode {
 }
 
 describe("agent switches", () => {
+  it("gives the section a switch into another recurrence opens its divider, and no other section one", () => {
+    const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
+    const events: TranscriptEvent[] = [
+      userMsg("t1", "run the routine"),
+      assistantText("t2", "done"),
+      agentSwitch("t3", "sw1"),
+      assistantText("t4", "still on it"),
+      { ...agentSwitch("t5", "sw2", "codex", "claude", null, true), recurrence_start: start },
+      userMsg("t6", "run the routine again"),
+      assistantText("t7", "on it"),
+    ];
+    const sections = buildSections(events, new Map(), true);
+
+    expect(sections.map((s) => s.user_event?.event_id ?? null)).toEqual(["u-t1", null, null, "u-t6"]);
+    expect(sections.map((s) => s.recurrence_divider)).toEqual([null, null, { switch_event_id: "sw2", start }, null]);
+  });
+
   it("closes the prior turn on a switch with no summary and opens a bubble-less section for the new agent", () => {
     const events: TranscriptEvent[] = [
       userMsg("t1", "before the switch"),

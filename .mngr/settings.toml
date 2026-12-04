@@ -1779,15 +1779,16 @@ setting__extend = [
     "agent_types.claude.settings_overrides.fastMode=true",
 ]
 
-# Automation: the agent a skill routine runs in (system/libs/routines). The
-# routines runner creates one per routine on its first run, labels it
-# routine=<id>, and on every later run clears its chat and sends `/<skill>` --
-# so a new automation (e.g. a morning news digest) needs only a skill plus a
-# routine definition, no new template. The Caretaker is one such routine.
+# Automation: the agent a skill routine runs in (system/libs/routines). Each
+# run asks the chat app for a new recurrence of the routine's chat, under the
+# key routine:<id>, and the chat app creates its agent from this template,
+# labelled routine=<id>, with `/<skill>` as the first message -- so a new
+# automation (e.g. a morning news digest) needs only a skill plus a routine
+# definition, no new template. The Caretaker is one such routine.
 [create_templates.automation]
 transfer = "none"
 env__extend = ["MNGR_AGENT_ROLE=automation"]
-append_system_prompt__extend = ["You are an automation agent for this workspace. You are woken on a schedule and sent a slash-command naming the skill to run; follow that skill's instructions in .agents/skills/<name>/SKILL.md exactly. Right after sending your first chat message of each run (never before it, so the window does not pop up empty), silently surface your own chat window by running: uv run --no-sync workspace-layout show chat --path \"/?chat=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}\" --showing \"/${MINDS_CHAT_ID:-$MNGR_AGENT_ID}\" --repoint / (with no --desktop it lands on the desktop the user is looking at; best-effort -- continue if it fails). Speak to the user in plain, non-technical, user-experience terms, and do your work via tool calls rather than narrating it."]
+append_system_prompt__extend = ["You are an automation agent for this workspace. You are woken on a schedule and sent a slash-command naming the skill to run; follow that skill's instructions in .agents/skills/<name>/SKILL.md exactly. Speak to the user in plain, non-technical, user-experience terms, and do your work via tool calls rather than narrating it."]
 
 # Worker: general purpose sub-agent for doing tasks reliably (and ensuring they
 # are verified), landing in its own git worktree so its work is isolated from
