@@ -13,7 +13,14 @@ from pydantic import (
     model_validator,
 )
 
-from ai_integration.account_index import Account, AccountIndex, read_account_index
+from ai_integration.account_index import (
+    Account,
+    AccountIndex,
+    choose_default_account,
+    number_accounts,
+    read_account_index,
+)
+from ai_integration.account_types import ACCOUNT_TYPES, ACCOUNT_TYPES_BY_ID
 from ai_integration.claude_p import (
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
@@ -31,7 +38,7 @@ from ai_integration.errors import (
 )
 
 SUPPORTED_PROVIDER_BY_LANE: Final[Mapping[str, AIProvider]] = {
-    provider.value: provider for provider in AIProvider
+    account_type.id: AIProvider(account_type.id) for account_type in ACCOUNT_TYPES
 }
 
 _CODEX_AUTH_FILENAME: Final = "auth.json"
@@ -72,7 +79,7 @@ class AIAccount(BaseModel):
     )
     account_dir: Path = Field(description="The account's folder")
     label: str = Field(
-        description="The user's name for the account, else its provider's, numbered like the chat's picker, e.g. Anthropic 2"
+        description="The account's label as the chat's picker shows it: the user's name for it, else its provider's, numbered, with its harness, e.g. Anthropic 2 (Claude Code)"
     )
 
 
@@ -151,56 +158,18 @@ def _provider_name(row: Account) -> str:
     return row.display or row.lane
 
 
-def _numbered_labels(rows: Sequence[Account]) -> dict[str, str]:
-    """Each account's label, numbered among the accounts on its lane that read the same: "Anthropic", "Anthropic 2"."""
-    counts: dict[tuple[str, str], int] = {}
-    labels: dict[str, str] = {}
-    for row in rows:
-        name = row.name or _provider_name(row)
-        number = counts.get((name, row.lane), 0) + 1
-        counts[(name, row.lane)] = number
-        labels[row.id] = name if number == 1 else f"{name} {number}"
+def _labels(rows: Sequence[Account]) -> dict[str, str]:
+    """Each account's label as the chat shows it, e.g. "Anthropic 2 (Claude Code)"; on a lane this build lacks, its provider's name."""
+    labels = {row.id: _provider_name(row) for row in rows}
+    labels.update(
+        (numbered.account.id, numbered.label) for numbered in number_accounts(rows)
+    )
     return labels
-
-
-def _choose_row(index: AccountIndex, *, provider: AIProvider | None) -> Account | None:
-    """The pinned default, else the most recently used, else the oldest, among accounts of a known type, or of ``provider`` when given."""
-    candidates = [
-        row
-        for row in index.accounts
-        if row.lane in SUPPORTED_PROVIDER_BY_LANE
-        and (provider is None or row.lane == provider)
-    ]
-    if not candidates:
-        return None
-    pinned = next((row for row in candidates if row.id == index.default_account), None)
-    if pinned is not None:
-        return pinned
-    return next((row for row in candidates if row.id == index.mru), candidates[0])
 
 
 def _only_unsupported_accounts_message(rows: Sequence[Account]) -> str:
     names = ", ".join(dict.fromkeys(_provider_name(row) for row in rows))
     return f"None of this workspace's AI accounts can call a model from code ({names}); {SIGN_IN_ADVICE}"
-
-
-def _provider_sign_in_name(provider: AIProvider) -> str:
-    """The provider's name on the chat's sign-in list."""
-    match provider:
-        case AIProvider.ANTHROPIC:
-            return "Anthropic"
-        case AIProvider.OPENAI:
-            return "OpenAI"
-        case AIProvider.GOOGLE:
-            return "Google"
-        case AIProvider.OPENCODE_GO:
-            return "Opencode Go"
-        case AIProvider.OPENROUTER:
-            return "OpenRouter"
-        case AIProvider.API_KEY:
-            return "API key"
-        case _ as unreachable:
-            assert_never(unreachable)
 
 
 def _named_row(index: AccountIndex, account_id: str) -> Account:
@@ -238,13 +207,13 @@ def resolve_ai_account(account_id: str | None, root: Path) -> AIAccount:
     if account_id is not None:
         row = _named_row(index, account_id)
     else:
-        default_row = _choose_row(index, provider=None)
+        default_row = choose_default_account(index)
         if default_row is None:
             raise NoUsableAccountError(
                 _only_unsupported_accounts_message(index.accounts)
             )
         row = default_row
-    return _account_from_row(root, row, _numbered_labels(index.accounts)[row.id])
+    return _account_from_row(root, row, _labels(index.accounts)[row.id])
 
 
 def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccount:
@@ -256,13 +225,13 @@ def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccoun
             f"The library knows no provider called {str(provider)!r}; pass one of {', '.join(AIProvider)}.",
         )
     index = read_account_index(root)
-    row = _choose_row(index, provider=known_provider)
+    row = choose_default_account(index, lanes=(known_provider,))
     if row is None:
         raise NoUsableAccountError(
-            f"No {_provider_sign_in_name(known_provider)} account is signed in to this workspace; "
+            f"No {ACCOUNT_TYPES_BY_ID[known_provider].provider_name} account is signed in to this workspace; "
             "sign in to one, or call another provider."
         )
-    return _account_from_row(root, row, _numbered_labels(index.accounts)[row.id])
+    return _account_from_row(root, row, _labels(index.accounts)[row.id])
 
 
 def _listed_billing(
@@ -306,7 +275,7 @@ def list_ai_providers(
     chosen_rows = [
         row
         for row in (
-            _choose_row(index, provider=provider)
+            choose_default_account(index, lanes=(provider,))
             for provider in providers_in_index_order
         )
         if row is not None
@@ -335,8 +304,8 @@ def _provider_listing(
 def _account_listings(
     root: Path, index: AccountIndex, *, anthropic_snapshot_path: str
 ) -> list[AIAccountListing]:
-    default_row = _choose_row(index, provider=None)
-    labels = _numbered_labels(index.accounts)
+    default_row = choose_default_account(index)
+    labels = _labels(index.accounts)
     return [
         AIAccountListing(
             account_id=row.id,

@@ -1,4 +1,4 @@
-"""The chat app's account index: its schema, its one reader, and where the accounts live.
+"""The chat app's account index: its schema, its one reader, where the accounts live, how each is labeled, and which is the default.
 
 Not part of the library's API; an app lists accounts with ``ai_integration.ai.list_accounts()``.
 """
@@ -6,12 +6,14 @@ Not part of the library's API; an app lists accounts with ``ai_integration.ai.li
 import json
 import os
 import pwd
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import ValidationError
 
+from ai_integration.account_types import ACCOUNT_TYPES_BY_ID, HARNESS_LABELS
 from ai_integration.errors import NoUsableAccountError
 
 # Raised when the index's shape changes; a reader refuses a higher version than it knows.
@@ -116,3 +118,84 @@ def read_account_index(root: Path) -> AccountIndex:
         raise UnreadableAccountIndexError(
             f"account index at {path} is not readable: {e}"
         ) from e
+
+
+def choose_default_account(
+    index: AccountIndex, lanes: Collection[str] = ACCOUNT_TYPES_BY_ID
+) -> Account | None:
+    """The account a launch or call that names none runs on, among the accounts on ``lanes``; None when there is none.
+
+    The pinned default, else the most recently used account, else the oldest. The chat's picker
+    shows the same rule (``Providers.ts``, ``getSelectedAccount``), so a launch that names no
+    account lands on the account the picker shows. A pin on a lane outside ``lanes`` is skipped
+    rather than refused, and so is one on a lane this build lacks, which ``lanes`` leaves out by default.
+    """
+    usable = [account for account in index.accounts if account.lane in lanes]
+    if not usable:
+        return None
+    pinned = next((a for a in usable if a.id == index.default_account), None)
+    if pinned is not None:
+        return pinned
+    return next((a for a in usable if a.id == index.mru), usable[0])
+
+
+def numbered_provider(provider_display: str, number: int) -> str:
+    """ "Anthropic", and "Anthropic 2" for the second one.
+
+    The number sits on the provider noun rather than after the harness parenthetical because
+    every surface that shows an account renders those as two spans at different sizes. A
+    number trailing the whole composed string has no span to live in, so it was simply never
+    drawn -- which is how two "Anthropic (Claude Code)" rows ended up indistinguishable.
+    """
+    return provider_display if number <= 1 else f"{provider_display} {number}"
+
+
+def account_label(provider_display: str, harness: str, number: int) -> str:
+    """ "Anthropic (Claude Code)", and "Anthropic 2 (Claude Code)" for the second one."""
+    return f"{numbered_provider(provider_display, number)} ({HARNESS_LABELS[harness]})"
+
+
+class NumberedAccount(FrozenModel):
+    """An account as every surface shows it: numbered among the accounts that read the same, with its harness."""
+
+    account: Account
+    # The harness the account's chats run on, a key of HARNESS_LABELS.
+    harness: str
+    # The provider noun, or the user's own name for the account when it has one.
+    display: str
+    # 1-based among the accounts sharing ``display`` and ``harness``, in index order.
+    number: int
+
+    @property
+    def label(self) -> str:
+        return account_label(self.display, self.harness, self.number)
+
+
+def number_accounts(rows: Sequence[Account]) -> list[NumberedAccount]:
+    """Number the accounts the way every surface shows them; an account on a lane this build lacks is left out.
+
+    The stored ``seq`` counts per lane, but a label names a provider and a harness, and those
+    do not line up: two lanes run on pi and can both mint an OpenRouter account, so lane
+    numbering gives two rows reading "OpenRouter (Pi)" with nothing between them, while a lane
+    that offers many providers numbers its only Groq account "Groq 2" because an OpenRouter one
+    came first. A renamed account is numbered under the name the user gave it, since that is
+    what the row reads.
+    """
+    shown: dict[tuple[str, str], int] = {}
+    numbered: list[NumberedAccount] = []
+    for account in rows:
+        account_type = ACCOUNT_TYPES_BY_ID.get(account.lane)
+        if account_type is None:
+            continue
+        display = account.name if account.name != "" else account.display
+        key = (display, account_type.harness)
+        shown[key] = shown.get(key, 0) + 1
+        numbered.append(
+            NumberedAccount(
+                account=account,
+                harness=account_type.harness,
+                display=display,
+                number=shown[key],
+            )
+        )
+    return numbered

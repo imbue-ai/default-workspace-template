@@ -1,4 +1,4 @@
-"""The library imports only the standard library and its declared dependencies, and importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm nor openai."""
+"""The library imports only the standard library and its declared dependencies; importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm nor openai, and ``account_index`` loads no mngr or chat code."""
 
 import ast
 import importlib.metadata
@@ -174,14 +174,26 @@ def test_importing_ai_loads_neither_litellm_nor_openai() -> None:
     assert sorted({_top_level(name) for name in loaded} & {"litellm", "openai"}) == []
 
 
-def test_importing_the_account_index_loads_neither_litellm_openai_nor_mngr() -> None:
+def test_importing_the_account_index_loads_neither_litellm_openai_mngr_nor_the_chat() -> (
+    None
+):
     loaded = _modules_loaded_by_importing("ai_integration.account_index")
 
-    assert "ai_integration.account_index" in loaded
+    assert {"ai_integration.account_index", "ai_integration.account_types"} <= set(
+        loaded
+    )
     assert (
         sorted(
             {_import_root(name) for name in loaded}
-            & {"litellm", "openai", "imbue.mngr"}
+            & {
+                "litellm",
+                "openai",
+                "imbue.mngr",
+                "imbue.chat",
+                "app_manifest",
+                "pexpect",
+                "pyte",
+            }
         )
         == []
     )

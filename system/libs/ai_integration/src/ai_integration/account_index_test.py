@@ -9,8 +9,12 @@ from ai_integration.account_index import (
     AccountIndex,
     UnreadableAccountIndexError,
     _find_accounts_root,
+    account_label,
     accounts_root,
+    choose_default_account,
     find_accounts_root,
+    number_accounts,
+    numbered_provider,
     read_account_index,
 )
 from ai_integration.errors import NoUsableAccountError
@@ -185,3 +189,96 @@ def test_find_accounts_root_passes_over_an_accounts_folder_it_cannot_search(
         locked.chmod(0o700)
 
     assert found == tmp_path / "passwd" / ".minds" / "accounts"
+
+
+def _row(account_id: str, lane: str, display: str, name: str = "") -> Account:
+    return Account(id=account_id, lane=lane, seq=1, display=display, name=name)
+
+
+_ROWS = (
+    _row("x1", "future-lane", "Future"),
+    _row("a1", "anthropic", "Anthropic"),
+    _row("o1", "openai", "OpenAI"),
+    _row("a2", "anthropic", "Anthropic"),
+    _row("k1", "api-key", "Groq"),
+)
+
+
+@pytest.mark.parametrize(
+    ("default_account", "mru", "lanes", "expected"),
+    [
+        pytest.param("a2", "o1", None, "a2", id="pinned"),
+        pytest.param(None, "o1", None, "o1", id="most-recently-used"),
+        pytest.param(None, None, None, "a1", id="oldest-on-a-known-lane"),
+        pytest.param("x1", "x1", None, "a1", id="pin-and-mru-on-an-unknown-lane"),
+        pytest.param("gone", "k1", None, "k1", id="pin-on-no-account"),
+        pytest.param("o1", "a2", ("anthropic",), "a2", id="pin-outside-the-lanes"),
+        pytest.param(None, "o1", ("anthropic",), "a1", id="mru-outside-the-lanes"),
+        pytest.param(None, None, ("api-key", "openai"), "o1", id="oldest-on-the-lanes"),
+        pytest.param(None, None, ("google",), None, id="no-account-on-the-lanes"),
+    ],
+)
+def test_the_default_account_is_the_pinned_else_the_most_recent_else_the_oldest(
+    default_account: str | None,
+    mru: str | None,
+    lanes: tuple[str, ...] | None,
+    expected: str | None,
+) -> None:
+    index = AccountIndex(accounts=_ROWS, mru=mru, default_account=default_account)
+
+    chosen = (
+        choose_default_account(index)
+        if lanes is None
+        else choose_default_account(index, lanes=lanes)
+    )
+
+    assert (None if chosen is None else chosen.id) == expected
+
+
+def test_an_index_with_no_account_on_a_known_lane_has_no_default() -> None:
+    index = AccountIndex(accounts=(_row("x1", "future-lane", "Future"),), mru="x1")
+
+    assert choose_default_account(index) is None
+
+
+def test_the_number_sits_on_the_provider_noun_from_the_second_on() -> None:
+    """It has to: every surface draws the provider and the harness as two spans, so a number trailing the composed label has nowhere to be drawn."""
+    assert numbered_provider("Anthropic", 1) == "Anthropic"
+    assert numbered_provider("Anthropic", 2) == "Anthropic 2"
+
+
+def test_an_account_label_names_the_provider_its_number_and_the_harness() -> None:
+    assert account_label("Anthropic", "claude", 1) == "Anthropic (Claude Code)"
+    assert account_label("Anthropic", "claude", 2) == "Anthropic 2 (Claude Code)"
+    # A key's account names the key's provider, not the words "API key".
+    assert account_label("OpenRouter", "pi-coding", 1) == "OpenRouter (Pi)"
+
+
+def test_accounts_are_numbered_by_what_their_label_says_and_an_unknown_lane_is_left_out() -> (
+    None
+):
+    rows = (
+        _row("x1", "future-lane", "Future"),
+        _row("a1", "anthropic", "Anthropic"),
+        _row("r1", "openrouter", "OpenRouter"),
+        _row("k1", "api-key", "OpenRouter"),
+        _row("k2", "api-key", "Groq"),
+        _row("a2", "anthropic", "Anthropic"),
+        _row("a3", "anthropic", "Anthropic", name="Work"),
+        _row("o1", "openai", "OpenAI", name="Work"),
+        _row("g1", "google", "Google"),
+    )
+
+    assert [
+        (numbered.account.id, numbered.harness, numbered.number, numbered.label)
+        for numbered in number_accounts(rows)
+    ] == [
+        ("a1", "claude", 1, "Anthropic (Claude Code)"),
+        ("r1", "pi-coding", 1, "OpenRouter (Pi)"),
+        ("k1", "pi-coding", 2, "OpenRouter 2 (Pi)"),
+        ("k2", "pi-coding", 1, "Groq (Pi)"),
+        ("a2", "claude", 2, "Anthropic 2 (Claude Code)"),
+        ("a3", "claude", 1, "Work (Claude Code)"),
+        ("o1", "codex", 1, "Work (Codex)"),
+        ("g1", "antigravity", 1, "Google (Antigravity CLI)"),
+    ]

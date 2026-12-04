@@ -32,7 +32,7 @@ class AIAccountListing(BaseModel):
         description="The chat app's lane id, e.g. anthropic, openai, google"
     )
     label: str = Field(
-        description="The user's name for the account, else its provider's, numbered like the chat's picker, e.g. Anthropic 2"
+        description="The account's label as the chat's picker shows it: the user's name for it, else its provider's, numbered, with its harness, e.g. Anthropic 2 (Claude Code)"
     )
     is_supported: bool = Field(
         description="Whether the library knows how to call this account's type"

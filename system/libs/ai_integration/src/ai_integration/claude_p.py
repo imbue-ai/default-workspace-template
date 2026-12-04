@@ -70,6 +70,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.account_index import (
     UnreadableAccountIndexError,
+    choose_default_account,
     find_accounts_root,
     read_account_index,
 )
@@ -135,13 +136,9 @@ def _default_account_dir() -> str:
         index = read_account_index(root)
     except UnreadableAccountIndexError:
         return ""
-    rows = [row for row in index.accounts if row.lane == "anthropic"]
-    if not rows:
+    chosen = choose_default_account(index, lanes=("anthropic",))
+    if chosen is None:
         return ""
-    chosen = next(
-        (row for row in rows if row.id == index.default_account),
-        next((row for row in rows if row.id == index.mru), rows[0]),
-    )
     path = root / chosen.id
     return str(path) if path.is_dir() else ""
 

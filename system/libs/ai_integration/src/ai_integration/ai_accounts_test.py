@@ -246,7 +246,7 @@ def test_list_ai_accounts_marks_support_billing_and_the_default(
     ]
 
 
-def test_list_ai_accounts_numbers_accounts_that_read_the_same(
+def test_list_ai_accounts_labels_accounts_as_the_chat_does(
     tmp_path: Path, anthropic_snapshot_path: str
 ) -> None:
     root = write_ai_accounts(
@@ -256,18 +256,25 @@ def test_list_ai_accounts_numbers_accounts_that_read_the_same(
             _OPENAI_ROW,
             ("a2", "anthropic", "Anthropic"),
             _ANTHROPIC_KEY_OPTION_ROW,
+            _OPENROUTER_ROW,
+            ("k3", "api-key", "OpenRouter"),
+            _UNKNOWN_ROW,
         ],
     )
 
     listing = list_ai_accounts(root, anthropic_snapshot_path=anthropic_snapshot_path)
 
     assert [(row.account_id, row.label) for row in listing] == [
-        ("a1", "Anthropic"),
-        ("o1", "OpenAI"),
-        ("a2", "Anthropic 2"),
-        ("k1", "Anthropic"),
+        ("a1", "Anthropic (Claude Code)"),
+        ("o1", "OpenAI (Codex)"),
+        ("a2", "Anthropic 2 (Claude Code)"),
+        ("k1", "Anthropic (Pi)"),
+        ("r1", "OpenRouter (Pi)"),
+        ("k3", "OpenRouter 2 (Pi)"),
+        ("x1", "Future"),
     ]
-    assert resolve_ai_account("a2", root).label == "Anthropic 2"
+    assert resolve_ai_account("a2", root).label == "Anthropic 2 (Claude Code)"
+    assert resolve_provider_account("openrouter", root).label == "OpenRouter (Pi)"
 
 
 def test_list_ai_accounts_without_an_index_is_empty(tmp_path: Path) -> None:

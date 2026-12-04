@@ -9,7 +9,7 @@ The `use-ai-integration` skill is the guide to using it: which account a call ru
 | `ai_integration.data_types` | The result and listing models (`AIResult`, `AIUsage`, `AIAccountListing`, `AIProviderListing`) and the `AIProvider` and `AIBilling` values |
 | `ai_integration.errors` | `AICallError` and its subclasses |
 
-The other modules are the pieces behind them: the account index (`account_index`), the account and credential reader (`ai_accounts`), a call on one account (`account_calls`), one runner per CLI (`claude_p`, `codex_exec`, `agy_exec`, `pi_exec`), and the litellm call on an Anthropic or OpenAI API key (`litellm_call`).
+The other modules are the pieces behind them: the account types (`account_types`), the account index (`account_index`), the account and credential reader (`ai_accounts`), a call on one account (`account_calls`), one runner per CLI (`claude_p`, `codex_exec`, `agy_exec`, `pi_exec`), and the litellm call on an Anthropic or OpenAI API key (`litellm_call`).
 An app imports only those three; the other modules change from one template release to the next.
 Importing `ai_integration.ai` loads pydantic, imbue-common's model base and the standard library; litellm and openai are imported by a call on an API key.
 
@@ -31,8 +31,9 @@ So the public names of `ai_integration.ai`, `ai_integration.data_types` and `ai_
 
 ## The account index
 
-`ai_integration.account_index` holds the account index the chat app writes, `.minds/accounts/index.json`: its models, its one reader, and where the accounts live.
-It is plumbing shared by the library and the chat, not part of the API an app calls (an app lists accounts with `list_accounts()`), so it is not frozen.
+`ai_integration.account_index` holds the account index the chat app writes, `.minds/accounts/index.json`: its models, its one reader, where the accounts live, each account's label (`Anthropic 2 (Claude Code)`), and the rule for the default account (pinned, else most recently used, else oldest).
+`ai_integration.account_types` holds the kinds of account the chat signs in to, which it calls lanes: each one's provider, the harness it runs on and that harness's label, and the providers a pi key can be for. The chat adds how each signs in; `AIProvider` has one value per account type, which a test holds.
+Both are plumbing shared by the library and the chat, not part of the API an app calls (an app lists accounts with `list_accounts()`), so they are not frozen.
 
 The reader refuses an index it cannot read whole, raising a `NoUsableAccountError`: one that is not UTF-8 or not a JSON object, has a newer version, or holds a field it does not know.
 The chat writes the index with the same template commit's code, so the two agree; after an update that raises the index version, a long-running app or service that loaded the older library refuses the index until it restarts.
