@@ -175,7 +175,8 @@ class StartedRecurrenceAnswer(FrozenModel):
     is_chat_created: bool = Field(description="Whether the call created the chat")
     is_busy_replaced: bool = Field(description="Whether the call stopped a busy recurrence")
     opening_event_id: str | None = Field(
-        description="The id of the event that opens the recurrence; None when the call created the chat"
+        description="The id of the switch event that opens the recurrence, which the chat's transcript holds; None "
+        "when it holds none: always when the call created the chat"
     )
     name: str | None = Field(
         default=None,
@@ -191,10 +192,10 @@ class StartedRecurrenceAnswer(FrozenModel):
 
     @model_validator(mode="after")
     def _check_a_created_chat_agrees_with_the_rest_of_the_answer(self) -> Self:
-        if (self.opening_event_id is None) != self.is_chat_created:
+        if self.is_chat_created and self.opening_event_id is not None:
             raise InvalidRecurringChatsError(
-                f"a started answer with is_chat_created {self.is_chat_created} has opening_event_id "
-                f"{self.opening_event_id!r}: only a recurrence of a chat that already existed opens on an event"
+                f"a started answer that created the chat has opening_event_id {self.opening_event_id!r}: only a "
+                "recurrence of a chat that already existed opens on an event"
             )
         if self.is_chat_created and self.recurrence != 1:
             raise InvalidRecurringChatsError(

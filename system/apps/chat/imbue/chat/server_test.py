@@ -90,7 +90,6 @@ from imbue.chat.chat_naming import chat_naming_prompt
 from imbue.chat.chat_records import ChatRecord
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_records import InMemoryChatRecordStore
-from imbue.chat.chat_recurrences import replacement_started_answer
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SEED_FIRST_MESSAGE_FILENAME
 from imbue.chat.chat_seed import SeedRole
@@ -6548,7 +6547,7 @@ def test_a_switch_whose_retiring_agent_mngr_no_longer_lists_streams_from_the_eve
     segment, and a recurrence's ``opening_event_id`` names that marker, which a read holds, also when mngr no
     longer lists the retiring agent and a read has no segment of it."""
     first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({2}))
-    opening_event_id = replacement_started_answer(ChatId(first), third, 2, 2, False).opening_event_id
+    opening_event_id = state_of(app).agent_manager.opening_event_id_of_switch(ChatId(first), 2)
 
     streamed = _streamed_by_switch(state_of(app), first, 2)
 
@@ -6565,12 +6564,13 @@ def test_a_switch_into_a_segment_that_begins_the_read_streams_the_successors_eve
 ) -> None:
     """A switch streams its successor's events at the commit, as a read holds them. When mngr lists no agent of the
     chat before the successor, a read has no marker before its segment, which begins the transcript, and the
-    switch streams that segment from its start."""
+    switch streams that segment from its start; a recurrence's ``opening_event_id`` then names no event."""
     first, _gone, third = _recurring_chat_of_three_agents(app, tmp_path, unlisted=frozenset({1, 2}))
 
     streamed = _streamed_by_switch(state_of(app), first, 2)
 
     assert [(event["type"], event["agent_id"]) for event in streamed] == [("user_message", third)]
+    assert state_of(app).agent_manager.opening_event_id_of_switch(ChatId(first), 2) is None
 
 
 def test_a_chat_no_key_points_at_keeps_the_dividers_its_agents_labels_draw(config: Config, tmp_path: Path) -> None:

@@ -172,6 +172,7 @@ from imbue.chat.chat_seed import seed_events
 from imbue.chat.chat_seed import write_seed_file
 from imbue.chat.chat_seed import write_seed_first_message
 from imbue.chat.chat_settings import ChatSettingsStore
+from imbue.chat.chat_transcript import switch_in_read
 from imbue.chat.compaction_status import COMPACTION_CAUSE_FIELD
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import CompactionSignal
@@ -2835,6 +2836,16 @@ class AgentManager:
             return None
         return self.get_agent_info_by_id(chat.active_agent_id)
 
+    def opening_event_id_of_switch(self, chat_id: ChatId, retiring_seq: int) -> str | None:
+        """The id of the switch event the chat's read holds for the switch that retired ``retiring_seq``, which a
+        recurrence's ``started`` answer opens on (spec section 4.1); None when the read holds none: no segment is the
+        successor's, or no listed agent precedes it. Found as the live stream finds the switch (``switch_in_read``)."""
+        segments = self.get_chat_segments(chat_id)
+        if segments is None:
+            return None
+        found = switch_in_read(chat_id, tuple(segment.seq for segment in segments), retiring_seq)
+        return found.marker_event_id if found is not None else None
+
     def get_chat_segments(self, chat_id: ChatId) -> list[ChatSegmentInfo] | None:
         """The chat's agents as its transcript reads them, in order, or None for an id that names no chat.
 
@@ -4245,6 +4256,7 @@ class AgentManager:
             now=lambda: datetime.now(timezone.utc),
             sleep=self._pause,
             read_record=self._read_chat_record,
+            opening_event_id_of_switch=self.opening_event_id_of_switch,
             read_model_pick=self._recorded_model_pick,
             wait_for_sends_to_land=self._wait_for_sends_to_land,
             monotonic=time.monotonic,
@@ -5228,25 +5240,28 @@ class AgentManager:
         cannot be written."""
         in_flight = settle.in_flight
         with self._lock:
+            entry = self._recurring_chats_locked().chats.get(settle.key)
+            record = self._chat_record_by_id.get(entry.chat_id) if entry is not None else None
+        if entry is None or entry.in_flight != in_flight:
+            return True
+        next_entry = record.agents[-1] if record is not None else None
+        if next_entry is None or next_entry.agent_id != in_flight.next_agent_id:
+            _loguru_logger.error(
+                "Recurring chat {}: its record carries no replacement to commit and does not list the next agent",
+                settle.key,
+            )
+            return False
+        answer = replacement_started_answer(
+            next_entry.agent_id,
+            entry.recurrence + 1,
+            self.opening_event_id_of_switch(entry.chat_id, next_entry.seq - 1),
+            in_flight.is_busy_replaced,
+        )
+        with self._lock:
             recurring_chats = self._recurring_chats_locked()
             entry = recurring_chats.chats.get(settle.key)
             if entry is None or entry.in_flight != in_flight:
                 return True
-            record = self._chat_record_by_id.get(entry.chat_id)
-            next_entry = record.agents[-1] if record is not None else None
-            if next_entry is None or next_entry.agent_id != in_flight.next_agent_id:
-                _loguru_logger.error(
-                    "Recurring chat {}: its record carries no replacement to commit and does not list the next agent",
-                    settle.key,
-                )
-                return False
-            answer = replacement_started_answer(
-                entry.chat_id,
-                next_entry.agent_id,
-                entry.recurrence + 1,
-                next_entry.seq - 1,
-                in_flight.is_busy_replaced,
-            )
             closed = entry_of_recurrence_started(
                 entry, in_flight.request_id, answer, next_entry.started_at, in_flight.abandoned_requests
             )
