@@ -1313,8 +1313,9 @@ class StartedRecurrenceResponse(FrozenModel):
     is_chat_created: bool = Field(description="Whether the call created the chat")
     is_busy_replaced: bool = Field(description="Whether the call stopped a busy recurrence")
     opening_event_id: str | None = Field(
-        description="The switch event that opens the recurrence, which the chat's transcript holds; null when it "
-        "holds none: always when the call created the chat"
+        description="The switch event that opens the recurrence, which the chat's transcript holds, or will hold once "
+        "the record has moved; null when no agent mngr lists precedes the recurrence's agent: always when the call "
+        "created the chat"
     )
     name: str = Field(description="The chat's true (canonical) name")
     display_name: str = Field(description="The chat's human-readable name")

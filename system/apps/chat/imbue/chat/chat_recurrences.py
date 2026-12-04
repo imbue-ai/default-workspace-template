@@ -1156,8 +1156,8 @@ class RecurrenceRunner:
         self._after_commit(replacement)
 
     def _started_of(self, replacement: RecurrenceReplacement) -> RecurrenceStarted:
-        """The answer of a replacement whose recurrence started, opening on the switch event the chat's read holds
-        for it once the record is as the commit left it, or on none."""
+        """The answer of a replacement whose recurrence started, opening on the switch event the chat's transcript
+        holds for it, or will hold once the record has moved, or on none."""
         return _started_of_replacement(
             replacement, self._deps.opening_event_id_of_switch(replacement.chat_id, replacement.retiring.seq)
         )
@@ -1397,7 +1397,7 @@ def _started_of_replacement(replacement: RecurrenceReplacement, opening_event_id
 def replacement_started_answer(
     next_agent_id: str,
     recurrence: int,
-    # The switch event the chat's read holds for the call, as ``switch_in_read`` finds it; None when it holds none.
+    # The switch event that opens the call, as ``switch_event_id`` decides it; None when the transcript holds none.
     opening_event_id: str | None,
     is_busy_replaced: bool,
 ) -> StartedRecurrenceAnswer:

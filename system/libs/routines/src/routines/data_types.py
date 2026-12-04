@@ -402,8 +402,9 @@ class RecurrenceStarted(FrozenModel):
     is_chat_created: bool = Field(description="Whether the call created the chat")
     is_busy_replaced: bool = Field(description="Whether the call replaced a recurrence that was still going")
     opening_event_id: str | None = Field(
-        description="The transcript event that opens the recurrence; None when the transcript holds none, always for "
-        "a chat the call created, and then the run's turn is read from the transcript's start"
+        description="The transcript event that opens the recurrence, which the transcript may come to hold only after "
+        "the answer; None when nothing in the transcript comes before the recurrence, always for a chat the call "
+        "created, and then the run's turn is read from the transcript's start"
     )
     name: str = Field(description="The agent's mngr name")
     display_name: str = Field(description="The chat's title")

@@ -678,9 +678,10 @@ first agent there, where an ordinary chat's begins when mngr created the agent.
 The call answers `200` `started` then, with
 `chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
 `is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
-as the live stream finds it in the chat's transcript; null when the transcript
-holds none, for recurrence 1 and for a next agent no listed agent precedes, whose
-reader starts at the transcript's beginning),
+as the live stream finds it in the chat's transcript, which a commit whose
+record could not move yet names before the transcript holds it; null for
+recurrence 1 and for a next agent no listed agent precedes, whose reader starts
+at the transcript's beginning),
 `name` and `display_name`. After the answer the held sends are delivered,
 except one that is wholly a background task's report, which belongs to the
 previous recurrence and is dropped; the chat's window is raised (below); the

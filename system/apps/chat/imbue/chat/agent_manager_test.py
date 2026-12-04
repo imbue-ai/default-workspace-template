@@ -140,6 +140,7 @@ from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import FastModeMode
 from imbue.chat.chat_transcript import AGENT_SWITCH_EVENT_TYPE
 from imbue.chat.chat_transcript import agent_switch_event_id
+from imbue.chat.chat_transcript import switch_in_read
 from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import read_compaction_request
 from imbue.chat.compaction_status import write_compaction_request
@@ -19193,9 +19194,9 @@ def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_fi
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 6.3, row 4: the commit stands as the record has it, though mngr no longer lists the next agent it
-    moved the record onto. The key's entry moves on, keeping ``started`` for a repeat, which opens on no event, since
-    the chat's transcript holds none of the switch with that agent gone; the commit asks for the window, touches no
-    agent, and leaves the key free, so that its removal is not refused."""
+    moved the record onto. The key's entry moves on, keeping ``started`` for a repeat, which opens on the switch into
+    that agent, since mngr still lists the previous agent before it; the commit asks for the window, touches no agent,
+    and leaves the key free, so that its removal is not refused."""
     mngr = write_scripted_mngr_binary(tmp_path)
     reactor, _shell = _reactor_over_one_client()
     chat_id = ChatId(f"agent-{uuid4().hex}")
@@ -19233,7 +19234,7 @@ def test_a_restart_that_finds_on_the_record_a_next_agent_mngr_no_longer_lists_fi
         recurrence=2,
         is_chat_created=False,
         is_busy_replaced=True,
-        opening_event_id=None,
+        opening_event_id=agent_switch_event_id(chat_id, 1),
     )
     assert removal is None and _DIGEST_KEY not in left.pointer_store.read().chats
 
@@ -19880,6 +19881,57 @@ def test_a_recurrence_whose_next_agent_no_listed_agent_precedes_opens_on_no_even
     answer = settled.last_request.answer
     assert isinstance(answer, StartedRecurrenceAnswer) and answer.recurrence == 2
     assert answer.opening_event_id is None
+
+
+def test_a_recurrence_whose_record_could_not_move_opens_on_the_switch_its_transcript_will_hold(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 4.1: ``opening_event_id`` names the switch event the chat's transcript holds for the call, or will
+    hold once the record has moved. A call commits, but its record cannot be moved: the live caller is answered on
+    the switch, which the chat's read does not hold yet, so a routine reading after it reads nothing and waits,
+    never the previous recurrence's reply. Once a restart settles the commit, the read holds that switch, with the
+    next agent's segment after it, and the answer kept for a repeat opens on it too."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = RefusingChatRecordStore()
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    archival_rename = f"rename {chat.chat_id} archived-1-"
+    mngr.hold("archive", archival_rename)
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, archival_rename)
+        record_store.is_refusing = True
+        mngr.release("archive")
+        started = _started(answer.result(timeout=30))
+        segments_while_unmoved = chat.manager.get_chat_segments(chat.chat_id)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+    assert previous is not None
+    record_store.is_refusing = False
+    restarted = _restarted_over(
+        chat, broadcaster, tmp_path, monkeypatch, mngr, previous_name=previous.name, next_agent_events=[_OPENING_TURN]
+    )
+    try:
+        restarted.start_without_observe()
+        settled = _wait_until_no_call_in_flight(chat.pointer_store)
+        segments_once_settled = restarted.get_chat_segments(chat.chat_id)
+    finally:
+        restarted.stop()
+
+    switch_id = agent_switch_event_id(chat.chat_id, 1)
+    assert started.answer.opening_event_id == switch_id
+    assert segments_while_unmoved is not None
+    assert switch_in_read(chat.chat_id, tuple(segment.seq for segment in segments_while_unmoved), 1) is None
+    assert segments_once_settled is not None
+    found = switch_in_read(chat.chat_id, tuple(segment.seq for segment in segments_once_settled), 1)
+    assert found is not None and found.marker_event_id == switch_id
+    assert [segment.agent.id for segment in segments_once_settled[found.successor_index :]] == [
+        started.answer.agent_id
+    ]
+    assert settled is not None and settled.last_request is not None
+    kept = settled.last_request.answer
+    assert isinstance(kept, StartedRecurrenceAnswer) and kept.opening_event_id == switch_id
 
 
 def test_a_restart_that_undoes_a_call_whose_commit_closed_the_previous_agents_entry_keeps_the_chat_on_that_agent(

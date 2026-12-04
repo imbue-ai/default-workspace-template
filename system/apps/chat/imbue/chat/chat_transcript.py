@@ -113,15 +113,24 @@ class SwitchInRead(FrozenModel):
 
 
 @pure
+def switch_event_id(chat_id: ChatId, segment_seqs: Sequence[int], retiring_seq: int) -> str | None:
+    """The id of the marker that begins the segment of the agent after ``retiring_seq`` in a read whose segments carry
+    ``segment_seqs``, whether or not the read holds that agent's segment yet; None when no segment comes before it,
+    which then begins the read. A marker needs a segment before it, whether or not that segment is the retiring
+    entry's (spec section 10.1)."""
+    if not any(seq <= retiring_seq for seq in segment_seqs):
+        return None
+    return agent_switch_event_id(chat_id, retiring_seq)
+
+
+@pure
 def switch_in_read(chat_id: ChatId, segment_seqs: Sequence[int], retiring_seq: int) -> SwitchInRead | None:
     """Where a read whose segments carry ``segment_seqs``, in order, holds the switch that retired ``retiring_seq``;
-    None when no segment is its successor's. A marker begins the successor's segment only when a segment comes before
-    it in the read, whether or not that segment is the retiring entry's (spec section 10.1)."""
+    None when no segment is its successor's."""
     for index, seq in enumerate(segment_seqs):
         if seq == retiring_seq + 1:
             return SwitchInRead(
-                successor_index=index,
-                marker_event_id=agent_switch_event_id(chat_id, retiring_seq) if index > 0 else None,
+                successor_index=index, marker_event_id=switch_event_id(chat_id, segment_seqs, retiring_seq)
             )
     return None
 
