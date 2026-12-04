@@ -32,6 +32,7 @@ from imbue.chat.chat_recurrences import RecurrenceReplacement
 from imbue.chat.chat_recurrences import RecurrenceRunner
 from imbue.chat.chat_recurrences import ReplacementCheck
 from imbue.chat.chat_recurrences import UndoneReplacementClose
+from imbue.chat.chat_recurrences import current_recurrence_id
 from imbue.chat.chat_recurrences import entry_of_recurrence_started
 from imbue.chat.chat_recurrences import opening_message_turn
 from imbue.chat.chat_recurrences import replacement_handoff_record
@@ -49,6 +50,8 @@ from imbue.chat.models import ModelPick
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.primitives import CreateTemplate
+from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
+from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
 from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import MAX_ABANDONED_REQUEST_COUNT
 from imbue.chat.recurring_chats import RecurrenceOutcome
@@ -657,3 +660,36 @@ def test_a_skill_command_claude_recorded_with_its_arguments_is_the_opening_messa
         == events[0]
     )
     assert opening_message_turn(events, "/word-probe\n\nWhat made-up word were you asked to forget?") is None
+
+
+def _listed_agent(agent_id: str, labels: dict[str, str]) -> AgentStateItem:
+    return AgentStateItem(
+        id=agent_id, name=agent_id, state="STOPPED", labels=labels, work_dir="", harness=HarnessType.CLAUDE
+    )
+
+
+def _recurrence_labels(first_agent_id: str, number: int) -> dict[str, str]:
+    return {RECURRENCE_ID_LABEL_KEY: f"recurrence-{first_agent_id}", RECURRENCE_SEQ_LABEL_KEY: str(number)}
+
+
+def test_a_chats_current_recurrence_is_the_id_carried_forward_through_its_listed_agents() -> None:
+    """Spec section 10.1: an agent with no id belongs to the recurrence of the agent before it, and a chat none of
+    whose listed agents carries one is on its first, whose id is the prefix followed by the chat's id."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    second_first, third_first = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
+    taken_up = _listed_agent(chat_id, {"routine": "morning-digest"})
+    second = _listed_agent(second_first, _recurrence_labels(second_first, 2))
+    switched_to_by_an_older_build = _listed_agent(f"agent-{uuid4().hex}", {})
+    third = _listed_agent(third_first, _recurrence_labels(third_first, 3))
+
+    assert current_recurrence_id(chat_id, ()) == f"recurrence-{chat_id}"
+    assert current_recurrence_id(chat_id, (taken_up,)) == f"recurrence-{chat_id}"
+    assert current_recurrence_id(chat_id, (taken_up, second)) == f"recurrence-{second_first}"
+    assert (
+        current_recurrence_id(chat_id, (taken_up, second, switched_to_by_an_older_build))
+        == f"recurrence-{second_first}"
+    )
+    assert (
+        current_recurrence_id(chat_id, (taken_up, second, switched_to_by_an_older_build, third))
+        == f"recurrence-{third_first}"
+    )
