@@ -14859,6 +14859,34 @@ def test_an_archival_that_keeps_failing_holds_neither_the_keys_calls_nor_its_rem
     assert first_agent is not None and "archived_at" not in first_agent.labels
 
 
+def test_a_settle_that_commits_a_call_after_its_chat_was_renamed_leaves_the_archived_previous_agent_as_it_is(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 7: an agent is archived under the name its entry on the record was closed with. A call
+    whose closing write failed stays in flight once its work after the commit has cleared the replacement off the
+    record, and the user renames the chat; the key's next call settles the call, and the previous agent, which the
+    commit archived before the rename, is not renamed again."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, pointer_writes_left=_CALL_WRITES_BEFORE_ITS_CLOSE)
+    try:
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_the_record_carries_no_replacement(chat.record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
+        chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+        chat.manager.rename_chat(chat.chat_id, "Evening digest")
+        lines_before = len(mngr.lines())
+        following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+        record = chat.record_store.read(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert [line for line in mngr.lines()[lines_before:] if line.startswith(f"rename {chat.chat_id} ")] == []
+    assert record is not None and previous is not None and previous.name == record.agents[0].archived_name
+    assert following.answer.recurrence == 3
+
+
 def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -88,7 +88,7 @@ from imbue.chat.chat_handoffs import HandoffDeps
 from imbue.chat.chat_handoffs import HandoffRunner
 from imbue.chat.chat_handoffs import HeldSendDelivery
 from imbue.chat.chat_handoffs import SuccessorCreateSpec
-from imbue.chat.chat_handoffs import archived_agent_name
+from imbue.chat.chat_handoffs import archival_name_of
 from imbue.chat.chat_handoffs import cancel_refused_detail
 from imbue.chat.chat_handoffs import converging_detail
 from imbue.chat.chat_handoffs import create_command_env
@@ -1543,11 +1543,13 @@ def _ended_agents_left_unarchived(
     unarchived: list[tuple[ChatAgentEntry, str, str]] = []
     for ended in record.agents:
         state = agents.get(ended.agent_id)
-        if ended.ended_at is None or ended.archived_name is None or state is None or state.name == ended.archived_name:
+        if ended.ended_at is None or is_seed_entry(ended) or state is None:
             continue
         if record.converging is not None and ended is record.agents[-1]:
             continue
-        unarchived.append((ended, ended.archived_name, state.labels.get("display_name") or state.name))
+        archival_name = archival_name_of(ended, state.name)
+        if state.name != archival_name:
+            unarchived.append((ended, archival_name, state.labels.get("display_name") or state.name))
     return tuple(unarchived)
 
 
@@ -5129,7 +5131,7 @@ class AgentManager:
             previous is not None
             and handoff is not None
             and previous_state is not None
-            and previous_state.name == archived_agent_name(previous.seq, handoff.chat_name, previous.agent_id)
+            and previous_state.name == archival_name_of(previous, handoff.chat_name)
         )
         return _CallLeftInFlightRead(
             findings=LeftInFlightFindings(
