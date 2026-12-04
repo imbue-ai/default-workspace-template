@@ -123,8 +123,8 @@ observe`, its own supervised service) writes, and serves:
   `/api/agents` is the plain listing of every mngr agent (the loopback callers'
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone.
-- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
-  `mngr start --restart --no-resume` (each harness resumes its own session),
+- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent, named by
+  its id, with `mngr start --restart --no-resume` (each harness resumes its own session),
   refusing the services agent and a chat that is converging. Its optional body
   (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
   has not ended its turn running and answers 409 with what it is doing
