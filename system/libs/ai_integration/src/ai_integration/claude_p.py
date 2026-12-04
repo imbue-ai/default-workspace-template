@@ -60,7 +60,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import pwd
 import signal
 import subprocess
 import tempfile
@@ -68,6 +67,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from ai_integration.account_index import (
+    UnreadableAccountIndexError,
+    find_accounts_root,
+    read_account_index,
+)
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
@@ -81,7 +86,6 @@ _AMBIENT_CREDENTIAL_VARS = (
     "CLAUDE_CODE_OAUTH_TOKEN",
 )
 _DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
-_ACCOUNTS_ROOT_ENV_VAR = "MINDS_ACCOUNTS_ROOT"
 # How long a process group has to exit after SIGTERM before it is sent SIGKILL.
 _PROCESS_GROUP_GRACE_SECONDS = 2.0
 
@@ -123,50 +127,22 @@ class WorkspaceAICredentials:
 ANTHROPIC_ENV_SNAPSHOT_PATH = "/home/user/workspace/data/.secrets/anthropic.env"
 
 
-def minds_accounts_root() -> str:
-    """The signed-in accounts' folder: ``$MINDS_ACCOUNTS_ROOT``, else the first of ``$HOME`` and the passwd home whose ``.minds/accounts`` holds an index, else ``$HOME``'s."""
-    override = os.environ.get(_ACCOUNTS_ROOT_ENV_VAR, "").strip()
-    if override:
-        return override
-    homes = [os.path.expanduser("~")]
-    try:
-        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
-    except KeyError:
-        pass
-    return accounts_root_among(homes)
-
-
-def accounts_root_among(homes: Sequence[str]) -> str:
-    """``.minds/accounts`` in the first of ``homes`` that holds an account index, else in the first of them.
-
-    The chat writes accounts under its ``$HOME``; a Google chat runs its tools under a relocated ``$HOME``.
-    """
-    roots = [os.path.join(home, ".minds", "accounts") for home in homes]
-    return next(
-        (root for root in roots if os.path.isfile(os.path.join(root, "index.json"))),
-        roots[0],
-    )
-
-
 def _default_account_dir() -> str:
-    """The default anthropic-lane account's folder under ``minds_accounts_root()`` (pinned, else most recent, else oldest), or "" when there is none."""
+    """The default anthropic-lane account's folder under ``find_accounts_root()`` (pinned, else most recent, else oldest), or "" when there is none."""
+    root = find_accounts_root()
     try:
-        root = minds_accounts_root()
-        with open(os.path.join(root, "index.json"), encoding="utf-8") as f:
-            index = json.load(f)
-        rows = [a for a in index.get("accounts", []) if a.get("lane") == "anthropic"]
-        if not rows:
-            return ""
-        by_id = {a.get("id"): a for a in rows}
-        chosen = (
-            by_id.get(index.get("default_account"))
-            or by_id.get(index.get("mru"))
-            or rows[0]
-        )
-        path = os.path.join(root, str(chosen["id"]))
-        return path if os.path.isdir(path) else ""
-    except (OSError, ValueError, KeyError, TypeError):
+        index = read_account_index(root)
+    except UnreadableAccountIndexError:
         return ""
+    rows = [row for row in index.accounts if row.lane == "anthropic"]
+    if not rows:
+        return ""
+    chosen = next(
+        (row for row in rows if row.id == index.default_account),
+        next((row for row in rows if row.id == index.mru), rows[0]),
+    )
+    path = root / chosen.id
+    return str(path) if path.is_dir() else ""
 
 
 def _account_config_dir() -> str:

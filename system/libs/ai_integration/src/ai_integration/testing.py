@@ -1,6 +1,46 @@
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Final
+
+from ai_integration.account_index import INDEX_VERSION
+
+_ROW: Final[Mapping[str, object]] = {
+    "id": "a1",
+    "lane": "anthropic",
+    "seq": 1,
+    "display": "Anthropic",
+}
+
+
+def _without(row: Mapping[str, object], key: str) -> dict[str, object]:
+    return {name: value for name, value in row.items() if name != key}
+
+
+def _index_bytes(*accounts: Mapping[str, object], **fields: object) -> bytes:
+    """A current-version index of ``accounts``, with ``fields`` replacing or adding top-level fields."""
+    return json.dumps(
+        {"version": INDEX_VERSION, "accounts": list(accounts), **fields}
+    ).encode()
+
+
+# The index each of UNREADABLE_INDEX_CONTENTS but the first three is one change from.
+WELL_FORMED_INDEX_CONTENTS: Final = _index_bytes(_ROW)
+
+# Account index files the reader refuses, by what is wrong with each.
+UNREADABLE_INDEX_CONTENTS: Final[Mapping[str, bytes]] = {
+    "malformed-json": b"{ not json",
+    "not-utf8": b'{"version": 2, "accounts": [\xff\xfe]}',
+    "not-an-object": b"[]",
+    "null-version": _index_bytes(version=None),
+    "string-version": _index_bytes(version=str(INDEX_VERSION)),
+    "boolean-version": _index_bytes(version=True),
+    "newer-version": _index_bytes(_ROW, version=INDEX_VERSION + 1),
+    "unknown-field": _index_bytes(_ROW, pinned=None),
+    "unknown-account-field": _index_bytes({**_ROW, "colour": "blue"}),
+    "account-without-seq": _index_bytes(_without(_ROW, "seq")),
+    "account-without-display": _index_bytes(_without(_ROW, "display")),
+}
 
 
 def write_ai_accounts(

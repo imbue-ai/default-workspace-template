@@ -13,8 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+from ai_integration.account_index import Account, AccountIndex, read_account_index
 from ai_integration.claude_p import (
-    minds_accounts_root,
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
 )
@@ -34,7 +34,6 @@ SUPPORTED_PROVIDER_BY_LANE: Final[Mapping[str, AIProvider]] = {
     provider.value: provider for provider in AIProvider
 }
 
-_INDEX_FILENAME: Final = "index.json"
 _CODEX_AUTH_FILENAME: Final = "auth.json"
 _CLAUDE_GLOBAL_CONFIG_FILENAME: Final = ".claude.json"
 _CODEX_API_KEY_AUTH_MODE: Final = "apikey"
@@ -118,27 +117,6 @@ class AICredential(BaseModel):
         return self
 
 
-class _IndexRow(BaseModel):
-    """One account row of the chat app's account index."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    id: str
-    lane: str
-    display: str = ""
-    name: str = ""
-
-
-class _AccountIndex(BaseModel):
-    """The chat app's account index, as far as choosing an account needs it."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    accounts: list[_IndexRow] = Field(default_factory=list)
-    mru: str | None = None
-    default_account: str | None = None
-
-
 class _CodexAuthFile(BaseModel):
     """What a codex ``auth.json`` says about how the account signs in; its tokens are never read."""
 
@@ -169,34 +147,11 @@ class _PiAuthFile(RootModel[dict[str, _PiAuthEntry]]):
     """pi's ``auth.json``: each provider's credential, keyed by pi's provider id."""
 
 
-def accounts_root() -> Path:
-    return Path(minds_accounts_root())
-
-
-def _read_index(root: Path) -> _AccountIndex | None:
-    """The account index under ``root``, or None when there is none."""
-    index_path = root / _INDEX_FILENAME
-    try:
-        text = index_path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return None
-    except OSError as e:
-        raise NoUsableAccountError(
-            f"The account index at {index_path} cannot be read: {e}"
-        ) from e
-    try:
-        return _AccountIndex.model_validate_json(text)
-    except ValidationError as e:
-        raise NoUsableAccountError(
-            f"The account index at {index_path} is not readable: {e}"
-        ) from e
-
-
-def _provider_name(row: _IndexRow) -> str:
+def _provider_name(row: Account) -> str:
     return row.display or row.lane
 
 
-def _numbered_labels(rows: Sequence[_IndexRow]) -> dict[str, str]:
+def _numbered_labels(rows: Sequence[Account]) -> dict[str, str]:
     """Each account's label, numbered among the accounts on its lane that read the same: "Anthropic", "Anthropic 2"."""
     counts: dict[tuple[str, str], int] = {}
     labels: dict[str, str] = {}
@@ -208,9 +163,7 @@ def _numbered_labels(rows: Sequence[_IndexRow]) -> dict[str, str]:
     return labels
 
 
-def _choose_row(
-    index: _AccountIndex, *, provider: AIProvider | None
-) -> _IndexRow | None:
+def _choose_row(index: AccountIndex, *, provider: AIProvider | None) -> Account | None:
     """The pinned default, else the most recently used, else the oldest, among accounts of a known type, or of ``provider`` when given."""
     candidates = [
         row
@@ -226,7 +179,7 @@ def _choose_row(
     return next((row for row in candidates if row.id == index.mru), candidates[0])
 
 
-def _only_unsupported_accounts_message(rows: Sequence[_IndexRow]) -> str:
+def _only_unsupported_accounts_message(rows: Sequence[Account]) -> str:
     names = ", ".join(dict.fromkeys(_provider_name(row) for row in rows))
     return f"None of this workspace's AI accounts can call a model from code ({names}); {SIGN_IN_ADVICE}"
 
@@ -250,7 +203,7 @@ def _provider_sign_in_name(provider: AIProvider) -> str:
             assert_never(unreachable)
 
 
-def _named_row(index: _AccountIndex, account_id: str) -> _IndexRow:
+def _named_row(index: AccountIndex, account_id: str) -> Account:
     row = next((row for row in index.accounts if row.id == account_id), None)
     if row is None:
         raise NoUsableAccountError(f"No signed-in account has the id {account_id!r}.")
@@ -262,7 +215,7 @@ def _named_row(index: _AccountIndex, account_id: str) -> _IndexRow:
     return row
 
 
-def _account_from_row(root: Path, row: _IndexRow, label: str) -> AIAccount:
+def _account_from_row(root: Path, row: Account, label: str) -> AIAccount:
     """The account a supported row names; raises when its folder is gone."""
     account_dir = root / row.id
     if not account_dir.is_dir():
@@ -279,8 +232,8 @@ def _account_from_row(root: Path, row: _IndexRow, label: str) -> AIAccount:
 
 def resolve_ai_account(account_id: str | None, root: Path) -> AIAccount:
     """The named account, or the workspace's default among the accounts of a known type."""
-    index = _read_index(root)
-    if index is None or not index.accounts:
+    index = read_account_index(root)
+    if not index.accounts:
         raise NoUsableAccountError(_NO_ACCOUNT_MESSAGE)
     if account_id is not None:
         row = _named_row(index, account_id)
@@ -302,7 +255,7 @@ def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccoun
             str(provider),
             f"The library knows no provider called {str(provider)!r}; pass one of {', '.join(AIProvider)}.",
         )
-    index = _read_index(root) or _AccountIndex()
+    index = read_account_index(root)
     row = _choose_row(index, provider=known_provider)
     if row is None:
         raise NoUsableAccountError(
@@ -313,7 +266,7 @@ def resolve_provider_account(provider: AIProvider | str, root: Path) -> AIAccoun
 
 
 def _listed_billing(
-    root: Path, row: _IndexRow, label: str, *, anthropic_snapshot_path: str
+    root: Path, row: Account, label: str, *, anthropic_snapshot_path: str
 ) -> AIBilling | None:
     if row.lane not in SUPPORTED_PROVIDER_BY_LANE:
         return None
@@ -329,11 +282,8 @@ def _listed_billing(
 def list_ai_accounts(
     root: Path, *, anthropic_snapshot_path: str
 ) -> list[AIAccountListing]:
-    index = _read_index(root)
-    if index is None:
-        return []
     return _account_listings(
-        root, index, anthropic_snapshot_path=anthropic_snapshot_path
+        root, read_account_index(root), anthropic_snapshot_path=anthropic_snapshot_path
     )
 
 
@@ -341,9 +291,7 @@ def list_ai_providers(
     root: Path, *, anthropic_snapshot_path: str
 ) -> list[AIProviderListing]:
     """Each provider whose chosen account code can call, in the order the providers' first accounts appear."""
-    index = _read_index(root)
-    if index is None:
-        return []
+    index = read_account_index(root)
     listing_by_account_id = {
         listing.account_id: listing
         for listing in _account_listings(
@@ -370,7 +318,7 @@ def list_ai_providers(
 
 
 def _provider_listing(
-    row: _IndexRow, account_listing: AIAccountListing
+    row: Account, account_listing: AIAccountListing
 ) -> AIProviderListing | None:
     """The listing of the provider whose calls run on ``row``; None when code cannot call that account."""
     if account_listing.billing is None:
@@ -385,7 +333,7 @@ def _provider_listing(
 
 
 def _account_listings(
-    root: Path, index: _AccountIndex, *, anthropic_snapshot_path: str
+    root: Path, index: AccountIndex, *, anthropic_snapshot_path: str
 ) -> list[AIAccountListing]:
     default_row = _choose_row(index, provider=None)
     labels = _numbered_labels(index.accounts)

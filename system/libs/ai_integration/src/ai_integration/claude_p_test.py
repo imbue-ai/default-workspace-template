@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from ai_integration import claude_p
+from ai_integration.testing import UNREADABLE_INDEX_CONTENTS, write_ai_accounts
 
 
 def test_completion_argv_disables_tools_and_sets_system() -> None:
@@ -219,18 +220,13 @@ def _write_claude_accounts(
 
     Any ``codex_account_ids`` are written ahead of them, as the oldest accounts.
     """
-    accounts = home / ".minds" / "accounts"
-    for account_id in (*codex_account_ids, *account_ids):
-        (accounts / account_id).mkdir(parents=True)
-    index: dict[str, object] = {
-        "accounts": [{"id": a, "lane": "openai"} for a in codex_account_ids]
-        + [{"id": a, "lane": "anthropic"} for a in account_ids],
-        "mru": mru,
-    }
-    if default_account is not None:
-        index["default_account"] = default_account
-    (accounts / "index.json").write_text(json.dumps(index))
-    return accounts
+    return write_ai_accounts(
+        home / ".minds" / "accounts",
+        [(a, "openai", "OpenAI") for a in codex_account_ids]
+        + [(a, "anthropic", "Anthropic") for a in account_ids],
+        mru=mru,
+        default_account=default_account,
+    )
 
 
 def _make_default_account(home: Path) -> Path:
@@ -245,47 +241,6 @@ def _use_accounts_under(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Make ``home`` the HOME and its ``.minds/accounts`` the accounts root, as in a workspace."""
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(home / ".minds" / "accounts"))
-
-
-def test_minds_accounts_root_is_in_home_when_home_holds_the_index(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    (tmp_path / ".minds" / "accounts").mkdir(parents=True)
-    (tmp_path / ".minds" / "accounts" / "index.json").write_text("{}")
-
-    assert claude_p.minds_accounts_root() == str(tmp_path / ".minds" / "accounts")
-
-
-def test_accounts_root_among_takes_the_first_home_holding_an_index(
-    tmp_path: Path,
-) -> None:
-    relocated, real = tmp_path / "relocated", tmp_path / "real"
-    (real / ".minds" / "accounts").mkdir(parents=True)
-    (real / ".minds" / "accounts" / "index.json").write_text("{}")
-
-    assert claude_p.accounts_root_among([str(relocated), str(real)]) == str(
-        real / ".minds" / "accounts"
-    )
-
-
-def test_accounts_root_among_falls_back_to_the_first_home_when_none_holds_an_index(
-    tmp_path: Path,
-) -> None:
-    first, second = tmp_path / "first", tmp_path / "second"
-
-    assert claude_p.accounts_root_among([str(first), str(second)]) == str(
-        first / ".minds" / "accounts"
-    )
-
-
-def test_minds_accounts_root_honours_the_override_env_var(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(tmp_path / "elsewhere"))
-
-    assert claude_p.minds_accounts_root() == str(tmp_path / "elsewhere")
 
 
 def test_default_account_is_not_read_from_home(
@@ -351,6 +306,22 @@ def test_child_env_leaves_config_dir_unset_without_an_account(
     """With no account to name, the child keeps claude's own default, ~/.claude."""
     _use_accounts_under(tmp_path, monkeypatch)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+
+    assert "CLAUDE_CONFIG_DIR" not in claude_p._child_env()
+
+
+@pytest.mark.parametrize(
+    "contents",
+    list(UNREADABLE_INDEX_CONTENTS.values()),
+    ids=list(UNREADABLE_INDEX_CONTENTS),
+)
+def test_child_env_leaves_config_dir_unset_for_an_index_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: bytes
+) -> None:
+    _use_accounts_under(tmp_path, monkeypatch)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    accounts = _write_claude_accounts(tmp_path, ("a1",), mru="a1")
+    (accounts / "index.json").write_bytes(contents)
 
     assert "CLAUDE_CONFIG_DIR" not in claude_p._child_env()
 

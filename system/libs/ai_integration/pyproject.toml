@@ -5,6 +5,7 @@ description = "Calls a model on one of the workspace's signed-in AI accounts"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "imbue-common>=0.1.22,<0.2",
     "litellm>=1.88.1,<2",
     "openai>=2,<3",
     "pydantic>=2,<3",

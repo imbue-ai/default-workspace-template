@@ -1,5 +1,6 @@
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,6 @@ import pytest
 from ai_integration.ai_accounts import (
     AIAccount,
     AICredentialKind,
-    accounts_root,
     list_ai_accounts,
     list_ai_providers,
     read_ai_credential,
@@ -20,6 +20,7 @@ from ai_integration.errors import (
     UnsupportedProviderError,
 )
 from ai_integration.testing import (
+    UNREADABLE_INDEX_CONTENTS,
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,
@@ -41,25 +42,6 @@ def _account(tmp_path: Path, provider: AIProvider) -> AIAccount:
     return AIAccount(
         account_id="acct", provider=provider, account_dir=account_dir, label="Mine"
     )
-
-
-def test_accounts_root_honours_the_override_env_var(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(tmp_path / "elsewhere"))
-
-    assert accounts_root() == tmp_path / "elsewhere"
-
-
-def test_accounts_root_is_in_home_when_home_holds_the_index(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("MINDS_ACCOUNTS_ROOT", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    (tmp_path / ".minds" / "accounts").mkdir(parents=True)
-    (tmp_path / ".minds" / "accounts" / "index.json").write_text("{}")
-
-    assert accounts_root() == tmp_path / ".minds" / "accounts"
 
 
 def test_default_account_is_the_pinned_supported_account(tmp_path: Path) -> None:
@@ -187,8 +169,37 @@ def test_empty_index_raises_no_usable_account(tmp_path: Path) -> None:
 def test_unreadable_index_raises_no_usable_account(tmp_path: Path) -> None:
     (tmp_path / "index.json").write_text("{not json")
 
-    with pytest.raises(NoUsableAccountError, match="not readable"):
+    with pytest.raises(NoUsableAccountError, match="unreadable"):
         resolve_ai_account(None, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(lambda root: resolve_ai_account(None, root), id="default"),
+        pytest.param(lambda root: resolve_ai_account("a1", root), id="named"),
+        pytest.param(
+            lambda root: resolve_provider_account(AIProvider.ANTHROPIC, root),
+            id="provider",
+        ),
+        pytest.param(
+            lambda root: list_ai_accounts(root, anthropic_snapshot_path=""),
+            id="accounts-listing",
+        ),
+        pytest.param(
+            lambda root: list_ai_providers(root, anthropic_snapshot_path=""),
+            id="providers-listing",
+        ),
+    ],
+)
+def test_an_index_from_a_newer_version_raises_no_usable_account(
+    tmp_path: Path, read: Callable[[Path], object]
+) -> None:
+    (tmp_path / "a1").mkdir()
+    (tmp_path / "index.json").write_bytes(UNREADABLE_INDEX_CONTENTS["newer-version"])
+
+    with pytest.raises(NoUsableAccountError, match="this build understands"):
+        read(tmp_path)
 
 
 def test_account_without_a_folder_raises_no_usable_account(tmp_path: Path) -> None:
