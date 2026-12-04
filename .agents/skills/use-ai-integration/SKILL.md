@@ -136,6 +136,8 @@ print(result.text, result.billing, result.usage)
 - **Tools**: none on Anthropic, a `pi` account or an API key; an agent on a
   ChatGPT or Google sign-in, where `system` only leads the prompt. A step that
   needs a tool, web search included, is scenario 2.
+- **Usage can be missing**: `result.usage` is `None` when the account's CLI
+  reports no token counts; check it before reading its fields.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant plus a `--model`
