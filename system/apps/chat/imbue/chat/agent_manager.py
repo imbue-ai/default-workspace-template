@@ -5160,7 +5160,8 @@ class AgentManager:
         return None
 
     def _read_call_left_in_flight(self, settle: _RecurrenceSettle) -> _CallLeftInFlightRead | None:
-        """What the record and mngr show of the call; None when the key's entry no longer names it. Raises
+        """What the record and mngr show of the call; None when the key's entry no longer names it. A record of the
+        chat that this process could not read before is read again, and taken in when it now reads. Raises
         ``ChatRecordError`` when the chat's record cannot be read, and ``HandoffError`` or ``OSError`` when the next
         agent's transcript cannot be read."""
         in_flight = settle.in_flight
@@ -5191,8 +5192,8 @@ class AgentManager:
                 else None
             )
             previous_state = self._agents.get(previous.agent_id) if previous is not None else None
-        if record is None and in_flight.handoff_id is not None:
-            self._require_no_record_on_disk(entry.chat_id)
+        if record is None and in_flight.handoff_id is not None and self._take_in_record_on_disk(entry.chat_id):
+            return self._read_call_left_in_flight(settle)
         next_agent, opening_taken_at = self._read_next_agent(in_flight.next_agent_id, in_flight.opening_message)
         is_previous_agent_archived = (
             previous is not None
@@ -5218,11 +5219,17 @@ class AgentManager:
             opening_taken_at=opening_taken_at,
         )
 
-    def _require_no_record_on_disk(self, chat_id: ChatId) -> None:
-        """Raise ``ChatRecordError`` unless the chat has no record at all: a record this process left unread, because
-        it could not read it, is still the chat's."""
-        if self._chat_record_store.read(chat_id) is not None:
-            raise ChatRecordError(f"the record of chat {chat_id} has not been read by this chat app")
+    def _take_in_record_on_disk(self, chat_id: ChatId) -> bool:
+        """Take in the chat's record from the store, which this process could not read before: False when the chat
+        has no record at all. Raises ``ChatRecordError`` while the record still cannot be read."""
+        record = self._chat_record_store.read(chat_id)
+        if record is None:
+            return False
+        with self._lock:
+            self._chat_record_by_id.setdefault(chat_id, record)
+            self._records_changed.notify_all()
+        self._broadcast_chats_updated()
+        return True
 
     def _replacement_of_committed_call_locked(
         self, in_flight: RecurrenceCallInFlight, record: ChatRecord
