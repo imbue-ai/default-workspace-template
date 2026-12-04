@@ -17652,6 +17652,15 @@ def _listed_agent(tmp_path: Path, agent_id: str, name: str, labels: dict[str, st
     )
 
 
+def _wait_until_the_keys_settle_lets_go(manager: AgentManager) -> None:
+    """Wait until no settle holds the key: a call arriving before then is refused ``converging`` and runs no settle of
+    its own."""
+    with manager._lock:
+        settle = manager._recurrence_settles_by_key.get(_DIGEST_KEY)
+    if settle is not None:
+        wait_until_true(settle.done.is_set, 10, "the key's settle to let go of it")
+
+
 def _wait_until_no_call_in_flight(store: RecurringChatsStore) -> RecurringChatEntry | None:
     wait_until_true(
         lambda: (entry := store.read().chats.get(_DIGEST_KEY)) is None or entry.in_flight is None,
@@ -18538,15 +18547,15 @@ def test_an_undo_at_start_that_cannot_rename_back_is_run_again_by_the_keys_next_
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 6.2's warning: the call stays in flight and the chat converging. A call that
-    arrives for the key runs the undo again: refused ``converging`` while the undo still fails, and taken in once it
-    succeeds."""
+    arrives for the key once the start's settle has let go of it runs the undo again: refused ``converging`` while the
+    undo still fails, and taken in once it succeeds."""
     mngr = write_scripted_mngr_binary(tmp_path)
     left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, previous_name=swap_name(_LEFT_HANDOFF_ID))
     rename_back = f"rename {left.chat_id} {_DIGEST_CHAT_NAME}"
     mngr.refuse("rename-back", rename_back)
     try:
         left.manager.start_without_observe()
-        _wait_until_logged(mngr, rename_back)
+        _wait_until_the_keys_settle_lets_go(left.manager)
         refusal = _refused(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         entry_while_stuck = left.pointer_store.read().chats[_DIGEST_KEY]
         mngr.stop_refusing("rename-back")
