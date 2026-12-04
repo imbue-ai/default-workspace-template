@@ -19406,6 +19406,54 @@ def test_a_call_arriving_while_the_start_archives_what_its_key_owes_is_refused_a
     assert archived is not None and "archived_at" in archived.labels
 
 
+def test_a_restart_that_settles_a_keys_call_archives_what_its_chat_owes_before_the_settle_lets_go(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec sections 5.2, step 7, and 6.3: a settle archives what its key's chat owes as a part of it, under the key's
+    claim. The key's first agent could not be archived, and its third call could not write its close; the next
+    start's settle commits that call and archives the first agent before it lets go of the key."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.refuse("archive", f"rename {chat.chat_id} archived-1-")
+    try:
+        second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        chat.pointer_store.writes_left = _CALL_WRITES_BEFORE_ITS_CLOSE
+        third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        agents = [
+            chat.manager.get_agent_by_id(agent_id)
+            for agent_id in (chat.chat_id, second.answer.agent_id, third.answer.agent_id)
+        ]
+    finally:
+        chat.manager.stop()
+    entry_left = chat.pointer_store.read().chats[_DIGEST_KEY]
+    mngr.stop_refusing("archive")
+    chat.pointer_store.writes_left = _WRITES_ENOUGH_FOR_ANY_TEST
+    listing = [_listed_agent(tmp_path, agent.id, agent.name, dict(agent.labels)) for agent in agents if agent]
+    restarted, _store = _recurrence_manager(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr.binary,
+        store=chat.pointer_store,
+        chat_record_store=chat.record_store,
+        agent_lister=lambda: listing,
+    )
+    try:
+        restarted.start_without_observe()
+        settled = _wait_until_no_call_in_flight(chat.pointer_store)
+        _wait_until_no_call_holds_the_key(restarted)
+        first_agent = restarted.get_agent_by_id(chat.chat_id)
+    finally:
+        restarted.stop()
+
+    assert len(listing) == 3
+    assert entry_left.in_flight is not None
+    assert settled is not None and settled.recurrence == 3
+    assert first_agent is not None and "archived_at" in first_agent.labels
+
+
 def test_a_restart_that_finds_a_call_whose_chat_was_deleted_destroys_its_next_agent_and_drops_the_key(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

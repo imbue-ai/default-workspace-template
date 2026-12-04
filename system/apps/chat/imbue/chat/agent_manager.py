@@ -5084,10 +5084,12 @@ class AgentManager:
                 self._let_go_of_settle(settle, None)
 
     def _settle_call_left_in_flight(self, settle: _RecurrenceSettle) -> None:
-        """Settle a call in flight that no call of this process runs (spec section 6.3), then let go of its key."""
+        """Settle a call in flight that no call of this process runs (spec section 6.3), archive what the key's chat
+        owes, as the key's owner, then let go of its key."""
         refusal: RecurrenceRefused | None = None
         try:
             refusal = self._settle_claimed_call(settle)
+            self._archive_ended_agents_of_key(settle.key)
         finally:
             self._let_go_of_settle(settle, refusal)
 
