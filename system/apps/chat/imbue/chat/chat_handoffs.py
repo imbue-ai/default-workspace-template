@@ -102,6 +102,9 @@ logger = _loguru_logger
 # supervised program runs from; a reference document so its wording stays editable.
 DEFAULT_PROMPT_TEMPLATE_PATH: Final[Path] = Path(".agents/shared/references/continue-chat.md")
 
+# The label only an archival writes, with the archival name, in the same rename.
+ARCHIVED_AT_LABEL_KEY: Final[str] = "archived_at"
+
 # How long the retiring agent gets to write its summary once the request was accepted. A
 # summary can take a while; an agent that cannot write one (out of tokens, a full context
 # window) ends its turn within seconds and is caught by the idle rule long before this.
@@ -618,7 +621,7 @@ class ReplacementSteps:
             "display_name": _archived_display_name(chat_title, retiring.seq),
             "chat_id": str(chat_id),
             "chat_seq": str(retiring.seq),
-            "archived_at": self._deps.now().isoformat(),
+            ARCHIVED_AT_LABEL_KEY: self._deps.now().isoformat(),
         }
         result = run_local_command_modern_version(
             command=archive_rename_command(self._deps.mngr_binary, retiring.agent_id, archival_name, labels),

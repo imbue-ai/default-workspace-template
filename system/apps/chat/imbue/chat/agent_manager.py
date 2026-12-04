@@ -83,6 +83,7 @@ from imbue.chat.chat_autocompact import write_autocompact_state
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_fast_mode import read_fast_mode_state
 from imbue.chat.chat_fast_mode import write_fast_mode_state
+from imbue.chat.chat_handoffs import ARCHIVED_AT_LABEL_KEY
 from imbue.chat.chat_handoffs import CreationOutputTail
 from imbue.chat.chat_handoffs import DEFAULT_PROMPT_TEMPLATE_PATH
 from imbue.chat.chat_handoffs import HandoffCancelledError
@@ -1576,8 +1577,8 @@ class _RecurrenceAdmission(FrozenModel):
 def _ended_agents_left_unarchived(
     record: ChatRecord, agents: Mapping[str, AgentStateItem]
 ) -> tuple[tuple[ChatAgentEntry, str, str], ...]:
-    """Each agent the record lists as ended that mngr still lists under another name than its archival one, with
-    that name and the title its archival display name is made from, which the agent still carries. The last agent
+    """Each agent the record lists as ended that mngr still lists without its archival name and labels, with that
+    name and the title its archival display name is made from, which the agent still carries. The last agent
     of a record that carries a switch is left out: the switch has not appended its next agent, and either finishes
     the archival itself or undoes the agent's ending."""
     unarchived: list[tuple[ChatAgentEntry, str, str]] = []
@@ -1588,7 +1589,7 @@ def _ended_agents_left_unarchived(
         if record.converging is not None and ended is record.agents[-1]:
             continue
         archival_name = archival_name_of(ended, state.name)
-        if state.name != archival_name:
+        if state.name != archival_name or ARCHIVED_AT_LABEL_KEY not in state.labels:
             unarchived.append((ended, archival_name, state.labels.get("display_name") or state.name))
     return tuple(unarchived)
 
