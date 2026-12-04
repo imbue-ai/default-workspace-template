@@ -962,12 +962,12 @@ def write_scripted_mngr_binary(tmp_path: Path) -> ScriptedMngr:
         "#!/bin/sh\n"
         f"printf '%s\\n' \"$(printf '%s' \"$*\" | tr '\\n' ' ')\" >> \"{log_path}\"\n"
         f'for f in "{control_dir}"/hold-*; do\n'
-        '  [ -f "$f" ] || continue\n'
-        '  case "$*" in *"$(cat "$f")"*) while [ -f "$f" ]; do sleep 0.05; done ;; esac\n'
+        '  part=$(cat "$f" 2>/dev/null) || continue\n'
+        '  case "$*" in *"$part"*) while [ -f "$f" ]; do sleep 0.05; done ;; esac\n'
         "done\n"
         f'for f in "{control_dir}"/refuse-*; do\n'
-        '  [ -f "$f" ] || continue\n'
-        '  case "$*" in *"$(cat "$f")"*) echo "the test refused: $(cat "$f")" >&2; exit 3 ;; esac\n'
+        '  part=$(cat "$f" 2>/dev/null) || continue\n'
+        '  case "$*" in *"$part"*) echo "the test refused: $part" >&2; exit 3 ;; esac\n'
         "done\n"
         "exit 0\n"
     )
