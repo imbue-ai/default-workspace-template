@@ -44,19 +44,17 @@ from workspace_update_control.dispatcher import (
     BusyAgents,
     DispatchedChat,
     WatchdogAction,
-    chat_id_of,
     decide_watchdog_action,
     dispatched_chat_lead,
     epoch_or_none,
     find_run_lead,
     is_cron_available,
-    is_recurrence_between_agents,
     is_run_in_flight,
     is_same_recurrence,
+    listed_run_chat_id,
     next_window,
     pending_dispatched_chat,
     read_json_object,
-    recurrence_agents,
     resolve_account,
     run_started_at,
     schedule_window,
@@ -462,10 +460,13 @@ def _unrecorded_dispatch_view(
     """The run of a chat made moments ago that has put no run on the record; None once the user dismissed a chat
     that ended without one."""
     name, dispatched_chat_id, dispatched_at, recurrence_id = unrecorded
-    lead = dispatched_chat_lead(agents, unrecorded) if agents is not None else None
-    if lead is None and agents is not None:
-        # A recurrence whose agents are all archived still has its chat, which another recurrence may run now.
-        lead = next(iter(recurrence_agents(agents, recurrence_id)), None)
+    listed_chat_id = (
+        listed_run_chat_id(
+            agents, dispatched_chat_lead(agents, unrecorded), recurrence_id
+        )
+        if agents is not None
+        else ""
+    )
     if pending_dispatched_chat(run, agents, now) is not None:
         run_of_dispatch = {
             "chat_agent_name": name,
@@ -475,12 +476,12 @@ def _unrecorded_dispatch_view(
             run_of_dispatch, agents, read_busy_agents, now
         )
         activity = UpdateActivity.WAITING if is_waiting else UpdateActivity.RUNNING
-        chat_id = chat_id_of(lead) if lead is not None else dispatched_chat_id
+        chat_id = listed_chat_id or dispatched_chat_id
     elif is_run_dismissed(dismissals, DISMISSED_OUTCOME_KEY, dispatched_at):
         return None
     else:
         activity = UpdateActivity.STALLED
-        chat_id = chat_id_of(lead) if lead is not None else ""
+        chat_id = listed_chat_id
     target_ref, override_ref = _target_of(dispatch, last_start)
     return _RunView(
         activity,
@@ -488,7 +489,7 @@ def _unrecorded_dispatch_view(
             started_at=dispatched_at,
             chat_agent_name=name,
             chat_id=chat_id,
-            is_chat_gone=activity is UpdateActivity.STALLED and lead is None,
+            is_chat_gone=activity is UpdateActivity.STALLED and not listed_chat_id,
             recurrence_id=unrecorded.recurrence_id,
             started_by=_STARTER_BY_RECORDED_WORD.get(
                 _text(dispatch.get("started_by")).lower()
@@ -534,17 +535,17 @@ def _recorded_run_view(
             dismissals, DISMISSED_OUTCOME_KEY, started_at
         ):
             return _NO_RUN
-        lead = find_run_lead(agents, run) if agents is not None else None
-        recurrence_id = _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD))
-        if (
-            lead is None
-            and agents is not None
-            and is_recurrence_between_agents(agents, recurrence_id)
-        ):
-            # A run between two agents of its recurrence has no lead, and its chat is its archived agents'.
-            lead = recurrence_agents(agents, recurrence_id)[0]
-        is_chat_gone = agents is not None and lead is None
-        chat_id = chat_id_of(lead) if lead is not None else dispatched_chat_id
+        listed_chat_id = (
+            listed_run_chat_id(
+                agents,
+                find_run_lead(agents, run),
+                _text(run.get(RUN_RECORD_RECURRENCE_ID_FIELD)),
+            )
+            if agents is not None
+            else None
+        )
+        is_chat_gone = listed_chat_id == ""
+        chat_id = dispatched_chat_id if listed_chat_id is None else listed_chat_id
         verdict = None
         updated_to = ""
     else:
