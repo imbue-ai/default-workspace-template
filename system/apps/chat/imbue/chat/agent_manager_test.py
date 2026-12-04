@@ -9558,10 +9558,11 @@ def test_a_send_waking_an_interrupted_agent_reads_as_connecting(agent_manager: A
     _turn_in_flight(agent_manager, tmp_path)
     _set_lifecycle(agent_manager, "DONE")
     with agent_manager.track_connecting_send("agent-1", "message-1", "Continue") as mark_connecting:
-        mark_connecting()
+        mark_connecting(True)
         snapshot = agent_manager.get_chat_snapshot("agent-1")
         assert snapshot is not None
         assert snapshot.active_agent.is_connecting
+        assert snapshot.active_agent.is_waking_up
         assert snapshot.status is ChatStatus.STOPPED
 
 
