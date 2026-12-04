@@ -923,7 +923,7 @@ def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
     return HandoffCapabilities(
         ensure_watcher=state.get_or_create_watcher,
         drain_to_composer=lambda agent_info: state.drain_to_composer(
-            agent_info, lambda: _restart_agent_process(agent_info.name)
+            agent_info, lambda: _restart_agent_process(agent_info.id)
         ),
         deliver=lambda agent_info, text, message_id: _deliver_message(state, agent_info, text, message_id),
     )
@@ -1850,7 +1850,7 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
             chat_id,
             agent_info,
             watcher,
-            lambda: _restart_upgrading_agent_files(agent_info.name, upgrades),
+            lambda: _restart_upgrading_agent_files(agent_info.id, upgrades),
             lambda: _settle_after_interrupt(agent_info),
             lambda status: _agent_files_answer(status, upgrades),
         )
@@ -1859,9 +1859,9 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
 
     with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
         is_restarted, output = (
-            _restart_upgrading_agent_files(agent_name, upgrades)
+            _restart_upgrading_agent_files(agent_info.id, upgrades)
             if is_files_upgrade_asked
-            else _restart_agent_process(agent_name)
+            else _restart_agent_process(agent_info.id)
         )
     if not is_restarted:
         return error_response(f"Failed to interrupt agent '{agent_name}': {output}", 500)
@@ -1904,8 +1904,8 @@ def _parse_interrupt_request() -> InterruptAgentRequest:
         raise InvalidRequestBodyError(describe_validation_error(e)) from e
 
 
-def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
-    """Run ``mngr start <agent> --restart --no-resume``; return ``(is_restarted, output)``.
+def _restart_agent_process(agent_id: str) -> tuple[bool, str]:
+    """Run ``mngr start <agent id> --restart --no-resume``; return ``(is_restarted, output)``.
 
     Stops the agent (ending any in-progress turn) and relaunches it fresh without
     a resume prompt: conversation history is preserved (each harness resumes its
@@ -1915,7 +1915,7 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
     clearer 400 before calling.
     """
     result = run_local_command_modern_version(
-        command=["mngr", "start", agent_name, "--restart", "--no-resume"],
+        command=["mngr", "start", agent_id, "--restart", "--no-resume"],
         cwd=None,
         is_checked=False,
         timeout=60.0,
@@ -1947,13 +1947,13 @@ class _AgentFilesUpgradeResult(FrozenModel):
     is_restarted: bool = Field(description="Whether it restarted the agent")
 
 
-def _restart_upgrading_agent_files(agent_name: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
+def _restart_upgrading_agent_files(agent_id: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
     """Restart the agent with ``mngr upgrade --force``, else ``_restart_agent_process``; records it in ``upgrades``."""
-    upgrade = _upgrade_agent_files(agent_name)
+    upgrade = _upgrade_agent_files(agent_id)
     upgrades.append(upgrade)
     if upgrade.is_restarted:
         return True, ""
-    return _restart_agent_process(agent_name)
+    return _restart_agent_process(agent_id)
 
 
 def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult]) -> Response:
@@ -1965,10 +1965,10 @@ def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult
     )
 
 
-def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
-    """What ``mngr upgrade <agent> --force`` did with the agent."""
+def _upgrade_agent_files(agent_id: str) -> _AgentFilesUpgradeResult:
+    """What ``mngr upgrade <agent id> --force`` did with the agent."""
     result = run_local_command_modern_version(
-        command=["mngr", "upgrade", agent_name, "--force", "--format", "jsonl"],
+        command=["mngr", "upgrade", agent_id, "--force", "--format", "jsonl"],
         cwd=None,
         is_checked=False,
         timeout=_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS,
@@ -1981,7 +1981,7 @@ def _upgrade_agent_files(agent_name: str) -> _AgentFilesUpgradeResult:
         upgrade = _agent_files_upgrade_of(event) if isinstance(event, dict) else None
         if upgrade is not None:
             if upgrade.agent_files is AgentFilesUpgrade.UPGRADED and upgrade.detail:
-                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_name, upgrade.detail)
+                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_id, upgrade.detail)
             return upgrade
     if result.is_timed_out:
         detail = f"mngr upgrade did not finish within {_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS:g} s"
@@ -2061,7 +2061,7 @@ def _interrupt_capabilities(
     watcher = state.get_or_create_watcher(agent_info)
     return (
         watcher,
-        lambda: _restart_agent_process(agent_info.name),
+        lambda: _restart_agent_process(agent_info.id),
         lambda: state.agent_manager.reset_activity_state(agent_info.id),
     )
 
@@ -2223,7 +2223,7 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
         return model_response(DrainToComposerResponse(block="\n".join(connecting)))
 
     try:
-        block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.name))
+        block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.id))
     except AgentRestartError as e:
         return error_response(str(e), 500)
     except OSError as e:

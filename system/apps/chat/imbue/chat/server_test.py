@@ -3150,7 +3150,7 @@ def test_interrupt_agent_success(client: FlaskClient) -> None:
     assert mock_run.call_args.kwargs["command"] == [
         "mngr",
         "start",
-        "claude-agent",
+        "agent-123",
         "--restart",
         "--no-resume",
     ]
@@ -3313,7 +3313,7 @@ def test_flush_queue_restarts_and_resends_the_concatenated_block(client: FlaskCl
 
     assert response.status_code == 200
     assert response.get_json()["status"] == "ok"
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", _agent_info().id, "--restart", "--no-resume"]
     # Resent as ONE combined turn, in enqueue order.
     assert mock_send.call_count == 1
     assert mock_send.call_args.args[1] == "first message\nsecond message"
@@ -3459,7 +3459,7 @@ def test_interrupt_keep_queue_restarts_and_resends_what_was_queued(client: Flask
         response = client.post("/api/chats/agent-123/interrupt", json={"keep_queue": True})
 
     assert response.status_code == 200
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", _agent_info().id, "--restart", "--no-resume"]
     assert [call.args[1] for call in mock_send.call_args_list] == ([queued_block] if queued_block else [])
     assert fake_watcher.clear_calls == [True]
 
@@ -3476,8 +3476,8 @@ def test_message_chats_interrupt_asks_for_what_the_interrupt_route_takes(tmp_pat
     assert set(message_chat.AGENT_FILES_LEFT) == {AgentFilesUpgrade.FAILED, AgentFilesUpgrade.UNSUPPORTED}
 
 
-_UPGRADE_ARGV: Final = ["mngr", "upgrade", "claude-agent", "--force", "--format", "jsonl"]
-_RESTART_ARGV: Final = ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+_UPGRADE_ARGV: Final = ["mngr", "upgrade", _agent_info().id, "--force", "--format", "jsonl"]
+_RESTART_ARGV: Final = ["mngr", "start", _agent_info().id, "--restart", "--no-resume"]
 
 
 def _upgrade_outcome(event: str, **fields: object) -> str:
@@ -3629,9 +3629,9 @@ def test_an_interrupt_asked_to_upgrade_the_agent_files_restarts_through_mngr_upg
 ) -> None:
     """``mngr upgrade --force`` stops, rewrites and starts the agent under one hold of the host lock; when it
     leaves the agent unrestarted, the plain restart brings it back on the files it has."""
-    runs = _FakeMngrRuns({"claude-agent": upgrade})
+    runs = _FakeMngrRuns({_agent_info().id: upgrade})
     with (
-        patch("imbue.chat.server._find_active_agent", return_value=_agent_info(agent_id="agent-123")),
+        patch("imbue.chat.server._find_active_agent", return_value=_agent_info()),
         patch("imbue.chat.server.run_local_command_modern_version", side_effect=runs),
         patch.object(AgentManager, "reset_activity_state") as mock_reset,
     ):
@@ -3646,7 +3646,7 @@ def test_an_interrupt_asked_to_upgrade_the_agent_files_restarts_through_mngr_upg
     assert runs.commands == expected_commands
     for command in runs.commands:
         assert_mngr_argv_valid(command)
-    mock_reset.assert_called_once_with("agent-123")
+    mock_reset.assert_called_once_with(_agent_info().id)
 
 
 def test_an_interrupt_whose_restart_fails_after_a_failed_upgrade_answers_500(client: FlaskClient) -> None:
@@ -3666,7 +3666,7 @@ def test_an_interrupt_whose_restart_fails_after_a_failed_upgrade_answers_500(cli
         return failed_restart
 
     with (
-        patch("imbue.chat.server._find_active_agent", return_value=_agent_info(agent_id="agent-123")),
+        patch("imbue.chat.server._find_active_agent", return_value=_agent_info()),
         patch("imbue.chat.server.run_local_command_modern_version", side_effect=run),
     ):
         response = client.post("/api/chats/agent-123/interrupt", json={"upgrade_agent_files": True})
@@ -3680,7 +3680,7 @@ def test_an_interrupt_keeping_the_queue_and_upgrading_the_files_resends_the_queu
     client: FlaskClient,
 ) -> None:
     fake_watcher = _fake_queue_watcher("first message\nsecond message")
-    runs = _FakeMngrRuns({"claude-agent": _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE"))})
+    runs = _FakeMngrRuns({_agent_info().id: _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE"))})
     with (
         patch("imbue.chat.server._find_active_agent", return_value=_agent_info()),
         patch.object(ChatAppState, "get_or_create_watcher", return_value=fake_watcher),
@@ -3714,7 +3714,7 @@ def test_an_interrupt_not_asked_to_upgrade_the_files_restarts_as_it_always_has(
 
     assert response.status_code == 200
     assert response.get_json() == {"status": "ok"}
-    assert runs.commands == [_RESTART_ARGV]
+    assert runs.commands == [["mngr", "start", agent_id, "--restart", "--no-resume"]]
 
 
 @pytest.mark.parametrize("body", [{"upgrade_agent_files": True}, {"keep_queue": True, "upgrade_agent_files": True}])
@@ -3743,6 +3743,43 @@ def test_an_interrupt_upgrading_the_files_lets_go_of_the_sends_kept_for_resendin
     assert response.status_code == 200
     assert letting_go_during_commands == [True, True]
     assert manager._unrecorded_sends_by_agent.get(agent_info.id, []) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_subcommands"),
+    [
+        (None, ["start"]),
+        ({"keep_queue": True}, ["start"]),
+        ({"upgrade_agent_files": True}, ["upgrade", "start"]),
+        ({"keep_queue": True, "upgrade_agent_files": True}, ["upgrade", "start"]),
+    ],
+)
+def test_an_interrupt_names_the_agent_by_its_id_in_every_mngr_command_of_the_restart(
+    client: FlaskClient, app: Flask, body: dict[str, bool] | None, expected_subcommands: list[str]
+) -> None:
+    """A recurrence may give the chat's name to its next agent while the restart runs; by its id the restart
+    reaches only the agent it was asked about."""
+    agent_id = f"agent-{uuid4().hex}"
+    _register_agent(app, agent_id, "claude-agent", "WAITING")
+    commands: list[list[str]] = []
+
+    def run(**kwargs: Any) -> FinishedProcess:
+        commands.append(list(kwargs["command"]))
+        if kwargs["command"][1] == "upgrade":
+            return _upgrade_run(_upgrade_outcome("agent_upgraded", plan="LEAVE_STOPPED"))
+        return _restart_ok()
+
+    with (
+        patch.object(ChatAppState, "get_or_create_watcher", return_value=_fake_queue_watcher("")),
+        patch("imbue.chat.server.run_local_command_modern_version", side_effect=run),
+    ):
+        response = client.post(f"/api/chats/{agent_id}/interrupt", json=body)
+
+    assert response.status_code == 200
+    assert [command[1] for command in commands] == expected_subcommands
+    assert [command[2] for command in commands] == [agent_id] * len(expected_subcommands)
+    for command in commands:
+        assert_mngr_argv_valid(command)
 
 
 class _TestClientHttp(update_runtime.HttpClient):
@@ -3808,7 +3845,7 @@ def test_update_selfs_agent_restarts_restart_only_the_idle_chats_this_app_lists(
     )
     assert report["failed"] == []
     assert mock_run.call_count == 1
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "Chat-idle", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", idle, "--restart", "--no-resume"]
 
 
 def test_update_selfs_restart_of_out_of_date_chats_brings_each_back_on_the_files_this_apps_mngr_writes(
@@ -3837,9 +3874,9 @@ def test_update_selfs_restart_of_out_of_date_chats_brings_each_back_on_the_files
 
     runs = _FakeMngrRuns(
         {
-            "Chat-stale": _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE")),
-            "Chat-failing": _upgrade_run(_upgrade_outcome("agent_failed", step="SWAP", error_message="disk full"), 1),
-            "Chat-pi": _upgrade_run(
+            stale: _upgrade_run(_upgrade_outcome("agent_upgraded", plan="RESTART_IDLE")),
+            failing: _upgrade_run(_upgrade_outcome("agent_failed", step="SWAP", error_message="disk full"), 1),
+            pi: _upgrade_run(
                 _upgrade_outcome("agent_skipped", kind="UNSUPPORTED", detail="agent type 'pi' has no upgrade support"),
                 9,
             ),
@@ -3863,11 +3900,11 @@ def test_update_selfs_restart_of_out_of_date_chats_brings_each_back_on_the_files
     assert report["own_chat_out_of_date"] is True
     assert sorted(runs.commands) == sorted(
         [
-            ["mngr", "upgrade", "Chat-stale", "--force", "--format", "jsonl"],
-            ["mngr", "upgrade", "Chat-failing", "--force", "--format", "jsonl"],
-            ["mngr", "start", "Chat-failing", "--restart", "--no-resume"],
-            ["mngr", "upgrade", "Chat-pi", "--force", "--format", "jsonl"],
-            ["mngr", "start", "Chat-pi", "--restart", "--no-resume"],
+            ["mngr", "upgrade", stale, "--force", "--format", "jsonl"],
+            ["mngr", "upgrade", failing, "--force", "--format", "jsonl"],
+            ["mngr", "start", failing, "--restart", "--no-resume"],
+            ["mngr", "upgrade", pi, "--force", "--format", "jsonl"],
+            ["mngr", "start", pi, "--restart", "--no-resume"],
         ]
     )
 
@@ -4166,7 +4203,7 @@ def test_drain_to_composer_claude_nonempty_queue_delegates_to_base_restart(
 
     assert response.status_code == 200
     assert response.get_json()["block"] == "edit me before sending"
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_info.id, "--restart", "--no-resume"]
     # The block is handed back, never sent.
     mock_send.assert_not_called()
     assert fake_watcher.clear_calls == [True]
@@ -4338,7 +4375,7 @@ def test_drain_to_composer_pi_falls_back_to_restart_when_a_send_is_in_flight(
     # message rides the block instead of dying silently with the SIGKILL.
     assert response.get_json()["block"] == "bring me back to edit\na message still sending"
     # The hammer fell: a restart ran, and NO native sentinel was written.
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "pi-agent", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_info.id, "--restart", "--no-resume"]
     assert not (tmp_path / "pi_inbox").exists()
     assert fake_watcher.clear_calls == [True]
 
@@ -4369,7 +4406,7 @@ def test_drain_to_composer_claude_falls_back_to_restart_when_a_send_is_in_flight
     assert response.status_code == 200
     assert response.get_json()["block"] == ""
     # The hammer fell: a restart ran, and NO chord was delivered.
-    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", "claude-agent", "--restart", "--no-resume"]
+    assert mock_run.call_args.kwargs["command"] == ["mngr", "start", agent_id, "--restart", "--no-resume"]
     assert messenger.pressed == []
     assert fake_watcher.clear_calls == [True]
 
@@ -6719,7 +6756,7 @@ def test_an_interrupt_waits_out_a_landed_handoffs_deliveries_and_then_stops_the_
         manager.refresh_chat_records()
         interrupter.join(timeout=10.0)
     assert answers == [200]
-    assert run.call_args.kwargs["command"][:3] == ["mngr", "start", "Chat-1"]
+    assert run.call_args.kwargs["command"][:3] == ["mngr", "start", successor]
 
 
 def test_a_converging_chat_holds_sends_answers_409_to_the_verbs_and_can_be_cancelled(tmp_path: Path) -> None:
