@@ -1927,8 +1927,8 @@ def _write_recurrence_dispatch(staged: StagedUpdateWorkspace, chat_id: str) -> N
 def test_two_records_are_of_one_recurrence_by_their_ids_only_when_both_carry_one(
     one: str, other: str, expected: bool | None
 ) -> None:
-    """Spec section 12.2: ids decide by equality when both sides carry one; a pair of which one side carries none
-    is left to the caller's match by the chat's name."""
+    """Ids decide by equality when both sides carry one; a pair of which one side carries none is left to the caller's
+    match by the chat's name."""
     assert dispatcher.is_same_recurrence(one, other) is expected
 
 
@@ -2218,9 +2218,7 @@ def test_a_converging_updates_chat_reads_as_an_update_in_flight(
 
 
 _TEMPLATE_ROOT = Path(__file__).resolve().parents[5]
-# The chat app's own bounds on answering a recurrence call, each as (its file, its name): the messenger's retries while
-# the chat app is not ready, the previous agent's stop, the next agent's create, and the wait for it to take the
-# opening message.
+# The chat app's own bounds on answering a recurrence call, each as (its file, its name).
 _CHAT_APP_RECURRENCE_ANSWER_BOUNDS = (
     (
         "system/scripts/workspace_bare_scripts/message_chat.py",
@@ -2236,7 +2234,7 @@ def _top_level_number(relative_path: str, name: str) -> float:
     """The number a file of the template assigns to ``name`` at its top level, read from its source.
 
     Read, not imported: this library is stdlib-only and its tests import nothing of the chat app. A name that is
-    gone, or no longer a plain number, fails the test that reads it rather than letting it pass.
+    gone, or is not a plain number, fails the test that reads it.
     """
     module = ast.parse((_TEMPLATE_ROOT / relative_path).read_text())
     for statement in module.body:

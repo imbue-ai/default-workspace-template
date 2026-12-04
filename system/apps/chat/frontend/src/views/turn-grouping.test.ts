@@ -1424,8 +1424,8 @@ describe("carryover", () => {
     expect(carried[0].events.map((e) => e.event_id)).toEqual(["a-w2"]);
   });
 
-  // A recurrence starts fresh (spec 7.3): a step the previous recurrence left in progress is not its successor's, even
-  // once the successor works.
+  // A recurrence starts fresh: a step the previous recurrence left in progress is not its successor's, even once the
+  // successor works.
   it("carries no step into another recurrence, and still carries one over a switch inside a recurrence", () => {
     const start = { recurrence: 2, started_at: "2026-12-01T09:00:00+00:00" };
     const freshStart = agentSwitch("t3", "sw1", "claude", "claude", null, true);
@@ -1491,8 +1491,8 @@ describe("pending roster", () => {
     expect(stepItems(sections[1].items).map((s) => s.ticket_id)).toEqual(["cod-step-later"]);
   });
 
-  // Each recurrence has its own steps (spec 7.3): those an earlier recurrence created and never started are no
-  // longer pending at the chat's tail.
+  // Each recurrence has its own steps: those an earlier recurrence created and never started are no longer pending at
+  // the chat's tail.
   it("lists at the tail only the steps created since the last recurrence began, and every one without one", () => {
     const freshStart = agentSwitch("t3", "sw1", "claude", "claude", null, true);
     const transcript = (switchEvent: AgentSwitchEvent): TranscriptEvent[] => [

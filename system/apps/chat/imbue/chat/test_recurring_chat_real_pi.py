@@ -1,5 +1,5 @@
 """Two recurrences of a recurring chat in a row, each one's agent a real pi that mngr creates, the second opened by a
-skill command as a routine's run is (spec sections 5.2 and 15.2).
+skill command as a routine's run is.
 
 An account on the ``api-key`` lane runs on pi, so the chat app's own route creates and replaces pi agents through a
 real ``mngr`` on a private tmux server, under an isolated host dir. Only the model is a stand-in: pi's Anthropic

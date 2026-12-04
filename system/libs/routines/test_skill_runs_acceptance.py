@@ -1,4 +1,4 @@
-"""A skill routine's run, twice, against the chat app's real process and a real Claude harness (spec 15.2).
+"""A skill routine's run, twice, against the chat app's real process and a real Claude harness.
 
 The runner calls the chat app's route as it does in a workspace, through ``HttpChatApp`` and the app registry. The
 chat app is its own process (``imbue.chat.main``), creating and replacing the routine's agents through a real
