@@ -150,6 +150,7 @@ from imbue.chat.chat_recurrences import first_recurrence_answer
 from imbue.chat.chat_recurrences import is_busy_status
 from imbue.chat.chat_recurrences import next_agent_names
 from imbue.chat.chat_recurrences import opening_taken_at
+from imbue.chat.chat_recurrences import record_of_replacement_undone
 from imbue.chat.chat_recurrences import recurrence_of_chat_taken_up
 from imbue.chat.chat_recurrences import repeat_of_a_gone_chats_last_request
 from imbue.chat.chat_recurrences import replacement_handoff_record
@@ -1576,11 +1577,15 @@ def _ended_agents_left_unarchived(
     record: ChatRecord, agents: Mapping[str, AgentStateItem]
 ) -> tuple[tuple[ChatAgentEntry, str, str], ...]:
     """Each agent the record lists as ended that mngr still lists under another name than its archival one, with
-    that name and the title its archival display name is made from, which the agent still carries."""
+    that name and the title its archival display name is made from, which the agent still carries. The last agent
+    of a record that carries a switch is left out: the switch has not appended its next agent, and either finishes
+    the archival itself or undoes the agent's ending."""
     unarchived: list[tuple[ChatAgentEntry, str, str]] = []
     for ended in record.agents:
         state = agents.get(ended.agent_id)
         if ended.ended_at is None or ended.archived_name is None or state is None or state.name == ended.archived_name:
+            continue
+        if record.converging is not None and ended is record.agents[-1]:
             continue
         unarchived.append((ended, ended.archived_name, state.labels.get("display_name") or state.name))
     return tuple(unarchived)
@@ -4650,7 +4655,7 @@ class AgentManager:
         held: tuple[HeldSend, ...] = ()
         if record is not None and record.handoff is not None and record.handoff.handoff_id == undo.handoff_id:
             try:
-                self._write_record_locked(record.with_converging(None))
+                self._write_record_locked(record_of_replacement_undone(record))
             except (ChatRecordError, OSError) as e:
                 _loguru_logger.error(
                     "Recurring chat {}: the undone call could not be cleared off the record: {}", key, e
