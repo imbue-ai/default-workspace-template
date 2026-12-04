@@ -14429,11 +14429,11 @@ def test_a_call_whose_stuck_undo_something_else_closed_is_not_undone_again_and_t
     assert destroy_next not in lines_of_the_call
 
 
-def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_call_archives_that_agent_first(
+def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_call_archives_that_agent_after_its_commit(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 5.2, step 7: once the next agent has taken the opening message the recurrence has started; the
-    archival is finished at the key's next call."""
+    archival is finished by the key's next call, with its work after its own commit."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     archival_rename = f"rename {chat.chat_id} archived-1-"
@@ -14446,6 +14446,7 @@ def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_c
         mngr.stop_refusing("archive")
         lines_before = mngr.lines()
         _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
         lines_of_the_next_call = mngr.lines()[len(lines_before) :]
         previous_after_the_next_call = chat.manager.get_agent_by_id(chat.chat_id)
     finally:
@@ -14454,7 +14455,15 @@ def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_c
     assert answer.answer.recurrence == 2
     assert record.member_agent_ids == (chat.chat_id, answer.answer.agent_id)
     assert previous_after_the_call is not None and "archived_at" not in previous_after_the_call.labels
-    assert lines_of_the_next_call[0].startswith(archival_rename)
+    commits_own_archival = next(
+        index
+        for index, line in enumerate(lines_of_the_next_call)
+        if line.startswith(f"rename {answer.answer.agent_id} archived-2-")
+    )
+    owed_archival = next(
+        index for index, line in enumerate(lines_of_the_next_call) if line.startswith(archival_rename)
+    )
+    assert commits_own_archival < owed_archival
     assert previous_after_the_next_call is not None and "archived_at" in previous_after_the_next_call.labels
 
 
@@ -14812,8 +14821,8 @@ def test_a_key_whose_previous_agents_were_not_archived_takes_its_calls_and_archi
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Spec section 5.2, step 7: an archival a commit could not make is not kept, and holds no call. The key's next
-    call is taken in while the archival still fails, and the call that arrives once mngr archives again first
-    archives every agent the record lists as ended that mngr still lists under another name."""
+    call is taken in while the archival still fails, and the call that arrives once mngr archives again archives,
+    after its commit, every agent the record lists as ended that mngr still lists under another name."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     mngr.refuse("archive", " archived-")
@@ -14824,6 +14833,7 @@ def test_a_key_whose_previous_agents_were_not_archived_takes_its_calls_and_archi
         _wait_until_no_call_holds_the_key(chat.manager)
         mngr.stop_refusing("archive")
         fourth = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
         agents = [
             chat.manager.get_agent_by_id(agent_id)
             for agent_id in (chat.chat_id, second.answer.agent_id, third.answer.agent_id)
@@ -14930,6 +14940,38 @@ def test_a_repeat_answered_from_the_pointer_file_is_answered_while_an_archival_i
 
     assert _started(repeat.result()).answer == started.answer
     assert lines_of_the_repeat == []
+
+
+def test_a_call_whose_key_owes_an_archival_is_answered_while_it_is_slow_and_archives_with_its_work_after_the_commit(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, steps 7 and 8: the call that holds the key archives the agents its chat ended that an
+    earlier commit could not archive, with its work after the commit, so an archival that is slow delays no answer:
+    the call is answered at its commit while that archival is still under way, and archives the agent before it lets
+    go of the key."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    archival_rename = f"rename {chat.chat_id} archived-1-"
+    mngr.refuse("archive", archival_rename)
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        _wait_until_no_call_holds_the_key(chat.manager)
+        mngr.stop_refusing("archive")
+        mngr.hold("archive", archival_rename)
+        try:
+            following = pool.submit(chat.manager.new_recurrence, _DIGEST_KEY, _digest_call())
+            wait_until_true(following.done, 8, "an answer to the call while its key's owed archival is slow")
+        finally:
+            mngr.release("archive")
+        _wait_until_no_call_holds_the_key(chat.manager)
+        previous = chat.manager.get_agent_by_id(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert _started(following.result()).answer.recurrence == 3
+    assert previous is not None and "archived_at" in previous.labels
 
 
 def test_a_recurrence_whose_rename_aside_fails_still_renames_the_previous_agent_back(

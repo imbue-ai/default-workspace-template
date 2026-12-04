@@ -4897,10 +4897,15 @@ class AgentManager:
     def _run_replacement(self, replacement: RecurrenceReplacement, answer: Future[RecurrenceAnswer]) -> None:
         """Run a call that replaces its chat's agent, then let go of its key: the call holds the key until its work
         after the commit has returned (spec section 5.2, step 8), although it answers at the commit. As the key's
-        owner, it first archives the agents its chat ended that earlier commits could not archive, so that no other
-        call renames them beside it or waits on their archival."""
-        self._archive_ended_agents_of_key(replacement.key)
+        owner, it then archives the agents its chat ended that a commit could not archive, so that no other call
+        renames them beside it, and no answer waits on their archival. A call that ended without a commit let go of
+        the key at its ending, and archives nothing."""
         self._recurrence_runner().replace_chat_agent(replacement)
+        with self._lock:
+            running = self._recurrence_calls_by_key.get(replacement.key)
+            is_key_held = running is not None and running.answer is answer
+        if is_key_held:
+            self._archive_ended_agents_of_key(replacement.key)
         self._let_go_of_recurrence_call(replacement.key, answer)
 
     def _let_go_of_recurrence_call(self, key: RecurringChatKey, answer: Future[RecurrenceAnswer]) -> None:
