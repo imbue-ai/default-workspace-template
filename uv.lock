@@ -47,6 +47,7 @@ members = [
     "files-app",
     "getting-started",
     "github-sync",
+    "history-sweep",
     "host-backup",
     "latchkey-access",
     "launch-custom-agent-skill",
@@ -308,6 +309,7 @@ source = { editable = "system/libs/app_manifest" }
 dependencies = [
     { name = "app-registration" },
     { name = "click" },
+    { name = "disk-headroom" },
     { name = "flask" },
     { name = "imbue-common" },
     { name = "loguru" },
@@ -325,6 +327,7 @@ dev = [
 requires-dist = [
     { name = "app-registration", editable = "system/libs/app_registration" },
     { name = "click", specifier = ">=8.1" },
+    { name = "disk-headroom", editable = "system/libs/disk_headroom" },
     { name = "flask", specifier = ">=3.0" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=db0cb38fd6c9c41c57bb18d6da2906d0bdf92bfb" },
     { name = "loguru", specifier = ">=0.7" },
@@ -725,6 +728,7 @@ dependencies = [
     { name = "app-manifest" },
     { name = "chat-background-tasks" },
     { name = "concurrency-group" },
+    { name = "disk-headroom" },
     { name = "flask" },
     { name = "flask-sock" },
     { name = "httpx" },
@@ -779,6 +783,7 @@ requires-dist = [
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=db0cb38fd6c9c41c57bb18d6da2906d0bdf92bfb" },
+    { name = "disk-headroom", editable = "system/libs/disk_headroom" },
     { name = "flask", specifier = ">=3.0" },
     { name = "flask-sock", specifier = ">=0.7" },
     { name = "httpx", specifier = ">=0.27" },
@@ -1053,6 +1058,7 @@ dependencies = [
     { name = "files-app" },
     { name = "getting-started" },
     { name = "github-sync" },
+    { name = "history-sweep" },
     { name = "host-backup" },
     { name = "imbue-common" },
     { name = "litellm" },
@@ -1107,6 +1113,7 @@ requires-dist = [
     { name = "files-app", editable = "system/apps/files" },
     { name = "getting-started", editable = "system/apps/getting_started" },
     { name = "github-sync", editable = "system/libs/github_sync" },
+    { name = "history-sweep", editable = "system/libs/history_sweep" },
     { name = "host-backup", editable = "system/services/host_backup" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=db0cb38fd6c9c41c57bb18d6da2906d0bdf92bfb" },
     { name = "litellm", specifier = ">=1.88.1" },
@@ -1814,6 +1821,33 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/e9/f8/68b01c5c2edb56ac9a67b3d076ffddcb90867abaee923923eb34e7a14e76/hf_xet-1.5.2-cp38-abi3-win_amd64.whl", hash = "sha256:ecf63d1cb69a9a7319910f8f83fcf9b46e7a32dfcf4b8f8eeddb55f647306e65", size = 3988373, upload-time = "2026-07-16T17:29:53.395Z" },
     { url = "https://files.pythonhosted.org/packages/39/c6/988383e9dc17294d536fcbcd6fd16eed882e411ad16c954984a53e47b09c/hf_xet-1.5.2-cp38-abi3-win_arm64.whl", hash = "sha256:1da28519496eb7c8094c11e4d25509b4a468457a0302d58136099db2fd9a671d", size = 3816957, upload-time = "2026-07-16T17:29:54.991Z" },
 ]
+
+[[package]]
+name = "history-sweep"
+version = "0.1.0"
+source = { editable = "system/libs/history_sweep" }
+dependencies = [
+    { name = "click" },
+    { name = "imbue-common" },
+    { name = "imbue-mngr" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=db0cb38fd6c9c41c57bb18d6da2906d0bdf92bfb" },
+    { name = "imbue-mngr", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr&rev=db0cb38fd6c9c41c57bb18d6da2906d0bdf92bfb" },
+    { name = "pydantic", specifier = ">=2.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==0.0.87" }]
 
 [[package]]
 name = "host-backup"
