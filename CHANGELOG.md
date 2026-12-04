@@ -19,7 +19,18 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: `github-sync` keeps each linked app's private dev repository (`<name>-dev`, created by `app-install link`) current; `github-sync sync-app <name>` does it for one app without workspace sync, and `github-sync status` reports each app's state.
 - Added: Getting Started's catalog lists published apps (`app:<name>` shelf entries and an "All apps" row) with "Add to this workspace" and "Create a new workspace with this"; `catalog/new-tab-templates.json` gains `apps`.
 - Added: Routines can live inside an app (`system/apps/<package>/routines/`, `routines add --app`); such a routine can only be rescheduled or toggled, and the Routines app names its app and offers "Back to the app's schedule" (`DELETE /api/routines/<id>/schedule`).
-- Added: `POST /api/chats/seed` takes `first_message`, sent as the user's first message once the chat's agent launches; a workspace created from an app is seeded with `/install-app <url>`.
+- Added: The shell serves workspace routes (`/api/workspace/...`) for status, sharing, profile, timezone, updates and update settings, backups, suggestions, apps, wallpaper and `chats/<chat id>/message`, replacing commands the Imbue Studio desktop ran inside the workspace; `workspace_routes_api.json` describes them, with released copies frozen under `workspace_routes_api_frozen/`.
+- Added: A workspace arms its own updates (new `workspace_update_control` library): the `update-self-dispatch` cron line is written at every boot, update settings are stored by `PUT /api/workspace/update/settings`, the dispatcher arms the release channel's version within the owner's hours, and `GET /api/workspace/update` answers a derived state (`activity`, `run`, `schedule`, `allowed_actions`, ...).
+- Added: A workspace sets up its own backups: the supervised `backup-setup` program (`workspace_backup_setup`) creates the repository and `restic.env` for the destination named by `PUT /api/workspace/backups/destination`, and new backup routes (`workspace_backups`) show run status, start a backup, set the interval, list snapshots and download one as a zip.
+- Added: `$MNGR_HOST_DIR/initial_data.json` (new `workspace_initial_data` library), applied at boot by `apply-initial-data`, sets a new workspace's profile, timezone, update settings and backup destination, each part at most once.
+- Added: `POST /api/chats/first-chat-handover` and `app-install install --hand-over-to-first-chat` hand an app installed at workspace creation over to the workspace's first chat, with `/install-app <url>` as its first message.
+- Added: Hosted web client support: the share gateway admits its page to the workspace routes and `/_agent/...` (`is_from_web_client`, `install_request_guard_with_web_client_routes`), the boot registers an owner-only `machine` origin (now a reserved app name) for the doorway, and provider sign-in in a browser opens the provider's page in a new tab.
+- Added: `system/libs/auth_sandbox`, the sign-in sandbox the web client uses to sign a workspace in to a service through a streamed browser, including the Spotify, Garmin Connect and Strava latchkey plugins; the Screen gains a gate mode for it.
+- Added: `update-self` asks the workspace's machine to install the doorway version named in the new `system/config/doorway.toml` before applying (`update_self.py update-machine`), and stops the update if the machine doesn't take it.
+- Added: After an update or rollback, `update-self` runs `mngr upgrade` on stopped agents and has restarted chats' mngr-written files rewritten (the chat interrupt route's `upgrade_agent_files`); `upgrade_agents = false` in the new `system/config/updates.toml` turns this off.
+- Added: Images a Codex agent generates show in the chat and open full size with a download button.
+- Added: The Screen ends `playwright-cli` sessions that were replaced, whose browser stopped, or idle for 30 minutes, and `screen.browser_session.driven_browser` gives scripts a session that is cleaned up on exit; the phone bar gains a text field and a Paste button.
+- Added: `update_self.py retired-names --base <ref> --target <ref>` lists commands and skills an update removes or renames, and the update worker rewrites or reports the user's creations that use them.
 
 ### Changed
 
@@ -29,7 +40,6 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: A message sent to a chat from outside it (launcher, Getting Started tile, `workspace-layout open chat --launch`) while its first agent is starting is delivered to that agent instead of being left unsent in the composer.
 - Changed: `submit-upstream-changes` adds the changelog entry CI requires and waits for green CI before reporting the PR ready.
 - Changed: Claude chats tell progress updates from reasoning with mngr_claude's common-transcript rule, matching `mngr transcript`.
-- Changed: Latchkey is bumped to 3.26.0 (was 3.22.1).
 - Changed: The `datalib` skill covers a workspace's first datalib use and checking a synced copy is complete before answering from it, deferring per-source details to `datalib-step help agent` and `datalib-step help <type>`.
 - Changed: The `datalib` skill and the Datalib app use `data/.mirrored-data` as the data root (was `data/.skills/datalib/Default`); the libraries folder and the launcher's move of old stores into `Default` are gone.
 - Changed: The first run's provider page opens its dialogs as white cards like Imbue Studio's first-run sign-in, has a smaller Next button, and leaving it (Next or Skip) focuses the chat's message box.
@@ -38,6 +48,28 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: `AGENTS.md` and the app skills follow the new app model: build-app links a new app when GitHub sync is on, a skill built for an app is taken into it only when published, and a GitHub request is read as one of an app's own repository, whole-workspace sync or publishing, never turning one on for another.
 - Changed: An invalid user id or participant key raises the SDK's `InvalidIdentityValueError` (re-exported from `workspace_layout.errors`) instead of `InvalidLayoutValueError`.
 - Changed: The pinned `imbue-common` no longer installs `boto3`, `sentry-sdk` or `cryptography`.
+- Changed: A new workspace opens its own welcome chat at first boot; `POST /api/chats/seed` and `system/scripts/seed_welcome_chat.py` are removed, and a seed's `context` no longer reaches the first agent.
+- Changed: The share gateway serves visiting agents' commands and files itself (`POST /_agent/run`, `/_agent/files/read`, `/_agent/files/write`) and workspace-scope grants no longer add keys to `~/.ssh/authorized_keys`; an old `wsvisit` that signs requests to owner-exec can no longer run commands or touch files and prints a reinstall notice.
+- Changed: `update-self` with no version named updates to the workspace's release-channel version (`data/.state/update-apply/channel-version.json`) instead of asking the desktop app for its version.
+- Changed: Dictation always runs the 8-bit speech model on WebAssembly; the WebGPU path and the `workspace-voice:device` override are removed.
+- Changed: Files draws PDFs itself with PDF.js (`pdfjs-dist` 6.5.438) in a sandboxed frame, with page navigation and zoom; this also fixes PDFs showing a blank page inside Imbue Studio.
+- Changed: Codex and Pi chats keep the agent's reply to a message sent mid-task visible instead of folding it into a progress step.
+- Changed: Opening a chat shows its messages sooner, especially on a remote workspace.
+- Changed: The `system/` frontends build with Vite 8.3.8 (was 6.4.3), bundled by Rolldown and minified by Oxc; the default browser target is now Chrome/Edge 111, Firefox 114 and Safari 16.4.
+- Changed: Latchkey is bumped to 3.30.1 (was 3.22.1) and Claude Code to 2.1.331 (was 2.1.323).
+- Changed: `app-manifest select-tests` no longer has a user app's test run do the shared `system/` npm install and build.
+- Changed: The `crystallize-creation` skill tells the chat agent to offer a reusable version of work it just did by hand when the user will do it again.
+- Changed: The shell keeps a client per person signed in on a browser rather than per browser, so switching accounts in one browser no longer lands someone on another person's desktop or shares their window layout; `POST /api/browsers/<browser_id>/arrive` replaces `POST /api/clients/<client_id>/arrive` and returns `client_id`, `GET /api/browsers/<browser_id>/client` is new, and `ClientIdentity` gains `getBrowserId`.
+- Changed: The `agentic-browser-fleet` command is renamed `browser` and its skill `use-browser`, with no alias (`uv run --no-sync browser <verb>`); browser nudges are wrapped in `<use-browser>`, and the chat still shows old `<agentic-browser-fleet>` nudges as a chip.
+- Changed: New Codex agents load only the plugins enabled in `[agent_types.codex]`, no longer the signed-in ChatGPT account's plugins or Codex's built-in skills.
+- Changed: Major restructure of `update-self`: SKILL.md is a short checklist with detail in references (`update-self-worker.md` becomes `references/worker.md` plus `references/worker/`); its worker now checks the workspace's own package locks on a clean pull, reports a test that fails without the merge as pre-existing instead of holding `done`, and cleans its worktree before reporting.
+- Changed: Major restructure of `crystallize-creation`, `update-creation`, `heal-creation`, `harden-worker`, `launch-task`, `fetch-process-show` and their shared references: new `.agents/shared/references/harden-lead.md`, `lead-proxy.md` and `harden-contention.md` split into cores plus subdirectories, and `interactive-delivery.md` deleted.
+- Changed: mngr is pinned to a public export of its main branch (`b47ff9d`), which carries the `start_agent_for_delivery` the chat app's sends now call and the `stream_snapshot` reading of only the reply Claude is still writing.
+
+### Removed
+
+- Removed: The in-workspace owner-exec daemon (`owner-exec.conf`, `run_owner_exec.sh`, `install_owner_exec.sh`) and `system/scripts/provision_backups.py`; `setup_system.sh` and the boot clean up the old binary and the `owner-exec`/`vm-exec` registry rows.
+- Removed: `reconcile_authorized_keys` and related helpers from `share_grants.agent_grants`.
 
 ### Fixed
 
@@ -48,10 +80,27 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: Maximizing, fullscreening or restoring a window no longer leaves its size menu open over the moved window's controls.
 - Fixed: `use-template` and `update-installed-template` merge the fetched commit by hash, so the scratch-worktree merge no longer fails on an unknown `FETCH_HEAD`.
 - Fixed: `tk ls`, `tk list`, `tk edit` and `tk query` no longer fail with `Unknown command`: the build and the `ensure_tk_on_path.sh` SessionStart hook now put tk's plugins on PATH, repairing existing workspaces too.
+- Fixed: Codex agents read all of `AGENTS.md`: `project_doc_max_bytes` is raised to 65,536, so instructions past the default 32 KB cutoff are no longer dropped.
+- Fixed: An app scrolling content into view no longer shifts the whole desktop out of place.
+- Fixed: A file's page in Files shows its real size on first open instead of "0 bytes".
+- Fixed: A failed GPU load no longer makes every later dictation launch re-download the 251 MB full-precision model.
+- Fixed: A chat owed its window keeps it across a chat app restart (`owed` list in `auto_opened_chats.json`).
+- Fixed: Codex chats no longer leave a finished step unchecked when the agent changed steps alongside other work.
+- Fixed: Moving a chat to another model no longer leaves its previous agent running.
+- Fixed: A chat left on screen (for example on a sleeping laptop) no longer counts as in use for memory shedding; only messages, key or pointer presses and turns do.
+- Fixed: `render_grants` quotes per-app scope names outside ASCII letters, digits, `-` and `_`, which used to produce an invalid grants file.
+- Fixed: The roster no longer lists the owner a second time as an invited address.
+- Fixed: A Claude chat no longer shows an earlier reply, or a pending tool call such as `Skill(name)`, as the current step's narration; the streaming preview now shows only a reply Claude is still writing.
+- Fixed: Sending to a Codex chat whose agent was shed for memory relaunches it instead of failing with 503 until restarted by hand.
+- Fixed: Claude chats idle over 30 days no longer lose their history: each account's `settings.json` gets `cleanupPeriodDays = 3650` unless set, and a chat whose history is already gone says so (`history_missing`) instead of opening blank.
+- Fixed: Opening a chat whose Claude session file is missing no longer rescans the account's whole `projects/` tree repeatedly, which took 9-18 seconds or timed out on large workspaces.
+- Fixed: `update-self`'s apply reinstalls `system/node_modules` when they lag `package-lock.json`, not only when missing, so a build or rollback no longer fails on a dependency the lockfile added.
+- Fixed: A workspace framed by the hosted web client follows the account the page is signed in as after switching accounts (`imbue_expected_user_id`; `/_health` returns `user_id`), instead of keeping the previous account's session.
 
 ### Security
 
 - Security: A new GitHub repository (published template, published app or dev repository) is used only after GitHub confirms the requested visibility.
+- Security: The share gateway refuses minting an invite or revoking a grant with a session cookie from another origin's page.
 
 ## [minds-v0.10.8] - 2026-11-30
 
