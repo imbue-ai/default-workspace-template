@@ -12259,6 +12259,40 @@ def test_a_pointer_file_this_build_cannot_read_refuses_every_call_as_unavailable
     assert not argv_log.exists()
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param('{"version": 2, "chats": {}}', id="a newer version"),
+        pytest.param("{not json", id="cannot be parsed"),
+    ],
+)
+def test_a_pointer_file_this_build_cannot_read_leaves_every_chat_an_ordinary_one_and_is_never_written(
+    payload: str, broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no file to read, no chat is recurring: whatever asks which chats a key points at is answered that none
+    is, the two routes that name a key are refused, and the file is left as it was."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    path = tmp_path / RECURRING_CHATS_FILENAME
+    path.write_text(payload)
+    manager, _store = _recurrence_manager(
+        broadcaster, tmp_path, monkeypatch, mngr_binary, store=UnguardedFileRecurringChatsStore(path=path)
+    )
+    try:
+        idle_recurring_chat_ids = manager.list_idle_recurring_chat_ids()
+        is_answer_dropped = manager.drop_late_answer(ChatId(f"agent-{uuid4().hex}"), _permission_answer("request-1"))
+        main_chat_id = manager.get_main_chat_id()
+        current = manager.current_recurrence(_DIGEST_KEY)
+        removal = manager.remove_recurring_chat_key(_DIGEST_KEY)
+    finally:
+        manager.stop()
+
+    assert (idle_recurring_chat_ids, is_answer_dropped, main_chat_id) == ([], False, None)
+    refusals = [answer for answer in (current, removal) if isinstance(answer, RecurrenceRefused)]
+    assert [refusal.reason for refusal in refusals] == [RecurrenceRefusalReason.UNAVAILABLE] * 2
+    assert path.read_text() == payload
+    assert not argv_log.exists()
+
+
 def test_a_pointer_file_that_cannot_be_written_refuses_the_call_as_unavailable_and_nothing_runs(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
