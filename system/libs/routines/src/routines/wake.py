@@ -29,7 +29,7 @@ from routines.primitives import RunWarning
 POLL_PAUSE_SECONDS: Final[float] = 1.0
 # A chat that neither works nor answers this long after the recurrence started never started; one that worked
 # and has been idle this long with no answer has nothing to say; a chat the app does not list yet this long after
-# the call created it is gone rather than still being registered.
+# the call started it is gone rather than still being registered.
 START_DEADLINE: Final[timedelta] = timedelta(seconds=60)
 # How long the chat app may go unreachable mid-turn before the run is given up as failed.
 CHAT_APP_OUTAGE_GRACE: Final[timedelta] = timedelta(minutes=2)
@@ -82,7 +82,6 @@ def _wait_for_turn(
     chat_app: ChatAppInterface,
     clock: ClockInterface,
     chat_id: str,
-    is_fresh_chat: bool,
     cursor: str | None,
     deadline: datetime,
     warnings: tuple[RunWarning, ...],
@@ -111,8 +110,9 @@ def _wait_for_turn(
             now = clock.now()
             continue
         unreachable_since = None
-        if status is None and is_fresh_chat and now - wait_began_at <= START_DEADLINE:
-            # The chat app lists a just-created agent once its follower has seen it.
+        if status is None and now - wait_began_at <= START_DEADLINE:
+            # The chat app lists a chat's new agent once its follower has seen it, and may answer a repeat of the
+            # call that started it before then.
             clock.pause(POLL_PAUSE_SECONDS)
             now = clock.now()
             continue
@@ -181,7 +181,6 @@ def _wait_for_started_turn(
             chat_app,
             clock,
             started.chat_id,
-            started.is_chat_created,
             started.opening_event_id,
             deadline,
             warnings,

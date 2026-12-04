@@ -303,6 +303,19 @@ def test_a_fresh_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: Scripte
     assert outcome.summary == "Done."
 
 
+def test_a_replaced_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: ScriptedChatApp, clock: FakeClock) -> None:
+    """A repeat of a call that started is answered from what the chat app stored, while its own view may not yet
+    track the agent mngr lists for the chat: the chat app does not list the chat for that moment."""
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.script("agent-1", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+    chat_app.unlisted_polls_by_chat["agent-1"] = 2
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert outcome.summary == "Done."
+
+
 def test_a_fresh_chat_still_unlisted_after_the_start_grace_is_a_failed_run(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
