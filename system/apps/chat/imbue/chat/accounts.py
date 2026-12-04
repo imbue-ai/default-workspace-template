@@ -37,8 +37,15 @@ from datetime import timezone
 from pathlib import Path
 from typing import Final
 
+from ai_integration import account_index
+from ai_integration.account_index import ACCOUNTS_RELATIVE_PATH
+from ai_integration.account_index import Account
+from ai_integration.account_index import AccountIndex
+from ai_integration.account_index import INDEX_FILENAME
+from ai_integration.account_index import INDEX_VERSION
+from ai_integration.account_index import UnreadableAccountIndexError
+from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
-from pydantic import ValidationError
 
 from imbue.chat.create_defaults import CreateDefaults
 from imbue.chat.create_defaults import create_defaults_path
@@ -53,19 +60,9 @@ from imbue.mngr.utils.file_utils import atomic_write
 
 logger = _loguru_logger
 
-# Bumped when the on-disk shape changes. Code that finds a higher version than it knows
-# should refuse rather than guess -- without this there is no way for an older build (a
-# revert, a rolled-back workspace) to tell "no accounts yet" from "accounts it cannot read".
-# A version-1 index has no `default_account`.
-INDEX_VERSION: Final = 2
-
-_INDEX_FILENAME: Final = "index.json"
 # When the account last finished a sign-in, kept in the account's folder rather than the index so
 # the index's shape (and an older build's reading of it) is unchanged.
 SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
-_ACCOUNTS_RELATIVE_PATH: Final = (".minds", "accounts")
-
-_ACCOUNTS_ROOT_ENV_VAR: Final = "MINDS_ACCOUNTS_ROOT"
 
 _INDEX_THREAD_LOCK = threading.Lock()
 _LOCK_FILENAME: Final = "index.lock"
@@ -104,43 +101,6 @@ class UnknownAccountError(AccountError):
     """An id names no account in the index: it was signed out (deleted), or never existed."""
 
 
-class Account(FrozenModel):
-    """One signed-in provider account.
-
-    `id` IS the folder name. Deriving it from the lane and a sequence number would put
-    identity back on disk -- and would force a choice, on delete, between renumbering every
-    stored reference and leaving gaps. A random id makes delete "drop the row and remove the
-    folder" and nothing else.
-    """
-
-    id: str
-    # Which (AI provider + harness) pairing this account signs into. Immutable: re-signing
-    # into a folder may change *which* account it holds, never which harness runs it.
-    lane: str
-    # 1-based, per lane, for display only. Never reused -- see `_next_seq`.
-    seq: int
-    # The provider noun shown to the user. Equal to the lane's provider name except on the
-    # bring-your-own-key lane, where it is the key provider the user picked, so two keys
-    # read "OpenRouter (Pi)" and "Groq (Pi)" rather than "API key (Pi)" and "API key (Pi) 2".
-    display: str
-    # What the user renamed this account to, or "" for the provider's own name. Kept separate
-    # from `display` rather than overwriting it: the harness still has to be able to say which
-    # provider a folder actually holds, and a row called "work" no longer could.
-    name: str = ""
-
-
-class AccountIndex(FrozenModel):
-    version: int = INDEX_VERSION
-    accounts: tuple[Account, ...] = ()
-    # The account a new chat uses when none is named and nothing is pinned. Updated on every
-    # chat create.
-    mru: str | None = None
-    # The account pinned as the one a new chat launches on; None falls back to the mru. The
-    # user sets it, and so does the first sign-in of a first run (`commit_account`); no later
-    # sign-in and no launch moves it.
-    default_account: str | None = None
-
-
 def accounts_root(home: Path | None = None) -> Path:
     """Where account folders live. Never under /tmp -- codex refuses a home there.
 
@@ -150,11 +110,8 @@ def accounts_root(home: Path | None = None) -> Path:
     writes into the developer's own store -- which is not a hypothetical, it happened.
     """
     if home is not None:
-        return home.joinpath(*_ACCOUNTS_RELATIVE_PATH)
-    override = os.environ.get(_ACCOUNTS_ROOT_ENV_VAR, "").strip()
-    if override:
-        return Path(override)
-    return Path.home().joinpath(*_ACCOUNTS_RELATIVE_PATH)
+        return home.joinpath(*ACCOUNTS_RELATIVE_PATH)
+    return account_index.accounts_root()
 
 
 def account_dir(account_id: str, home: Path | None = None) -> Path:
@@ -175,40 +132,19 @@ def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
 
 
 def index_path(home: Path | None = None) -> Path:
-    return accounts_root(home) / _INDEX_FILENAME
+    return accounts_root(home) / INDEX_FILENAME
 
 
 def read_index(home: Path | None = None) -> AccountIndex:
-    """Read the index, treating absence as empty and refusing a future version."""
-    path = index_path(home)
-    if not path.exists():
-        return AccountIndex()
+    """Read the index, treating absence as empty and refusing a future version.
+
+    An index that cannot be read whole raises ``AccountError``, the error boot degrades on; any
+    other error would restart the chat forever with no UI from which to remove the account.
+    """
     try:
-        payload = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as e:
-        raise AccountError(f"account index at {path} is unreadable: {e}") from e
-    if not isinstance(payload, dict):
-        raise AccountError(f"account index at {path} is not an object: {type(payload).__name__}")
-    version = payload.get("version", 0)
-    # `.get`'s default only covers an ABSENT key, so `{"version": null}` yields None and
-    # `None > int` raises TypeError -- which boot does not catch (it catches AccountError), so
-    # supervisord restarts forever. A string version does the same. Validated before comparing.
-    if not isinstance(version, int) or isinstance(version, bool):
-        raise AccountError(f"account index at {path} has a non-numeric version: {version!r}")
-    if version > INDEX_VERSION:
-        raise AccountError(
-            f"account index at {path} is version {version}, but this build understands "
-            f"{INDEX_VERSION}. Refusing to read it rather than silently dropping accounts."
-        )
-    try:
-        return AccountIndex.model_validate(payload)
-    except ValidationError as e:
-        # `FrozenModel` forbids extra keys, so an index written by a build that added a field
-        # without bumping INDEX_VERSION lands here -- the exact case the version field exists
-        # to catch. Raised as AccountError because that is what boot degrades on; a bare
-        # ValidationError escapes the guard and supervisord restarts forever with no UI, and
-        # therefore no way to delete the offending account.
-        raise AccountError(f"account index at {path} is not readable: {e}") from e
+        return read_account_index(accounts_root(home))
+    except UnreadableAccountIndexError as e:
+        raise AccountError(str(e)) from e
 
 
 def _write_index(index: AccountIndex, home: Path | None = None) -> None:

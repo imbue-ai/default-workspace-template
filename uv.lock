@@ -750,6 +750,7 @@ name = "chat"
 version = "0.1.0"
 source = { editable = "system/apps/chat" }
 dependencies = [
+    { name = "ai-integration" },
     { name = "app-manifest" },
     { name = "chat-background-tasks" },
     { name = "concurrency-group" },
@@ -804,6 +805,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "ai-integration", editable = "system/libs/ai_integration" },
     { name = "app-manifest", editable = "system/libs/app_manifest" },
     { name = "chat-background-tasks", editable = "system/libs/chat_background_tasks" },
     { name = "concurrency-group", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fconcurrency_group&rev=c4d67f03a230e50890f4dabba4409eb953273792" },

@@ -1460,7 +1460,10 @@ to the chat service log (`/var/log/supervisor/chat-stderr.log`).
 
 Accounts live under `~/.minds/accounts` (`accounts.py`): one folder per
 signed-in provider account plus an index, minted by the sign-in flows
-(`harnesses/auth_flows.py`) the chat page's provider chooser drives. A chat
+(`harnesses/auth_flows.py`) the chat page's provider chooser drives. The
+index's models and its reader are the `ai-integration` library's
+(`ai_integration.account_index`), whose model calls read the same file; the
+chat raises any index that reader refuses as an `AccountError`. A chat
 binds to an account when it is created and moves to another only through a
 switch (a handoff or a rebind, above). A launch that names no account (the
 launcher, a desktop shortcut, `workspace-layout open chat`) goes to the account
