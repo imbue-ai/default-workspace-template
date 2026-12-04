@@ -9389,6 +9389,47 @@ def test_a_recurrence_call_once_an_interrupts_restart_has_ended_is_admitted(
     assert any(line.startswith("create ") for line in mngr.lines())
 
 
+@pytest.mark.parametrize(
+    "held_step",
+    ["stop Morning-digest", "rename {chat_id} recurrence-swap-", "create ", "rename {chat_id} Morning-digest"],
+    ids=["stop", "rename-aside", "create", "undos-rename-back"],
+)
+def test_an_interrupt_while_a_recurrence_replaces_the_chats_agent_is_refused_converging_and_restarts_nothing(
+    signed_in_account: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held_step: str
+) -> None:
+    """From its admission on, the replacement is the switch in flight on the chat's record, so an interrupt can
+    never start the previous agent once the replacement has stopped it. The call here ends at the refused create
+    and is undone."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    mngr.refuse("create", "create ")
+    chat = _keyed_idle_chat(tmp_path, monkeypatch, mngr.binary, signed_in_account)
+    held = held_step.format(chat_id=chat.chat_id)
+    mngr.hold("step", held)
+    call_statuses: list[int] = []
+    caller = ObservableThread(
+        target=lambda: call_statuses.append(
+            chat.client.application.test_client()
+            .post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
+            .status_code
+        ),
+        name="recurrence-caller",
+    )
+    with patch("imbue.chat.server.run_local_command_modern_version", return_value=_restart_ok()) as run:
+        caller.start()
+        try:
+            wait_until_true(lambda: any(held in line for line in mngr.lines()), 10, f"the call's {held!r}")
+            interrupted = chat.client.post(f"/api/chats/{chat.chat_id}/interrupt")
+        finally:
+            mngr.release("step")
+            caller.join(timeout=10)
+            chat.manager.stop()
+
+    assert interrupted.status_code == 409
+    assert interrupted.get_json()["phase"] == "switching"
+    run.assert_not_called()
+    assert call_statuses == [502]
+
+
 # The call's thread ends on the error by design, which pytest would otherwise report as unhandled.
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_a_keys_first_call_whose_wait_raises_an_error_no_step_names_is_answered_500_and_leaves_no_chat(
