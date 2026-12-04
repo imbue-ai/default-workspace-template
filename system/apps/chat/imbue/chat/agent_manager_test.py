@@ -14745,6 +14745,7 @@ def test_a_recurrence_whose_archival_rename_fails_answers_started_and_the_next_c
         answer = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         previous_after_the_call = chat.manager.get_agent_by_id(chat.chat_id)
         record = _wait_until_settled(chat.record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
         mngr.stop_refusing("archive")
         lines_before = mngr.lines()
         _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
@@ -15068,6 +15069,7 @@ def test_a_recurrence_refused_when_its_record_and_then_its_file_restore_cannot_b
         record_store.is_refusing = False
         following = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         _wait_until_settled(record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
         answer_to_the_refused_call = _started(chat.manager.new_recurrence(_DIGEST_KEY, refused_call))
     finally:
         chat.manager.stop()
@@ -15353,6 +15355,7 @@ def test_each_later_call_of_a_key_raises_its_chats_window_again(
     try:
         _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         _flush_once_owed(reactor, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
         _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         _flush_once_owed(reactor, chat.chat_id)
     finally:
@@ -17386,6 +17389,7 @@ def test_with_one_ended_recurrence_kept_the_third_recurrence_prunes_the_first_af
     try:
         second = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         _wait_until_settled(chat.record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
         mngr.hold("prune", "destroy ")
         third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
         _wait_until_logged(mngr, "destroy ")
@@ -17416,6 +17420,7 @@ def test_with_every_recurrence_kept_no_recurrence_is_pruned(
         for _ in range(3):
             _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
             _wait_until_settled(chat.record_store, chat.chat_id)
+            _wait_until_no_call_holds_the_key(chat.manager)
         is_first_tracked = chat.manager.get_agent_by_id(chat.chat_id) is not None
     finally:
         chat.manager.stop()
@@ -17442,6 +17447,7 @@ def test_a_prune_whose_destroy_fails_is_logged_and_fails_nothing(
         )
         is_first_tracked = chat.manager.get_agent_by_id(chat.chat_id) is not None
         _wait_until_settled(chat.record_store, chat.chat_id)
+        _wait_until_no_call_holds_the_key(chat.manager)
         third = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
     finally:
         chat.manager.stop()
@@ -19121,14 +19127,15 @@ def _chat_settled_onto_a_next_agent_mngr_no_longer_lists(
 
 
 def _wait_until_no_call_holds_the_key(manager: AgentManager) -> None:
-    """Wait for the settle to let go of the key, which it does after the pointer file is written: until then a GET
-    leaves the key to the settle, and answers from the entry."""
+    """Wait until no call or settle holds the key. A call holds it until its work after the commit has returned, and a
+    settle until it has written the pointer file and done that work: until then another call is refused
+    ``converging``, and a GET leaves the key to the settle, and answers from the entry."""
 
     def is_key_free() -> bool:
         with manager._lock:
             return _DIGEST_KEY not in manager._recurrence_calls_by_key
 
-    wait_until_true(is_key_free, 8, "the settle to let go of the key")
+    wait_until_true(is_key_free, 8, "every call and settle to let go of the key")
 
 
 def test_a_call_after_a_restart_left_the_key_on_a_next_agent_mngr_no_longer_lists_finds_the_chat_gone(

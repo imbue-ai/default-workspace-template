@@ -661,10 +661,14 @@ rejected as delivered too. The call waits for that turn for
 `OPENING_ACCEPTANCE_SECONDS` (two minutes) after the delivery
 (`chat_recurrences.py`), and once it shows, the call commits: the previous
 agent gets its archival name and labels, the record gains the next agent, and
-the key's count goes up. The recurrence began at the time the harness wrote on
-that turn, or, for a turn that carries none, when the chat app read the
-transcript and found the turn (the call's look while it waits, or the settle's
-read after a restart), which the record's entry, the key's `started_at` and the
+the key's count goes up. An archival mngr refuses holds nothing: the commit
+goes on, and the agent, which the record now lists as ended, is archived under
+the record's archival name when the key's next call arrives, before it is taken
+in, or at the app's next start; a failure there is logged and stops nothing.
+The recurrence began at the time the harness wrote on that turn, or, for a
+turn that carries none, when the chat app read the transcript and found the
+turn (the call's look while it waits, or the settle's read after a restart),
+which the record's entry, the key's `started_at` and the
 divider all carry, also for a commit finished after a restart. A key's first call
 writes no record, since a chat of one agent has none: it keeps that time as the
 key's `started_at`, and the record the chat gets at its first switch begins its
@@ -677,7 +681,9 @@ null for recurrence 1, whose reader starts at the transcript's beginning),
 except one that is wholly a background task's report, which belongs to the
 previous recurrence and is dropped; the chat's window is raised (below); the
 workers of the chat's archived agents are stopped; and old recurrences are
-pruned. None of these can fail the call.
+pruned. None of these can fail the call, and the call holds the key until they
+have returned: another call arriving meanwhile is refused `converging`, and a
+repeat gets the answer already given.
 
 A call is refused before anything is touched (`409`, `refused`, with a `reason`
 and a `detail`): `room` for a chat switched into a room; `converging` for a
@@ -695,15 +701,17 @@ and keeps no answer, so its repeat creates the chat again; a later call is
 undone in reverse (the next agent destroyed, the previous one renamed back, the
 call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight.
 What a call leaves in flight (an undo that failed, a commit that could not write
-the record or the pointer file, an archival of the previous agent that could not
-be made) is finished by one settle, which reads the pointer file, the chat's
-record and mngr and nothing this app kept in memory, so it ends the call the
-same way whichever process runs it: at the app's next start, or before the
+the record or the pointer file) is finished by one settle, which reads the
+pointer file, the chat's record and mngr and nothing this app kept in memory,
+so it ends the call the same way whichever process runs it: at the app's next
+start, or before the
 key's next call is taken in, which is refused `converging` while the settle
-still cannot finish. A settle holds the key: a repeat of the call it settles
-waits for it, and another call arriving meanwhile is refused `converging` and
-settles nothing itself; a call the key's entry no longer names is left alone
-without touching an agent. A call answered `failed` has its failure
+still cannot finish. A settle holds the key until the work after its commit
+has returned: a repeat of the call it settles waits for it, and is answered at
+the settle's commit when it makes one, and another call arriving meanwhile is
+refused `converging` and settles nothing itself; a call the key's entry no
+longer names is left alone without touching an agent. A call answered `failed`
+has its failure
 written into the call in flight too, so the settle keeps it as the key's answer;
 a failure that could not be written is not remembered, and a repeat then runs
 the call again. A call answered `started` whose commit could not finish keeps

@@ -1505,8 +1505,9 @@ class _CreationSettlement(MutableModel):
 
 
 class _RunningRecurrenceCall(FrozenModel):
-    """A call of ``new_recurrence`` that this process runs, from its admission until it is answered. What a call
-    leaves unfinished is not kept here: it is in the pointer file, the record and mngr, for the settle."""
+    """A call of ``new_recurrence`` that this process runs, from its admission until it has ended: one that started a
+    recurrence holds the key until its work after the commit has returned, although it answers at the commit. What
+    a call leaves unfinished is not kept here: it is in the pointer file, the record and mngr, for the settle."""
 
     model_config = {"arbitrary_types_allowed": True}
 
@@ -4589,8 +4590,8 @@ class AgentManager:
             running.answer.set_result(started)
 
     def _leave_recurrence_commit_unfinished(self, key: RecurringChatKey, started: RecurrenceStarted) -> None:
-        """Answer a started call whose commit could not finish, and let go of it. The key's entry stays in flight,
-        so the settle finishes the commit, and a repeat of the request is answered by that settle.
+        """Answer a started call whose commit could not move the record, and let go of it. The key's entry stays in
+        flight, so the settle finishes the commit, and a repeat of the request is answered by that settle.
 
         The requests the call wrote down as abandoned are noted in the key's list now: the recurrence has started,
         and a late answer to one of them must not reach its agent while the commit waits (spec section 7.3). A write
