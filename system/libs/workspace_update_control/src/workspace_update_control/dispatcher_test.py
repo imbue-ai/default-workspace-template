@@ -2065,6 +2065,36 @@ def test_a_marked_recurrence_whose_only_agent_is_archived_while_its_chat_switche
     assert staged.update_starts() == []
 
 
+def test_a_marked_recurrence_its_chat_has_moved_on_from_is_gone_however_recent_the_mark(
+    staged: StagedUpdateWorkspace,
+) -> None:
+    """A re-arm keeps the mark and lifts the wait before the next attempt, so the minute after it starts the run
+    once the marked one is over: its chat runs another recurrence."""
+    staged.write_state(
+        "schedule.json",
+        _schedule(**{**_MARK, "marked_at": _IN_WINDOW - 120}, next_attempt_at=None),
+    )
+    staged.set_agents(
+        [
+            {
+                **listed_agent("Updates-archived", "STOPPED"),
+                "chat_id": _UPDATES_CHAT_ID,
+                "recurrence_id": _RUN_RECURRENCE_ID,
+                "archived_at": "2026-10-20T10:00:00Z",
+            },
+            {
+                **listed_agent("Updates", "WAITING"),
+                "chat_id": _UPDATES_CHAT_ID,
+                "recurrence_id": "recurrence-agent-other",
+            },
+        ]
+    )
+
+    staged.tick(_IN_WINDOW)
+
+    assert len(staged.recurrence_calls()) == 1
+
+
 def test_a_re_arm_that_lands_while_a_tick_works_keeps_the_recurrence_the_tick_marked(
     staged: StagedUpdateWorkspace,
 ) -> None:
