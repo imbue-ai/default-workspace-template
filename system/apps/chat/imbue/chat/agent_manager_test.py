@@ -19330,6 +19330,45 @@ def test_a_restart_that_cannot_read_the_record_of_a_call_whose_first_agent_is_go
     assert _refused(answer).reason is RecurrenceRefusalReason.UNAVAILABLE
 
 
+class _ChatRecordStoreUnreadableForAWhile(InMemoryChatRecordStore):
+    """A store none of whose records can be read while ``is_unreadable`` is set, as the file store finds a record
+    it cannot read for the moment: a read of one raises, and a read of them all leaves them out."""
+
+    is_unreadable: bool = Field(default=True, description="Whether a read of a record fails")
+
+    def read(self, chat_id: ChatId) -> ChatRecord | None:
+        if self.is_unreadable and chat_id in self.record_by_chat_id:
+            raise ChatRecordError(f"chat record for {chat_id} is unreadable: resource temporarily unavailable")
+        return super().read(chat_id)
+
+    def read_all(self) -> dict[ChatId, ChatRecord]:
+        return {} if self.is_unreadable else super().read_all()
+
+
+def test_a_call_whose_chats_record_reads_again_after_a_start_that_could_not_read_it_settles_and_goes_ahead(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 8.4: a call for the key is refused ``unavailable`` until the chat's record can be read, not
+    until the chat app's next start. The start could not read the record, so the key's call is refused while it
+    stays unreadable; once it reads again, the key's next call takes it in, settles the call left in flight and
+    starts its recurrence on the same chat."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    record_store = _ChatRecordStoreUnreadableForAWhile()
+    left = _call_left_in_flight(broadcaster, tmp_path, monkeypatch, mngr, record_store=record_store)
+    try:
+        left.manager.start_without_observe()
+        _wait_until_the_keys_settle_lets_go(left.manager)
+        refusal = _refused(left.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        record_store.is_unreadable = False
+        answer = left.manager.new_recurrence(_DIGEST_KEY, _digest_call())
+    finally:
+        left.manager.stop()
+
+    assert refusal.reason is RecurrenceRefusalReason.UNAVAILABLE
+    started = _started(answer)
+    assert (started.chat_id, started.answer.recurrence) == (left.chat_id, 2)
+
+
 def _call_whose_untracked_next_agent_could_not_be_destroyed(
     chat: _RecurringChat, mngr: ScriptedMngr, call: RecurrenceCall
 ) -> tuple[RecurrenceFailed, RecurrenceCallInFlight]:
