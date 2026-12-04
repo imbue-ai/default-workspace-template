@@ -178,8 +178,8 @@ describe("bootstrap", () => {
     ];
     const store = await startedStore();
     // The arrival is posted before the inventory is read (it may seed a desktop); the avatar read is independent.
-    expect(api.calls.indexOf(`arriveClient:${CLIENT}`)).toBeGreaterThanOrEqual(0);
-    expect(api.calls.indexOf(`arriveClient:${CLIENT}`)).toBeLessThan(api.calls.indexOf("fetchInventory"));
+    expect(api.calls.indexOf("arrive")).toBeGreaterThanOrEqual(0);
+    expect(api.calls.indexOf("arrive")).toBeLessThan(api.calls.indexOf("fetchInventory"));
     expect(api.calls.filter((call) => call === "fetchInventory")).toHaveLength(1);
     expect(api.calls).not.toContain("fetchClients");
     expect(store.getState().activeDesktopId).toBe("work");
@@ -255,7 +255,7 @@ describe("bootstrap", () => {
     api.refusal = null;
     await started;
     // The arrival was refused; the reads that followed were not, and the client's recorded desktop is the landing.
-    expect(api.calls).toContain(`arriveClient:${CLIENT}`);
+    expect(api.calls).toContain("arrive");
     expect(store.getState().activeDesktopId).toBe("work");
   });
 
@@ -4354,7 +4354,7 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     api.arrival = { created_desktop: desktopRecord("alice-2", { owner: alice.key }), replaced_desktop_name: "alice" };
     socket.deliver().onDesktopsUpdated([bobs]);
     await settle();
-    expect(api.calls.filter((call) => call === `arriveClient:${CLIENT}`)).toHaveLength(2);
+    expect(api.calls.filter((call) => call === "arrive")).toHaveLength(2);
     expect(store.getState().activeDesktopId).toBe("alice-2");
     expect(store.viewedDesktop()).toBeNull();
     expect(store.getReplacedDesktop()?.replacedName).toBe("alice");
@@ -4408,10 +4408,10 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     const arrivalAnswered = new Promise<void>((resolve) => {
       answerArrival = resolve;
     });
-    const arrive = api.arriveClient.bind(api);
-    api.arriveClient = async (clientId) => {
+    const arrive = api.arrive.bind(api);
+    api.arrive = async () => {
       await arrivalAnswered;
-      return arrive(clientId);
+      return arrive();
     };
 
     const stopping = store.stopViewing();

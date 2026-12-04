@@ -585,7 +585,14 @@ def _broadcast_op(base_url: str, op: str, args: dict[str, Any]) -> dict[str, Any
 
 
 def _client_id(page: Page) -> str:
-    client_id = page.evaluate("() => localStorage.getItem('si-client-id')")
+    """The client the page is: the one the shell names for the page's browser and whoever its requests come as."""
+    answer = page.evaluate(
+        """async () => {
+            const browserId = encodeURIComponent(localStorage.getItem("si-client-id"));
+            return (await fetch(`/api/browsers/${browserId}/client`)).json();
+        }"""
+    )
+    client_id = answer["client_id"]
     assert isinstance(client_id, str) and client_id
     return client_id
 
@@ -3390,6 +3397,65 @@ def test_a_visiting_user_lands_on_a_desktop_of_their_own_seeded_from_home(e2e_se
         expect(visitor.locator('[data-desktop-id="alice"]')).to_be_visible()
         visitor.locator(".replaced-desktop-dismiss").click()
         expect(visitor.locator("[data-replaced-desktop-notice]")).to_have_count(0)
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_switching_accounts_in_one_browser_lands_each_person_where_they_left_it(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """One browser keeps one id whoever is signed in. The owner loads the shell, a visitor signs in there and loads
+    it, and the owner signs back in: each lands on a desktop of their own, the owner is not left viewing the
+    visitor's, and the visitor coming back finds the window she had shown still shown."""
+    alice = identity_headers(RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com"))
+    # She is granted the workspace, so the owner's page knows whose her desktop is and would show it as a viewed one.
+    grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
+    grants_path.parent.mkdir(parents=True, exist_ok=True)
+    (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
+    grants_path.write_text('[workspace]\nusers = ["user-alice"]\n')
+    _land(page, e2e_server)
+    _open_via_shortcut(page, e2e_server)
+
+    page.context.set_extra_http_headers(alice)
+    _land(page, e2e_server, desktop_id="alice")
+    (copied,) = _windows(e2e_server.base_url, "alice")
+    _taskbar_entry(page, copied["id"]).click()
+    expect(_window(page, copied["id"])).to_be_visible(timeout=15000)
+    _wait_for_stored_placement(
+        e2e_server,
+        _client_id(page),
+        copied["id"],
+        lambda placement: not placement["is_minimized"],
+        "alice's copied-window restore",
+        desktop_id="alice",
+    )
+
+    page.context.set_extra_http_headers({})
+    _land(page, e2e_server)
+    expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
+    expect(page.locator('[data-tray-widget="overview"]')).to_be_visible()
+
+    page.context.set_extra_http_headers(alice)
+    _land(page, e2e_server, desktop_id="alice")
+    expect(_window(page, copied["id"])).to_be_visible(timeout=15000)
+    expect(page.locator('[data-tray-widget="viewing"]')).to_have_count(0)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_page_the_shell_does_not_name_a_client_for_says_so_and_boots_once_it_does(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """A page draws nothing until the shell says which client it is. While the shell answers neither its arrival
+    nor its lookup the page says the workspace is not responding, and it boots as soon as the lookup answers."""
+    browser_routes = re.compile(r".*/api/browsers/.*")
+    page.route(browser_routes, lambda route: route.fulfill(status=503, json={"detail": "the shell is restarting"}))
+    page.goto(f"{e2e_server.base_url}/")
+    notice = page.locator("[data-boot-notice]")
+    expect(notice).to_be_visible(timeout=15000)
+    expect(page.locator("[data-desktop-id]")).to_have_count(0)
+
+    page.unroute(browser_routes)
+    expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=40000)
+    expect(notice).to_have_count(0)
 
 
 def _css_rgb(hex_color: str) -> str:

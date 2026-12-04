@@ -8,6 +8,7 @@
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { HttpError, errorDetailFromResponse, postJson } from "@imbue/workspace-ui/src/models/http";
 import {
+  parseBrowserClient,
   parseClientArrival,
   parseAvatarCatalog,
   parseClientRecord,
@@ -374,11 +375,17 @@ export async function savePlacements(desktopId: string, request: PlacementsSaveR
   return data.updated_at ?? null;
 }
 
-/** Tell the shell this client's page has loaded; it answers the desktop to land on (a first-time user's is seeded). */
-export async function arriveClient(clientId: string): Promise<ClientArrival> {
+/** Tell the shell a page has loaded in this browser; it answers the client the browser is for whoever is signed in,
+ *  and the desktop to land on (a first-time user's is seeded). */
+export async function arriveBrowser(browserId: string): Promise<ClientArrival> {
   return parseClientArrival(
-    await postJson<unknown>(apiUrl(`/api/clients/${encodeURIComponent(clientId)}/arrive`), {}),
+    await postJson<unknown>(apiUrl(`/api/browsers/${encodeURIComponent(browserId)}/arrive`), {}),
   );
+}
+
+/** The client this browser is for whoever is signed in, which the shell answers without recording an arrival. */
+export async function fetchClientOfBrowser(browserId: string): Promise<string> {
+  return parseBrowserClient(await getJson(apiUrl(`/api/browsers/${encodeURIComponent(browserId)}/client`)));
 }
 
 /** The desktops, the apps, and the clients in one read: what a page boots from once it has arrived. */

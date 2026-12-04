@@ -1,4 +1,5 @@
-"""Which account an agent runs under, and which harnesses a chat may change account on in place.
+"""Which account an agent runs under, which harnesses a chat may change account on in place, and the
+boot pass that brings every account's harness settings up to date.
 
 How a harness binds an agent to that account (the create's arguments, the rebind's edit) is
 the harness's own ``AccountBinding`` (``account_binding``), registered on its ``HarnessSpec``.
@@ -9,12 +10,33 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
+from loguru import logger as _loguru_logger
+
 from imbue.chat import accounts
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import harness_for
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.registry import build_account_binding
+
+logger = _loguru_logger
+
+
+def ensure_every_account_settings(home: Path | None = None) -> None:
+    """Run each account's ``ensure_account_settings``: the boot-time pass that reaches accounts signed in earlier.
+
+    An account whose settings cannot be updated is logged and skipped, so it holds back neither the
+    other accounts nor the rest of boot's account reconcile.
+    """
+    for account in accounts.read_index(home).accounts:
+        harness = harness_for(account)
+        if harness is None:
+            continue
+        try:
+            build_account_binding(harness).ensure_account_settings(accounts.account_dir(account.id, home))
+        except (BindingError, OSError) as e:
+            logger.opt(exception=e).warning("Could not update the settings of account {}", account.id)
 
 
 def resolve_binding(account_id: str = "", home: Path | None = None) -> Account:
