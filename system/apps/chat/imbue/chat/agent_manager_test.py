@@ -17692,7 +17692,7 @@ def _wait_until_the_keys_settle_lets_go(manager: AgentManager) -> None:
     with manager._lock:
         settle = manager._recurrence_settles_by_key.get(_DIGEST_KEY)
     if settle is not None:
-        wait_until_true(settle.done.is_set, 10, "the key's settle to let go of it")
+        wait_until_true(settle.done.done, 10, "the key's settle to let go of it")
 
 
 def _wait_until_no_call_in_flight(store: RecurringChatsStore) -> RecurringChatEntry | None:
@@ -18722,6 +18722,44 @@ def test_a_repeat_that_arrives_while_its_key_is_settled_waits_for_the_settle_and
         assert answer.answer.agent_id == left.next_agent_id
     else:
         assert answer.answer.agent_id != left.next_agent_id
+
+
+def test_a_repeat_that_waits_for_a_settle_is_answered_at_its_commit_while_the_settle_still_holds_the_key(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec section 5.2, step 8: none of the work after a commit delays its answer, a settle's commit included. The
+    repeat gets ``started`` while the settle is still delivering the send the call held, and the settle lets go of
+    the key only once it has delivered it."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    left = _call_left_in_flight(
+        broadcaster,
+        tmp_path,
+        monkeypatch,
+        mngr,
+        previous_name=swap_name(_LEFT_HANDOFF_ID),
+        next_agent_events=[_OPENING_TURN],
+        held_sends=(_held_send("m-held"),),
+    )
+    left.sender.gated_message_ids.add("m-held")
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        left.manager.start_without_observe()
+        _wait_until_no_call_in_flight(left.pointer_store)
+        repeat = pool.submit(left.manager.new_recurrence, _DIGEST_KEY, left.call)
+        wait_until_true(repeat.done, 4, "an answer to the repeat while the settle delivers the held send")
+        with left.manager._lock:
+            is_key_held_after_the_answer = _DIGEST_KEY in left.manager._recurrence_settles_by_key
+        left.sender.gate.set()
+        _wait_until_no_call_holds_the_key(left.manager)
+    finally:
+        left.sender.gate.set()
+        pool.shutdown()
+        left.manager.stop()
+
+    answer = _started(repeat.result())
+    assert answer.answer.agent_id == left.next_agent_id
+    assert is_key_held_after_the_answer
+    assert mngr.lines().count(f"deliver {left.next_agent_id} m-held") == 1
 
 
 def _profile_noting_a_wait(
