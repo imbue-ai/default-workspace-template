@@ -31,8 +31,8 @@ CHAT_APP_NAME: Final[AppName] = AppName("chat")
 # the same shape (it is its first agent's id), whatever the chat's kind.
 AGENT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^agent-[A-Za-z0-9_-]{1,120}$")
 
-# A recurrence id is this prefix followed by the id of the recurrence's first agent (spec section 3), so it never
-# has an agent id's shape. The label every agent of the recurrence carries it as, and the variable it has it in.
+# A recurrence id is this prefix followed by the id of the recurrence's first agent, so it never has an agent id's
+# shape. The label every agent of the recurrence carries it as, and the variable it has it in.
 RECURRENCE_ID_PREFIX: Final[str] = "recurrence-"
 RECURRENCE_ID_LABEL_KEY: Final[str] = "recurrence_id"
 RECURRENCE_ID_ENV_VAR: Final[str] = "MINDS_RECURRENCE_ID"

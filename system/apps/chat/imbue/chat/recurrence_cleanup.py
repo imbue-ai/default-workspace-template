@@ -13,11 +13,10 @@ from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentStateItem
 from imbue.imbue_common.pure import pure
 
-# How many ended recurrences a chat keeps; None keeps every one. Lowering it is the one change a finite K needs.
+# How many ended recurrences a chat keeps; None keeps every one.
 KEPT_RECURRENCES: Final[int | None] = None
 
-# The label the launch-task skill gives a worker: the id of the agent that launched it
-# (``.agents/skills/launch-task/python/launch_task_skill/create_worker.py``).
+# The label the launch-task skill gives a worker: the id of the agent that launched it.
 LEAD_AGENT_LABEL: Final[str] = "lead_agent"
 
 
