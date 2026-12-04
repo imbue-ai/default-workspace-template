@@ -34,6 +34,7 @@ from imbue.chat.chat_handoffs import SuccessorModelError
 from imbue.chat.chat_handoffs import SuccessorUntrackedError
 from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_handoffs import is_genuine_user_turn
+from imbue.chat.chat_handoffs import successor_entry
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
@@ -1139,7 +1140,7 @@ class RecurrenceRunner:
             replacement.chat_id, handoff.handoff_id, retiring, handoff.chat_name
         )
         self._replacement.adopt_successor(
-            replacement.chat_id, handoff.handoff_id, closed, _next_entry(handoff, started_at)
+            replacement.chat_id, handoff.handoff_id, closed, successor_entry(handoff, started_at)
         )
         return started_at
 
@@ -1452,17 +1453,3 @@ def _without_held_background_task_reports(record: ChatRecord) -> ChatRecord:
     assert handoff is not None, "update_record only applies to the record carrying the call"
     kept = tuple(held for held in handoff.held_sends if not _is_background_task_report(held.text))
     return record.with_converging(handoff.model_copy_update(to_update(handoff.field_ref().held_sends, kept)))
-
-
-@pure
-def _next_entry(handoff: ChatHandoffRecord, started_at: datetime) -> ChatAgentEntry:
-    """The next agent's entry on the record, which starts fresh."""
-    return ChatAgentEntry(
-        seq=handoff.next_seq,
-        agent_id=handoff.next_agent_id,
-        lane=handoff.target_lane,
-        account_id=handoff.target_account_id,
-        harness=handoff.target_harness,
-        started_at=started_at,
-        is_fresh_start=True,
-    )
