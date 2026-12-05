@@ -87,7 +87,8 @@
   min-height: 0;
   outline: none;
   background: #000;
-  /* A pinch-zoomed video (a transform on the video) stays inside the stage, off the phone bar below it. */
+  /* A pinch-zoomed picture (a transform on ``.screen-picture``, the video and the copy of its last frame) stays
+     inside the stage, off the phone bar below it. */
   overflow: hidden;
 }
 
