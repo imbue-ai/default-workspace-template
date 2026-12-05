@@ -119,6 +119,31 @@ class LatchkeyAdapter(SignInLatchkeyInterface):
         return self.latchkey.auth_browser(service_name, account=account)
 
 
+def _run_to_completion(
+    argv: Sequence[str], environment: Mapping[str, str], timeout_seconds: float
+) -> FinishedCommand:
+    """Run ``argv`` to completion with no stdin, its output captured.
+
+    Raises:
+        OSError: when the program cannot be started.
+        subprocess.TimeoutExpired: when it outlives ``timeout_seconds``.
+    """
+    completed = subprocess.run(
+        list(argv),
+        env=dict(environment),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=timeout_seconds,
+        check=False,
+    )
+    return FinishedCommand(
+        returncode=completed.returncode,
+        stdout=completed.stdout,
+        stderr=completed.stderr,
+    )
+
+
 class SubprocessLatchkeyRunner(LatchkeyRunnerInterface):
     """Runs the CLI as a child process: a binary that cannot start is a missing material, and a child that outlives
     its budget is a command error."""
@@ -127,24 +152,11 @@ class SubprocessLatchkeyRunner(LatchkeyRunnerInterface):
         self, argv: Sequence[str], environment: Mapping[str, str]
     ) -> FinishedCommand:
         try:
-            completed = subprocess.run(
-                list(argv),
-                env=dict(environment),
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=_QUERY_TIMEOUT_SECONDS,
-                check=False,
-            )
+            return _run_to_completion(argv, environment, _QUERY_TIMEOUT_SECONDS)
         except OSError as e:
             raise MissingMaterialError(f"could not run {argv[0]}: {e}") from e
         except subprocess.TimeoutExpired as e:
             raise LatchkeyCommandError(f"{argv[0]} did not finish: {e}") from e
-        return FinishedCommand(
-            returncode=completed.returncode,
-            stdout=completed.stdout,
-            stderr=completed.stderr,
-        )
 
 
 class XdotoolBrowserWindow(BrowserWindowInterface):
@@ -159,7 +171,13 @@ class XdotoolBrowserWindow(BrowserWindowInterface):
     def is_shown(self) -> bool:
         # A search that finds nothing exits 1 with nothing printed; any other failure is the display's.
         finished = self._run(
-            ["xdotool", "search", "--onlyvisible", "--class", _BROWSER_WINDOW_CLASS_PATTERN]
+            [
+                "xdotool",
+                "search",
+                "--onlyvisible",
+                "--class",
+                _BROWSER_WINDOW_CLASS_PATTERN,
+            ]
         )
         if finished.returncode == 0:
             return finished.stdout.strip() != ""
@@ -178,24 +196,13 @@ class XdotoolBrowserWindow(BrowserWindowInterface):
 
     def _run(self, argv: Sequence[str]) -> FinishedCommand:
         try:
-            completed = subprocess.run(
-                list(argv),
-                env=dict(self.environment),
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=_DISPLAY_TOOL_TIMEOUT_SECONDS,
-                check=False,
+            return _run_to_completion(
+                argv, self.environment, _DISPLAY_TOOL_TIMEOUT_SECONDS
             )
         except OSError as e:
             raise BrowserWindowError(f"could not run {argv[0]}: {e}") from e
         except subprocess.TimeoutExpired as e:
             raise BrowserWindowError(f"{argv[0]} did not finish: {e}") from e
-        return FinishedCommand(
-            returncode=completed.returncode,
-            stdout=completed.stdout,
-            stderr=completed.stderr,
-        )
 
 
 class SystemClock(ClockInterface):
