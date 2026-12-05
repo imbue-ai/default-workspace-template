@@ -4,6 +4,26 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-04
+
+### .agents
+
+update-self's restart pass leaves a chat the chat app lists as interrupted (its agent stopped mid-turn) alone, as it does a stopped chat, so a restart does not take away the chat's offer to resume; this includes the main chat, which the app starts again on its own.
+
+### system
+
+The routines spec names the new `interrupted` chat status: a routine run whose agent stopped mid-turn fails at once, like a stopped or failed chat.
+
+### system/apps/chat
+
+Each time the chat app builds a codex agent's live connection, it logs one INFO line saying why (the first connection, the previous connection's transport closing or its reader failing, or the daemon being reported dead) and how long the build took in total and per step: connect, initialize, thread/resume, thread/read and model/list. A send over an already-live connection logs nothing new.
+
+A chat whose agent stopped in the middle of its work (its process died mid-turn, as an out-of-memory shed, a crash or a kill leaves it) now shows the red dot a failed chat shows in the chat list, and a banner over the composer saying "This chat stopped before it finished." with a Resume button. Resume sends the agent a message to carry on; nothing resumes on its own. The red state stays until a message reaches the agent or it starts a turn again, including for the main chat, which restarts on its own without its turn. The tray lists such a chat as failed.
+
+### system/libs/routines
+
+A routine whose agent stops in the middle of its run (its process dies mid-turn, which the chat app now reports as an interrupted chat) fails at once with "The agent stopped before it finished.", as a stopped agent does, instead of waiting out the run's time limit.
+
 ## 2026-12-03
 
 ### .agents
