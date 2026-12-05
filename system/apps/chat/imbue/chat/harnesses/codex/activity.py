@@ -30,8 +30,8 @@ class CodexActivityTracker(HarnessActivityTracker):
     # left open by a killed process is not mistaken for a live one.
     marker_filename: ClassVar[str] = PROCESS_STARTED_MARKER_FILENAME
 
-    # mngr writes no `active` marker for codex (codex_config emits no marker hooks); the
-    # daemon and its rollout turn markers are the turn authority.
+    # Reads no `active` marker: mngr keeps one for codex (its turn hook and stream_transcript.sh),
+    # but this tracker takes the turn from the rollout's turn markers, folded as they stream in.
     active_marker_filename: ClassVar[str | None] = None
 
     # ``thread/compact/start`` runs the compaction as a turn (task_started .. task_complete).
@@ -65,7 +65,7 @@ class CodexActivityTracker(HarnessActivityTracker):
 
     def _is_tail_mid_turn_signal(self) -> bool:
         """Also while the turn latch is open: codex writes commentary inside a turn, so an agent message can be the
-        tail of a turn its process never finished, and codex writes no ``active`` marker to say so instead."""
+        tail of a turn its process never finished, and this tracker reads no ``active`` marker to say so instead."""
         is_turn_open = bool(self._extra[0]) if self._extra else False
         return super()._is_tail_mid_turn_signal() or is_turn_open
 

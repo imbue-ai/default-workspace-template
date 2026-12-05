@@ -123,6 +123,7 @@ from imbue.chat.harnesses.codex.activity import CodexActivityTracker
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
+from imbue.chat.harnesses.codex.watcher import codex_sessions_dir
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
 from imbue.chat.harnesses.events import SpecialEventKind
@@ -8182,6 +8183,112 @@ def test_only_a_live_active_codex_agent_keeps_a_watcher_nothing_reads(
         )
 
         assert set(state.watchers) == {active_id}
+    finally:
+        state.shutdown()
+
+
+def test_a_codex_rollout_with_lines_the_parser_cannot_take_still_gets_its_watcher(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A rollout line nested deeper than the JSON decoder recurses, and an assistant message whose text is not a
+    string, are skipped: the chat still gets its watcher and reads the turn around them."""
+    agent_id = f"agent-{uuid4().hex}"
+    rollout = write_codex_rollout(tmp_path / "agents" / agent_id, [_codex_rollout_line("user_message")])
+    non_string_text = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "type": "response_item",
+        "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": {"a": 1}}]},
+    }
+    with rollout.open("a", encoding="utf-8") as rollout_file:
+        rollout_file.write("[" * 100_000 + "]" * 100_000 + "\n")
+        rollout_file.write(json.dumps(non_string_text) + "\n")
+        rollout_file.write(json.dumps(_codex_rollout_line("task_started")) + "\n")
+    state = _state_wired_for_resident_watchers(agent_manager)
+    try:
+        agent_manager._handle_observe_event(
+            make_full_agent_state_event([_codex_details(agent_id, AgentLifecycleState.WAITING)])
+        )
+
+        assert state.has_watcher(agent_id)
+        assert _status_of(agent_manager, agent_id) is ChatStatus.WORKING
+    finally:
+        state.shutdown()
+
+
+def test_a_codex_watcher_build_that_raises_leaves_the_lifecycle_fold_running_and_is_retried(
+    agent_manager: AgentManager, tmp_path: Path, loguru_records: list[str]
+) -> None:
+    """A resident watcher build that raises (here as a thread start does when the process is out of threads) does
+    not escape the observe fold, which still folds the other agents' changes; the next event retries the build, and
+    the failure's traceback is logged once however often it repeats."""
+    codex_id, claude_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
+    write_codex_rollout(tmp_path / "agents" / codex_id, [_codex_rollout_line("task_started")])
+    state = _state_wired_for_resident_watchers(agent_manager)
+    # The first event builds twice (tracking start, then the end-of-event pass), the second once.
+    failures_left = [3]
+
+    def build_out_of_threads_until_the_third_event(agent_info: AgentInfo) -> object:
+        if failures_left[0] > 0:
+            failures_left[0] -= 1
+            raise RuntimeError("can't start new thread")
+        return state.get_or_create_watcher(agent_info)
+
+    agent_manager.set_resident_watcher_builder(build_out_of_threads_until_the_third_event)
+    claude_details = _agent_details("claude-chat", agent_id=MngrAgentId(claude_id))
+    try:
+        agent_manager._handle_observe_event(
+            make_full_agent_state_event([_codex_details(codex_id, AgentLifecycleState.WAITING), claude_details])
+        )
+        agent_manager._handle_observe_event(
+            make_agent_state_event(
+                _agent_details("claude-chat", agent_id=MngrAgentId(claude_id), state=AgentLifecycleState.WAITING)
+            )
+        )
+
+        assert agent_manager._agents[claude_id].state == "WAITING"
+        assert not state.has_watcher(codex_id)
+
+        agent_manager._handle_observe_event(make_agent_state_event(claude_details))
+
+        assert agent_manager._agents[claude_id].state == "RUNNING"
+        assert state.has_watcher(codex_id)
+        assert _status_of(agent_manager, codex_id) is ChatStatus.WORKING
+        build_errors = [
+            record
+            for record in loguru_records
+            if record.startswith("ERROR") and f"session watcher of agent {codex_id}" in record
+        ]
+        assert len(build_errors) == 1
+    finally:
+        state.shutdown()
+
+
+def test_an_unreadable_codex_transcript_registers_no_watcher_and_is_read_once_it_can_be(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A watcher whose build fails on the transcript (a rollout that vanishes as the build lists it) is not left
+    registered unstarted: the next lifecycle event after the transcript reads builds it and reads the turn."""
+    agent_id = f"agent-{uuid4().hex}"
+    agent_dir = tmp_path / "agents" / agent_id
+    vanished_rollout = codex_sessions_dir(agent_dir) / "2026" / "08" / "02" / "rollout-2026-08-02T00-00-00-gone.jsonl"
+    vanished_rollout.parent.mkdir(parents=True)
+    vanished_rollout.symlink_to(tmp_path / "archived-rollout.jsonl")
+    state = _state_wired_for_resident_watchers(agent_manager)
+    try:
+        agent_manager._handle_observe_event(
+            make_full_agent_state_event([_codex_details(agent_id, AgentLifecycleState.WAITING)])
+        )
+
+        assert not state.has_watcher(agent_id)
+
+        vanished_rollout.unlink()
+        write_codex_rollout(agent_dir, [_codex_rollout_line("user_message"), _codex_rollout_line("task_started")])
+        agent_manager._handle_observe_event(
+            make_agent_state_event(_codex_details(agent_id, AgentLifecycleState.RUNNING))
+        )
+
+        assert state.has_watcher(agent_id)
+        assert _status_of(agent_manager, agent_id) is ChatStatus.WORKING
     finally:
         state.shutdown()
 

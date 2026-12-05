@@ -599,7 +599,7 @@ def get_harness_spec(harness: HarnessType) -> HarnessSpec:
 def needs_resident_watcher(harness: HarnessType) -> bool:
     """Whether a live agent of ``harness`` keeps its session watcher whether or not anything reads its chat.
 
-    True for a harness whose tracker reads a turn only from the transcript (it keeps no ``active`` marker): without
+    True for a harness whose tracker reads a turn only from the transcript (it reads no ``active`` marker): without
     a watcher feeding it, its agent reads idle through a whole turn.
     """
     return get_harness_spec(harness).tracker_class.active_marker_filename is None

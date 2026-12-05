@@ -1720,6 +1720,9 @@ class AgentManager:
     # Builds an agent's session watcher if it has none (``needs_resident_watcher``). Set once at composition
     # (``set_resident_watcher_builder``); the watchers live on the app state. ``None`` (tests) = none built.
     _resident_watcher_builder: Callable[[AgentInfo], object] | None
+    # Agents whose last resident watcher build raised: its traceback is logged once, and later builds retry quietly
+    # until one succeeds or the agent's tracking stops.
+    _failed_resident_watcher_agent_ids: set[str]
     # Ends every open stream of a chat by its id. Set once at composition
     # (``set_chat_stream_ender``); the streams live on the app state. ``None`` (tests) = none ended.
     _chat_stream_ender: Callable[[str], None] | None
@@ -1861,6 +1864,7 @@ class AgentManager:
         manager._unviewed_transcript_release = None
         manager._session_watcher_check = None
         manager._resident_watcher_builder = None
+        manager._failed_resident_watcher_agent_ids = set()
         manager._chat_stream_ender = None
         manager._auto_open = (
             auto_open
@@ -6545,10 +6549,24 @@ class AgentManager:
         agent_info = self.get_agent_info_by_id(agent_id)
         if agent_info is None:
             return
+        # The thread boundary: one caller is the observe follower, whose thread an escaping error would end for good,
+        # taking every chat's lifecycle updates with it, and the build parses a transcript the agent wrote. A failed
+        # build leaves no watcher registered, so the next call retries it.
         try:
             builder(agent_info)
-        except OSError as e:
-            _loguru_logger.warning("Could not build the session watcher of agent {}: {}", agent_id, e)
+        except Exception as e:
+            with self._lock:
+                is_first_failure = agent_id not in self._failed_resident_watcher_agent_ids
+                self._failed_resident_watcher_agent_ids.add(agent_id)
+            if is_first_failure:
+                _loguru_logger.opt(exception=e).error(
+                    "Could not build the session watcher of agent {}; retrying on its later lifecycle events", agent_id
+                )
+            else:
+                _loguru_logger.debug("Could not build the session watcher of agent {} again: {}", agent_id, e)
+            return
+        with self._lock:
+            self._failed_resident_watcher_agent_ids.discard(agent_id)
 
     def _ensure_resident_watchers(self) -> None:
         """``_ensure_resident_watcher`` for every tracked agent: level-triggered, so an agent that reads alive again
@@ -6569,6 +6587,7 @@ class AgentManager:
         with self._lock:
             session = self._session_by_agent.get(agent_id)
             self._activity_tracked_agents.discard(agent_id)
+            self._failed_resident_watcher_agent_ids.discard(agent_id)
             self._activity_tracker_by_agent.pop(agent_id, None)
             self._activity_state_by_agent.pop(agent_id, None)
             self._queued_messages_by_agent.pop(agent_id, None)
