@@ -298,7 +298,7 @@ describe("NekoStream in a sign-in frame", () => {
       video,
       () => undefined,
       () => undefined,
-      { onPlayRefused: () => (refusals += 1), screencastRetryDelaysMs: [3000, 10000, 30000] },
+      { onPlayRefused: () => (refusals += 1) },
     );
     stream.request("control");
     await settle();
