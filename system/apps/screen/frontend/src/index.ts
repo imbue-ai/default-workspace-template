@@ -328,7 +328,6 @@ class Viewer {
     const onInput = (event: Event) => {
       if (!this.isUnmuteOnNextInput) return;
       if (event.target instanceof Element && event.target.closest("button") !== null) return;
-      this.isUnmuteOnNextInput = false;
       this.setAudioEnabled(true);
     };
     this.stage.addEventListener("pointerdown", onInput, { capture: true });
@@ -677,6 +676,9 @@ class Viewer {
 
   private setAudioEnabled(isEnabled: boolean): void {
     this.isAudioEnabled = isEnabled;
+    // A choice of the person's own (the mute control, or the press after a refused play) settles the refusal: a
+    // Mute pressed on purpose is not undone by the next tap on the page.
+    this.isUnmuteOnNextInput = false;
     this.strip.setAudioEnabled(isEnabled);
     this.stream?.setAudioEnabled(isEnabled);
     if (!this.stream) this.video.muted = !isEnabled;
