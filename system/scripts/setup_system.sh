@@ -324,7 +324,7 @@ fi
 # a missing agy is a 127 and `set -e` fires.
 agy --version >/dev/null
 
-# Grok Build CLI (grok) and its runtime, pinned and sha256-verified by install_grok.sh.
+# Grok Build CLI (grok), pinned and sha256-verified by install_grok.sh.
 if [ -f "$sources_dir/install_grok.sh" ]; then
     bash "$sources_dir/install_grok.sh"
 else
