@@ -311,13 +311,16 @@ class Viewer {
 
   /** A sign-in frame's session takes control as soon as it can: in gate mode every session is the owner's, and
    *  the Paste button and the clipboard need the lease before the first tap on the page. Once per session; a lease
-   *  that moves to another of the owner's sessions (a second tab) is taken back only by a press, as elsewhere. */
+   *  that moves to another of the owner's sessions (a second tab) is taken back only by a press, as elsewhere. No
+   *  press is behind this take, so it leaves the focus where it is: the web client loads the frame out of sight
+   *  under the dialog the sign-in is asked from, and focusing the stage there would pull the keyboard out of that
+   *  dialog into a hidden frame. */
   private takeControlAtStart(): void {
     if (!this.options.isSignInFrame || this.isControlTakenAtStart) return;
     if (this.session === null || this.state === null || this.state.lifecycle !== "running") return;
     if (isOwnSessionController(this.state.control, this.session.session_id)) return;
     this.isControlTakenAtStart = true;
-    void this.takeControl();
+    void this.requestControl();
   }
 
   /** The browser refused to play with sound: the next press or key on the stage is the person's own gesture, on
@@ -731,8 +734,17 @@ class Viewer {
     void fetch(nekoRouteWithToken("/neko/api/logout", token), { method: "POST", keepalive: true });
   }
 
+  /** A take that follows a press on this page (the Take control button, a press on the stage, the Paste button):
+   *  the request, then the stage takes the keyboard, so the next key is the Screen's. */
   private async takeControl(): Promise<void> {
-    if (this.session === null || this.isTakingControl) return;
+    if (!(await this.requestControl())) return;
+    this.stage.focus();
+  }
+
+  /** Ask the service for control and show its answer; answers whether a request went out (none while one is in
+   *  flight, or without a session). */
+  private async requestControl(): Promise<boolean> {
+    if (this.session === null || this.isTakingControl) return false;
     this.isTakingControl = true;
     try {
       // A take with no press behind it (the sign-in frame's at session start, the Paste button's) has nobody
@@ -747,7 +759,7 @@ class Viewer {
     }
     // The new controller's layout decides the keyboard map (its stage the Screen's size, through the reporter).
     this.sendKeyboardMap();
-    this.stage.focus();
+    return true;
   }
 
   private async returnControl(): Promise<void> {
