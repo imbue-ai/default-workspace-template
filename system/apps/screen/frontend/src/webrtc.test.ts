@@ -82,16 +82,23 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+beforeEach(() => {
+  FakePeerConnection.instances = [];
+  window.localStorage.clear();
+  vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
+  vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => RELAY_INFO }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("NekoStream", () => {
   let socket: FakeSocket;
   let statuses: StreamStatus[];
   let stream: NekoStream;
 
   beforeEach(() => {
-    FakePeerConnection.instances = [];
-    window.localStorage.clear();
-    vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => RELAY_INFO }));
     socket = new FakeSocket();
     statuses = [];
     stream = new NekoStream(socket as unknown as NekoSocket, document.createElement("video"), (status) =>
@@ -101,7 +108,6 @@ describe("NekoStream", () => {
 
   afterEach(() => {
     stream.close();
-    vi.unstubAllGlobals();
   });
 
   async function provide(): Promise<FakePeerConnection> {
@@ -269,17 +275,6 @@ describe("NekoStream", () => {
 });
 
 describe("NekoStream in a sign-in frame", () => {
-  beforeEach(() => {
-    FakePeerConnection.instances = [];
-    window.localStorage.clear();
-    vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => RELAY_INFO }));
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it("asks for audio from the first request when audio starts enabled", async () => {
     const socket = new FakeSocket();
     const stream = new NekoStream(socket as unknown as NekoSocket, document.createElement("video"), () => undefined);
