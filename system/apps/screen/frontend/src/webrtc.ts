@@ -118,8 +118,9 @@ export class NekoStream {
   }
 
   /** Ask for a peer: ``connect-info`` first (with the relay servers up front on a network that needed them last
-   *  time, spec section 5.3), then neko's offer for the announced video profile; audio stays off until unmuted
-   *  (spec section 8.3). The answer to a fetch that a later request or a release superseded asks for nothing, and
+   *  time, spec section 5.3), then neko's offer for the announced video profile, with audio as ``setAudioEnabled``
+   *  last said (off until unmuted in a workspace, on from the start in a sign-in frame; spec section 8.3). The
+   *  answer to a fetch that a later request or a release superseded asks for nothing, and
    *  a failed fetch is tried again after a moment, so a stream asked for once keeps asking until it is released. */
   request(videoId: string): void {
     this.videoId = videoId;

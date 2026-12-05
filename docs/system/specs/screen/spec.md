@@ -147,7 +147,7 @@ The answer is held in memory only.
 
 ### 5.3 Signaling and candidate rewriting
 
-The viewer opens `wss://<origin>/neko/api/ws?token=<session token>` (section 6.3 says how it gets the token), sends `signal/request` with the video id the service last announced and `audio.disabled: true`, receives `signal/provide` with the offer and neko's ICE servers (none), answers, and exchanges candidates.
+The viewer opens `wss://<origin>/neko/api/ws?token=<session token>` (section 6.3 says how it gets the token), sends `signal/request` with the video id the service last announced and `audio.disabled: true` (`false` in a sign-in frame, section 8.3), receives `signal/provide` with the offer and neko's ICE servers (none), answers, and exchanges candidates.
 For every server candidate it receives, the viewer emits one rewritten copy per entry of `candidates` whose protocol matches, replacing the address and port, giving each copy a distinct foundation so the browser treats them as distinct candidates, and keeping everything else; it drops the original unless `candidates` is empty.
 Its own peer connection carries `ice_servers` from `connect-info` and `iceTransportPolicy: "all"`.
 A connection that does not reach `connected` within four seconds, or that fails later, refetches `connect-info?relay=1` and restarts ICE; the viewer records `needs-relay` per client in local storage and fetches with `relay=1` first next time.

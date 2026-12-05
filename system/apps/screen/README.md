@@ -214,10 +214,14 @@ logged and treated the same way.
 The web client frames the viewer at `/?owner_token=<token>&strip=off`; the redirect keeps
 `strip=off`. With it (`frontend/src/viewer_options.ts`; any other value, or none, changes
 nothing) the control row above the stage becomes a small banner over the top of it, since the
-web client draws its own controls. The banner always carries the mute control, so that a
-challenge a service speaks can be heard (sound is off until it is pressed); the screencast alert
-with its "Retry now" and a refused verb's or a drop's notice join it while they apply, and with
-neither the banner is the one button, drawn fainter. A press on the banner is its own and never
+web client draws its own controls. That frame is also the viewer's sign-in mode (the spec's
+section 4.2, and `specs/sign-in-layer-cleanup/spec.md` in the mngr repository): sound is on from
+the start, so that a challenge a service speaks is heard without a press, and the banner shows
+the mute control only once the browser refused to play with sound; the picture sits at the top
+of the stage, the media is kept while the page is hidden, and the session takes control as soon
+as it exists (below). The screencast alert with its "Retry now" and a refused verb's or a drop's
+notice are the banner while they apply, and with neither it is the mute control alone, drawn
+fainter, or nothing. A press on the banner is its own and never
 reaches the Screen; a key pressed with one of its buttons focused goes to the Screen as a key on
 the stage does, since the stage hears keys first. With no Take control button, a press or a key
 on the stage while another human session holds control takes control (every session is the
@@ -379,13 +383,20 @@ A viewer is visible when its document is not hidden, the shell said `shown` (or 
 said `hidden`), and its stage intersects the viewport; it re-evaluates on
 `visibilitychange`, the shell's messages, intersection changes, and every 1.5 seconds.
 Hidden for five seconds it sends `signal/close` (the WebSocket, the session and the
-lease stay); visible again it sends `signal/request`. Neko stops the video encoder when
+lease stay); visible again it sends `signal/request`. A viewer opened with `strip=off` (the
+web client's sign-in frame) keeps its media however long it is hidden: the sandbox lives
+for minutes and serves one person, who comes back from a password manager to a picture
+that never left. Neko stops the video encoder when
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 
-Every session requests video with `audio.disabled: true`; the strip's mute control (the
-banner's, for a viewer opened with `strip=off`) sends `signal/audio` with `disabled: false`
-for this session alone and unmutes the video element. Measured in a local Docker workspace (neko v3.2.0): with one viewer
+Every session requests video with `audio.disabled: true`; the strip's mute control sends
+`signal/audio` with `disabled: false` for this session alone and unmutes the video element.
+A viewer opened with `strip=off` (the web client's sign-in frame) starts the other way
+round: its first request carries `audio.disabled: false`, the video element is not muted,
+and the banner hides the mute control; a browser that refuses to play with sound
+(`play()` rejects) gets the video muted and the control shown, and the next press or key
+on the stage turns the audio on again once. Measured in a local Docker workspace (neko v3.2.0): with one viewer
 streaming and audio disabled, `pulseaudio` sits at 0% CPU and neko at the video
 encoder's cost alone (3.6% at `idle`); enabling audio from the strip puts `pulseaudio`
 at 1% and neko at 7%, and closing the viewer takes both back to 0%. So neko does stop
@@ -571,7 +582,10 @@ carries a loud alert ("Low-quality picture: no direct or relay path connected. R
 with a "Retry now" button. From the screencast the viewer tries WebRTC again on its own,
 15 s after the fall, then 30 s, then every 60 s, each time with fresh `connect-info?relay=1`
 (the usual cause is a relay credential that was not ready in time); the screencast keeps
-showing the Screen until a retry's peer connects. The strip's "Details" toggle opens a
+showing the Screen until a retry's peer connects. A viewer opened with `strip=off` (the web
+client's sign-in frame) waits 3 s, then 10 s, then every 30 s, and tries at once when its
+page becomes visible again while the picture is the screencast, since there a fall is most
+often the page's own absence. The strip's "Details" toggle opens a
 panel over the stage naming the path in use (direct or through a relay, udp or tcp, the
 remote address, from the peer's `getStats()`), the endpoints `connect-info` offered, the
 relay server count, the Screen's size and profile, and the picture's size, rate, bitrate and
