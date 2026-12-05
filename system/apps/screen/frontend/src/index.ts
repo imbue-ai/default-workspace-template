@@ -334,10 +334,13 @@ class Viewer {
   }
 
   /** The video element would not play with sound (a browser that wants a gesture first): play it muted, offer
-   *  the mute control, and try once more on the next press. */
+   *  the mute control, and try once more on the next press. The session's audio request stays as it was, so the
+   *  unmute is the one element property and no new negotiation (spec section 8.3). */
   private onPlayRefused(): void {
     if (!this.isAudioEnabled) return;
-    this.setAudioEnabled(false);
+    this.isAudioEnabled = false;
+    this.video.muted = true;
+    this.strip.setAudioEnabled(false);
     this.strip.setMuteControlShown(true);
     this.isUnmuteOnNextInput = true;
     void this.video.play().catch(() => undefined);
