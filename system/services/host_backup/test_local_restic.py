@@ -220,6 +220,36 @@ def test_default_excludes_drop_app_data_copies_but_keep_what_they_copy(
         assert f"/{path.relative_to(home)}" not in listed, path
 
 
+def test_default_excludes_drop_grok_runtime_but_keep_the_grok_home_around_it(
+    tmp_path: Path,
+) -> None:
+    repo_dir = tmp_path / "repo"
+    home = tmp_path / "home"
+    kept = [home / ".grok" / "auth.json", home / ".grok" / "config.toml"]
+    dropped = [home / ".grok" / "runtime" / "92f321a7" / "node" / "bin" / "node"]
+    for path in kept + dropped:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(path.name)
+
+    env = _env_for_local_repo(repo_dir)
+    assert init_repo(env).returncode == 0
+    backup_result = restic_backup(
+        source_path=home,
+        excludes=BackupConfig().excludes,
+        tag="default-excludes",
+        env_overrides=env,
+    )
+    assert backup_result.returncode == 0, backup_result.stderr
+
+    listing = run_restic(("ls", "latest"), env_overrides=env)
+    assert listing.returncode == 0, listing.stderr
+    listed = set(listing.stdout.splitlines())
+    for path in kept:
+        assert f"/{path.relative_to(home)}" in listed, path
+    for path in dropped:
+        assert f"/{path.relative_to(home)}" not in listed, path
+
+
 def test_a_no_backup_marker_keeps_its_directorys_contents_out_of_the_backup(
     tmp_path: Path,
 ) -> None:

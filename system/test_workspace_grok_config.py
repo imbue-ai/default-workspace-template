@@ -24,7 +24,9 @@ _SETTINGS_PATH = _REPO_ROOT / ".mngr" / "settings.toml"
 _DOCKERFILE_PATH = _REPO_ROOT / "system" / "Dockerfile"
 _SUPERVISORD_MAIN_CONF_PATH = _REPO_ROOT / "system" / "supervisord.conf"
 _SUPERVISORD_CONF_DIR = _REPO_ROOT / "system" / "supervisord.conf.d"
-_GROK_ACCOUNT_VARIABLES = frozenset({"GROK_AUTH_PATH", "XAI_API_KEY", "GROK_HOME"})
+_GROK_VARIABLES = frozenset(
+    {"GROK_AUTH_PATH", "XAI_API_KEY", "GROK_HOME", "GROK_AGENT_HOST_RUNTIME_DIR"}
+)
 _EXPORT_KEYS = frozenset({"env", "host_env", "pass_env", "pass_host_env"})
 _DOCKERFILE_EXPORT_RE = re.compile(
     r"^\s*(?:ENV|ARG)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE
@@ -144,8 +146,12 @@ def _settings_export_names(value: Any) -> list[str]:
     return []
 
 
-def test_no_workspace_wide_export_names_a_grok_account_variable() -> None:
-    """A grok account variable exported workspace-wide would override the login and grok home mngr gives each agent."""
+def test_no_workspace_wide_export_names_a_grok_variable() -> None:
+    """None overrides the login and grok home mngr gives each agent, or moves grok's runtime off the volume.
+
+    Outside the volume, the runtime lands in an image layer on a docker commit, which keeps file times only
+    to the second, and grok then fails to replace it as stale.
+    """
     settings_names = _settings_export_names(tomllib.loads(_SETTINGS_PATH.read_text()))
     dockerfile_names = _DOCKERFILE_EXPORT_RE.findall(_DOCKERFILE_PATH.read_text())
     supervisord_names = [
@@ -162,26 +168,6 @@ def test_no_workspace_wide_export_names_a_grok_account_variable() -> None:
     assert "XDG_CACHE_HOME" in dockerfile_names
     assert "MNGR_ALLOW_UNKNOWN_CONFIG" in supervisord_names
     assert "MALLOC_ARENA_MAX" in supervisord_names
-    assert _GROK_ACCOUNT_VARIABLES.isdisjoint(
+    assert _GROK_VARIABLES.isdisjoint(
         [*settings_names, *dockerfile_names, *supervisord_names]
     )
-
-
-def test_grok_runtime_dir_is_one_off_volume_cache_dir_for_the_image_and_every_host() -> (
-    None
-):
-    """grok unpacks its runtime once per container there, instead of into each HOME on the persistent volume."""
-    dockerfile_values = dict(
-        re.findall(
-            r"^ENV (GROK_AGENT_HOST_RUNTIME_DIR|XDG_CACHE_HOME)=(\S+)$",
-            _DOCKERFILE_PATH.read_text(),
-            re.MULTILINE,
-        )
-    )
-    host_env = tomllib.loads(_SETTINGS_PATH.read_text())["commands"]["create"][
-        "host_env__extend"
-    ]
-    runtime_dir = Path(dockerfile_values["GROK_AGENT_HOST_RUNTIME_DIR"])
-
-    assert f"GROK_AGENT_HOST_RUNTIME_DIR={runtime_dir}" in host_env
-    assert runtime_dir.parent == Path(dockerfile_values["XDG_CACHE_HOME"])
