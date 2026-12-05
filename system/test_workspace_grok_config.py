@@ -165,3 +165,23 @@ def test_no_workspace_wide_export_names_a_grok_account_variable() -> None:
     assert _GROK_ACCOUNT_VARIABLES.isdisjoint(
         [*settings_names, *dockerfile_names, *supervisord_names]
     )
+
+
+def test_grok_runtime_dir_is_one_off_volume_cache_dir_for_the_image_and_every_host() -> (
+    None
+):
+    """grok unpacks its runtime once per container there, instead of into each HOME on the persistent volume."""
+    dockerfile_values = dict(
+        re.findall(
+            r"^ENV (GROK_AGENT_HOST_RUNTIME_DIR|XDG_CACHE_HOME)=(\S+)$",
+            _DOCKERFILE_PATH.read_text(),
+            re.MULTILINE,
+        )
+    )
+    host_env = tomllib.loads(_SETTINGS_PATH.read_text())["commands"]["create"][
+        "host_env__extend"
+    ]
+    runtime_dir = Path(dockerfile_values["GROK_AGENT_HOST_RUNTIME_DIR"])
+
+    assert f"GROK_AGENT_HOST_RUNTIME_DIR={runtime_dir}" in host_env
+    assert runtime_dir.parent == Path(dockerfile_values["XDG_CACHE_HOME"])

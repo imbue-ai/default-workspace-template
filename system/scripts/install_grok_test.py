@@ -4,7 +4,6 @@ import gzip
 import hashlib
 import re
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -24,16 +23,8 @@ def _write_executable(path: Path, text: str) -> Path:
     return path
 
 
-def _fake_grok_script(version: str, call_log: Path) -> str:
-    """A grok that prints its version line and logs each other call with its runtime dir and HOME."""
-    return (
-        "#!/bin/sh\n"
-        'if [ "$1" = --version ]; then\n'
-        f'    echo "grok {version} (0000000, public 1.0.100) [unified]"\n'
-        "    exit 0\n"
-        "fi\n"
-        f'echo "$* runtime=$GROK_AGENT_HOST_RUNTIME_DIR home=$HOME" >> "{call_log}"\n'
-    )
+def _fake_grok_script(version: str) -> str:
+    return f'#!/bin/sh\necho "grok {version} (0000000, public 1.0.100) [unified]"\n'
 
 
 def _script_pinned_to(tmp_path: Path, binary_text: str) -> Path:
@@ -67,9 +58,7 @@ def _run(
         ["bash", str(script)],
         env={
             "PATH": f"{stub_bin}:/usr/bin:/bin:/usr/sbin:/sbin",
-            "HOME": str(tmp_path / "caller-home"),
             "GROK_INSTALL_PATH": str(install_path),
-            "GROK_AGENT_HOST_RUNTIME_DIR": str(tmp_path / "runtime"),
         },
         capture_output=True,
         text=True,
@@ -78,53 +67,28 @@ def _run(
     return result, curl_log
 
 
-def _logged_calls(call_log: Path) -> list[str]:
-    return [line.split(" runtime=")[0] for line in call_log.read_text().splitlines()]
-
-
-def test_a_grok_at_the_pinned_version_is_kept_without_a_download_and_its_runtime_baked(
+def test_a_grok_at_the_pinned_version_is_kept_without_a_download(
     tmp_path: Path,
 ) -> None:
-    call_log = tmp_path / "grok_calls.log"
-    fake_grok = _fake_grok_script(_PINNED_VERSION, call_log)
-    install_path = _write_executable(tmp_path / "bin" / "grok", fake_grok)
+    install_path = _write_executable(
+        tmp_path / "bin" / "grok", _fake_grok_script(_PINNED_VERSION)
+    )
 
     result, curl_log = _run(tmp_path, install_path, arch="x86_64", served=None)
 
     assert result.returncode == 0, result.stderr
     assert not curl_log.exists()
-    assert install_path.read_text() == fake_grok
-    assert _logged_calls(call_log) == ["local-admission unpack", "agent-host warm"]
-
-
-def test_the_runtime_is_baked_into_the_runtime_dir_with_a_throwaway_home_and_left_read_only(
-    tmp_path: Path,
-) -> None:
-    call_log = tmp_path / "grok_calls.log"
-    install_path = _write_executable(
-        tmp_path / "bin" / "grok", _fake_grok_script(_PINNED_VERSION, call_log)
-    )
-
-    result, _ = _run(tmp_path, install_path, arch="x86_64", served=None)
-
-    assert result.returncode == 0, result.stderr
-    runtime_dir = tmp_path / "runtime"
-    for line in call_log.read_text().splitlines():
-        runtime, home = re.fullmatch(r".* runtime=(\S*) home=(\S*)", line).groups()
-        assert runtime == str(runtime_dir)
-        assert home != str(tmp_path / "caller-home")
-        assert not Path(home).exists()
-    assert runtime_dir.stat().st_mode & 0o222 == 0
+    assert install_path.read_text() == _fake_grok_script(_PINNED_VERSION)
 
 
 @pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
 def test_a_download_that_does_not_unpack_to_the_pinned_sha256_is_refused(
     tmp_path: Path, arch: str
 ) -> None:
-    call_log = tmp_path / "grok_calls.log"
-    old_grok = _fake_grok_script("0.0.1", call_log)
-    install_path = _write_executable(tmp_path / "bin" / "grok", old_grok)
-    served = _serve(tmp_path, _fake_grok_script(_PINNED_VERSION, call_log))
+    install_path = _write_executable(
+        tmp_path / "bin" / "grok", _fake_grok_script("0.0.1")
+    )
+    served = _serve(tmp_path, _fake_grok_script(_PINNED_VERSION))
 
     result, curl_log = _run(tmp_path, install_path, arch=arch, served=served)
 
@@ -134,9 +98,8 @@ def test_a_download_that_does_not_unpack_to_the_pinned_sha256_is_refused(
         f"https://x.ai/cli/unified/agent-host-{_PINNED_VERSION}-linux-{arch}.gz"
         in curl_log.read_text()
     )
-    assert install_path.read_text() == old_grok
+    assert install_path.read_text() == _fake_grok_script("0.0.1")
     assert [path.name for path in install_path.parent.iterdir()] == ["grok"]
-    assert not call_log.exists()
 
 
 @pytest.mark.parametrize(
@@ -146,11 +109,10 @@ def test_a_download_that_does_not_unpack_to_the_pinned_sha256_is_refused(
 def test_a_verified_download_replaces_grok_only_when_it_reports_the_pinned_version(
     tmp_path: Path, served_version: str, expected_returncode: int, expected_version: str
 ) -> None:
-    call_log = tmp_path / "grok_calls.log"
     install_path = _write_executable(
-        tmp_path / "bin" / "grok", _fake_grok_script("0.0.1", call_log)
+        tmp_path / "bin" / "grok", _fake_grok_script("0.0.1")
     )
-    served_binary = _fake_grok_script(served_version, call_log)
+    served_binary = _fake_grok_script(served_version)
 
     result, _ = _run(
         tmp_path,
@@ -161,28 +123,5 @@ def test_a_verified_download_replaces_grok_only_when_it_reports_the_pinned_versi
     )
 
     assert result.returncode == expected_returncode, result.stderr
-    assert install_path.read_text() == _fake_grok_script(expected_version, call_log)
+    assert install_path.read_text() == _fake_grok_script(expected_version)
     assert [path.name for path in install_path.parent.iterdir()] == ["grok"]
-    assert call_log.exists() == (expected_returncode == 0)
-
-
-def test_the_image_and_every_mngr_host_point_grok_at_the_runtime_the_installer_bakes() -> (
-    None
-):
-    repo_root = Path(__file__).parents[2]
-    (installer_dir,) = re.findall(
-        r'^: "\$\{GROK_AGENT_HOST_RUNTIME_DIR:=([^}]+)\}"$',
-        _SCRIPT.read_text(),
-        re.MULTILINE,
-    )
-    dockerfile_dirs = re.findall(
-        r"^ENV GROK_AGENT_HOST_RUNTIME_DIR=(\S+)$",
-        (repo_root / "system" / "Dockerfile").read_text(),
-        re.MULTILINE,
-    )
-    host_env = tomllib.loads((repo_root / ".mngr" / "settings.toml").read_text())[
-        "commands"
-    ]["create"]["host_env__extend"]
-
-    assert dockerfile_dirs == [installer_dir]
-    assert f"GROK_AGENT_HOST_RUNTIME_DIR={installer_dir}" in host_env

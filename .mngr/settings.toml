@@ -71,8 +71,8 @@ host_env__extend = [
     # catches stragglers that hardcode ~/.cache.
     "XDG_CACHE_HOME=/var/cache/user",
     "npm_config_cache=/var/cache/user/npm",
-    # The grok runtime install_grok.sh bakes, which grok otherwise unpacks into each HOME (about 400 MB).
-    "GROK_AGENT_HOST_RUNTIME_DIR=/usr/local/lib/grok-runtime",
+    # grok's runtime (about 400 MB), which grok otherwise unpacks into each HOME's ~/.grok.
+    "GROK_AGENT_HOST_RUNTIME_DIR=/var/cache/user/grok-runtime",
     # Workaround for an Apple M5 lima-VZ guest CPU mismatch: the Debian 12
     # guest kernel advertises SVE / SVE2 in /proc/cpuinfo, but lima-VZ on M5
     # traps the `cntb` SVE instruction emitted by OpenSSL's

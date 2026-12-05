@@ -45,9 +45,6 @@ COPY .mngr/apt-snapshot-timestamp /etc/default-workspace-template-apt-snapshot-t
 RUN chmod +x /usr/local/bin/default-workspace-template-write-apt-sources \
     && default-workspace-template-write-apt-sources "$(cat /etc/default-workspace-template-apt-snapshot-timestamp)"
 
-# Where install_grok.sh bakes grok's runtime, and where every grok reads it.
-ENV GROK_AGENT_HOST_RUNTIME_DIR=/usr/local/lib/grok-runtime
-
 COPY system/scripts/setup_system.sh /usr/local/bin/default-workspace-template-setup-system
 COPY system/scripts/_provision_guard.sh /usr/local/bin/_provision_guard.sh
 COPY system/scripts/install_secret_scanners.sh /usr/local/bin/default-workspace-template-install-secret-scanners
@@ -69,6 +66,8 @@ RUN chmod +x /usr/local/bin/default-workspace-template-setup-system /usr/local/b
 ENV XDG_CACHE_HOME=/var/cache/user
 ENV UV_CACHE_DIR=/var/cache/user/uv
 ENV npm_config_cache=/var/cache/user/npm
+# Where grok unpacks its runtime (about 400 MB) at its first start, once per container.
+ENV GROK_AGENT_HOST_RUNTIME_DIR=/var/cache/user/grok-runtime
 
 # Pre-COPY manifest layer.
 # Copies only the dependency manifests (no application source) so the
