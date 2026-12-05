@@ -173,6 +173,7 @@ from imbue.chat.harnesses.registry import build_tracker
 from imbue.chat.harnesses.registry import get_catalog
 from imbue.chat.harnesses.registry import get_harness_spec
 from imbue.chat.harnesses.registry import get_model_state_path
+from imbue.chat.harnesses.registry import needs_resident_watcher
 from imbue.chat.harnesses.session import AgentHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
@@ -1716,6 +1717,9 @@ class AgentManager:
     # compaction). Set once at composition (``set_session_watcher_check``); the app state holds
     # the watchers. ``None`` (tests) = no agent is watched.
     _session_watcher_check: Callable[[str], bool] | None
+    # Builds an agent's session watcher if it has none (``needs_resident_watcher``). Set once at composition
+    # (``set_resident_watcher_builder``); the watchers live on the app state. ``None`` (tests) = none built.
+    _resident_watcher_builder: Callable[[AgentInfo], object] | None
     # Ends every open stream of a chat by its id. Set once at composition
     # (``set_chat_stream_ender``); the streams live on the app state. ``None`` (tests) = none ended.
     _chat_stream_ender: Callable[[str], None] | None
@@ -1856,6 +1860,7 @@ class AgentManager:
         manager._watcher_eviction_callback = None
         manager._unviewed_transcript_release = None
         manager._session_watcher_check = None
+        manager._resident_watcher_builder = None
         manager._chat_stream_ender = None
         manager._auto_open = (
             auto_open
@@ -4280,6 +4285,7 @@ class AgentManager:
             if agent_state is None or not is_lifecycle_dead(agent_state.state):
                 return
             self._agents[agent_id] = agent_state.model_copy_update(to_update(agent_state.field_ref().state, "WAITING"))
+        self._ensure_resident_watcher(agent_id)
         self._broadcast_chats_updated()
 
     @contextmanager
@@ -6353,6 +6359,7 @@ class AgentManager:
         self._stop_running_retired_members(event, details_by_id)
         if self._unviewed_transcript_release is not None:
             self._unviewed_transcript_release()
+        self._ensure_resident_watchers()
 
         self._broadcast_chats_updated()
 
@@ -6512,6 +6519,44 @@ class AgentManager:
         # observe tick re-invoking it is the self-healing retry path.
         session.ensure_live()
         self._recompute_activity_state(agent_id, broadcast_on_change=False)
+        self._ensure_resident_watcher(agent_id)
+
+    def _ensure_resident_watcher(self, agent_id: str) -> None:
+        """Build the session watcher of a live agent whose activity is read only from its transcript.
+
+        Such an agent's tracker hears a turn only through its watcher, which is otherwise built only when something
+        reads, streams or sends to the chat, so a turn started any other way (``mngr create --message``, ``mngr
+        message``) would read idle while it runs. Only a tracked agent that reads alive and is its chat's active agent
+        gets one: a dead chat's watcher is the release's to drop, and an archived member's is built only by a read.
+        """
+        builder = self._resident_watcher_builder
+        if builder is None or self._has_session_watcher(agent_id):
+            return
+        with self._lock:
+            agent_state = self._agents.get(agent_id)
+            if (
+                agent_state is None
+                or agent_id not in self._activity_tracked_agents
+                or not needs_resident_watcher(agent_state.harness)
+                or is_lifecycle_dead(agent_state.state)
+                or self._is_archived_member_locked(agent_id)
+            ):
+                return
+        agent_info = self.get_agent_info_by_id(agent_id)
+        if agent_info is None:
+            return
+        try:
+            builder(agent_info)
+        except OSError as e:
+            _loguru_logger.warning("Could not build the session watcher of agent {}: {}", agent_id, e)
+
+    def _ensure_resident_watchers(self) -> None:
+        """``_ensure_resident_watcher`` for every tracked agent: level-triggered, so an agent that reads alive again
+        (revived, or a dead reading that was stale) gets back the watcher a dead reading released."""
+        with self._lock:
+            tracked_agent_ids = sorted(self._activity_tracked_agents)
+        for agent_id in tracked_agent_ids:
+            self._ensure_resident_watcher(agent_id)
 
     def _stop_activity_tracking(self, agent_id: str) -> None:
         """Stop activity tracking and clear cached activity + queued state.
@@ -6655,6 +6700,10 @@ class AgentManager:
     def set_session_watcher_check(self, callback: Callable[[str], bool]) -> None:
         """Wire the check for whether an agent has a session watcher (the composition root calls this once)."""
         self._session_watcher_check = callback
+
+    def set_resident_watcher_builder(self, callback: Callable[[AgentInfo], object]) -> None:
+        """Wire the building of a live agent's resident session watcher (the composition root calls this once)."""
+        self._resident_watcher_builder = callback
 
     def _has_session_watcher(self, agent_id: str) -> bool:
         callback = self._session_watcher_check

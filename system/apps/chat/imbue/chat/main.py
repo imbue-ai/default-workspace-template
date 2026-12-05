@@ -233,10 +233,13 @@ def build_production_state(
     # chat's when it was the active agent) or an archived member die, and after every
     # observe event (and every stream close, in server.py) releases each stopped chat
     # nobody is streaming. Removing a chat's active agent also ends the chat's open
-    # streams, which nothing feeds once its watcher is gone.
+    # streams, which nothing feeds once its watcher is gone. A live agent whose activity is
+    # read only from its transcript (codex) is given its watcher as soon as it is tracked, and
+    # again whenever it reads alive after a release.
     agent_manager.set_watcher_eviction_callback(state.stop_and_remove_watcher)
     agent_manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
     agent_manager.set_session_watcher_check(state.has_watcher)
+    agent_manager.set_resident_watcher_builder(state.get_or_create_watcher)
     agent_manager.set_chat_stream_ender(state.event_queues.end_streams)
     # A secondary's chats are the live chat's, which works out their suggestions.
     if not is_secondary:

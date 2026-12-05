@@ -43,6 +43,7 @@ from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
+from imbue.chat.agent_discovery import agent_state_dir
 from imbue.chat.agent_manager import AWAITING_CHAT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import FAST_ROLE_TEMPLATE
@@ -196,6 +197,7 @@ from imbue.chat.testing import serve_app
 from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import wait_until_true
 from imbue.chat.testing import write_background_task_marker
+from imbue.chat.testing import write_codex_rollout
 from imbue.chat.testing import write_compacting_marker
 from imbue.chat.testing import write_gated_mngr_binary
 from imbue.chat.testing import write_last_compaction_record
@@ -256,6 +258,7 @@ def _agent_details(
     work_dir: str = "/tmp/work",
     host_id: HostId | None = None,
     provider_name: ProviderInstanceName = _PROVIDER,
+    agent_type: str = "claude",
 ) -> AgentDetails:
     """Build an ``AgentDetails`` with controllable identity, state, and location.
 
@@ -266,8 +269,8 @@ def _agent_details(
     return AgentDetails(
         id=agent_id if agent_id is not None else MngrAgentId(),
         name=MngrAgentName(name),
-        type="claude",
-        command=CommandString("claude"),
+        type=agent_type,
+        command=CommandString(agent_type),
         work_dir=Path(work_dir),
         initial_branch=None,
         create_time=datetime.now(timezone.utc),
@@ -8070,6 +8073,115 @@ def test_letting_go_a_chats_never_reported_active_agent_drops_the_whole_chat(
 
         assert manager.get_agent_by_id(second) is None
         assert (state.loaders, state.watchers) == ({}, {})
+    finally:
+        state.shutdown()
+
+
+def _codex_rollout_line(payload_type: str) -> dict[str, Any]:
+    """One ``event_msg`` line of a codex rollout, stamped now."""
+    return {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "type": "event_msg",
+        "payload": {"type": payload_type, "turn_id": "turn-1", "message": "Run the job"},
+    }
+
+
+def _state_wired_for_resident_watchers(manager: AgentManager) -> ChatAppState:
+    """A chat app state wired to ``manager`` the way the composition root wires them."""
+    state = build_test_state(agent_manager=manager)
+    manager.set_unviewed_transcript_release(state.release_unviewed_stopped_transcripts)
+    manager.set_session_watcher_check(state.has_watcher)
+    manager.set_resident_watcher_builder(state.get_or_create_watcher)
+    return state
+
+
+def _codex_details(agent_id: str, state: AgentLifecycleState, name: str = "codex-chat") -> AgentDetails:
+    return _agent_details(name, agent_id=MngrAgentId(agent_id), state=state, agent_type="codex")
+
+
+def _status_of(manager: AgentManager, chat_id: str) -> ChatStatus | None:
+    snapshot = manager.get_chat_snapshot(chat_id)
+    return snapshot.status if snapshot is not None else None
+
+
+def test_a_codex_turn_started_with_nothing_reading_the_chat_reads_working(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A codex chat whose turn starts while no page has it open, nothing has read its events and nothing was sent
+    through the chat app (its first message rode ``mngr create``) reads working while the turn runs."""
+    agent_id = f"agent-{uuid4().hex}"
+    rollout = write_codex_rollout(tmp_path / "agents" / agent_id, [_codex_rollout_line("user_message")])
+    state = _state_wired_for_resident_watchers(agent_manager)
+    try:
+        agent_manager._handle_observe_event(
+            make_full_agent_state_event([_codex_details(agent_id, AgentLifecycleState.WAITING)])
+        )
+        assert _status_of(agent_manager, agent_id) is ChatStatus.IDLE
+
+        with rollout.open("a", encoding="utf-8") as rollout_file:
+            rollout_file.write(json.dumps(_codex_rollout_line("task_started")) + "\n")
+
+        wait_until_true(
+            lambda: _status_of(agent_manager, agent_id) is ChatStatus.WORKING, 5.0, "the chat reads working"
+        )
+    finally:
+        state.shutdown()
+
+
+def test_a_live_codex_chat_released_on_a_stale_dead_reading_gets_its_watcher_back(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    """A dead reading drops the watcher of a chat nobody streams; the next reading of it alive builds the watcher
+    again, which reads the turn the agent is still running."""
+    agent_id = f"agent-{uuid4().hex}"
+    write_codex_rollout(
+        tmp_path / "agents" / agent_id, [_codex_rollout_line("user_message"), _codex_rollout_line("task_started")]
+    )
+    state = _state_wired_for_resident_watchers(agent_manager)
+    try:
+        agent_manager._handle_observe_event(
+            make_full_agent_state_event([_codex_details(agent_id, AgentLifecycleState.WAITING)])
+        )
+        assert state.has_watcher(agent_id)
+        agent_manager._handle_observe_event(make_agent_state_event(_codex_details(agent_id, AgentLifecycleState.DONE)))
+        assert not state.has_watcher(agent_id)
+
+        agent_manager._handle_observe_event(
+            make_agent_state_event(_codex_details(agent_id, AgentLifecycleState.WAITING))
+        )
+
+        assert state.has_watcher(agent_id)
+        assert _status_of(agent_manager, agent_id) is ChatStatus.WORKING
+    finally:
+        state.shutdown()
+
+
+def test_only_a_live_active_codex_agent_keeps_a_watcher_nothing_reads(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A stopped codex chat, an archived codex member of a running chat, and a running claude chat (whose ``active``
+    marker says when it works) get no watcher until something reads them; the running codex chat does."""
+    mngr_binary, _argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store, archived_id, active_id = _recorded_chat(
+        broadcaster, mngr_binary=mngr_binary, archived_state="WAITING"
+    )
+    stopped_id, claude_id = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
+    for agent_id in (archived_id, active_id, stopped_id, claude_id):
+        write_codex_rollout(agent_state_dir(manager._host_dir, agent_id), [_codex_rollout_line("task_started")])
+    state = _state_wired_for_resident_watchers(manager)
+    try:
+        manager._handle_observe_event(
+            make_full_agent_state_event(
+                [
+                    _codex_details(archived_id, AgentLifecycleState.WAITING, name=f"archived-1-Chat-1-{archived_id}"),
+                    _codex_details(active_id, AgentLifecycleState.WAITING, name="Chat-1"),
+                    _codex_details(stopped_id, AgentLifecycleState.STOPPED),
+                    _agent_details("claude-chat", agent_id=MngrAgentId(claude_id)),
+                ]
+            )
+        )
+
+        assert set(state.watchers) == {active_id}
     finally:
         state.shutdown()
 

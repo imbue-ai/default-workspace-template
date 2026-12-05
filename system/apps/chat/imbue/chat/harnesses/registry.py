@@ -596,6 +596,15 @@ def get_harness_spec(harness: HarnessType) -> HarnessSpec:
     return HARNESS_SPECS[harness]
 
 
+def needs_resident_watcher(harness: HarnessType) -> bool:
+    """Whether a live agent of ``harness`` keeps its session watcher whether or not anything reads its chat.
+
+    True for a harness whose tracker reads a turn only from the transcript (it keeps no ``active`` marker): without
+    a watcher feeding it, its agent reads idle through a whole turn.
+    """
+    return get_harness_spec(harness).tracker_class.active_marker_filename is None
+
+
 def build_watcher(agent_info: AgentInfo, on_events: OnEventsCallback) -> AgentSessionWatcher:
     """Build the session watcher for ``agent_info``'s harness, not yet started."""
     return get_harness_spec(agent_info.harness).watcher_class.build(agent_info, on_events)
