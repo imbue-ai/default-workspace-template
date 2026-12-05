@@ -28,6 +28,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: Images a Codex agent generates show in the chat and open full size with a download button.
 - Added: The Screen ends `playwright-cli` sessions that were replaced, whose browser stopped, or idle for 30 minutes, and `screen.browser_session.driven_browser` gives scripts a session that is cleaned up on exit; the phone bar gains a text field and a Paste button.
 - Added: `update_self.py retired-names --base <ref> --target <ref>` lists commands and skills an update removes or renames, and the update worker rewrites or reports the user's creations that use them.
+- Added: A chat whose agent stopped mid-turn (memory shed, crash or kill) gets a new `interrupted` status: it shows as failed in the chat list and tray, with a banner and a Resume button; a routine run in that state fails at once instead of waiting out its time limit, and `update-self` leaves such chats alone.
 
 ### Changed
 
