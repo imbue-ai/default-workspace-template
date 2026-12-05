@@ -10,7 +10,7 @@ The document has more than one writer: each of its owner's clients, and the shar
 invited address into the account that arrived with it. A client's copy can be old by the time it saves, so
 the sharing state names a revision of the grants, and a save that names the revision it was built on is
 refused when the file has moved since, with the state as it now stands, and changes nothing. A save that
-names none replaces the document whatever it holds, as every save did before the revision.
+names none replaces the document whatever it holds.
 
 Only the shape is checked: an entry is empty, is repeated, or is not an email address or a domain. Who an
 account may share with (its own address, a public email provider's domain, a domain that is not its own) is
