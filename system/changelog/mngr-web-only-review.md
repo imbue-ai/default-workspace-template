@@ -1,0 +1,1 @@
+The desktop interface contract describes the revision of a workspace's grants: the `grants_revision` the sharing read and a save answer, the `expected_revision` a save names, and the `409 GRANTS_MOVED` refusal with the grants as stored.

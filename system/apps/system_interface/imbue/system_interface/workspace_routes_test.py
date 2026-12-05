@@ -12,6 +12,7 @@ from host_backup.config import parse_restic_env_file
 from share_grants.document import SHARE_ENV_RELATIVE_PATH
 from share_grants.document import SHARE_GRANTS_RELATIVE_PATH
 from share_grants.document import SHARE_IDENTITIES_RELATIVE_PATH
+from share_grants.document import grants_revision_of
 from share_grants.grants import load_grants
 from workspace_backup_setup.env_files import PENDING_ENV_RELATIVE_PATH
 from workspace_backup_setup.env_files import env_digest
@@ -214,6 +215,7 @@ def test_reading_the_sharing_state_of_a_workspace_that_never_shared(client: Flas
         "grants": None,
         "grants_error": "",
         "shareable_apps": _TWO_SHAREABLE_APPS,
+        "grants_revision": "",
     }
 
 
@@ -255,10 +257,11 @@ def test_reading_the_sharing_state_answers_the_grants_and_whether_the_workspace_
     root = _workspace_root(app)
     (root / SHARE_ENV_RELATIVE_PATH).parent.mkdir(parents=True)
     (root / SHARE_ENV_RELATIVE_PATH).write_text("export SHARE_WORKSPACE_DOMAIN=x\n")
-    (root / SHARE_GRANTS_RELATIVE_PATH).write_text(
+    grants_text = (
         '[workspace]\nusers = ["user-b", "user-a"]\nemails = []\nemail_domains = ["example.org"]\n\n'
         '[services.web]\nusers = []\nemails = ["carol@example.com"]\nemail_domains = []\n'
     )
+    (root / SHARE_GRANTS_RELATIVE_PATH).write_text(grants_text)
 
     assert client.get(SHARING_ROUTE).get_json() == {
         "is_shared": True,
@@ -268,6 +271,7 @@ def test_reading_the_sharing_state_answers_the_grants_and_whether_the_workspace_
         },
         "grants_error": "",
         "shareable_apps": _TWO_SHAREABLE_APPS,
+        "grants_revision": grants_revision_of(grants_text),
     }
 
 
@@ -279,6 +283,7 @@ def test_a_grants_file_that_cannot_be_read_is_reported_and_is_not_replaced(clien
         "grants": None,
         "grants_error": "UNREADABLE",
         "shareable_apps": _TWO_SHAREABLE_APPS,
+        "grants_revision": "",
     }
     refused = client.put(SHARING_GRANTS_ROUTE, json={"grants": {"workspace": {"users": ["user-1"]}}})
 
@@ -304,14 +309,15 @@ def test_replacing_the_grants_stores_the_normalized_document_and_the_identities(
         },
     )
 
+    root = _workspace_root(app)
     assert response.status_code == 200
     assert response.get_json() == {
         "grants": {
             "workspace": {"users": ["user-1"], "emails": ["bob@example.com"], "email_domains": ["example.org"]},
             "services": {"web": {"users": [], "emails": ["carol@example.com"], "email_domains": []}},
-        }
+        },
+        "grants_revision": grants_revision_of((root / SHARE_GRANTS_RELATIVE_PATH).read_text()),
     }
-    root = _workspace_root(app)
     stored = load_grants(root / SHARE_GRANTS_RELATIVE_PATH)
     assert stored.workspace.emails == {"bob@example.com"}
     assert stored.services["web"].emails == {"carol@example.com"}
@@ -321,6 +327,76 @@ def test_replacing_the_grants_stores_the_normalized_document_and_the_identities(
     }
     assert stat.S_IMODE((root / SHARE_GRANTS_RELATIVE_PATH).stat().st_mode) == 0o600
     assert client.get(SHARING_ROUTE).get_json()["grants"] == response.get_json()["grants"]
+    assert client.get(SHARING_ROUTE).get_json()["grants_revision"] == response.get_json()["grants_revision"]
+
+
+def test_a_save_that_names_the_revision_it_was_built_on_is_written_while_the_grants_have_not_moved(
+    client: FlaskClient,
+) -> None:
+    first = client.put(
+        SHARING_GRANTS_ROUTE, json={"grants": {"workspace": {"users": ["user-1"]}}, "expected_revision": ""}
+    )
+
+    second = client.put(
+        SHARING_GRANTS_ROUTE,
+        json={
+            "grants": {"workspace": {"users": ["user-1", "user-2"]}},
+            "expected_revision": first.get_json()["grants_revision"],
+        },
+    )
+
+    assert (first.status_code, second.status_code) == (200, 200)
+    assert client.get(SHARING_ROUTE).get_json()["grants"]["workspace"]["users"] == ["user-1", "user-2"]
+
+
+def test_a_save_built_on_grants_another_writer_changed_is_refused_with_the_grants_as_they_stand(
+    client: FlaskClient, app: Flask
+) -> None:
+    root = _workspace_root(app)
+    read_by_one_client = client.put(
+        SHARING_GRANTS_ROUTE, json={"grants": {"workspace": {"emails": ["bob@example.com"]}}}
+    ).get_json()["grants_revision"]
+    # Another client saves, built on the same read.
+    client.put(
+        SHARING_GRANTS_ROUTE,
+        json={
+            "grants": {"workspace": {"emails": ["bob@example.com", "carol@example.com"]}},
+            "expected_revision": read_by_one_client,
+        },
+    )
+    stored_text = (root / SHARE_GRANTS_RELATIVE_PATH).read_text()
+
+    refused = client.put(
+        SHARING_GRANTS_ROUTE,
+        json={
+            "grants": {"workspace": {"emails": ["bob@example.com"], "email_domains": ["example.org"]}},
+            "identities": {"user-9": {"email": "dan@example.com", "display_name": "Dan"}},
+            "expected_revision": read_by_one_client,
+        },
+    )
+
+    assert refused.status_code == 409
+    assert refused.get_json() == {
+        "detail": "The grants changed after they were read, so this save was not written.",
+        "code": "GRANTS_MOVED",
+        "grants": {
+            "workspace": {"users": [], "emails": ["bob@example.com", "carol@example.com"], "email_domains": []},
+            "services": {},
+        },
+        "grants_revision": grants_revision_of(stored_text),
+    }
+    assert (root / SHARE_GRANTS_RELATIVE_PATH).read_text() == stored_text
+    assert "user-9" not in (root / SHARE_IDENTITIES_RELATIVE_PATH).read_text()
+
+
+def test_a_save_that_names_no_revision_replaces_the_grants_whatever_they_hold(client: FlaskClient) -> None:
+    """A client from before the revision names none, and its save is written as it always was."""
+    client.put(SHARING_GRANTS_ROUTE, json={"grants": {"workspace": {"users": ["user-1"]}}})
+
+    replaced = client.put(SHARING_GRANTS_ROUTE, json={"grants": {"workspace": {"users": ["user-2"]}}})
+
+    assert replaced.status_code == 200
+    assert client.get(SHARING_ROUTE).get_json()["grants"]["workspace"]["users"] == ["user-2"]
 
 
 def test_a_grants_document_whose_shape_is_wrong_is_refused_entry_by_entry_and_changes_no_file(
