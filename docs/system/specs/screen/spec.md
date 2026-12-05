@@ -101,7 +101,7 @@ Several humans may watch at once, each from their own client; the controller's c
 
 ### 4.3 Audio, clipboard, files
 
-A large mute control in the strip, off by default, toggles audio for this viewer; a viewer opened with `?strip=off` keeps it in its banner (section 4.2), so that a challenge a service speaks during a sign-in can be heard.
+A large mute control in the strip, off by default, toggles audio for this viewer; a viewer opened with `?strip=off` starts with audio on instead, so that a challenge a service speaks during a sign-in is heard without a press, and its banner (section 4.2) shows the control only once the browser refused to play with sound (section 8.3).
 Copy and paste work across the boundary while this viewer holds control: text and HTML both ways, images both ways (section 13).
 Dropping a file onto the viewer saves it in the Screen's desktop folder through the service's own `POST /api/drop`: `data/Desktop` under the workspace, where the Files app shows it, which the service names as the XDG desktop directory in the session's `~/.config/user-dirs.dirs` before each stack start, beside `data/Downloads` as the download directory (Chromium refuses the desktop folder as a download folder, so its downloads land under `data/` in a folder of their own), the file's name kept and a clash given a numeric suffix; the service then shows the folder in a file manager window on the Screen (the one already showing it, else a new one) and the strip says where it landed; a file chooser opened on the Screen is left to the Screen.
 The desktop shows no icons (`xfdesktop`'s icon style is set to none before each stack start): an icon wants a double click, which a phone cannot give, and anything an icon would do belongs in the panel.
