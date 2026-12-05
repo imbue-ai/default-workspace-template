@@ -238,8 +238,8 @@
   outline-offset: -3px;
 }
 
-/* The strip as a banner over the top of the stage (the viewer's strip=off): the mute control, and the alert and the
-   notices while one applies. */
+/* The strip as a banner over the top of the stage (the viewer's strip=off): the alert and the notices while one
+   applies, and the mute control once the viewer shows it (a sign-in frame hides it until a refused play). */
 .screen-strip--banner {
   position: absolute;
   top: 0.5rem;
@@ -256,7 +256,7 @@
   background: rgba(22, 26, 31, 0.92);
 }
 
-/* With nothing to say the banner is the mute control alone, over a page the person is reading. */
+/* With nothing to say the banner is the mute control alone, or nothing, over a page the person is reading. */
 .screen-strip--banner-quiet {
   padding: 0;
   border-color: transparent;
