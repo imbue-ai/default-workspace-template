@@ -349,13 +349,14 @@ describe("MobileControls text field", () => {
     keyboard.click();
     expect(document.activeElement).toBe(hidden);
     typeInto(hidden, "a");
-    typeInto(hidden, "ab");
+    // A capital arrives with Shift held around it, as from the text field.
+    typeInto(hidden, "aB");
     typeInto(hidden, "a", "deleteContentBackward");
-    expect(keys).toEqual([...typed("ab"), "down ff08", "up ff08"]);
+    expect(keys).toEqual([...typed("aB"), "down ff08", "up ff08"]);
     // Shift latched from the bar applies to the hidden field's next key too.
     controls.bar.querySelector<HTMLButtonElement>('[data-screen-modifier="shift"]')?.click();
     typeInto(hidden, "ac");
-    expect(keys.slice(6)).toEqual([
+    expect(keys.slice(8)).toEqual([
       `down ${XK_SHIFT_L.toString(16)}`,
       "down 63",
       "up 63",
