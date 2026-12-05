@@ -1,0 +1,1 @@
+The window-bound-resources spec, the desktop concepts, the launcher and post-launch-paths plans, and the desktop and workspace-app contract tables now give the chat's default shortcut as focus mode. The built-in manifest test checks the chat's shortcut is focus.
