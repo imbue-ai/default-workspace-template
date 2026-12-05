@@ -19,7 +19,7 @@ from pydantic import Field, JsonValue
 
 from auth_sandbox.interfaces import FinishedCommand
 from auth_sandbox.latchkey_adapter import SystemClock
-from auth_sandbox.mock_browser_window_test import AlwaysShownBrowserWindow
+from auth_sandbox.mock_browser_window_test import FakeBrowserWindow
 from auth_sandbox.mock_latchkey_test import FakeLatchkey, FakeLatchkeyRunner
 from auth_sandbox.primitives import (
     TILION_COUNTRY_ENV_VAR,
@@ -161,12 +161,13 @@ def _build_fake_dependencies(
             ),
         }
     )
+    clock = SystemClock()
     return SignInDependencies(
         latchkey=latchkey,
         runner=runner,
         environment=environment,
-        browser_window=AlwaysShownBrowserWindow(),
-        clock=SystemClock(),
+        browser_window=FakeBrowserWindow(looks_until_shown=0, clock=clock),
+        clock=clock,
     )
 
 
