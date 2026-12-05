@@ -110,10 +110,10 @@ describe("ClipboardBridge", () => {
   it("sends the local clipboard's text from the Paste button as a paste event's text goes", async () => {
     const { bridge, remote, local, log } = build();
     local.text = "one-time code 481516";
-    const pasted = bridge.onPasteButton();
+    const reading = bridge.readLocalText();
     // The read has started before anything was awaited: a browser allows it only inside the tap.
     expect(log).toEqual(["local-read-text"]);
-    expect(await pasted).toBe(true);
+    expect(await bridge.sendText((await reading) ?? "")).toBe(true);
     expect(remote.text).toBe("one-time code 481516");
     expect(log).toEqual(["local-read-text", "remote-text:one-time code 481516"]);
     // neko's echo of that write is not brought back, as after a paste event.
@@ -121,27 +121,10 @@ describe("ClipboardBridge", () => {
     expect(log.filter((entry) => entry.startsWith("local-write"))).toEqual([]);
   });
 
-  it("says so when the browser refuses the Paste button's read, and sends nothing", async () => {
-    const { bridge, remote, local, log } = build();
-    local.text = "secret";
-    local.isReadRefused = true;
-    expect(await bridge.onPasteButton()).toBe(false);
-    expect(remote.text).toBe("");
-    expect(log).toEqual(["local-read-text", `status:${CLIPBOARD_READ_REFUSED}`]);
-  });
-
   it("says there is nothing to paste when the Paste button finds the clipboard empty", async () => {
     const { bridge, log } = build();
-    expect(await bridge.onPasteButton()).toBe(false);
+    expect(await bridge.sendText((await bridge.readLocalText()) ?? "")).toBe(false);
     expect(log).toEqual(["local-read-text", "status:There is no text to paste on the Screen"]);
-  });
-
-  it("does not read the local clipboard from the Paste button while this viewer does not control", async () => {
-    const { bridge, local, log } = build();
-    local.text = "secret";
-    bridge.isActive = false;
-    expect(await bridge.onPasteButton()).toBe(false);
-    expect(log).toEqual([]);
   });
 
   it("sends only the plain text of a rich paste", async () => {
