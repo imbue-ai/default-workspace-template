@@ -401,9 +401,11 @@ class CodexSessionWatcher(CodexTranscriptLoader, StoreBackedWatcher):
     # base hooks
 
     def _watch_paths(self) -> tuple[Path, ...]:
-        # CODEX_HOME (the parent of ``sessions/``), recursively, so an append to whichever
-        # rollout is live wakes the loop immediately, with the poll as the safety net.
-        return (self._sessions_dir.parent,)
+        # ``sessions/``, recursively, so an append to whichever rollout is live wakes the loop
+        # immediately, with the poll as the safety net. Not the whole CODEX_HOME: its logs, state
+        # database and plugin cache change all the time, and a live codex chat keeps its watcher
+        # resident, so each of those writes would wake every chat's loop for nothing.
+        return (self._sessions_dir,)
 
     def _filter_broadcast(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [event for event in events if not _is_live_suppressed(self._agent_id, event)]
