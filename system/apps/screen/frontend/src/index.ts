@@ -749,8 +749,8 @@ class Viewer {
     if (this.session === null || this.isTakingControl) return false;
     this.isTakingControl = true;
     try {
-      // A take with no press behind it (the sign-in frame's at session start, the Paste button's) has nobody
-      // watching the console: a request that could not reach the Screen is a notice, like a refusal.
+      // Nobody follows these takes from a console (the sign-in frame's at session start, a Paste waiting on its
+      // take): a request that could not reach the Screen is a notice, like a refusal.
       const outcome = await postTakeControl(this.session.session_id).catch((error: unknown): VerbOutcome => {
         console.warn("[screen] take-control failed", error);
         return { ok: false, detail: "Take control failed: the Screen could not be reached" };
