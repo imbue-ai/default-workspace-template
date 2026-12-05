@@ -46,3 +46,24 @@ describe("ModifierLatch", () => {
     expect(sent.slice(-2)).toEqual(["up:61", "up:ffe9"]);
   });
 });
+
+describe("ModifierLatch.tapShifted", () => {
+  it("holds Shift around the key when none is latched, then releases the other latched modifiers", () => {
+    const { sent, latch } = build();
+    latch.toggle("ctrl");
+    latch.tapShifted(0x41);
+    const shift = XK_SHIFT_L.toString(16);
+    const control = XK_CONTROL_L.toString(16);
+    expect(sent).toEqual([`down:${control}`, `down:${shift}`, "down:41", "up:41", `up:${shift}`, `up:${control}`]);
+    expect(latch.isLatched("ctrl")).toBe(false);
+  });
+
+  it("uses a latched Shift as the one held, and spends it", () => {
+    const { sent, latch } = build();
+    latch.toggle("shift");
+    latch.tapShifted(0x41);
+    const shift = XK_SHIFT_L.toString(16);
+    expect(sent).toEqual([`down:${shift}`, "down:41", "up:41", `up:${shift}`]);
+    expect(latch.isLatched("shift")).toBe(false);
+  });
+});

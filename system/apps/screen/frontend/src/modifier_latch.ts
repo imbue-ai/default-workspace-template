@@ -53,6 +53,21 @@ export class ModifierLatch {
     this.releaseAll();
   }
 
+  /** Send a key that sits at the Shift level of the layout (a capital, a shifted symbol) with Shift held around
+   *  it, since neko presses the key's keycode with no modifier of its own and X would type the unshifted
+   *  character. A Shift latched from the bar is the Shift that is held, and is spent as any latched modifier is. */
+  tapShifted(keysym: number): void {
+    if (this.latched.has("shift")) {
+      this.tap(keysym);
+      return;
+    }
+    this.sink.keyDown(XK_SHIFT_L);
+    this.sink.keyDown(keysym);
+    this.sink.keyUp(keysym);
+    this.sink.keyUp(XK_SHIFT_L);
+    this.releaseAll();
+  }
+
   /** A key went down through another path (the soft keyboard): the latch is spent once it goes up. */
   keyDown(keysym: number): void {
     this.sink.keyDown(keysym);

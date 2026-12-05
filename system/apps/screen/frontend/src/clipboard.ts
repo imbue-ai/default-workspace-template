@@ -203,18 +203,23 @@ export class ClipboardBridge {
     return this.sendTextToRemote(data.getData("text/plain"));
   }
 
-  /** The phone bar's Paste button: the local clipboard's text, read now (the caller is inside the tap), goes to the
-   *  Screen as a paste event's does. Answers whether the remote clipboard now holds it. A browser that refuses the
-   *  read (no permission in a frame, no Clipboard API) is said so, with the text field named as the way round. */
-  async onPasteButton(): Promise<boolean> {
-    if (!this.isActive) return false;
-    let text: string;
+  /** The phone bar's Paste button, first half: the local clipboard's text, read now. A browser allows the read only
+   *  inside the tap that asked for it, so the viewer reads first and, once it holds control of the Screen, sends
+   *  with ``sendText``. A browser that refuses the read (no permission in a frame, no Clipboard API) is said so,
+   *  with the text field named as the way round, and null is answered. */
+  async readLocalText(): Promise<string | null> {
     try {
-      text = await this.local.readText();
+      return await this.local.readText();
     } catch {
       this.onStatus(CLIPBOARD_READ_REFUSED);
-      return false;
+      return null;
     }
+  }
+
+  /** The Paste button's second half: text read earlier goes to the Screen as a paste event's does, while this viewer
+   *  controls it. Answers whether the remote clipboard now holds it. */
+  async sendText(text: string): Promise<boolean> {
+    if (!this.isActive) return false;
     return this.sendTextToRemote(text);
   }
 

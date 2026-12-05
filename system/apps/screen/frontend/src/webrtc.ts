@@ -5,7 +5,7 @@
  *  escalates a connection that does not come up: relay servers and an ICE restart, then the screencast. */
 
 import { candidatesToAdd } from "./candidates";
-import { IcePolicy } from "./ice_policy";
+import { CONNECT_DEADLINE_MS, IcePolicy, SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import type { NekoSocket } from "./neko_socket";
 import { pageStorage, readNeedsRelay, rememberNeedsRelay } from "./relay_memory";
 import { windowScheduler } from "./scheduler";
@@ -31,6 +31,20 @@ const REREQUEST_MS = 1500;
 // credential in it expires, and a first request that late followed a slow start.
 const PREFETCH_MAX_AGE_MS = 30_000;
 
+/** Whether a rejected ``play()`` is the autoplay policy's refusal to play with sound. A play stays pending until
+ *  frames arrive, and a ``srcObject`` reset meanwhile (a release, the fall to the screencast, a close) rejects it
+ *  with an AbortError, which is the stream's own doing and no refusal. */
+function isPlayRefusal(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "NotAllowedError";
+}
+
+export interface NekoStreamOptions {
+  /** The video element refused to play (a browser that wants a gesture before sound). */
+  readonly onPlayRefused?: () => void;
+  /** How long the screencast waits before each WebRTC retry (``ice_policy.ts``); the default is the workspace's. */
+  readonly screencastRetryDelaysMs?: readonly number[];
+}
+
 export class NekoStream {
   private pc: RTCPeerConnection | null = null;
   private pending: RTCIceCandidateInit[] = [];
@@ -46,6 +60,7 @@ export class NekoStream {
   private primed: PrefetchedConnectInfo | null = null;
   readonly policy: IcePolicy;
   private readonly onStatus: (status: StreamStatus) => void;
+  private readonly onPlayRefused: () => void;
 
   constructor(
     private readonly socket: NekoSocket,
@@ -53,11 +68,13 @@ export class NekoStream {
     onStatusChanged: (status: StreamStatus) => void,
     /** The data channel neko opens on every peer (the cursor comes over it, ``remote_cursor.ts``). */
     private readonly onDataChannel: (channel: RTCDataChannel) => void = () => undefined,
+    options: NekoStreamOptions = {},
   ) {
     this.onStatus = (status) => {
       this.status = status;
       onStatusChanged(status);
     };
+    this.onPlayRefused = options.onPlayRefused ?? (() => undefined);
     this.policy = new IcePolicy(
       {
         fetchRelayInfo: () => fetchConnectInfo(true),
@@ -67,6 +84,8 @@ export class NekoStream {
         rememberRelay: () => rememberNeedsRelay(pageStorage()),
       },
       windowScheduler,
+      CONNECT_DEADLINE_MS,
+      options.screencastRetryDelaysMs ?? SCREENCAST_RETRY_DELAYS_MS,
     );
     socket.on("signal/provide", (payload) => {
       this.onProvide(payload).catch((error) => console.error("[screen] webrtc setup failed", error));
@@ -99,8 +118,9 @@ export class NekoStream {
   }
 
   /** Ask for a peer: ``connect-info`` first (with the relay servers up front on a network that needed them last
-   *  time, spec section 5.3), then neko's offer for the announced video profile; audio stays off until unmuted
-   *  (spec section 8.3). The answer to a fetch that a later request or a release superseded asks for nothing, and
+   *  time, spec section 5.3), then neko's offer for the announced video profile, with audio as ``setAudioEnabled``
+   *  last said (off until unmuted in a workspace, on from the start in a sign-in frame; spec section 8.3). The
+   *  answer to a fetch that a later request or a release superseded asks for nothing, and
    *  a failed fetch is tried again after a moment, so a stream asked for once keeps asking until it is released. */
   request(videoId: string): void {
     this.videoId = videoId;
@@ -266,7 +286,10 @@ export class NekoStream {
       if ("jitterBufferTarget" in event.receiver)
         (event.receiver as { jitterBufferTarget: number }).jitterBufferTarget = 0;
       this.video.srcObject = event.streams[0];
-      this.video.play().catch(() => undefined);
+      // A browser that will not play with sound before a gesture refuses here; the viewer decides what to do.
+      this.video.play().catch((error: unknown) => {
+        if (isPlayRefusal(error)) this.onPlayRefused();
+      });
     };
     pc.onconnectionstatechange = () => {
       if (this.pc === pc) this.onPeerState(pc.connectionState);

@@ -2,7 +2,8 @@
  *  queue, the media path's status (loud when the picture is the screencast, with Retry), a Details toggle for the
  *  path's particulars, the mute control (audio is off per session until unmuted), and the pointer-lock control where
  *  it applies (spec section 12). As a banner (the viewer's ``strip=off``, section 4.2) it sits over the stage and
- *  carries the mute control, always, and the alert with Retry and the notices while they apply. */
+ *  carries the alert with Retry and the notices while they apply, and the mute control once the viewer shows it (a
+ *  sign-in frame starts with audio on and hides it until the browser refused to play with sound, section 8.3). */
 
 import type { ControlDocument } from "./state";
 import { describeController, isOwnSessionController, isUnclaimedHandoff } from "./state";
@@ -141,6 +142,12 @@ export class Strip {
       this.returnButton,
       this.muteButton,
     );
+  }
+
+  /** Whether the mute control is offered at all. A sign-in frame starts with audio on and hides it, until the
+   *  browser refuses to play with sound and the person needs a way to turn it on. */
+  setMuteControlShown(isShown: boolean): void {
+    this.muteButton.hidden = !isShown;
   }
 
   setAudioEnabled(isEnabled: boolean): void {

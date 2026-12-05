@@ -5,15 +5,17 @@
  * frames it, reporting ``/`` with the title the service tracks, and owns the close chord (Ctrl+W goes to the
  * remote). The controller's stage size drives the Screen's size (section 7.2), the service's profile drives the
  * video every viewer selects (section 8.1), a hidden viewer releases its media (section 8.2), and audio is off
- * until unmuted (section 8.3). The clipboard crosses both ways while this viewer controls (section 13), a dropped
- * file lands in the Screen's desktop folder (section 4.3), and the phone layout pans, zooms and types through its
- * own controls, with a tap a touch through neko's input driver (section 14). The media path is rewritten to the
- * endpoints ``connect-info`` names and escalates to a relay, then to the JPEG screencast, when no pair connects
- * (section 5), tried again from the screencast on a timer and on the strip's Retry; the strip's Details panel says
- * which path is in use. The controller's pointer takes the remote cursor's shape from the image neko sends over the
- * peer's data channel (section 12). The state, a session and ``connect-info`` are asked for at once as the page
- * loads; ``?strip=off`` turns the strip into a banner over the stage, with the mute control, and a press on the
- * stage into Take control.
+ * until unmuted (section 8.3); the web client's sign-in frame (``?strip=off``, section 4.2) keeps its media while
+ * hidden, starts with audio on and takes control as soon as its session exists. The clipboard crosses both ways
+ * while this viewer controls (section 13), a dropped file lands in the Screen's desktop folder (section 4.3), and
+ * the phone layout pans, zooms and types through its own controls, with a tap a touch through neko's input driver
+ * (section 14). The media path is rewritten to the endpoints ``connect-info`` names and escalates to a relay, then
+ * to the JPEG screencast, when no pair connects (section 5), tried again from the screencast on a timer and on the
+ * strip's Retry; the strip's Details panel says which path is in use. The controller's pointer takes the remote
+ * cursor's shape from the image neko sends over the peer's data channel (section 12). The state, a session and
+ * ``connect-info`` are asked for at once as the page loads; ``?strip=off`` turns the strip into a banner over the
+ * stage (the mute control on it only once the browser refused to play with sound) and a press on the stage into
+ * Take control.
  */
 
 import "./style.css";
@@ -24,6 +26,7 @@ import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu"
 import { ClipboardBridge, navigatorClipboard, nekoRouteWithToken, serviceClipboardTransport } from "./clipboard";
 import { describeDropOutcome, uploadDroppedFiles } from "./files";
 import { InputRelay, XK_V } from "./input";
+import { SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import { keyboardMapForLanguage } from "./keyboard_map";
 import { MobileControls, isPhoneViewer } from "./mobile";
 import { NekoSocket } from "./neko_socket";
@@ -51,12 +54,12 @@ import { EMPTY_CONNECT_INFO, isOpenToFirstInput, isOwnSessionController } from "
 import { DetailsPanel, describePath, entriesOf, summarizeStats } from "./stream_details";
 import { Strip } from "./strip";
 import { fittedVideoRect } from "./view_transform";
-import type { Size } from "./view_transform";
+import type { Size, VerticalAnchor } from "./view_transform";
 import { startStartupFetches } from "./startup";
 import type { StartupFetches } from "./startup";
 import { isHeldByAnotherSession, parseViewerOptions } from "./viewer_options";
 import type { ViewerOptions } from "./viewer_options";
-import { REEVALUATE_INTERVAL_MS, ViewerVisibility } from "./visibility";
+import { HIDE_DELAY_MS, REEVALUATE_INTERVAL_MS, ViewerVisibility } from "./visibility";
 import { NekoStream, type PrefetchedConnectInfo, type StreamStatus } from "./webrtc";
 
 export const PAGE_PATH = "/";
@@ -67,6 +70,9 @@ const NOTICE_MS = 4000;
 /** How often at most the input relay tells the service this session is active (its window is ten seconds). */
 const INPUT_SEEN_THROTTLE_MS = 2000;
 const CLIPBOARD_STATUS_MS = 2200;
+const TAKE_CONTROL_TO_PASTE_NOTICE = "Take control to paste on the Screen";
+/** How long a paste waits, once its take was answered, for the state document that shows this session in control. */
+const CONTROL_WAIT_MS = 3000;
 
 class Viewer {
   private readonly root = document.createElement("div");
@@ -98,7 +104,17 @@ class Viewer {
   private signInRetryTimer = 0;
   private notice: string | null = null;
   private noticeTimer = 0;
-  private isAudioEnabled = false;
+  private isAudioEnabled: boolean;
+  /** The browser refused to play with sound: the next press or key on the stage, a gesture of the person's own,
+   *  tries again, once. */
+  private isUnmuteOnNextInput = false;
+  /** Whether this session has taken control of the sandbox's Screen at its start (a sign-in frame only). */
+  private isControlTakenAtStart = false;
+  /** Pastes waiting for the state to show this session in control (``untilClipboardActive``). */
+  private controlWaiters: Array<() => void> = [];
+  /** Where the fitted video sits in the stage: the top in a sign-in frame, under the frame's header. */
+  private readonly anchor: VerticalAnchor;
+  private readonly options: ViewerOptions;
   private isNekoOpen = false;
   private lastInputSeenAt = 0;
   private isTakingControl = false;
@@ -108,8 +124,13 @@ class Viewer {
   private prefetchedConnectInfo: PrefetchedConnectInfo | null;
 
   constructor(mount: HTMLElement, options: ViewerOptions, startup: StartupFetches) {
+    this.options = options;
     this.prefetchedSession = startup.session;
     this.prefetchedConnectInfo = startup.connectInfo;
+    // A sign-in frame starts with audio on, for a captcha that is heard; a workspace's Screen stays off until
+    // unmuted (spec section 8.3).
+    this.isAudioEnabled = options.isSignInFrame;
+    this.anchor = options.isSignInFrame ? "top" : "center";
     this.root.className = "screen-root";
     // The deltas have no neko event to go to yet (pointer_lock.ts): the control stays hidden and they are dropped.
     this.pointerLock = new PointerLockControl({ stage: this.stage, onRelativeMove: () => undefined });
@@ -139,11 +160,14 @@ class Viewer {
       () => this.cancelPendingUrl(),
     );
     this.stage.className = "screen-stage screen-stage--not-controlling";
+    if (this.anchor === "top") this.stage.classList.add("screen-stage--anchored-top");
     this.stage.tabIndex = 0;
     this.stage.dataset.screenStage = "true";
     this.video.autoplay = true;
     this.video.playsInline = true;
-    this.video.muted = true;
+    this.video.muted = !this.isAudioEnabled;
+    this.strip.setAudioEnabled(this.isAudioEnabled);
+    this.strip.setMuteControlShown(!options.isSignInFrame);
     this.cast.className = "screen-cast";
     this.cast.alt = "";
     this.cast.hidden = true;
@@ -155,6 +179,7 @@ class Viewer {
       this.stage.append(this.strip.element);
       this.root.append(this.stage);
       this.wireTakeControlOnInput();
+      this.wireUnmuteOnInput();
     }
     mount.append(this.root);
     // A phone never resizes the Screen (spec D7); the shell gives pages no phone signal, so the shared queries
@@ -163,6 +188,8 @@ class Viewer {
     this.visibility = new ViewerVisibility(
       { onRelease: () => this.releaseMedia(), onRequest: () => this.requestMedia() },
       windowScheduler,
+      HIDE_DELAY_MS,
+      !options.isSignInFrame,
     );
     this.resizeReporter = new ResizeReporter((size) => this.sendScreenSize(size.width, size.height), windowScheduler);
     this.remoteCursor = new RemoteCursor(this.stage);
@@ -213,18 +240,30 @@ class Viewer {
       if (!event.clipboardData) return;
       // A paste into the phone bar's text field stays in the field, which sends it when it is submitted.
       if (this.mobile?.ownsTextEntry(event.target)) return;
-      if (!this.mayPaste()) return;
+      if (!this.mayPaste(false)) return;
       event.preventDefault();
       void this.clipboard.onPaste(event.clipboardData).then((isSent) => this.pasteOnScreen(isSent));
     });
   }
 
   /** Whether a paste can cross now. One that cannot would be dropped on the floor: say why, so a lease that moved
-   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. */
-  private mayPaste(): boolean {
+   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. A caller that takes
+   *  control before it sends (the Paste button, in a sign-in frame where every session is the owner's) may also
+   *  paste while input may flow without the lease; a paste event cannot, since its data is readable only now. */
+  private mayPaste(isControlTakenFirst: boolean): boolean {
     if (this.clipboard.isActive) return true;
-    if (this.state?.lifecycle === "running") this.showClipboardStatus("Take control to paste on the Screen");
+    if (isControlTakenFirst && this.options.isSignInFrame && this.mayControlNow()) return true;
+    if (this.state?.lifecycle === "running") this.showClipboardStatus(TAKE_CONTROL_TO_PASTE_NOTICE);
     return false;
+  }
+
+  /** Whether input may flow from this session: it controls, or nobody does (or a handoff waits to be claimed) and
+   *  the first input is neko's control/request, which it grants with no host, and the service records this human
+   *  (spec section 6.2). */
+  private mayControlNow(): boolean {
+    if (this.state === null || this.state.lifecycle !== "running") return false;
+    const ownSessionId = this.session?.session_id ?? null;
+    return isOwnSessionController(this.state.control, ownSessionId) || isOpenToFirstInput(this.state.control);
   }
 
   /** The clipboard is on the Screen: paste it there with the chord the user pressed (Ctrl+V, or synthesized for a
@@ -233,10 +272,80 @@ class Viewer {
     if (isSent) this.input?.tapWithControl(XK_V);
   }
 
-  /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it. */
+  /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it; the
+   *  text is held while control is taken, where this session does not hold it yet, and sent once it does. */
   private pasteFromClipboard(): void {
-    if (!this.mayPaste()) return;
-    void this.clipboard.onPasteButton().then((isSent) => this.pasteOnScreen(isSent));
+    if (!this.mayPaste(true)) return;
+    const reading = this.clipboard.readLocalText();
+    void (async () => {
+      if (!this.clipboard.isActive) {
+        await this.takeControl();
+        await this.untilClipboardActive();
+      }
+      const text = await reading;
+      if (text === null) return;
+      if (!this.clipboard.isActive) {
+        this.showClipboardStatus(TAKE_CONTROL_TO_PASTE_NOTICE);
+        return;
+      }
+      this.pasteOnScreen(await this.clipboard.sendText(text));
+    })();
+  }
+
+  /** Resolves once a state document has made the clipboard bridge active (this session controls), or after
+   *  CONTROL_WAIT_MS without one: a take's answer and the state it changed travel on two connections, in either
+   *  order, and a refused take changes nothing. */
+  private untilClipboardActive(): Promise<void> {
+    if (this.clipboard.isActive) return Promise.resolve();
+    return new Promise((resolve) => {
+      const settle = () => {
+        window.clearTimeout(timer);
+        this.controlWaiters = this.controlWaiters.filter((waiter) => waiter !== settle);
+        resolve();
+      };
+      const timer = window.setTimeout(settle, CONTROL_WAIT_MS);
+      this.controlWaiters.push(settle);
+    });
+  }
+
+  /** A sign-in frame's session takes control as soon as it can: in gate mode every session is the owner's, and
+   *  the Paste button and the clipboard need the lease before the first tap on the page. Once per session; a lease
+   *  that moves to another of the owner's sessions (a second tab) is taken back only by a press, as elsewhere. No
+   *  press is behind this take, so it leaves the focus where it is: the web client loads the frame out of sight
+   *  under the dialog the sign-in is asked from, and focusing the stage there would pull the keyboard out of that
+   *  dialog into a hidden frame. */
+  private takeControlAtStart(): void {
+    if (!this.options.isSignInFrame || this.isControlTakenAtStart) return;
+    if (this.session === null || this.state === null || this.state.lifecycle !== "running") return;
+    if (isOwnSessionController(this.state.control, this.session.session_id)) return;
+    this.isControlTakenAtStart = true;
+    void this.requestControl();
+  }
+
+  /** The browser refused to play with sound: the next press or key on the stage is the person's own gesture, on
+   *  which the audio is tried again, once. The press is caught as it ends: a touch's pointerdown carries no user
+   *  activation, and a video unmuted without one is paused by the browser instead. */
+  private wireUnmuteOnInput(): void {
+    const onInput = (event: Event) => {
+      if (!this.isUnmuteOnNextInput) return;
+      if (event.target instanceof Element && event.target.closest("button") !== null) return;
+      this.setAudioEnabled(true);
+    };
+    this.stage.addEventListener("pointerup", onInput, { capture: true });
+    this.stage.addEventListener("keydown", onInput, { capture: true });
+  }
+
+  /** The video element would not play with sound (a browser that wants a gesture first): play it muted, offer
+   *  the mute control, and try once more on the next press. The session's audio request stays as it was, so the
+   *  unmute is the one element property and no new negotiation (spec section 8.3). */
+  private onPlayRefused(): void {
+    if (!this.isAudioEnabled) return;
+    this.isAudioEnabled = false;
+    this.video.muted = true;
+    this.strip.setAudioEnabled(false);
+    this.strip.setMuteControlShown(true);
+    this.isUnmuteOnNextInput = true;
+    void this.video.play().catch(() => undefined);
   }
 
   /** Without the strip there is no Take control button: the user's first press or key on the stage takes control
@@ -345,18 +454,17 @@ class Viewer {
   }
 
   private syncCursorScale(): void {
-    const fitted = fittedVideoRect(this.stageSize, this.screenSize);
+    const fitted = fittedVideoRect(this.stageSize, this.screenSize, this.anchor);
     if (fitted !== null) void this.remoteCursor.setScale(fitted.width / this.screenSize.width);
   }
 
   private render(): void {
     if (!this.state) return;
+    this.takeControlAtStart();
     const ownSessionId = this.session?.session_id ?? null;
     const isController = isOwnSessionController(this.state.control, ownSessionId);
-    // Input flows while this session controls, and while nobody does (or a handoff waits to be claimed): the
-    // first input is then neko's control/request, which it grants with no host, and the service records this
-    // human (spec section 6.2). A hidden viewer keeps its lease but sends nothing (spec section 8.2).
-    const mayControl = (isController || isOpenToFirstInput(this.state.control)) && this.state.lifecycle === "running";
+    const mayControl = this.mayControlNow();
+    // A hidden viewer keeps its lease but sends nothing (spec section 8.2).
     const canSend = mayControl && this.visibility.isVisible;
     this.strip.update(
       this.state.control,
@@ -371,6 +479,7 @@ class Viewer {
     this.mobile?.setEnabled(canSend);
     this.remoteCursor.setControlling(mayControl);
     this.clipboard.isActive = isController && this.state.lifecycle === "running";
+    if (this.clipboard.isActive) for (const settle of this.controlWaiters.splice(0)) settle();
     this.resizeReporter.setEnabled(isController && this.state.lifecycle === "running" && !this.isPhone);
     this.stage.classList.toggle("screen-stage--not-controlling", !mayControl);
     this.stage.dataset.screenController = isController ? "you" : this.state.control.controller;
@@ -394,6 +503,7 @@ class Viewer {
       }
       this.signInError = null;
       this.session = session;
+      this.isControlTakenAtStart = false;
       // A stopped socket's close lands after the fact, possibly once its replacement is open: only the viewer's
       // own socket speaks for isNekoOpen.
       const socket = new NekoSocket(
@@ -422,6 +532,10 @@ class Viewer {
           listenForCursor(channel, (message) => {
             if (message.kind === "image") void this.remoteCursor.setImage(message.image);
           }),
+        {
+          onPlayRefused: () => this.onPlayRefused(),
+          screencastRetryDelaysMs: this.options.isSignInFrame ? SIGN_IN_SCREENCAST_RETRY_DELAYS_MS : undefined,
+        },
       );
       this.stream.setAudioEnabled(this.isAudioEnabled);
       if (this.prefetchedConnectInfo !== null) {
@@ -429,6 +543,7 @@ class Viewer {
         this.prefetchedConnectInfo = null;
       }
       this.input = new InputRelay(socket, this.stage, () => this.noteInput());
+      this.input.anchor = this.anchor;
       if (this.mobile) this.input.viewTransform = () => this.mobile?.viewTransform ?? { zoom: 1, pan: { x: 0, y: 0 } };
       this.input.screen = this.screenSize;
       socket.on("clipboard/updated", () => void this.clipboard.onRemoteTextUpdated());
@@ -494,6 +609,10 @@ class Viewer {
   private observeVisibility(): void {
     document.addEventListener("visibilitychange", () => {
       this.visibility.setDocumentHidden(document.hidden);
+      // A sign-in frame shown again while the picture is the screencast tries WebRTC at once: the fall was most
+      // often the page's own absence, and the next try connects.
+      if (!document.hidden && this.options.isSignInFrame && this.streamStatus === "screencast")
+        this.stream?.retryNow();
       this.render();
     });
     this.visibility.setDocumentHidden(document.hidden);
@@ -558,6 +677,9 @@ class Viewer {
 
   private setAudioEnabled(isEnabled: boolean): void {
     this.isAudioEnabled = isEnabled;
+    // A choice of the person's own (the mute control, or the press after a refused play) settles the refusal: a
+    // Mute pressed on purpose is not undone by the next tap on the page.
+    this.isUnmuteOnNextInput = false;
     this.strip.setAudioEnabled(isEnabled);
     this.stream?.setAudioEnabled(isEnabled);
     if (!this.stream) this.video.muted = !isEnabled;
@@ -614,17 +736,32 @@ class Viewer {
     void fetch(nekoRouteWithToken("/neko/api/logout", token), { method: "POST", keepalive: true });
   }
 
+  /** A take that follows a press on this page (the Take control button, a press on the stage, the Paste button):
+   *  the request, then the stage takes the keyboard, so the next key is the Screen's. */
   private async takeControl(): Promise<void> {
-    if (this.session === null || this.isTakingControl) return;
+    if (!(await this.requestControl())) return;
+    this.stage.focus();
+  }
+
+  /** Ask the service for control and show its answer; answers whether a request went out (none while one is in
+   *  flight, or without a session). */
+  private async requestControl(): Promise<boolean> {
+    if (this.session === null || this.isTakingControl) return false;
     this.isTakingControl = true;
     try {
-      this.showNotice(await postTakeControl(this.session.session_id));
+      // Nobody follows these takes from a console (the sign-in frame's at session start, a Paste waiting on its
+      // take): a request that could not reach the Screen is a notice, like a refusal.
+      const outcome = await postTakeControl(this.session.session_id).catch((error: unknown): VerbOutcome => {
+        console.warn("[screen] take-control failed", error);
+        return { ok: false, detail: "Take control failed: the Screen could not be reached" };
+      });
+      this.showNotice(outcome);
     } finally {
       this.isTakingControl = false;
     }
     // The new controller's layout decides the keyboard map (its stage the Screen's size, through the reporter).
     this.sendKeyboardMap();
-    this.stage.focus();
+    return true;
   }
 
   private async returnControl(): Promise<void> {

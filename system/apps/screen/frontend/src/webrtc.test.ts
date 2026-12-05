@@ -3,10 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NekoEventHandler, NekoSocket } from "./neko_socket";
+import { SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import { rememberNeedsRelay } from "./relay_memory";
 import type { ConnectInfo } from "./state";
 import { NekoStream } from "./webrtc";
-import type { StreamStatus } from "./webrtc";
+import type { NekoStreamOptions, StreamStatus } from "./webrtc";
 
 const RELAY_INFO: ConnectInfo = {
   ice_servers: [{ urls: "turn:relay.example:3478", username: "u", credential: "c" }],
@@ -16,14 +17,17 @@ const RELAY_INFO: ConnectInfo = {
 
 class FakeSocket {
   readonly sent: string[] = [];
+  /** Each ``send``'s payload, in order, beside the event names in ``sent``. */
+  readonly payloads: unknown[] = [];
   private readonly handlers = new Map<string, NekoEventHandler[]>();
 
   on(event: string, handler: NekoEventHandler): void {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
   }
 
-  send(event: string): void {
+  send(event: string, payload?: unknown): void {
     this.sent.push(event);
+    this.payloads.push(payload);
   }
 
   emit(event: string, payload: Record<string, unknown> = {}): void {
@@ -78,16 +82,23 @@ async function settle(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+beforeEach(() => {
+  FakePeerConnection.instances = [];
+  window.localStorage.clear();
+  vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
+  vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => RELAY_INFO }));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe("NekoStream", () => {
   let socket: FakeSocket;
   let statuses: StreamStatus[];
   let stream: NekoStream;
 
   beforeEach(() => {
-    FakePeerConnection.instances = [];
-    window.localStorage.clear();
-    vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
-    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => RELAY_INFO }));
     socket = new FakeSocket();
     statuses = [];
     stream = new NekoStream(socket as unknown as NekoSocket, document.createElement("video"), (status) =>
@@ -97,7 +108,6 @@ describe("NekoStream", () => {
 
   afterEach(() => {
     stream.close();
-    vi.unstubAllGlobals();
   });
 
   async function provide(): Promise<FakePeerConnection> {
@@ -261,5 +271,90 @@ describe("NekoStream", () => {
     late.becomes("failed");
     expect(statuses).toEqual([]);
     expect(stream.policy.phase).toBe("screencast");
+  });
+});
+
+describe("NekoStream in a sign-in frame", () => {
+  it("asks for audio from the first request when audio starts enabled", async () => {
+    const socket = new FakeSocket();
+    const stream = new NekoStream(socket as unknown as NekoSocket, document.createElement("video"), () => undefined);
+    stream.setAudioEnabled(true);
+    stream.request("control");
+    await settle();
+    expect(socket.sent).toEqual(["signal/request"]);
+    expect(socket.payloads[0]).toMatchObject({ audio: { disabled: false } });
+    stream.close();
+  });
+
+  /** A stream whose video element's ``play()`` rejects with ``rejection``, with the video track attached; answers how
+   *  many refusals the stream reported. */
+  async function refusalsAfterPlayRejectedWith(rejection: unknown): Promise<number> {
+    const socket = new FakeSocket();
+    const video = document.createElement("video");
+    video.play = () => Promise.reject(rejection);
+    let refusals = 0;
+    const stream = new NekoStream(
+      socket as unknown as NekoSocket,
+      video,
+      () => undefined,
+      () => undefined,
+      { onPlayRefused: () => (refusals += 1) },
+    );
+    stream.request("control");
+    await settle();
+    socket.emit("signal/provide", { sdp: "v=0 offer" });
+    await settle();
+    const peer = FakePeerConnection.instances[FakePeerConnection.instances.length - 1];
+    (peer.ontrack as unknown as (event: unknown) => void)({
+      track: { kind: "video" },
+      receiver: {},
+      streams: [{}],
+    });
+    await settle();
+    stream.close();
+    return refusals;
+  }
+
+  it("reports a video element the browser refuses to play with sound", async () => {
+    expect(await refusalsAfterPlayRejectedWith(new DOMException("a gesture is needed", "NotAllowedError"))).toBe(1);
+  });
+
+  it("does not report a play the stream itself interrupted", async () => {
+    expect(await refusalsAfterPlayRejectedWith(new DOMException("the load was interrupted", "AbortError"))).toBe(0);
+  });
+
+  /** How many requests a stream built with ``options`` has sent 3 s after a relay attempt failed it onto the
+   *  screencast: two when the sign-in delays are in force, one while the workspace's first wait is still running. */
+  async function requestsThreeSecondsAfterTheFall(options: NekoStreamOptions): Promise<number> {
+    vi.useFakeTimers();
+    try {
+      rememberNeedsRelay(window.localStorage);
+      const socket = new FakeSocket();
+      const stream = new NekoStream(
+        socket as unknown as NekoSocket,
+        document.createElement("video"),
+        () => undefined,
+        () => undefined,
+        options,
+      );
+      stream.request("watch");
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("signal/provide", { sdp: "v=0 offer" });
+      await vi.advanceTimersByTimeAsync(0);
+      FakePeerConnection.instances[FakePeerConnection.instances.length - 1].becomes("failed");
+      expect(stream.policy.phase).toBe("screencast");
+      await vi.advanceTimersByTimeAsync(SIGN_IN_SCREENCAST_RETRY_DELAYS_MS[0]);
+      stream.close();
+      return socket.sent.filter((event) => event === "signal/request").length;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("tries WebRTC again from the screencast after the sign-in delays, not the workspace's", async () => {
+    expect(
+      await requestsThreeSecondsAfterTheFall({ screencastRetryDelaysMs: SIGN_IN_SCREENCAST_RETRY_DELAYS_MS }),
+    ).toBe(2);
+    expect(await requestsThreeSecondsAfterTheFall({})).toBe(1);
   });
 });

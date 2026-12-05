@@ -11,6 +11,9 @@ import type { ConnectInfo } from "./state";
 export const CONNECT_DEADLINE_MS = 4000;
 /** How long the screencast waits before each WebRTC retry: the first, then doubling to the last, which repeats. */
 export const SCREENCAST_RETRY_DELAYS_MS = [15000, 30000, 60000];
+/** The same in a sign-in frame, where a fall to the screencast is most often a page that was hidden for a moment
+ *  and the next try connects at once, so it is not made to wait. */
+export const SIGN_IN_SCREENCAST_RETRY_DELAYS_MS = [3000, 10000, 30000];
 
 export type IcePhase = "idle" | "direct" | "relay" | "fetching-relay" | "connected" | "screencast";
 
