@@ -160,7 +160,7 @@ A sign-in frame (section 4.2) waits 3 s, then 10 s, then every 30 s.
 
 A picture that was shown and then dropped (the browser's `disconnected`, or neko's `signal/close`) keeps its last frame in view, with "Reconnecting to the screen" on the strip's quiet line (and in the sign-in frame's banner, the one quiet status it shows), until a peer connects again; the opaque "Connecting to the screen" overlay is drawn only while a session has shown no frame yet.
 A sign-in frame's phone suspends the transport while the page is away, so when the page is shown again a picture that is not connected (the screencast included) is given up and a fresh peer asked for at once, with 10 s to connect instead of 4, and a drop the browser reports in the moments after is answered the same way, twice at most, rather than escalated through the relay to the screencast; a picture that is connected is left alone, since the browser may yet find it dead and report so.
-A socket the browser let die meanwhile is reopened at once, and its open asks for the peer.
+A socket whose close the browser has already reported is reopened at once, in place of the reopen delay that follows a close, and its open asks for the peer; one whose close the browser has yet to report cannot be told from a live one, and reopens after that close as any closed socket does.
 
 ## 6. Control
 

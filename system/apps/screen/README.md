@@ -390,10 +390,12 @@ for minutes and serves one person, who comes back from a password manager to a p
 that never left. Shown again, it asks for a fresh peer at once when its picture is not
 connected, with ten seconds to connect, and answers a drop the browser reports in the moments
 after the same way rather than escalating to the screencast, since its phone suspended the
-transport; a socket the browser let die meanwhile is reopened at once. In every viewer a
-picture that was shown and then dropped keeps its last frame in view, with "Reconnecting to
-the screen" on the strip, until a peer connects again; the opaque "Connecting to the screen"
-overlay is drawn only before a session's first frame. Neko stops the video encoder when
+transport; a socket whose close the browser has already reported is reopened at once, in
+place of the reopen delay that follows a close (one whose close has yet to be reported cannot
+be told from a live one, and reopens after it). In every viewer a picture that was shown and
+then dropped keeps its last frame in view, with "Reconnecting to the screen" on the strip,
+until a peer connects again; the opaque "Connecting to the screen" overlay is drawn only
+before a session's first frame. Neko stops the video encoder when
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 
