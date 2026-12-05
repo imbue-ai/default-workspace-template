@@ -256,7 +256,9 @@ class Viewer {
     return false;
   }
 
-  /** Whether input may flow from this session: it controls, or nobody does and the first input takes the lease. */
+  /** Whether input may flow from this session: it controls, or nobody does (or a handoff waits to be claimed) and
+   *  the first input is neko's control/request, which it grants with no host, and the service records this human
+   *  (spec section 6.2). */
   private mayControlNow(): boolean {
     if (this.state === null || this.state.lifecycle !== "running") return false;
     const ownSessionId = this.session?.session_id ?? null;
@@ -454,10 +456,8 @@ class Viewer {
     this.takeControlAtStart();
     const ownSessionId = this.session?.session_id ?? null;
     const isController = isOwnSessionController(this.state.control, ownSessionId);
-    // Input flows while this session controls, and while nobody does (or a handoff waits to be claimed): the
-    // first input is then neko's control/request, which it grants with no host, and the service records this
-    // human (spec section 6.2). A hidden viewer keeps its lease but sends nothing (spec section 8.2).
-    const mayControl = (isController || isOpenToFirstInput(this.state.control)) && this.state.lifecycle === "running";
+    const mayControl = this.mayControlNow();
+    // A hidden viewer keeps its lease but sends nothing (spec section 8.2).
     const canSend = mayControl && this.visibility.isVisible;
     this.strip.update(
       this.state.control,
