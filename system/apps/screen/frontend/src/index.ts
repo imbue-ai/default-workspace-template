@@ -323,14 +323,15 @@ class Viewer {
   }
 
   /** The browser refused to play with sound: the next press or key on the stage is the person's own gesture, on
-   *  which the audio is tried again, once. */
+   *  which the audio is tried again, once. The press is caught as it ends: a touch's pointerdown carries no user
+   *  activation, and a video unmuted without one is paused by the browser instead. */
   private wireUnmuteOnInput(): void {
     const onInput = (event: Event) => {
       if (!this.isUnmuteOnNextInput) return;
       if (event.target instanceof Element && event.target.closest("button") !== null) return;
       this.setAudioEnabled(true);
     };
-    this.stage.addEventListener("pointerdown", onInput, { capture: true });
+    this.stage.addEventListener("pointerup", onInput, { capture: true });
     this.stage.addEventListener("keydown", onInput, { capture: true });
   }
 
