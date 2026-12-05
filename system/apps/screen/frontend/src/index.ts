@@ -69,6 +69,7 @@ const NOTICE_MS = 4000;
 /** How often at most the input relay tells the service this session is active (its window is ten seconds). */
 const INPUT_SEEN_THROTTLE_MS = 2000;
 const CLIPBOARD_STATUS_MS = 2200;
+const TAKE_CONTROL_TO_PASTE_NOTICE = "Take control to paste on the Screen";
 
 class Viewer {
   private readonly root = document.createElement("div");
@@ -234,19 +235,20 @@ class Viewer {
       if (!event.clipboardData) return;
       // A paste into the phone bar's text field stays in the field, which sends it when it is submitted.
       if (this.mobile?.ownsTextEntry(event.target)) return;
-      if (!this.mayPaste()) return;
+      if (!this.mayPaste(false)) return;
       event.preventDefault();
       void this.clipboard.onPaste(event.clipboardData).then((isSent) => this.pasteOnScreen(isSent));
     });
   }
 
   /** Whether a paste can cross now. One that cannot would be dropped on the floor: say why, so a lease that moved
-   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. */
-  private mayPaste(): boolean {
+   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. A caller that takes
+   *  control before it sends (the Paste button, in a sign-in frame where every session is the owner's) may also
+   *  paste while input may flow without the lease; a paste event cannot, since its data is readable only now. */
+  private mayPaste(isControlTakenFirst: boolean): boolean {
     if (this.clipboard.isActive) return true;
-    // In a sign-in frame every session is the owner's: a paste while nobody controls takes control first.
-    if (this.options.isSignInFrame && this.mayControlNow()) return true;
-    if (this.state?.lifecycle === "running") this.showClipboardStatus("Take control to paste on the Screen");
+    if (isControlTakenFirst && this.options.isSignInFrame && this.mayControlNow()) return true;
+    if (this.state?.lifecycle === "running") this.showClipboardStatus(TAKE_CONTROL_TO_PASTE_NOTICE);
     return false;
   }
 
@@ -266,7 +268,7 @@ class Viewer {
   /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it; the
    *  text is held while control is taken, where this session does not hold it yet, and sent once it does. */
   private pasteFromClipboard(): void {
-    if (!this.mayPaste()) return;
+    if (!this.mayPaste(true)) return;
     const reading = this.clipboard.readLocalText();
     void (async () => {
       if (!this.clipboard.isActive) await this.takeControl();
