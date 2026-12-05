@@ -40,6 +40,7 @@ from loguru import logger
 from pydantic import BaseModel
 from pydantic import ValidationError
 from share_grants.document import GrantEntries
+from share_grants.document import GrantsMovedError
 from share_grants.document import GrantedIdentityEntry
 from share_grants.document import grant_entries
 from share_grants.document import grant_lists_by_app
@@ -144,6 +145,7 @@ from imbue.system_interface.workspace_api_models import CODE_BACKUPS_NOT_CONFIGU
 from imbue.system_interface.workspace_api_models import CODE_BACKUP_OPERATION_RUNNING
 from imbue.system_interface.workspace_api_models import CODE_CHAT_UNAVAILABLE
 from imbue.system_interface.workspace_api_models import CODE_EXPORT_RUNNING
+from imbue.system_interface.workspace_api_models import CODE_GRANTS_MOVED
 from imbue.system_interface.workspace_api_models import CODE_GRANTS_UNREADABLE
 from imbue.system_interface.workspace_api_models import CODE_INVALID_DESTINATION
 from imbue.system_interface.workspace_api_models import CODE_INVALID_GRANTS
@@ -172,6 +174,7 @@ from imbue.system_interface.workspace_api_models import GrantRefusalEntry
 from imbue.system_interface.workspace_api_models import GrantsDocumentModel
 from imbue.system_interface.workspace_api_models import GrantsStoredResponse
 from imbue.system_interface.workspace_api_models import InvalidGrantsError
+from imbue.system_interface.workspace_api_models import MovedGrantsError
 from imbue.system_interface.workspace_api_models import OPERATION_APPS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_CREDENTIALS_READ
 from imbue.system_interface.workspace_api_models import OPERATION_BACKUPS_DESTINATION_WRITE
@@ -425,6 +428,7 @@ def read_sharing() -> ResponseReturnValue:
             grants=_grants_document_model(state.grants) if state.grants is not None else None,
             grants_error=GRANTS_ERROR_UNREADABLE if state.is_grants_unreadable else "",
             shareable_apps=tuple(_shareable_app(row) for row in _shareable_rows()),
+            grants_revision=state.grants_revision,
         )
     )
 
@@ -435,6 +439,9 @@ def replace_sharing_grants() -> ResponseReturnValue:
     The document's shape is checked (an entry is empty, repeated, or not an email address or a domain), never who
     an account may share with, which is the caller's to decide. The value of an entry the stored document already
     holds is not checked. A document refused changes no file.
+
+    A request that names the revision its document was built on is refused, with the grants as they now stand,
+    when another writer has changed them since: the caller makes its change to those and saves again.
     """
     _admit(is_changing_the_workspace=True)
     body = _body(ReplaceGrantsRequest)
@@ -471,14 +478,25 @@ def replace_sharing_grants() -> ResponseReturnValue:
         for user_id, identity in body.identities.items()
     }
     try:
-        replace_grants(workspace_root, grants, identities)
+        revision = replace_grants(workspace_root, grants, identities, body.expected_revision)
+    except GrantsMovedError as e:
+        logger.info("Refused a save of the workspace's grants built on a revision they have moved from")
+        return model_response(
+            MovedGrantsError(
+                detail="The grants changed after they were read, so this save was not written.",
+                code=CODE_GRANTS_MOVED,
+                grants=_grants_document_model(e.state.grants) if e.state.grants is not None else None,
+                grants_revision=e.state.grants_revision,
+            ),
+            HTTP_CONFLICT,
+        )
     except OSError as e:
         logger.opt(exception=e).error("Could not write the workspace's grants")
         raise WorkspaceRouteRefusal(
             f"The grants could not be written: {e}", CODE_WRITE_FAILED, HTTP_INTERNAL_ERROR
         ) from e
     logger.info("Replaced the workspace's grants ({} app scopes)", len(body.grants.apps))
-    return model_response(GrantsStoredResponse(grants=_grants_document_model(grants)))
+    return model_response(GrantsStoredResponse(grants=_grants_document_model(grants), grants_revision=revision))
 
 
 # The profile snapshot and the timezone
@@ -1240,7 +1258,10 @@ WORKSPACE_ROUTE_TABLE: RouteTable = {
     ("PUT", SHARING_GRANTS_ROUTE): _route(
         ReplaceGrantsRequest,
         GrantsStoredResponse,
-        other_answers=(AlternateResponse(status=HTTP_BAD_REQUEST, model=InvalidGrantsError),),
+        other_answers=(
+            AlternateResponse(status=HTTP_BAD_REQUEST, model=InvalidGrantsError),
+            AlternateResponse(status=HTTP_CONFLICT, model=MovedGrantsError),
+        ),
     ),
     ("PUT", PROFILE_ROUTE): _route(ProfileSnapshotRequest, ProfileWrittenResponse),
     ("PUT", TIMEZONE_ROUTE): _route(TimezoneRequest, TimezoneResponse),

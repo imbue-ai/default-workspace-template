@@ -6,6 +6,12 @@ a granted account from before it first arrives). This module reads the sharing s
 every edit, checks a document's shape, and writes the identities and then the grants, the grants under the
 lock every writer of the file holds.
 
+The document has more than one writer: each of its owner's clients, and the share gateway, which turns an
+invited address into the account that arrived with it. A client's copy can be old by the time it saves, so
+the sharing state names a revision of the grants, and a save that names the revision it was built on is
+refused when the file has moved since, with the state as it now stands, and changes nothing. A save that
+names none replaces the document whatever it holds, as every save did before the revision.
+
 Only the shape is checked: an entry is empty, is repeated, or is not an email address or a domain. Who an
 account may share with (its own address, a public email provider's domain, a domain that is not its own) is
 the client's to decide and the connector's to enforce; a workspace holds neither the account's address nor a
@@ -17,6 +23,7 @@ which is the form the gateway compares a visitor's address against. A refusal na
 its message and echoes the raw entry in its ``value``, so a client can mark the row its user typed.
 """
 
+import hashlib
 import json
 import logging
 import re
@@ -102,6 +109,25 @@ class SharingState(NamedTuple):
     # None when there is no grants file, and when the file holds something that is not a grants document.
     grants: Grants | None
     is_grants_unreadable: bool
+    # What a save names to say which grants it was built on: it differs whenever the file's text does.
+    grants_revision: str
+
+
+class GrantsMovedError(GrantsError):
+    """A save named a revision of the grants that the file no longer holds; carries the state as it now stands."""
+
+    def __init__(self, state: SharingState) -> None:
+        super().__init__("The grants changed since the revision this save was built on")
+        self.state = state
+
+
+# The revision of a workspace with no grants file, and of one whose file cannot be read.
+NO_GRANTS_REVISION: Final[str] = ""
+
+
+def grants_revision_of(text: str) -> str:
+    """The revision of a grants file that holds ``text``: a digest, so any writer's change moves it."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def normalize_grant_address(value: str) -> str:
@@ -261,11 +287,19 @@ def read_sharing_state(workspace_root: Path) -> SharingState:
         text = grants_path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return SharingState(
-            is_shared=is_shared, grants=None, is_grants_unreadable=False
+            is_shared=is_shared,
+            grants=None,
+            is_grants_unreadable=False,
+            grants_revision=NO_GRANTS_REVISION,
         )
     except (OSError, UnicodeDecodeError) as exc:
         _logger.warning("Could not read the grants file at %s: %s", grants_path, exc)
-        return SharingState(is_shared=is_shared, grants=None, is_grants_unreadable=True)
+        return SharingState(
+            is_shared=is_shared,
+            grants=None,
+            is_grants_unreadable=True,
+            grants_revision=NO_GRANTS_REVISION,
+        )
     try:
         grants: Grants | None = parse_grants(text)
     except GrantsError as exc:
@@ -275,7 +309,12 @@ def read_sharing_state(workspace_root: Path) -> SharingState:
             exc,
         )
         grants = None
-    return SharingState(is_shared=is_shared, grants=grants, is_grants_unreadable=False)
+    return SharingState(
+        is_shared=is_shared,
+        grants=grants,
+        is_grants_unreadable=False,
+        grants_revision=grants_revision_of(text),
+    )
 
 
 def render_share_identities(identities: Mapping[str, GrantedIdentityEntry]) -> str:
@@ -292,21 +331,34 @@ def render_share_identities(identities: Mapping[str, GrantedIdentityEntry]) -> s
 
 
 def replace_grants(
-    workspace_root: Path, grants: Grants, identities: Mapping[str, GrantedIdentityEntry]
-) -> None:
-    """Write the identities and then the grants, the grants under the file's lock and atomically.
+    workspace_root: Path,
+    grants: Grants,
+    identities: Mapping[str, GrantedIdentityEntry],
+    # The revision of the grants the caller's document was built on, or None to replace whatever is stored.
+    expected_revision: str | None,
+) -> str:
+    """Write the identities and then the grants, under the grants file's lock, and answer the new revision.
 
     The identities land first: the shell re-reads the roster when the grants change, by which time the names it
     falls back to should be there. The gateway re-reads the grants on every request, so nothing follows the write.
+
+    Raises GrantsMovedError, having written nothing, when ``expected_revision`` is not the revision of the
+    grants the file holds: another writer changed them after the caller read them.
     """
-    write_text_atomic(
-        workspace_root / SHARE_IDENTITIES_RELATIVE_PATH,
-        render_share_identities(identities),
-        _IDENTITIES_FILE_MODE,
-    )
     grants_path = workspace_root / SHARE_GRANTS_RELATIVE_PATH
+    text = render_grants(grants)
     with locked_grants_file(grants_path):
-        write_grants_atomic(grants_path, render_grants(grants))
+        if expected_revision is not None:
+            stored = read_sharing_state(workspace_root)
+            if stored.grants_revision != expected_revision:
+                raise GrantsMovedError(stored)
+        write_text_atomic(
+            workspace_root / SHARE_IDENTITIES_RELATIVE_PATH,
+            render_share_identities(identities),
+            _IDENTITIES_FILE_MODE,
+        )
+        write_grants_atomic(grants_path, text)
+    return grants_revision_of(text)
 
 
 def grant_entries(
