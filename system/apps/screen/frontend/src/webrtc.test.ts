@@ -3,10 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NekoEventHandler, NekoSocket } from "./neko_socket";
+import { SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import { rememberNeedsRelay } from "./relay_memory";
 import type { ConnectInfo } from "./state";
 import { NekoStream } from "./webrtc";
-import type { StreamStatus } from "./webrtc";
+import type { NekoStreamOptions, StreamStatus } from "./webrtc";
 
 const RELAY_INFO: ConnectInfo = {
   ice_servers: [{ urls: "turn:relay.example:3478", username: "u", credential: "c" }],
@@ -325,5 +326,40 @@ describe("NekoStream in a sign-in frame", () => {
 
   it("does not report a play the stream itself interrupted", async () => {
     expect(await refusalsAfterPlayRejectedWith(new DOMException("the load was interrupted", "AbortError"))).toBe(0);
+  });
+
+  /** How many requests a stream built with ``options`` has sent 3 s after a relay attempt failed it onto the
+   *  screencast: two when the sign-in delays are in force, one while the workspace's first wait is still running. */
+  async function requestsThreeSecondsAfterTheFall(options: NekoStreamOptions): Promise<number> {
+    vi.useFakeTimers();
+    try {
+      rememberNeedsRelay(window.localStorage);
+      const socket = new FakeSocket();
+      const stream = new NekoStream(
+        socket as unknown as NekoSocket,
+        document.createElement("video"),
+        () => undefined,
+        () => undefined,
+        options,
+      );
+      stream.request("watch");
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("signal/provide", { sdp: "v=0 offer" });
+      await vi.advanceTimersByTimeAsync(0);
+      FakePeerConnection.instances[FakePeerConnection.instances.length - 1].becomes("failed");
+      expect(stream.policy.phase).toBe("screencast");
+      await vi.advanceTimersByTimeAsync(SIGN_IN_SCREENCAST_RETRY_DELAYS_MS[0]);
+      stream.close();
+      return socket.sent.filter((event) => event === "signal/request").length;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("tries WebRTC again from the screencast after the sign-in delays, not the workspace's", async () => {
+    expect(
+      await requestsThreeSecondsAfterTheFall({ screencastRetryDelaysMs: SIGN_IN_SCREENCAST_RETRY_DELAYS_MS }),
+    ).toBe(2);
+    expect(await requestsThreeSecondsAfterTheFall({})).toBe(1);
   });
 });
