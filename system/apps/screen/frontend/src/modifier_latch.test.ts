@@ -20,6 +20,21 @@ describe("ModifierLatch", () => {
     expect(latch.isLatched("ctrl")).toBe(false);
   });
 
+  it("taps a key with Ctrl held around it, letting a latched modifier go first", () => {
+    const { sent, latch } = build();
+    latch.toggle("shift");
+    latch.tapWithControl(0x61);
+    expect(sent).toEqual([
+      `down:${XK_SHIFT_L.toString(16)}`,
+      `up:${XK_SHIFT_L.toString(16)}`,
+      `down:${XK_CONTROL_L.toString(16)}`,
+      "down:61",
+      "up:61",
+      `up:${XK_CONTROL_L.toString(16)}`,
+    ]);
+    expect(latch.isLatched("shift")).toBe(false);
+  });
+
   it("tapping a latched modifier again unlatches it without a key", () => {
     const { sent, latch } = build();
     latch.toggle("shift");

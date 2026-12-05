@@ -153,8 +153,8 @@
   display: none;
 }
 
-/* The phone layout's bar (spec section 14), below the stage: a text field with Send and Paste over a row of keys;
-   hidden on a desktop. */
+/* The phone layout's bar (spec section 14), below the stage: a text field with Send over a row of keys; hidden on a
+   desktop. */
 .screen-mobile-bar {
   display: none;
   flex-direction: column;
@@ -198,14 +198,26 @@
 }
 
 .screen-mobile-bar__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
   min-height: 2.25rem;
   flex: 0 0 auto;
 }
 
+.screen-mobile-bar__action[aria-busy="true"] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+/* A held key (Backspace) repeats: the press must not select the label or open the browser's menu for it. */
 .screen-mobile-bar__key {
   min-width: 3rem;
   min-height: 2.25rem;
   flex: 0 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
 }
 
 .screen-mobile-bar__key[aria-pressed="true"] {

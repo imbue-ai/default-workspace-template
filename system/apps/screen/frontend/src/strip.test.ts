@@ -91,6 +91,14 @@ describe("Strip", () => {
     expect(status.textContent).toBe("");
   });
 
+  it("says on the quiet line that a dropped picture is coming back", () => {
+    const { strip, alert, status } = build();
+    strip.update(NOBODY, "s1", false, "reconnecting", null);
+    expect(alert.hidden).toBe(true);
+    expect(status.textContent).toBe("Reconnecting to the screen");
+    expect(status.dataset.screenStreamStatus).toBe("reconnecting");
+  });
+
   it("keeps a refused verb's reason on the quiet line beside the alert", () => {
     const { strip, alert, status } = build();
     strip.update(NOBODY, "s1", false, "screencast", "the human has control");
@@ -194,6 +202,18 @@ describe("Strip as the banner (strip=off)", () => {
     expect(status.hidden).toBe(false);
     expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(false);
     strip.showStatus("");
+    expect(status.hidden).toBe(true);
+    expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(true);
+  });
+
+  it("shows that a dropped picture is coming back, the one quiet status it does not leave to the overlays", () => {
+    const { strip, alert, status } = buildBanner();
+    strip.update(NOBODY, "s1", false, "reconnecting", null);
+    expect(alert.hidden).toBe(true);
+    expect(status.hidden).toBe(false);
+    expect(status.textContent).toBe("Reconnecting to the screen");
+    expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(false);
+    strip.update(NOBODY, "s1", false, "connected", null);
     expect(status.hidden).toBe(true);
     expect(strip.element.classList.contains(QUIET_BANNER_CLASS)).toBe(true);
   });

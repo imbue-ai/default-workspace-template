@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CLIPBOARD_READ_REFUSED, ClipboardBridge, nekoRouteWithToken, remoteHtmlOf } from "./clipboard";
+import { ClipboardBridge, nekoRouteWithToken, remoteHtmlOf } from "./clipboard";
 import type { ClipboardTransport, LocalClipboard } from "./clipboard";
 
 interface Harness {
   bridge: ClipboardBridge;
   remote: { text: string; html: string; image: Blob | null };
-  local: { text: string; html: string; image: Blob | null; isFocused: boolean; isReadRefused: boolean };
+  local: { text: string; html: string; image: Blob | null; isFocused: boolean };
   log: string[];
 }
 
@@ -15,7 +15,7 @@ interface Harness {
  *  write to the Screen fail, as the service's image route does for a session that does not hold control. */
 function build(isRemoteRefusing = false): Harness {
   const remote = { text: "", html: "", image: null as Blob | null };
-  const local = { text: "", html: "", image: null as Blob | null, isFocused: true, isReadRefused: false };
+  const local = { text: "", html: "", image: null as Blob | null, isFocused: true };
   const log: string[] = [];
   const transport: ClipboardTransport = {
     async readRemoteText() {
@@ -48,11 +48,6 @@ function build(isRemoteRefusing = false): Harness {
     },
     async read() {
       return { text: local.text, html: local.html, image: local.image };
-    },
-    async readText() {
-      log.push("local-read-text");
-      if (local.isReadRefused) throw new DOMException("Read permission denied.", "NotAllowedError");
-      return local.text;
     },
   };
   const bridge = new ClipboardBridge(transport, localClipboard, (message) => log.push(`status:${message}`));
@@ -105,26 +100,6 @@ describe("ClipboardBridge", () => {
     bridge.onFocus();
     expect(remote.text).toBe("");
     expect(log).toEqual([]);
-  });
-
-  it("sends the local clipboard's text from the Paste button as a paste event's text goes", async () => {
-    const { bridge, remote, local, log } = build();
-    local.text = "one-time code 481516";
-    const reading = bridge.readLocalText();
-    // The read has started before anything was awaited: a browser allows it only inside the tap.
-    expect(log).toEqual(["local-read-text"]);
-    expect(await bridge.sendText((await reading) ?? "")).toBe(true);
-    expect(remote.text).toBe("one-time code 481516");
-    expect(log).toEqual(["local-read-text", "remote-text:one-time code 481516"]);
-    // neko's echo of that write is not brought back, as after a paste event.
-    await bridge.onRemoteTextUpdated();
-    expect(log.filter((entry) => entry.startsWith("local-write"))).toEqual([]);
-  });
-
-  it("says there is nothing to paste when the Paste button finds the clipboard empty", async () => {
-    const { bridge, log } = build();
-    expect(await bridge.sendText((await bridge.readLocalText()) ?? "")).toBe(false);
-    expect(log).toEqual(["local-read-text", "status:There is no text to paste on the Screen"]);
   });
 
   it("sends only the plain text of a rich paste", async () => {
@@ -259,28 +234,5 @@ describe("nekoRouteWithToken", () => {
       "/neko/api/room/clipboard?token=abc%2F%2B%3D",
     );
     expect(nekoRouteWithToken("/neko/api/room/clipboard", null)).toBe("/neko/api/room/clipboard");
-  });
-});
-
-describe("a paste read before control is held", () => {
-  it("reads the local clipboard whether or not this viewer controls, and sends only once it does", async () => {
-    const { bridge, remote, local, log } = build();
-    local.text = "hunter2";
-    bridge.isActive = false;
-    const text = await bridge.readLocalText();
-    expect(text).toBe("hunter2");
-    expect(await bridge.sendText("hunter2")).toBe(false);
-    expect(remote.text).toBe("");
-    bridge.isActive = true;
-    expect(await bridge.sendText("hunter2")).toBe(true);
-    expect(remote.text).toBe("hunter2");
-    expect(log).toEqual(["local-read-text", "remote-text:hunter2"]);
-  });
-
-  it("answers null and says so when the browser refuses the read", async () => {
-    const { bridge, local, log } = build();
-    local.isReadRefused = true;
-    expect(await bridge.readLocalText()).toBeNull();
-    expect(log).toEqual(["local-read-text", `status:${CLIPBOARD_READ_REFUSED}`]);
   });
 });

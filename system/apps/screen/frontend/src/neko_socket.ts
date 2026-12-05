@@ -44,6 +44,25 @@ export class NekoSocket {
     this.socket = null;
   }
 
+  /** Reopen now rather than after the close of a socket the browser let die (a phone's return from the background,
+   *  where the close lands late and the reopen a moment after it). A socket still being opened is left to finish;
+   *  nothing happens after a stop. */
+  reconnectNow(): void {
+    if (this.isClosed) return;
+    const stale = this.socket;
+    if (stale !== null && stale.readyState === WebSocket.CONNECTING) return;
+    window.clearTimeout(this.timer);
+    if (stale !== null) {
+      // Its close, whenever it lands, must not schedule a second reopen.
+      stale.onclose = null;
+      stale.onmessage = null;
+      stale.close();
+      this.socket = null;
+      this.onClose();
+    }
+    this.open();
+  }
+
   private open(): void {
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(

@@ -17,6 +17,8 @@ export function describeStreamStatus(status: StreamStatus): string {
       return "";
     case "connecting":
       return "Connecting";
+    case "reconnecting":
+      return "Reconnecting to the screen";
     case "screencast":
       return "Low-quality picture: no direct or relay path connected. Retrying.";
     case "failed":
@@ -189,8 +191,10 @@ export class Strip {
     const isScreencast = streamStatus === "screencast";
     this.alert.hidden = !isScreencast;
     this.alertText.textContent = isScreencast ? describeStreamStatus(streamStatus) : "";
-    // The banner leaves the quiet statuses to the overlays, which say the same over the stage.
-    this.streamStatusText = isScreencast || this.isBanner ? "" : describeStreamStatus(streamStatus);
+    // The banner leaves the quiet statuses to the overlays, which say the same over the stage, except the one the
+    // overlays do not draw: a dropped picture keeps its last frame, and this line over it says it is coming back.
+    const isQuietLineShown = !this.isBanner || streamStatus === "reconnecting";
+    this.streamStatusText = isScreencast || !isQuietLineShown ? "" : describeStreamStatus(streamStatus);
     this.status.textContent = notice ?? (this.transientStatus || this.streamStatusText);
     this.status.classList.toggle("screen-strip__status--notice", notice !== null);
     this.status.dataset.screenStreamStatus = streamStatus;

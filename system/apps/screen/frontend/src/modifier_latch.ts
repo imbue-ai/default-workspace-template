@@ -1,7 +1,7 @@
 /**
  * The phone's modifier bar (docs/system/specs/screen/spec.md section 14): Ctrl, Alt and Shift latch for the next
- * key, Esc and Tab are keys sent at once. A latched modifier is held down on the remote until the next key has
- * gone, then released; tapping a latched modifier again unlatches it.
+ * key, Esc, Tab and Backspace are keys sent at once, and Clear field is a chord. A latched modifier is held down on
+ * the remote until the next key has gone, then released; tapping a latched modifier again unlatches it.
  */
 
 export const XK_SHIFT_L = 0xffe1;
@@ -11,6 +11,7 @@ export const XK_ESCAPE = 0xff1b;
 export const XK_TAB = 0xff09;
 export const XK_BACKSPACE = 0xff08;
 export const XK_RETURN = 0xff0d;
+export const XK_A = 0x61;
 
 export type Modifier = "ctrl" | "alt" | "shift";
 
@@ -66,6 +67,16 @@ export class ModifierLatch {
     this.sink.keyUp(keysym);
     this.sink.keyUp(XK_SHIFT_L);
     this.releaseAll();
+  }
+
+  /** Send a key with Ctrl held around it, as a chord of the bar's own (Clear field's Ctrl+A). A latched modifier
+   *  would make it another chord, so every one is let go first. */
+  tapWithControl(keysym: number): void {
+    this.releaseAll();
+    this.sink.keyDown(XK_CONTROL_L);
+    this.sink.keyDown(keysym);
+    this.sink.keyUp(keysym);
+    this.sink.keyUp(XK_CONTROL_L);
   }
 
   /** A key went down through another path (the soft keyboard): the latch is spent once it goes up. */

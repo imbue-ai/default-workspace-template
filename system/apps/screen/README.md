@@ -218,10 +218,11 @@ web client draws its own controls. That frame is also the viewer's sign-in mode 
 section 4.2, and `specs/sign-in-layer-cleanup/spec.md` in the mngr repository): sound is on from
 the start, so that a challenge a service speaks is heard without a press, and the banner shows
 the mute control only once the browser refused to play with sound; the picture sits at the top
-of the stage, the media is kept while the page is hidden, and the session takes control as soon
-as it exists (below). The screencast alert with its "Retry now" and a refused verb's or a drop's
-notice are the banner while they apply, and with neither it is the mute control alone, drawn
-fainter, or nothing. A press on the banner is its own and never
+of the stage, the media is kept while the page is hidden and a fresh picture asked for when the page
+is shown again, and the session takes control as soon as it exists (below). The screencast alert
+with its "Retry now", a dropped picture's "Reconnecting to the screen", and a refused verb's, a
+drop's or a Send's notice are the banner while they apply, and with none of them it is the mute
+control alone, drawn fainter, or nothing. A press on the banner is its own and never
 reaches the Screen; a key pressed with one of its buttons focused goes to the Screen as a key on
 the stage does, since the stage hears keys first. With no Take control button, a press or a key
 on the stage while another human session holds control takes control (every session is the
@@ -386,7 +387,13 @@ Hidden for five seconds it sends `signal/close` (the WebSocket, the session and 
 lease stay); visible again it sends `signal/request`. A viewer opened with `strip=off` (the
 web client's sign-in frame) keeps its media however long it is hidden: the sandbox lives
 for minutes and serves one person, who comes back from a password manager to a picture
-that never left. Neko stops the video encoder when
+that never left. Shown again, it asks for a fresh peer at once when its picture is not
+connected, with ten seconds to connect, and answers a drop the browser reports in the moments
+after the same way rather than escalating to the screencast, since its phone suspended the
+transport; a socket the browser let die meanwhile is reopened at once. In every viewer a
+picture that was shown and then dropped keeps its last frame in view, with "Reconnecting to
+the screen" on the strip, until a peer connects again; the opaque "Connecting to the screen"
+overlay is drawn only before a session's first frame. Neko stops the video encoder when
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 
@@ -432,9 +439,8 @@ included, as `clipboard/updated` to the host session alone and with text only. S
   left to the browser so its `paste` event carries the data; once the remote clipboard holds it
   the viewer taps V with Ctrl held on the remote. A paste that did not cross, and a paste while
   this viewer does not control, say so in the strip. The viewer never reads the local clipboard
-  on its own (a programmatic read makes Safari and Firefox show a "Paste" button and Chrome a
-  permission prompt on every click into the Screen); the one read it makes is the phone bar's
-  Paste button's, at the tap (below).
+  (a programmatic read makes Safari and Firefox show a "Paste" button and Chrome a permission
+  prompt); on a phone the bar's text field, whose own paste works, is the way to paste (below).
 - The viewer's calls to neko's routes (`/neko/api/room/clipboard`, the image, the screencast,
   the logout) carry the session token in the `token` query parameter, as its WebSocket does,
   never as an `Authorization: Bearer` header: the share gateway reads such a header as a
@@ -472,20 +478,23 @@ fit it) the Screen keeps its size and the viewer offers: a one-finger drag is a 
 moved on the Screen, so a page scrolls under the finger as on any phone (once the video is
 pinch-zoomed the drag pans the view instead; a pinch zooms the drawn video, the viewer's own
 transform, never a resize), a tap is a left click and a long press a right click at the mapped
-point, a two-finger drag scrolls in wheel steps, a bar offers Ctrl, Alt and Shift (each latching
-for the next key), Esc, Tab, Scroll Up and Scroll Down (three wheel steps each, for programs that
-ignore touch), and a Keyboard button focuses a hidden input whose `input` and `keydown` events
-become neko key events, each as it arrives. Above those keys the bar holds a text field the
-person can see, with Send and Paste. The field is the phone's own: its paste, its password
-picker and its edit menu work in it as in any field (the hidden input offers none of them), and
-nothing leaves it until it is submitted, so what autocorrect did to a word is seen and put right
-before any key is sent. Send, or the keyboard's Enter, types the field's text on the Screen as
-one key press per character and clears it; submitted empty, it sends Enter. A latched modifier
-is held for the first of those keys, as for any next key. Paste reads the phone's clipboard with
-`navigator.clipboard.readText()` at the tap, the one time the viewer reads it, and sends the
-text the way a paste event's goes: to neko's clipboard, then V with Ctrl held. A browser that
-refuses the read (a frame without the permission, or no Clipboard API) says so in the strip,
-and the field stays as the way to paste. Taps and drags reach the Screen as touches: neko's xf86 input driver
+point, a two-finger drag scrolls in wheel steps, a key row offers, first, Clear field (Ctrl+A and then
+Backspace, to empty the field focused on the Screen) and Backspace (repeating while held), then
+Ctrl, Alt and Shift (each latching for the next key), Esc, Tab, Scroll Up and Scroll Down (three
+wheel steps each, for programs that ignore touch), and a Keyboard button focuses a hidden input
+whose `input` and `keydown` events become neko key events, each as it arrives. Above those keys
+the bar holds a text field the person can see, with Send. The field is the phone's own: its paste,
+its password picker and its edit menu work in it as in any field (the hidden input offers none of
+them), and nothing leaves it until it is submitted, so what autocorrect did to a word is seen and
+put right before any key is sent. Send, or the keyboard's Enter, types the field's text on the
+Screen as one key press per character and clears it, and the strip says so for a moment;
+submitted empty, it sends Enter. A latched modifier is held for the first of those keys, as for
+any next key. A Send made while keys cannot reach the Screen yet (the socket closed since the
+phone put the page away; in a sign-in frame, the lease with another of the owner's sessions)
+reopens the socket, takes the lease where it may, and waits for both with the button busy, five
+seconds at most, then types, or keeps its text and says the screen is still reconnecting. There
+is no Paste button: a programmatic clipboard read needs the browser's own confirmation at every
+tap, and the field's paste does not. Taps and drags reach the Screen as touches: neko's xf86 input driver
 (`neko_drv.so`, the `screen_touchscreen` device `xorg.conf` declares, its socket
 `/tmp/screen-runtime/xf86-input-neko.sock`) is a direct-touch device whose pointer
 emulation also moves the core pointer, and the viewer sends `control/touchbegin`,

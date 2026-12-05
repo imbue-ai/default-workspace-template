@@ -6,7 +6,8 @@
  * remote). The controller's stage size drives the Screen's size (section 7.2), the service's profile drives the
  * video every viewer selects (section 8.1), a hidden viewer releases its media (section 8.2), and audio is off
  * until unmuted (section 8.3); the web client's sign-in frame (``?strip=off``, section 4.2) keeps its media while
- * hidden, starts with audio on and takes control as soon as its session exists. The clipboard crosses both ways
+ * hidden, asks for a fresh peer when its page is shown again, starts with audio on and takes control as soon as its
+ * session exists. The clipboard crosses both ways
  * while this viewer controls (section 13), a dropped file lands in the Screen's desktop folder (section 4.3), and
  * the phone layout pans, zooms and types through its own controls, with a tap a touch through neko's input driver
  * (section 14). The media path is rewritten to the endpoints ``connect-info`` names and escalates to a relay, then
@@ -26,7 +27,8 @@ import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu"
 import { ClipboardBridge, navigatorClipboard, nekoRouteWithToken, serviceClipboardTransport } from "./clipboard";
 import { describeDropOutcome, uploadDroppedFiles } from "./files";
 import { InputRelay, XK_V } from "./input";
-import { SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
+import { RESUME_CONNECT_DEADLINE_MS, SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
+import { InputReadiness, SEND_WAIT_MS } from "./input_readiness";
 import { keyboardMapForLanguage } from "./keyboard_map";
 import { MobileControls, isPhoneViewer } from "./mobile";
 import { NekoSocket } from "./neko_socket";
@@ -71,8 +73,7 @@ const NOTICE_MS = 4000;
 const INPUT_SEEN_THROTTLE_MS = 2000;
 const CLIPBOARD_STATUS_MS = 2200;
 const TAKE_CONTROL_TO_PASTE_NOTICE = "Take control to paste on the Screen";
-/** How long a paste waits, once its take was answered, for the state document that shows this session in control. */
-const CONTROL_WAIT_MS = 3000;
+const SEND_NOT_READY_NOTICE = "The screen is still reconnecting: try Send again";
 
 class Viewer {
   private readonly root = document.createElement("div");
@@ -110,8 +111,8 @@ class Viewer {
   private isUnmuteOnNextInput = false;
   /** Whether this session has taken control of the sandbox's Screen at its start (a sign-in frame only). */
   private isControlTakenAtStart = false;
-  /** Pastes waiting for the state to show this session in control (``untilClipboardActive``). */
-  private controlWaiters: Array<() => void> = [];
+  /** Whether keys sent now reach the Screen, for the phone bar's Send to wait on. */
+  private readonly readiness = new InputReadiness(windowScheduler, SEND_WAIT_MS);
   /** Where the fitted video sits in the stage: the top in a sign-in frame, under the frame's header. */
   private readonly anchor: VerticalAnchor;
   private readonly options: ViewerOptions;
@@ -206,7 +207,10 @@ class Viewer {
     this.observeStageSize();
     this.wireClipboard();
     this.wireFileDrop();
-    window.addEventListener("pagehide", () => this.logout());
+    window.addEventListener("pagehide", (event) => {
+      // A page put into the browser's cache (``persisted``) comes back as it was; only one being unloaded logs out.
+      if (!event.persisted) this.logout();
+    });
   }
 
   private buildMobileControls(): MobileControls {
@@ -225,7 +229,9 @@ class Viewer {
         touchBegin: (clientX, clientY, pressure) => this.input?.beginTouchDrag(clientX, clientY, pressure) ?? false,
         touchMove: (clientX, clientY, pressure) => this.input?.moveTouchDrag(clientX, clientY, pressure),
         touchEnd: (clientX, clientY, pressure) => this.input?.endTouchDrag(clientX, clientY, pressure),
-        pasteFromClipboard: () => this.pasteFromClipboard(),
+        isInputReady: () => this.readiness.isInputReady,
+        prepareToSend: () => this.prepareToSend(),
+        showStatus: (message) => this.showClipboardStatus(message),
       },
       keys,
       windowScheduler,
@@ -240,19 +246,17 @@ class Viewer {
       if (!event.clipboardData) return;
       // A paste into the phone bar's text field stays in the field, which sends it when it is submitted.
       if (this.mobile?.ownsTextEntry(event.target)) return;
-      if (!this.mayPaste(false)) return;
+      if (!this.mayPaste()) return;
       event.preventDefault();
       void this.clipboard.onPaste(event.clipboardData).then((isSent) => this.pasteOnScreen(isSent));
     });
   }
 
   /** Whether a paste can cross now. One that cannot would be dropped on the floor: say why, so a lease that moved
-   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. A caller that takes
-   *  control before it sends (the Paste button, in a sign-in frame where every session is the owner's) may also
-   *  paste while input may flow without the lease; a paste event cannot, since its data is readable only now. */
-  private mayPaste(isControlTakenFirst: boolean): boolean {
+   *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. A paste event's data
+   *  is readable only now, so nothing can take control first. */
+  private mayPaste(): boolean {
     if (this.clipboard.isActive) return true;
-    if (isControlTakenFirst && this.options.isSignInFrame && this.mayControlNow()) return true;
     if (this.state?.lifecycle === "running") this.showClipboardStatus(TAKE_CONTROL_TO_PASTE_NOTICE);
     return false;
   }
@@ -272,45 +276,28 @@ class Viewer {
     if (isSent) this.input?.tapWithControl(XK_V);
   }
 
-  /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it; the
-   *  text is held while control is taken, where this session does not hold it yet, and sent once it does. */
-  private pasteFromClipboard(): void {
-    if (!this.mayPaste(true)) return;
-    const reading = this.clipboard.readLocalText();
-    void (async () => {
-      if (!this.clipboard.isActive) {
-        await this.takeControl();
-        await this.untilClipboardActive();
-      }
-      const text = await reading;
-      if (text === null) return;
-      if (!this.clipboard.isActive) {
-        this.showClipboardStatus(TAKE_CONTROL_TO_PASTE_NOTICE);
-        return;
-      }
-      this.pasteOnScreen(await this.clipboard.sendText(text));
-    })();
-  }
-
-  /** Resolves once a state document has made the clipboard bridge active (this session controls), or after
-   *  CONTROL_WAIT_MS without one: a take's answer and the state it changed travel on two connections, in either
-   *  order, and a refused take changes nothing. */
-  private untilClipboardActive(): Promise<void> {
-    if (this.clipboard.isActive) return Promise.resolve();
-    return new Promise((resolve) => {
-      const settle = () => {
-        window.clearTimeout(timer);
-        this.controlWaiters = this.controlWaiters.filter((waiter) => waiter !== settle);
-        resolve();
-      };
-      const timer = window.setTimeout(settle, CONTROL_WAIT_MS);
-      this.controlWaiters.push(settle);
-    });
+  /** The phone bar is about to type: make keys reach the Screen, and say whether they do. In a sign-in frame a
+   *  lease another of the owner's sessions holds (this frame's own previous session, after a reload) is taken, as a
+   *  press on the stage would take it, without the focus a press gives the stage; a socket the browser let die
+   *  while the page was away is reopened now. The keys then wait for the state that lets them flow, for a bounded
+   *  time, since a take's answer and the state it changed travel on two connections, in either order. A false
+   *  answer has been explained in the strip. */
+  private async prepareToSend(): Promise<boolean> {
+    if (this.readiness.isInputReady) return true;
+    const isHeldElsewhere =
+      this.state?.lifecycle === "running" &&
+      this.session !== null &&
+      isHeldByAnotherSession(this.state.control, this.session.session_id);
+    if (isHeldElsewhere && this.options.isSignInFrame) void this.requestControl();
+    if (!this.isNekoOpen) this.socket?.reconnectNow();
+    const isReady = await this.readiness.untilReady();
+    if (!isReady) this.showClipboardStatus(SEND_NOT_READY_NOTICE);
+    return isReady;
   }
 
   /** A sign-in frame's session takes control as soon as it can: in gate mode every session is the owner's, and
-   *  the Paste button and the clipboard need the lease before the first tap on the page. Once per session; a lease
-   *  that moves to another of the owner's sessions (a second tab) is taken back only by a press, as elsewhere. No
+   *  the clipboard needs the lease before the first tap on the page. Once per session; a lease that moves to
+   *  another of the owner's sessions (a second tab) is taken back only by a press, as elsewhere. No
    *  press is behind this take, so it leaves the focus where it is: the web client loads the frame out of sight
    *  under the dialog the sign-in is asked from, and focusing the stage there would pull the keyboard out of that
    *  dialog into a hidden frame. */
@@ -479,7 +466,8 @@ class Viewer {
     this.mobile?.setEnabled(canSend);
     this.remoteCursor.setControlling(mayControl);
     this.clipboard.isActive = isController && this.state.lifecycle === "running";
-    if (this.clipboard.isActive) for (const settle of this.controlWaiters.splice(0)) settle();
+    // Keys reach the Screen while input may flow and neko's socket is open to carry them.
+    this.readiness.set(canSend && this.isNekoOpen);
     this.resizeReporter.setEnabled(isController && this.state.lifecycle === "running" && !this.isPhone);
     this.stage.classList.toggle("screen-stage--not-controlling", !mayControl);
     this.stage.dataset.screenController = isController ? "you" : this.state.control.controller;
@@ -512,7 +500,9 @@ class Viewer {
           if (this.socket === socket) this.onNekoOpen();
         },
         () => {
-          if (this.socket === socket) this.isNekoOpen = false;
+          if (this.socket !== socket) return;
+          this.isNekoOpen = false;
+          this.render();
         },
       );
       this.socket = socket;
@@ -592,6 +582,7 @@ class Viewer {
     // A reopened socket is a new neko connection with no peer: ask again if this viewer is visible.
     this.visibility.reset();
     this.visibility.evaluate();
+    this.render();
   }
 
   /** The visibility machine says this viewer should hold media (spec section 8.2). Before the socket is open there
@@ -609,10 +600,7 @@ class Viewer {
   private observeVisibility(): void {
     document.addEventListener("visibilitychange", () => {
       this.visibility.setDocumentHidden(document.hidden);
-      // A sign-in frame shown again while the picture is the screencast tries WebRTC at once: the fall was most
-      // often the page's own absence, and the next try connects.
-      if (!document.hidden && this.options.isSignInFrame && this.streamStatus === "screencast")
-        this.stream?.retryNow();
+      if (!document.hidden) this.resumeStream();
       this.render();
     });
     this.visibility.setDocumentHidden(document.hidden);
@@ -636,6 +624,16 @@ class Viewer {
       this.visibility.evaluate();
       this.render();
     }, REEVALUATE_INTERVAL_MS);
+  }
+
+  /** A sign-in frame shown again: its phone suspends the transport in the background, so a picture that is not
+   *  connected is asked for afresh at once, with a longer deadline, and a drop the browser reports in the next
+   *  moments is answered the same way rather than escalated through the relay to the screencast (spec section 5.4).
+   *  A socket the browser let die meanwhile is reopened now; its open asks for the peer. */
+  private resumeStream(): void {
+    if (!this.options.isSignInFrame || this.stream === null) return;
+    if (!this.isNekoOpen) this.socket?.reconnectNow();
+    this.stream.resume(RESUME_CONNECT_DEADLINE_MS);
   }
 
   private observeStageSize(): void {
@@ -728,16 +726,19 @@ class Viewer {
     this.render();
   }
 
+  /** The page is being unloaded: its session is logged out, so sessions do not pile up across page loads (spec
+   *  section 6.3), and what was built on it is taken down, so a page that lives on after all signs in afresh rather
+   *  than beside a dead socket. */
   private logout(): void {
     if (this.session === null) return;
     const token = this.session.token;
-    this.session = null;
-    // The page is going away: a keepalive request outlives it (spec section 6.3).
+    this.teardownStream();
+    // The page is going away: a keepalive request outlives it.
     void fetch(nekoRouteWithToken("/neko/api/logout", token), { method: "POST", keepalive: true });
   }
 
-  /** A take that follows a press on this page (the Take control button, a press on the stage, the Paste button):
-   *  the request, then the stage takes the keyboard, so the next key is the Screen's. */
+  /** A take that follows a press on this page (the Take control button, a press on the stage): the request, then
+   *  the stage takes the keyboard, so the next key is the Screen's. */
   private async takeControl(): Promise<void> {
     if (!(await this.requestControl())) return;
     this.stage.focus();
@@ -749,7 +750,7 @@ class Viewer {
     if (this.session === null || this.isTakingControl) return false;
     this.isTakingControl = true;
     try {
-      // Nobody follows these takes from a console (the sign-in frame's at session start, a Paste waiting on its
+      // Nobody follows these takes from a console (the sign-in frame's at session start, a Send waiting on its
       // take): a request that could not reach the Screen is a notice, like a refusal.
       const outcome = await postTakeControl(this.session.session_id).catch((error: unknown): VerbOutcome => {
         console.warn("[screen] take-control failed", error);

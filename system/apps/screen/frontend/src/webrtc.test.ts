@@ -1,9 +1,10 @@
 /** The stream's status over a fake neko socket and a fake peer connection: while the screencast shows the Screen, a
- *  peer that fails or is set up again leaves it showing (spec section 5.4). */
+ *  peer that fails or is set up again leaves it showing (spec section 5.4); a picture that was shown and dropped is
+ *  reconnecting, and a resumed sign-in frame asks for a fresh peer at once. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { NekoEventHandler, NekoSocket } from "./neko_socket";
-import { SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
+import { CONNECT_DEADLINE_MS, RESUME_CONNECT_DEADLINE_MS, SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import { rememberNeedsRelay } from "./relay_memory";
 import type { ConnectInfo } from "./state";
 import { NekoStream } from "./webrtc";
@@ -177,6 +178,17 @@ describe("NekoStream", () => {
     expect(socket.sent).toEqual(["signal/request", "signal/answer"]);
   });
 
+  it("says reconnecting, not connecting, when a connected peer drops, and asks for nothing new by itself", async () => {
+    stream.request("watch");
+    await settle();
+    const peer = await provide();
+    peer.becomes("connected");
+    peer.becomes("disconnected");
+    expect(statuses).toEqual(["connecting", "connected", "reconnecting"]);
+    expect(socket.sent).toEqual(["signal/request", "signal/answer"]);
+    expect(stream.policy.phase).toBe("connected");
+  });
+
   it("keeps the screencast showing while a retry's peer fails, and ends it when one connects", async () => {
     await fallBack();
     stream.retryNow();
@@ -262,6 +274,80 @@ describe("NekoStream", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("on resume replaces a peer that is not connected at once, and leaves a connected one alone", async () => {
+    stream.request("watch");
+    await settle();
+    const peer = await provide();
+    peer.becomes("connected");
+    stream.resume(RESUME_CONNECT_DEADLINE_MS);
+    await settle();
+    expect(socket.sent).toEqual(["signal/request", "signal/answer"]);
+    peer.becomes("disconnected");
+    // Without a resume the drop would only wait; after one it is the suspended transport, so a fresh peer is asked
+    // for now, with the picture's last frame kept in view.
+    expect(peer.connectionState).toBe("closed");
+    await settle();
+    expect(socket.sent).toEqual(["signal/request", "signal/answer", "signal/request"]);
+    expect(statuses).toEqual(["connecting", "connected", "reconnecting"]);
+    const fresh = await provide();
+    fresh.becomes("connected");
+    expect(statuses[statuses.length - 1]).toBe("connected");
+    // The next drop, after the resume ended in a connection, waits as any drop does.
+    fresh.becomes("disconnected");
+    await settle();
+    expect(socket.sent.filter((event) => event === "signal/request").length).toBe(2);
+  });
+
+  it("on resume asks at once when the picture is already reconnecting, with the resume deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      stream.request("watch");
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("signal/provide", { sdp: "v=0 offer" });
+      await vi.advanceTimersByTimeAsync(0);
+      const peer = FakePeerConnection.instances[FakePeerConnection.instances.length - 1];
+      peer.becomes("connected");
+      peer.becomes("disconnected");
+      stream.resume(RESUME_CONNECT_DEADLINE_MS);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.sent.filter((event) => event === "signal/request").length).toBe(2);
+      expect(stream.policy.phase).toBe("direct");
+      await vi.advanceTimersByTimeAsync(CONNECT_DEADLINE_MS);
+      expect(stream.policy.phase).toBe("direct");
+      await vi.advanceTimersByTimeAsync(RESUME_CONNECT_DEADLINE_MS - CONNECT_DEADLINE_MS);
+      expect(stream.policy.phase).not.toBe("direct");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("after its fresh peers a resumed stream escalates a failure as any other", async () => {
+    stream.request("watch");
+    await settle();
+    const peer = await provide();
+    peer.becomes("connected");
+    peer.becomes("disconnected");
+    stream.resume(RESUME_CONNECT_DEADLINE_MS);
+    await settle();
+    const second = await provide();
+    second.becomes("failed");
+    await settle();
+    expect(socket.sent.filter((event) => event === "signal/request").length).toBe(3);
+    const third = await provide();
+    third.becomes("failed");
+    await settle();
+    // The third failure goes to the policy, which fetches relay servers and restarts ICE on the live peer.
+    expect(socket.sent.filter((event) => event === "signal/request").length).toBe(3);
+    expect(socket.sent[socket.sent.length - 1]).toBe("signal/restart");
+    expect(stream.policy.phase).toBe("relay");
+  });
+
+  it("resume does nothing before the first request", () => {
+    stream.resume(RESUME_CONNECT_DEADLINE_MS);
+    expect(socket.sent).toEqual([]);
+    expect(statuses).toEqual([]);
   });
 
   it("keeps the screencast showing while a late peer fails", async () => {
