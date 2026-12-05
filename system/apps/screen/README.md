@@ -398,7 +398,7 @@ until a peer connects again; the opaque "Connecting to the screen" overlay is dr
 before a session's first frame. The frame is a copy on a canvas over the video (taken when
 the page goes hidden and when a shown picture's peer is given up), since a video element whose
 track ended goes black in some browsers and a fresh stream is black until its first keyframe;
-the copy goes on the first frame the fresh stream renders. Neko stops the video encoder when
+the copy goes on the first frame the fresh stream renders, and is taken again only once the video has rendered a frame since (a video that stopped rendering paints black, which must not replace a good copy). Neko stops the video encoder when
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 

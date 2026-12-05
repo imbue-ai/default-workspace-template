@@ -27,6 +27,10 @@ export class FrozenFrame {
   readonly element = document.createElement("canvas");
   private hasFrame = false;
   private isShown = false;
+  /** Whether the video has rendered a frame since the last copy. A video that stopped rendering (a transport the
+   *  phone suspended, a track that ended) still reports a frame but paints black, and a copy of it would replace
+   *  the good one taken while frames flowed. */
+  private isFrameFreshSinceCapture = false;
 
   constructor(
     private readonly video: HTMLVideoElement,
@@ -35,11 +39,32 @@ export class FrozenFrame {
     this.element.className = "screen-frozen-frame";
     this.element.dataset.screenFrozenFrame = "true";
     this.element.hidden = true;
+    this.watchFrames();
   }
 
-  /** Copy the video's frame now, if it has one: the copy stands for the picture until it is next copied. */
+  /** Note every frame the video renders, through its frame callback where the browser has one, else through the
+   *  time updates a playing stream reports a few times a second. */
+  private watchFrames(): void {
+    if (typeof this.video.requestVideoFrameCallback === "function") {
+      const onFrame = () => {
+        this.isFrameFreshSinceCapture = true;
+        this.video.requestVideoFrameCallback(onFrame);
+      };
+      this.video.requestVideoFrameCallback(onFrame);
+      return;
+    }
+    this.video.addEventListener("timeupdate", () => {
+      this.isFrameFreshSinceCapture = true;
+    });
+  }
+
+  /** Copy the video's frame now, if it has one and has rendered one since the last copy: the copy stands for the
+   *  picture until it is next copied. */
   capture(): void {
-    if (this.painter.paint(this.video, this.element)) this.hasFrame = true;
+    if (this.hasFrame && !this.isFrameFreshSinceCapture) return;
+    if (!this.painter.paint(this.video, this.element)) return;
+    this.hasFrame = true;
+    this.isFrameFreshSinceCapture = false;
   }
 
   /** Draw the copy over the video, when there is one. */
