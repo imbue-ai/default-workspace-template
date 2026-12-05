@@ -116,7 +116,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   handed at create (`initial_data`, read from `workspace_initial_data`); a
   client calls a route only for an operation named there. The
   rest are who the workspace is shared with and which of its apps can be
-  shared (`sharing`, `sharing/grants`), the profile snapshot and the user's
+  shared (`sharing`, `sharing/grants`; the read names a `grants_revision`, and
+  a save that names the one it was built on as `expected_revision` is refused
+  with `409 GRANTS_MOVED` and the grants as they now stand when another writer
+  has changed them since, so that one client's save cannot undo another's),
+  the profile snapshot and the user's
   timezone (`profile`, `timezone`), the backups (`backups`, which answers where
   they go, how the workspace's own setup of them stands, how the backup runs
   stand and how often they run;

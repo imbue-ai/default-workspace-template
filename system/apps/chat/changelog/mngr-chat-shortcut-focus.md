@@ -1,0 +1,1 @@
+The chat's default desktop shortcut is now in focus mode: double-clicking the Chat icon on a new desktop brings up the chat window you already have (usually the pinned one) instead of opening another copy of the chat list. Shortcuts already on a desktop keep their mode, and the icon's right-click menu still switches it to "Always open a new window".
