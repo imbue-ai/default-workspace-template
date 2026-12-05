@@ -56,9 +56,11 @@ export class NekoSocket {
       // Its close, whenever it lands, must not schedule a second reopen.
       stale.onclose = null;
       stale.onmessage = null;
+      // A close the browser already reported has been passed on; only one still to come is reported here.
+      const isCloseUnreported = stale.readyState !== WebSocket.CLOSED;
       stale.close();
       this.socket = null;
-      this.onClose();
+      if (isCloseUnreported) this.onClose();
     }
     this.open();
   }

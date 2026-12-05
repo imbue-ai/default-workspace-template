@@ -111,6 +111,8 @@ describe("NekoSocket.reconnectNow", () => {
     socket.reconnectNow();
 
     expect(FakeWebSocket.instances.length).toBe(2);
+    // The one close was reported when the browser reported it; the replacement reports no second one.
+    expect(events).toEqual(["open", "close"]);
     vi.advanceTimersByTime(RECONNECT_MS * 2);
     expect(FakeWebSocket.instances.length).toBe(2);
   });
