@@ -9,10 +9,10 @@ from flask import Flask
 from flask.testing import FlaskClient
 from host_backup.config import RESTIC_ENV_PATH
 from host_backup.config import parse_restic_env_file
-from share_grants.document import grants_revision_of
 from share_grants.document import SHARE_ENV_RELATIVE_PATH
 from share_grants.document import SHARE_GRANTS_RELATIVE_PATH
 from share_grants.document import SHARE_IDENTITIES_RELATIVE_PATH
+from share_grants.document import grants_revision_of
 from share_grants.grants import load_grants
 from workspace_backup_setup.env_files import PENDING_ENV_RELATIVE_PATH
 from workspace_backup_setup.env_files import env_digest

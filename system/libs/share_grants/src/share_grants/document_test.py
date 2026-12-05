@@ -5,14 +5,14 @@ from pathlib import Path
 import pytest
 
 from share_grants.document import (
-    GrantShapeRefusal,
-    GrantedIdentityEntry,
-    GrantsEntries,
-    GrantsMovedError,
     NO_GRANTS_REVISION,
     SHARE_ENV_RELATIVE_PATH,
     SHARE_GRANTS_RELATIVE_PATH,
     SHARE_IDENTITIES_RELATIVE_PATH,
+    GrantedIdentityEntry,
+    GrantsEntries,
+    GrantShapeRefusal,
+    GrantsMovedError,
     grant_entries,
     grant_shape_refusals,
     normalized_grants,

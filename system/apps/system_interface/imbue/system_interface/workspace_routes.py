@@ -40,8 +40,8 @@ from loguru import logger
 from pydantic import BaseModel
 from pydantic import ValidationError
 from share_grants.document import GrantEntries
-from share_grants.document import GrantsMovedError
 from share_grants.document import GrantedIdentityEntry
+from share_grants.document import GrantsMovedError
 from share_grants.document import grant_entries
 from share_grants.document import grant_lists_by_app
 from share_grants.document import grant_shape_refusals
