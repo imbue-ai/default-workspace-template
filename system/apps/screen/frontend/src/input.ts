@@ -6,8 +6,7 @@ import GuacamoleKeyboard from "@imbue/workspace-ui/src/guacamole_keyboard.js";
 import type { KeySink } from "./modifier_latch";
 import type { NekoSocket } from "./neko_socket";
 import { IDENTITY_TRANSFORM, screenPointFromClient } from "./view_transform";
-import type { VerticalAnchor } from "./view_transform";
-import type { Point, Size, ViewTransform } from "./view_transform";
+import type { Point, Size, VerticalAnchor, ViewTransform } from "./view_transform";
 
 const MOVE_COALESCE_MS = 16;
 const WHEEL_STEP_PX = 53;

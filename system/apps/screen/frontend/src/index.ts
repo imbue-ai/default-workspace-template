@@ -54,8 +54,7 @@ import { EMPTY_CONNECT_INFO, isOpenToFirstInput, isOwnSessionController } from "
 import { DetailsPanel, describePath, entriesOf, summarizeStats } from "./stream_details";
 import { Strip } from "./strip";
 import { fittedVideoRect } from "./view_transform";
-import type { VerticalAnchor } from "./view_transform";
-import type { Size } from "./view_transform";
+import type { Size, VerticalAnchor } from "./view_transform";
 import { startStartupFetches } from "./startup";
 import type { StartupFetches } from "./startup";
 import { isHeldByAnotherSession, parseViewerOptions } from "./viewer_options";
