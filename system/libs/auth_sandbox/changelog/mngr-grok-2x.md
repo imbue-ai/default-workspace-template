@@ -1,0 +1,1 @@
+The library's mngr packages (`imbue-common`, `imbue-mngr-latchkey`) are pinned, with its lock, to the same public export of the mngr `mngr/grok-2x` branch as the root workspace. Nothing in the library changes.
