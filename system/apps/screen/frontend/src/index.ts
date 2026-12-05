@@ -272,7 +272,7 @@ class Viewer {
   }
 
   /** The clipboard is on the Screen: paste it there with the chord the user pressed (Ctrl+V, or synthesized for a
-   *  Cmd+V or the phone's Paste button), unless nothing crossed. */
+   *  Cmd+V), unless nothing crossed. */
   private pasteOnScreen(isSent: boolean): void {
     if (isSent) this.input?.tapWithControl(XK_V);
   }
