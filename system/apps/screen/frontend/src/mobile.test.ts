@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { PHONE_MEDIA_QUERY, TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { MOVE_THRESHOLD_PX, PINCH_THRESHOLD_PX } from "./gestures";
-import { MobileControls, SCROLL_BUTTON_STEPS, isPhoneViewer } from "./mobile";
+import { MobileControls, SCROLL_BUTTON_STEPS, isPhoneViewer, isShiftedUsCharacter } from "./mobile";
 import type { MobileActions } from "./mobile";
 import { XK_CONTROL_L, XK_RETURN, XK_SHIFT_L } from "./modifier_latch";
 import { FakeScheduler } from "./testing/fakeScheduler";
@@ -93,11 +93,15 @@ function build(): {
   return { controls, actions, stage, video, keys };
 }
 
-/** The key presses of ``text``, one down and one up per character, as the remote sees them typed. */
+/** The key presses of ``text``, one down and one up per character, as the remote sees them typed; a character at
+ *  the Shift level of the US layout (a capital, a shifted symbol) has Shift held around it, since neko presses the
+ *  character's key bare and X would type the unshifted one otherwise. */
 function typed(text: string): string[] {
+  const shift = XK_SHIFT_L.toString(16);
   return Array.from(text).flatMap((character) => {
     const keysym = (character.codePointAt(0) ?? 0).toString(16);
-    return [`down ${keysym}`, `up ${keysym}`];
+    const press = [`down ${keysym}`, `up ${keysym}`];
+    return isShiftedUsCharacter(character) ? [`down ${shift}`, ...press, `up ${shift}`] : press;
   });
 }
 
@@ -241,6 +245,60 @@ describe("MobileControls text field", () => {
     const { send } = textEntry(controls.bar);
     send.click();
     expect(keys).toEqual([`down ${XK_RETURN.toString(16)}`, `up ${XK_RETURN.toString(16)}`]);
+  });
+
+  it("holds Shift around a capital and a shifted symbol, and not around the rest", () => {
+    const { controls, keys } = build();
+    const { field, send } = textEntry(controls.bar);
+    typeInto(field, "Pa$s1!");
+    send.click();
+    const shift = XK_SHIFT_L.toString(16);
+    expect(keys).toEqual([
+      `down ${shift}`,
+      "down 50",
+      "up 50",
+      `up ${shift}`,
+      "down 61",
+      "up 61",
+      `down ${shift}`,
+      "down 24",
+      "up 24",
+      `up ${shift}`,
+      "down 73",
+      "up 73",
+      "down 31",
+      "up 31",
+      `down ${shift}`,
+      "down 21",
+      "up 21",
+      `up ${shift}`,
+    ]);
+    expect(isShiftedUsCharacter("A")).toBe(true);
+    expect(isShiftedUsCharacter("a")).toBe(false);
+    expect(isShiftedUsCharacter("?")).toBe(true);
+    expect(isShiftedUsCharacter("/")).toBe(false);
+    expect(isShiftedUsCharacter("é")).toBe(false);
+  });
+
+  it("uses a Shift latched from the bar once for a capital, and holds its own for the next", () => {
+    const { controls, keys } = build();
+    const { field, send } = textEntry(controls.bar);
+    const shift = controls.bar.querySelector<HTMLButtonElement>('[data-screen-modifier="shift"]');
+    shift?.click();
+    typeInto(field, "AB");
+    send.click();
+    const shiftKey = XK_SHIFT_L.toString(16);
+    expect(keys).toEqual([
+      `down ${shiftKey}`,
+      "down 41",
+      "up 41",
+      `up ${shiftKey}`,
+      `down ${shiftKey}`,
+      "down 42",
+      "up 42",
+      `up ${shiftKey}`,
+    ]);
+    expect(shift?.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("holds a latched modifier for the first key it sends, then releases it", () => {

@@ -246,3 +246,15 @@ describe("Strip as the banner (strip=off)", () => {
     expect(seen).toEqual(["mousedown"]);
   });
 });
+
+describe("the banner's mute control in a sign-in frame", () => {
+  it("is hidden when told, and shown again when the browser refused to play with sound", () => {
+    const { strip, mute } = buildBanner();
+    strip.setMuteControlShown(false);
+    expect(mute.hidden).toBe(true);
+    strip.setMuteControlShown(true);
+    strip.setAudioEnabled(false);
+    expect(mute.hidden).toBe(false);
+    expect(mute.textContent).toBe("Unmute");
+  });
+});

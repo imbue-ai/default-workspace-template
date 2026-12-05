@@ -87,6 +87,15 @@
   min-height: 0;
   outline: none;
   background: #000;
+  /* A pinch-zoomed video (a transform on the video) stays inside the stage, off the phone bar below it. */
+  overflow: hidden;
+}
+
+/* A sign-in frame's picture sits at the top of the stage, under the frame's header, as ``fittedVideoRect`` with
+   the ``top`` anchor places it for the touch mapping. */
+.screen-stage--anchored-top video,
+.screen-stage--anchored-top .screen-cast {
+  object-position: top center;
 }
 
 .screen-stage--not-controlling {

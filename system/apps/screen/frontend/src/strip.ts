@@ -143,6 +143,12 @@ export class Strip {
     );
   }
 
+  /** Whether the mute control is offered at all. A sign-in frame starts with audio on and hides it, until the
+   *  browser refuses to play with sound and the person needs a way to turn it on. */
+  setMuteControlShown(isShown: boolean): void {
+    this.muteButton.hidden = !isShown;
+  }
+
   setAudioEnabled(isEnabled: boolean): void {
     this.muteButton.textContent = isEnabled ? "Mute" : "Unmute";
     this.muteButton.setAttribute("aria-pressed", String(isEnabled));

@@ -278,3 +278,26 @@ describe("nekoRouteWithToken", () => {
     expect(nekoRouteWithToken("/neko/api/room/clipboard", null)).toBe("/neko/api/room/clipboard");
   });
 });
+
+describe("a paste read before control is held", () => {
+  it("reads the local clipboard whether or not this viewer controls, and sends only once it does", async () => {
+    const { bridge, remote, local, log } = build();
+    local.text = "hunter2";
+    bridge.isActive = false;
+    const text = await bridge.readLocalText();
+    expect(text).toBe("hunter2");
+    expect(await bridge.sendText("hunter2")).toBe(false);
+    expect(remote.text).toBe("");
+    bridge.isActive = true;
+    expect(await bridge.sendText("hunter2")).toBe(true);
+    expect(remote.text).toBe("hunter2");
+    expect(log).toEqual(["local-read-text", "remote-text:hunter2"]);
+  });
+
+  it("answers null and says so when the browser refuses the read", async () => {
+    const { bridge, local, log } = build();
+    local.isReadRefused = true;
+    expect(await bridge.readLocalText()).toBeNull();
+    expect(log).toEqual(["local-read-text", `status:${CLIPBOARD_READ_REFUSED}`]);
+  });
+});

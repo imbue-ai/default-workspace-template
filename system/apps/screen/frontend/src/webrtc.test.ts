@@ -16,14 +16,17 @@ const RELAY_INFO: ConnectInfo = {
 
 class FakeSocket {
   readonly sent: string[] = [];
+  /** Each ``send``'s payload, in order, beside the event names in ``sent``. */
+  readonly payloads: unknown[] = [];
   private readonly handlers = new Map<string, NekoEventHandler[]>();
 
   on(event: string, handler: NekoEventHandler): void {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
   }
 
-  send(event: string): void {
+  send(event: string, payload?: unknown): void {
     this.sent.push(event);
+    this.payloads.push(payload);
   }
 
   emit(event: string, payload: Record<string, unknown> = {}): void {
@@ -261,5 +264,56 @@ describe("NekoStream", () => {
     late.becomes("failed");
     expect(statuses).toEqual([]);
     expect(stream.policy.phase).toBe("screencast");
+  });
+});
+
+describe("NekoStream in a sign-in frame", () => {
+  beforeEach(() => {
+    FakePeerConnection.instances = [];
+    window.localStorage.clear();
+    vi.stubGlobal("RTCPeerConnection", FakePeerConnection);
+    vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => RELAY_INFO }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for audio from the first request when audio starts enabled", async () => {
+    const socket = new FakeSocket();
+    const stream = new NekoStream(socket as unknown as NekoSocket, document.createElement("video"), () => undefined);
+    stream.setAudioEnabled(true);
+    stream.request("control");
+    await settle();
+    expect(socket.sent).toEqual(["signal/request"]);
+    expect(socket.payloads[0]).toMatchObject({ audio: { disabled: false } });
+    stream.close();
+  });
+
+  it("reports a video element that refuses to play, and takes the sign-in frame's screencast retry delays", async () => {
+    const socket = new FakeSocket();
+    const video = document.createElement("video");
+    video.play = () => Promise.reject(new Error("a gesture is needed"));
+    const refusals: number[] = [];
+    const stream = new NekoStream(
+      socket as unknown as NekoSocket,
+      video,
+      () => undefined,
+      () => undefined,
+      { onPlayRefused: () => refusals.push(1), screencastRetryDelaysMs: [3000, 10000, 30000] },
+    );
+    stream.request("control");
+    await settle();
+    socket.emit("signal/provide", { sdp: "v=0 offer" });
+    await settle();
+    const peer = FakePeerConnection.instances[FakePeerConnection.instances.length - 1];
+    (peer.ontrack as unknown as (event: unknown) => void)({
+      track: { kind: "video" },
+      receiver: {},
+      streams: [{}],
+    });
+    await settle();
+    expect(refusals).toEqual([1]);
+    stream.close();
   });
 });

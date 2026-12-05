@@ -24,6 +24,7 @@ import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu"
 import { ClipboardBridge, navigatorClipboard, nekoRouteWithToken, serviceClipboardTransport } from "./clipboard";
 import { describeDropOutcome, uploadDroppedFiles } from "./files";
 import { InputRelay, XK_V } from "./input";
+import { SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import { keyboardMapForLanguage } from "./keyboard_map";
 import { MobileControls, isPhoneViewer } from "./mobile";
 import { NekoSocket } from "./neko_socket";
@@ -51,12 +52,13 @@ import { EMPTY_CONNECT_INFO, isOpenToFirstInput, isOwnSessionController } from "
 import { DetailsPanel, describePath, entriesOf, summarizeStats } from "./stream_details";
 import { Strip } from "./strip";
 import { fittedVideoRect } from "./view_transform";
+import type { VerticalAnchor } from "./view_transform";
 import type { Size } from "./view_transform";
 import { startStartupFetches } from "./startup";
 import type { StartupFetches } from "./startup";
 import { isHeldByAnotherSession, parseViewerOptions } from "./viewer_options";
 import type { ViewerOptions } from "./viewer_options";
-import { REEVALUATE_INTERVAL_MS, ViewerVisibility } from "./visibility";
+import { HIDE_DELAY_MS, REEVALUATE_INTERVAL_MS, ViewerVisibility } from "./visibility";
 import { NekoStream, type PrefetchedConnectInfo, type StreamStatus } from "./webrtc";
 
 export const PAGE_PATH = "/";
@@ -98,7 +100,15 @@ class Viewer {
   private signInRetryTimer = 0;
   private notice: string | null = null;
   private noticeTimer = 0;
-  private isAudioEnabled = false;
+  private isAudioEnabled: boolean;
+  /** The browser refused to play with sound: the next press or key on the stage, a gesture of the person's own,
+   *  tries again, once. */
+  private isUnmuteOnNextInput = false;
+  /** Whether this session has taken control of the sandbox's Screen at its start (a sign-in frame only). */
+  private isControlTakenAtStart = false;
+  /** Where the fitted video sits in the stage: the top in a sign-in frame, under the frame's header. */
+  private readonly anchor: VerticalAnchor;
+  private readonly options: ViewerOptions;
   private isNekoOpen = false;
   private lastInputSeenAt = 0;
   private isTakingControl = false;
@@ -108,8 +118,13 @@ class Viewer {
   private prefetchedConnectInfo: PrefetchedConnectInfo | null;
 
   constructor(mount: HTMLElement, options: ViewerOptions, startup: StartupFetches) {
+    this.options = options;
     this.prefetchedSession = startup.session;
     this.prefetchedConnectInfo = startup.connectInfo;
+    // A sign-in frame starts with audio on, for a captcha that is heard; a workspace's Screen stays off until
+    // unmuted (spec section 8.3).
+    this.isAudioEnabled = options.isSignInFrame;
+    this.anchor = options.isSignInFrame ? "top" : "center";
     this.root.className = "screen-root";
     // The deltas have no neko event to go to yet (pointer_lock.ts): the control stays hidden and they are dropped.
     this.pointerLock = new PointerLockControl({ stage: this.stage, onRelativeMove: () => undefined });
@@ -139,11 +154,14 @@ class Viewer {
       () => this.cancelPendingUrl(),
     );
     this.stage.className = "screen-stage screen-stage--not-controlling";
+    if (this.anchor === "top") this.stage.classList.add("screen-stage--anchored-top");
     this.stage.tabIndex = 0;
     this.stage.dataset.screenStage = "true";
     this.video.autoplay = true;
     this.video.playsInline = true;
-    this.video.muted = true;
+    this.video.muted = !this.isAudioEnabled;
+    this.strip.setAudioEnabled(this.isAudioEnabled);
+    this.strip.setMuteControlShown(!options.isSignInFrame);
     this.cast.className = "screen-cast";
     this.cast.alt = "";
     this.cast.hidden = true;
@@ -155,6 +173,7 @@ class Viewer {
       this.stage.append(this.strip.element);
       this.root.append(this.stage);
       this.wireTakeControlOnInput();
+      this.wireUnmuteOnInput();
     }
     mount.append(this.root);
     // A phone never resizes the Screen (spec D7); the shell gives pages no phone signal, so the shared queries
@@ -163,6 +182,8 @@ class Viewer {
     this.visibility = new ViewerVisibility(
       { onRelease: () => this.releaseMedia(), onRequest: () => this.requestMedia() },
       windowScheduler,
+      HIDE_DELAY_MS,
+      !options.isSignInFrame,
     );
     this.resizeReporter = new ResizeReporter((size) => this.sendScreenSize(size.width, size.height), windowScheduler);
     this.remoteCursor = new RemoteCursor(this.stage);
@@ -223,8 +244,17 @@ class Viewer {
    *  to another session (or to nobody after a reconnect) does not read as a broken clipboard. */
   private mayPaste(): boolean {
     if (this.clipboard.isActive) return true;
+    // In a sign-in frame every session is the owner's: a paste while nobody controls takes control first.
+    if (this.options.isSignInFrame && this.mayControlNow()) return true;
     if (this.state?.lifecycle === "running") this.showClipboardStatus("Take control to paste on the Screen");
     return false;
+  }
+
+  /** Whether input may flow from this session: it controls, or nobody does and the first input takes the lease. */
+  private mayControlNow(): boolean {
+    if (this.state === null || this.state.lifecycle !== "running") return false;
+    const ownSessionId = this.session?.session_id ?? null;
+    return isOwnSessionController(this.state.control, ownSessionId) || isOpenToFirstInput(this.state.control);
   }
 
   /** The clipboard is on the Screen: paste it there with the chord the user pressed (Ctrl+V, or synthesized for a
@@ -233,10 +263,51 @@ class Viewer {
     if (isSent) this.input?.tapWithControl(XK_V);
   }
 
-  /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it. */
+  /** The phone bar's Paste button. The read starts before anything is awaited, inside the tap that allows it; the
+   *  text is held while control is taken, where this session does not hold it yet, and sent once it does. */
   private pasteFromClipboard(): void {
     if (!this.mayPaste()) return;
-    void this.clipboard.onPasteButton().then((isSent) => this.pasteOnScreen(isSent));
+    const reading = this.clipboard.readLocalText();
+    void (async () => {
+      if (!this.clipboard.isActive) await this.takeControl();
+      const text = await reading;
+      if (text === null) return;
+      this.pasteOnScreen(await this.clipboard.sendText(text));
+    })();
+  }
+
+  /** A sign-in frame's session takes control as soon as it can: in gate mode every session is the owner's, and
+   *  the Paste button and the clipboard need the lease before the first tap on the page. Once per session; a lease
+   *  that moves to another of the owner's sessions (a second tab) is taken back only by a press, as elsewhere. */
+  private takeControlAtStart(): void {
+    if (!this.options.isSignInFrame || this.isControlTakenAtStart) return;
+    if (this.session === null || this.state === null || this.state.lifecycle !== "running") return;
+    if (isOwnSessionController(this.state.control, this.session.session_id)) return;
+    this.isControlTakenAtStart = true;
+    void this.takeControl();
+  }
+
+  /** The browser refused to play with sound: the next press or key on the stage is the person's own gesture, on
+   *  which the audio is tried again, once. */
+  private wireUnmuteOnInput(): void {
+    const onInput = (event: Event) => {
+      if (!this.isUnmuteOnNextInput) return;
+      if (event.target instanceof Element && event.target.closest("button") !== null) return;
+      this.isUnmuteOnNextInput = false;
+      this.setAudioEnabled(true);
+    };
+    this.stage.addEventListener("pointerdown", onInput, { capture: true });
+    this.stage.addEventListener("keydown", onInput, { capture: true });
+  }
+
+  /** The video element would not play with sound (a browser that wants a gesture first): play it muted, offer
+   *  the mute control, and try once more on the next press. */
+  private onPlayRefused(): void {
+    if (!this.isAudioEnabled) return;
+    this.setAudioEnabled(false);
+    this.strip.setMuteControlShown(true);
+    this.isUnmuteOnNextInput = true;
+    void this.video.play().catch(() => undefined);
   }
 
   /** Without the strip there is no Take control button: the user's first press or key on the stage takes control
@@ -345,12 +416,13 @@ class Viewer {
   }
 
   private syncCursorScale(): void {
-    const fitted = fittedVideoRect(this.stageSize, this.screenSize);
+    const fitted = fittedVideoRect(this.stageSize, this.screenSize, this.anchor);
     if (fitted !== null) void this.remoteCursor.setScale(fitted.width / this.screenSize.width);
   }
 
   private render(): void {
     if (!this.state) return;
+    this.takeControlAtStart();
     const ownSessionId = this.session?.session_id ?? null;
     const isController = isOwnSessionController(this.state.control, ownSessionId);
     // Input flows while this session controls, and while nobody does (or a handoff waits to be claimed): the
@@ -394,6 +466,7 @@ class Viewer {
       }
       this.signInError = null;
       this.session = session;
+      this.isControlTakenAtStart = false;
       // A stopped socket's close lands after the fact, possibly once its replacement is open: only the viewer's
       // own socket speaks for isNekoOpen.
       const socket = new NekoSocket(
@@ -422,6 +495,10 @@ class Viewer {
           listenForCursor(channel, (message) => {
             if (message.kind === "image") void this.remoteCursor.setImage(message.image);
           }),
+        {
+          onPlayRefused: () => this.onPlayRefused(),
+          screencastRetryDelaysMs: this.options.isSignInFrame ? SIGN_IN_SCREENCAST_RETRY_DELAYS_MS : undefined,
+        },
       );
       this.stream.setAudioEnabled(this.isAudioEnabled);
       if (this.prefetchedConnectInfo !== null) {
@@ -429,6 +506,7 @@ class Viewer {
         this.prefetchedConnectInfo = null;
       }
       this.input = new InputRelay(socket, this.stage, () => this.noteInput());
+      this.input.anchor = this.anchor;
       if (this.mobile) this.input.viewTransform = () => this.mobile?.viewTransform ?? { zoom: 1, pan: { x: 0, y: 0 } };
       this.input.screen = this.screenSize;
       socket.on("clipboard/updated", () => void this.clipboard.onRemoteTextUpdated());
@@ -494,6 +572,10 @@ class Viewer {
   private observeVisibility(): void {
     document.addEventListener("visibilitychange", () => {
       this.visibility.setDocumentHidden(document.hidden);
+      // A sign-in frame shown again while the picture is the screencast tries WebRTC at once: the fall was most
+      // often the page's own absence, and the next try connects.
+      if (!document.hidden && this.options.isSignInFrame && this.streamStatus === "screencast")
+        this.stream?.retryNow();
       this.render();
     });
     this.visibility.setDocumentHidden(document.hidden);

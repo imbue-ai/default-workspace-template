@@ -208,10 +208,18 @@ export class MobileControls {
     if (characters.length === 0) {
       this.latch.tap(XK_RETURN);
     } else {
-      for (const character of characters) this.latch.tap(unicodeKeysym(character));
+      for (const character of characters) this.typeCharacter(character);
     }
     this.textInput.value = "";
     this.syncModifierButtons();
+  }
+
+  /** One character as a key press: with Shift held when the character sits at the Shift level of the US layout,
+   *  since neko presses the character's key with no modifier and X would otherwise type the unshifted one. */
+  private typeCharacter(character: string): void {
+    const keysym = unicodeKeysym(character);
+    if (isShiftedUsCharacter(character)) this.latch.tapShifted(keysym);
+    else this.latch.tap(keysym);
   }
 
   private tapKey(keysym: number): void {
@@ -243,7 +251,7 @@ export class MobileControls {
         this.latch.tap(XK_BACKSPACE);
       } else {
         for (const character of value.slice(this.lastInputValue.length)) {
-          this.latch.tap(unicodeKeysym(character));
+          this.typeCharacter(character);
         }
       }
       this.lastInputValue = value;
@@ -380,6 +388,15 @@ export class MobileControls {
 
 function sampleOf(event: PointerEvent): PointerSample {
   return { pointerId: event.pointerId, x: event.clientX, y: event.clientY, timeMs: event.timeStamp };
+}
+
+/** The characters that sit at the Shift level of the US keyboard layout: the capitals, and the symbols over the
+ *  digits and the punctuation keys. Neko turns a keysym into its key's keycode and presses it bare, so each of these
+ *  needs Shift held around it to arrive as itself (docs/system/specs/screen/spec.md section 14). */
+const SHIFTED_US_CHARACTERS: ReadonlySet<string> = new Set([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ~!@#$%^&*()_+{}|:"<>?']);
+
+export function isShiftedUsCharacter(character: string): boolean {
+  return SHIFTED_US_CHARACTERS.has(character);
 }
 
 /** A character as an X keysym: Latin-1 is its code point, anything else the Unicode keysym range. */

@@ -101,3 +101,27 @@ describe("ViewerVisibility", () => {
     expect(events).toEqual(["request", "request"]);
   });
 });
+
+describe("a viewer that keeps its media while hidden", () => {
+  it("releases nothing however long it is hidden, and still asks for media it never had", () => {
+    const scheduler = new FakeScheduler();
+    const events: string[] = [];
+    const visibility = new ViewerVisibility(
+      { onRelease: () => events.push("release"), onRequest: () => events.push("request") },
+      scheduler,
+      5000,
+      false,
+    );
+    visibility.setDocumentHidden(true);
+    scheduler.advance(60_000);
+    expect(events).toEqual([]);
+    visibility.setDocumentHidden(false);
+    expect(events).toEqual(["request"]);
+    visibility.setDocumentHidden(true);
+    scheduler.advance(600_000);
+    expect(events).toEqual(["request"]);
+    expect(visibility.wantsMedia).toBe(true);
+    visibility.setDocumentHidden(false);
+    expect(events).toEqual(["request"]);
+  });
+});

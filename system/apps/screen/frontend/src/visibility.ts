@@ -31,6 +31,9 @@ export class ViewerVisibility {
     private readonly callbacks: VisibilityCallbacks,
     private readonly scheduler: Scheduler,
     private readonly hideDelayMs = HIDE_DELAY_MS,
+    /** Whether a viewer hidden for the delay lets its media go. A sign-in frame keeps it: the sandbox lives for
+     *  minutes and serves one person, who comes back from a password manager to a picture that never left. */
+    private readonly isReleaseOnHide = true,
   ) {}
 
   /** Whether the viewer is visible right now. */
@@ -75,7 +78,7 @@ export class ViewerVisibility {
         this.hasMedia = true;
         this.callbacks.onRequest();
       }
-    } else if (this.hasMedia && this.hideTimer === null) {
+    } else if (this.isReleaseOnHide && this.hasMedia && this.hideTimer === null) {
       this.hideTimer = this.scheduler.setTimeout(() => {
         this.hideTimer = null;
         this.hasMedia = false;
