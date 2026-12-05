@@ -73,6 +73,7 @@ const NOTICE_MS = 4000;
 const INPUT_SEEN_THROTTLE_MS = 2000;
 const CLIPBOARD_STATUS_MS = 2200;
 const TAKE_CONTROL_TO_PASTE_NOTICE = "Take control to paste on the Screen";
+const TAKE_CONTROL_TO_TYPE_NOTICE = "Take control to type on the Screen";
 const SEND_NOT_READY_NOTICE = "The screen is still reconnecting: try Send again";
 
 class Viewer {
@@ -276,19 +277,26 @@ class Viewer {
     if (isSent) this.input?.tapWithControl(XK_V);
   }
 
-  /** The phone bar is about to type: make keys reach the Screen, and say whether they do. In a sign-in frame a
-   *  lease another of the owner's sessions holds (this frame's own previous session, after a reload) is taken, as a
-   *  press on the stage would take it, without the focus a press gives the stage; a socket the browser let die
-   *  while the page was away is reopened now. The keys then wait for the state that lets them flow, for a bounded
-   *  time, since a take's answer and the state it changed travel on two connections, in either order. A false
-   *  answer has been explained in the strip. */
+  /** The phone bar is about to type: make keys reach the Screen, and say whether they do. A lease that is not this
+   *  session's holds the keys back whatever the connection does: in a sign-in frame one another of the owner's
+   *  sessions holds (this frame's own previous session, after a reload) is taken, as a press on the stage would take
+   *  it, without the focus a press gives the stage; elsewhere the person takes control, and is told so at once. A
+   *  socket the browser let die while the page was away is reopened now. The keys then wait for the state that lets
+   *  them flow, for a bounded time, since a take's answer and the state it changed travel on two connections, in
+   *  either order. A false answer has been explained in the strip. */
   private async prepareToSend(): Promise<boolean> {
     if (this.readiness.isInputReady) return true;
-    const isHeldElsewhere =
-      this.state?.lifecycle === "running" &&
-      this.session !== null &&
-      isHeldByAnotherSession(this.state.control, this.session.session_id);
-    if (isHeldElsewhere && this.options.isSignInFrame) void this.requestControl();
+    if (this.state?.lifecycle === "running" && !this.mayControlNow()) {
+      const isTakenHere =
+        this.options.isSignInFrame &&
+        this.session !== null &&
+        isHeldByAnotherSession(this.state.control, this.session.session_id);
+      if (!isTakenHere) {
+        this.showClipboardStatus(TAKE_CONTROL_TO_TYPE_NOTICE);
+        return false;
+      }
+      void this.requestControl();
+    }
     if (!this.isNekoOpen) this.socket?.reconnectNow();
     const isReady = await this.readiness.untilReady();
     if (!isReady) this.showClipboardStatus(SEND_NOT_READY_NOTICE);

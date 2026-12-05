@@ -492,8 +492,9 @@ submitted empty, it sends Enter. A latched modifier is held for the first of tho
 any next key. A Send made while keys cannot reach the Screen yet (the socket closed since the
 phone put the page away; in a sign-in frame, the lease with another of the owner's sessions)
 reopens the socket, takes the lease where it may, and waits for both with the button busy, five
-seconds at most, then types, or keeps its text and says the screen is still reconnecting. There
-is no Paste button: a programmatic clipboard read needs the browser's own confirmation at every
+seconds at most, then types, or keeps its text and says the screen is still reconnecting; one made
+while another session holds control that this viewer does not take says so at once and keeps its
+text. There is no Paste button: a programmatic clipboard read needs the browser's own confirmation at every
 tap, and the field's paste does not. Taps and drags reach the Screen as touches: neko's xf86 input driver
 (`neko_drv.so`, the `screen_touchscreen` device `xorg.conf` declares, its socket
 `/tmp/screen-runtime/xf86-input-neko.sock`) is a direct-touch device whose pointer
