@@ -1,7 +1,8 @@
 /**
  * Whether this viewer should hold media (docs/system/specs/screen/spec.md section 8.2): visible when the document is
  * not hidden, the shell said shown (or never said hidden), the stage intersects the viewport, and the stage is laid
- * out. Hidden for the hide delay, the media is released; visible again, it is requested at once. The inputs are fed
+ * out. Hidden for the hide delay, the media is released (a sign-in frame keeps it); visible again, it is requested
+ * at once. The inputs are fed
  * by the composition in ``index.ts`` (``visibilitychange``, the shell's messages, an IntersectionObserver, a 1.5 s
  * belt that owns the laid-out input alone, so a frame the observer missed is caught and let go by the same hand);
  * this is the state machine over them.

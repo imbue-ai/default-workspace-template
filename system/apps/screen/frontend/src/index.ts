@@ -5,15 +5,17 @@
  * frames it, reporting ``/`` with the title the service tracks, and owns the close chord (Ctrl+W goes to the
  * remote). The controller's stage size drives the Screen's size (section 7.2), the service's profile drives the
  * video every viewer selects (section 8.1), a hidden viewer releases its media (section 8.2), and audio is off
- * until unmuted (section 8.3). The clipboard crosses both ways while this viewer controls (section 13), a dropped
- * file lands in the Screen's desktop folder (section 4.3), and the phone layout pans, zooms and types through its
- * own controls, with a tap a touch through neko's input driver (section 14). The media path is rewritten to the
- * endpoints ``connect-info`` names and escalates to a relay, then to the JPEG screencast, when no pair connects
- * (section 5), tried again from the screencast on a timer and on the strip's Retry; the strip's Details panel says
- * which path is in use. The controller's pointer takes the remote cursor's shape from the image neko sends over the
- * peer's data channel (section 12). The state, a session and ``connect-info`` are asked for at once as the page
- * loads; ``?strip=off`` turns the strip into a banner over the stage, with the mute control, and a press on the
- * stage into Take control.
+ * until unmuted (section 8.3); the web client's sign-in frame (``?strip=off``, section 4.2) keeps its media while
+ * hidden, starts with audio on and takes control as soon as its session exists. The clipboard crosses both ways
+ * while this viewer controls (section 13), a dropped file lands in the Screen's desktop folder (section 4.3), and
+ * the phone layout pans, zooms and types through its own controls, with a tap a touch through neko's input driver
+ * (section 14). The media path is rewritten to the endpoints ``connect-info`` names and escalates to a relay, then
+ * to the JPEG screencast, when no pair connects (section 5), tried again from the screencast on a timer and on the
+ * strip's Retry; the strip's Details panel says which path is in use. The controller's pointer takes the remote
+ * cursor's shape from the image neko sends over the peer's data channel (section 12). The state, a session and
+ * ``connect-info`` are asked for at once as the page loads; ``?strip=off`` turns the strip into a banner over the
+ * stage (the mute control on it only once the browser refused to play with sound) and a press on the stage into
+ * Take control.
  */
 
 import "./style.css";
