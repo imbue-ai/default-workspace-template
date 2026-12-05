@@ -19,9 +19,10 @@ def test_moves_the_keyboard_once_the_window_appears_after_a_settle() -> None:
 def test_gives_up_when_no_window_appears_in_time() -> None:
     clock = FakeClock()
     window = FakeBrowserWindow(looks_until_shown=10_000, clock=clock)
+    started = clock.now()
     assert give_page_the_keyboard(window, clock, 2.0) is False
     assert window.moved_at == []
-    assert clock.current - 1_000_000.0 >= 2.0
+    assert clock.now() - started >= 2.0
 
 
 def test_leaves_a_display_that_cannot_be_asked() -> None:
