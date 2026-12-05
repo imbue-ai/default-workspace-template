@@ -61,6 +61,26 @@ class ClockInterface(MutableModel, ABC):
         """Wait about ``seconds``."""
 
 
+class BrowserWindowInterface(MutableModel, ABC):
+    """The sign-in browser's window on the Screen's display, reached with the display's own tools."""
+
+    @abstractmethod
+    def is_shown(self) -> bool:
+        """Whether a browser window is on the display.
+
+        Raises:
+            BrowserWindowError: when the display cannot be asked.
+        """
+
+    @abstractmethod
+    def move_keyboard_into_page(self) -> None:
+        """Move Chromium's keyboard focus from its omnibox into the page (``page_focus``).
+
+        Raises:
+            BrowserWindowError: when the key could not be sent.
+        """
+
+
 class ScreenProbeInterface(MutableModel, ABC):
     """Asks whether the sandbox's Screen is up."""
 

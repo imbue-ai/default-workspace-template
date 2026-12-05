@@ -48,6 +48,9 @@ export interface NekoStreamOptions {
   readonly onPlayRefused?: () => void;
   /** How long the screencast waits before each WebRTC retry (``ice_policy.ts``); the default is the workspace's. */
   readonly screencastRetryDelaysMs?: readonly number[];
+  /** A peer whose picture was shown is about to be given up, or was reported dropped, while the video element may
+   *  still hold its last frame (``frozen_frame.ts`` copies it). */
+  readonly onPictureDropping?: () => void;
 }
 
 export class NekoStream {
@@ -69,6 +72,7 @@ export class NekoStream {
   readonly policy: IcePolicy;
   private readonly onStatus: (status: StreamStatus) => void;
   private readonly onPlayRefused: () => void;
+  private readonly onPictureDropping: () => void;
 
   constructor(
     private readonly socket: NekoSocket,
@@ -83,6 +87,7 @@ export class NekoStream {
       onStatusChanged(status);
     };
     this.onPlayRefused = options.onPlayRefused ?? (() => undefined);
+    this.onPictureDropping = options.onPictureDropping ?? (() => undefined);
     this.policy = new IcePolicy(
       {
         fetchRelayInfo: () => fetchConnectInfo(true),
@@ -117,6 +122,7 @@ export class NekoStream {
       // neko echoes a close the viewer asked for; an unasked one means the server dropped its peer, and a fresh
       // one is asked for with the same endpoints, no escalation.
       if (this.pc === null || this.isReleased) return;
+      this.notePictureDropping();
       this.pc.close();
       this.pc = null;
       this.showConnecting();
@@ -196,6 +202,7 @@ export class NekoStream {
    *  and no escalation; the request comes before the budget is spent, so the last fresh peer is a resume attempt
    *  too. */
   private requestFreshPeer(): void {
+    this.notePictureDropping();
     this.pc?.close();
     this.pc = null;
     this.policy.reset();
@@ -263,6 +270,11 @@ export class NekoStream {
 
   private configuration(): RTCConfiguration {
     return { iceServers: this.connectInfo.ice_servers, iceTransportPolicy: "all" };
+  }
+
+  /** The picture that was shown is about to go: its last frame is the viewer's to keep. */
+  private notePictureDropping(): void {
+    if (this.status === "connected" || this.status === "reconnecting") this.onPictureDropping();
   }
 
   /** A peer is being set up or set up again. While the screencast shows the Screen (a retry from it, a re-request
@@ -358,12 +370,16 @@ export class NekoStream {
       // A drop after a resume is the suspended transport, not a path gone bad: a fresh peer, not a wait for the
       // browser to call it failed. Elsewhere ICE may yet bring the pair back, so the picture waits for it.
       if (this.isResuming) this.requestFreshPeer();
-      else this.showConnecting();
+      else {
+        this.notePictureDropping();
+        this.showConnecting();
+      }
     } else if (state === "failed") {
       if (this.isResuming) {
         this.requestFreshPeer();
         return;
       }
+      this.notePictureDropping();
       this.showConnecting();
       this.policy.failed();
     }

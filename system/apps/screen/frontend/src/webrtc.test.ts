@@ -371,6 +371,43 @@ describe("NekoStream", () => {
     expect(stream.policy.phase).toBe("relay");
   });
 
+  it("tells the viewer a shown picture is dropping before its peer goes, and not before one that showed nothing", async () => {
+    let dropping = 0;
+    const watched = new NekoStream(
+      socket as unknown as NekoSocket,
+      document.createElement("video"),
+      () => undefined,
+      () => undefined,
+      {
+        onPictureDropping: () => (dropping += 1),
+      },
+    );
+    watched.request("watch");
+    await settle();
+    const first = await provide();
+    // A peer that never showed a picture is given up in silence.
+    socket.emit("signal/close");
+    expect(dropping).toBe(0);
+    expect(first.connectionState).toBe("closed");
+    watched.request("watch");
+    await settle();
+    const shown = await provide();
+    shown.becomes("connected");
+    shown.becomes("disconnected");
+    expect(dropping).toBe(1);
+    socket.emit("signal/close");
+    expect(dropping).toBe(2);
+    watched.request("watch");
+    await settle();
+    const again = await provide();
+    again.becomes("connected");
+    watched.resume(RESUME_CONNECT_DEADLINE_MS);
+    again.becomes("disconnected");
+    expect(dropping).toBe(3);
+    expect(again.connectionState).toBe("closed");
+    watched.close();
+  });
+
   it("resume does nothing before the first request", () => {
     stream.resume(RESUME_CONNECT_DEADLINE_MS);
     expect(socket.sent).toEqual([]);

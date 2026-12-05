@@ -25,6 +25,7 @@ import { createContextMenuOpener } from "@imbue/workspace-ui/src/components/cont
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { ClipboardBridge, navigatorClipboard, nekoRouteWithToken, serviceClipboardTransport } from "./clipboard";
 import { describeDropOutcome, uploadDroppedFiles } from "./files";
+import { FrozenFrame } from "./frozen_frame";
 import { InputRelay, XK_V } from "./input";
 import { RESUME_CONNECT_DEADLINE_MS, SIGN_IN_SCREENCAST_RETRY_DELAYS_MS } from "./ice_policy";
 import { InputReadiness, SEND_WAIT_MS } from "./input_readiness";
@@ -78,7 +79,10 @@ const SEND_NOT_READY_NOTICE = "The screen is still reconnecting: try Send again"
 class Viewer {
   private readonly root = document.createElement("div");
   private readonly stage = document.createElement("div");
+  /** The video and the copy of its last frame, zoomed and panned together on a phone. */
+  private readonly picture = document.createElement("div");
   private readonly video = document.createElement("video");
+  private readonly frozen: FrozenFrame;
   private readonly cast = document.createElement("img");
   private screencast: ScreencastPoller | null = null;
   private readonly strip: Strip;
@@ -173,7 +177,10 @@ class Viewer {
     this.cast.alt = "";
     this.cast.hidden = true;
     this.cast.dataset.screenScreencast = "true";
-    this.stage.append(this.video, this.cast, this.overlays.dimElement, this.overlays.element, this.details.element);
+    this.frozen = new FrozenFrame(this.video);
+    this.picture.className = "screen-picture";
+    this.picture.append(this.video, this.frozen.element);
+    this.stage.append(this.picture, this.cast, this.overlays.dimElement, this.overlays.element, this.details.element);
     if (options.isStripShown) {
       this.root.append(this.strip.element, this.stage);
     } else {
@@ -221,7 +228,7 @@ class Viewer {
     };
     const controls = new MobileControls(
       this.stage,
-      this.video,
+      this.picture,
       {
         tapAt: (clientX, clientY, pressure) => this.input?.tapAt(clientX, clientY, pressure),
         clickAt: (clientX, clientY, button) => this.input?.clickAt(clientX, clientY, button),
@@ -522,6 +529,7 @@ class Viewer {
           // Without a peer there is no cursor image: the pointer is the browser's own meanwhile.
           if (status === "idle" || status === "failed" || status === "screencast") this.remoteCursor.clear();
           if (status === "connected" && !wasConnected) void this.logMediaPath();
+          this.syncFrozenFrame(status);
           this.syncScreencast();
           this.render();
         },
@@ -531,6 +539,7 @@ class Viewer {
           }),
         {
           onPlayRefused: () => this.onPlayRefused(),
+          onPictureDropping: () => this.frozen.capture(),
           screencastRetryDelaysMs: this.options.isSignInFrame ? SIGN_IN_SCREENCAST_RETRY_DELAYS_MS : undefined,
         },
       );
@@ -607,7 +616,9 @@ class Viewer {
   private observeVisibility(): void {
     document.addEventListener("visibilitychange", () => {
       this.visibility.setDocumentHidden(document.hidden);
-      if (!document.hidden) this.resumeStream();
+      // A phone may drop the picture while the page is away: its last frame is copied before that can happen.
+      if (document.hidden) this.frozen.capture();
+      else this.resumeStream();
       this.render();
     });
     this.visibility.setDocumentHidden(document.hidden);
@@ -700,6 +711,14 @@ class Viewer {
     } catch (error) {
       console.warn("[screen] stats failed", error);
     }
+  }
+
+  /** The copy of the last frame stands in for a picture that is being set up again, until the fresh stream renders
+   *  one of its own; any other status has something else to show (the live picture, the screencast, an overlay). */
+  private syncFrozenFrame(status: StreamStatus): void {
+    if (status === "reconnecting") this.frozen.show();
+    else if (status === "connected") this.frozen.hideOnNextFrame();
+    else this.frozen.hide();
   }
 
   /** The screencast runs exactly while the stream says no media path connected (spec section 5.4). */

@@ -106,7 +106,8 @@ export class MobileControls {
 
   constructor(
     private readonly stage: HTMLElement,
-    private readonly video: HTMLElement,
+    /** What the pinch zoom and the pan move: the video, with whatever the viewer draws over it in step. */
+    private readonly picture: HTMLElement,
     private readonly actions: MobileActions,
     keys: KeySink,
     private readonly scheduler: Scheduler,
@@ -454,8 +455,8 @@ export class MobileControls {
 
   private setTransform(transform: ViewTransform): void {
     this.transform = transform;
-    this.video.style.transformOrigin = "0 0";
-    this.video.style.transform = transformToCss(transform);
+    this.picture.style.transformOrigin = "0 0";
+    this.picture.style.transform = transformToCss(transform);
   }
 }
 

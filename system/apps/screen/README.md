@@ -395,7 +395,10 @@ place of the reopen delay that follows a close (one whose close has yet to be re
 be told from a live one, and reopens after it). In every viewer a picture that was shown and
 then dropped keeps its last frame in view, with "Reconnecting to the screen" on the strip,
 until a peer connects again; the opaque "Connecting to the screen" overlay is drawn only
-before a session's first frame. Neko stops the video encoder when
+before a session's first frame. The frame is a copy on a canvas over the video (taken when
+the page goes hidden and when a shown picture's peer is given up), since a video element whose
+track ended goes black in some browsers and a fresh stream is black until its first keyframe;
+the copy goes on the first frame the fresh stream renders. Neko stops the video encoder when
 the last session has closed its media. Input is sent only while this viewer is the
 controller and visible; a controller that goes hidden keeps the lease.
 

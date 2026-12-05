@@ -94,8 +94,16 @@
 /* A sign-in frame's picture sits at the top of the stage, under the frame's header, as ``fittedVideoRect`` with
    the ``top`` anchor places it for the touch mapping. */
 .screen-stage--anchored-top video,
-.screen-stage--anchored-top .screen-cast {
+.screen-stage--anchored-top .screen-cast,
+.screen-stage--anchored-top .screen-frozen-frame {
   object-position: top center;
+}
+
+/* The video and the copy of its last frame (shown while the picture is set up again) move as one under a pinch
+   zoom, so the copy sits exactly where the picture was. */
+.screen-picture {
+  position: absolute;
+  inset: 0;
 }
 
 .screen-stage--not-controlling {
@@ -103,7 +111,8 @@
 }
 
 .screen-stage video,
-.screen-stage .screen-cast {
+.screen-stage .screen-cast,
+.screen-stage .screen-frozen-frame {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -112,7 +121,8 @@
   background: #000;
 }
 
-.screen-stage .screen-cast[hidden] {
+.screen-stage .screen-cast[hidden],
+.screen-stage .screen-frozen-frame[hidden] {
   display: none;
 }
 

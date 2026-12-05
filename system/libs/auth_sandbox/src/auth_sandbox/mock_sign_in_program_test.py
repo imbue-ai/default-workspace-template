@@ -18,6 +18,8 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import Field, JsonValue
 
 from auth_sandbox.interfaces import FinishedCommand
+from auth_sandbox.latchkey_adapter import SystemClock
+from auth_sandbox.mock_browser_window_test import AlwaysShownBrowserWindow
 from auth_sandbox.mock_latchkey_test import FakeLatchkey, FakeLatchkeyRunner
 from auth_sandbox.primitives import (
     TILION_COUNTRY_ENV_VAR,
@@ -159,7 +161,13 @@ def _build_fake_dependencies(
             ),
         }
     )
-    return SignInDependencies(latchkey=latchkey, runner=runner, environment=environment)
+    return SignInDependencies(
+        latchkey=latchkey,
+        runner=runner,
+        environment=environment,
+        browser_window=AlwaysShownBrowserWindow(),
+        clock=SystemClock(),
+    )
 
 
 fake_sign_in_command = build_sign_in_command(_build_fake_dependencies)
