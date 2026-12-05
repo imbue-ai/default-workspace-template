@@ -290,17 +290,19 @@ describe("NekoStream in a sign-in frame", () => {
     stream.close();
   });
 
-  it("reports a video element that refuses to play, and takes the sign-in frame's screencast retry delays", async () => {
+  /** A stream whose video element's ``play()`` rejects with ``rejection``, with the video track attached; answers how
+   *  many refusals the stream reported. */
+  async function refusalsAfterPlayRejectedWith(rejection: unknown): Promise<number> {
     const socket = new FakeSocket();
     const video = document.createElement("video");
-    video.play = () => Promise.reject(new Error("a gesture is needed"));
-    const refusals: number[] = [];
+    video.play = () => Promise.reject(rejection);
+    let refusals = 0;
     const stream = new NekoStream(
       socket as unknown as NekoSocket,
       video,
       () => undefined,
       () => undefined,
-      { onPlayRefused: () => refusals.push(1), screencastRetryDelaysMs: [3000, 10000, 30000] },
+      { onPlayRefused: () => (refusals += 1), screencastRetryDelaysMs: [3000, 10000, 30000] },
     );
     stream.request("control");
     await settle();
@@ -313,7 +315,15 @@ describe("NekoStream in a sign-in frame", () => {
       streams: [{}],
     });
     await settle();
-    expect(refusals).toEqual([1]);
     stream.close();
+    return refusals;
+  }
+
+  it("reports a video element the browser refuses to play with sound", async () => {
+    expect(await refusalsAfterPlayRejectedWith(new DOMException("a gesture is needed", "NotAllowedError"))).toBe(1);
+  });
+
+  it("does not report a play the stream itself interrupted", async () => {
+    expect(await refusalsAfterPlayRejectedWith(new DOMException("the load was interrupted", "AbortError"))).toBe(0);
   });
 });

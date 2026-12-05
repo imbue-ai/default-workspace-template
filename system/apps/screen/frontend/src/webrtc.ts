@@ -31,6 +31,13 @@ const REREQUEST_MS = 1500;
 // credential in it expires, and a first request that late followed a slow start.
 const PREFETCH_MAX_AGE_MS = 30_000;
 
+/** Whether a rejected ``play()`` is the autoplay policy's refusal to play with sound. A play stays pending until
+ *  frames arrive, and a ``srcObject`` reset meanwhile (a release, the fall to the screencast, a close) rejects it
+ *  with an AbortError, which is the stream's own doing and no refusal. */
+function isPlayRefusal(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "NotAllowedError";
+}
+
 export interface NekoStreamOptions {
   /** The video element refused to play (a browser that wants a gesture before sound). */
   readonly onPlayRefused?: () => void;
@@ -279,7 +286,9 @@ export class NekoStream {
         (event.receiver as { jitterBufferTarget: number }).jitterBufferTarget = 0;
       this.video.srcObject = event.streams[0];
       // A browser that will not play with sound before a gesture refuses here; the viewer decides what to do.
-      this.video.play().catch(() => this.onPlayRefused());
+      this.video.play().catch((error: unknown) => {
+        if (isPlayRefusal(error)) this.onPlayRefused();
+      });
     };
     pc.onconnectionstatechange = () => {
       if (this.pc === pc) this.onPeerState(pc.connectionState);
