@@ -70,6 +70,8 @@ const NOTICE_MS = 4000;
 const INPUT_SEEN_THROTTLE_MS = 2000;
 const CLIPBOARD_STATUS_MS = 2200;
 const TAKE_CONTROL_TO_PASTE_NOTICE = "Take control to paste on the Screen";
+/** How long a paste waits, once its take was answered, for the state document that shows this session in control. */
+const CONTROL_WAIT_MS = 3000;
 
 class Viewer {
   private readonly root = document.createElement("div");
@@ -107,6 +109,8 @@ class Viewer {
   private isUnmuteOnNextInput = false;
   /** Whether this session has taken control of the sandbox's Screen at its start (a sign-in frame only). */
   private isControlTakenAtStart = false;
+  /** Pastes waiting for the state to show this session in control (``untilClipboardActive``). */
+  private controlWaiters: Array<() => void> = [];
   /** Where the fitted video sits in the stage: the top in a sign-in frame, under the frame's header. */
   private readonly anchor: VerticalAnchor;
   private readonly options: ViewerOptions;
@@ -271,11 +275,34 @@ class Viewer {
     if (!this.mayPaste(true)) return;
     const reading = this.clipboard.readLocalText();
     void (async () => {
-      if (!this.clipboard.isActive) await this.takeControl();
+      if (!this.clipboard.isActive) {
+        await this.takeControl();
+        await this.untilClipboardActive();
+      }
       const text = await reading;
       if (text === null) return;
+      if (!this.clipboard.isActive) {
+        this.showClipboardStatus(TAKE_CONTROL_TO_PASTE_NOTICE);
+        return;
+      }
       this.pasteOnScreen(await this.clipboard.sendText(text));
     })();
+  }
+
+  /** Resolves once a state document has made the clipboard bridge active (this session controls), or after
+   *  CONTROL_WAIT_MS without one: a take's answer and the state it changed travel on two connections, in either
+   *  order, and a refused take changes nothing. */
+  private untilClipboardActive(): Promise<void> {
+    if (this.clipboard.isActive) return Promise.resolve();
+    return new Promise((resolve) => {
+      const settle = () => {
+        window.clearTimeout(timer);
+        this.controlWaiters = this.controlWaiters.filter((waiter) => waiter !== settle);
+        resolve();
+      };
+      const timer = window.setTimeout(settle, CONTROL_WAIT_MS);
+      this.controlWaiters.push(settle);
+    });
   }
 
   /** A sign-in frame's session takes control as soon as it can: in gate mode every session is the owner's, and
@@ -445,6 +472,7 @@ class Viewer {
     this.mobile?.setEnabled(canSend);
     this.remoteCursor.setControlling(mayControl);
     this.clipboard.isActive = isController && this.state.lifecycle === "running";
+    if (this.clipboard.isActive) for (const settle of this.controlWaiters.splice(0)) settle();
     this.resizeReporter.setEnabled(isController && this.state.lifecycle === "running" && !this.isPhone);
     this.stage.classList.toggle("screen-stage--not-controlling", !mayControl);
     this.stage.dataset.screenController = isController ? "you" : this.state.control.controller;
