@@ -136,6 +136,8 @@ export class NekoStream {
     window.clearTimeout(this.retryTimer);
     const generation = ++this.requestGeneration;
     const isRelay = readNeedsRelay(pageStorage());
+    // Decided now, not when connect-info answers: a fresh peer spends the resume's budget as it is asked for.
+    const deadlineMs = this.isResuming ? this.resumeDeadlineMs : undefined;
     this.showConnecting();
     (this.takePrimed(isRelay) ?? fetchConnectInfo(isRelay))
       .then((connectInfo) => {
@@ -147,7 +149,7 @@ export class NekoStream {
           video: { selector: { id: videoId, type: "exact" } },
           audio: { disabled: !this.isAudioEnabled },
         });
-        this.policy.attemptStarted(isRelay, this.isResuming ? this.resumeDeadlineMs : undefined);
+        this.policy.attemptStarted(isRelay, deadlineMs);
       })
       .catch((error) => {
         if (generation !== this.requestGeneration || this.isReleased) return;
@@ -190,13 +192,15 @@ export class NekoStream {
     if (this.status !== "connected") this.requestFreshPeer();
   }
 
-  /** The peer in hand is given up and another asked for, with the endpoints already held and no escalation. */
+  /** The peer in hand is given up and another asked for, with the endpoints already held, the resume's deadline
+   *  and no escalation; the request comes before the budget is spent, so the last fresh peer is a resume attempt
+   *  too. */
   private requestFreshPeer(): void {
-    this.resumeFreshRequestsLeft -= 1;
     this.pc?.close();
     this.pc = null;
     this.policy.reset();
     this.request(this.videoId);
+    this.resumeFreshRequestsLeft -= 1;
   }
 
   /** What ``connect-info`` last told this stream, and whether the attempt in flight carries relay servers. */

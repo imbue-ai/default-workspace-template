@@ -323,6 +323,33 @@ describe("NekoStream", () => {
     }
   });
 
+  it("gives the fresh peer that answers a drop after a resume the resume deadline too", async () => {
+    vi.useFakeTimers();
+    try {
+      stream.request("watch");
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("signal/provide", { sdp: "v=0 offer" });
+      await vi.advanceTimersByTimeAsync(0);
+      const peer = FakePeerConnection.instances[FakePeerConnection.instances.length - 1];
+      peer.becomes("connected");
+      peer.becomes("disconnected");
+      stream.resume(RESUME_CONNECT_DEADLINE_MS);
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("signal/provide", { sdp: "v=0 offer" });
+      await vi.advanceTimersByTimeAsync(0);
+      FakePeerConnection.instances[FakePeerConnection.instances.length - 1].becomes("failed");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.sent.filter((event) => event === "signal/request").length).toBe(3);
+      expect(stream.policy.phase).toBe("direct");
+      await vi.advanceTimersByTimeAsync(CONNECT_DEADLINE_MS);
+      expect(stream.policy.phase).toBe("direct");
+      await vi.advanceTimersByTimeAsync(RESUME_CONNECT_DEADLINE_MS - CONNECT_DEADLINE_MS);
+      expect(stream.policy.phase).not.toBe("direct");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("after its fresh peers a resumed stream escalates a failure as any other", async () => {
     stream.request("watch");
     await settle();
