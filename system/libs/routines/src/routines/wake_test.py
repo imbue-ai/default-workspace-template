@@ -413,6 +413,7 @@ def test_a_stopped_agent_is_a_failed_run(chat_app: ScriptedChatApp, clock: FakeC
 def test_an_agent_whose_process_died_mid_turn_is_a_failed_run_not_a_timeout(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
     chat_app.script("agent-1", (ChatStatusWord.IDLE, ChatStatusWord.WORKING, ChatStatusWord.INTERRUPTED), None)
     outcome, _, _ = _wake(chat_app, clock, "agent-1", timeout=timedelta(hours=2))
     assert outcome.outcome is RunOutcome.FAILED
