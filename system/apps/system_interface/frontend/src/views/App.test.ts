@@ -1658,12 +1658,16 @@ describe("a text sent from the launcher's field", () => {
     return field().querySelector("textarea") as HTMLTextAreaElement;
   }
 
-  /** Type ``text`` into the field and press Enter on the row it highlights, the primary text action. */
-  async function send(text: string): Promise<void> {
+  function type(text: string): void {
     input().focus();
     input().value = text;
     input().dispatchEvent(new InputEvent("input", { bubbles: true }));
     m.redraw.sync();
+  }
+
+  /** Type ``text`` into the field and press Enter on the row it highlights, the primary text action. */
+  async function send(text: string): Promise<void> {
+    type(text);
     pressEnter();
     await settle();
     m.redraw.sync();
@@ -1707,10 +1711,19 @@ describe("a text sent from the launcher's field", () => {
     expect(input().value).toBe("");
   });
 
-  it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
-    vi.useFakeTimers();
-    try {
-      api.launchFailures.push(new LaunchNotTakenError("buddy answered the launch with 503 instead of a page path"));
+  describe("while no app has taken it", () => {
+    const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
+      api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
       await send("hello there");
       expect(sends()).toHaveLength(1);
       expect(field().hasAttribute("data-sending")).toBe(true);
@@ -1729,21 +1742,13 @@ describe("a text sent from the launcher's field", () => {
       expect(input().value).toBe("");
       expect(field().hasAttribute("data-sending")).toBe(false);
       expect(toasts()).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+    });
 
-  it("is sent once by keys and presses that land before the field is next drawn", async () => {
-    vi.useFakeTimers();
-    try {
-      api.launchFailures.push(new LaunchNotTakenError("buddy answered the launch with 503 instead of a page path"));
+    it("is sent once by keys and presses that land before the field is next drawn", async () => {
+      api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
       const secondary = launchPathRecord({ ...buddy.launch_paths[0], id: "other", label: "Send to another" });
       offerApps(api, socket, [appRecord("docs"), { ...buddy, launch_paths: [...buddy.launch_paths, secondary] }]);
-      input().focus();
-      input().value = "docs";
-      input().dispatchEvent(new InputEvent("input", { bubbles: true }));
-      m.redraw.sync();
+      type("docs");
       // The secondary chord sends the text; the Enter and the press after it reach the field as it was last drawn,
       // where Enter would run the highlighted launch row and clear the field.
       const area = input();
@@ -1760,33 +1765,22 @@ describe("a text sent from the launcher's field", () => {
       expect(store.isLauncherOpen()).toBe(false);
       expect(input().value).toBe("docs");
       expect(field().hasAttribute("data-sending")).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+    });
 
-  it("gives up after its time with the text still in the field, and the user told", async () => {
-    vi.useFakeTimers();
-    try {
-      const notReady = "buddy answered the launch with 503 instead of a page path";
-      api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(notReady)));
+    it("gives up after its time with the text still in the field, and the user told", async () => {
+      api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
       await send("hello there");
       await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
       m.redraw.sync();
       expect(input().value).toBe("hello there");
       expect(input().readOnly).toBe(false);
       expect(field().hasAttribute("data-sending")).toBe(false);
-      expect(toasts()).toEqual([`Could not open buddy: ${notReady}`]);
-    } finally {
-      vi.useRealTimers();
-    }
+      expect(toasts()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    });
   });
 
   it("leaves a launch row as it was: the field is cleared at once", async () => {
-    input().focus();
-    input().value = "docs";
-    input().dispatchEvent(new InputEvent("input", { bubbles: true }));
-    m.redraw.sync();
+    type("docs");
     api.refusal = "the shell is restarting";
     pressEnter();
     await settle();
