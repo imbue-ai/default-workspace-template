@@ -5,8 +5,7 @@
 # GROK_VERSION is the version mngr's grok plugin is tested with. Each sha256 is
 # the unpacked binary's, as xAI publishes it at
 # https://x.ai/cli/unified/agent-host-<version>-linux-<arch>.sha256. To bump, set
-# GROK_VERSION and both sha256s from those files, and run the image-layer repro
-# at the end of this file.
+# GROK_VERSION and both sha256s from those files.
 set -euo pipefail
 
 GROK_VERSION="2.0.9"
@@ -56,12 +55,3 @@ if ! reports_pinned_version "$staged"; then
     exit 1
 fi
 mv -f "$staged" "$GROK_INSTALL_PATH"
-
-# The runtime is left to grok's first start, in ~/.grok/runtime on the workspace volume: from an image layer, which keeps file times only to the second, grok fails to start with "Cross-device link (os error 18)".
-# Image-layer repro, from the repo root; it passes when grok-check exits 0 and the count is 0 (grok reused the layer's runtime):
-#   docker run --name grok-src -v "$PWD/system/scripts:/s:ro" debian:trixie-slim bash -c 'apt-get update && apt-get install -y --no-install-recommends ca-certificates curl gzip && bash /s/install_grok.sh && grok local-admission unpack'
-#   docker commit grok-src grok-committed
-#   docker run --name grok-check grok-committed grok local-admission unpack
-#   docker diff grok-check | grep -c '/runtime/[0-9a-f]'
-#   docker rm grok-src grok-check && docker rmi grok-committed
-# CLEANUP: once the image-layer repro passes for the pinned GROK_VERSION, unpack the runtime here into a GROK_AGENT_HOST_RUNTIME_DIR the image sets, and drop that variable from _GROK_VARIABLES in system/test_workspace_grok_config.py.
