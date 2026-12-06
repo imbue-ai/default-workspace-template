@@ -1,0 +1,10 @@
+contract = 1
+id = "k-state-aqua-splash"
+name = "The K-State: Aqua Splash"
+description = "The K-State's cream paper, ink outlines and hard shadows, with Pantone's 2027 Color of the Year, Aqua Splash (14-4812), as its colour."
+base = "k-state"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+# [chrome] and [icons] are taken from the base until this theme sets its own.
