@@ -300,10 +300,11 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
     def _adapt_line(self, line: str) -> list[dict[str, Any]]:
         try:
             record = json.loads(line)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, RecursionError) as exc:
             # The rollout is codex-owned state, so a line we cannot parse is real
             # corruption rather than a shape to tolerate quietly: warn so it is visible,
-            # and skip the line so the rest of the transcript still renders.
+            # and skip the line so the rest of the transcript still renders. A line nested
+            # deeper than the decoder recurses raises RecursionError rather than a decode error.
             logger.warning("codex watcher: skipping malformed rollout line: {}", exc)
             return []
         if not isinstance(record, dict):
@@ -401,9 +402,15 @@ class CodexSessionWatcher(CodexTranscriptLoader, StoreBackedWatcher):
     # base hooks
 
     def _watch_paths(self) -> tuple[Path, ...]:
-        # CODEX_HOME (the parent of ``sessions/``), recursively, so an append to whichever
-        # rollout is live wakes the loop immediately, with the poll as the safety net.
-        return (self._sessions_dir.parent,)
+        # ``sessions/``, recursively, so an append to whichever rollout is live wakes the loop
+        # immediately, with the poll as the safety net. Not the whole CODEX_HOME recursively: its
+        # logs, state database and plugin cache change all the time, and a live codex chat keeps its
+        # watcher resident. A watcher started before codex has made ``sessions/`` (a chat tracked
+        # before its first turn) watches CODEX_HOME's top level until it stops, since ``PathWatcher``
+        # watches a missing path's parent and keeps that watch, so writes to its log and state
+        # databases wake that chat's loop, at most once per emit interval, for a stat that finds
+        # nothing new.
+        return (self._sessions_dir,)
 
     def _filter_broadcast(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return [event for event in events if not _is_live_suppressed(self._agent_id, event)]
