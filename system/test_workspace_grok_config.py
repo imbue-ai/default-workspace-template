@@ -24,6 +24,7 @@ _SETTINGS_PATH = _REPO_ROOT / ".mngr" / "settings.toml"
 _DOCKERFILE_PATH = _REPO_ROOT / "system" / "Dockerfile"
 _SUPERVISORD_MAIN_CONF_PATH = _REPO_ROOT / "system" / "supervisord.conf"
 _SUPERVISORD_CONF_DIR = _REPO_ROOT / "system" / "supervisord.conf.d"
+# CLEANUP: drop GROK_AGENT_HOST_RUNTIME_DIR and the docstring's runtime clause below once the image-layer repro in system/scripts/install_grok.sh passes.
 _GROK_VARIABLES = frozenset(
     {"GROK_AUTH_PATH", "XAI_API_KEY", "GROK_HOME", "GROK_AGENT_HOST_RUNTIME_DIR"}
 )
