@@ -45,7 +45,9 @@ def _program(repo_root: Path, name: str, command: str) -> None:
 
 
 def test_user_packages_are_the_unlisted_ones_under_system(tmp_path: Path) -> None:
-    repo_root = _root(tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"])
+    repo_root = _root(
+        tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"]
+    )
     for relative in (
         "system/apps/chat",
         "system/apps/widget",
@@ -147,7 +149,10 @@ def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     ],
 )
 def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
-    assert user_packages.program_problems(command, "system/apps/widget", ["widget-app"]) == []
+    assert (
+        user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,7 +178,9 @@ def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
 def test_a_program_line_that_skips_its_own_sync_or_venv_is_named(
     command: str, problem: str
 ) -> None:
-    problems = user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+    problems = user_packages.program_problems(
+        command, "system/apps/widget", ["widget-app"]
+    )
     assert any(problem in found for found in problems), problems
 
 

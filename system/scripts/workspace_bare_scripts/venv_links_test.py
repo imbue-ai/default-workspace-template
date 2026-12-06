@@ -138,7 +138,9 @@ def test_ensure_converts_a_real_venv_into_a_synced_linked_one(
     assert not (project / venv_links.CONVERTING_NAME).exists()
     # The sync ran against the new target, the root workspace's way.
     assert uv.venv_during_sync == [Path(os.path.realpath(target))]
-    assert ["uv", "sync", "--all-packages", "--frozen"] in [argv for argv, _ in uv.calls]
+    assert ["uv", "sync", "--all-packages", "--frozen"] in [
+        argv for argv, _ in uv.calls
+    ]
 
 
 def test_a_conversion_whose_sync_fails_puts_the_real_venv_back(
@@ -244,7 +246,9 @@ def test_sweep_keeps_a_target_its_holder_is_still_running_for(
     process = subprocess.Popen([sys.executable, "-c", "pass"])
     process.wait()
     held = _target(root, "held", tmp_path / "w" / ".venv", holder_pid=os.getpid())
-    abandoned = _target(root, "abandoned", tmp_path / "w" / ".venv", holder_pid=process.pid)
+    abandoned = _target(
+        root, "abandoned", tmp_path / "w" / ".venv", holder_pid=process.pid
+    )
 
     removed = venv_links.sweep(root)
 
@@ -325,4 +329,3 @@ def test_ensure_project_links_only_the_standalone_projects(
     assert (package / ".venv").is_symlink()
     assert venv_links.target_for(root, package).is_dir()
     assert not any(argv[:2] == ["uv", "sync"] for argv, _ in uv.calls)
-

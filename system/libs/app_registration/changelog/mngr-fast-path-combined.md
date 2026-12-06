@@ -1,0 +1,1 @@
+Integration branch for one end-to-end fast-path latency test, paired with imbue-ai/mngr-internal#2792; not for merging. `forward_port.load_apps` is public so the critical-path wait can read the app registry.
