@@ -8,6 +8,7 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
+import { LaunchNotTakenError } from "../model/api";
 import type { Desktop, DesktopShortcut } from "../model/records";
 import {
   SHELL_AGENT_WORKING,
@@ -16,7 +17,7 @@ import {
 } from "@imbue/workspace-ui/src/app_contract";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
-import { DesktopStore } from "../store/DesktopStore";
+import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
@@ -1627,6 +1628,171 @@ describe("a page's coach card", () => {
 
     expect(document.querySelector("[data-tour-coach]")).toBeNull();
     expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+});
+
+describe("a text sent from the launcher's field", () => {
+  const buddy = appRecord("buddy", {
+    launch_paths: [
+      launchPathRecord({
+        id: "main",
+        label: "Send to buddy",
+        path: "/api/intake",
+        method: "POST",
+        params: ["message"],
+        text_param: "message",
+      }),
+    ],
+  });
+
+  beforeEach(() => {
+    offerApps(api, socket, [appRecord("docs"), buddy]);
+    m.redraw.sync();
+  });
+
+  function field(): HTMLElement {
+    return document.querySelector("[data-launcher-field]") as HTMLElement;
+  }
+
+  function input(): HTMLTextAreaElement {
+    return field().querySelector("textarea") as HTMLTextAreaElement;
+  }
+
+  /** Type ``text`` into the field and press Enter on the row it highlights, the primary text action. */
+  async function send(text: string): Promise<void> {
+    input().focus();
+    input().value = text;
+    input().dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+  }
+
+  function pressEnter(): void {
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    m.redraw.sync();
+  }
+
+  function sends(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  function toasts(): string[] {
+    return [...document.querySelectorAll("[data-toast]")].map((toast) => toast.textContent ?? "");
+  }
+
+  it("clears the field once the shell has taken it", async () => {
+    await send("hello there");
+    expect(sends()).toEqual([`launch:home:buddy:main:{"message":"hello there"}:new`]);
+    expect(input().value).toBe("");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("stays in the field when the send fails, with the user told why", async () => {
+    api.launchFailures.push(new Error("buddy answered the launch with 500 instead of a page path"));
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("hello there");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual(["Could not open buddy: buddy answered the launch with 500 instead of a page path"]);
+    // Still there to send again, which goes through.
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(sends()).toHaveLength(2);
+    expect(input().value).toBe("");
+  });
+
+  it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
+    vi.useFakeTimers();
+    try {
+      api.launchFailures.push(new LaunchNotTakenError("buddy answered the launch with 503 instead of a page path"));
+      await send("hello there");
+      expect(sends()).toHaveLength(1);
+      expect(field().hasAttribute("data-sending")).toBe(true);
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(true);
+      expect(store.isLauncherOpen()).toBe(false);
+      pressEnter();
+      input().click();
+      await settle();
+      expect(sends()).toHaveLength(1);
+      expect(store.isLauncherOpen()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      m.redraw.sync();
+      expect(sends()).toHaveLength(2);
+      expect(input().value).toBe("");
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is sent once by keys and presses that land before the field is next drawn", async () => {
+    vi.useFakeTimers();
+    try {
+      api.launchFailures.push(new LaunchNotTakenError("buddy answered the launch with 503 instead of a page path"));
+      const secondary = launchPathRecord({ ...buddy.launch_paths[0], id: "other", label: "Send to another" });
+      offerApps(api, socket, [appRecord("docs"), { ...buddy, launch_paths: [...buddy.launch_paths, secondary] }]);
+      input().focus();
+      input().value = "docs";
+      input().dispatchEvent(new InputEvent("input", { bubbles: true }));
+      m.redraw.sync();
+      // The secondary chord sends the text; the Enter and the press after it reach the field as it was last drawn,
+      // where Enter would run the highlighted launch row and clear the field.
+      const area = input();
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      area.click();
+      await settle();
+      m.redraw.sync();
+      expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([
+        `launch:home:buddy:other:{"message":"docs"}:new`,
+      ]);
+      expect(store.isLauncherOpen()).toBe(false);
+      expect(input().value).toBe("docs");
+      expect(field().hasAttribute("data-sending")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up after its time with the text still in the field, and the user told", async () => {
+    vi.useFakeTimers();
+    try {
+      const notReady = "buddy answered the launch with 503 instead of a page path";
+      api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(notReady)));
+      await send("hello there");
+      await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+      m.redraw.sync();
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(false);
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual([`Could not open buddy: ${notReady}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a launch row as it was: the field is cleared at once", async () => {
+    input().focus();
+    input().value = "docs";
+    input().dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+    api.refusal = "the shell is restarting";
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual(["Could not open docs: the shell is restarting"]);
   });
 });
 

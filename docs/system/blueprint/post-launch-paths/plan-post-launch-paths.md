@@ -330,7 +330,7 @@ The op route's `open` uses the same resolution (`_open_target` returns the answe
 
 ## 10. Errors and edge cases
 
-- A launch whose app is stopped: the POST fails to connect and the shell answers `502 <app> could not be reached`; the user is told through the store's notification.
+- A launch whose app is stopped: the POST fails to connect and the shell answers `502 <app> could not be reached`; the user is told through the store's notification. The launcher's field asks such a launch of a free-text row again for up to a minute before it tells the user, and keeps the text (launcher-and-getting-started plan section 4.3).
 - An intake for `current_chat` whose `window_path` names a chat that has since been destroyed falls through to the main chat, else the most recently messaged chat.
 - A `chat_selector` with several chats and `is_draft` true: the picker shows the text and picking drafts it into the chosen chat.
 - An empty `message` with `target = new_chat`: the create runs with no message, as the New chat button's does.
