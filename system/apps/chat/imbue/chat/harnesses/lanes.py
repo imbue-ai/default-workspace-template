@@ -381,7 +381,7 @@ LANE_GOOGLE = Lane(
 # invent is a credential pi will never find.
 #
 # Deliberately absent, and why:
-#   amazon-bedrock, cloudflare-*   need cloud credentials, not one key
+#   cloudflare-*                  need additional account details
 #   azure-openai-responses         needs an endpoint and a deployment alongside the key
 #   google-vertex                  needs a project and a location
 #   github-copilot, openai-codex   OAuth only (and codex is its own lane)
@@ -391,6 +391,12 @@ LANE_GOOGLE = Lane(
 _PI_KEY_PROVIDERS: Final = tuple(
     sorted(
         (
+            KeyProvider(
+                provider_id="amazon-bedrock",
+                display="Amazon Bedrock",
+                env_var="AWS_BEARER_TOKEN_BEDROCK",
+                hint="Paste your Bedrock API key",
+            ),
             KeyProvider(provider_id="ant-ling", display="Ant Ling", env_var="ANT_LING_API_KEY", hint=""),
             KeyProvider(provider_id="anthropic", display="Anthropic", env_var="ANTHROPIC_API_KEY", hint="sk-ant-..."),
             KeyProvider(provider_id="cerebras", display="Cerebras", env_var="CEREBRAS_API_KEY", hint="csk-..."),

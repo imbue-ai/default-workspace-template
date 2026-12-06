@@ -179,6 +179,7 @@ from imbue.chat.testing import make_chat_rebind_record
 from imbue.chat.testing import make_generated_suggestions
 from imbue.chat.testing import make_two_member_chat_record
 from imbue.chat.testing import open_ws
+from imbue.chat.testing import put_stand_in_pi_on_path
 from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_failed_chat
 from imbue.chat.testing import serve_app
@@ -2573,6 +2574,47 @@ def test_model_options_returns_full_per_agent_options_for_codex(tmp_path: Path) 
     assert [opt["id"] for opt in data["options"]] == ["gpt-5.6-sol", "gpt-5.2"]
     assert data["options"][0]["supports_fast"] is True
     assert data["options"][1]["supports_fast"] is False
+
+
+def test_bedrock_stale_picker_cannot_switch_or_create_on_a_removed_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put_stand_in_pi_on_path(tmp_path, "amazon-bedrock", ["old", "us.current"], monkeypatch)
+    account, folder = mint_account_dir()
+    commit_account(account, "api-key", "Amazon Bedrock")
+    (folder / "auth.json").write_text(
+        json.dumps({"amazon-bedrock": {"type": "api_key", "key": "fixture-only", "env": {"AWS_REGION": "us-east-1"}}})
+    )
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    agent = _model_agent_info(str(chat_id), tmp_path, harness=HarnessType.PI_CODING)
+    config = agent.agent_state_dir / "plugin" / "pi_coding"
+    config.mkdir(parents=True)
+    (config / "auth.json").symlink_to(folder / "auth.json")
+    manager, client = _creating_chat_and_client(chat_id)
+    stale = {"model_id": "amazon-bedrock/old", "effort": "low"}
+    valid = {**stale, "model_id": "amazon-bedrock/us.current"}
+    with (
+        patch("imbue.chat.harnesses.pi_coding.bedrock_catalog.regional_targets", return_value={"us.current"}),
+        patch("imbue.chat.server._find_active_agent", return_value=agent),
+    ):
+        offered = client.get(f"/api/accounts/{account}/model-options")
+        assert offered.get_json()["models"] == [valid["model_id"]]
+        assert client.get(f"/api/chats/{chat_id}/model-options").get_json()["models"] == [valid["model_id"]]
+        for path, body in (
+            (f"/api/chats/{chat_id}/model", stale),
+            (f"/api/chats/{chat_id}/launch-choice", {"account_id": account, "model": stale}),
+            ("/api/chats/create", {"account_id": account, "model": stale}),
+        ):
+            refused = client.post(path, json=body)
+            assert refused.status_code == 400
+            assert "region" in refused.get_json()["detail"]
+        assert not (agent.agent_state_dir / "pi_control.json").exists()
+        accepted = client.post(f"/api/chats/{chat_id}/launch-choice", json={"account_id": account, "model": valid})
+        assert accepted.status_code == 200
+        pending = manager.get_provisional_chat(chat_id)
+        assert (
+            pending is not None and pending.model_pick is not None and pending.model_pick.model_id == valid["model_id"]
+        )
 
 
 def test_picker_open_reconciles_the_chip_and_switch_model_sets_for_codex(tmp_path: Path) -> None:

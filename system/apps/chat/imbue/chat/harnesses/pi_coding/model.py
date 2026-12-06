@@ -49,6 +49,7 @@ from imbue.chat.harnesses.model import PickerMode
 from imbue.chat.harnesses.model import SwitchMode
 from imbue.chat.harnesses.model import SwitchResult
 from imbue.chat.harnesses.model import to_options
+from imbue.chat.harnesses.pi_coding.bedrock_catalog import bedrock_model_ids
 from imbue.chat.harnesses.pi_coding.inbox import PI_INBOX_NAME
 from imbue.chat.harnesses.pi_coding.inbox import PI_INTERRUPT_KEY
 from imbue.chat.harnesses.pi_coding.inbox import PI_RETRACT_KEY
@@ -223,7 +224,18 @@ class PiModelResolver(HarnessModelResolver):
         self._start_agent = start_agent_fn
         return self
 
+    @classmethod
+    def list_account_model_ids(cls, account_dir: Path) -> tuple[str, ...] | None:
+        targets = bedrock_model_ids(account_dir)
+        return None if targets is None else tuple(sorted(targets))
+
+    def list_bound_model_ids(self) -> tuple[str, ...] | None:
+        return self.list_account_model_ids(self._state_dir / PI_CONFIG_DIR_RELPATH)
+
     def list_offered_models(self) -> tuple[str, ...] | None:
+        targets = self.list_bound_model_ids()
+        if targets is not None:
+            return targets
         # pi's offer set is account-gated and dynamic: exactly the provider/model pairs the
         # user is authenticated for, which `pi --list-models` reports (reading the agent's own
         # auth via PI_CODING_AGENT_DIR). Run per picker-open so a fresh /login shows up. The

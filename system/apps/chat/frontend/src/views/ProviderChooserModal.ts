@@ -187,6 +187,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   let cameFromChooser = false;
   let codeInput = "";
   let keyInput = "";
+  let awsRegion = "";
   let keyProvider: string | null = null;
   let error: string | null = null;
   let busy = false;
@@ -221,6 +222,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     cameFromChooser = false;
     codeInput = "";
     keyInput = "";
+    awsRegion = "";
     keyProvider = null;
     error = null;
     reauthAccountId = null;
@@ -351,6 +353,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     copyFailed = false;
     codeInput = "";
     keyInput = "";
+    awsRegion = "";
     awaitingVerdict = false;
     reauthAccountId = options.accountId ?? null;
     isOpeningBrowser = false;
@@ -810,8 +813,17 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const choices = current.key_providers;
     const selected = choices.find((candidate) => candidate.provider_id === keyProvider) ?? null;
     const withPicker = choices.length > 1;
+    const isBedrock = keyProvider === "amazon-bedrock";
     const canSubmit = (): boolean =>
-      !busy && getFlow() !== null && keyInput.trim() !== "" && !(withPicker && keyProvider === null);
+      !busy &&
+      getFlow() !== null &&
+      keyInput.trim() !== "" &&
+      !(withPicker && keyProvider === null) &&
+      (!isBedrock || awsRegion.trim() !== "");
+    const saveKey = (): void => {
+      if (canSubmit())
+        void send(() => submitKey(keyInput.trim(), keyProvider, isBedrock ? awsRegion.trim() : undefined));
+    };
     const keyField = m("div", { class: css.FIELD_ROW }, [
       m("input", {
         class: inputClass({ mono: true, extra: "flex-1" }),
@@ -829,7 +841,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         onkeydown: (event: KeyboardEvent) => {
           if (event.key === "Enter" && canSubmit()) {
             event.preventDefault();
-            void send(() => submitKey(keyInput.trim(), keyProvider));
+            saveKey();
           }
         },
       }),
@@ -839,7 +851,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           variant: "primary",
           disabled: !canSubmit(),
           "data-e2e": "save-key",
-          onclick: () => void send(() => submitKey(keyInput.trim(), keyProvider)),
+          onclick: saveKey,
         },
         "Save & finish",
       ),
@@ -898,20 +910,41 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           placeholder: "Choose a provider...",
           "aria-label": "Provider",
           onSelect: (providerId) => {
+            if (keyProvider !== providerId) {
+              keyInput = "";
+              awsRegion = "";
+            }
             keyProvider = providerId;
             activeStep = 2;
           },
         }),
       ]),
       stepBlock(2, true, [
-        stepLabel("2", "Paste your API key"),
+        stepLabel("2", isBedrock ? "Enter your AWS region and API key" : "Paste your API key"),
+        isBedrock &&
+          m("label", { class: css.SECTION_LABEL }, [
+            "AWS region",
+            m("input", {
+              class: inputClass({ mono: true }),
+              ...FIELD_PART,
+              value: awsRegion,
+              placeholder: "e.g. us-east-1",
+              spellcheck: false,
+              autocomplete: "off",
+              oninput: (event: Event) => {
+                awsRegion = (event.target as HTMLInputElement).value;
+              },
+            }),
+          ]),
         keyField,
         m(
           "p",
           { class: css.HINT },
-          selected !== null && selected.env_var !== ""
-            ? `Saved as ${selected.env_var} for this agent.`
-            : "Pick a provider to see where the key is saved.",
+          isBedrock
+            ? "Choose a model available in this AWS region when you start your chat."
+            : selected !== null && selected.env_var !== ""
+              ? `Saved as ${selected.env_var} for this agent.`
+              : "Pick a provider to see where the key is saved.",
         ),
       ]),
     ]);
