@@ -26,9 +26,11 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Added: `update-self` asks the workspace's machine to install the doorway version the release names in `system/config/doorway.toml` before applying (`update_self.py update-machine`), and stops the update, changing nothing, when the machine does not take it; a release that names none asks nothing of its machine.
 - Added: After an update or rollback, `update-self` runs `mngr upgrade` on stopped agents and has restarted chats' mngr-written files rewritten (the chat interrupt route's `upgrade_agent_files`); `upgrade_agents = false` in the new `system/config/updates.toml` turns this off.
 - Added: Images a Codex agent generates show in the chat and open full size with a download button.
-- Added: The Screen ends `playwright-cli` sessions that were replaced, whose browser stopped, or idle for 30 minutes, and `screen.browser_session.driven_browser` gives scripts a session that is cleaned up on exit; the phone bar gains a text field and a Paste button.
+- Added: The Screen ends `playwright-cli` sessions that were replaced, whose browser stopped, or idle for 30 minutes, and `screen.browser_session.driven_browser` gives scripts a session that is cleaned up on exit; the phone bar gains a text field whose Send waits until keys reach the Screen (keeping them in the field if they can't go out), and Clear field and Backspace keys.
 - Added: `update_self.py retired-names --base <ref> --target <ref>` lists commands and skills an update removes or renames, and the update worker rewrites or reports the user's creations that use them.
 - Added: A chat whose agent stopped mid-turn (memory shed, crash or kill) gets a new `interrupted` status: it shows as failed in the chat list and tray, with a banner and a Resume button; a routine run in that state fails at once instead of waiting out its time limit, and `update-self` leaves such chats alone.
+- Added: Files shows Markdown files (`.md`, `.markdown`) formatted like a GitHub README, with working in-document and cross-file links; Edit still opens the plain text.
+- Added: Saving a workspace's sharing grants can no longer undo another client's change: `GET /api/workspace/sharing` returns `grants_revision`, and `PUT /api/workspace/sharing/grants` with `expected_revision` is refused with `409 GRANTS_MOVED` when the grants changed since (`share_grants.replace_grants` raises `GrantsMovedError`).
 
 ### Changed
 
@@ -63,6 +65,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: Major restructure of `update-self`: SKILL.md is a short checklist with detail in references (`update-self-worker.md` becomes `references/worker.md` plus `references/worker/`); its worker now checks the workspace's own package locks on a clean pull, reports a test that fails without the merge as pre-existing instead of holding `done`, and cleans its worktree before reporting.
 - Changed: Major restructure of `crystallize-creation`, `update-creation`, `heal-creation`, `harden-worker`, `launch-task`, `fetch-process-show` and their shared references: new `.agents/shared/references/harden-lead.md`, `lead-proxy.md` and `harden-contention.md` split into cores plus subdirectories, and `interactive-delivery.md` deleted.
 - Changed: mngr is pinned to a public export of its main branch (`b47ff9d`), which carries the `start_agent_for_delivery` the chat app's sends now call and the `stream_snapshot` reading of only the reply Claude is still writing.
+- Changed: The chat's default desktop shortcut is in focus mode: double-clicking Chat on a new desktop brings up the existing chat window instead of opening another; existing shortcuts keep their mode.
+- Changed: A desktop icon's right-click menu has a "Default" row whose submenu sets what double-clicking does ("Open last used" or "Open new"); the one-off rows read "New window" and "Open last used".
+- Changed: A dropped Screen picture keeps its last frame in view under a "Reconnecting to the screen" line instead of an opaque "Connecting" overlay.
+- Changed: The `manage-routines` skill no longer changes the workspace's timezone on its own; it tells the user when the computer's zone differs and sets it only on request, through Imbue Studio's workspace settings route.
 
 ### Removed
 
@@ -93,6 +99,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Fixed: Opening a chat whose Claude session file is missing no longer rescans the account's whole `projects/` tree repeatedly, which took 9-18 seconds or timed out on large workspaces.
 - Fixed: `update-self`'s apply reinstalls `system/node_modules` when they lag `package-lock.json`, not only when missing, so a build or rollback no longer fails on a dependency the lockfile added.
 - Fixed: A workspace framed by the hosted web client follows the account the page is signed in as after switching accounts (`imbue_expected_user_id`; `/_health` returns `user_id`), instead of keeping the previous account's session.
+- Fixed: Capitals and shifted symbols typed from the Screen's phone keyboard arrive as typed (`A`, `!`), not as their unshifted keys (`a`, `1`).
 
 ### Security
 
