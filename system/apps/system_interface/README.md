@@ -762,7 +762,14 @@ the page rather than opening a new one (this client's view alone when the
 window is independent), and a text whose encoded GET path would pass the
 window path bound is disabled with its reason. One row is always
 highlighted; the arrows move it, hovering moves it, Enter or a click runs it,
-and a run closes the menu and clears the field. A framed page starts a chat
+and a run closes the menu and clears the field. A free-text row's text stays
+in the field, read-only beside a spinner, until the shell has taken it: a
+launch that failed before any app took it (no answer, a gateway's bare `502`,
+`503` or `504`, or the shell's `502` for an app that refused the connection,
+could not be woken, or answered `503`) is asked again for up to a minute, as a
+workspace that was just started draws its desktop before every app is ready,
+and after any other failure, or that minute, the toast says why and the text
+is still there to send again. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
 intents and templates use it), and drafts a text into the chat on screen

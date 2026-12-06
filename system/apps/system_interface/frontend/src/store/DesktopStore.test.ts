@@ -25,11 +25,13 @@ import {
   windowRecord,
 } from "../testing/records";
 import type { BubbleWire, GridCell } from "../model/records";
+import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
   DesktopStore,
   IMMERSIVE_REFUSED_NOTICE,
+  LAUNCHER_SEND_BUDGET_MS,
   NO_CHAT_APP_REASON,
   NO_MENTION_APP_REASON,
   OTHER_WORKSPACE_LINK_NOTICE,
@@ -651,6 +653,130 @@ describe("opening", () => {
       `launch:home:buddy:new:{"message":"hi"}:window:win-9`,
     );
     expect(store.getState().desktops[0].windows[0].path).toBe("/new?message=hi");
+  });
+
+  const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+  /** A started store whose buddy app has a pinned window and a POST free-text row, as the chat app has. */
+  async function storeWithIntakeBuddy(): Promise<DesktopStore> {
+    const store = await storeWithPinnedBuddy();
+    offerApps(api, socket, [
+      appRecord("buddy", {
+        pin: { path: "/", style: "plain", scope: "independent", default_mode: "bar" },
+        launch_paths: [
+          launchPathRecord({
+            id: "main",
+            path: "/api/intake",
+            method: "POST",
+            params: ["message"],
+            text_param: "message",
+          }),
+        ],
+      }),
+    ]);
+    api.postLaunchAnswer = "/?chat=agent-1";
+    return store;
+  }
+
+  function buddyLaunches(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  it("the launcher's text is asked again while no app has taken it, and sent once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(new LaunchNotTakenError(NOT_READY), new LaunchNotTakenError(NOT_READY));
+    const sent = store.sendLauncherText("buddy", "main", "hello there");
+    await settle();
+    expect(store.isLauncherSending()).toBe(true);
+    expect(buddyLaunches()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(buddyLaunches()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(buddyLaunches()).toHaveLength(2);
+    // Further apart each time.
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(buddyLaunches()).toHaveLength(2);
+    expect(store.isLauncherSending()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await sent).toBe(true);
+    expect(buddyLaunches()).toEqual(Array(3).fill(`launch:home:buddy:main:{"message":"hello there"}:window:win-9`));
+    expect(store.isLauncherSending()).toBe(false);
+    expect(store.takeOwnNavigation()).toEqual({ windowId: "win-9", path: "/?chat=agent-1" });
+    expect(notices()).toEqual([]);
+    // Taken: nothing asks again.
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(3);
+  });
+
+  it("the launcher's text is given up after its time, with the user told once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
+    let isSent: boolean | null = null;
+    void store.sendLauncherText("buddy", "main", "hello there").then((answer) => {
+      isSent = answer;
+    });
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS - 1);
+    expect(isSent).toBeNull();
+    expect(store.isLauncherSending()).toBe(true);
+    expect(notices()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isSent).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    const asked = buddyLaunches().length;
+    expect(asked).toBeGreaterThan(5);
+    expect(asked).toBeLessThan(20);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(asked);
+  });
+
+  it("the launcher's text is not asked again after a refusal, or any failure that may follow an app taking it", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(new Error("buddy refused the launch: no such chat"));
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual(["Could not open buddy: buddy refused the launch: no such chat"]);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(1);
+  });
+
+  it("the launcher sends one text at a time: a second, while one is on its way or waiting, sends nothing", async () => {
+    const store = await storeWithIntakeBuddy();
+    let answerLaunch: () => void = () => undefined;
+    api.launchGate = new Promise((resolve) => {
+      answerLaunch = resolve;
+    });
+    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    const sent = store.sendLauncherText("buddy", "main", "hello there");
+    await settle();
+    // In flight.
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    api.launchGate = null;
+    answerLaunch();
+    await settle();
+    // Waiting to be asked again.
+    expect(store.isLauncherSending()).toBe(true);
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    expect(buddyLaunches()).toHaveLength(1);
+    // The menu, whose rows would run over the text on its way, stays shut until the send ends.
+    store.openLauncher();
+    expect(store.isLauncherOpen()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await sent).toBe(true);
+    expect(buddyLaunches()).toHaveLength(2);
+    expect(notices()).toEqual([]);
+    store.openLauncher();
+    expect(store.isLauncherOpen()).toBe(true);
+  });
+
+  it("a free-text row run by a page or the phone's sheet is asked once", async () => {
+    const store = await storeWithIntakeBuddy();
+    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    expect(await store.runFreeText("buddy", "main", "hello there")).toBe(false);
+    expect(store.isLauncherSending()).toBe(false);
+    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(buddyLaunches()).toHaveLength(1);
   });
 
   it("shell:start-with-text runs the primary text action, and says so when there is none", async () => {
