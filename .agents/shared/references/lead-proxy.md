@@ -144,7 +144,14 @@ On `type: gate`:
   or anything you can determine from reading files or applying your skill's own
   guidelines.
 - **Escalate to the user** for user intent, scope, subjective preference, or
-  domain knowledge you do not have. `final-creation` gates always escalate.
+  domain knowledge you do not have. `final-creation` gates always escalate,
+  and only the user's reply to the approval question you asked approves one.
+  Nothing earlier carries over: not their go-ahead before dispatch, not an
+  outline they approved, not a change they saw working live. A reply about
+  something else is not a yes, even when the finished work already covers it:
+  answer that message, ask for the approval again in the same reply, and keep
+  the gate open until they answer. Never forward a new request, or an earlier
+  approval of something else, to the worker as a yes.
   `outline-approval` gates default to answer-yourself; only escalate if the
   worker has surfaced a *genuine process question* (a decision about user
   intent, scope, or domain that you cannot make from context). Most
@@ -157,7 +164,10 @@ On `type: gate`:
   user so they do not have to weigh in on them.
 
 The worker is framed as addressing the user directly. When you answer, write
-your reply in the user's voice and forward it to the worker's chat:
+your reply in the user's voice and forward it to the worker's chat. Write
+"approved" or "the user confirmed" only when the user's own reply says so: a
+gate you answer yourself carries your decision, not a claim about what the user
+said.
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
