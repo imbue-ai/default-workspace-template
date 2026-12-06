@@ -49,6 +49,15 @@ describe("fetchAccountModelOptions", () => {
     expect(await fetchAccountModelOptions("acct-openai")).toEqual([]);
   });
 
+  it("offers the intersection of regional IDs and pickable models installed in Pi", async () => {
+    mocks.accountHarness = "pi-coding";
+    mocks.catalogOptions = [option("global.known", true), option("wrong.region", true), option("hidden", false)];
+    mocks.request.mockResolvedValue({ models: ["global.known", "new.in.aws", "hidden"] });
+    expect((await fetchAccountModelOptions("bedrock")).map((entry) => entry.id)).toEqual(["global.known"]);
+    mocks.request.mockResolvedValue({ models: [] });
+    expect(await fetchAccountModelOptions("bedrock")).toEqual([]);
+  });
+
   it("falls back to the harness's catalog when the route names no options", async () => {
     mocks.request.mockResolvedValue({ options: null });
     expect((await fetchAccountModelOptions("acct-anthropic")).map((each) => each.id)).toEqual(["sonnet"]);

@@ -190,6 +190,11 @@ class InvalidModelPickError(ValueError):
     """A model, effort, and fast selection that the agent's option set does not allow; the message names why."""
 
 
+def validate_offered_model_id(offered: tuple[str, ...] | None, model_id: str) -> None:
+    if offered is not None and model_id not in offered:
+        raise InvalidModelPickError("This model is unavailable in this account’s region. Choose another model.")
+
+
 def validate_model_pick(
     options: tuple[ModelOption, ...], model_id: str, effort: str | None, fast: bool
 ) -> ModelOption:
@@ -360,6 +365,15 @@ class HarnessModelResolver(ABC):
         ids absent from the catalog are simply not shown. The default -- for a small,
         static, non-gated catalog (claude, codex) -- returns None: offer everything.
         """
+        return None
+
+    def list_bound_model_ids(self) -> tuple[str, ...] | None:
+        """An account scope that must also be enforced when a running agent changes models."""
+        return None
+
+    @classmethod
+    def list_account_model_ids(cls, account_dir: Path) -> tuple[str, ...] | None:
+        """Regional or account-specific IDs to match against a static catalog before the first send."""
         return None
 
     @classmethod

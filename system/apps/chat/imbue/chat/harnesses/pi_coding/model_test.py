@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from imbue.chat.agent_discovery import AgentInfo
@@ -13,6 +14,8 @@ from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.model import PickerMode
 from imbue.chat.harnesses.model import SwitchMode
+from imbue.chat.harnesses.pi_coding.bedrock_catalog import BedrockCatalogError
+from imbue.chat.harnesses.pi_coding.bedrock_catalog import regional_targets
 from imbue.chat.harnesses.pi_coding.model import PiFlushTapStatus
 from imbue.chat.harnesses.pi_coding.model import PiModelResolver
 from imbue.chat.harnesses.pi_coding.model import _parse_list_models
@@ -187,3 +190,59 @@ def test_flush_appends_the_sentinel_when_no_send_is_in_flight(tmp_path: Path) ->
     status = flush_pi_queue_atomic(tmp_path)
     assert status == PiFlushTapStatus.TAPPED
     assert (tmp_path / "pi_inbox").read_text().splitlines() == ['{"minds_interrupt": true}']
+
+
+def test_bedrock_offers_direct_streaming_text_and_active_regional_profiles() -> None:
+    direct = {
+        "modelId": "direct",
+        "inferenceTypesSupported": ["ON_DEMAND"],
+        "responseStreamingSupported": True,
+        "outputModalities": ["TEXT"],
+    }
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        if request.url.path == "/foundation-models":
+            assert request.url.params["byInferenceType"] == "ON_DEMAND"
+            return httpx.Response(
+                200,
+                json={
+                    "modelSummaries": [
+                        direct,
+                        {**direct, "modelId": "requires-profile", "inferenceTypesSupported": ["INFERENCE_PROFILE"]},
+                        {**direct, "modelId": "image", "outputModalities": ["IMAGE"]},
+                        {**direct, "modelId": "audio-only", "inputModalities": ["SPEECH"]},
+                        {**direct, "modelId": "no-stream", "responseStreamingSupported": False},
+                    ]
+                },
+            )
+        assert request.url.path == "/inference-profiles" and request.url.params["type"] == "SYSTEM_DEFINED"
+        if request.url.params.get("nextToken") == "next":
+            return httpx.Response(
+                200,
+                json={
+                    "inferenceProfileSummaries": [
+                        {"inferenceProfileId": "global.new", "status": "ACTIVE"},
+                        {"inferenceProfileId": "retired", "status": "INACTIVE"},
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "inferenceProfileSummaries": [{"inferenceProfileId": "us.requires-profile", "status": "ACTIVE"}],
+                "nextToken": "next",
+            },
+        )
+
+    with httpx.Client(base_url="https://bedrock.example", transport=httpx.MockTransport(respond)) as client:
+        assert regional_targets(client) == {"direct", "us.requires-profile", "global.new"}
+
+
+@pytest.mark.parametrize(("status", "reason"), [(401, "expiration"), (403, "ListInferenceProfiles"), (429, "retry")])
+def test_bedrock_discovery_errors_explain_the_failure_without_exposing_the_response(status: int, reason: str) -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(status, text="private upstream message"))
+    with httpx.Client(base_url="https://bedrock.example", transport=transport) as client:
+        with pytest.raises(BedrockCatalogError, match=reason) as error:
+            regional_targets(client)
+    assert "private upstream message" not in str(error.value)

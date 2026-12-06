@@ -71,6 +71,8 @@ from imbue.chat.harnesses.lanes import Scrape
 from imbue.chat.harnesses.lanes import SignInMethod
 from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.lanes import get_method
+from imbue.chat.harnesses.pi_coding.bedrock_catalog import REGION_PATTERN
+from imbue.chat.harnesses.pi_coding.bedrock_catalog import TOKEN_PATTERN
 from imbue.chat.harnesses.pty_auth import PtyAuthError
 from imbue.chat.harnesses.pty_auth import drain_pty_stream
 from imbue.chat.harnesses.pty_auth import drain_pty_stream_until_quiet
@@ -595,7 +597,9 @@ class AuthFlowService:
             self._arm_deadline_locked(session, _VERDICT_DEADLINE_SECONDS)
             return self._settle_locked(session, method)
 
-    def submit_key(self, flow_id: str, api_key: str, key_provider: str | None = None) -> FlowStatus:
+    def submit_key(
+        self, flow_id: str, api_key: str, key_provider: str | None = None, aws_region: str | None = None
+    ) -> FlowStatus:
         with self._lock:
             session = self._require_locked(flow_id, must_be_pending=True)
             method = session.method
@@ -604,17 +608,26 @@ class AuthFlowService:
             # The id ends up as a KEY in pi's auth.json, so an unhashable one is a 500 and an
             # unrecognised one silently writes a provider the lane does not have. Checked here
             # rather than at the endpoint so every caller gets the same rule.
+            if key_provider is None and len(session.lane.key_providers) > 1:
+                raise FlowError("Choose the provider for this API key.")
             if key_provider is not None:
                 known = {k.provider_id for k in session.lane.key_providers}
                 if key_provider not in known:
                     raise FlowError(f"{session.lane.provider_name} has no key provider {key_provider!r}")
             path = accounts.account_dir(session.account_id, self._home)
+            if key_provider != "amazon-bedrock" and aws_region is not None:
+                raise FlowError("An AWS region is only used with Amazon Bedrock.")
+            if key_provider == "amazon-bedrock":
+                if aws_region is None or not REGION_PATTERN.fullmatch(aws_region):
+                    raise FlowError("Enter an AWS region such as us-east-1.")
+                if not TOKEN_PATTERN.fullmatch(api_key):
+                    raise FlowError("Paste the Bedrock API key by itself.")
             # Write, ask, and put the old credential back if the answer is no. The probe needs
             # the file in place to answer at all, so the write has to happen first -- but on a
             # re-auth the folder is a LIVE account, and leaving a rejected key there would
             # quietly break every agent bound to it until each one's next turn.
             with _credentials_restored_on_error(_credential_paths(method.sink, path)) as before:
-                display = _write_paste(method.sink, path, api_key, key_provider, session.lane)
+                display = _write_paste(method.sink, path, api_key, key_provider, session.lane, aws_region)
                 # Writing the file is not the same as the harness accepting it. Ask before
                 # committing, so a key the harness cannot use fails here -- where the user is
                 # looking at the field they just typed into -- rather than later, as a chat that
@@ -1164,7 +1177,14 @@ def _credentials_restored_on_error(paths: Sequence[Path]) -> Generator[Mapping[P
         raise
 
 
-def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider: str | None, lane: Lane) -> str:
+def _write_paste(
+    sink: PasteSink,
+    account_path: Path,
+    api_key: str,
+    key_provider: str | None,
+    lane: Lane,
+    aws_region: str | None = None,
+) -> str:
     """Write a pasted credential and return the provider noun the account is named after."""
     match sink:
         case PasteSink.PI_AUTH_JSON:
@@ -1174,7 +1194,10 @@ def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider
             # One provider per folder is our rule, not pi's -- pi's auth.json is a map and would
             # happily hold several. Writing exactly one is what keeps an account's model list
             # scoped to the provider its row claims.
-            path.write_text(json.dumps({provider_id: {"type": "api_key", "key": api_key}}, indent=2) + "\n")
+            credential: dict[str, object] = {"type": "api_key", "key": api_key}
+            if aws_region is not None:
+                credential["env"] = {"AWS_REGION": aws_region}
+            path.write_text(json.dumps({provider_id: credential}, indent=2) + "\n")
             path.chmod(0o600)
             return display
         case PasteSink.CODEX_AUTH_JSON:

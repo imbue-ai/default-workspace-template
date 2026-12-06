@@ -62,6 +62,8 @@ from imbue.chat.harnesses.model import HarnessCatalog
 from imbue.chat.harnesses.model import HarnessModelResolver
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.harnesses.model import model_state_path
+from imbue.chat.harnesses.model import validate_model_pick
+from imbue.chat.harnesses.model import validate_offered_model_id
 from imbue.chat.harnesses.one_shot import OneShotCompletion
 from imbue.chat.harnesses.opencode.placeholder import OpenCodePlaceholderActivityTracker
 from imbue.chat.harnesses.pi_coding.account_binding import PiAccountBinding
@@ -644,6 +646,17 @@ def list_account_options(harness: HarnessType, account_dir: Path) -> tuple[Model
     to build one from (and may never have had one).
     """
     return get_harness_spec(harness).resolver_class.list_account_options(account_dir)
+
+
+def validate_account_model_pick(
+    harness: HarnessType, config_dir: Path, model_id: str, effort: str | None, fast: bool
+) -> None:
+    """Enforce the same scoped catalog used by the picker before a model selection is accepted."""
+    offered = get_harness_spec(harness).resolver_class.list_account_model_ids(config_dir)
+    if offered is None:
+        return
+    validate_offered_model_id(offered, model_id)
+    validate_model_pick(get_catalog(harness).options, model_id, effort, fast)
 
 
 def build_interrupt_to_composer(agent_info: AgentInfo) -> InterruptToComposer:

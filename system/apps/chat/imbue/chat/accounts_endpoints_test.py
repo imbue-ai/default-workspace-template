@@ -8,6 +8,7 @@ about the WIRE -- the key sets and the status codes -- which is the part nothing
 
 from __future__ import annotations
 
+import json
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 
+from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
@@ -275,6 +277,39 @@ def test_a_key_paste_mints_an_account_and_lists_it(tmp_path: Path) -> None:
     assert row["label"] == "Opencode Go (Pi)"
     assert row["harness"] == "pi-coding"
     assert len(read_index().accounts) == 1
+
+
+def test_bedrock_stores_the_region_with_the_account_and_rejects_an_invalid_replacement(tmp_path: Path) -> None:
+    with _client(_signed_in_service(tmp_path)) as client:
+        lane = next(row for row in client.get("/api/lanes").get_json()["lanes"] if row["id"] == "api-key")
+        assert any(provider["provider_id"] == "amazon-bedrock" for provider in lane["key_providers"])
+        method = {"lane_id": "api-key", "method_id": "api_key"}
+        flow = client.post("/api/accounts", json=method).get_json()["flow_id"]
+        key = {"api_key": "local-fixture", "key_provider": "amazon-bedrock"}
+        url = f"/api/accounts/flow/{flow}"
+        assert client.post(url, json=key).status_code == 400
+        result = client.post(url, json={**key, "aws_region": "eu-central-1"}).get_json()
+        assert result["state"] == "ok"
+        path = account_dir(result["account_id"]) / "auth.json"
+        saved = path.read_bytes()
+        assert json.loads(saved) == {
+            "amazon-bedrock": {"type": "api_key", "key": "local-fixture", "env": {"AWS_REGION": "eu-central-1"}}
+        }
+        assert path.stat().st_mode & 0o077 == 0
+
+        again = client.post("/api/accounts", json={**method, "account_id": result["account_id"]}).get_json()
+        url = f"/api/accounts/flow/{again['flow_id']}"
+        assert client.post(url, json={**key, "aws_region": "invalid"}).status_code == 400
+        assert client.post(url, json={**key, "api_key": "", "aws_region": "us-west-2"}).status_code == 400
+        assert path.read_bytes() == saved
+        assert (
+            client.post(url, json={**key, "api_key": "rotated", "aws_region": "us-west-2"}).get_json()["state"] == "ok"
+        )
+        assert json.loads(path.read_bytes())["amazon-bedrock"] == {
+            "type": "api_key",
+            "key": "rotated",
+            "env": {"AWS_REGION": "us-west-2"},
+        }
 
 
 def _paste_key(client: FlaskClient, lane_id: str, api_key: str) -> str:

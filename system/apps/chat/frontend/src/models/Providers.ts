@@ -344,9 +344,9 @@ export async function submitCode(code: string): Promise<void> {
   await advance({ code });
 }
 
-export async function submitKey(apiKey: string, keyProvider: string | null): Promise<void> {
+export async function submitKey(apiKey: string, keyProvider: string | null, awsRegion?: string): Promise<void> {
   if (flow === null) return;
-  await advance({ api_key: apiKey, key_provider: keyProvider });
+  await advance({ api_key: apiKey, key_provider: keyProvider, aws_region: awsRegion });
 }
 
 async function advance(body: Record<string, unknown>): Promise<void> {
