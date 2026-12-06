@@ -1,1 +1,0 @@
-- Files' frontend depends on `marked` and `DOMPurify`, at the ranges the chat app already uses, so the lockfile keeps one copy of each (marked 17.0.6, DOMPurify 3.4.15).
