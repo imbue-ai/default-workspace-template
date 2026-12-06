@@ -12,6 +12,16 @@ title_align = "start"
 leading = ["icon", "title"]
 trailing = ["refresh", "menu", "minimize", "maximize", "close"]
 
+
+[icons]
+guide = "icons/guide.md"
+format = "svg"
+size = 216
+rendering = "smooth"
+background = "transparent"
+derive = "none"
+references = ["icons/app.svg", "icons/files.svg", "icons/chat.svg"]
+
 [[attribution]]
 name = "Inter"
 url = "https://fonts.google.com/specimen/Inter"
