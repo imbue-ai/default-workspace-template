@@ -192,7 +192,7 @@ one.
   document.
 - `.agents/shared/references/apps/code.md` has the other rules: state under
   `DATA_DIR`, the content-security policy, a "view raw" control on derived
-  data, using another app, calling Claude.
+  data, using another app, calling a model.
 - `.agents/shared/references/apps/manifest.md` says when an app that works
   between requests needs `stop_when_no_windows = false`, what goes in the
   app's directory, what is recorded as a reference, and how it runs.

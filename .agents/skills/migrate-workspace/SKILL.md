@@ -597,9 +597,11 @@ Do **not** open the recreated chats -- there can be many, and a wall of windows
 is worse than none. Reproducing the old workspace's arrangement is out of scope;
 offer to lay things out if the user asks.
 
-**The AI-integration review.** For each `ai` finding: rewrite the call site onto
-the current credential resolver (`read_workspace_ai_credentials()` in
-`.agents/skills/use-ai-integration/python/use_ai_integration_skill/claude_p.py`), and re-snapshot the
+**The AI-integration review.** For each `ai` finding, rewrite the call site onto
+the `ai_integration` library (`system/libs/ai_integration`; the `use-ai-integration`
+skill says how a skill or an app adds it): a model call onto `complete()` or
+`run_task()`, and code that reads the credential itself onto
+`ai_integration.claude_p.read_workspace_ai_credentials()`. Re-snapshot the
 credential where the answer is unambiguous. **Ask the user whenever billing is at
 stake** -- a copied API key in a subscription-auth workspace silently bills full
 API rates, so that case is always a question. See the `use-ai-integration` skill.

@@ -93,8 +93,9 @@ lead runs it after the apply (`after-the-apply.md`).
 ## Suites, lint, ratchets
 
 **Runs for what the merged set, the update's changes to the user's
-creations, 4a's impacted consumers, and your own edits can reach, and for
-nothing else.** With none of them, no suite runs at all.
+creations and to what their packages link by path, 4a's impacted consumers,
+and your own edits can reach, and for nothing else.** With none of them, no
+suite runs at all.
 
 The test selector names the suites from those paths: each changed package's
 or skill's own tests, the suites of whatever declares a dependency on it, the
@@ -109,6 +110,10 @@ What goes in:
   creation whose scope files, `.local.json` and `.update.json`, both list
   files inside its footprint). These go in by rule, so the user's own tests
   of it run whether or not a file changed on both sides.
+- Every user package that depends by path on a directory the merge changed
+  (an app that links `system/libs/ai_integration`, say). Such a change
+  reaches it without changing its lock, so no other step tests it against
+  the change; these go in by rule too.
 - What 4a found impacted by search or reasoning, through
   `impacted-paths.txt`. No file means 4a found none, or did not run.
 - Your own edits. Commit them first: the `git diff` lines read commits. They
@@ -131,6 +136,8 @@ STAMP=$(git log -1 --format=%H --fixed-strings \
       jq -e '.diff.inside_footprint | length > 0' "${update%.update.json}.local.json" >/dev/null \
           && jq -r '.diff.inside_footprint[]' "$update"
   done
+  python3 system/scripts/workspace_bare_scripts/user_packages.py linking \
+      $(git diff --name-only --no-renames "$MERGE^1" "$MERGE") | sed 's|$|/pyproject.toml|'
   cat data/.tasks/update-self/impacted-paths.txt 2>/dev/null
   if [ -n "$STAMP" ]; then
       git diff --name-only --no-renames "$MERGE" "$STAMP^"
