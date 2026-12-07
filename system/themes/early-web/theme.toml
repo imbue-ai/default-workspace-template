@@ -1,0 +1,41 @@
+contract = 1
+id = "early-web"
+name = "Early Web"
+description = "A 1990s web page: grey beveled buttons, blue underlined links, serif text, and a tiled starfield wallpaper."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+[chrome]
+title_align = "start"
+leading = ["icon", "title"]
+trailing = ["refresh", "menu", "minimize", "maximize", "close"]
+
+
+[icons]
+guide = "icons/guide.md"
+format = "svg"
+size = 216
+rendering = "smooth"
+background = "transparent"
+derive = "none"
+references = ["icons/app.svg", "icons/files.svg", "icons/chat.svg"]
+
+[[attribution]]
+name = "Tinos"
+url = "https://fonts.google.com/specimen/Tinos"
+license = "OFL-1.1"
+files = ["fonts/Tinos-Regular.ttf", "fonts/Tinos-Bold.ttf", "fonts/Tinos-Italic.ttf", "fonts/LICENSE-Tinos.txt"]
+
+[[attribution]]
+name = "Arimo"
+url = "https://fonts.google.com/specimen/Arimo"
+license = "OFL-1.1"
+files = ["fonts/Arimo-VariableFont_wght.ttf", "fonts/LICENSE-Arimo.txt"]
+
+[[attribution]]
+name = "Cousine"
+url = "https://fonts.google.com/specimen/Cousine"
+license = "OFL-1.1"
+files = ["fonts/Cousine-Regular.ttf", "fonts/LICENSE-Cousine.txt"]

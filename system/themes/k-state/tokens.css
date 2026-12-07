@@ -1,0 +1,141 @@
+/* The K-State: cream paper and ink, after thekstate.com. Orange and purple carry the colour; peach, lilac,
+   mint, and butter are the soft panels; everything that can be touched has a two-pixel ink outline and a hard
+   offset shadow. Jost (bold) sets titles, buttons, and menus; Figtree the body; JetBrains Mono the code.
+   All three faces ship in fonts/ under the SIL Open Font License. */
+
+@font-face {
+  font-family: "Jost";
+  src: url("fonts/Jost-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("fonts/Figtree-VariableFont_wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* The site's own palette, shared by the part styles. */
+  --theme-ink: #202124;
+  --theme-ink-soft: #4a4b50;
+  --theme-paper: #faf7f2;
+  --theme-card: #fffcf7;
+  --theme-orange: #ff6234;
+  --theme-purple: #ab4ff6;
+  --theme-peach: #ffeade;
+  --theme-peach-2: #ffb59a;
+  --theme-lilac: #dcc6fb;
+  --theme-lilac-2: #c7a8f8;
+  --theme-mint: #bfe3d0;
+  --theme-mint-2: #8fcfae;
+  --theme-butter: #fbe7b5;
+  --theme-butter-2: #f6d27a;
+  --theme-coral: #ff5f79;
+  --theme-outline: 2px solid var(--theme-ink);
+
+  --c-bg: #faf7f2;
+  --c-bg-sidebar: #f4eee6;
+  --c-bg-chat: #fffcf7;
+  --c-bg-composer: #fffcf7;
+  --c-bg-code: #f4eee6;
+  --c-bg-user-bubble: rgb(171 79 246 / 0.14);
+  --c-bubble-other: rgb(32 33 36 / 0.05);
+  --c-fill-faint: rgb(32 33 36 / 0.03);
+  --c-fill-hover: rgb(32 33 36 / 0.06);
+  --c-fill-active: rgb(32 33 36 / 0.11);
+  --c-text-primary: #202124;
+  --c-text-secondary: #4a4b50;
+  --c-text-faint: #7a7c82;
+  --c-border: #ddd3c6;
+  --c-border-faint: #ebe4da;
+  --c-border-strong: #202124;
+  --c-border-code: #e4dbcf;
+  --c-accent: #ff6234;
+  --c-accent-hover: #ec4f20;
+  --c-accent-light: #ffeade;
+  --c-text-on-accent: #ffffff;
+  --c-surface: #fffcf7;
+  --c-surface-secondary: #f4eee6;
+  --c-inverse-surface: #202124;
+  --c-inverse-surface-hover: #35363a;
+  --c-stop-button: #202124;
+  --c-stop-button-hover: #35363a;
+  --c-danger: #d20972;
+  --c-danger-hover: #a8075b;
+  --c-danger-bg: #fde3ef;
+  --c-danger-border: #f5b3d2;
+  --c-warning: #a8550a;
+  --c-warning-bg: #fbe7b5;
+  --c-success: #3a7a5c;
+  --c-success-bg: #e2f3ea;
+  --c-success-border: #8fcfae;
+  --c-step-pending: #cfc6b9;
+  --c-shadow-raised: 2px 2px 0 #202124;
+  --c-shadow-overlay: 4px 4px 0 #202124;
+
+  --font-sans: "Figtree", "Avenir", "Helvetica Neue", sans-serif;
+  --font-display: "Jost", "Futura", "Avenir Next", sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  --desk-default-wallpaper: url("assets/wallpaper.svg");
+  --desk-backdrop: #faf7f2;
+  --desk-title-bar-height: 40px;
+  --desk-window-radius: 14px;
+  --desk-window-control-size: 18px;
+  --desk-taskbar-height: 52px;
+  --desk-taskbar-entry-size: 38px;
+  --desk-window-shadow: 6px 6px 0 #202124;
+  --desk-taskbar-surface: #faf7f2;
+  --desk-taskbar-entry-shadow: none;
+  --desk-avatar-color: #ff6234;
+  --desk-avatar-shadow-color: #ab4ff6;
+  --desk-icon-shadow: 0 0 0 2px #202124, 3px 3px 0 2px #202124;
+  --desk-icon-shadow-lifted: 0 0 0 2px #202124, 6px 6px 0 2px #202124;
+  /* brightness(0) first: the phone home screen draws app names white with no part to restyle them, which
+     vanishes on this light wallpaper; it turns them (and the desktop's ink names) to ink before the cream halo. */
+  --desk-shortcut-label-shadow: brightness(0) drop-shadow(0 0 1px #faf7f2) drop-shadow(0 0 2px #faf7f2) drop-shadow(0 0 2px #faf7f2);
+  --desk-toast-radius: 14px;
+  --desk-phone-sheet-radius: 20px;
+  --desk-phone-tile-radius: 14px;
+
+  /* The terminal: the site's night mode, charcoal with the brand colours as its ANSI set. */
+  --term-background: #202124;
+  --term-foreground: #f7f2f1;
+  --term-cursor: #ff6234;
+  --term-selection: #4a3a66;
+  --term-ansi-0: #202124;
+  --term-ansi-1: #ff5f79;
+  --term-ansi-2: #45d6a0;
+  --term-ansi-3: #f6d27a;
+  --term-ansi-4: #6f9be6;
+  --term-ansi-5: #ab4ff6;
+  --term-ansi-6: #8fcfae;
+  --term-ansi-7: #babcc2;
+  --term-ansi-8: #55565a;
+  --term-ansi-9: #ff6234;
+  --term-ansi-10: #8fe8c4;
+  --term-ansi-11: #fbe7b5;
+  --term-ansi-12: #9dbcf0;
+  --term-ansi-13: #c7a8f8;
+  --term-ansi-14: #bfe3d0;
+  --term-ansi-15: #f7f2f1;
+}

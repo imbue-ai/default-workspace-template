@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="tile" width="96" height="96" patternUnits="userSpaceOnUse">
+      <rect width="96" height="96" fill="#000033"/>
+      <g fill="#ffffff">
+        <rect x="12" y="10" width="2" height="2"/>
+        <rect x="70" y="22" width="1" height="1"/>
+        <rect x="40" y="44" width="1" height="1"/>
+        <rect x="84" y="70" width="2" height="2"/>
+        <rect x="22" y="78" width="1" height="1"/>
+        <rect x="58" y="88" width="1" height="1"/>
+      </g>
+      <g fill="#ffff66">
+        <rect x="52" y="60" width="1" height="5"/><rect x="50" y="62" width="5" height="1"/>
+        <rect x="28" y="28" width="1" height="3"/><rect x="27" y="29" width="3" height="1"/>
+      </g>
+      <g fill="#8080ff">
+        <rect x="6" y="56" width="1" height="1"/><rect x="88" y="40" width="1" height="1"/>
+      </g>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#tile)"/>
+</svg>

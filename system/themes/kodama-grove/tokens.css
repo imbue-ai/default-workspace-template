@@ -1,0 +1,229 @@
+/* Kodama Grove: tweakcn's "Kodama Grove" preset (github.com/jnsahaj/tweakcn, Apache-2.0), its light mode.
+   Parchment and sand, moss and sage greens, bark-brown ink. Merriweather sets the interface, Source Serif 4 the
+   headings and titles, JetBrains Mono the code; all three ship in fonts/ under the SIL Open Font License.
+   The moss primary and clay destructive are deepened a step so the light text on them reads. */
+
+@font-face {
+  font-family: "Merriweather";
+  src: url("fonts/Merriweather-VariableFont_opsz_wdth_wght.ttf") format("truetype");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("fonts/SourceSerif4-VariableFont_opsz_wght.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/JetBrainsMono-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* The preset. */
+  --theme-background: #e4d7b0;
+  --theme-foreground: #5c4b3e;
+  --theme-bark: #4a3c31;
+  --theme-card: #e7dbbf;
+  --theme-popover: #f3ead2;
+  --theme-primary: #8d9d4f;
+  --theme-moss: #6b7a35;
+  --theme-moss-hover: #7a8a40;
+  --theme-secondary: #decea0;
+  --theme-muted-fg: #7a6b5f;
+  --theme-accent: #dbc894;
+  --theme-destructive: #d98b7e;
+  --theme-clay: #a85a4d;
+  --theme-border: #b19681;
+  --theme-input: #dbc894;
+  --theme-ring: #9db18c;
+  --theme-sage: #8a9f7b;
+  --theme-fern: #71856a;
+  --theme-pine: #5e6e58;
+  --theme-sidebar: #e2d1a2;
+  --theme-shadow: 3px 3px 2px rgb(77 109 70 / 0.15);
+
+  /* What the part styles share. */
+  --theme-selection-bg: rgb(157 177 140 / 0.5);
+  --theme-selection-fg: var(--theme-bark);
+  --theme-heading-weight: 700;
+  --theme-heading-track: 0;
+  --theme-frame-border: 1px solid var(--theme-border);
+  --theme-title-rule: 1px solid var(--theme-border);
+  --theme-title-bg: var(--theme-sidebar);
+  --theme-title-fg: var(--theme-bark);
+  --theme-title-bg-idle: var(--theme-card);
+  --theme-title-fg-idle: var(--theme-muted-fg);
+  --theme-title-font: var(--font-display);
+  --theme-title-weight: 700;
+  --theme-title-size: 14px;
+  --theme-title-track: 0;
+  --theme-title-case: none;
+  --theme-control-radius: 6px;
+  --theme-control-hover-bg: var(--theme-accent);
+  --theme-close-hover-bg: var(--theme-clay);
+  --theme-close-hover-fg: #faf8f2;
+  --theme-button-border-width: 1px;
+  --theme-button-border: var(--theme-border);
+  --theme-button-border-hover: var(--theme-fern);
+  --theme-button-radius: 7px;
+  --theme-button-bg: var(--theme-secondary);
+  --theme-button-bg-hover: var(--theme-accent);
+  --theme-button-bg-active: #d2bf88;
+  --theme-button-fg: var(--theme-bark);
+  --theme-button-font: var(--font-sans);
+  --theme-button-weight: 700;
+  --theme-button-track: 0;
+  --theme-button-case: none;
+  --theme-button-shadow: var(--theme-shadow);
+  --theme-button-shadow-active: 0 0 0 rgb(77 109 70 / 0);
+  --theme-button-press: translate(2px, 2px);
+  --theme-primary-border: var(--theme-moss);
+  --theme-primary-bg: var(--theme-moss);
+  --theme-primary-bg-hover: var(--theme-moss-hover);
+  --theme-primary-fg: #fdfbf6;
+  --theme-danger-border: var(--theme-clay);
+  --theme-danger-fg: #faf8f2;
+  --theme-inverse-border: var(--theme-bark);
+  --theme-inverse-fg: #f3ead2;
+  --theme-accent-ink: var(--theme-pine);
+  --theme-field-border-width: 1px;
+  --theme-field-border: var(--theme-border);
+  --theme-field-radius: 7px;
+  --theme-field-bg: var(--theme-popover);
+  --theme-field-shadow: inset 0 1px 2px rgb(92 75 62 / 0.08);
+  --theme-focus: var(--theme-fern);
+  --theme-focus-ring: rgb(157 177 140 / 0.55);
+  --theme-focus-offset: 1px;
+  --theme-popup-border: 1px solid var(--theme-border);
+  --theme-popup-radius: 8px;
+  --theme-popup-bg: var(--theme-popover);
+  --theme-dialog-radius: 10px;
+  --theme-row-radius: 5px;
+  --theme-highlight-bg: var(--theme-accent);
+  --theme-highlight-fg: var(--theme-bark);
+  --theme-tooltip-bg: var(--theme-bark);
+  --theme-tooltip-fg: #f3ead2;
+  --theme-badge-radius: 5px;
+  --theme-badge-font: var(--font-mono);
+  --theme-taskbar-rule: 1px solid var(--theme-border);
+  --theme-entry-radius: 7px;
+  --theme-entry-focus-border: var(--theme-border);
+  --theme-entry-focus-bg: var(--theme-popover);
+  --theme-entry-focus-fg: var(--theme-bark);
+  --theme-launcher-radius: 7px;
+  --theme-shortcut-fg: var(--theme-bark);
+  --theme-current-bg: rgb(157 177 140 / 0.45);
+  --theme-current-fg: var(--theme-bark);
+  --theme-current-mark: inset 3px 0 0 var(--theme-moss);
+  --theme-tile-border: 1px solid var(--theme-border);
+  --theme-tile-border-hover: var(--theme-fern);
+  --theme-tile-radius: 10px;
+  --theme-tile-bg: var(--theme-card);
+  --theme-tile-shadow: var(--theme-shadow);
+  --theme-tile-shadow-hover: 5px 5px 3px rgb(77 109 70 / 0.2);
+  --theme-tile-chosen-bg: #dfe3c4;
+
+  /* Contract colors. */
+  --c-bg: #e4d7b0;
+  --c-bg-sidebar: #e2d1a2;
+  --c-bg-chat: #ebe0c2;
+  --c-bg-composer: #f3ead2;
+  --c-bg-code: #decea0;
+  --c-bg-user-bubble: rgb(141 157 79 / 0.22);
+  --c-bubble-other: #e7dbbf;
+  --c-fill-faint: rgb(92 75 62 / 0.04);
+  --c-fill-hover: rgb(92 75 62 / 0.08);
+  --c-fill-active: rgb(92 75 62 / 0.14);
+  --c-text-primary: #4a3c31;
+  --c-text-secondary: #5c4b3e;
+  --c-text-faint: #7a6b5f;
+  --c-border: #c9b394;
+  --c-border-faint: #d8c8a4;
+  --c-border-strong: #b19681;
+  --c-border-code: #cdbb93;
+  --c-accent: #6b7a35;
+  --c-accent-hover: #7a8a40;
+  --c-accent-light: rgb(141 157 79 / 0.2);
+  --c-text-on-accent: #fdfbf6;
+  --c-surface: #ebe0c2;
+  --c-surface-secondary: #e7dbbf;
+  --c-inverse-surface: #4a3c31;
+  --c-inverse-surface-hover: #5c4b3e;
+  --c-stop-button: #4a3c31;
+  --c-stop-button-hover: #5c4b3e;
+  --c-danger: #a85a4d;
+  --c-danger-hover: #934c40;
+  --c-danger-bg: #f0d6cc;
+  --c-danger-border: #d98b7e;
+  --c-warning: #8a6420;
+  --c-warning-bg: #efdfae;
+  --c-success: #5e6e58;
+  --c-success-bg: #dfe3c4;
+  --c-success-border: #9db18c;
+  --c-step-pending: #b19681;
+  --c-step-done: #71856a;
+  --c-shadow-raised: 3px 3px 2px rgb(77 109 70 / 0.15);
+  --c-shadow-overlay: 4px 4px 3px rgb(77 109 70 / 0.18), 0 10px 24px rgb(92 75 62 / 0.15);
+
+  --font-sans: "Merriweather", Georgia, serif;
+  --font-display: "Source Serif 4", Georgia, serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  --font-size-body: 14px;
+  --font-size-row: 13px;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --radius-sm: 4px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+
+  --desk-default-wallpaper: url("assets/wallpaper.svg");
+  --desk-backdrop: #e4d7b0;
+  --desk-title-bar-height: 36px;
+  --desk-window-radius: 10px;
+  --desk-taskbar-height: 48px;
+  --desk-taskbar-entry-size: 36px;
+  --desk-window-shadow: 5px 5px 4px rgb(77 109 70 / 0.18), 0 14px 32px rgb(92 75 62 / 0.18);
+  --desk-taskbar-surface: #e2d1a2;
+  --desk-taskbar-entry-shadow: none;
+  --desk-icon-radius: 12px;
+  --desk-icon-shadow: 3px 3px 2px rgb(77 109 70 / 0.25);
+  --desk-icon-shadow-lifted: 6px 6px 4px rgb(77 109 70 / 0.28);
+  --desk-shortcut-label-shadow: drop-shadow(0 0 1px #f3ead2) drop-shadow(0 0 2px #f3ead2) drop-shadow(0 0 3px #f3ead2);
+  --desk-avatar-color: #8d9d4f;
+  --desk-avatar-shadow-color: #5e6e58;
+  --desk-toast-radius: 10px;
+  --desk-phone-sheet-radius: 16px;
+  --desk-phone-tile-radius: 12px;
+
+  /* The terminal: the preset's dark mode. */
+  --term-background: #3a3529;
+  --term-foreground: #ede4d4;
+  --term-cursor: #a18f5c;
+  --term-selection: #5a5345;
+  --term-ansi-0: #2a2521;
+  --term-ansi-1: #d98b7e;
+  --term-ansi-2: #9db18c;
+  --term-ansi-3: #dbc894;
+  --term-ansi-4: #8a9f7b;
+  --term-ansi-5: #b5766a;
+  --term-ansi-6: #bac9b4;
+  --term-ansi-7: #ede4d4;
+  --term-ansi-8: #5a5345;
+  --term-ansi-9: #e7a296;
+  --term-ansi-10: #bac9b4;
+  --term-ansi-11: #e4d7b0;
+  --term-ansi-12: #9db18c;
+  --term-ansi-13: #d98b7e;
+  --term-ansi-14: #dfe3c4;
+  --term-ansi-15: #faf8f2;
+}
