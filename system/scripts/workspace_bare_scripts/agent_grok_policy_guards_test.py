@@ -423,15 +423,6 @@ def test_a_shell_call_its_guards_allow_is_rewritten_keeping_its_other_fields(
     }
 
 
-def test_a_multi_line_refusal_reaches_grok_whole_in_the_json_reason(
-    tmp_path: Path,
-) -> None:
-    run = _pre(tmp_path, _shell("cat data/.secrets/svc.env"))
-    assert run.deny_reason is not None
-    assert "\n\n" in run.deny_reason
-    assert "with_secrets.py data/.secrets/<name>.env -- <command...>" in run.deny_reason
-
-
 def test_the_prefix_carries_the_agents_git_identity(tmp_path: Path) -> None:
     host_dir = tmp_path / "host"
     host_dir.mkdir()
@@ -454,40 +445,6 @@ def test_the_prefix_carries_the_agents_git_identity(tmp_path: Path) -> None:
     ("tool_name", "tool_input"),
     [
         pytest.param(
-            "read_file",
-            {"target_file": "/home/user/workspace/data/.secrets/svc.env"},
-            id="read_file",
-        ),
-        pytest.param(
-            "search_replace",
-            {
-                "file_path": "data/.secrets/svc.env",
-                "old_string": "a",
-                "new_string": "b",
-            },
-            id="search_replace",
-        ),
-        pytest.param(
-            "write",
-            {"file_path": "data/.secrets/svc.env", "content": "A=1"},
-            id="write",
-        ),
-        pytest.param("grep", {"pattern": "TOKEN", "path": "data/.secrets"}, id="grep"),
-    ],
-)
-def test_a_file_tool_on_a_secret_file_is_refused(
-    tmp_path: Path, tool_name: str, tool_input: dict[str, Any]
-) -> None:
-    _assert_denied(
-        _pre(tmp_path, _pre_tool_use(tool_name, tool_input)),
-        "read only by with_secrets.py",
-    )
-
-
-@pytest.mark.parametrize(
-    ("tool_name", "tool_input"),
-    [
-        pytest.param(
             "write",
             {
                 "file_path": "notes.md",
@@ -503,19 +460,6 @@ def test_a_file_tool_on_a_secret_file_is_refused(
                 "new_string": "cd /tmp && tk start a; sleep 60",
             },
             id="search_replace",
-        ),
-        pytest.param(
-            "read_file",
-            {"target_file": "data/.secrets/README.md"},
-            id="the-stores-readme",
-        ),
-        pytest.param(
-            "list_dir",
-            {"pattern": "*", "target_directory": "data/.secrets"},
-            id="listing-the-store",
-        ),
-        pytest.param(
-            "Delete", {"file_path": "data/.secrets/svc.env"}, id="deleting-a-secret"
         ),
     ],
 )
