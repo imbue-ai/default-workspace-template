@@ -1409,11 +1409,7 @@ class Collector:
         known: list[tuple[float, int]] = []
         unknown: set[int] = set()
         for index, segments in enumerate(chats):
-            active_times = [
-                s.active_at
-                for s in segments
-                if s.active_at is not None
-            ]
+            active_times = [s.active_at for s in segments if s.active_at is not None]
             if len(active_times) < len(segments):
                 unknown.add(index)
             else:
