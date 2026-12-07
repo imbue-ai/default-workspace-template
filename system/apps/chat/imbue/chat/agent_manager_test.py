@@ -9554,10 +9554,10 @@ def test_a_codex_marker_still_down_after_the_transcript_ended_its_turn_reads_idl
     assert _shown_status(agent_manager, agent_id) is ChatStatus.WORKING
 
 
-def test_a_codex_marker_under_a_dead_lifecycle_reads_stopped_not_interrupted(
+def test_a_codex_process_that_dies_in_a_turn_nothing_read_reads_interrupted(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
-    """The dead reading can be of an earlier process, so the marker alone does not say a turn was cut off."""
+    """The marker outlives the process, so the turn it names was cut off; it does not read as still running."""
     agent_id, state_dir = _tracked_codex_agent(agent_manager, tmp_path)
     (state_dir / "active").write_text("turn-1\n")
     agent_manager._active_marker_poller.poll_once()
@@ -9565,11 +9565,11 @@ def test_a_codex_marker_under_a_dead_lifecycle_reads_stopped_not_interrupted(
 
     _seed_agent(agent_manager, agent_id, harness=HarnessType.CODEX, state="DONE")
     agent_manager._recompute_activity_state(agent_id, broadcast_on_change=False)
-    assert _shown_status(agent_manager, agent_id) is ChatStatus.STOPPED
+    assert _shown_status(agent_manager, agent_id) is ChatStatus.INTERRUPTED
     assert _activity_of(agent_manager, agent_id) == ActivityState.IDLE
 
 
-def test_only_an_agent_whose_turns_observe_is_not_told_of_has_its_active_marker_polled(
+def test_only_an_agent_whose_tracker_asks_has_its_active_marker_polled(
     agent_manager: AgentManager, tmp_path: Path
 ) -> None:
     codex_agent_id, codex_state_dir = _tracked_codex_agent(agent_manager, tmp_path)

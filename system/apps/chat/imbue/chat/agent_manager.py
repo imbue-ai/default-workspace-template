@@ -1601,9 +1601,9 @@ class AgentManager:
     # The same poller over every tracked agent's ``compacting`` marker (for the harnesses whose
     # tracker declares one): re-derives the agent's activity when the marker appears or goes.
     _compacting_marker_poller: AgentFilePoller
-    # The same poller over the ``active`` marker of every tracked agent whose turns ``mngr observe``
-    # is not told of (``is_turn_reported_to_observe``): re-derives the agent's activity when a turn
-    # starts or ends with nothing else to say so.
+    # The same poller over the ``active`` marker of every tracked agent whose tracker asks for it
+    # (``is_active_marker_polled``): re-derives the agent's activity when a turn starts or ends
+    # with nothing else to say so.
     _active_marker_poller: AgentFilePoller
     # Per agent, the compaction this chat asked for and has not seen finish: when it asked
     # (monotonic) and why. Counts as COMPACTING for at most ``PENDING_COMPACTION_TIMEOUT_SECONDS``.
@@ -7054,7 +7054,7 @@ class AgentManager:
             filename_by_agent = {
                 agent_id: tracker.active_marker_filename
                 for agent_id, tracker in self._activity_tracker_by_agent.items()
-                if not tracker.is_turn_reported_to_observe
+                if tracker.is_active_marker_polled
             }
         return {
             agent_id: self._get_agent_state_dir(agent_id) / filename
@@ -7473,9 +7473,7 @@ class AgentManager:
                 self._interrupted_agent_ids.discard(agent_id)
             elif (
                 is_turn_cut_off(
-                    agent_state.state,
-                    is_active_marker_present and tracker.is_turn_reported_to_observe,
-                    tracker.is_tail_mid_turn(process_started_at),
+                    agent_state.state, is_active_marker_present, tracker.is_tail_mid_turn(process_started_at)
                 )
                 and not self._letting_go_counts_by_agent.get(agent_id, 0)
                 and not self._is_archived_member_locked(agent_id)
