@@ -3011,10 +3011,13 @@ class AgentManager:
         )
 
     def list_idle_recurring_chat_ids(self) -> list[ChatId]:
-        """The chats a key points at whose status, as the chat list reports it, is ``idle``: the OOM prioritizer
-        places them first in the kill order. The status is trusted as it is answered for every chat."""
+        """The chats a key points at, with no call of the key in flight, whose status, as the chat list reports it, is
+        ``idle``: the OOM prioritizer places them first in the kill order. The status is trusted as it is answered
+        for every chat. A call in flight is starting a recurrence, which a kill of its agent would fail."""
         with self._lock:
-            keyed_chat_ids = {entry.chat_id for entry in self._keyed_chats_locked().chats.values()}
+            keyed_chat_ids = {
+                entry.chat_id for entry in self._keyed_chats_locked().chats.values() if entry.in_flight is None
+            }
             return [
                 chat.chat_id
                 for agent, chat in self._listed_chats_locked()

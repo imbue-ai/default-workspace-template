@@ -17618,6 +17618,29 @@ def test_a_recurring_chat_back_up_after_a_turn_was_cut_off_is_interrupted_not_id
     assert idle_recurring_chat_ids == []
 
 
+def test_a_keyed_chat_whose_first_call_is_still_starting_its_agent_is_not_an_idle_recurring_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The kill order's first place is for a recurring chat between recurrences. While its key's first call is in
+    flight, the agent it creates reads idle (a dead reading of an agent never seen alive is no evidence), and a kill
+    then would fail the call."""
+    agent_id = MngrAgentId()
+    chat_id = ChatId(str(agent_id))
+    pointer_store = InMemoryRecurringChatsStore(
+        recurring_chats=RecurringChatsFile(chats={_DIGEST_KEY: entry_of_first_call_in_flight(_digest_call(), chat_id)})
+    )
+    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", recurring_chats_store=pointer_store)
+    try:
+        _observe_lifecycle(manager, agent_id, AgentLifecycleState.STOPPED, datetime.now(timezone.utc))
+        status = _shown_status(manager, chat_id)
+        idle_recurring_chat_ids = manager.list_idle_recurring_chat_ids()
+    finally:
+        manager.stop()
+
+    assert status is ChatStatus.IDLE
+    assert idle_recurring_chat_ids == []
+
+
 def test_the_manager_gives_its_prioritizer_the_idle_recurring_chats(broadcaster: WebSocketBroadcaster) -> None:
     """The prioritizer reads the idle recurring chats from the manager on each pass. Its pass reads pids from the
     workspace's registry and writes ``/proc``, so the wiring is pinned rather than run."""
