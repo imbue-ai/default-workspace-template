@@ -13,11 +13,12 @@ stopped to free some, and stopping it.
 
 The ``free-workspace-memory`` skill is the flow around it: a lead runs ``list --stoppable`` after one of
 its agents reports a shed, shows the user the list next to the free memory, and stops only what the
-user approves (a scheduled update may go further; see the ``update-self`` skill). Only ``stop`` changes
-anything, and only for a row the listing offers, through ``oom_priority.stopping``, whose rule decides
-what may be stopped as asked, what only with ``--force`` because stopping it interrupts work in
-progress, and what never; the System Monitor's Stop buttons go through the same rule. Nothing here
-kills or re-tags a process.
+user approves (an update is the one flow that stops some of them on its own judgment, without asking,
+and a scheduled update goes furthest; see the ``update-self`` skill). Only ``stop`` changes anything,
+and only for a row the listing offers, through ``oom_priority.stopping``, whose rule decides what may
+be stopped as asked, what only with ``--force`` because stopping it interrupts work in progress, and
+what never; the System Monitor's Stop buttons go through the same rule. Nothing here kills or re-tags
+a process.
 
 Every figure is anonymous memory, what a process made for itself and roughly what stopping it
 frees, summed over the processes that belong to a chat, an app, a service or a browser. Which
