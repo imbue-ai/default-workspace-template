@@ -223,11 +223,18 @@ export function CloudConnectionsDialog(): m.Component<{ chatId: string }> {
             ),
           ]),
           m("div", { class: "cloud-connections-footer flex items-center justify-between gap-3" }, [
-            m(
-              "div",
-              { class: "cloud-connections-error min-w-0 text-(length:--font-size-helper) text-warning" },
-              current.error ?? "",
-            ),
+            // Why the connectors could not be turned on takes the note's place while there is one to say.
+            current.error !== null
+              ? m(
+                  "div",
+                  { class: "cloud-connections-error min-w-0 text-(length:--font-size-helper) text-warning" },
+                  current.error,
+                )
+              : m(
+                  "div",
+                  { class: "cloud-connections-note min-w-0 text-(length:--font-size-helper) text-secondary" },
+                  "You can change this later in Settings.",
+                ),
             m(
               Button,
               {

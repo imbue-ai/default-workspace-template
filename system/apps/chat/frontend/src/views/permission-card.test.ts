@@ -842,6 +842,7 @@ describe("the cloud-connections offer on the card", () => {
     expect(findByClass(studio, "cloud-connections-radio")?.attrs?.checked).toBe(false);
     expect(findByClass(cloud, "cloud-connections-radio")?.attrs?.checked).toBe(false);
     expect(findByClass(shown, "cloud-connections-continue")?.attrs?.disabled).toBe(true);
+    expect(textOf(findByClass(shown, "cloud-connections-note"))).toBe("You can change this later in Settings.");
   });
 
   it("is drawn for a custom service request, in the words of the account it is on", () => {
