@@ -65,8 +65,8 @@ Otherwise answer that the failure holds: the worker fixes it or reports
 The worker is asking for room to rerun. Before you free it, read
 `freeing-memory-for-an-update.md`, which says what this pass may stop and how
 much further a scheduled pass may go. Free it yourself, then reply with what
-you stopped and the free memory the workspace's memory listing reports *after*
-it.
+you stopped and the free memory the workspace's memory listing reports
+*after* it.
 Memory pressure is never a reason to narrow the gate, so never answer by
 telling the worker to skip or trim one.
 
