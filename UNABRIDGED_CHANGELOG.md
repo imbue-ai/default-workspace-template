@@ -4,6 +4,56 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-06
+
+### .agents
+
+The `datalib` skill now installs datalib v0.59.0 (from v0.58.0). The Datalib app's Library tree now holds everything: each source's data, the applets and Manage, plus Home, where a person makes folders and keeps links. A new Annotations app puts labels, stars, picks and comments on anything, and a contact's labels move into it. Accounts and the people in Slack, Discord, GitHub, Google Drive, Notion and calendars get cards under People. A Granola source mirrors meeting notes, summaries and transcripts. Images in email, chats, Notion and GitHub or GitLab bodies are saved with the copy. Each step can now reach the network only if its config entry says `network = "any"`. The app adds that line to an existing config when it starts, and `datalib-step examples --append` writes it for a new source, so an agent following the skill needs to do nothing. A workspace that already installed v0.58.0 installs v0.59.0 beside it the next time the skill runs. The first start after that upgrades the copy in place, and the app stays open meanwhile, with a line saying results may be incomplete until the upgrade ends.
+
+## 2026-12-06
+
+### .agents
+
+The `datalib` skill is no longer dark-launched: agents now use it by default, without the user naming it, for the user's history in a supported service and for apps or automations over such data that need a persistent local copy with incremental sync, search over the content, or safe rendering of its messages and documents in a page. A new "When datalib fits" section says when it is the wrong fit (a one-off look at a few items, an app that needs the service's newest state on every request, writes to the service, an unsupported source), and `fetch-process-show` checks it before planning a fetch from a supported service.
+
+A new "Reporting problems with datalib" section has agents report datalib problems through Imbue Studio's built-in problem report (`report-built-in-issues.md`, which now lists datalib as built-in code), written without any of the user's data, with security problems marked `SECURITY:` and not to be made public.
+
+The worker launcher's dirty-tree check judges untracked files by the repository's own `.gitignore` files only, so an excludes file, `.git/info/exclude` or `status.showUntrackedFiles` set from outside the repository no longer hides an uncommitted file from it; its refusal says the user's unsaved files are committed too, in a commit of their own, and that a change is never hidden from git.
+
+The lead skills (`launch-task`, `heal-creation`, `crystallize-creation`, `update-creation`) and `harden-lead.md` say the same where they say to commit before dispatching.
+
+`lead-proxy.md` says only the user's reply to the approval question approves a `final-creation` gate: an earlier go-ahead or a message about something else is never relayed to the worker as a yes, and a reply says "approved" or "the user confirmed" only when the user did.
+
+The fetch-process-show skill's guidance on measuring a metered step's cost before scaling it now lives in a reference of its own, `references/cost-gate.md`, which the skill names where the step comes up. Nothing about the guidance changed. The move brings the skill's `SKILL.md` back under the size the skill checks hold every skill to, which the datalib recommendation had taken it 161 bytes over.
+
+When a workspace's update stops because its machine's software could not be updated, the note now says "The machine's software was not changed, and it runs the version it had" in place of "The machine installed nothing". From Imbue Studio 0.11.0 a machine may install or upgrade a package its software depends on before the update of that software fails, so the old sentence could be untrue. The update-self skill's reference on a machine that did not take its update says the same.
+
+### system
+
+`data/README.md` and the data layout rule (`contracts.md` section 17) list `data/.mirrored-data/`, the local copy the Datalib app keeps of the user's data, now that the `datalib` skill is announced.
+
+The Codex-specific instructions in `.mngr/settings.toml` add a short reminder: when a workspace check refuses, commit the user's unsaved files too and never hide a change from git, and only the user's answer to a `final-creation` gate approves it.
+
+Edits the `[Unreleased]` section of the root `CHANGELOG.md` ahead of the 0.11.0 release: bullets that described the same change are merged, a commit hash the mngr pin has since moved past is dropped, and each category is ordered with related changes together. Nothing in the workspace changes.
+
+The launcher and post-launch-paths blueprints (`docs/system/blueprint/`) describe the launcher field's new send behaviour: a free-text row's text stays in the field until the shell has taken it, and a launch that failed before any app took it is asked again for up to a minute.
+
+### system/apps/chat
+
+A chat whose agent is still starting reads idle or working, not stopped. Until the workspace's agent observer has seen a new agent running, a reading that it is not running counts as no evidence for up to seven minutes after the agent was created, so the chat list, the tray and the routines runner do not see a starting chat as stopped, the chat list offers no "Restart chat" for it, and its first turn is not marked as stopped before it finished. An agent that was seen running and then stops reads stopped at once.
+
+### system/apps/system_interface
+
+A message typed into the launcher's field ("Open an app or send a message") is no longer lost when it cannot be sent. Its text now stays in the field, read-only beside a spinner, until the shell has taken it, and is cleared then; pressing Enter again meanwhile sends nothing. A send that failed before any app took it (no answer, a gateway's bare `502`, `503` or `504`, or the shell's `502` for an app that refused the connection, could not be woken, or answered `503`) is tried again for up to a minute, which carries a message typed just after a workspace's machine was started, when the desktop is drawn before the chat app is ready. After any other failure, or that minute, the toast says why and the text is still in the field to send again. Before, the field was cleared at once and a failed send left only the toast. Launch rows, shortcuts, the phone's start sheet and a page's `shell:start-with-text` are unchanged: one try, and a toast when it fails.
+
+### system/libs/app_manifest
+
+`select-tests` blanks `core.excludesFile` when it lists uncommitted changes, so an excludes file set from outside the repository (through `GIT_CONFIG_*`) no longer hides one, and its refusal says to commit the changes, the user's unsaved files in a commit of their own, rather than to remove them.
+
+### system/libs/routines
+
+A skill routine's run in a chat made for it no longer fails with "The agent stopped before it finished." when the chat app lists the new chat as stopped while its agent is still starting: a fresh chat that reads stopped is given the same 60-second start grace as one not listed yet, until it has been seen running. A chat that was running and then stops still fails the run at once, and an errored chat is not given the grace.
+
 ## 2026-12-05
 
 ### .agents

@@ -1,1 +1,0 @@
-`select-tests` blanks `core.excludesFile` when it lists uncommitted changes, so an excludes file set from outside the repository (through `GIT_CONFIG_*`) no longer hides one, and its refusal says to commit the changes, the user's unsaved files in a commit of their own, rather than to remove them.
