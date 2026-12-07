@@ -79,7 +79,7 @@ def test_without_a_fresh_complete_file_the_filesystem_figures_are_the_answer(
     if content == "stale":
         _write_diskinfo(
             diskinfo,
-            limit=_GIB,
+            limit=10 * _GIB,
             used=_GIB,
             published_at=_NOW - HOST_DISKINFO_MAX_AGE_SECONDS - 1,
         )
@@ -92,6 +92,24 @@ def test_without_a_fresh_complete_file_the_filesystem_figures_are_the_answer(
     assert space.total == shutil.disk_usage(tmp_path).total
     assert space.free == space.filesystem_free
     assert space.quota_free is None
+
+
+def test_a_stale_file_that_last_said_nearly_full_still_holds_to_the_quota(
+    tmp_path: Path,
+) -> None:
+    # A full quota stops the machine rewriting the file, which lives inside the quota.
+    diskinfo = tmp_path / ".host-diskinfo"
+    _write_diskinfo(
+        diskinfo,
+        limit=10 * _GIB,
+        used=10 * _GIB - 100 * 1024**2,
+        published_at=_NOW - 600,
+    )
+
+    space = read_disk_space(tmp_path, host_diskinfo=diskinfo, clock=lambda: _NOW)
+
+    assert space.quota_free == 100 * 1024**2
+    assert space.free <= 100 * 1024**2
 
 
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:

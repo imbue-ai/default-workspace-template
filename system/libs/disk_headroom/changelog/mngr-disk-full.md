@@ -1,3 +1,5 @@
 New `disk_headroom.full`: `is_disk_full_error` tells a write refused for lack of space (ENOSPC, or EDQUOT for a cloud machine's disk quota) apart from other failures, through any wrapping error, and `DISK_FULL_MESSAGE` is the one line the user is told about it.
 
 New `disk-ballast` command and `disk_ballast` service: keeps 256 MiB of reserved space on the data disk (`data/.state/disk_ballast/ballast.bin`, random bytes so compression cannot shrink it). When what the disk can still take drops below 64 MiB it deletes the file, handing that room back to the chats and apps while the user frees space; once more than about 1.25 GiB is free it writes the file back.
+
+`read_disk_space` keeps holding to a cloud machine's quota when its published figures go stale while they last said the quota was nearly used up (under 1 GiB left). The machine rewrites that file inside the volume the quota covers, so a full quota stops it publishing, and the full disk used to read as roomy (the filesystem's own free space) exactly when it was full.
