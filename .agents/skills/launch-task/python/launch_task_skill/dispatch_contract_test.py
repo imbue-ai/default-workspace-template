@@ -103,7 +103,7 @@ class _RecordedCall:
 @dataclass
 class _CleanResult:
     """``subprocess.CompletedProcess`` stand-in: success with empty output, which
-    launch's ``git status --porcelain`` preflight reads as a clean tree."""
+    launch's clean-tree preflight reads as a clean tree."""
 
     returncode: int = 0
     stdout: str = ""
@@ -114,8 +114,8 @@ class _CleanResult:
 class _RecordingRunner(create_worker.Runner):
     """Records every command launch would run instead of spawning ``mngr``.
 
-    The two real git probes launch makes before it creates anything are
-    answered here: ``git status --porcelain`` reads as a clean tree, and ``git
+    The real git probes launch makes before it creates anything are
+    answered here: the clean-tree check's git commands print nothing, and ``git
     rev-parse --show-toplevel`` names ``repo_root`` -- the temporary directory
     each test runs the prose in, standing in for the lead's checkout. The create
     answers with its ``created`` event, as the live CLI does, so the task message
