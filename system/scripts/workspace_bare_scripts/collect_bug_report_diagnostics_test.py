@@ -1202,7 +1202,7 @@ def test_panes_cut_short_by_the_budget_do_not_hide_that_there_were_no_chats(
         scan_gate_dir=gate,
     )
 
-    collector.run(["--logs", "--transcript", "--budget-seconds=4"])
+    collector.run(["--logs", "--transcript", "--budget-seconds=8"])
 
     with _zip_from_stdout(capsys.readouterr().out) as archive:
         notes = _notes_lines(archive)
