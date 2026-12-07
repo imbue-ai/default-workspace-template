@@ -357,6 +357,23 @@ def test_a_replaced_chat_the_app_has_not_listed_yet_is_waited_for(chat_app: Scri
     assert outcome.summary == "Done."
 
 
+def test_a_replaced_chat_listed_as_stopped_before_its_new_agent_is_up_is_waited_for(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    """A replaced chat runs on a new agent too, which the chat app may read as stopped while it starts."""
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.script(
+        "agent-1",
+        (ChatStatusWord.STOPPED, ChatStatusWord.STOPPED, ChatStatusWord.WORKING, ChatStatusWord.IDLE),
+        "Done.",
+    )
+
+    outcome, _, _ = _wake(chat_app, clock, None)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert outcome.summary == "Done."
+
+
 def test_a_chat_the_app_listed_and_then_no_longer_lists_fails_at_once(
     chat_app: ScriptedChatApp, clock: FakeClock
 ) -> None:
