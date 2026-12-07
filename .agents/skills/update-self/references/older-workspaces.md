@@ -207,9 +207,12 @@ print is unknown, not absent: it lists no apps before minds-v0.9.2, and before
 minds-v0.10.6 does not say how much free memory is left before the guard
 starts stopping processes. Before minds-v0.9.2 its free memory is always the
 container's `/proc/meminfo`, the optimistic figure: the real headroom can be
-well below it, so never take it alone as room to rerun. If the workspace has
-neither tool, there is no memory listing: only chats can be stopped
-(`run-status stop-chats --agent`); say so in the results message.
+well below it, so never take it alone as room to rerun. Before minds-v0.9.5 a
+row's memory is its processes' summed resident size, which under gVisor reads
+several times what stopping it frees: rank by it, and judge what a stop freed
+by the free memory read again. If the workspace has neither tool, there is no
+memory listing: only chats can be stopped (`run-status stop-chats --agent`);
+say so in the results message.
 
 CLEANUP: remove this section, its pointer in `freeing-memory-for-an-update.md`,
 and the earlier tool's entry in `_EARLIER_RELEASE_SCRIPTS`
