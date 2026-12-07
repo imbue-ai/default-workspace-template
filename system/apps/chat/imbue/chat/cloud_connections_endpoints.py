@@ -13,6 +13,11 @@ The offer is put to the user once, in a dialog ahead of the request's own review
 POST: the choice to connect services through Imbue Studio is kept (``ConnectorChoiceStore``), and no card of the
 workspace makes the offer again.
 
+`/api/cloud-connections` is the same choice as a setting, for a settings page outside the chat (Imbue Studio's):
+the GET reads the workspace's switch and what the user last chose, and the PUT turns the switch on or off and
+records the choice that goes with it. Neither names a chat, and the PUT restarts nothing: an agent that is running
+keeps what it started with until it next starts.
+
 Kept out of server.py like the other endpoint modules; what it needs from the router -- a chat's
 agent, restarting it, and sending it a message -- comes through the ``CloudConnectionsChatBridge``
 (``cloud_connections_bridge``) the router puts on the app state.
@@ -38,6 +43,7 @@ from loguru import logger as _loguru_logger
 from pydantic import Field
 from workspace_layout.identity import IDENTITY_HEADER
 
+from imbue.chat.agent_discovery import get_host_dir
 from imbue.chat.cloud_connections import CloudConnectionsOffer
 from imbue.chat.cloud_connections import ConnectorChoice
 from imbue.chat.cloud_connections import NO_OFFER
@@ -47,7 +53,10 @@ from imbue.chat.cloud_connections import offer_for
 from imbue.chat.cloud_connections import provider_name_of
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
+from imbue.chat.harnesses.agent_env import host_env_path_in
 from imbue.chat.harnesses.cloud_connections import CloudConnectionsError
+from imbue.chat.harnesses.cloud_connections import is_switch_on
+from imbue.chat.harnesses.cloud_connections import set_switch
 from imbue.chat.harnesses.message_display import format_cloud_connections_notice
 from imbue.chat.harnesses.registry import build_cloud_connections
 from imbue.chat.identity import forbid_unless_owner
@@ -63,6 +72,7 @@ logger = _loguru_logger
 OFFER_ROUTE: Final[str] = "/api/chats/<chat_id>/cloud-connections"
 ENABLE_ROUTE: Final[str] = "/api/chats/<chat_id>/cloud-connections/enable"
 DECLINE_ROUTE: Final[str] = "/api/chats/<chat_id>/cloud-connections/decline"
+SETTING_ROUTE: Final[str] = "/api/cloud-connections"
 _SCOPE_PARAMETER: Final[str] = "scope"
 _DOMAIN_PARAMETER: Final[str] = "domain"
 _MCP_ENDPOINT_PARAMETER: Final[str] = "mcp_endpoint"
@@ -91,6 +101,26 @@ class DeclineCloudConnectionsResponse(FrozenModel):
     """The choice the workspace now keeps."""
 
     choice: ConnectorChoice = Field(description="What is recorded as the user's choice")
+
+
+class CloudConnectionsSetting(FrozenModel):
+    """The workspace's cloud connections as a setting."""
+
+    is_enabled: bool = Field(
+        description="Whether agents load their provider account's cloud connections when they start"
+    )
+    choice: ConnectorChoice | None = Field(
+        description="What the user last chose, in the chat's dialog or here; None when they were never asked"
+    )
+    is_changeable: bool = Field(
+        description="Whether the connections can be turned on here: never in a shared workspace or on a preview"
+    )
+
+
+class SetCloudConnectionsBody(FrozenModel):
+    """Request body for PUT /api/cloud-connections."""
+
+    is_enabled: bool = Field(description="True to turn the workspace's cloud connections on, False to turn them off")
 
 
 class CloudConnectionsBridgeMissingError(RuntimeError):
@@ -267,6 +297,61 @@ def decline_offer(chat_id: str) -> Response:
     return model_response(DeclineCloudConnectionsResponse(choice=ConnectorChoice.STUDIO))
 
 
+def _setting() -> CloudConnectionsSetting:
+    """The setting as it stands. Raises ``CloudConnectionsError`` when the switch cannot be read."""
+    state = get_state()
+    return CloudConnectionsSetting(
+        is_enabled=is_switch_on(host_env_path_in(get_host_dir())),
+        choice=state.connector_choice.read(),
+        is_changeable=not state.is_secondary and not is_workspace_shared(),
+    )
+
+
+def get_setting() -> Response:
+    """GET /api/cloud-connections -- whether the workspace's agents load their accounts' cloud connections.
+
+    For a settings page: the switch, what the user last chose, and whether it can be turned on here. 403 for a
+    visitor; 500 when the switch cannot be read.
+    """
+    forbidden = forbid_unless_owner()
+    if forbidden is not None:
+        return forbidden
+    try:
+        return model_response(_setting())
+    except CloudConnectionsError as e:
+        logger.warning("Could not read the workspace's cloud connections setting: {}", e)
+        return error_response("The cloud connections setting could not be read.", 500)
+
+
+def put_setting() -> Response:
+    """PUT /api/cloud-connections -- turn the workspace's cloud connections on or off, from a settings page.
+
+    Turning them on records that the user chose their account's connectors; turning them off records that they
+    chose to connect services through Imbue Studio, so no permission card offers the connectors. Either holds for
+    every agent that starts from then on; no agent is restarted, so one that is running keeps what it started with
+    until it next starts. Answers the setting as it now stands. 403 for a visitor, and for turning them on in a
+    shared workspace; 409 on a preview; 500 when the switch cannot be written.
+    """
+    forbidden = forbid_unless_owner()
+    if forbidden is not None:
+        return forbidden
+    body = parse_request_body(SetCloudConnectionsBody)
+    state = get_state()
+    if state.is_secondary:
+        return error_response("This is a preview of the chat; change the setting in the live chat.", 409)
+    if body.is_enabled and is_workspace_shared():
+        return error_response("Cloud connections cannot be turned on in a shared workspace.", 403)
+    try:
+        set_switch(host_env_path_in(get_host_dir()), body.is_enabled)
+        state.connector_choice.write(ConnectorChoice.CLOUD if body.is_enabled else ConnectorChoice.STUDIO)
+        setting = _setting()
+    except CloudConnectionsError as e:
+        logger.warning("Could not change the workspace's cloud connections setting: {}", e)
+        return error_response("The cloud connections setting could not be changed.", 500)
+    logger.info("Turned the workspace's cloud connections {} from its settings", "on" if body.is_enabled else "off")
+    return model_response(setting)
+
+
 ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/chats/{chat_id}/cloud-connections"): RouteModels(response_model=CloudConnectionsOffer),
     ("POST", "/api/chats/{chat_id}/cloud-connections/enable"): RouteModels(
@@ -276,6 +361,10 @@ ROUTE_TABLE: Final[RouteTable] = {
     ),
     ("POST", "/api/chats/{chat_id}/cloud-connections/decline"): RouteModels(
         response_model=DeclineCloudConnectionsResponse
+    ),
+    ("GET", "/api/cloud-connections"): RouteModels(response_model=CloudConnectionsSetting),
+    ("PUT", "/api/cloud-connections"): RouteModels(
+        request_model=SetCloudConnectionsBody, response_model=CloudConnectionsSetting
     ),
 }
 
@@ -288,3 +377,5 @@ def register_routes(application: Flask) -> None:
     application.add_url_rule(OFFER_ROUTE, view_func=get_offer, methods=["GET"])
     application.add_url_rule(ENABLE_ROUTE, view_func=enable, methods=["POST"])
     application.add_url_rule(DECLINE_ROUTE, view_func=decline_offer, methods=["POST"])
+    application.add_url_rule(SETTING_ROUTE, view_func=get_setting, methods=["GET"])
+    application.add_url_rule(SETTING_ROUTE, view_func=put_setting, methods=["PUT"])

@@ -37,6 +37,7 @@ CLOUD_CONNECTIONS_ENV_VAR: Final = "ENABLE_CLAUDEAI_MCP_SERVERS"
 # The values Claude Code reads as "off".
 _DISABLING_VALUES: Final = frozenset(("0", "false", "no", "off"))
 _ENABLING_VALUE: Final = "true"
+_DISABLING_VALUE: Final = "false"
 
 
 class CloudConnector(FrozenModel):
@@ -100,6 +101,35 @@ class CloudConnections(ABC):
             rewrite_env_var(host_env_path, CLOUD_CONNECTIONS_ENV_VAR, _ENABLING_VALUE)
         except OSError as e:
             raise CloudConnectionsError(f"the switch in {host_env_path} could not be written: {e}") from e
+
+
+def is_switch_on(host_env_path: Path) -> bool:
+    """Whether the workspace's switch is on, as the host's env file holds it. Raises ``CloudConnectionsError``.
+
+    A file that does not set the variable counts as off: the workspace writes it as ``false`` when it is created,
+    and the two harnesses disagree about what an unset variable means.
+    """
+    try:
+        value = read_env_file(host_env_path).get(CLOUD_CONNECTIONS_ENV_VAR)
+    except OSError as e:
+        raise CloudConnectionsError(f"the switch in {host_env_path} could not be read: {e}") from e
+    return value is not None and value.strip().lower() not in _DISABLING_VALUES
+
+
+def set_switch(host_env_path: Path, is_on: bool) -> None:
+    """Turn the workspace's switch on or off, for every agent's next start. Raises ``CloudConnectionsError``.
+
+    A switch already set that way is left untouched, so the agents that started since it was last written keep
+    counting as they did. An agent that is running keeps what it started with either way.
+    """
+    try:
+        value = read_env_file(host_env_path).get(CLOUD_CONNECTIONS_ENV_VAR)
+        is_written_on = value is not None and value.strip().lower() not in _DISABLING_VALUES
+        if value is not None and is_written_on == is_on:
+            return
+        rewrite_env_var(host_env_path, CLOUD_CONNECTIONS_ENV_VAR, _ENABLING_VALUE if is_on else _DISABLING_VALUE)
+    except OSError as e:
+        raise CloudConnectionsError(f"the switch in {host_env_path} could not be written: {e}") from e
 
 
 def _host_env_path(agent_state_dir: Path) -> Path:

@@ -30,6 +30,11 @@ def read_env_file(env_path: Path) -> dict[str, str]:
     return parse_env_file(env_path.read_text())
 
 
+def host_env_path_in(host_dir: Path) -> Path:
+    """The env file of the host whose state is kept under ``host_dir``."""
+    return host_dir / _HOST_ENV_FILENAME
+
+
 def host_env_path_of(agent_state_dir: Path) -> Path | None:
     """The env file of the host the agent runs on, or None for an agent whose env file names no host."""
     host_dir = read_env_file(agent_state_dir / AGENT_ENV_FILENAME).get(_HOST_DIR_ENV_VAR)

@@ -1676,6 +1676,17 @@ connections, is switching agents, or is a preview, and 500 when the switch canno
 the agent will not restart; the switch is written before the restart, so a failed restart still
 takes effect on the agent's next start.
 
+The same choice is a setting, for a settings page outside the chat (Imbue Studio's).
+`GET /api/cloud-connections` answers `is_enabled` (the workspace's switch), `choice` (what the user
+last chose, `STUDIO` or `CLOUD`; null when they were never asked) and `is_changeable` (false in a
+shared workspace and on a preview, where the connections cannot be turned on).
+`PUT /api/cloud-connections` with `{"is_enabled": true}` or `{"is_enabled": false}` writes the switch
+and records the choice that goes with it, and answers the setting as it then stands. Turned off
+there, no card offers the connectors; turned on, each agent loads them from its next start. It
+restarts no agent, so a chat that is running keeps what it started with until it restarts. Both
+answer 403 to a visitor; the PUT answers 403 for turning the connections on in a shared workspace
+and 409 on a preview.
+
 ## Dictation
 
 The composer dictates (the workspace-voice-input spec in the mngr repository):

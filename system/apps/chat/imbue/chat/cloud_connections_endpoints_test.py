@@ -351,3 +351,67 @@ def test_turning_the_offer_down_is_refused_to_a_visitor_on_a_preview_and_for_an_
     preview = _client(tmp_path / "preview", monkeypatch, bridge, [], is_secondary=True)
     assert preview.post(path).status_code == 409
     assert _offer(client)["is_offered"] is True
+
+
+def _workspace_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, agent_info: AgentInfo) -> None:
+    """Make the agent's host the one the chat app itself runs on, which is the host a setting is written for."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(agent_info.agent_state_dir.parent.parent))
+
+
+def test_the_setting_turns_the_connectors_on_and_off_again_and_the_offer_follows_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From a settings page: off after the user chose Imbue Studio in the dialog, on, and off again."""
+    agent_info = _claude_agent(tmp_path, ("Gmail",))
+    bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
+    gateway_requests: list[httpx.Request] = []
+    client = _client(tmp_path, monkeypatch, bridge, gateway_requests)
+    _workspace_host(tmp_path, monkeypatch, agent_info)
+    assert client.get("/api/cloud-connections").get_json() == {
+        "is_enabled": False,
+        "choice": None,
+        "is_changeable": True,
+    }
+    client.post(f"/api/chats/{_CHAT}/cloud-connections/decline")
+    assert client.get("/api/cloud-connections").get_json()["choice"] == "STUDIO"
+
+    turned_on = client.put("/api/cloud-connections", json={"is_enabled": True})
+
+    assert turned_on.status_code == 200, turned_on.get_json()
+    assert turned_on.get_json() == {"is_enabled": True, "choice": "CLOUD", "is_changeable": True}
+    assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=true\n"
+    assert client.get("/api/cloud-connections").get_json() == turned_on.get_json()
+
+    turned_off = client.put("/api/cloud-connections", json={"is_enabled": False})
+
+    assert turned_off.get_json() == {"is_enabled": False, "choice": "STUDIO", "is_changeable": True}
+    assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
+    # Turned off here, the connectors are not offered on a card either.
+    assert _offer(client)["is_offered"] is False
+    # A setting restarts nobody and answers no permission request.
+    assert bridge.restarted == []
+    assert bridge.sent == []
+    assert [request.method for request in gateway_requests if request.method == "DELETE"] == []
+
+
+def test_the_setting_is_refused_to_a_visitor_on_a_preview_and_cannot_be_turned_on_in_a_shared_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent_info = _claude_agent(tmp_path, ("Gmail",))
+    bridge = RecordingCloudConnectionsBridge(agents_by_chat_id={_CHAT: agent_info})
+    client = _client(tmp_path, monkeypatch, bridge, [])
+    _workspace_host(tmp_path, monkeypatch, agent_info)
+    on = {"is_enabled": True}
+
+    assert client.get("/api/cloud-connections", headers={IDENTITY_HEADER: _VISITOR}).status_code == 403
+    assert client.put("/api/cloud-connections", json=on, headers={IDENTITY_HEADER: _VISITOR}).status_code == 403
+    assert client.put("/api/cloud-connections", json={}).status_code == 400
+    preview = _client(tmp_path / "preview", monkeypatch, bridge, [], is_secondary=True)
+    assert preview.put("/api/cloud-connections", json=on).status_code == 409
+    assert preview.get("/api/cloud-connections").get_json()["is_changeable"] is False
+    _share_workspace(tmp_path / "preview")
+    assert client.put("/api/cloud-connections", json=on).status_code == 403
+    assert client.get("/api/cloud-connections").get_json()["is_changeable"] is False
+    assert _switch(agent_info) == "ENABLE_CLAUDEAI_MCP_SERVERS=false\n"
+    # Turning them off is always allowed.
+    assert client.put("/api/cloud-connections", json={"is_enabled": False}).status_code == 200
