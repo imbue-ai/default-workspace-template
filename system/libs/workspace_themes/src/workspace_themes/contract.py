@@ -199,6 +199,7 @@ DESKTOP_TOKENS: Final[tuple[str, ...]] = (
     "--desk-window-shadow",
     "--desk-title-bar-surface",
     "--desk-taskbar-surface",
+    "--desk-taskbar-edge",
     "--desk-taskbar-entry-shadow",
     "--desk-taskbar-entry-radius",
     "--desk-backdrop",

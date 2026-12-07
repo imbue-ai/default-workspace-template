@@ -41,6 +41,8 @@
   --desk-window-shadow: var(--shadow-overlay);
   /* Solid, not a pane you can see the desktop through: the bar is a surface the entries sit on. */
   --desk-taskbar-surface: var(--surface-page);
+  /* The line along the bar's top, between it and the desktop. */
+  --desk-taskbar-edge: var(--border-default);
   /* A focused window's title bar, and a taskbar entry's corner: theme hooks on the system's tokens. */
   --desk-title-bar-surface: var(--surface-raised);
   --desk-taskbar-entry-radius: var(--radius-lg);
