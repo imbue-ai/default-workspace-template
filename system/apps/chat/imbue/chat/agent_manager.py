@@ -6296,6 +6296,10 @@ class AgentManager:
                 previous_agent_state = self._agents.get(agent_id)
                 if previous_agent_state is not None and previous_agent_state.is_turn_closing:
                     updates.append(to_update(agent_state.field_ref().is_turn_closing, True))
+                if previous_agent_state is not None and previous_agent_state.running_tool_call is not None:
+                    updates.append(
+                        to_update(agent_state.field_ref().running_tool_call, previous_agent_state.running_tool_call)
+                    )
                 cached_choice = self._model_choice_by_agent.get(agent_id)
                 if cached_choice is not None:
                     updates.append(to_update(agent_state.field_ref().model_choice, cached_choice))

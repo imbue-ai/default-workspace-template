@@ -5837,13 +5837,24 @@ def test_provider_snapshot_preserves_activity_state_for_tracked_agent(
     state_dir.mkdir(parents=True)
 
     # First, simulate the agent already being tracked with a live watcher
-    # whose transcript signals THINKING (a user_message with no reply).
+    # whose transcript signals TOOL_RUNNING (a call with no result yet).
     agent = _agent_details("snapshot-agent", agent_id=test_agent_id, work_dir=str(tmp_path / "work"))
     agent_manager._handle_observe_event(make_agent_state_event(agent))
-    agent_manager.update_session_events(str_id, [{"type": "user_message", "content": "go"}])
+    agent_manager.update_session_events(
+        str_id,
+        [
+            {"type": "user_message", "timestamp": "2026-12-07T10:00:00Z", "content": "go"},
+            {
+                "type": "assistant_message",
+                "timestamp": "2026-12-07T10:00:01Z",
+                "tool_calls": [{"tool_call_id": "c1", "tool_name": "Bash", "caption_label": "Running npm test"}],
+            },
+        ],
+    )
+    running_call = {"tool_call_id": "c1", "caption_label": "Running npm test"}
     with agent_manager._lock:
-        assert agent_manager._activity_state_by_agent[str_id] == ActivityState.THINKING
-        assert agent_manager._agents[str_id].activity_state == ActivityState.THINKING.value
+        assert agent_manager._activity_state_by_agent[str_id] == ActivityState.TOOL_RUNNING
+        assert agent_manager._agents[str_id].activity_state == ActivityState.TOOL_RUNNING.value
 
     # Now drain prior broadcasts so the snapshot's broadcast is the only one
     # we read.
@@ -5856,12 +5867,13 @@ def test_provider_snapshot_preserves_activity_state_for_tracked_agent(
         assert latest is not None
         agents = [chat["active_agent"] for chat in latest["chats"]]
         assert isinstance(agents, list)
-        # The broadcast must carry the cached activity_state, not None.
+        # The broadcast must carry the cached activity_state and running call, not None.
         assert agents[0]["agent_id"] == str_id
-        assert agents[0]["activity_state"] == ActivityState.THINKING.value
+        assert agents[0]["activity_state"] == ActivityState.TOOL_RUNNING.value
+        assert agents[0]["running_tool_call"] == running_call
 
         with agent_manager._lock:
-            assert agent_manager._agents[str_id].activity_state == ActivityState.THINKING.value
+            assert agent_manager._agents[str_id].activity_state == ActivityState.TOOL_RUNNING.value
     finally:
         agent_manager.stop()
 
