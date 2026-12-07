@@ -96,7 +96,6 @@ class HarnessActivityTracker(ABC):
 
     # Signals every harness caches. Declared at class level so a `build()`
     # classmethod (no __init__) can assign them with the type checker happy.
-    _has_pending_tool_use: bool
     _running_tool_call: RunningToolCall | None
     _last_event_type: str | None
     _last_event_timestamp: str | None
@@ -128,7 +127,6 @@ class HarnessActivityTracker(ABC):
         no later transcript event will close, so the backend must drop the
         cached signals explicitly.
         """
-        self._has_pending_tool_use = False
         self._running_tool_call = None
         self._last_event_type = None
         self._last_event_timestamp = None
@@ -146,6 +144,11 @@ class HarnessActivityTracker(ABC):
     def running_tool_call(self) -> RunningToolCall | None:
         """The latest call of the current turn that has no result yet, or None when there is none."""
         return self._running_tool_call
+
+    @property
+    def _has_pending_tool_use(self) -> bool:
+        """Whether the current turn has a call with no result yet."""
+        return self._running_tool_call is not None
 
     @property
     def _tail_event_at(self) -> float | None:
@@ -191,7 +194,6 @@ class HarnessActivityTracker(ABC):
             self._fold_common(event, event_at)
             self._fold_extra_event(event, event_at)
         new_running = self._latest_call_in_turn()
-        new_pending = new_running is not None
         new_last_type = self._folded_last_type
         new_extra = self._current_extra()
         if (
@@ -200,7 +202,6 @@ class HarnessActivityTracker(ABC):
             and new_extra == self._extra
         ):
             return False
-        self._has_pending_tool_use = new_pending
         self._running_tool_call = new_running
         self._last_event_type = new_last_type
         self._extra = new_extra
