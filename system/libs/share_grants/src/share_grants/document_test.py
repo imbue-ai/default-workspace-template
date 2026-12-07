@@ -5,19 +5,21 @@ from pathlib import Path
 import pytest
 
 from share_grants.document import (
+    NO_GRANTS_REVISION,
     SHARE_ENV_RELATIVE_PATH,
     SHARE_GRANTS_RELATIVE_PATH,
     SHARE_IDENTITIES_RELATIVE_PATH,
     GrantedIdentityEntry,
     GrantsEntries,
     GrantShapeRefusal,
+    GrantsMovedError,
     grant_entries,
     grant_shape_refusals,
     normalized_grants,
     read_sharing_state,
     replace_grants,
 )
-from share_grants.grants import load_grants, parse_grants
+from share_grants.grants import load_grants, parse_grants, upgrade_invites_in_file
 
 _NO_ENTRIES = grant_entries((), (), ())
 
@@ -135,7 +137,9 @@ def test_a_grants_file_that_cannot_be_read_is_reported_and_not_read_as_none(
 def test_replace_grants_writes_the_identities_and_the_grants_for_their_owner_alone(tmp_path: Path) -> None:
     grants = normalized_grants(_document(("user-1",), ("bob@example.com",), ()))
 
-    replace_grants(tmp_path, grants, {"user-1": GrantedIdentityEntry(email="erin@example.com", display_name="Erin")})
+    replace_grants(
+        tmp_path, grants, {"user-1": GrantedIdentityEntry(email="erin@example.com", display_name="Erin")}, None
+    )
 
     stored = load_grants(tmp_path / SHARE_GRANTS_RELATIVE_PATH)
     assert stored.workspace.users == {"user-1"}
@@ -150,11 +154,65 @@ def test_replace_grants_writes_the_identities_and_the_grants_for_their_owner_alo
 
 
 def test_replace_grants_replaces_the_whole_document(tmp_path: Path) -> None:
-    replace_grants(tmp_path, normalized_grants(_document(("user-1",), (), ("example.org",))), {})
+    replace_grants(tmp_path, normalized_grants(_document(("user-1",), (), ("example.org",))), {}, None)
 
-    replace_grants(tmp_path, normalized_grants(GrantsEntries(workspace=_NO_ENTRIES, services={})), {})
+    replace_grants(tmp_path, normalized_grants(GrantsEntries(workspace=_NO_ENTRIES, services={})), {}, None)
 
     stored = load_grants(tmp_path / SHARE_GRANTS_RELATIVE_PATH)
     assert stored.workspace.users == set()
     assert stored.workspace.email_domains == set()
     assert json.loads((tmp_path / SHARE_IDENTITIES_RELATIVE_PATH).read_text())["identities"] == {}
+
+
+def test_the_revision_of_the_grants_moves_with_every_writer_of_the_file(tmp_path: Path) -> None:
+    assert read_sharing_state(tmp_path).grants_revision == NO_GRANTS_REVISION
+    written = replace_grants(tmp_path, normalized_grants(_document((), ("bob@example.com",), ())), {}, None)
+    after_the_save = read_sharing_state(tmp_path).grants_revision
+
+    # The share gateway turns the invited address into the account that arrived with it.
+    assert upgrade_invites_in_file(tmp_path / SHARE_GRANTS_RELATIVE_PATH, "bob@example.com", "user-bob") is True
+    after_the_upgrade = read_sharing_state(tmp_path).grants_revision
+
+    assert written == after_the_save != NO_GRANTS_REVISION
+    assert after_the_upgrade not in (after_the_save, NO_GRANTS_REVISION)
+
+
+def test_a_save_built_on_the_revision_the_file_holds_is_written(tmp_path: Path) -> None:
+    first = replace_grants(tmp_path, normalized_grants(_document(("user-1",), (), ())), {}, NO_GRANTS_REVISION)
+
+    second = replace_grants(tmp_path, normalized_grants(_document(("user-1", "user-2"), (), ())), {}, first)
+
+    assert load_grants(tmp_path / SHARE_GRANTS_RELATIVE_PATH).workspace.users == {"user-1", "user-2"}
+    assert second == read_sharing_state(tmp_path).grants_revision != first
+
+
+def test_a_save_built_on_a_revision_the_file_moved_from_is_refused_and_writes_nothing(tmp_path: Path) -> None:
+    read_by_a_client = replace_grants(tmp_path, normalized_grants(_document((), ("bob@example.com",), ())), {}, None)
+    upgrade_invites_in_file(tmp_path / SHARE_GRANTS_RELATIVE_PATH, "bob@example.com", "user-bob")
+    stored_text = (tmp_path / SHARE_GRANTS_RELATIVE_PATH).read_text()
+
+    with pytest.raises(GrantsMovedError) as refusal:
+        replace_grants(
+            tmp_path,
+            normalized_grants(_document((), ("bob@example.com", "carol@example.com"), ())),
+            {"user-carol": GrantedIdentityEntry(email="carol@example.com", display_name="Carol")},
+            read_by_a_client,
+        )
+
+    assert (tmp_path / SHARE_GRANTS_RELATIVE_PATH).read_text() == stored_text
+    assert not (tmp_path / SHARE_IDENTITIES_RELATIVE_PATH).exists() or "user-carol" not in (
+        tmp_path / SHARE_IDENTITIES_RELATIVE_PATH
+    ).read_text()
+    stored = refusal.value.state
+    assert stored.grants is not None
+    assert (stored.grants.workspace.users, stored.grants.workspace.emails) == ({"user-bob"}, set())
+    assert stored.grants_revision == read_sharing_state(tmp_path).grants_revision
+
+
+def test_a_first_save_built_on_no_grants_is_refused_once_another_writer_made_the_file(tmp_path: Path) -> None:
+    replace_grants(tmp_path, normalized_grants(_document(("user-1",), (), ())), {}, None)
+
+    with pytest.raises(GrantsMovedError):
+        replace_grants(tmp_path, normalized_grants(_document(("user-2",), (), ())), {}, NO_GRANTS_REVISION)
+
+    assert load_grants(tmp_path / SHARE_GRANTS_RELATIVE_PATH).workspace.users == {"user-1"}

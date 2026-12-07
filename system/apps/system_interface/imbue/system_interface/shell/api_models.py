@@ -67,9 +67,17 @@ class OwnerLayoutView(DesktopLayoutView):
     )
 
 
-class ClientArrivalResponse(FrozenModel):
-    """What a client's arrival answers: the desktop it lands on, and the desktop made or replaced for it."""
+class BrowserClientResponse(FrozenModel):
+    """Which client a browser is for the requester."""
 
+    client_id: str = Field(description="The client the browser is for the requester")
+
+
+class ClientArrivalResponse(FrozenModel):
+    """What a browser's arrival answers: the client it is for the requester, the desktop that client lands on, and
+    the desktop made or replaced for it."""
+
+    client_id: str = Field(description="The client the browser is for the requester")
     desktop_id: str | None = Field(description="The desktop the client lands on; null when there is none yet")
     created_desktop: DesktopView | None = Field(description="The desktop made for the arrival, when one was")
     replaced_desktop_name: str | None = Field(description="The name of the desktop the arrival replaced, if any")

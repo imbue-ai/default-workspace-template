@@ -903,25 +903,42 @@ def _worktree_is_clean(runner: Runner) -> bool:
     The worker is created from the lead's committed HEAD (``mngr create``
     branches from the current commit and defaults to ``--ensure-clean``), so any
     uncommitted change in the lead's tree is invisible to the worker *and* makes
-    the subsequent ``mngr create`` abort outright. We check up front through the
-    same ``git status --porcelain`` mngr uses, so a dirty tree surfaces as an
-    actionable message rather than an opaque ``CalledProcessError``.
+    the subsequent ``mngr create`` abort outright. We check up front, so a dirty
+    tree surfaces as an actionable message rather than an opaque
+    ``CalledProcessError``.
+
+    Untracked files are judged by the repository's own ``.gitignore`` files
+    only. ``git status`` also honours ``core.excludesFile`` (which
+    ``GIT_CONFIG_*`` or ``-c`` can set for a single command),
+    ``.git/info/exclude`` and ``status.showUntrackedFiles``, so any of them
+    could make a file the user left unsaved disappear from the check;
+    ``ls-files --exclude-per-directory`` reads none of them. The ``:/``
+    pathspec covers the whole repository from any working directory.
 
     Returns ``True`` (clean -- proceed) when git reports no changes, and also
-    when the command fails (not a git repo, or git unavailable): there is
+    when a command fails (not a git repo, or git unavailable): there is
     nothing for us to gate on, and if ``mngr create`` later needs a repo it
-    surfaces its own error. Any porcelain output -- including untracked files,
-    which mngr also treats as dirty -- means dirty.
+    surfaces its own error. Any tracked change or untracked path means dirty.
     """
-    result = runner.run(
-        ["git", "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if getattr(result, "returncode", 0) != 0:
-        return True
-    return not (getattr(result, "stdout", "") or "").strip()
+    for argv in (
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        [
+            "git",
+            "ls-files",
+            "--others",
+            "--exclude-per-directory=.gitignore",
+            "--directory",
+            "--no-empty-directory",
+            "--",
+            ":/",
+        ],
+    ):
+        result = runner.run(argv, capture_output=True, text=True, check=False)
+        if getattr(result, "returncode", 0) != 0:
+            return True
+        if (getattr(result, "stdout", "") or "").strip():
+            return False
+    return True
 
 
 def launch(
@@ -1063,7 +1080,10 @@ def launch(
             "tip (this checkout's HEAD, or the branch `--branch` names), so "
             "uncommitted changes never reach it (and `mngr create` refuses a "
             "dirty tree). Commit your changes -- do NOT stash (stashed work "
-            "gets lost during multi-agent coordination) -- then relaunch.",
+            "gets lost during multi-agent coordination) -- then relaunch. "
+            "Files the user left unsaved are committed too, unchanged and in a "
+            "commit of their own, which keeps them exactly as they are. Never "
+            "hide a change from git to get past this check.",
             file=sys.stderr,
         )
         return 2
@@ -1644,7 +1664,7 @@ def await_report(
 
     Returns 0 after writing the report contents to ``out`` (default stdout);
     returns ``_AWAIT_TIMEOUT_RC`` if the deadline passes first, leaving a note
-    on stderr so the caller diagnoses worker liveness per lead-proxy.md rather
+    on stderr so the caller diagnoses worker liveness per lead-proxy/liveness.md rather
     than treating the timeout as a terminal failure.
 
     A collected report is *consumed*, not just printed: it is moved into
@@ -1763,7 +1783,7 @@ def await_report(
             print(
                 f"create_worker: timed out after {timeout_seconds:g}s waiting for "
                 f"{report_path}; the worker may still be alive -- diagnose liveness "
-                f"per lead-proxy.md before invoking the failure flow",
+                f"per lead-proxy/liveness.md before invoking the failure flow",
                 file=sys.stderr,
             )
             return _AWAIT_TIMEOUT_RC

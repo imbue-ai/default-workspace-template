@@ -526,11 +526,14 @@ def test_a_scripts_browser_session_ends_with_its_block_and_a_killed_scripts_sess
 
     killed: subprocess.Popen[bytes] | None = None
     try:
+        # The scripts run in tmp_path because playwright-cli writes each attach's page snapshot under its working
+        # directory, in `.playwright-cli/`.
         for mode, expected_exit in (("finish", 0), ("raise", 1)):
             name_file = tmp_path / f"{mode}.name"
             completed = subprocess.run(
                 [sys.executable, str(_DRIVEN_BROWSER_SCRIPT), mode, str(name_file)],
                 env=environment,
+                cwd=tmp_path,
                 capture_output=True,
                 text=True,
                 timeout=180,
@@ -543,7 +546,7 @@ def test_a_scripts_browser_session_ends_with_its_block_and_a_killed_scripts_sess
             assert wait_until(lambda name=session_name: name not in live_session_names(), 10.0), mode
         orphan_file = tmp_path / "hang.name"
         killed = subprocess.Popen(
-            [sys.executable, str(_DRIVEN_BROWSER_SCRIPT), "hang", str(orphan_file)], env=environment
+            [sys.executable, str(_DRIVEN_BROWSER_SCRIPT), "hang", str(orphan_file)], env=environment, cwd=tmp_path
         )
         assert wait_until(lambda: orphan_file.exists() and orphan_file.read_text() in live_session_names(), 60.0)
         orphan_name = orphan_file.read_text()
