@@ -12,6 +12,7 @@ worker in `worker/older-workspaces.md`.
 ## Contents
 
 - What must stay stable
+- What travels with the skill, and what is asked of the workspace's tree
 - What can go as the floor rises
 - The scheduled entry: a pinned target and ceiling
 - What the apply must tolerate

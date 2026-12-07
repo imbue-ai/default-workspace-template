@@ -42,17 +42,14 @@ only what they approve (the `free-workspace-memory` skill).
 ## Read the memory the guard acts on, not the container's
 
 ```bash
-if [ -f system/services/oom_priority/bin/workspace_memory.py ]; then
-    python3 system/services/oom_priority/bin/workspace_memory.py list --stoppable
-elif [ -f system/services/oom_priority/bin/memory_candidates.py ]; then
-    python3 system/services/oom_priority/bin/memory_candidates.py
-else
-    echo "This workspace's version has no memory listing."
-fi
+python3 system/services/oom_priority/bin/workspace_memory.py list --stoppable
 ```
 
-This is the workspace's own memory tool, whichever one its version has, never the target
-release's: the tool reads what the running workspace wrote. Its first line is the free memory
+If the workspace has no `system/services/oom_priority/bin/workspace_memory.py`, list them as
+`older-workspaces.md` ("A workspace without `workspace_memory.py`") says instead.
+
+This is the workspace's own memory tool, never the target release's: the tool reads what the
+running workspace wrote. Its first line is the free memory
 **earlyoom decides on**: the headroom file the workspace publishes for `--host-meminfo` while it is
 fresh, else `/proc/meminfo`, and it names which it read. Under a memory cap those two disagree, and
 the container's own `/proc/meminfo` is the optimistic one -- it has read three times the real
@@ -71,10 +68,6 @@ with `--force` because stopping it interrupts work in progress. A row has its KI
 takes, and its memory: roughly what stopping it frees. A line starting `unknown:` means rows of that kind may be missing, and a `note:` line says
 why. Unknown is not "nothing there", but stop only what is listed. Read the free memory again after
 each round.
-
-On a workspace whose version has no `workspace_memory.py` the command runs one of its other
-branches, which print less: read `older-workspaces.md` ("A workspace without
-`workspace_memory.py`").
 
 ## How far a scheduled pass may go
 
@@ -119,8 +112,8 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
     run-status stop-apps <program> <program> ...
 ```
 
-The programs are the NAME of the listing's `app` rows (the earlier tool's `PROGRAM`). Do **not**
-quit an app through the shell, which closes its windows.
+The programs are the NAME of the listing's `app` rows. Do **not** quit an app through the shell,
+which closes its windows.
 
 A stopped program leaves its windows where they are. The shell parks the app's port and answers that
 window "Starting <app>" if its page reloads -- and that connection wakes the app again

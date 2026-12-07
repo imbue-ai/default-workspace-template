@@ -195,19 +195,21 @@ desktop-app fallback in `update_target.py` that carries the same CLEANUP.
 
 ## A workspace without `workspace_memory.py`
 
-`freeing-memory-for-an-update.md` lists what can be stopped with the
-workspace's own memory tool. A workspace whose version has only the earlier
-tool, `memory_candidates.py`, gets the same things laid out by kind. An app is
-stopped by its `PROGRAM`, and `AUTO-STOP` `no` is an app that keeps running
-with no window. What it does not print is unknown, not absent: it lists no
-apps before minds-v0.9.2, and before minds-v0.10.6 does not say how much free
-memory is left before the guard starts stopping processes. With no memory
-listing at all, only chats can be stopped (`run-status stop-chats --agent`);
+List what can be stopped with the earlier tool instead:
+
+```bash
+python3 /home/user/workspace/system/services/oom_priority/bin/memory_candidates.py
+```
+
+It lays out the same things by kind. An app is stopped by its `PROGRAM`, and
+`AUTO-STOP` `no` is an app that keeps running with no window. What it does not
+print is unknown, not absent: it lists no apps before minds-v0.9.2, and before
+minds-v0.10.6 does not say how much free memory is left before the guard
+starts stopping processes. If the workspace has neither tool, there is no
+memory listing: only chats can be stopped (`run-status stop-chats --agent`);
 say so in the results message.
 
-CLEANUP: remove this section, the `memory_candidates.py` and no-listing
-branches of the listing command in `freeing-memory-for-an-update.md` with its
-pointer here and its mention of the earlier tool's `PROGRAM`, and
-`memory_candidates.py` from `_EARLIER_RELEASE_SCRIPTS` in
-`system/test_python_launch_rules.py`, once the floor reaches the first release
-that ships `workspace_memory.py`.
+CLEANUP: remove this section, its pointer in `freeing-memory-for-an-update.md`,
+and the earlier tool's entry in `_EARLIER_RELEASE_SCRIPTS`
+(`system/test_python_launch_rules.py`), once the floor reaches the first
+release that ships `workspace_memory.py`.
