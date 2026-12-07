@@ -326,6 +326,10 @@ def test_the_connector_choice_is_kept_across_restarts_and_an_unreadable_file_is_
 
     assert store.read() == ConnectorChoice.STUDIO
     assert ConnectorChoiceStore(path=path).read() == ConnectorChoice.STUDIO
+    # Forgotten, it is no choice again, and stays so.
+    store.write(None)
+    assert store.read() is None
+    assert not path.exists()
     path.write_text('{"choice": "something else"}')
     assert ConnectorChoiceStore(path=path).read() is None
     assert ConnectorChoiceStore().read() is None

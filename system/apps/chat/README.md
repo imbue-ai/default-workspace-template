@@ -1657,9 +1657,10 @@ Continue button, neither chosen for the user. Closing it without answering answe
 
 - "Re-connect through Studio" (marked as recommended) is
   `POST /api/chats/<chat-id>/cloud-connections/decline`: the choice is kept in the chat app's data
-  directory (`cloud_connections_choice.json`), no card of the workspace is offered the connectors
-  again, and the dialog goes on to the request's own review. The route answers 403 to a visitor,
-  404 for an unknown chat and 409 on a preview.
+  directory (`cloud_connections_choice.json`), the workspace's switch is turned off if another chat
+  had turned it on, no card of the workspace is offered the connectors again, and the dialog goes on
+  to the request's own review. The route answers 403 to a visitor, 404 for an unknown chat, 409 on a
+  preview, and 500 when the switch cannot be written.
 - "Use existing Claude connectors" is
   `POST /api/chats/<chat-id>/cloud-connections/enable` with the request's id. That turns the
 workspace's switch on (for every agent that starts from then on: new chats, restarted ones, and
@@ -1677,15 +1678,17 @@ the agent will not restart; the switch is written before the restart, so a faile
 takes effect on the agent's next start.
 
 The same choice is a setting, for a settings page outside the chat (Imbue Studio's).
-`GET /api/cloud-connections` answers `is_enabled` (the workspace's switch), `choice` (what the user
-last chose, `STUDIO` or `CLOUD`; null when they were never asked) and `is_changeable` (false in a
-shared workspace and on a preview, where the connections cannot be turned on).
-`PUT /api/cloud-connections` with `{"is_enabled": true}` or `{"is_enabled": false}` writes the switch
-and records the choice that goes with it, and answers the setting as it then stands. Turned off
-there, no card offers the connectors; turned on, each agent loads them from its next start. It
-restarts no agent, so a chat that is running keeps what it started with until it restarts. Both
-answer 403 to a visitor; the PUT answers 403 for turning the connections on in a shared workspace
-and 409 on a preview.
+`GET /api/cloud-connections` answers `choice` and `is_changeable`. `choice` is one value read off
+the switch and the kept choice together, the switch deciding: `CLOUD` when the switch is on (agents
+load their account's connections as they start), `STUDIO` when it is off and the user chose so, and
+null when it is off and they have yet to be asked. `is_changeable` is false in a shared workspace
+and on a preview, where `CLOUD` cannot be chosen. `PUT /api/cloud-connections` with
+`{"choice": "CLOUD"}`, `{"choice": "STUDIO"}` or `{"choice": null}` writes the switch and the kept
+choice to match, and answers the setting as it then stands: `STUDIO` turns the connections off and
+no card offers them, and null turns them off and forgets the choice, so the next card for a
+connected service asks again. It restarts no agent, so a chat that is running keeps what it started
+with until it restarts. Both answer 403 to a visitor; the PUT answers 403 for `CLOUD` in a shared
+workspace and 409 on a preview.
 
 ## Dictation
 
