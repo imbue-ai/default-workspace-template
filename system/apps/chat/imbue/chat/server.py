@@ -89,6 +89,7 @@ from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import agent_tmux_session_name
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_discovery import start_agent
+from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
@@ -137,6 +138,7 @@ from imbue.chat.documents import inject_primary_agent_id_meta_tag
 from imbue.chat.documents import inject_terminal_label_meta_tag
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
+from imbue.chat.file_serving import serve_image_bytes
 from imbue.chat.file_serving import try_serve_file
 from imbue.chat.first_boot_welcome import OWES_WELCOME_CHAT_RELATIVE_PATH
 from imbue.chat.first_boot_welcome import hand_over_to_first_chat
@@ -370,6 +372,24 @@ def _get_event_detail(chat_id: str, event_id: str) -> Response:
     return json_response({"event_id": event_id, **detail})
 
 
+def _get_event_image(chat_id: str, event_id: str, index: int) -> Response:
+    """Image ``index`` of a tool result's output: what a result's ``image_count`` counts.
+
+    Re-read from the harness's own transcript like the detail read; ``?download`` sends it as
+    an attachment (the lightbox's Download).
+    """
+    transcript = _chat_transcript(chat_id)
+    if transcript is None:
+        return _chat_not_found_response(chat_id)
+    image = transcript.get_event_image(event_id, index)
+    if image is None:
+        return error_response(f"Image {index} of event '{event_id}' is not available", 404)
+    extension = image.media_type.removeprefix("image/").replace("jpeg", "jpg")
+    return serve_image_bytes(
+        image.data, image.media_type, f"image-{index + 1}.{extension}", is_download="download" in request.args
+    )
+
+
 def _segment_reader(state: ChatAppState, segment: ChatSegmentInfo) -> TranscriptReader:
     """The reader of one segment: the active agent's watcher, or an archived agent's loader."""
     if segment.is_active:
@@ -474,10 +494,13 @@ def _get_events(chat_id: str) -> Response:
     # first returned event. Together they place the loaded window in the whole
     # conversation, so the client sizes the scrollbar for the full length and
     # derives whether more history exists above (offset > 0) and below
-    # (offset + len < total) -- no separate has_more flag needed.
+    # (offset + len < total) -- no separate has_more flag needed. `history_missing` says part of
+    # the chat's history was deleted, so the page can say so rather than show less without a word.
     total = transcript.get_total_event_count()
     offset = transcript.get_event_offset(events[0]["event_id"]) if events else total
-    return json_response({"events": events, "offset": offset, "total": total})
+    return json_response(
+        {"events": events, "offset": offset, "total": total, "history_missing": transcript.is_history_missing()}
+    )
 
 
 def _stream_filtered_events(
@@ -595,9 +618,9 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent`` returns once mngr has launched the
-# session WITHOUT awaiting the daemon handshake (codex readiness is only awaited on
-# create), so the daemon needs a few more seconds before the session can connect.
+# A NOT_READY send's revive retries. ``start_agent_for_send`` waits for codex's daemon only when it
+# starts the agent; for one that already reads as running it returns at once, so the daemon may
+# still be coming up when the retries begin.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
 
 
@@ -618,15 +641,15 @@ def _revive_and_retry_send(
     The file-session harnesses auto-start a STOPPED agent inside mngr's own send
     (``is_start_desired``) -- "sending the agent a message revives it". A live-connection
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
-    supplies the same behavior at the endpoint: start the agent through the exact path the
-    start endpoint and terminal-open use (a no-op when it is already running), then retry
-    while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
-    the deadline keeps the honest NOT_READY -> 503, a send Stop took back meanwhile is
-    WITHDRAWN, and a ``SendFailedError`` from a retry propagates to the caller's handler like
-    a first-attempt one.
+    supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
+    before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
+    in its session, a no-op when it is already running), then retry while the agent comes up.
+    Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
+    NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
+    from a retry propagates to the caller's handler like a first-attempt one.
     """
     try:
-        start_agent(agent_info.name)
+        start_agent_for_send(agent_info.name)
     except MngrError as e:
         logger.warning("Could not revive agent {} for a send: {}", agent_info.name, e)
         return SendOutcome.NOT_READY
@@ -660,13 +683,14 @@ def _wait_until_agent_accepts_input(
 
     Waiting here rather than inside mngr's send is what lets Stop withdraw the message: until the
     harness accepts input nothing has reached the agent. Only a harness with a ready marker is
-    waited for; one without (codex) reports NOT_READY from its send at once, and its revive retries
-    are where Stop reaches it. A start that fails is left to the send, which reports the failure
-    the way it always has.
+    waited for here. One without (codex) is waited for by its start, which returns once its daemon
+    takes connections; a codex send that still finds the daemon unreachable reports NOT_READY at
+    once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
+    which reports the failure the way it always has.
     """
     if is_lifecycle_dead(agent_info.state):
         try:
-            start_agent(agent_info.name)
+            start_agent_for_send(agent_info.name)
         except MngrError as e:
             logger.warning("Could not start agent {} ahead of a send: {}", agent_info.name, e)
             return
@@ -819,6 +843,8 @@ def _deliver_message(
         # which would let the stopped-chat release drop the watcher of the chat it revived.
         if outcome.is_delivered and is_revived_by_send:
             agent_manager.note_agent_alive(agent_info.id)
+        if outcome.is_delivered:
+            agent_manager.clear_interrupted(agent_info.id)
     if outcome.is_delivered and compact_handling is ComposerCompactHandling.FORWARDED_TO_HARNESS:
         agent_manager.note_compaction_requested(agent_info.id, CompactionCause.MANUAL, requested_at)
     return outcome
@@ -3105,10 +3131,11 @@ def _stop_chat(chat_id: str) -> Response:
 
 
 def _start_chat(chat_id: str) -> Response:
-    """Ensure a chat's agent is running so its terminal session is attachable (the chat's terminal back face calls this).
+    """Ensure a chat's agent is running, for the terminal back face and the composer's warm-up of a stopped chat.
 
-    The same in-process mngr start path a send uses, so opening the terminal and messaging the
-    agent succeed or fail together; a no-op for an already-running agent.
+    mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
+    lingering session as it is, so the terminal can still show it. A send relaunches a DONE agent instead,
+    which means the warm-up starts nothing for one.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
@@ -3390,6 +3417,7 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("stop", _stop_chat, ("POST",)),
     ("events", _get_events, ("GET",)),
     ("events/<event_id>/detail", _get_event_detail, ("GET",)),
+    ("events/<event_id>/images/<int:index>", _get_event_image, ("GET",)),
     ("stream", _stream_events, ("GET",)),
     ("message", _send_message_endpoint, ("POST",)),
     ("presence", _presence_endpoint, ("POST",)),
@@ -3502,6 +3530,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/chats/{chat_id}/events"): SchemalessRoute(reason=_LOOSE_EVENTS_REASON),
     ("GET", "/api/chats/{chat_id}/events/{event_id}/detail"): SchemalessRoute(
         reason="One event's deferred payloads (tool input, tool output, thinking), shaped by the harness"
+    ),
+    ("GET", "/api/chats/{chat_id}/events/{event_id}/images/{index}"): SchemalessRoute(
+        reason="One image of a tool result's output, as image bytes"
     ),
     ("GET", "/api/chats/{chat_id}/stream"): SchemalessRoute(reason="A server-sent event stream of the chat's events"),
     ("POST", "/api/chats/{chat_id}/message"): RouteModels(

@@ -1,6 +1,7 @@
 /** The overlays over the stage: installing, starting, connecting, stopped (with Start), and the agent dim, which
  *  also names a page the human asked to open while the agent drives (spec section 4.2): Take control opens it,
- *  Cancel drops it, offered to the sessions the service lets drop it. */
+ *  Cancel drops it, offered to the sessions the service lets drop it. A picture that was shown and then dropped
+ *  (the stream's ``reconnecting``) keeps its last frame in view with no overlay: the strip says what is happening. */
 
 import type { ControlDocument, NekoSessionAnswer, ScreenStateDocument } from "./state";
 import { isOwnSessionController } from "./state";
@@ -71,7 +72,8 @@ export class Overlays {
         this.show("The screen was stopped", state.stop_reason ?? "", true);
         break;
       case "running":
-        if (streamStatus === "connected" || streamStatus === "screencast") this.element.hidden = true;
+        if (streamStatus === "connected" || streamStatus === "reconnecting" || streamStatus === "screencast")
+          this.element.hidden = true;
         else if (streamStatus === "failed") this.show("The stream could not connect", "", false);
         else if (hasSession) this.show("Connecting to the screen", "", false);
         else if (signInError !== null)

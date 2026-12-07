@@ -34,8 +34,7 @@ def _string_schema(cls: type) -> CoreSchema:
 
 
 class ClientId(NonEmptyStr):
-    """One connected browser context, as its stored id names it: the uuid the browser keeps in local storage
-    (desktop contracts.md section 1)."""
+    """One person's view of the workspace in one browser context (desktop contracts.md section 1)."""
 
     def __new__(cls, value: str) -> Self:
         if not FILENAME_SAFE_PATTERN.fullmatch(value):
