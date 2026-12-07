@@ -15,6 +15,14 @@ The script starts at the message that arrived with the context block that sent y
 Paths A and C end with your first reply.
 Path B runs over the next few messages, and this file says where it ends.
 
+The sections:
+
+- The start: which path the first message picks.
+- Every scripted reply: the rules all three paths follow.
+- Path A: "Describe what you want to make"
+- Path B: "Get ideas for what to make"
+- Path C: "See what Studio can do"
+
 ## The start
 
 Compare that first message, trimmed, with the suggestions:
@@ -174,13 +182,84 @@ Then reply with exactly this message:
 ```
 Sure! Here is a list of some of the features in Studio:
 
-- **Apps**: describe what you need and I'll build it. Each app opens as a window here and works on your phone too.
-- **Your data**: connect Gmail, Slack, Notion, files on your computer, and hundreds of other services. Your logins stay secure.
-- **Routines**: have me do something on a schedule, like a summary of your inbox every morning.
-- **Parallel work**: start as many chats as you like, and hand long tasks to background agents.
-- **Sharing**: share the whole workspace, or a single app, with your team, friends, or family.
-- **Any AI**: use the provider you prefer, and switch between them, even in the middle of a chat.
-- **Yours to change**: everything here can be customized, from the apps to the desktop itself, and it is backed up automatically.
+# Features of Imbue Studio
+
+## The easiest-to-use AI
+
+**Mobile, web, and desktop**: access your entire workspace from your phone or any browser
+
+**Simple secure sharing**: share any app (or your whole workspace) with anyone--without exposing yourself to cyber attackers.
+    You control who has access--no public sharing that could accidentally expose your data.
+
+**24/7 remote agents**: your AI agents and apps are always accessible
+    No more keeping your laptop open or waiting for some task to finish before you can close it
+    This lets your agents react to data and events at all hours of the day
+
+**Batteries-included**: comes pre-configured with skills, templates, apps, and everything you might need.
+    No more spending hours configuring or logging in or messing around--just get straight to work.
+
+**Self-explaining AI**: ask any question to your chat--it understands its own capabilities, and will happily explain how to do anything you want
+
+## The most powerful AI
+
+**More connectors than every other product**: if you can access the data, so can Studio
+    We include every connection method that other products enable, along with other ways of connecting that are practically guaranteed to work with *anything*
+    We believe that your data should be **yours**--and that means being able to use it however you want in Studio
+
+**Use _any_ AI provider--without being locked in**: closed, open, local, Chinese... use whatever models you want.
+    Use any subscriptions or API keys, or a mix of both, and switch whenever you want--even mid conversation!
+
+**AI tuned for *personal* software**: we've spent years honing Studio to be great at building *personal* software
+    Most AI is built for enterprises
+    We make AI work for **you**
+    We believe that AI should "just work"--no software engineering required, and no complex systems to maintain
+
+**Zero-effort AI maintenance**: your agent keeps everything working for you
+    As soon as you build your first app that you keep using, you'll find that it's a lot of work to *keep* it running--security updates, backups, crashes, etc
+    Imbue Studio takes care of all of that for you--the agent is responsible for (and capable of) keeping your apps updated and running without any effort from you
+
+**Benefit from the largest community of personal software creators**: Studio is constantly being updated and improved by everyone who uses it.
+    Join a community of people who build and share their skills, interfaces, and best practices so that everyone benefits--not just some greedy company.
+
+## The most trustworthy AI
+
+**Secure by default**: all workspaces start with **zero** access.
+    Explicitly grant only what you're comfortable with.
+    One-click authorization for exactly what you need.
+    Automatic filtering of requests to minimize private data leaks and attacks.
+    Automatic updates of workspaces and clients to fix security vulnerabilities.
+    Our goal is to default to ZDR (Zero Data Retention) providers as well (they're already available--use a properly configured OpenRouter key)
+
+**Automatic backups**: never lose your work
+    All of your data in workspaces is backed up with encrypted backups that only you can access.
+    Even if your cloud computer is nuked from orbit, you can seamlessly restore it anywhere else and keep working.
+
+**Encrypted everything**: backups, traffic, data at rest--we encrypt everything we can
+
+**Zero trust mode**: run Studio without trusting Imbue or your AI provider
+    Run either fully federated on your own enterprise's compute, or run locally on your own personal compute.
+    You don't need to trust Imbue at all--all of our code for using locally or with 3rd party clouds is open source and auditable.
+    Contact us for details on how to do this!
+
+**SOC2, HIPAA, etc**: coming soon!
+
+# Imbue makes Honest Software
+
+100% of our software is either:
+A) fully open for you (or your agent) to audit
+B) not required for you to use our product
+
+We strive to create **honest software**.
+
+We believe that you should always have full control over your technology.
+
+If you don't want to use any of our services, it is--and always will be--completely possible to use Imbue Studio without any Imbue Account at all.
+
+Our paid tiers will always be about treating your data and privacy with the utmost respect.
+
+We strive to make our free tiers very clear about what data (if any) you are contributing in exchange for that free usage.
+
+# How to learn more
 
 Feel free to ask me for more details about any of them!
 
