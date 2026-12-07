@@ -1,0 +1,1 @@
+A Codex chat agent that stops to ask the user something because a skill told it to gives the reason in the user's terms. It does not name, link or quote the skill file behind the stop, which Codex's own instructions otherwise have it do.
