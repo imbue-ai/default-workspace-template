@@ -505,7 +505,8 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
             atMs: row.lastActiveMs,
             format: shortAge,
             tooltipLead: "Last message",
-            class: "chat-rail-age flex-none text-(length:--font-size-helper) font-normal text-faint tabular-nums",
+            class:
+              "chat-rail-age flex-none text-(length:--font-size-helper) font-normal text-faint tabular-nums group-hover:hidden",
           }),
       attrs.isTouch ? rowKebab(row) : [renamePencil(row), hoverKebab(row)],
     ],

@@ -160,6 +160,7 @@ describe("ChatRail last-message age", () => {
     expect(ageOf("agent-recent")?.textContent).toBe("23h");
     expect(ageOf("agent-old")?.textContent).toBe("3d");
     expect(ageOf("agent-never")).toBeNull();
+    expect(ageOf("agent-old")?.className).toContain("group-hover:hidden");
     const titleThenAge = [...(rail.querySelector('[data-chat-id="agent-old"]')?.children ?? [])].map(
       (child) => child.className.split(" ")[0],
     );
