@@ -201,6 +201,24 @@ describe("labelForActivityState — TOOL_RUNNING caption", () => {
   it("falls back to 'Running tool…' when no pending tool call is visible yet (timing race)", () => {
     expect(labelForActivityState("TOOL_RUNNING", [userMsg("2026-04-28T01:00:00Z")])).toBe("Running tool…");
   });
+
+  it("never captions a call an earlier turn left unanswered", () => {
+    const abandoned = toolUse(
+      "2026-12-02T21:32:02Z",
+      "Bash",
+      "tc-abandoned",
+      '{"command":"sed -n 1,80p notes.txt"}',
+      "Running Read the release notes",
+    );
+    const events = [
+      userMsg("2026-12-02T21:31:00Z"),
+      abandoned,
+      userMsg("2026-12-03T23:40:00Z"),
+      toolUse("2026-12-03T23:40:05Z", "Read", "tc-done", '{"file_path":"a.ts"}', "Reading a.ts"),
+      toolResult("2026-12-03T23:40:06Z", "tc-done"),
+    ];
+    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Running tool…");
+  });
 });
 
 describe("wakeUpSpinnerDeadline — the beat between the verdict and the agent", () => {

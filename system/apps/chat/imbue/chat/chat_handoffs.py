@@ -56,11 +56,10 @@ from imbue.chat.chat_records import ChatRecordError
 from imbue.chat.chat_records import is_seed_entry
 from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import agent_switch_event
-from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
-from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_LABEL
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
+from imbue.chat.harnesses.message_display import is_genuine_user_turn
 from imbue.chat.harnesses.room.transcript import render_transcript
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session_watcher import TranscriptReader
@@ -287,26 +286,6 @@ def _table_cell(text: str) -> str:
 def summary_request_message(path: Path) -> str:
     """The slash command that asks the retiring agent for its summary (the ``handoff-summary`` skill)."""
     return f"{HANDOFF_SUMMARY_COMMAND} {path}"
-
-
-@pure
-def is_genuine_user_turn(event: dict[str, Any]) -> bool:
-    """Whether a transcript event is a turn that carries the user's own words: a ``user_message`` with no
-    display decision, one sent with machine context (``prompt_with_context``), or a handoff prompt.
-
-    A chip (the summary request itself, a nudge), a hidden framework line (``/welcome``), or a
-    permission verdict is not one. The handoff prompt is, although it renders as a chip: it
-    carries the message the user switched with and the summary, so a successor that has only
-    received it has context to hand on. So is a message sent with machine context -- a seeded
-    chat's first send, or a turn flushed together with background-task reports -- whose context is
-    stripped for display but whose words are the user's own.
-    """
-    if event.get("type") != "user_message":
-        return False
-    display = event.get("display")
-    if display is None or display == DisplayKind.PROMPT_WITH_CONTEXT.value:
-        return True
-    return event.get("display_label") == HANDOFF_PROMPT_LABEL
 
 
 @pure

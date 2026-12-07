@@ -598,6 +598,26 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
 
 
 @pure
+def is_genuine_user_turn(event: dict[str, Any]) -> bool:
+    """Whether a transcript event is a turn that carries the user's own words: a ``user_message`` with no
+    display decision, one sent with machine context (``prompt_with_context``), or a handoff prompt.
+
+    A chip (the summary request itself, a nudge), a hidden framework line (``/welcome``), or a
+    permission verdict is not one. The handoff prompt is, although it renders as a chip: it
+    carries the message the user switched with and the summary, so a successor that has only
+    received it has context to hand on. So is a message sent with machine context -- a seeded
+    chat's first send, or a turn flushed together with background-task reports -- whose context is
+    stripped for display but whose words are the user's own.
+    """
+    if event.get("type") != "user_message":
+        return False
+    display = event.get("display")
+    if display is None or display == DisplayKind.PROMPT_WITH_CONTEXT.value:
+        return True
+    return event.get("display_label") == HANDOFF_PROMPT_LABEL
+
+
+@pure
 def split_background_task_reports(block: str) -> tuple[str, tuple[str, ...]]:
     """The joined queue ``block`` without its background-task reports, and the reports themselves.
 

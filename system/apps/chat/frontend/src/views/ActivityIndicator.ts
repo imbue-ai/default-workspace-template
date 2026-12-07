@@ -63,17 +63,19 @@ import { railNodeAttrs } from "./agent-rail";
 import { AGENT_TEXT_EDGE_CLASS, STRETCH_TEXT_EDGE_CLASS } from "./machine-bubbles";
 import { resolutionRequestIdOf } from "./message-classification";
 import { hasShellResolutionSince, shellResolutionArrivalFor } from "./permission-card";
-import { formatElapsed, latestTurnSpan, type TurnSpan } from "./turnTiming";
+import { formatElapsed, latestTurnSpan, opensTurn, type TurnSpan } from "./turnTiming";
 
 /**
- * Find the most recent assistant tool call whose tool_call_id has no matching
- * tool_result event. Returns null if none. (Harness-agnostic: both parsers emit the
- * same ``assistant_message`` / ``tool_result`` shape.)
+ * Find the most recent assistant tool call in the latest turn whose tool_call_id has no
+ * matching tool_result event. Returns null if none. A call an earlier turn left unanswered
+ * (its result never reached the transcript) is over, not running. (Harness-agnostic: both
+ * parsers emit the same ``assistant_message`` / ``tool_result`` shape.)
  */
 function pendingToolCall(events: TranscriptEvent[]): ToolCall | null {
   const resolved = new Set<string>();
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
+    if (opensTurn(events, i)) return null;
     if (e.type === "tool_result" && e.tool_call_id) {
       resolved.add(e.tool_call_id);
       continue;
