@@ -1291,11 +1291,22 @@ export function App(): m.Component<AppAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does. */
+  /** Run a row (plan section 4.3): the menu closes and the field is cleared first, whatever the row does, but for
+   *  a free-text row, whose text stays in the field until the shell has taken it. No row runs while one is on its
+   *  way: the field holds its text. */
   function runLauncherRow(current: DesktopStore, row: LauncherRow): void {
+    if (current.isLauncherSending()) return;
     closeLauncher();
-    launcherQuery = "";
     launcherHighlight = null;
+    if (row.kind === "text") {
+      void current.sendLauncherText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent) return;
+        launcherQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    launcherQuery = "";
     switch (row.kind) {
       case "launch":
         void current.runLaunchRow(row.app.name, row.launchPath.id);
@@ -1306,9 +1317,6 @@ export function App(): m.Component<AppAttrs> {
         } else {
           current.restoreWindow(row.window.id);
         }
-        return;
-      case "text":
-        void current.runFreeText(row.app.name, row.launchPath.id, row.text);
         return;
       case "tour":
         tour?.start();
@@ -1616,6 +1624,7 @@ export function App(): m.Component<AppAttrs> {
             launcher: {
               query: launcherQuery,
               isOpen: isLauncherOpen,
+              isSending: current.isLauncherSending(),
               onOpen: () => current.openLauncher(),
               onClose: closeLauncher,
               onQuery: (query) => {

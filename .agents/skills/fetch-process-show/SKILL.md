@@ -46,6 +46,13 @@ default, say it in one line and move on: build for the one person you are
 talking to and the data you have, unless the task clearly implies more. Then a small research pass and a proposed
 plan, with these data specifics:
 
+When the data comes from a service datalib supports (Slack, Linear, email,
+GitHub, Notion, chat history and more), first decide with the `datalib`
+skill's "When datalib fits" whether to fetch it through datalib's local copy
+instead of the service's API: a copy that is kept current, searched or shown
+in a page usually belongs there. Its sources sign in through the same
+connections, so the auth check below still comes first.
+
 For external services, load the `connect-external-service` skill first (it routes
 you to the user's connected accounts, a new connection, an MCP server, a key on
 a secret card, or the browser, and documents the permission requests and
@@ -156,17 +163,10 @@ data or the user's preference makes it clearer.
 ### Cost gate for metered batch steps
 
 When the real processing method is a *metered* automated call (an LLM completion,
-a paid API) -- as opposed to you doing it in-context -- measure its cost and
-runtime on the small sample and report an extrapolation to the full set before
-scaling ("classifying 5 items took 12s and cost $0.013 -- extrapolated to 150
-items, ~$0.40 and ~6 min"). Only scale after a thumbs-up. Apply by default to any
-metered batch step, whether it comes up here or later in a surface -- don't
-pre-judge whether it's "long enough" to need this. When the work later
-crystallizes into a pipeline, make sure the worker included this cost/time
-estimate in its Gate 1 outline **and surface that estimate to the user** -- a
-metered pipeline is a spend the user is signing up for, so a crystallize run with
-a metered AI step should generally *not* have an auto-approved Gate 1; escalate
-it for their approval rather than answering the gate yourself.
+a paid API) -- as opposed to you doing it in-context -- follow
+`references/cost-gate.md` before scaling it, here or later in a surface: measure
+cost and runtime on the small sample, report an extrapolation to the full set,
+and scale only after a thumbs-up.
 
 ## After confirmation: crystallize (background) and start surfaces (foreground)
 
@@ -188,7 +188,8 @@ script-centric **skill**):
    `.agents/shared/references/lead-proxy.md`.
    Do this *before* returning to the user. The poll does not block subsequent
    steps. Without it, Gate 1 / Gate 2 reports never reach the user and the worker
-   deadlocks waiting for approval.
+   deadlocks waiting for approval. When the pipeline has a metered step, read
+   `references/cost-gate.md` before you answer the worker's Gate 1.
 3. **Begin surfaces.** The first surface renders the *confirmed sample data*
    directly -- you do not need to wait for the crystallized pipeline to exist,
    and you must not re-implement the processing a second (cheaper) way to feed

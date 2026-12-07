@@ -23,7 +23,8 @@ Standing instructions:
   dispatching a pass per creation. The fix often has to change both sides, and
   two workers would each see only half of the failure.
 - **Never fix inline.** Healing always runs in the background worker. Commit
-  pending changes, never stash them, then dispatch.
+  pending changes, the user's unsaved files included (in a commit of their
+  own), then dispatch. Never stash a change or hide it from git.
 - **After a compaction**, re-read the shared references below before you handle
   the worker's next report.
 
@@ -175,7 +176,8 @@ the names the first asks you for. Handle each report as they say, and re-arm
 this poll after every gate. For a heal:
 
 - The only user-approval gate is `final-creation` -- a heal has no outline
-  gate. A `question` gate can arrive at any point.
+  gate. Only the user's answer to it approves it. A `question` gate can arrive
+  at any point.
 - Terminal statuses: `done` (Step 4); `stuck` (read
   `.agents/shared/references/lead-proxy/worker-failure.md` and follow its
   failure flow, which stops the worker).
