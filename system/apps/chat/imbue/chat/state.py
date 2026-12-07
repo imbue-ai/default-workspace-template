@@ -506,6 +506,9 @@ class ChatAppState(MutableModel):
             watcher = self.watchers.pop(agent_id, None)
             loader = self.loaders.pop(agent_id, None)
             is_watcher_starting = id(watcher) in self._starting_watchers
+            # Under the lock a watcher build registers under, so this drops the popped watcher's, never a new one's.
+            if watcher is not None:
+                self.agent_manager.unregister_main_session_filter(agent_id)
         if watcher is not None:
             logger.debug("Evicting the session watcher for agent {}", agent_id)
             if not is_watcher_starting:

@@ -1585,7 +1585,7 @@ class AgentManager:
     _queue_busy_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]] | None]]
     # Per agent, whether a transcript event is the agent's own conversation's rather than a subagent's (the watcher's
     # ``is_main_session_event``): the activity tracker folds only those. Kept while activity tracking stops and
-    # restarts, since the watcher that registered it outlives that and registers once.
+    # restarts, since the watcher that registered it outlives that and registers once; dropped with the watcher.
     _main_session_filter_by_agent: dict[str, Callable[[dict[str, Any]], bool]]
     # Per-agent live harness session (``HarnessSpec.session_class``): the control surface that
     # owns the send + its Sending records, tap availability, the native tap/interrupt dispatch,
@@ -6793,6 +6793,12 @@ class AgentManager:
         """
         with self._lock:
             self._main_session_filter_by_agent[agent_id] = is_main_session_event
+
+    def unregister_main_session_filter(self, agent_id: str) -> None:
+        """Drop the agent's registered main-session test when its watcher is evicted, so the manager does not keep the
+        evicted watcher, and the transcript it holds, alive."""
+        with self._lock:
+            self._main_session_filter_by_agent.pop(agent_id, None)
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.
