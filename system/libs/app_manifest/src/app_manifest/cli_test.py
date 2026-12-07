@@ -441,6 +441,28 @@ def test_select_tests_over_a_diff_refuses_a_working_tree_with_uncommitted_change
     assert "uv run --no-sync pytest system/libs/midlib" in committed.output.splitlines()
 
 
+def test_select_tests_over_a_diff_refuses_an_untracked_file_an_outside_excludes_file_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An excludes file set through the environment for one command does not take a file the
+    user left unsaved out of the check, and the refusal says to commit it, not to remove it."""
+    build_selection_workspace(tmp_path)
+    _branch_with_changes(tmp_path, {".agents/skills/refresh/scripts/refresh.py": "VALUE = 2\n"})
+    write_repo_file(tmp_path, "notes/draft.md", "the user's draft\n")
+    excludes = tmp_path.parent / f"{tmp_path.name}-excludes"
+    excludes.write_text("/notes/\n")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.excludesFile")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(excludes))
+
+    result = _run_cli(["select-tests", "--repo-root", str(tmp_path), "--diff-base", "main"])
+
+    assert result.exit_code != 0
+    assert "notes/draft.md" in result.output
+    assert "commit of their own" in result.output
+    assert "remove" not in result.output
+
+
 def test_select_tests_over_a_diff_to_an_earlier_commit_ignores_the_working_tree(
     tmp_path: Path,
 ) -> None:

@@ -4,6 +4,132 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-06
+
+### .agents
+
+The `datalib` skill is no longer dark-launched: agents now use it by default, without the user naming it, for the user's history in a supported service and for apps or automations over such data that need a persistent local copy with incremental sync, search over the content, or safe rendering of its messages and documents in a page. A new "When datalib fits" section says when it is the wrong fit (a one-off look at a few items, an app that needs the service's newest state on every request, writes to the service, an unsupported source), and `fetch-process-show` checks it before planning a fetch from a supported service.
+
+A new "Reporting problems with datalib" section has agents report datalib problems through Imbue Studio's built-in problem report (`report-built-in-issues.md`, which now lists datalib as built-in code), written without any of the user's data, with security problems marked `SECURITY:` and not to be made public.
+
+The worker launcher's dirty-tree check judges untracked files by the repository's own `.gitignore` files only, so an excludes file, `.git/info/exclude` or `status.showUntrackedFiles` set from outside the repository no longer hides an uncommitted file from it; its refusal says the user's unsaved files are committed too, in a commit of their own, and that a change is never hidden from git.
+
+The lead skills (`launch-task`, `heal-creation`, `crystallize-creation`, `update-creation`) and `harden-lead.md` say the same where they say to commit before dispatching.
+
+`lead-proxy.md` says only the user's reply to the approval question approves a `final-creation` gate: an earlier go-ahead or a message about something else is never relayed to the worker as a yes, and a reply says "approved" or "the user confirmed" only when the user did.
+
+The fetch-process-show skill's guidance on measuring a metered step's cost before scaling it now lives in a reference of its own, `references/cost-gate.md`, which the skill names where the step comes up. Nothing about the guidance changed. The move brings the skill's `SKILL.md` back under the size the skill checks hold every skill to, which the datalib recommendation had taken it 161 bytes over.
+
+When a workspace's update stops because its machine's software could not be updated, the note now says "The machine's software was not changed, and it runs the version it had" in place of "The machine installed nothing". From Imbue Studio 0.11.0 a machine may install or upgrade a package its software depends on before the update of that software fails, so the old sentence could be untrue. The update-self skill's reference on a machine that did not take its update says the same.
+
+### system
+
+`data/README.md` and the data layout rule (`contracts.md` section 17) list `data/.mirrored-data/`, the local copy the Datalib app keeps of the user's data, now that the `datalib` skill is announced.
+
+The Codex-specific instructions in `.mngr/settings.toml` add a short reminder: when a workspace check refuses, commit the user's unsaved files too and never hide a change from git, and only the user's answer to a `final-creation` gate approves it.
+
+Edits the `[Unreleased]` section of the root `CHANGELOG.md` ahead of the 0.11.0 release: bullets that described the same change are merged, a commit hash the mngr pin has since moved past is dropped, and each category is ordered with related changes together. Nothing in the workspace changes.
+
+The launcher and post-launch-paths blueprints (`docs/system/blueprint/`) describe the launcher field's new send behaviour: a free-text row's text stays in the field until the shell has taken it, and a launch that failed before any app took it is asked again for up to a minute.
+
+### system/apps/chat
+
+A chat whose agent is still starting reads idle or working, not stopped. Until the workspace's agent observer has seen a new agent running, a reading that it is not running counts as no evidence for up to seven minutes after the agent was created, so the chat list, the tray and the routines runner do not see a starting chat as stopped, the chat list offers no "Restart chat" for it, and its first turn is not marked as stopped before it finished. An agent that was seen running and then stops reads stopped at once.
+
+### system/apps/system_interface
+
+A message typed into the launcher's field ("Open an app or send a message") is no longer lost when it cannot be sent. Its text now stays in the field, read-only beside a spinner, until the shell has taken it, and is cleared then; pressing Enter again meanwhile sends nothing. A send that failed before any app took it (no answer, a gateway's bare `502`, `503` or `504`, or the shell's `502` for an app that refused the connection, could not be woken, or answered `503`) is tried again for up to a minute, which carries a message typed just after a workspace's machine was started, when the desktop is drawn before the chat app is ready. After any other failure, or that minute, the toast says why and the text is still in the field to send again. Before, the field was cleared at once and a failed send left only the toast. Launch rows, shortcuts, the phone's start sheet and a page's `shell:start-with-text` are unchanged: one try, and a toast when it fails.
+
+### system/libs/app_manifest
+
+`select-tests` blanks `core.excludesFile` when it lists uncommitted changes, so an excludes file set from outside the repository (through `GIT_CONFIG_*`) no longer hides one, and its refusal says to commit the changes, the user's unsaved files in a commit of their own, rather than to remove them.
+
+### system/libs/routines
+
+A skill routine's run in a chat made for it no longer fails with "The agent stopped before it finished." when the chat app lists the new chat as stopped while its agent is still starting: a fresh chat that reads stopped is given the same 60-second start grace as one not listed yet, until it has been seen running. A chat that was running and then stops still fails the run at once, and an errored chat is not given the grace.
+
+## 2026-12-05
+
+### .agents
+
+The manage-routines skill no longer has agents switch the workspace's timezone on their own when it differs from the computer's. The zone is the user's setting, changed in Imbue Studio under Workspace settings > Timezone. An agent writes schedules in the workspace's zone, tells the user when the computer's zone differs, and sets the zone only when the user asks. It sets it through Imbue Studio's workspace settings route (with the `minds-workspaces-update` permission), which records the zone as the user's choice; by hand, with `data/.state/user_timezone_source`, only when the app cannot be reached or is too old to set it.
+
+### system
+
+- Files' frontend depends on `marked` and `DOMPurify`, at the ranges the chat app already uses, so the lockfile keeps one copy of each (marked 17.0.6, DOMPurify 3.4.15).
+
+The window-bound-resources spec, the desktop concepts, the launcher and post-launch-paths plans, and the desktop and workspace-app contract tables now give the chat's default shortcut as focus mode. The built-in manifest test checks the chat's shortcut is focus.
+
+The desktop plan's description of the shortcut menu (section 4.9) now names its rows: the other mode's one-off action, and the "Default" setting with its two choices.
+
+The Screen spec (`docs/system/specs/screen/spec.md`) describes the viewer's sign-in-frame mode (`strip=off`): the picture anchored to the top of the stage, audio on from the start with the mute control shown only after a refused play, the media kept while the page is hidden with a fresh peer asked for at once on return, and control taken as soon as the session exists; and, for every viewer, the "Reconnecting to the screen" line over a dropped picture's last frame, and, for every phone viewer, the Shift held around a capital or a shifted symbol typed from the phone bar, the bar's Clear field and Backspace keys, Send's wait for keys to reach the Screen, and the Paste button's removal.
+
+The `[Unreleased]` notes of the web and desktop consolidation in `CHANGELOG.md` (the workspace routes, a workspace's own updates and backups, the machine's update, the web client's support in the share gateway and the sign-in sandbox) are consolidated into a few bullets per category, written for the people whose workspaces update to this release; `UNABRIDGED_CHANGELOG.md` is unchanged.
+
+The desktop interface contract describes the revision of a workspace's grants: the `grants_revision` the sharing read and a save answer, the `expected_revision` a save names, and the `409 GRANTS_MOVED` refusal with the grants as stored.
+
+The `data/.state/` README lists `user_timezone_source`, which marks a workspace timezone the user chose, and says that Imbue Studio rewrites `user_timezone` when the user changes the workspace's timezone.
+
+### system/apps/chat
+
+The chat's default desktop shortcut is now in focus mode: double-clicking the Chat icon on a new desktop brings up the chat window you already have (usually the pinned one) instead of opening another copy of the chat list. Shortcuts already on a desktop keep their mode, and the icon's right-click menu still switches it to "Always open a new window".
+
+### system/apps/files
+
+A markdown file (`.md`, `.markdown`) opened in Files shows formatted, as GitHub draws a README: headings, lists and task lists, tables, quotes, code blocks, and front matter as written above the document, in the workspace's theme. A link within the document moves within it; a link to another file opens that file's page, at the heading it names. Pictures from the workspace draw; one from the web is not fetched, and shows its description and why instead. Edit still opens the plain text, and Done shows it formatted again. Like a PDF, the file is drawn in a frame with no origin and no network, whose shared code is now `frontend/src/viewerFrame/`.
+
+### system/apps/screen
+
+The Screen viewer in the web client's sign-in frame (`strip=off`) fits a phone and gets out of the way: the picture sits at the top of the stage under the frame's header; audio is on from the start and the Unmute control appears only when the browser refused to play with sound; the media is kept while the page is hidden; and the session takes control as soon as it exists, so the clipboard works before the first tap on the page.
+
+Coming back to the sign-in frame from another app (a password manager) no longer covers the picture or drops it to the low-quality screencast: a picture that is not connected is given up and a fresh one asked for at once, with ten seconds to connect, and a drop the phone's browser reports in the moments after is answered the same way; a socket whose close the browser has reported is reopened at once, without the usual delay. In every viewer a picture that was shown and then dropped keeps its last frame in view with a quiet "Reconnecting to the screen" line, where before the opaque "Connecting to the screen" overlay hid it; the frame is a copy drawn over the video until the fresh picture renders, so it stays where a browser blanks a video whose stream ended, and no black shows before the fresh picture's first frame.
+
+The phone bar's Send now waits for keys to reach the Screen, busy, when they cannot yet (the socket closed while the page was away; in a sign-in frame, the lease with a previous session of the same frame, which it takes), and says "Typed on the screen" once they went out; keys that could not go out in five seconds stay in the field, with a notice, as does a Send made while another session holds control, which says to take it at once. Its key row starts with Clear field (empties the field focused on the Screen) and Backspace (repeats while held). The Paste button is gone: the text field's own paste is the way to paste, and needs no browser confirmation.
+
+On every phone viewer, a capital letter or a shifted symbol typed from the phone bar's text field or its keyboard arrives as itself: Shift is held around it, where before neko pressed the bare key and X typed `a` for `A` and `1` for `!`. A pinch-zoomed picture stays inside the stage, off the typing bar, where before it painted over the bar.
+
+The viewer logs its Screen session out only on a page unload, not on a `pagehide` that caches the page, and takes down its socket and stream with the logout.
+
+### system/apps/system_interface
+
+The shell's test fixtures seed the chat's shortcut in focus mode, matching the chat manifest's new default.
+
+A desktop icon's right-click menu now shows what double-clicking it does, and lets you change that from a "Default" row. The row names the current choice, and its submenu lists both choices, "Open last used" and "Open new", with a check on the current one. Before, the menu had a single row such as "Focus the last window instead", which read like a one-off action rather than a setting. The one-off row under Open is reworded too: "New window" in place of the bare launch label (a second "Chat" under Open), and "Open last used" in place of "Focus last Chat".
+
+A save of who the workspace is shared with can no longer undo a change another client made meanwhile. `GET /api/workspace/sharing` names a `grants_revision`, and `PUT /api/workspace/sharing/grants` takes the one a document was built on as `expected_revision`: when the grants have changed since (another of the owner's clients saved, or an invited address became the account that arrived with it), the save is refused with `409 GRANTS_MOVED`, writes nothing, and answers the grants as they now stand. A save that names no revision replaces the grants as before, so a client from before this is unaffected.
+
+### system/libs/auth_sandbox
+
+The sign-in program moves the browser's keyboard focus into the login page once the browser's window appears on the display (one Shift+F6 through xdotool): Playwright opens the browser on a blank page, whose address bar takes the keyboard, and navigates it in a way that leaves the keyboard there, so the owner saw both the address bar and the page's own field highlighted and their first keys replaced the address. A display that cannot be asked, or a window that never comes, is logged and left.
+
+### system/libs/bootstrap
+
+The bootstrap's timezone docs now say that `data/.state/user_timezone` changes after create too: Imbue Studio rewrites it when the user changes the workspace's timezone, and the boot's `set_timezone` step applies whatever it names. The behavior is unchanged.
+
+### system/libs/share_grants
+
+The sharing state a client reads carries a revision of the grants file (a digest of its text, so every writer's change moves it), and `replace_grants` takes the revision the caller's document was built on: under the file's lock it refuses, with `GrantsMovedError` and the state as it stands, a document built on grants that have changed since, and writes neither the grants nor the identities. Passing no revision replaces the document as before.
+
+## 2026-12-04
+
+### .agents
+
+update-self's restart pass leaves a chat the chat app lists as interrupted (its agent stopped mid-turn) alone, as it does a stopped chat, so a restart does not take away the chat's offer to resume; this includes the main chat, which the app starts again on its own.
+
+### system
+
+The routines spec names the new `interrupted` chat status: a routine run whose agent stopped mid-turn fails at once, like a stopped or failed chat.
+
+### system/apps/chat
+
+Each time the chat app builds a codex agent's live connection, it logs one INFO line saying why (the first connection, the previous connection's transport closing or its reader failing, or the daemon being reported dead) and how long the build took in total and per step: connect, initialize, thread/resume, thread/read and model/list. A send over an already-live connection logs nothing new.
+
+A chat whose agent stopped in the middle of its work (its process died mid-turn, as an out-of-memory shed, a crash or a kill leaves it) now shows the red dot a failed chat shows in the chat list, and a banner over the composer saying "This chat stopped before it finished." with a Resume button. Resume sends the agent a message to carry on; nothing resumes on its own. The red state stays until a message reaches the agent or it starts a turn again, including for the main chat, which restarts on its own without its turn. The tray lists such a chat as failed.
+
+### system/libs/routines
+
+A routine whose agent stops in the middle of its run (its process dies mid-turn, which the chat app now reports as an interrupted chat) fails at once with "The agent stopped before it finished.", as a stopped agent does, instead of waiting out the run's time limit.
+
 ## 2026-12-03
 
 ### .agents

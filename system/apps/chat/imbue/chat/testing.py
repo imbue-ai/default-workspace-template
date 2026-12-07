@@ -1806,6 +1806,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             is_resending_after_sign_in=False,
             is_busy=False,
             background_tasks=(),
+            is_interrupted=False,
         ),
         last_messaged_at=last_messaged_at,
     )
@@ -1946,7 +1947,7 @@ def running_workspace(
                 "chat",
                 chat_url,
                 is_critical=True,
-                default_shortcuts=[("root", "new")],
+                default_shortcuts=[("root", "focus")],
                 display_name="Chat",
                 launch_paths=(
                     ("root", "Chat", "/"),

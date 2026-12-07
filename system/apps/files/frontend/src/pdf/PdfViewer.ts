@@ -3,9 +3,9 @@
  * workspace's own controls.
  *
  * Why a frame: the browser's own PDF viewer does not run inside a sandboxed frame, and every Files page sits inside
- * two (Imbue Studio's and the shell's). Why one with no origin and no network (`frameDocument.ts`): PDF.js parses
- * bytes nobody vouches for, and the Files origin can read, change and delete the whole workspace. So this page alone
- * talks to the Files server (`session.ts`), and the frame gets everything by message.
+ * two (Imbue Studio's and the shell's). Why one with no origin and no network (`viewerFrame/`): PDF.js parses bytes
+ * nobody vouches for, and the Files origin can read, change and delete the whole workspace. So this page alone talks
+ * to the Files server (`session.ts`), and the frame gets everything by message.
  */
 
 import m from "mithril";
@@ -13,11 +13,12 @@ import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 
-import { failureOf } from "../models/server";
 import { nameOf } from "../models/paths";
 import { FileIcon } from "../views/FileIcon";
 import { iconButton } from "../views/iconButton";
-import { frameDocumentOf } from "./frameDocument";
+import { followLink } from "../viewerFrame/followLink";
+import { frameCodeOf, ViewerFrame } from "../viewerFrame/ViewerFrame";
+import { pdfFramePolicyOf } from "./framePolicy";
 import { readFrameMessage, type FailureReason } from "./protocol";
 import { PdfSession, type PdfViewState } from "./session";
 import viewerCodeUrl from "./frame/main.ts?worker&url";
@@ -27,30 +28,6 @@ export interface PdfViewerAttrs {
   path: string;
   /** Download the file, as the page's own Download does. */
   onDownload(): void;
-}
-
-/** The viewer's code or PDF.js's worker, as the text the frame runs. */
-async function codeOf(url: string): Promise<string> {
-  const response = await fetch(url);
-  if (!response.ok) throw await failureOf(response, "Couldn't load the PDF viewer");
-  return response.text();
-}
-
-/** Follow a link out of the document as a click on a link of this page is followed: framed by the shell, the app
- *  contract's link rule (`app_contract.ts`) hands it to the shell; on its own, the browser follows it. */
-function followLink(url: string, isNewWindow: boolean): void {
-  const link = document.createElement("a");
-  link.href = url;
-  link.rel = "noopener noreferrer";
-  if (isNewWindow) link.target = "_blank";
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-}
-
-function randomNonce(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 const FAILURE_WORDS: Record<FailureReason, string> = {
@@ -81,34 +58,9 @@ function failedView(state: Extract<PdfViewState, { status: "failed" }>, attrs: P
 
 export function PdfViewer(): m.Component<PdfViewerAttrs> {
   let session: PdfSession | null = null;
-  let frame: HTMLIFrameElement | null = null;
+  let frame: ViewerFrame | null = null;
   /** What is typed into the page field, until it is entered or left. */
   let pageDraft: string | null = null;
-
-  const onMessage = (event: MessageEvent): void => {
-    if (frame === null || event.source !== frame.contentWindow) return;
-    const message = readFrameMessage(event.data);
-    if (message !== null) void session?.receive(message);
-  };
-
-  /** Make the frame, its sandbox set before its document loads, in a host the view never fills itself. */
-  const mountFrame = (name: string, { dom }: m.VnodeDOM): void => {
-    const iframe = document.createElement("iframe");
-    iframe.className = "files-pdf-frame absolute inset-0 h-full w-full border-0";
-    iframe.title = name;
-    iframe.setAttribute("sandbox", "allow-scripts");
-    iframe.srcdoc = frameDocumentOf(randomNonce());
-    let loads = 0;
-    iframe.addEventListener("load", () => {
-      loads += 1;
-      if (loads > 1) {
-        frame = null;
-        session?.frameLeft();
-      }
-    });
-    frame = iframe;
-    dom.append(iframe);
-  };
 
   const enterPage = (): void => {
     const page = Number.parseInt(pageDraft ?? "", 10);
@@ -168,18 +120,29 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
 
   return {
     oninit({ attrs }) {
+      frame = new ViewerFrame({
+        title: nameOf(attrs.path),
+        className: "files-pdf-frame absolute inset-0 h-full w-full border-0",
+        policyOf: pdfFramePolicyOf,
+        loadCode: () => frameCodeOf(viewerCodeUrl, "Couldn't load the PDF viewer"),
+        onMessage: (data) => {
+          const message = readFrameMessage(data);
+          if (message !== null) void session?.receive(message);
+        },
+        onCodeFailed: (error) => session?.codeFailed(error),
+        onLeft: () => session?.frameLeft(),
+      });
       session = new PdfSession({
         path: attrs.path,
-        send: (message, transfer) => frame?.contentWindow?.postMessage(message, "*", transfer),
-        loadCode: (which) => codeOf(which === "viewer" ? viewerCodeUrl : workerCodeUrl),
+        send: (message, transfer) => frame?.post(message, transfer),
+        loadWorkerCode: () => frameCodeOf(workerCodeUrl, "Couldn't load the PDF viewer"),
         fetch: (url, init) => fetch(url, init),
         followLink,
         onChange: () => m.redraw(),
       });
-      window.addEventListener("message", onMessage);
     },
     onremove() {
-      window.removeEventListener("message", onMessage);
+      frame?.dispose();
     },
     view({ attrs }) {
       if (session === null) return null;
@@ -190,10 +153,8 @@ export function PdfViewer(): m.Component<PdfViewerAttrs> {
         m("div", { class: "relative min-h-0 flex-1 bg-page" }, [
           m("div.files-pdf-stage", {
             class: "absolute inset-0",
-            oncreate: (vnode: m.VnodeDOM) => mountFrame(nameOf(attrs.path), vnode),
-            onremove: () => {
-              frame = null;
-            },
+            oncreate: ({ dom }: m.VnodeDOM) => frame?.mount(dom),
+            onremove: () => frame?.unmount(),
           }),
           state.status === "loading"
             ? m("div", { class: "absolute inset-0 flex items-center justify-center" }, m("div.spinner"))
