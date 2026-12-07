@@ -240,3 +240,42 @@ def test_a_skill_opening_message_with_lines_of_arguments_is_accepted_and_starts_
     )
     began_at = datetime.fromisoformat(switch["recurrence_start"]["started_at"])
     assert abs(began_at - datetime.fromisoformat(opening_turn["timestamp"])) < timedelta(milliseconds=1), transcript
+
+
+# Longer than the update's longest opening (1105 characters, for a version the user chose with no backup configured).
+_PASTE_LONG_NOTES: Final[str] = "\n".join(
+    f"Note {number}: carry on with the run as the skill says, and do not stop to ask about it." for number in range(14)
+)
+
+
+@pytest.mark.timeout(1200, func_only=False)
+def test_a_skill_opening_long_enough_to_be_pasted_is_accepted_and_starts_the_recurrence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """mngr delivers an opening of 1024 characters or more as a paste, which Claude Code records between a pair of
+    ``<pasted_content>`` tags. The chat app reads the turn back as the opening sent, so the recurrence starts and the
+    next agent answers it."""
+    word = f"zorblat{uuid4().hex}"
+    opening = (
+        f"/{_SKILL}\n\n{MADE_UP_WORD_SECOND_ASK}\nAnswer with the word alone, or say that you were given none.\n"
+        f"{_PASTE_LONG_NOTES}"
+    )
+    assert len(opening) >= 1105
+    with _chat_app_on_real_mngr(tmp_path, monkeypatch, MadeUpWordModel(word), (_SKILL_FILE,)) as served:
+        first = _new_recurrence(served, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.", uuid4().hex)
+        chat_id = first["chat_id"]
+        _wait_for_answer_and_idle(served, chat_id, first["agent_id"])
+
+        second = _new_recurrence(served, opening, uuid4().hex)
+        assert (second["outcome"], second["chat_id"], second["recurrence"]) == ("started", chat_id, 2), second
+        _wait_for_answer_and_idle(served, chat_id, second["agent_id"])
+        events = _events(served, chat_id)
+
+    transcript = json.dumps(events, indent=1)
+    second_user_turns = [
+        event["content"]
+        for event in events
+        if event["type"] == "user_message" and event.get("agent_id") == second["agent_id"]
+    ]
+    assert opening.split() in [str(content).split() for content in second_user_turns], transcript
+    assert _assistant_texts(events, second["agent_id"]) == [MADE_UP_WORD_UNKNOWN_ANSWER], transcript
