@@ -127,7 +127,7 @@ def test_every_option_declares_the_full_effort_set() -> None:
 # and metadata" -- so the display name, the fast-mode capability and the alias targets do not
 # have to be inferred from release notes. The fixture beside this file is the id / family /
 # display_name / capabilities of every entry in it plus the alias table, lifted from the pinned
-# 2.1.323 executable. The table sits on a single JS line, found by:
+# 2.1.331 executable. The table sits on a single JS line, found by:
 #
 #     strings -n 4 claude | grep "Hand-maintained baked-in model catalog"
 #
@@ -137,7 +137,7 @@ def test_every_option_declares_the_full_effort_set() -> None:
 # Regenerate it whenever CLAUDE_CODE_VERSION moves. Everything below reads it rather than
 # restating it: the warning above CLAUDE_CATALOG in model.py about never hand-copying the
 # catalog applies to this file too.
-_BAKED_CATALOG_FIXTURE = Path(__file__).parent / "baked_model_catalog_v2_1_323.json"
+_BAKED_CATALOG_FIXTURE = Path(__file__).parent / "baked_model_catalog_v2_1_331.json"
 
 
 def _baked_catalog() -> dict[str, Any]:
@@ -188,16 +188,15 @@ def test_supports_fast_is_the_binarys_fast_mode_capability() -> None:
         assert option.supports_fast == ("fast_mode" in entry["capabilities"]), entry["id"]
 
 
-# Every claude model id the pinned 2.1.323 binary carries, extracted from its strings
+# Every claude model id the pinned 2.1.331 binary carries, extracted from its strings
 # rather than transcribed from docs:
 #
 #     strings -n 8 claude | grep -oE "claude-(opus|sonnet|haiku|fable|mythos)[a-z0-9._-]*(\\[[12]m\\])?"
 #
-# Truncation fragments ("claude-fable-", "claude-haiku-", "claude-mythos-",
-# "claude-haiku-3-55"), the news-URL slug (claude-fable-5-mythos-5) and the dotted
-# claude-opus-4.8 (quoted in the binary's own release notes) are dropped; everything else
-# is a real id the statusline could report. Regenerate this list against the binary
-# whenever CLAUDE_CODE_VERSION moves.
+# Truncation fragments ("claude-fable-", "claude-mythos-", "claude-haiku-3-55") and the
+# news-URL slug (claude-fable-5-mythos-5) are dropped; everything else is a real id the
+# statusline could report. Regenerate this list against the binary whenever
+# CLAUDE_CODE_VERSION moves.
 _BINARY_MODEL_IDS: tuple[str, ...] = (
     "claude-fable-5",
     "claude-fable-5-1",

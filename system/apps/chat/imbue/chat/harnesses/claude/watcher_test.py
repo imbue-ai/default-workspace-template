@@ -14,6 +14,7 @@ import pytest
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.claude.queue_tracker import DELIVERY_GRACE_SECONDS
+from imbue.chat.harnesses.claude.session_files import MissingSessionScanSchedule
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
 from imbue.chat.harnesses.claude.watcher import ClaudeTranscriptLoader
 from imbue.chat.harnesses.session_watcher import ReplyDraftSources
@@ -1632,6 +1633,102 @@ def test_a_session_missing_everywhere_is_scanned_for_on_a_backoff_not_on_every_r
 
     scans = [record for record in loguru_records if f"Session file not found for {missing_session_id}" in record]
     assert len(scans) == 1
+
+
+def test_a_session_gone_for_good_is_only_looked_for_at_its_expected_path_once_the_scans_give_up(
+    tmp_path: Path, loguru_records: list[str]
+) -> None:
+    """Claude deletes a session it has not written to in its retention period while the agent's
+    history still names it. Scanning for it on every due refresh for as long as the chat app runs
+    would walk the whole projects tree, which can hold thousands of dirs, again and again. Once a
+    scan at the ceiling misses, only the cheap expected-path check is left."""
+    agent_state_dir = tmp_path / "agent_state"
+    agent_state_dir.mkdir()
+    claude_config_dir = tmp_path / "claude_config"
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir()
+    (claude_config_dir / "projects" / "-another-project").mkdir(parents=True)
+    session_id = uuid4().hex
+    (agent_state_dir / "claude_session_id_history").write_text(f"{session_id}\n")
+    watcher = _make_work_dir_watcher(agent_state_dir, claude_config_dir, work_dir)
+    # Zero delays make every refresh's scan due, so the test reaches the ceiling at once.
+    watcher._missing_session_scans = MissingSessionScanSchedule.build(first_delay_seconds=0.0, max_delay_seconds=0.0)
+
+    for _ in range(20):
+        assert watcher.get_all_events() == []
+
+    scans = [record for record in loguru_records if f"Session file not found for {session_id}" in record]
+    assert len(scans) == 2
+
+    project_dir = claude_config_dir / "projects" / encode_claude_project_dir_name(work_dir)
+    project_dir.mkdir(parents=True)
+    (project_dir / f"{session_id}.jsonl").write_text(json.dumps(_user_event(3)) + "\n")
+    assert [event["event_id"] for event in watcher.get_all_events()] == ["uuid-3-user"]
+
+
+def _deleted_history_agent(
+    tmp_path: Path, raw_copy_session_ids: list[str], history: list[str]
+) -> ClaudeSessionWatcher:
+    """An agent whose history names ``history``, with only ``raw_copy_session_ids`` in mngr's raw copy."""
+    agent_state_dir = tmp_path / "agent_state"
+    (agent_state_dir / "logs" / "claude_transcript").mkdir(parents=True)
+    (agent_state_dir / "claude_session_id_history").write_text("".join(f"{session_id}\n" for session_id in history))
+    (agent_state_dir / "logs" / "claude_transcript" / "events.jsonl").write_text(
+        "".join(json.dumps({**_user_event(0), "sessionId": session_id}) + "\n" for session_id in raw_copy_session_ids)
+    )
+    claude_config_dir = tmp_path / "claude_config"
+    work_dir = tmp_path / "workspace"
+    work_dir.mkdir()
+    (claude_config_dir / "projects").mkdir(parents=True)
+    return _make_work_dir_watcher(agent_state_dir, claude_config_dir, work_dir)
+
+
+def test_a_session_claude_deleted_is_reported_as_missing_history_and_one_not_yet_written_is_not(
+    tmp_path: Path,
+) -> None:
+    """A session file can be absent because claude deleted it (it had content, so mngr's raw copy holds
+    it) or because the session has not written its first message yet; only the first is lost history,
+    and a brand-new chat must not be told its messages are gone."""
+    deleted, not_yet_written = uuid4().hex, uuid4().hex
+    watcher = _deleted_history_agent(tmp_path, [deleted], [deleted, not_yet_written])
+
+    assert watcher.get_all_events() == []
+    assert watcher.is_history_missing()
+
+    fresh = _deleted_history_agent(tmp_path / "fresh", [], [not_yet_written])
+    assert fresh.get_all_events() == []
+    assert not fresh.is_history_missing()
+
+
+def test_missing_history_clears_once_the_session_file_is_back(tmp_path: Path) -> None:
+    """Restoring the file (what an agent asked to recover the chat does) makes the chat whole again."""
+    deleted = uuid4().hex
+    watcher = _deleted_history_agent(tmp_path, [deleted], [deleted])
+    watcher.get_all_events()
+    assert watcher.is_history_missing()
+
+    project_dir = tmp_path / "claude_config" / "projects" / encode_claude_project_dir_name(tmp_path / "workspace")
+    project_dir.mkdir(parents=True)
+    (project_dir / f"{deleted}.jsonl").write_text(json.dumps(_user_event(4)) + "\n")
+
+    assert [event["event_id"] for event in watcher.get_all_events()] == ["uuid-4-user"]
+    assert not watcher.is_history_missing()
+
+
+def test_a_raw_copy_that_cannot_be_read_is_searched_again_on_the_next_read(tmp_path: Path) -> None:
+    """A failed search says nothing about the session, so it must not settle it as never written."""
+    deleted = uuid4().hex
+    watcher = _deleted_history_agent(tmp_path, [deleted], [deleted])
+    raw_copy = tmp_path / "agent_state" / "logs" / "claude_transcript" / "events.jsonl"
+    content = raw_copy.read_text()
+    raw_copy.unlink()
+    raw_copy.mkdir()
+    watcher.get_all_events()
+    assert not watcher.is_history_missing()
+
+    raw_copy.rmdir()
+    raw_copy.write_text(content)
+    assert watcher.is_history_missing()
 
 
 def test_a_session_filed_under_the_work_dir_is_found_as_soon_as_it_lands_while_its_scan_is_backed_off(

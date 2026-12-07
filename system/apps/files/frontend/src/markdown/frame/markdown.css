@@ -1,0 +1,217 @@
+/* The markdown frame's look: GitHub's layout for a document, in the colours and type of the page's theme, which the
+   page sets as custom properties of the frame's root (`theme.ts`). The frame is transparent, so the document sits on
+   the page's own surface. */
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+
+html {
+  color: var(--c-text-primary, #202020);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  font-size: var(--font-size-body, 14px);
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.markdown-body {
+  box-sizing: border-box;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+p,
+blockquote,
+ul,
+ol,
+dl,
+table,
+pre,
+details {
+  margin: 0 0 16px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 24px 0 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h1,
+h2 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--c-border, #e4e3df);
+}
+
+h1 {
+  font-size: 2em;
+}
+
+h2 {
+  font-size: 1.5em;
+}
+
+h3 {
+  font-size: 1.25em;
+}
+
+h4 {
+  font-size: 1em;
+}
+
+h5 {
+  font-size: 0.875em;
+}
+
+h6 {
+  font-size: 0.85em;
+  color: var(--c-text-secondary, #666666);
+}
+
+strong {
+  font-weight: 600;
+}
+
+a {
+  color: var(--c-accent, #2f6b4f);
+  text-decoration: underline;
+}
+
+a:hover {
+  color: var(--c-accent-hover, #24573f);
+}
+
+ul,
+ol {
+  padding-left: 2em;
+}
+
+li + li {
+  margin-top: 0.25em;
+}
+
+li > ul,
+li > ol {
+  margin-bottom: 0;
+}
+
+.task-list-item {
+  list-style-type: none;
+}
+
+.task-list-item input {
+  margin: 0 0.3em 0.2em -1.5em;
+  vertical-align: middle;
+}
+
+blockquote {
+  padding: 0 1em;
+  color: var(--c-text-secondary, #666666);
+  border-left: 0.25em solid var(--c-border, #e4e3df);
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+code {
+  padding: 0.2em 0.4em;
+  font-size: 85%;
+  background: var(--c-bg-code, #f0f0f0);
+  border-radius: var(--radius-md, 6px);
+}
+
+pre {
+  padding: 16px;
+  overflow: auto;
+  font-size: 85%;
+  line-height: 1.45;
+  background: var(--c-bg-sidebar, #f3f2ef);
+  border: 1px solid var(--c-border, #e4e3df);
+  border-radius: var(--radius-md, 6px);
+}
+
+pre code {
+  padding: 0;
+  font-size: 100%;
+  white-space: pre;
+  background: transparent;
+  border-radius: 0;
+}
+
+kbd {
+  padding: 0.1em 0.4em;
+  font-size: 85%;
+  border: 1px solid var(--c-border-code, #e0e0e0);
+  border-radius: var(--radius-md, 6px);
+}
+
+hr {
+  height: 0.25em;
+  margin: 24px 0;
+  padding: 0;
+  background: var(--c-border, #e4e3df);
+  border: 0;
+}
+
+/* A table wider than the document scrolls sideways in its own box rather than widening the page. */
+table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+th,
+td {
+  padding: 6px 13px;
+  border: 1px solid var(--c-border, #e4e3df);
+}
+
+th {
+  font-weight: 600;
+  background: var(--c-surface-secondary, #f3f2ef);
+}
+
+img {
+  max-width: 100%;
+  box-sizing: content-box;
+}
+
+/* A picture the page did not hand over: its description, and why it isn't shown. */
+.markdown-picture-refused {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: var(--font-size-helper, 12px);
+  color: var(--c-text-secondary, #666666);
+  border: 1px dashed var(--c-border, #e4e3df);
+  border-radius: var(--radius-md, 6px);
+}
+
+summary {
+  cursor: pointer;
+}
+
+.markdown-front-matter {
+  color: var(--c-text-secondary, #666666);
+}

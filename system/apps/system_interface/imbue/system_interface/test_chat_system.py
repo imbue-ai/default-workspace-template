@@ -176,7 +176,7 @@ def test_the_shells_inventory_lists_the_chat_app_with_its_launch_path(tmp_path: 
             *([None] * 7),
             {"chat_id": "chat_id", "text": "message"},
         ]
-        assert listed["default_shortcuts"] == [{"launch": "root", "mode": "new"}]
+        assert listed["default_shortcuts"] == [{"launch": "root", "mode": "focus"}]
 
 
 @pytest.mark.timeout(60, func_only=False)
