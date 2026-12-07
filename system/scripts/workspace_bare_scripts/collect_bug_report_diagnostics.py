@@ -160,7 +160,7 @@ DEFAULT_SCAN_TIMEOUT_SECONDS = 12
 # gathering stops at the cutoff below and the rest of the budget is kept for the
 # secret scan and for packing what passed it. Without the flag (an older host)
 # there is no deadline.
-SCAN_RESERVE_FRACTION = 0.25
+SCAN_AND_PACK_RESERVE_FRACTION = 0.25
 PACK_RESERVE_FRACTION = 0.05
 # A call that would get less than this before the cutoff is not started at all.
 MIN_MNGR_CALL_SECONDS = 1.0
@@ -1661,7 +1661,9 @@ class Collector:
         started = time.monotonic()
         scan_by: float | None = None
         if budget_seconds is not None:
-            self._gather_by = started + budget_seconds * (1 - SCAN_RESERVE_FRACTION)
+            self._gather_by = started + budget_seconds * (
+                1 - SCAN_AND_PACK_RESERVE_FRACTION
+            )
             scan_by = started + budget_seconds * (1 - PACK_RESERVE_FRACTION)
 
         # --scan-timeout is the scan's whole share, the rescan of flagged chats
