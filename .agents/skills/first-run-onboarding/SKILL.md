@@ -15,7 +15,7 @@ The script starts at the message that arrived with the context block that sent y
 Paths A and C end with your first reply.
 Path B runs over the next few messages, and this file says where it ends.
 
-The sections:
+## Contents
 
 - The start: which path the first message picks.
 - Every scripted reply: the rules all three paths follow.
