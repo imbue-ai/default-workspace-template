@@ -749,10 +749,12 @@ def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_na
     doc.write_text(
         "## Older\n\n"
         "python3 system/bin/old_tool.py\n"
-        "python3 /home/user/workspace/system/bin/old_tool.py\n\n"
+        "python3 /home/user/workspace/system/bin/old_tool.py\n"
+        "uv run --no-sync system/bin/old_tool.py\n\n"
         "CLEANUP: remove this section and its run of `system/bin/old_tool.py`.\n\n"
         "## Live\n\n"
         "python3 system/bin/old_tool.py\n"
+        "uv run --no-sync system/bin/old_tool.py\n"
     )
     script = tmp_path / "run.sh"
     script.write_text(
@@ -765,6 +767,9 @@ def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_na
     ]
     assert [written for written, _ in _named_python3_scripts(script, REPO_ROOT)] == [
         "system/bin/old_tool.py"
+    ]
+    assert _missing_uv_run_scripts([doc], REPO_ROOT) == [
+        (doc, "system/bin/old_tool.py")
     ]
 
 
