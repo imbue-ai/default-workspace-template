@@ -214,7 +214,9 @@ def test_a_missing_path_passes_only_in_the_section_whose_cleanup_line_names_it(
     assert [failure.check for failure in failures] == [Check.PATHS]
     assert "system/bin/sample_tool.py" in failures[0].detail
 
-    mention = "\nEach item has a `CLEANUP:` line; run\n`system/bin/mentioned_tool.py`.\n"
+    mention = (
+        "\nEach item has a `CLEANUP:` line; run\n`system/bin/mentioned_tool.py`.\n"
+    )
     _skill(tmp_path, "older", older + mention)
     failures = check_failures(skill)
     assert [failure.check for failure in failures] == [Check.PATHS]
