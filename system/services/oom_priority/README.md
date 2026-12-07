@@ -543,12 +543,12 @@ both the apps and whether a window shows the Screen, so a shell that cannot be
 reached takes both sections to "unknown" together.
 
 A lead runs `list --stoppable` when one of its agents reports a shed. It shows the
-user the list and the free memory, and stops only what the user approves (a scheduled
-update is the one flow that may go further on its own judgment, without asking;
-see the `update-self` skill). The listing's
-three groups are the order to offer them in: what interrupts nothing and takes
-nothing off the screen, then the apps and browser a window shows, then what is
-in use.
+user the list and the free memory, and stops only what the user approves (an
+update is the one flow that stops some of them on its own judgment, without
+asking, and a scheduled update goes furthest; see the `update-self` skill). The
+listing's three groups are the order to offer them in: what interrupts nothing
+and takes nothing off the screen, then the apps and browser a window shows,
+then what is in use.
 
 `stop <KIND> <NAME>` stops one row, named exactly by its NAME, TITLE or an alias,
 and only a row `list` offers (`yes`, `on screen` or `with --force`); any other
