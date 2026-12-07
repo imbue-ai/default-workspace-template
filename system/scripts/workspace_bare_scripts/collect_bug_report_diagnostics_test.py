@@ -206,7 +206,7 @@ def _write_mngr_stub(
     panes_by_agent: Mapping[str, str] | None = None,
     chat_of_agent: Mapping[str, tuple[str, int]] | None = None,
     stopped_agents: Sequence[str] = (),
-    transcript_updated_by_agent: Mapping[str, float] | None = None,
+    active_by_agent: Mapping[str, float] | None = None,
     transcript_rendezvous_dir: Path | None = None,
     exit_code: int = 0,
     hanging_subcommands: Sequence[str] = (),
@@ -216,7 +216,7 @@ def _write_mngr_stub(
     The collector asks mngr three things -- which agents exist, what was said in
     one, and what is on one's pane -- so the stub answers exactly those three
     shapes: the pipe template
-    ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{transcript_updated_time}``
+    ``{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}``
     for ``list``, raw JSONL for ``transcript``, and pane text for ``capture``. Both
     per-agent targets arrive as the pinned ``id@host-id.provider`` form the
     listing handed out, so the stub keys its canned answers by the id in front
@@ -227,7 +227,7 @@ def _write_mngr_stub(
     segment of; an agent absent from it lists with both label columns empty,
     which is what mngr prints for an agent carrying neither. Every agent lists as
     ``RUNNING`` but those in ``stopped_agents``, which list as ``STOPPED``. An
-    agent in ``transcript_updated_by_agent`` lists that epoch as its transcript
+    agent in ``active_by_agent`` lists that epoch as its activity
     time, rendered to the second as mngr renders a datetime; any other lists none.
 
     With a ``transcript_rendezvous_dir``, each ``transcript`` call announces itself
@@ -248,7 +248,7 @@ def _write_mngr_stub(
     for agent_name, pane in (panes_by_agent or {}).items():
         (panes_dir / _agent_id_for(agent_name)).write_text(pane, encoding="utf-8")
     chat_labels = chat_of_agent or {}
-    transcript_times = transcript_updated_by_agent or {}
+    active_times = active_by_agent or {}
     listing = "".join(
         "{}|{}|{}|{}|{}|{}|{}\n".format(
             name,
@@ -256,8 +256,8 @@ def _write_mngr_stub(
             _target_for(name),
             *(chat_labels.get(name) or ("", "")),
             "STOPPED" if name in stopped_agents else "RUNNING",
-            datetime.fromtimestamp(int(transcript_times[name]), tz=timezone.utc)
-            if name in transcript_times
+            datetime.fromtimestamp(int(active_times[name]), tz=timezone.utc)
+            if name in active_times
             else "",
         )
         for name in agents
@@ -608,7 +608,7 @@ def test_every_agent_is_a_transcript_candidate(
     stub = _write_mngr_stub(
         tmp_path,
         agents=("chatty", "system-services", "worker"),
-        transcript_updated_by_agent={"chatty": 1767355200},
+        active_by_agent={"chatty": 1767355200},
     )
     collector = _collector(mngr_binary=stub)
 
@@ -897,19 +897,19 @@ def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
     events_by_agent = {
         "fresh": _transcript_events("fresh", timestamp=_stamp_seconds_ago(60))
     }
-    transcript_updated_by_agent = {"fresh": now - 60}
+    active_by_agent = {"fresh": now - 60}
     for index in range(6):
         name = f"stale-{index}"
         age = 10_000 + 100 * index
         events_by_agent[name] = _transcript_events(
             name, timestamp=_stamp_seconds_ago(age)
         )
-        transcript_updated_by_agent[name] = now - age
+        active_by_agent[name] = now - age
     stub = _write_mngr_stub(
         tmp_path,
         agents=tuple(events_by_agent),
         events_by_agent=events_by_agent,
-        transcript_updated_by_agent=transcript_updated_by_agent,
+        active_by_agent=active_by_agent,
     )
     collector = _collector(mngr_binary=stub)
 
@@ -928,29 +928,29 @@ def test_only_the_chats_a_report_can_keep_are_fetched(tmp_path: Path) -> None:
     }
 
 
-def test_a_chat_with_a_segment_mngr_reports_no_transcript_time_for_is_still_fetched(
+def test_a_chat_with_a_segment_mngr_reports_no_activity_time_for_is_still_fetched(
     tmp_path: Path,
 ) -> None:
-    """The listed transcript time is only a shortcut: a segment mngr gives none for
-    (an mngr that predates the field, or a stream it has not seen) leaves its
+    """The listed activity time is only a shortcut: a segment mngr gives none for
+    (a harness that does not keep that clock) leaves its
     chat's recency unknown, and an unknown chat is asked for rather than lost.
     Here the chat's archived segment is the oldest stream in the workspace, so
     ranking the chat by the segments that had a time would drop the conversation
     the user is holding right now."""
     now = time.time()
     events_by_agent = {}
-    transcript_updated_by_agent = {}
+    active_by_agent = {}
     for index in range(5):
         name = f"stale-{index}"
         age = 10_000 + 100 * index
         events_by_agent[name] = _transcript_events(
             name, timestamp=_stamp_seconds_ago(age)
         )
-        transcript_updated_by_agent[name] = now - age
+        active_by_agent[name] = now - age
     events_by_agent["handed-off-archived"] = _transcript_events(
         "before the handoff", timestamp=_stamp_seconds_ago(90_000)
     )
-    transcript_updated_by_agent["handed-off-archived"] = now - 90_000
+    active_by_agent["handed-off-archived"] = now - 90_000
     events_by_agent["handed-off-live"] = _transcript_events(
         "after the handoff", timestamp=_stamp_seconds_ago(30), source="codex"
     )
@@ -962,7 +962,7 @@ def test_a_chat_with_a_segment_mngr_reports_no_transcript_time_for_is_still_fetc
             "handed-off-archived": ("chat-h", 1),
             "handed-off-live": ("chat-h", 2),
         },
-        transcript_updated_by_agent=transcript_updated_by_agent,
+        active_by_agent=active_by_agent,
     )
     collector = _collector(mngr_binary=stub)
 
@@ -3093,5 +3093,5 @@ def test_a_whole_collection_asks_mngr_for_the_agent_listing_once(
     list_calls = [line for line in invocations.splitlines() if line.startswith("list ")]
     assert list_calls == [
         "list --provider local --format "
-        "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{transcript_updated_time}"
+        "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}"
     ], invocations

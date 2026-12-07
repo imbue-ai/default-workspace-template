@@ -612,9 +612,9 @@ class ListedAgent(NamedTuple):
     chat_seq: int
     # mngr's lifecycle state for the agent (``RUNNING``, ``STOPPED``, ...).
     state: str
-    # When mngr last saw the agent's conversation stream written, as an epoch;
-    # None when mngr reports none (no stream yet, or an mngr that predates the field).
-    transcript_updated_at: float | None
+    # mngr's ``agent_activity_time`` for the agent, as an epoch; None when mngr
+    # reports none (a harness that does not keep that clock).
+    active_at: float | None
 
 
 def parse_listed_time(raw: str) -> float | None:
@@ -679,7 +679,7 @@ def newest_event_time(events: str) -> float:
 
     Read from the events themselves rather than mngr's ``user_activity_time``,
     which is unpopulated on the agents this runs against. mngr's
-    ``transcript_updated_time`` only decides which chats are fetched
+    ``agent_activity_time`` only decides which chats are fetched
     (``Collector.select_chats_to_read``); this is what ranks the ones that were.
     """
     newest = 0.0
@@ -1313,8 +1313,7 @@ class Collector:
         the json path fails outright on that where the template still answers from
         local state. A label the agent does not carry renders empty rather than
         failing the listing, so the chat columns cost nothing in a workspace whose
-        agents have none. ``transcript_updated_time`` is when mngr last saw each
-        agent's conversation stream written, which is what picks the chats worth
+        agents have none. ``agent_activity_time`` is what picks the chats worth
         fetching.
         """
         if self._listed_agents is not None:
@@ -1325,7 +1324,7 @@ class Collector:
                 "--provider",
                 "local",
                 "--format",
-                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{transcript_updated_time}",
+                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}",
             ],
             timeout,
         )
@@ -1337,7 +1336,7 @@ class Collector:
             parts = line.split("|")
             if len(parts) != 7:
                 continue
-            name, agent_id, target, chat_id, chat_seq, state, transcript_updated = (
+            name, agent_id, target, chat_id, chat_seq, state, active = (
                 p.strip() for p in parts
             )
             if not name or not agent_id or not target:
@@ -1350,7 +1349,7 @@ class Collector:
                     chat_id,
                     parse_chat_seq(chat_seq),
                     state,
-                    parse_listed_time(transcript_updated),
+                    parse_listed_time(active),
                 )
             )
         self._listed_agents = tuple(agents)
@@ -1396,14 +1395,14 @@ class Collector:
 
         Each fetch is a whole mngr CLI start, and a busy workspace holds far more
         chats than a report keeps, so the selection ``collect_transcript_members``
-        makes is applied here first, by when mngr last saw each chat's streams
-        written: every chat inside the recency window, and the newest up to the
-        floor. A stream is written no earlier than the newest event in it, so every
-        chat inside the window by its events is among these; the floor is filled in
-        write order, which is the events' order as long as each stream was last
-        written when its newest event was.
+        makes is applied here first, by when mngr last saw each chat's agents
+        working: every chat inside the recency window, and the newest up to the
+        floor. That clock is refreshed on a poll while an agent works, so it can
+        trail a chat's newest event by an interval and miss a turn shorter than
+        one; a chat whose recent turns were all that short can be left out. That
+        is accepted: this only narrows what is fetched.
 
-        A chat any of whose segments mngr reports no write time for is always
+        A chat any of whose segments mngr reports no activity time for is always
         fetched: its recency is unknown, and ``mngr transcript`` is the authority on
         whether it has a conversation.
         """
@@ -1411,9 +1410,9 @@ class Collector:
         unknown: set[int] = set()
         for index, segments in enumerate(chats):
             written = [
-                s.transcript_updated_at
+                s.active_at
                 for s in segments
-                if s.transcript_updated_at is not None
+                if s.active_at is not None
             ]
             if len(written) < len(segments):
                 unknown.add(index)
