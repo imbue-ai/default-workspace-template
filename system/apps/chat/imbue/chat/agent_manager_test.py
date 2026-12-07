@@ -14105,13 +14105,10 @@ def _read_lifecycle_of(manager: AgentManager, agent_id: str, state: str) -> None
     manager._recompute_activity_state(agent_id, broadcast_on_change=False)
 
 
-def test_a_turn_a_recurrence_cut_off_leaves_its_chat_stopped_not_interrupted_when_the_recurrence_is_undone(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A call that may interrupt stops the previous agent mid-turn, and that agent's process reads as gone with its
-    turn unfinished while the chat switches. The chat app stopped it, so when the create fails and the chat stays on
-    that agent, the chat reads stopped, not as a turn that crashed."""
-    mngr = write_scripted_mngr_binary(tmp_path)
+def _recurring_chat_mid_turn(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mngr: ScriptedMngr
+) -> _RecurringChat:
+    """A key's chat whose agent is mid-turn: a prompt it has not answered and its ``active`` marker down."""
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
     state_dir = chat.manager._get_agent_state_dir(chat.chat_id)
     state_dir.mkdir(parents=True)
@@ -14121,6 +14118,17 @@ def test_a_turn_a_recurrence_cut_off_leaves_its_chat_stopped_not_interrupted_whe
     )
     (state_dir / "active").touch()
     _read_lifecycle_of(chat.manager, chat.chat_id, "RUNNING")
+    return chat
+
+
+def test_a_turn_a_recurrence_cut_off_leaves_its_chat_stopped_not_interrupted_when_the_recurrence_is_undone(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call that may interrupt stops the previous agent mid-turn, and that agent's process reads as gone with its
+    turn unfinished while the chat switches. The chat app stopped it, so when the create fails and the chat stays on
+    that agent, the chat reads stopped, not as a turn that crashed."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
     status_before = _shown_status(chat.manager, chat.chat_id)
     mngr.hold("create", "create ")
     mngr.refuse("create", "create ")
@@ -14137,6 +14145,32 @@ def test_a_turn_a_recurrence_cut_off_leaves_its_chat_stopped_not_interrupted_whe
 
     assert status_before is ChatStatus.WORKING
     assert status_after is ChatStatus.STOPPED
+
+
+def test_a_turn_a_recurrence_cut_off_is_not_an_interrupted_turn_once_the_recurrence_has_started(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call that may interrupt stops the previous agent mid-turn and commits, and that agent's process then reads as
+    gone with its turn unfinished. The chat app stopped it, so it is not marked interrupted, and the chat reads its
+    next agent: nothing offers to resume the stopped agent's turn."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat_mid_turn(broadcaster, tmp_path, monkeypatch, mngr)
+    status_before = _shown_status(chat.manager, chat.chat_id)
+    try:
+        started = _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call(interrupt=True)))
+        _wait_until_settled(chat.record_store, chat.chat_id)
+        _read_lifecycle_of(chat.manager, chat.chat_id, "DONE")
+        with chat.manager._lock:
+            is_stopped_agent_interrupted = chat.manager._is_interrupted_locked(chat.chat_id, is_connecting=False)
+        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert status_before is ChatStatus.WORKING
+    assert is_stopped_agent_interrupted is False
+    assert snapshot is not None
+    assert snapshot.active_agent.agent_id == started.answer.agent_id
+    assert snapshot.status is not ChatStatus.INTERRUPTED
 
 
 def test_a_recurrence_waits_for_a_send_on_its_way_to_the_previous_agent_before_it_stops_that_agent(
