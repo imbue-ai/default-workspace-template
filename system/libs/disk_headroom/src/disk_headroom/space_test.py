@@ -62,7 +62,6 @@ def test_a_disk_with_less_room_than_the_quota_bounds_what_can_be_written(
     "content",
     [
         pytest.param(None, id="no file"),
-        pytest.param("stale", id="stale"),
         pytest.param("QuotaLimitBytes: 1\nTimestamp: 1793250000\n", id="incomplete"),
         pytest.param(
             "QuotaLimitBytes: x\nQuotaUsedBytes: y\nTimestamp: z\n", id="garbled"
@@ -73,18 +72,11 @@ def test_a_disk_with_less_room_than_the_quota_bounds_what_can_be_written(
         ),
     ],
 )
-def test_without_a_fresh_complete_file_the_filesystem_figures_are_the_answer(
+def test_without_a_complete_file_the_filesystem_figures_are_the_answer(
     tmp_path: Path, content: str | None
 ) -> None:
     diskinfo = tmp_path / ".host-diskinfo"
-    if content == "stale":
-        _write_diskinfo(
-            diskinfo,
-            limit=10 * _GIB,
-            used=_GIB,
-            published_at=_NOW - HOST_DISKINFO_MAX_AGE_SECONDS - 1,
-        )
-    elif content is not None:
+    if content is not None:
         diskinfo.write_text(content)
 
     space = read_disk_space(tmp_path, host_diskinfo=diskinfo, clock=lambda: _NOW)
@@ -95,16 +87,24 @@ def test_without_a_fresh_complete_file_the_filesystem_figures_are_the_answer(
     assert space.quota_free is None
 
 
-def test_a_stale_file_that_last_said_nearly_full_reads_as_no_room_left(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "used_when_published",
+    [
+        pytest.param(_GIB, id="roomy when last published"),
+        pytest.param(10 * _GIB - 1, id="nearly full"),
+    ],
+)
+def test_a_stale_file_reads_as_no_room_left(
+    tmp_path: Path, used_when_published: int
 ) -> None:
-    # A full quota stops the machine rewriting the file, which lives inside the quota.
+    # A full quota stops the machine rewriting the file, which lives inside the quota; its last
+    # figures predate whatever filled it, however roomy they were.
     diskinfo = tmp_path / ".host-diskinfo"
     _write_diskinfo(
         diskinfo,
         limit=10 * _GIB,
-        used=10 * _GIB - 100 * 1024**2,
-        published_at=_NOW - 600,
+        used=used_when_published,
+        published_at=_NOW - HOST_DISKINFO_MAX_AGE_SECONDS - 1,
     )
 
     space = read_disk_space(tmp_path, host_diskinfo=diskinfo, clock=lambda: _NOW)
