@@ -44,10 +44,9 @@ runs whole). Mark a test that runs the real claude binary
 `pytest.mark.real_claude`, and one that runs the real codex binary
 `pytest.mark.real_codex`. The chat app's and the shell's own suites skip their
 browser tests by default, and the chat app its `real_claude` and `real_codex`
-tests too: run
-them with `-m ''` (everything) or `-m browser --no-cov` (only the browser
-tests; each suite fails a run under its coverage floor, so a partial run needs
-`--no-cov`). Naming a browser test file without `-m ''` or `-m browser`
+tests too: run them with `-m ''` (everything) or `-m browser --no-cov` (only
+the browser tests; each suite fails a run under its coverage floor, so a
+partial run needs `--no-cov`). Naming a browser test file without `-m ''` or `-m browser`
 deselects it, so nothing runs and the run fails on the coverage floor. The
 test gate passes `-m ''` when the app's Python changed.
 
