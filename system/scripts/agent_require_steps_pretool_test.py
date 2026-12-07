@@ -37,17 +37,11 @@ def _run(tmp_path: Path, tool_name: str, tool_input: dict[str, object]) -> str:
     ("tool_name", "tool_input"),
     [
         ("read_file", {"target_file": "README.md"}),
-        ("list_dir", {"target_directory": "system"}),
+        ("list_dir", {"pattern": "*.md", "target_directory": "system"}),
         ("grep", {"pattern": "TODO", "path": "system"}),
-        ("search_tool", {"query": "notes create page"}),
-        ("web_search", {"query": "ripgrep glob"}),
-        ("web_fetch", {"url": "https://example.com"}),
-        ("get_command_or_subagent_output", {"task_ids": ["t1"]}),
-        ("wait_commands_or_subagents", {"task_ids": ["t1"]}),
-        ("scheduler_list", {}),
-        ("ask_user_question", {"questions": []}),
-        ("enter_plan_mode", {}),
-        ("exit_plan_mode", {}),
+        ("get_command_or_subagent_output", {"block_until_ms": 2500}),
+        ("AwaitShell", {"shell_id": "678932", "block_until_ms": 50000}),
+        ("GetDynamicTools", {"namespace": "cursor", "toolName": "Task"}),
     ],
 )
 def test_a_grok_tool_that_cannot_change_anything_is_not_nudged(
@@ -64,19 +58,12 @@ def test_a_grok_tool_that_cannot_change_anything_is_not_nudged(
             "search_replace",
             {"file_path": "notes.md", "old_string": "a", "new_string": "b"},
         ),
-        # Shell tools reach the script as Bash; under their own names they are still work.
+        ("Delete", {"file_path": "notes.md"}),
+        # Shell calls reach the script as Bash; under grok's own name they are still work.
         ("run_terminal_command", {"command": "cat README.md", "description": "x"}),
-        ("monitor", {"command": "tail -f build.log", "description": "x"}),
-        ("todo_write", {"todos": []}),
-        ("kill_command_or_subagent", {"task_id": "t1"}),
         ("spawn_subagent", {"prompt": "x", "description": "x"}),
-        ("scheduler_create", {"prompt": "x", "interval": "1h"}),
-        ("image_gen", {"prompt": "x"}),
-        # An MCP tool called through use_tool arrives under its own name.
-        (
-            "notes__create_page",
-            {"tool_name": "notes__create_page", "tool_input": {}},
-        ),
+        # An MCP tool arrives under its own name.
+        ("notes__create_page", {"tool_name": "notes__create_page", "tool_input": {}}),
     ],
 )
 def test_a_grok_tool_that_can_change_something_is_nudged(

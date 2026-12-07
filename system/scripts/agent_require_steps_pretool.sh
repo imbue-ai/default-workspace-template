@@ -39,9 +39,7 @@ case "$tool_name" in
     TaskCreate|TaskUpdate|TaskGet|TaskList|TaskOutput|TaskStop|\
     LSP|Monitor|SendMessage|EnterPlanMode|ExitPlanMode|\
     mcp__sculptor__ask_user_question|mcp__sculptor__exit_plan_mode|\
-    read_file|list_dir|grep|search_tool|web_search|web_fetch|\
-    get_command_or_subagent_output|wait_commands_or_subagents|scheduler_list|\
-    ask_user_question|enter_plan_mode|exit_plan_mode)
+    read_file|list_dir|grep|get_command_or_subagent_output|AwaitShell|GetDynamicTools)
         exit 0
         ;;
 esac

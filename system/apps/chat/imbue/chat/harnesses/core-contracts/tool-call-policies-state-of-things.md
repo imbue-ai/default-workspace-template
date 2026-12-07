@@ -23,22 +23,22 @@ timeless; everything here is a snapshot.
 | P11 no foreground `sleep` of 5s or more | live | live | live | live | live |
 
 No harness is fully `n/a` any more, and five rows are `partial` for reasons that are
-structural rather than unwired. Measured against codex-cli 0.147.0, pi 0.84.1 and grok 1.0.62.
+structural rather than unwired. Measured against codex-cli 0.147.0, pi 0.84.1 and grok 2.0.9 and
+2.0.13.
 
 - **grok P7 — live, first tool call.** grok discards an allowing UserPromptSubmit hook's output
   (JSON `additionalContext` and plain stdout alike), so the prompt only records the turn and the
   reminder rides the first allowed PreToolUse of that turn. A turn that makes no allowed tool call
   gets none.
-- **grok P9 — partial.** The shell half is live, and so is every grok tool that names a file:
-  `read_file`, `search_replace`, `write` and `grep`'s `path` are refused under the directory, and
-  `list_dir` lists it as `ls` does. A `spawn_subagent` whose `cwd` is the directory is refused
-  too, as the shell's `cd` there is, since its subagent's shell would read a secret by its bare
-  name. Two routes reach a secret file without naming it, so no check on the call's text sees
-  them: `grep` with a `glob` such as `*`, and `use_tool` reading its arguments from a file (both
-  under "Known bypasses"). grok's own permission rule `[permission] deny =
-  ["Read(**/.secrets/**)"]` closes both, measured, and `Read(**/.mcpc/**)` would cover mcpc's
-  store by its `~/.mcpc` link (not measured); they belong in the grok agent type's
-  `settings_overrides`, which `.mngr/settings.toml` does not define.
+- **grok P9 — partial.** The dispatcher refuses every grok call that names a file under the
+  directory: a shell command, `read_file`, `search_replace`, `write`, and `grep` by its `path`;
+  `list_dir` and `Delete` pass, as `ls` and `rm` do. Two routes reach a secret file without
+  naming it, so no check on the call's text sees them: `grep` with a `glob` such as `*`, and a
+  shell call whose `working_directory` is the directory (grok reports it only as the event's
+  `cwd`). The grok agent type's `[permission] deny = ["Read(**/.secrets/**)",
+  "Read(**/.mcpc/**)"]` closes both, measured on 2.0.13 under always-approve: it refused
+  `read_file` and the shell call, and left the file out of `grep`'s results. That agent type is
+  not in `.mngr/settings.toml` yet.
 
 - **agy P5 — partial.** The shim sees only `bash -c`, so agy's own editing tools
   (`write_to_file`, `replace_file_content`) can never be nudged: no agy hook carries tool
@@ -89,7 +89,7 @@ capability exists.
 | codex | `exit 2` + stderr | `updatedInput` **with** `permissionDecision: "allow"` | `additionalContext` |
 | pi | `{block, reason}` | mutate `event.input.command` | append to `tool_result` content |
 | agy | `exit 2` + stderr (becomes the tool result) | prepend before `exec` | stderr on the same result |
-| grok | `exit 2` + JSON `permissionDecisionReason` (stderr alone reaches the model as its first line only) | `updatedInput` alone; one that fails the tool's schema denies the call | PreToolUse `additionalContext` (UserPromptSubmit output is discarded) |
+| grok | `exit 2` + JSON `permissionDecisionReason`; the model reads its first ~258 characters, then `… [+N chars]` (stderr alone: its first line) | `updatedInput` alone; one that fails the tool's schema denies the call | PreToolUse `additionalContext` (UserPromptSubmit output is discarded) |
 
 ## How each harness attaches
 
@@ -230,54 +230,47 @@ to a managed agent's launch command (`plugin.py::assemble_command`).
 
 ### grok  (wiring: `.grok/hooks/policy.json` + `system/scripts/agent_grok_policy_guards.py`)
 grok speaks claude's hook protocol (its payload carries claude's snake-case keys beside its own
-camelCase ones, and it reads `hookSpecificOutput` replies), but names each tool by its own name:
-a shell call is `run_terminal_command`, not `Bash`. So one PreToolUse hook, the dispatcher,
-translates every call and runs the **same scripts claude runs**, unmodified, in claude's order
-(`PRETOOLUSE_SCRIPTS`, held to `.claude/settings.json` by `agent_hook_wiring_test.py`), the
-rewrite after every guard. grok runs a project's hooks in sequence and holds the tool call for
-each, so one process with a prefilter per guard costs less than one hook per script.
+camelCase ones, and it reads `hookSpecificOutput` replies), but its payload names each tool by
+grok's own name, not the one the model calls: the model's `Shell` arrives as
+`run_terminal_command`, `Read` as `read_file` (`target_file`), `StrReplace` and `EditNotebook` as
+`search_replace` (`file_path`), `Write` as `write` (`file_path`, `content`), `Glob` as `list_dir`,
+`Await` as `get_command_or_subagent_output` (`AwaitShell` on a signed-in session), `Task` as
+`spawn_subagent`, and an MCP call as `<server>__<tool>`. Every guard exits 0 on a name other than
+`Bash`, so the scripts are not wired directly: one PreToolUse hook, the dispatcher, runs the
+**same scripts claude runs**, unmodified, in claude's order (`PRETOOLUSE_SCRIPTS`, held to
+`.claude/settings.json` by `agent_hook_wiring_test.py`), every one on every call, then the
+rewrite.
 
-* **Shell calls** (`run_terminal_command`, and `monitor`, whose command also runs a shell and
-  whose result is always a background task) reach the guards as
-  `{"tool_name":"Bash","tool_input":{"command","run_in_background"}}`. The background flag is
-  grok's own rule: when `block_until_ms` is set it decides (grok moves a command still running
-  when the wait ends to the background, so a wait below the dispatcher's
-  `MIN_FOREGROUND_BLOCK_UNTIL_MS`, `0` included, counts as backgrounded), and when it is absent or
-  `null`, `is_background: true` or `timeout: 0` backgrounds; claude's `run_in_background` means
-  nothing to grok.
-* **Every other tool** reaches only the guards that police every tool (`agent_secrets_guard.sh`)
-  and the step nudge, under its grok name and input.
-* **`use_tool`** arrives under the name of the tool it calls, with `{tool_name, tool_input}` as
-  its input (grok reads a `tool_input_file` or `file` before the hook runs), and is judged as
-  that call.
-* **Refused outright:** `workflow`, and a shell call whose `toolInputTruncated` is true (grok
-  cuts a tool input past 128 KiB and the cut hides the end of the command). A truncated file
-  tool is still judged, on its path, which grok never cuts.
+* **Shell calls** reach the scripts as `{"tool_name":"Bash","tool_input":{"command",
+  "run_in_background"}}`. grok moves a command still running after `block_until_ms` (default
+  30000) to the background, so a wait below `MIN_FOREGROUND_BLOCK_UNTIL_MS`, `0` included, counts
+  as backgrounded.
+* **Every other tool** reaches them under its grok name and input; the secrets guard and the step
+  nudge are the scripts that act on one.
+* **A truncated shell call is refused.** grok cuts a tool input past 128 KiB, and the cut hides
+  the end of the command. A truncated file tool is still judged, on its path, which grok never
+  cuts.
 * **Replies.** A refusal exits 2 with the guard's reason on stderr and as the JSON
-  `permissionDecisionReason`. A rewrite is `updatedInput` with the tool's other fields kept; it
-  needs no `permissionDecision`.
-* **Fail open.** Only a guard's exit 2 refuses. A crash, a missing script or a run past the hook's
-  budget (`PRE_TOOL_USE_BUDGET_SECONDS`, under the hook's `timeout`) is logged to
+  `permissionDecisionReason`; the model reads it as `Rejected: <reason>` (shell) or
+  `Error: <reason>`, clipped near 258 characters. An allowed shell call gets `updatedInput`: its
+  input with the prefix in front of the command, needing no `permissionDecision`.
+* **Fail open.** Only a guard's exit 2 refuses. A guard that crashes or is missing is logged to
   `grok_policy_guards.log` in the agent's state dir and the call goes ahead; so is anything the
   dispatcher itself did not expect. Each handler runs the dispatcher only when the file is there
   (`test -f ... &&`): grok goes ahead after a hook's exit 1, while python3 exits 2 for a missing
-  script, and a session keeps the hooks it started with when an older commit is checked out.
-  grok fails a handler open when its `timeout` runs out (5 s for PreToolUse when unset) and never
-  loads one whose `timeout` is negative or not a number, so every handler in `policy.json` sets
-  one, in seconds.
+  script, and a session keeps the hooks it started with when an older commit is checked out. grok
+  fails a handler open when its `timeout` runs out (5 s when unset), so every handler in
+  `policy.json` sets one.
 * **P7.** UserPromptSubmit records the turn (`grok_policy_turn.json`: `sessionId`, `promptId`) for
-  a root session's prompt; a subagent's carries `subagentType` and records nothing. The first
-  allowed PreToolUse with that `sessionId` claims the record by renaming it and runs
+  a root session's prompt; a subagent's carries `subagentType`, and a nested grok's hooks see
+  `CURSOR_AGENT`, which grok sets for every command its tools run, so neither records anything.
+  The first allowed PreToolUse with that `sessionId` claims the record by renaming it and runs
   `agent_open_tickets_reminder.sh`; a refused call leaves it for the next one.
 
-Project hooks load only for a trusted folder, which mngr seeds for every work dir, and they run
-for a root session in a linked worktree whose main checkout is the trusted one and in every kind
-of subagent. grok expands a hook command's `$VAR` itself, to nothing when it is unset, so the
-commands name the work dir only as `${MNGR_AGENT_WORK_DIR:-.}`, which grok leaves to `sh`. The
-`Stop` entries are the stop nudge and code-guardian's stop gate, by its absolute path under
-`/opt/agent-plugins` (grok sets no plugin root), gated by `.reviewer` settings as on claude and
-run through `grok_turn_end_stop_hook.sh` only for a turn's end: grok also fires `Stop` with
-reason `shutdown` when a session ends (at quit, `/new` or a resume).
+Project hooks load only for a trusted folder, which mngr seeds for every work dir. The commands
+name the work dir only as `${MNGR_AGENT_WORK_DIR:-.}`, which an unset variable cannot empty. The
+`Stop` entry is the stop nudge, which exits 0 and so is harmless at the `Stop` grok also fires
+when a session ends.
 
 ## Output contracts (the reference the mapping below relies on)
 
@@ -327,22 +320,18 @@ are the routes around them that are worth knowing; all were measured.
   all. mngr seeds trust for the work dir, which covers the normal case.
 - **grok in an untrusted folder (open).** `.grok/hooks/` loads only for a trusted folder, as pi's
   extensions do; mngr seeds trust for every work dir.
-- **grok `use_tool` with `tool_input_file` or `file` (open).** grok reads the file before
-  PreToolUse, and the payload carries its parsed contents, not its path, so a JSON file under
-  `data/.secrets/` (mcpc's `credentials.json` is one) reaches an MCP tool, and its result the
-  model, without any guard seeing where it came from. A file that is not JSON (the `.env` a
-  secret card writes) fails to parse, and nothing of it is shown. The dispatcher cannot refuse
-  what it never sees; grok's own `Read(**/.secrets/**)` in `[permission] deny` refuses the read
-  ("MCP source Read denied"), measured under always-approve.
-- **grok `grep` with a match-all `glob` (open).** ripgrep searches the hidden and ignored files
-  a glob selects, so `glob: "*"` (which grok's own tool description suggests for searching
-  ignored files), `**`, `?*` or `**/*` from the workspace prints the values in
-  `data/.secrets/`, with no path naming the directory. A glob that does not select the
-  directory itself (`*.env`, `**/*.env`, `data/.secrets/*`) finds nothing there. The same
-  `Read(**/.secrets/**)` rule leaves those files out of grep's results while the search still
-  runs, measured.
-- **grok `workflow` and truncated inputs (closed).** The dispatcher refuses `workflow`, a script
-  that runs many subagents as one background job, and any shell call grok truncated.
+- **grok `grep` with a match-all `glob` (open without the agent type's deny rule).** ripgrep
+  searches the hidden and ignored files a glob selects, so `glob: "*"` from the workspace prints
+  the values in `data/.secrets/`, with no path naming the directory. grok's own
+  `Read(**/.secrets/**)` rule leaves those files out of grep's results, measured on 2.0.13.
+- **grok shell `working_directory` (open without the agent type's deny rule).** A shell call run
+  in `data/.secrets/` reads a secret by its bare name, and the hook sees the directory only as
+  the event's `cwd`, not in the command. The same rule refuses it, measured on 2.0.13.
+- **grok `CallDynamicTool` (not measured).** A signed-in session's model reaches some tools
+  through `GetDynamicTools` / `CallDynamicTool`; its hooks name the inner tool (`spawn_subagent`,
+  `AwaitShell`), so the guards see those calls. Whether a tool in the agent type's
+  `--disallowed-tools` can still be called that way needs a signed-in session: a stub model's
+  session has neither tool, and grok answers `Tool not found` for both and for a disallowed one.
 - **grok `!` commands (open, not agent-reachable).** A message to grok that starts with `!` runs
   in grok's shell mode, which fires no hook. Only a sent message can start one, never the agent.
 - **`sh -c` / `eval` (open on every harness, including claude).** The blockers anchor on the
@@ -377,8 +366,8 @@ When a rule changes, update every harness that carries it:
   added to `.claude/settings.json` needs the matching entry in all four, and nothing in mngr.
   For agy, pi and grok that entry is one line, because they run the claude script itself
   (`agent_hook_wiring_test.py` checks pi's list against claude's, and grok's list and order),
-  plus, for pi and grok, a prefilter regex that matches everything the script can refuse. mngr's
-  only contributions are agy's PATH entry and seeding pi's and grok's project trust.
+  plus, for pi, a prefilter regex that matches everything the script can refuse. mngr's only
+  contributions are agy's PATH entry and seeding pi's and grok's project trust.
 - The tk reminders are the one place pi carries copies: they ride pi events no shell script
   can answer (`tool_result`, `before_agent_start`), so `tk_workflow.ts` restates their text
   verbatim.

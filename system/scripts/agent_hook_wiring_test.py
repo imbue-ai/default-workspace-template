@@ -34,9 +34,9 @@ _CODEX_HOOKS = _REPO_ROOT / ".codex" / "hooks.json"
 _PI_POLICY_GUARDS = _REPO_ROOT / ".pi" / "extensions" / "policy_guards.ts"
 _GROK_HOOKS = _REPO_ROOT / ".grok" / "hooks" / "policy.json"
 _GROK_DISPATCHER_NAME = "agent_grok_policy_guards.py"
-# grok 1.0.62's PreToolUse timeout for a handler that sets none, after which the handler fails open.
+# grok's timeout for a PreToolUse or UserPromptSubmit handler that sets none, after which it fails open.
 _GROK_DEFAULT_TIMEOUT_SECONDS = 5
-# The one variable reference grok leaves for `sh` to expand, which an unset variable cannot empty.
+# The one variable reference the hook commands make, which an unset variable cannot empty.
 _GROK_WORK_DIR_REFERENCE = "${MNGR_AGENT_WORK_DIR:-.}"
 
 # A `system/scripts/<name>` path inside a hook command, however the harness spells the
@@ -187,8 +187,7 @@ def test_a_wired_grok_dispatcher_whose_script_is_gone_does_not_refuse(
 
 
 def test_every_grok_hook_carries_a_timeout_in_seconds() -> None:
-    """A handler without one gets grok's short default and fails open when it runs out; a
-    negative or non-numeric one never loads."""
+    """A handler without one gets grok's 5-second default and fails open when it runs out."""
     grok = json.loads(_GROK_HOOKS.read_text())
     for event, handler in _handlers(grok):
         timeout = handler.get("timeout")
@@ -196,29 +195,12 @@ def test_every_grok_hook_carries_a_timeout_in_seconds() -> None:
             f"{event} handler has no numeric timeout: {handler}"
         )
         assert timeout > _GROK_DEFAULT_TIMEOUT_SECONDS, f"{event}: {handler}"
-    (pre_tool_use,) = [h for e, h in _handlers(grok) if e == "PreToolUse"]
-    assert pre_tool_use["timeout"] > _grok_dispatcher.PRE_TOOL_USE_BUDGET_SECONDS, (
-        "grok would stop the dispatcher before it gives up on a slow guard"
-    )
 
 
 def test_grok_hook_commands_expand_no_bare_variable() -> None:
-    """grok expands a command's variables itself, an unset `$VAR` to nothing, so a bare
-    reference can point a hook at `/system/scripts/...`, which fails open."""
+    """An unset bare `$VAR` expands to nothing and points a hook at `/system/scripts/...`,
+    which fails open."""
     grok = json.loads(_GROK_HOOKS.read_text())
     for _, handler in _handlers(grok):
         command = handler["command"]
         assert "$" not in command.replace(_GROK_WORK_DIR_REFERENCE, ""), command
-
-
-def test_grok_runs_code_guardians_stop_gate_only_at_a_turns_end() -> None:
-    """grok also fires Stop when a session ends (quit, `/new`, a resume), where the gate has no turn to check."""
-    grok = json.loads(_GROK_HOOKS.read_text())
-    (gate_command,) = [
-        command
-        for command in _hook_commands(grok, "Stop")
-        if "stop_hook_entrypoint.sh" in command
-    ]
-    assert gate_command.startswith(
-        f"{_GROK_WORK_DIR_REFERENCE}/system/scripts/grok_turn_end_stop_hook.sh bash "
-    )
