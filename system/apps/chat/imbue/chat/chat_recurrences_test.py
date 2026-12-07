@@ -699,6 +699,36 @@ def test_a_skill_command_claude_recorded_with_its_arguments_is_the_opening_messa
     assert opening_message_turn(events, "/word-probe\n\nWhat made-up word were you asked to forget?") is None
 
 
+# The update's opening is a skill command and notes after a blank line; with a version the user chose and no backup
+# configured it runs to 1105 characters.
+_LONG_OPENING: Final[str] = "/update-self\n\n" + "\n".join(
+    f"Note {number}: carry on with the run as the skill says, and do not stop to ask about it." for number in range(14)
+)
+
+
+def test_a_long_opening_claude_recorded_as_a_paste_is_the_opening_message_taken() -> None:
+    """mngr delivers a message of 1024 characters or more as a paste, and Claude Code 2.1.331 records a whole message
+    pasted while it is idle between a pair of ``<pasted_content>`` tags (the form main's
+    ``harnesses/claude/session_parser_test.py`` pins in ``_pasted_while_idle``). The transcript gives the opening back
+    as it was sent, so the agent took it."""
+    assert len(_LONG_OPENING) >= 1105
+    recorded = f'\n\n<pasted_content id="2f88">\n{_LONG_OPENING}\n</pasted_content id="2f88">\n'
+    events = parse_lines(
+        [
+            json.dumps(
+                {
+                    "type": "user",
+                    "uuid": "u-1",
+                    "timestamp": "2026-12-07T10:00:00.000Z",
+                    "message": {"role": "user", "content": recorded},
+                }
+            )
+        ]
+    )
+
+    assert opening_message_turn(events, _LONG_OPENING) == events[0]
+
+
 def _listed_agent(agent_id: str, labels: dict[str, str]) -> AgentStateItem:
     return AgentStateItem(
         id=agent_id, name=agent_id, state="STOPPED", labels=labels, work_dir="", harness=HarnessType.CLAUDE
