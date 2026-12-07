@@ -101,7 +101,7 @@
   "statusLine": {
     "type": "command",
     "command": "${MNGR_AGENT_WORK_DIR:-.}/system/scripts/claude_status_line.sh",
-    "refreshInterval": 2
+    "refreshInterval": 10
   },
   "enabledPlugins": {
     "imbue-code-guardian@imbue-code-guardian": true,
