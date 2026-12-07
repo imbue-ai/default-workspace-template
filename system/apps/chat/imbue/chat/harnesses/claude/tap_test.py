@@ -200,6 +200,15 @@ def test_read_raw_tail_drops_trailing_partial_line(tmp_path: Path) -> None:
     assert read_raw_tail(session, baseline) == ["complete"]
 
 
+def test_read_raw_tail_keeps_a_record_holding_a_unicode_line_separator_whole(tmp_path: Path) -> None:
+    session = tmp_path / "s.jsonl"
+    session.write_text("base\n")
+    baseline = session.stat().st_size
+    with session.open("a", encoding="utf-8") as f:
+        f.write('{"text": "one two"}\n')
+    assert read_raw_tail(session, baseline) == ['{"text": "one two"}']
+
+
 def test_read_raw_tail_empty_when_not_grown(tmp_path: Path) -> None:
     session = tmp_path / "s.jsonl"
     session.write_text("base\n")
