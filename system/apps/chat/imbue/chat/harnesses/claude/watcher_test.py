@@ -130,7 +130,7 @@ def test_get_all_events_returns_parsed_events(tmp_path: Path) -> None:
     assert result[1]["type"] == "assistant_message"
 
 
-@pytest.mark.parametrize("separator", [" ", " ", "\x85"], ids=["line-sep", "paragraph-sep", "next-line"])
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x85"], ids=["line-sep", "paragraph-sep", "next-line"])
 def test_a_record_holding_a_unicode_line_separator_is_read_whole(tmp_path: Path, separator: str) -> None:
     """Claude Code writes U+2028 and kin unescaped (JSON allows them in strings), so a record whose tool output holds
     one is still a single line of the file, and its tool result must reach the transcript whole."""

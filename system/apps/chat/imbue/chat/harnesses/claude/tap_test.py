@@ -205,8 +205,8 @@ def test_read_raw_tail_keeps_a_record_holding_a_unicode_line_separator_whole(tmp
     session.write_text("base\n")
     baseline = session.stat().st_size
     with session.open("a", encoding="utf-8") as f:
-        f.write('{"text": "one two"}\n')
-    assert read_raw_tail(session, baseline) == ['{"text": "one two"}']
+        f.write('{"text": "one\u2028two"}\n')
+    assert read_raw_tail(session, baseline) == ['{"text": "one\u2028two"}']
 
 
 def test_read_raw_tail_empty_when_not_grown(tmp_path: Path) -> None:
