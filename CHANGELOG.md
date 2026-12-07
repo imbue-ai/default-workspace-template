@@ -70,6 +70,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: `app-manifest select-tests` no longer has a user app's test run do the shared `system/` npm install and build.
 - Changed: The `datalib` skill is no longer dark-launched: agents use it by default for the user's history in a supported service and for apps over such data, and report datalib problems through Imbue Studio's built-in problem report without the user's data.
 - Changed: `lead-proxy.md`: only the user's reply to a `final-creation` gate's question approves it; an earlier go-ahead or unrelated message is never relayed as a yes.
+- Changed: The `datalib` skill installs datalib v0.59.0 (was v0.58.0): the Library tree holds every source, applet and Manage plus a Home for folders and links; a new Annotations app takes labels, stars, picks and comments (including contacts' labels); people from connected services get cards under People; a Granola source is added; images in messages and documents are saved; and each step reaches the network only with `network = "any"` in its config entry, which the app adds to existing configs. An existing v0.58.0 copy is upgraded in place on first start.
 
 ### Removed
 

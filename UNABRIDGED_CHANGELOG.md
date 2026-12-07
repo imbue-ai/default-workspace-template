@@ -8,6 +8,12 @@ For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
 ### .agents
 
+The `datalib` skill now installs datalib v0.59.0 (from v0.58.0). The Datalib app's Library tree now holds everything: each source's data, the applets and Manage, plus Home, where a person makes folders and keeps links. A new Annotations app puts labels, stars, picks and comments on anything, and a contact's labels move into it. Accounts and the people in Slack, Discord, GitHub, Google Drive, Notion and calendars get cards under People. A Granola source mirrors meeting notes, summaries and transcripts. Images in email, chats, Notion and GitHub or GitLab bodies are saved with the copy. Each step can now reach the network only if its config entry says `network = "any"`. The app adds that line to an existing config when it starts, and `datalib-step examples --append` writes it for a new source, so an agent following the skill needs to do nothing. A workspace that already installed v0.58.0 installs v0.59.0 beside it the next time the skill runs. The first start after that upgrades the copy in place, and the app stays open meanwhile, with a line saying results may be incomplete until the upgrade ends.
+
+## 2026-12-06
+
+### .agents
+
 The `datalib` skill is no longer dark-launched: agents now use it by default, without the user naming it, for the user's history in a supported service and for apps or automations over such data that need a persistent local copy with incremental sync, search over the content, or safe rendering of its messages and documents in a page. A new "When datalib fits" section says when it is the wrong fit (a one-off look at a few items, an app that needs the service's newest state on every request, writes to the service, an unsupported source), and `fetch-process-show` checks it before planning a fetch from a supported service.
 
 A new "Reporting problems with datalib" section has agents report datalib problems through Imbue Studio's built-in problem report (`report-built-in-issues.md`, which now lists datalib as built-in code), written without any of the user's data, with security problems marked `SECURITY:` and not to be made public.
