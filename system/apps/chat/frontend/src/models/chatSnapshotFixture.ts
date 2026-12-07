@@ -28,6 +28,7 @@ export function chatSnapshotFixture(
       state: "RUNNING",
       activity_state: null,
       compaction_cause: null,
+      running_tool_call: null,
       model_choice: null,
       queued_messages: [],
       shoulder_tap_available: false,

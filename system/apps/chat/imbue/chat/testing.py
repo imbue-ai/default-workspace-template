@@ -1799,6 +1799,7 @@ def make_chat_snapshot(chat_id: str, last_messaged_at: float | None = None, name
             state="RUNNING",
             activity_state=ActivityState.IDLE,
             compaction_cause=None,
+            running_tool_call=None,
             model_choice=None,
             queued_messages=(),
             shoulder_tap_available=False,

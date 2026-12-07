@@ -94,6 +94,7 @@ from imbue.chat.chat_handoffs import created_chat_agent_labels
 from imbue.chat.chat_handoffs import deliver_held_send
 from imbue.chat.chat_handoffs import failure_notice
 from imbue.chat.chat_handoffs import has_user_turn
+from imbue.chat.chat_handoffs import is_genuine_user_turn
 from imbue.chat.chat_handoffs import mngr_failure_reason
 from imbue.chat.chat_rebinds import RebindCancelledError
 from imbue.chat.chat_rebinds import RebindDeps
@@ -157,7 +158,6 @@ from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import MessageDisplay
 from imbue.chat.harnesses.message_display import classify_delivered_message
 from imbue.chat.harnesses.message_display import classify_user_message
-from imbue.chat.harnesses.message_display import is_genuine_user_turn
 from imbue.chat.harnesses.model import InvalidModelPickError
 from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
@@ -1310,6 +1310,7 @@ def chat_snapshot_for_active_agent(
             # The manager keeps a cause until the compaction's event arrives, which can be after
             # the agent has left COMPACTING.
             compaction_cause=compaction_cause if agent.activity_state == ActivityState.COMPACTING else None,
+            running_tool_call=agent.running_tool_call,
             model_choice=agent.model_choice,
             queued_messages=agent.queued_messages,
             shoulder_tap_available=shoulder_tap_available,
@@ -1582,6 +1583,9 @@ class AgentManager:
     _queued_messages_by_agent: dict[str, tuple[QueuedMessageState, ...]]
     _queue_idle_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]]]]
     _queue_busy_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]] | None]]
+    # Per agent, whether a transcript event is the agent's own conversation's rather than a subagent's (the watcher's
+    # ``is_main_session_event``): the activity tracker folds only those. Dropped when activity tracking stops.
+    _main_session_filter_by_agent: dict[str, Callable[[dict[str, Any]], bool]]
     # Per-agent live harness session (``HarnessSpec.session_class``): the control surface that
     # owns the send + its Sending records, tap availability, the native tap/interrupt dispatch,
     # daemon liveness (codex's app-server connection + ledger live inside its session), and the
@@ -1844,6 +1848,7 @@ class AgentManager:
         manager._queued_messages_by_agent = {}
         manager._queue_idle_handler_by_agent = {}
         manager._queue_busy_handler_by_agent = {}
+        manager._main_session_filter_by_agent = {}
         manager._session_by_agent = {}
         manager._model_choice_by_agent = {}
         manager._background_tasks = background_tasks
@@ -2041,6 +2046,7 @@ class AgentManager:
             self._queued_messages_by_agent.clear()
             self._queue_idle_handler_by_agent.clear()
             self._queue_busy_handler_by_agent.clear()
+            self._main_session_filter_by_agent.clear()
             self._model_choice_by_agent.clear()
             self._compaction_pending_by_agent.clear()
             self._compaction_cause_by_agent.clear()
@@ -6586,6 +6592,7 @@ class AgentManager:
             self._queued_messages_by_agent.pop(agent_id, None)
             self._queue_idle_handler_by_agent.pop(agent_id, None)
             self._queue_busy_handler_by_agent.pop(agent_id, None)
+            self._main_session_filter_by_agent.pop(agent_id, None)
             self._compaction_pending_by_agent.pop(agent_id, None)
             self._compaction_cause_by_agent.pop(agent_id, None)
             self._compaction_cause_seen_at_by_agent.pop(agent_id, None)
@@ -6771,6 +6778,17 @@ class AgentManager:
         """
         with self._lock:
             self._queue_idle_handler_by_agent[agent_id] = handler
+
+    def register_main_session_filter(
+        self, agent_id: str, is_main_session_event: Callable[[dict[str, Any]], bool]
+    ) -> None:
+        """Register the agent watcher's test for an event of the agent's own conversation, rather than a subagent's.
+
+        Called once when the watcher is created. The activity tracker folds only the events it accepts; an agent with
+        none registered has every event folded.
+        """
+        with self._lock:
+            self._main_session_filter_by_agent[agent_id] = is_main_session_event
 
     def register_queue_busy_handler(self, agent_id: str, handler: Callable[[], list[dict[str, Any]] | None]) -> None:
         """Register the agent watcher's IDLE->working counterpart of the queue backstop.
@@ -7476,9 +7494,11 @@ class AgentManager:
             # stranded on an idle agent forever.
             is_idle = new_state == ActivityState.IDLE
             has_idle_queue = is_idle and bool(self._queued_messages_by_agent.get(agent_id))
+            running_tool_call = tracker.running_tool_call if new_state == ActivityState.TOOL_RUNNING else None
             if (
                 old_state == new_state
                 and agent_state.activity_state == new_state.value
+                and agent_state.running_tool_call == running_tool_call
                 and not has_idle_queue
                 and not is_cause_changed
                 and was_turn_closing == is_turn_closing
@@ -7490,6 +7510,7 @@ class AgentManager:
             # each derived field updates its own field without knowing the others'.
             self._agents[agent_id] = agent_state.model_copy_update(
                 to_update(agent_state.field_ref().activity_state, new_state),
+                to_update(agent_state.field_ref().running_tool_call, running_tool_call),
                 to_update(agent_state.field_ref().is_turn_closing, is_turn_closing),
             )
             # An idle reading can predate the fold of the turn a leave just opened (the watcher
@@ -7570,7 +7591,9 @@ class AgentManager:
                 _assert_special_kinds_declared(agent_state.harness, events)
             is_permission_state_changed = self._fold_pending_permissions_locked(agent_id, events)
             tracker = self._activity_tracker_by_agent.get(agent_id)
-            is_activity_changed = tracker is not None and tracker.observe(events)
+            is_main_session_event = self._main_session_filter_by_agent.get(agent_id)
+            own_events = events if is_main_session_event is None else [e for e in events if is_main_session_event(e)]
+            is_activity_changed = tracker is not None and tracker.observe(own_events)
         # A filed request or its verdict flips the chat's ``attention`` status whether or not the
         # activity state moved, and the rail's status dot is drawn from these snapshots alone; the
         # recompute's own broadcast is skipped then so the batch announces itself once.

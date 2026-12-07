@@ -245,6 +245,7 @@ class ChatAppState(MutableModel):
             watcher.set_watch_observer(self.watch_observer)
             self.agent_manager.register_queue_idle_handler(agent_info.id, watcher.notify_idle)
             self.agent_manager.register_queue_busy_handler(agent_info.id, watcher.notify_busy)
+            self.agent_manager.register_main_session_filter(agent_info.id, watcher.is_main_session_event)
             # A harness that holds the queue on its agent's behalf (antigravity) also needs to
             # DELIVER it, which needs the manager's send path and a liveness check. No-op for
             # every other harness, whose queue its own harness consumes.

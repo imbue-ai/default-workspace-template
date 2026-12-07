@@ -27,14 +27,6 @@ export interface TurnSpan {
   hasAgentWork: boolean;
 }
 
-/** Whether the event at `index` is a message that opens a turn. */
-export function opensTurn(events: readonly TranscriptEvent[], index: number): boolean {
-  const event = events[index];
-  return (
-    event.type === "user_message" && !isNonBoundaryUserMessage(event) && !isLandedSweepCompactCommand(events, index)
-  );
-}
-
 /** The latest turn's span, or null when the transcript holds no turn-opening message or its timestamp does not parse. */
 export function latestTurnSpan(events: readonly TranscriptEvent[]): TurnSpan | null {
   let lastWorkAt: number | null = null;
@@ -43,7 +35,7 @@ export function latestTurnSpan(events: readonly TranscriptEvent[]): TurnSpan | n
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i];
     const at = Date.parse(event.timestamp);
-    if (opensTurn(events, i)) {
+    if (event.type === "user_message" && !isNonBoundaryUserMessage(event) && !isLandedSweepCompactCommand(events, i)) {
       if (Number.isNaN(at)) return null;
       return {
         openingEventId: event.event_id,

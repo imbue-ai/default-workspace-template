@@ -597,24 +597,20 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
     return _match_composer_command(content) is not None or _match_local_command_output(content) is not None
 
 
-@pure
-def is_genuine_user_turn(event: dict[str, Any]) -> bool:
-    """Whether a transcript event is a turn that carries the user's own words: a ``user_message`` with no
-    display decision, one sent with machine context (``prompt_with_context``), or a handoff prompt.
+# The user messages that render inside a turn rather than opening one: the frontend's ``KIND_SPEC`` rows with
+# ``boundary: false`` (message-kinds.ts).
+_IN_TURN_DISPLAYS: frozenset[str] = frozenset(
+    {DisplayKind.HIDDEN.value, DisplayKind.SKILL_EXPANSION.value, DisplayKind.STATUS.value}
+)
 
-    A chip (the summary request itself, a nudge), a hidden framework line (``/welcome``), or a
-    permission verdict is not one. The handoff prompt is, although it renders as a chip: it
-    carries the message the user switched with and the summary, so a successor that has only
-    received it has context to hand on. So is a message sent with machine context -- a seeded
-    chat's first send, or a turn flushed together with background-task reports -- whose context is
-    stripped for display but whose words are the user's own.
-    """
-    if event.get("type") != "user_message":
+
+@pure
+def opens_turn(event: dict[str, Any]) -> bool:
+    """Whether a transcript event is a user message that opens a new turn: one that starts a new section of the
+    progress timeline, and was not taken into a turn the agent was already running."""
+    if event.get("type") != "user_message" or event.get("delivered_mid_turn"):
         return False
-    display = event.get("display")
-    if display is None or display == DisplayKind.PROMPT_WITH_CONTEXT.value:
-        return True
-    return event.get("display_label") == HANDOFF_PROMPT_LABEL
+    return event.get("display") not in _IN_TURN_DISPLAYS
 
 
 @pure

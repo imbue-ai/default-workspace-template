@@ -45,27 +45,20 @@ from typing import ClassVar
 
 from imbue.chat.activity_state import ACTIVE_MARKER_FILENAME
 from imbue.chat.activity_state import ActivityState
+from imbue.chat.activity_state import RunningToolCall
 from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_non_turn_tail_event
 from imbue.chat.activity_state import is_transcript_tail_stale
 from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
-from imbue.chat.harnesses.message_display import is_genuine_user_turn
+from imbue.chat.harnesses.message_display import opens_turn
 from imbue.imbue_common.frozen_model import FrozenModel
-from imbue.imbue_common.pure import pure
 
 
 class _IssuedCall(FrozenModel):
-    """A tool call with no result yet: the session that made it, and when (epoch seconds, None when unreadable)."""
+    """A tool call with no result yet: when it was made (epoch seconds, None when unreadable) and its caption."""
 
-    session_id: str | None
     issued_at: float | None
-
-
-@pure
-def _opens_turn(event: dict[str, Any]) -> bool:
-    """Whether the event is the user opening a new turn. A message the user queued while the agent worked joins the
-    turn it was running instead."""
-    return is_genuine_user_turn(event) and not event.get("delivered_mid_turn")
+    caption_label: str | None
 
 
 class HarnessActivityTracker(ABC):
@@ -104,16 +97,17 @@ class HarnessActivityTracker(ABC):
     # Signals every harness caches. Declared at class level so a `build()`
     # classmethod (no __init__) can assign them with the type checker happy.
     _has_pending_tool_use: bool
+    _running_tool_call: RunningToolCall | None
     _last_event_type: str | None
     _last_event_timestamp: str | None
     # Extra per-harness cached signals (codex's turn latch); () for the rest.
     _extra: tuple[Any, ...]
     # Incremental fold state: the id-keyed tool pairing (order-independent, so
-    # re-delivered events cannot corrupt it), each session's latest turn start, and the
+    # re-delivered events cannot corrupt it), the latest turn start, and the
     # timestamp-guarded tail markers.
     _unanswered_calls: dict[str, _IssuedCall]
     _matched_tool_call_ids: set[str]
-    _turn_started_at_by_session: dict[str | None, float]
+    _turn_started_at: float | None
     _folded_last_type: str | None
     _folded_last_timestamp: str | None
     _last_turn_type_at: float | None
@@ -135,17 +129,23 @@ class HarnessActivityTracker(ABC):
         cached signals explicitly.
         """
         self._has_pending_tool_use = False
+        self._running_tool_call = None
         self._last_event_type = None
         self._last_event_timestamp = None
         self._extra = ()
         self._unanswered_calls = {}
         self._matched_tool_call_ids = set()
-        self._turn_started_at_by_session = {}
+        self._turn_started_at = None
         self._folded_last_type = None
         self._folded_last_timestamp = None
         self._last_turn_type_at = None
         self._last_event_at = None
         self._reset_extra()
+
+    @property
+    def running_tool_call(self) -> RunningToolCall | None:
+        """The latest call of the current turn that has no result yet, or None when there is none."""
+        return self._running_tool_call
 
     @property
     def _tail_event_at(self) -> float | None:
@@ -174,13 +174,13 @@ class HarnessActivityTracker(ABC):
         enrichment of an OLD event), so every tail signal advances only for events whose
         timestamp is at or past the signal's current position -- an old event re-delivered
         cannot drag the tail backwards. The tool pairing is id-keyed and order-independent,
-        and each session's turn start only moves forward, so re-delivery cannot corrupt them
-        either.
+        and the turn start only moves forward, so re-delivery cannot corrupt them either.
 
-        A call counts as running only within its session's latest turn: once the user opens
-        a new turn, a call the transcript never answered (its result line lost, or its
-        process killed mid-call) is over, and must not read as running through every turn
-        after it.
+        The events are the agent's own conversation's, never a subagent's: a subagent the
+        agent waits on shows as the agent's own delegating call, and one left running in the
+        background is not the agent's activity. A call counts as running only within the
+        latest turn: once a new turn opens, a call the transcript never answered (its result
+        line lost, or its process killed mid-call) is over.
 
         Returns True iff a signal that affects derivation changed -- callers use that to
         skip an otherwise-pointless recompute (and its marker ``stat``) for streamed events
@@ -190,16 +190,18 @@ class HarnessActivityTracker(ABC):
             event_at = parse_iso_timestamp_to_epoch(event.get("timestamp"))
             self._fold_common(event, event_at)
             self._fold_extra_event(event, event_at)
-        new_pending = any(self._is_call_in_latest_turn(call) for call in self._unanswered_calls.values())
+        new_running = self._latest_call_in_turn()
+        new_pending = new_running is not None
         new_last_type = self._folded_last_type
         new_extra = self._current_extra()
         if (
-            new_pending == self._has_pending_tool_use
+            new_running == self._running_tool_call
             and new_last_type == self._last_event_type
             and new_extra == self._extra
         ):
             return False
         self._has_pending_tool_use = new_pending
+        self._running_tool_call = new_running
         self._last_event_type = new_last_type
         self._extra = new_extra
         self._last_event_timestamp = self._folded_last_timestamp
@@ -208,23 +210,21 @@ class HarnessActivityTracker(ABC):
     def _fold_common(self, event: dict[str, Any], event_at: float | None) -> None:
         """Fold one event into the shared signals (tool pairing, tail type/timestamp)."""
         event_type = event.get("type")
-        session_id = event.get("session_id")
         if event_type == "assistant_message":
             for tool_call in event.get("tool_calls") or ():
                 tool_call_id = tool_call.get("tool_call_id")
                 if tool_call_id and tool_call_id not in self._matched_tool_call_ids:
-                    self._unanswered_calls[tool_call_id] = _IssuedCall(session_id=session_id, issued_at=event_at)
+                    self._unanswered_calls[tool_call_id] = _IssuedCall(
+                        issued_at=event_at, caption_label=tool_call.get("caption_label") or None
+                    )
         elif event_type == "tool_result":
             tool_call_id = event.get("tool_call_id")
             if tool_call_id:
                 self._matched_tool_call_ids.add(tool_call_id)
                 self._unanswered_calls.pop(tool_call_id, None)
-        elif _opens_turn(event) and event_at is not None:
-            # Keyed by session: a subagent's session opens with a prompt of its own, which is
-            # no new turn of the parent's session, whose delegating call is still running.
-            latest = self._turn_started_at_by_session.get(session_id)
-            if latest is None or event_at > latest:
-                self._turn_started_at_by_session[session_id] = event_at
+        elif opens_turn(event) and event_at is not None:
+            if self._turn_started_at is None or event_at > self._turn_started_at:
+                self._turn_started_at = event_at
         else:
             # Markers and the rest of the user messages carry no tool pairing or turn start.
             pass
@@ -240,11 +240,19 @@ class HarnessActivityTracker(ABC):
             self._folded_last_timestamp = timestamp if isinstance(timestamp, str) and timestamp else None
             self._last_event_at = event_at if event_at is not None else self._last_event_at
 
-    def _is_call_in_latest_turn(self, call: _IssuedCall) -> bool:
-        """Whether an unanswered call was made in its session's latest turn; one with no readable time is taken as
-        current, since it cannot be shown to be older."""
-        turn_started_at = self._turn_started_at_by_session.get(call.session_id)
-        return turn_started_at is None or call.issued_at is None or call.issued_at >= turn_started_at
+    def _latest_call_in_turn(self) -> RunningToolCall | None:
+        """The last-made unanswered call of the latest turn. A call with no readable time is taken as current, since
+        it cannot be shown to be older."""
+        turn_started_at = self._turn_started_at
+        in_turn = [
+            (tool_call_id, call)
+            for tool_call_id, call in self._unanswered_calls.items()
+            if turn_started_at is None or call.issued_at is None or call.issued_at >= turn_started_at
+        ]
+        if not in_turn:
+            return None
+        tool_call_id, call = in_turn[-1]
+        return RunningToolCall(tool_call_id=tool_call_id, caption_label=call.caption_label)
 
     @staticmethod
     def _advances(event_at: float | None, current_at: float | None) -> bool:

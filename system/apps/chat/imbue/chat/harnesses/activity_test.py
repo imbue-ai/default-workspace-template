@@ -3,10 +3,12 @@ from typing import Any
 import pytest
 
 from imbue.chat.activity_state import ActivityState
+from imbue.chat.activity_state import RunningToolCall
 from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.claude.activity import ClaudeActivityTracker
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
+from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
 from imbue.chat.harnesses.events import SpecialEventKind
 from imbue.chat.harnesses.harness_type import DEFAULT_HARNESS
@@ -213,17 +215,16 @@ def test_pending_tool_use_reads_tool_running(harness: HarnessType) -> None:
     )
 
 
-def _tool_call(call_id: str, timestamp: str, session_id: str = "main") -> dict[str, Any]:
+def _tool_call(call_id: str, timestamp: str, caption: str | None = None) -> dict[str, Any]:
     return {
         "type": "assistant_message",
         "timestamp": timestamp,
-        "session_id": session_id,
-        "tool_calls": [{"tool_call_id": call_id, "tool_name": "Bash"}],
+        "tool_calls": [{"tool_call_id": call_id, "tool_name": "Bash", "caption_label": caption}],
     }
 
 
-def _user_turn(timestamp: str, session_id: str = "main", **fields: Any) -> dict[str, Any]:
-    return {"type": "user_message", "role": "user", "timestamp": timestamp, "session_id": session_id, **fields}
+def _user_turn(timestamp: str, **fields: Any) -> dict[str, Any]:
+    return {"type": "user_message", "role": "user", "timestamp": timestamp, **fields}
 
 
 def _derive_live(tracker: HarnessActivityTracker) -> ActivityState:
@@ -233,52 +234,70 @@ def _derive_live(tracker: HarnessActivityTracker) -> ActivityState:
 @pytest.mark.parametrize("harness", _TRACKER_HARNESSES)
 def test_a_call_left_unanswered_in_an_earlier_turn_does_not_run_through_later_turns(harness: HarnessType) -> None:
     """A tool call whose result never reached the transcript (a lost line, a process killed mid-call) is over once
-    the user opens a new turn: the later turn reads as thinking until it makes a call of its own."""
+    a new turn opens: the later turn reads as thinking until it makes a call of its own."""
     tracker = build_tracker(harness)
-    abandoned_call = _tool_call("call-abandoned", "2026-12-02T21:32:02Z")
+    abandoned_call = _tool_call("call-abandoned", "2026-12-02T21:32:02Z", "Running Read the release notes")
     tracker.observe([_turn_started_marker(), _user_turn("2026-12-02T21:31:00Z"), abandoned_call])
     assert _derive_live(tracker) == ActivityState.TOOL_RUNNING
 
     tracker.observe([_turn_started_marker(), _user_turn("2026-12-03T23:40:00Z")])
     assert _derive_live(tracker) == ActivityState.THINKING
+    assert tracker.running_tool_call is None
 
     # A re-broadcast of the old call (a late enrichment) does not bring it back.
     tracker.observe([abandoned_call])
     assert _derive_live(tracker) == ActivityState.THINKING
 
-    tracker.observe([_tool_call("call-current", "2026-12-03T23:40:05Z")])
+    tracker.observe([_tool_call("call-current", "2026-12-03T23:40:05Z", "Reading a.ts")])
     assert _derive_live(tracker) == ActivityState.TOOL_RUNNING
+    assert tracker.running_tool_call == RunningToolCall(tool_call_id="call-current", caption_label="Reading a.ts")
 
 
-@pytest.mark.parametrize("harness", _TRACKER_HARNESSES)
-def test_a_subagent_prompt_leaves_the_parents_running_call_running(harness: HarnessType) -> None:
-    """A subagent's session opens with a user message of its own; it is not a new turn of the parent's session, whose
-    delegating call is still running."""
-    tracker = build_tracker(harness)
+@pytest.mark.parametrize(
+    "display",
+    [DisplayKind.CHIP, DisplayKind.NOTICE, DisplayKind.PERMISSION_RESOLUTION, DisplayKind.PROMPT_WITH_CONTEXT],
+)
+def test_a_message_that_opens_a_turn_ends_an_unanswered_call_whoever_sent_it(display: DisplayKind) -> None:
+    """A turn the agent resumes after a chip, a notice or a verdict is a new turn as much as one the user typed."""
+    tracker = build_tracker(HarnessType.CLAUDE)
+    tracker.observe([_user_turn("2026-12-03T10:00:00Z"), _tool_call("call-1", "2026-12-03T10:00:05Z")])
+    tracker.observe([_user_turn("2026-12-03T11:00:00Z", display=display.value)])
+    assert _derive_live(tracker) == ActivityState.THINKING
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"delivered_mid_turn": True},
+        {"display": DisplayKind.SKILL_EXPANSION.value},
+        {"display": DisplayKind.STATUS.value},
+        {"display": DisplayKind.HIDDEN.value},
+    ],
+    ids=["taken-into-the-turn", "skill-expansion", "status", "hidden"],
+)
+def test_a_message_inside_the_running_turn_leaves_its_call_running(fields: dict[str, Any]) -> None:
+    """A message the user queued while the agent worked, and the framework's own lines inside a turn, open none."""
+    tracker = build_tracker(HarnessType.CLAUDE)
     tracker.observe(
         [
-            _turn_started_marker(),
             _user_turn("2026-12-03T10:00:00Z"),
-            _tool_call("call-agent", "2026-12-03T10:00:05Z"),
-            _user_turn("2026-12-03T10:00:06Z", session_id="subagent"),
+            _tool_call("call-1", "2026-12-03T10:00:05Z", "Running npm test"),
+            _user_turn("2026-12-03T10:00:09Z", **fields),
         ]
     )
     assert _derive_live(tracker) == ActivityState.TOOL_RUNNING
+    assert tracker.running_tool_call == RunningToolCall(tool_call_id="call-1", caption_label="Running npm test")
 
 
-@pytest.mark.parametrize("harness", _TRACKER_HARNESSES)
-def test_a_message_taken_into_the_running_turn_leaves_its_calls_running(harness: HarnessType) -> None:
-    """A message the user queued while the agent worked joins the turn it was running rather than opening one."""
-    tracker = build_tracker(harness)
-    tracker.observe(
-        [
-            _turn_started_marker(),
-            _user_turn("2026-12-03T10:00:00Z"),
-            _tool_call("call-1", "2026-12-03T10:00:05Z"),
-            _user_turn("2026-12-03T10:00:09Z", delivered_mid_turn=True),
-        ]
-    )
-    assert _derive_live(tracker) == ActivityState.TOOL_RUNNING
+def test_the_running_call_is_the_latest_unanswered_one_and_moves_with_the_calls() -> None:
+    """Of the turn's unanswered calls the latest is the one running; another starting is a change of its own."""
+    tracker = build_tracker(HarnessType.CLAUDE)
+    tracker.observe([_user_turn("2026-12-03T10:00:00Z"), _tool_call("call-1", "2026-12-03T10:00:01Z", "Reading a.ts")])
+    assert tracker.observe([_tool_call("call-2", "2026-12-03T10:00:02Z", "Reading b.ts")]) is True
+    assert tracker.running_tool_call == RunningToolCall(tool_call_id="call-2", caption_label="Reading b.ts")
+
+    tracker.observe([{"type": "tool_result", "timestamp": "2026-12-03T10:00:03Z", "tool_call_id": "call-2"}])
+    assert tracker.running_tool_call == RunningToolCall(tool_call_id="call-1", caption_label="Reading a.ts")
 
 
 @pytest.mark.parametrize("harness", _TRACKER_HARNESSES)

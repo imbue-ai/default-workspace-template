@@ -5038,6 +5038,62 @@ def test_update_session_events_flips_to_tool_running(
         agent_manager.stop()
 
 
+def test_the_snapshot_names_the_running_call_of_the_agents_own_conversation(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A subagent's events never reach the activity tracker: its opening prompt does not end the call that delegated to
+    it, and its own calls are not the agent's. The snapshot names the call the agent itself is running, and follows it
+    when another starts while the state stays TOOL_RUNNING."""
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+    agent_manager.register_main_session_filter("agent-1", lambda event: event.get("session_id") != "sub")
+
+    def running_call_broadcast() -> dict[str, Any]:
+        latest = _last_chats_updated(_drain(listener))
+        assert latest is not None
+        active_agent = latest["chats"][0]["active_agent"]
+        assert active_agent["activity_state"] == ActivityState.TOOL_RUNNING.value
+        return active_agent["running_tool_call"]
+
+    def call(call_id: str, at: str, caption: str, session_id: str = "main") -> dict[str, Any]:
+        return {
+            "type": "assistant_message",
+            "timestamp": at,
+            "session_id": session_id,
+            "tool_calls": [{"tool_call_id": call_id, "tool_name": "Bash", "caption_label": caption}],
+        }
+
+    listener = broadcaster.register()
+    try:
+        agent_manager.update_session_events(
+            "agent-1",
+            [
+                {"type": "user_message", "timestamp": "2026-12-07T10:00:00Z", "session_id": "main", "content": "go"},
+                call("c-agent", "2026-12-07T10:00:01Z", "Delegating to sub-agent…"),
+                {"type": "user_message", "timestamp": "2026-12-07T10:00:02Z", "session_id": "sub", "content": "task"},
+                call("c-sub", "2026-12-07T10:00:03Z", "Running sub work", session_id="sub"),
+            ],
+        )
+        assert running_call_broadcast() == {"tool_call_id": "c-agent", "caption_label": "Delegating to sub-agent…"}
+
+        agent_manager.update_session_events("agent-1", [call("c-tests", "2026-12-07T10:00:04Z", "Running npm test")])
+        assert running_call_broadcast() == {"tool_call_id": "c-tests", "caption_label": "Running npm test"}
+
+        agent_manager.update_session_events(
+            "agent-1",
+            [
+                {"type": "tool_result", "timestamp": "2026-12-07T10:00:05Z", "session_id": "main", "tool_call_id": t}
+                for t in ("c-agent", "c-tests")
+            ],
+        )
+        with agent_manager._lock:
+            assert agent_manager._activity_state_by_agent["agent-1"] == ActivityState.THINKING
+            assert agent_manager._agents["agent-1"].running_tool_call is None
+    finally:
+        agent_manager.stop()
+
+
 def test_update_session_events_no_op_when_not_tracked(agent_manager: AgentManager) -> None:
     """Calling update_session_events for an untracked agent is a quiet no-op.
 

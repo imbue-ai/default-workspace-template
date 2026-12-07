@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from imbue.chat.chat_handoffs import is_genuine_user_turn
 from imbue.chat.harnesses.claude.session_parser import _SYNTHETIC_MODEL
 from imbue.chat.harnesses.claude.session_parser import parse_line_detail
 from imbue.chat.harnesses.claude.session_parser import parse_lines
@@ -13,7 +14,6 @@ from imbue.chat.harnesses.message_display import FIRST_RUN_KICKOFF_TAG
 from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_LABEL
 from imbue.chat.harnesses.message_display import HANDOFF_PROMPT_PREFIX
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
-from imbue.chat.harnesses.message_display import is_genuine_user_turn
 from imbue.chat.harnesses.tool_output import _MAX_ECHOED_REQUEST_PROBES
 from imbue.chat.testing import anthropic_thinking_block_signature
 
