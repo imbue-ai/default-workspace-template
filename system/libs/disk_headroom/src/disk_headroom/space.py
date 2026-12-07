@@ -10,7 +10,7 @@ two. Where no fresh file exists (a local docker workspace, or a machine that
 publishes none), the filesystem's figures are the answer, unless the last file
 said the quota was nearly used up: the machine writes the file inside the volume
 the quota covers, so a full quota stops it publishing, and the full disk would
-otherwise read as roomy.
+otherwise read as roomy; such a file reads as no room left.
 """
 
 import os
@@ -23,8 +23,9 @@ from typing import Final, NamedTuple
 HOST_DISKINFO_PATH: Final[Path] = Path("/mngr-vol/.host-diskinfo")
 # Readers ignore a file older than this: the machine stopped publishing.
 HOST_DISKINFO_MAX_AGE_SECONDS: Final[float] = 30.0
-# Except a stale file whose last figures left less room than this: the machine rewrites the file
-# inside the volume the quota covers, so a full quota is itself what stops it publishing.
+# Except a stale file whose last figures left less room than this, which reads as no room left: the
+# machine rewrites the file inside the volume the quota covers, so a full quota is itself what stops it
+# publishing, and its last figures are older than whatever filled it.
 STALE_QUOTA_KEPT_BELOW_BYTES: Final[int] = 1024**3
 # The bytes a reader takes of the file: three short lines when well-formed.
 _HOST_DISKINFO_MAX_BYTES: Final[int] = 4096
@@ -70,7 +71,7 @@ def parse_host_diskinfo(text: str) -> tuple[HostQuota, float] | None:
 
 
 def read_host_quota(host_diskinfo: Path, now_seconds: float) -> HostQuota | None:
-    """The published quota while the file is fresh, or stale but last nearly full; else None (no quota known)."""
+    """The published quota while the file is fresh; a full one when it went stale nearly full; else None (no quota known)."""
     try:
         with host_diskinfo.open("rb") as file:
             text = file.read(_HOST_DISKINFO_MAX_BYTES).decode("utf-8", errors="replace")
@@ -83,7 +84,8 @@ def read_host_quota(host_diskinfo: Path, now_seconds: float) -> HostQuota | None
     if 0 <= now_seconds - published_at <= HOST_DISKINFO_MAX_AGE_SECONDS:
         return quota
     if quota.limit - quota.used < STALE_QUOTA_KEPT_BELOW_BYTES:
-        return quota
+        # The file stopped being rewritten because the quota filled since: no room is left.
+        return HostQuota(limit=quota.limit, used=quota.limit)
     return None
 
 

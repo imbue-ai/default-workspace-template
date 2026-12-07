@@ -95,7 +95,7 @@ def test_without_a_fresh_complete_file_the_filesystem_figures_are_the_answer(
     assert space.quota_free is None
 
 
-def test_a_stale_file_that_last_said_nearly_full_still_holds_to_the_quota(
+def test_a_stale_file_that_last_said_nearly_full_reads_as_no_room_left(
     tmp_path: Path,
 ) -> None:
     # A full quota stops the machine rewriting the file, which lives inside the quota.
@@ -109,8 +109,8 @@ def test_a_stale_file_that_last_said_nearly_full_still_holds_to_the_quota(
 
     space = read_disk_space(tmp_path, host_diskinfo=diskinfo, clock=lambda: _NOW)
 
-    assert space.quota_free == 100 * 1024**2
-    assert space.free <= 100 * 1024**2
+    assert space.quota_free == 0
+    assert space.free == 0
 
 
 def test_a_path_on_another_filesystem_is_not_held_to_the_quota(tmp_path: Path) -> None:
