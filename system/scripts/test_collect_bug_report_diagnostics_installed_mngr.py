@@ -192,10 +192,11 @@ class _FetchRecordingCollector(Collector):
 def test_only_the_chats_a_report_keeps_are_fetched_through_the_installed_mngr(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The collector picks which chats to ask mngr for by the transcript time the
-    installed mngr lists for each, then asks it for exactly those. An mngr that
-    stopped listing the time would fetch every chat, and one that read it from
-    somewhere other than the stream would keep the wrong ones."""
+    """The collector picks which chats to ask mngr for by the agent activity time
+    the installed mngr lists for each, then asks it for exactly those. An mngr
+    that stopped listing the time would fetch every chat, and one that read it
+    from somewhere other than the agent's activity record would keep the wrong
+    ones."""
     host_dir = _workspace_shaped_host_dir(tmp_path)
     now = datetime.now(timezone.utc)
     ids_by_name: dict[str, str] = {}
@@ -203,13 +204,16 @@ def test_only_the_chats_a_report_keeps_are_fetched_through_the_installed_mngr(
         name = "fresh" if index == 0 else f"stale-{index}"
         written = now - timedelta(minutes=1 if index == 0 else 300 + 10 * index)
         events_dir = _agent_with_events_dir(host_dir, name, "claude/common_transcript")
-        stream = events_dir / "events.jsonl"
-        stream.write_text(
+        (events_dir / "events.jsonl").write_text(
             "\n".join(json.dumps(record) for record in _atif_stream_records(written))
             + "\n"
         )
-        os.utime(stream, (written.timestamp(), written.timestamp()))
-        ids_by_name[name] = events_dir.parents[2].name
+        agent_dir = events_dir.parents[2]
+        activity = agent_dir / "activity" / "agent"
+        activity.parent.mkdir()
+        activity.write_text("{}")
+        os.utime(activity, (written.timestamp(), written.timestamp()))
+        ids_by_name[name] = agent_dir.name
     mngr_binary = _use_installed_mngr(host_dir, tmp_path, monkeypatch)
     collector = _FetchRecordingCollector(mngr_binary=mngr_binary)
 
