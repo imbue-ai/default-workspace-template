@@ -253,6 +253,25 @@ def test_a_call_left_unanswered_in_an_earlier_turn_does_not_run_through_later_tu
     assert tracker.running_tool_call == RunningToolCall(tool_call_id="call-current", caption_label="Reading a.ts")
 
 
+def test_a_turn_marker_alone_ends_a_call_left_unanswered_in_an_earlier_turn() -> None:
+    """A live codex user turn reaches the page from its ledger, never the tracker, so the later turn opens for the
+    tracker at its ``turn_started`` marker alone."""
+    tracker = build_tracker(HarnessType.CODEX)
+    turn_started = SpecialEventKind.TURN_STARTED.value
+    tracker.observe(
+        [
+            {"type": SPECIAL_EVENT_TYPE, "kind": turn_started, "timestamp": "2026-12-02T21:31:00Z"},
+            _user_turn("2026-12-02T21:31:00Z"),
+            _tool_call("call-abandoned", "2026-12-02T21:32:02Z", "Running Read the release notes"),
+        ]
+    )
+    assert _derive_live(tracker) == ActivityState.TOOL_RUNNING
+
+    tracker.observe([{"type": SPECIAL_EVENT_TYPE, "kind": turn_started, "timestamp": "2026-12-03T23:40:00Z"}])
+    assert _derive_live(tracker) == ActivityState.THINKING
+    assert tracker.running_tool_call is None
+
+
 @pytest.mark.parametrize(
     "display",
     [DisplayKind.CHIP, DisplayKind.NOTICE, DisplayKind.PERMISSION_RESOLUTION, DisplayKind.PROMPT_WITH_CONTEXT],

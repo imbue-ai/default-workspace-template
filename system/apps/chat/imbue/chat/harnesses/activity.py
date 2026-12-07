@@ -50,6 +50,8 @@ from imbue.chat.activity_state import is_lifecycle_dead
 from imbue.chat.activity_state import is_non_turn_tail_event
 from imbue.chat.activity_state import is_transcript_tail_stale
 from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
+from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
+from imbue.chat.harnesses.events import SpecialEventKind
 from imbue.chat.harnesses.message_display import opens_turn
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -59,6 +61,12 @@ class _IssuedCall(FrozenModel):
 
     issued_at: float | None
     caption_label: str | None
+
+
+def _is_turn_started_marker(event: dict[str, Any]) -> bool:
+    """Whether an event is a harness's own record of a turn starting. A live codex user turn reaches the page from
+    its ledger and never the tracker, so for codex this marker is what opens the turn."""
+    return event.get("type") == SPECIAL_EVENT_TYPE and event.get("kind") == SpecialEventKind.TURN_STARTED.value
 
 
 class HarnessActivityTracker(ABC):
@@ -182,8 +190,9 @@ class HarnessActivityTracker(ABC):
         The events are the agent's own conversation's, never a subagent's: a subagent the
         agent waits on shows as the agent's own delegating call, and one left running in the
         background is not the agent's activity. A call counts as running only within the
-        latest turn: once a new turn opens, a call the transcript never answered (its result
-        line lost, or its process killed mid-call) is over.
+        latest turn: once a new turn opens (a user message that opens one, or the harness's
+        own turn-started marker), a call the transcript never answered (its result line lost,
+        or its process killed mid-call) is over.
 
         Returns True iff a signal that affects derivation changed -- callers use that to
         skip an otherwise-pointless recompute (and its marker ``stat``) for streamed events
@@ -223,7 +232,7 @@ class HarnessActivityTracker(ABC):
             if tool_call_id:
                 self._matched_tool_call_ids.add(tool_call_id)
                 self._unanswered_calls.pop(tool_call_id, None)
-        elif opens_turn(event) and event_at is not None:
+        elif (opens_turn(event) or _is_turn_started_marker(event)) and event_at is not None:
             if self._turn_started_at is None or event_at > self._turn_started_at:
                 self._turn_started_at = event_at
                 self._unanswered_calls = {
@@ -232,7 +241,7 @@ class HarnessActivityTracker(ABC):
                     if call.issued_at is None or call.issued_at >= event_at
                 }
         else:
-            # Markers and the rest of the user messages carry no tool pairing or turn start.
+            # The other markers and the rest of the user messages carry no tool pairing or turn start.
             pass
         # The tail type skips non-turn events (a bar-sent /model and its confirmation must
         # not pin "Thinking..."); the tail timestamp tracks every event. Both advance only
