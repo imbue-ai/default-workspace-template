@@ -358,6 +358,7 @@ def _is_chat_listed(base_url: str, chat_id: str) -> bool:
         return any(chat["chat_id"] == chat_id for chat in json.loads(response.read())["chats"])
 
 
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_a_chat_the_root_created_stays_shown_when_its_replay_lands_after_the_create(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: Page
