@@ -7,6 +7,7 @@ Path C of the first-run-onboarding skill sends this reply.
 ## The reply
 
 Send the message in this block exactly as it is: the same words, headings, bold, lists and indented lines, with nothing before or after it.
+The one change: when the Getting Started app did not open, leave out the last paragraph, as path C says.
 
 ```
 # Features of Imbue Studio
