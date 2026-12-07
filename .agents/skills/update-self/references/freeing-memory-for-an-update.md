@@ -49,13 +49,13 @@ If the workspace has no `system/services/oom_priority/bin/workspace_memory.py`, 
 stopped as `older-workspaces.md` ("A workspace without `workspace_memory.py`") says instead.
 
 This is the workspace's own memory tool, never the target release's: the tool reads what the
-running workspace wrote. Its first line is the free memory
-**earlyoom decides on**: the headroom file the workspace publishes for `--host-meminfo` while it is
-fresh, else `/proc/meminfo`, and it names which it read. Under a memory cap those two disagree, and
-the container's own `/proc/meminfo` is the optimistic one -- it has read three times the real
-headroom on a capped workspace. `free -m` reads that optimistic file, so do not decide anything
-from it, and never tell the worker to rerun on a figure that came from it: the gate will be shed
-again and the round is wasted.
+running workspace wrote. Its first line is the free memory **earlyoom decides on**: the headroom
+file the workspace publishes for `--host-meminfo` while it is fresh, else `/proc/meminfo`, and it
+names which it read. Under a memory cap those two disagree, and the container's own
+`/proc/meminfo` is the optimistic one -- it has read three times the real headroom on a capped
+workspace. `free -m` reads that optimistic file, so do not decide anything from it, and never tell
+the worker to rerun on a figure that came from it: the gate will be shed again and the round is
+wasted.
 
 The same line says how much of that free memory is left before the guard starts stopping
 processes, which it does at a share of the total, not at zero: 1 GiB free on a 6.4 GiB
