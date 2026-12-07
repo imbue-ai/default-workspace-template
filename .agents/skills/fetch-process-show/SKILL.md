@@ -41,10 +41,11 @@ Pick a short kebab-case slug `$SLUG` for the task (e.g. `fetch-emails`,
 ## Clarify and scope
 
 Read `.agents/shared/references/creation-principles.md` first. Ask only the
-questions whose answers change what you do next; zero is fine. For a choice the user has not constrained, pick the simplest conventional
-default, say it in one line and move on: build for the one person you are
-talking to and the data you have, unless the task clearly implies more. Then a small research pass and a proposed
-plan, with these data specifics:
+questions whose answers change what you do next; zero is fine. For a choice
+the user has not constrained, pick the simplest conventional default, say it
+in one line and move on: build for the one person you are talking to and the
+data you have, unless the task clearly implies more. Then a small research
+pass and a proposed plan, with these data specifics:
 
 When the data comes from a service datalib supports (Slack, Linear, email,
 GitHub, Notion, chat history and more), first decide with the `datalib`
