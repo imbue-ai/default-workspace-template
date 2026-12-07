@@ -45,8 +45,8 @@ only what they approve (the `free-workspace-memory` skill).
 python3 system/services/oom_priority/bin/workspace_memory.py list --stoppable
 ```
 
-If the workspace has no `system/services/oom_priority/bin/workspace_memory.py`, list them as
-`older-workspaces.md` ("A workspace without `workspace_memory.py`") says instead.
+If the workspace has no `system/services/oom_priority/bin/workspace_memory.py`, list what can be
+stopped as `older-workspaces.md` ("A workspace without `workspace_memory.py`") says instead.
 
 This is the workspace's own memory tool, never the target release's: the tool reads what the
 running workspace wrote. Its first line is the free memory

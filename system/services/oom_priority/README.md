@@ -544,9 +544,8 @@ reached takes both sections to "unknown" together.
 
 A lead runs `list --stoppable` when one of its agents reports a shed. It shows the
 user the list and the free memory, and stops only what the user approves (a scheduled
-update is the one flow that may go further on its own judgment; see "The
-licence" in the `update-self` skill's `references/freeing-memory-for-an-update.md`).
-The listing's
+update is the one flow that may go further on its own judgment, without asking;
+see the `update-self` skill). The listing's
 three groups are the order to offer them in: what interrupts nothing and takes
 nothing off the screen, then the apps and browser a window shows, then what is
 in use.
