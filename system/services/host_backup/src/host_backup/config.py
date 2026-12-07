@@ -127,7 +127,7 @@ class BackupConfig(FrozenModel):
             "**/.cargo/git",
             "**/.rustup/toolchains",
             "**/.rustup/downloads",
-            # The runtime grok unpacks (about 400 MB) at its first start when it is missing.
+            # The runtime grok unpacks (about 380 MB) at its first start when it is missing.
             "**/.grok/runtime",
             # Provisioning-owned: mngr rewrites authorized_keys on every
             # start/restore, and restoring an old copy onto a new host would
