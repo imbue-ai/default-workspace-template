@@ -1,7 +1,8 @@
 # Cost gate for metered batch steps
 
-Read this when the real processing method is a *metered* automated call (an LLM
-completion, a paid API), as opposed to you doing it in-context.
+A metered batch step is one whose real processing method is a *metered*
+automated call (an LLM completion, a paid API), as opposed to you doing it
+in-context.
 
 Measure its cost and runtime on the small sample and report an extrapolation to
 the full set before scaling ("classifying 5 items took 12s and cost $0.013 --
