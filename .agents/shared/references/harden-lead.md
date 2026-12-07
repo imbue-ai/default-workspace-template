@@ -126,7 +126,10 @@ work first (the change being hardened is exactly what belongs on the branch);
 **commit, never stash** -- stashed work gets lost during multi-agent
 coordination. A dirty tree (even unrelated changes) is never a reason to do the
 hardening inline: commit, then dispatch. Hardening always runs in the background
-worker.
+worker. That includes files the user left unsaved: commit them unchanged, in a
+commit of their own, which keeps them exactly as they are. Never hide a change
+from git (an excludes file, injected git config) to get past the launcher's or
+`select-tests`' refusal.
 
 `launch` copies the runtime dir to the worker and sends it the task file. If
 the frontmatter sets `source_artifacts_dir`, it copies that directory too, with

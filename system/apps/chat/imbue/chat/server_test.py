@@ -102,6 +102,7 @@ from imbue.chat.first_run_tree import write_first_run_tree_step
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.codex.ledger import CodexMessageLedger
 from imbue.chat.harnesses.codex.ledger import ShoulderTapResult
+from imbue.chat.harnesses.codex.live_connection import CodexConnectTimings
 from imbue.chat.harnesses.codex.live_connection import CodexLiveConnection
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path
@@ -2777,6 +2778,13 @@ class _FakeCodexConnection:
         self.codex_models = models
         self.is_alive = True
         self.ledger = None
+        self.connect_timings = CodexConnectTimings(
+            connect_seconds=0.0,
+            initialize_seconds=0.0,
+            thread_resume_seconds=0.0,
+            thread_read_seconds=0.0,
+            model_list_seconds=0.0,
+        )
 
     def stop(self) -> None:
         pass

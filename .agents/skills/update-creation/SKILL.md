@@ -18,7 +18,8 @@ Standing instructions:
   the update worker produces a quieter follow-up commit.
 - **One change, one pass, one worker** ("One change, one pass" below).
 - **Never harden inline.** Hardening always runs in the background worker.
-  Commit pending changes, never stash them, then dispatch.
+  Commit pending changes, the user's unsaved files included (in a commit of
+  their own), then dispatch. Never stash a change or hide it from git.
 - **A change that touches a critical app never starts here.** A critical app
   (the shell, the chat, the terminal, or an app whose manifest says `critical =
   true`) is an `app:` creation too, but the **whole change** takes the
@@ -233,7 +234,8 @@ the names the first asks you for. Handle each report as they say, and re-arm
 this poll after every gate. For an update:
 
 - Gates: `outline-approval` (emergent only -- the design gate) and
-  `final-creation` (both). A `question` gate can arrive at any point.
+  `final-creation` (both; only the user's answer to it approves it, never the
+  go-ahead they gave before dispatch). A `question` gate can arrive at any point.
 - Terminal statuses: `done` (Step 4); `no-update-needed` (no change -- destroy
   the worker per `lead-proxy.md` and close the ticket, with no merge); `stuck`
   (read `.agents/shared/references/lead-proxy/worker-failure.md` and follow
