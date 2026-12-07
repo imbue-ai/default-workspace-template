@@ -9,7 +9,7 @@ Path C of the first-run-onboarding skill sends this reply.
 ## The reply
 
 Send the message in this block exactly as it is: the same words, headings, bold, lists, `<details>` and `<summary>` tags, and blank lines, with nothing before or after it.
-The chat shows each `<details>` block as a feature's first line that the user can click to see the rest, so keep each tag on its own line and the blank lines around the text inside.
+The chat shows each `<details>` block as a feature's first line that the user can click to see the rest, so keep each `<details>` and `</details>` tag on its own line, each `<summary>` line whole, and the blank lines around the text inside.
 The one change: when the Getting Started app did not open, leave out the last paragraph, as path C says.
 
 ```
