@@ -256,7 +256,7 @@ The chat app creates the chat, replaces its agent at each run, and raises its wi
    When that was a route the chat app does not have, the run is `failed` instead, and its summary names the route: a route still missing at the deadline was never coming.
 3. **Wait for the turn.** Poll the chat's snapshot (`GET /api/chats`) every second.
    The turn is over when the status is `idle` and the transcript (`GET /api/chats/<id>/events`) holds an agent message after the event that opens the recurrence (the answer's `opening_event_id`; when it names none, as in a chat the call created, anywhere from the transcript's start); that is `succeeded`.
-   `stopped`, `interrupted` (the agent's process died mid-turn) or `error`, or a chat the list does not show (a chat the call created gets a minute to appear), is `failed`.
+   `stopped`, `interrupted` (the agent's process died mid-turn) or `error`, or a chat the list does not show, is `failed`; but until the chat has read anything else, a chat the list does not show or reads `stopped` gets a minute, created or replaced alike, since it runs on a new agent that may still be starting.
    `attention` writes a `run_blocked` event once (the user must answer the agent) and keeps waiting, so a run the user unblocks can still end well.
    An agent still `idle` with no answer a minute after the call answered never started, and one that worked and then sat `idle` for a minute with no answer finished without answering; both are `failed` with the summary saying so.
    A chat app that cannot be reached for more than two minutes fails the run.

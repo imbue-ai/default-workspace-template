@@ -2128,7 +2128,9 @@ restart seeds the ranking from real history. The app itself runs in the `chat`
 band, just above the shell. A recurring chat whose status is `idle` sits at
 `oom_priority`'s `IDLE_RECURRING_CHAT` (1000, which the guard takes first), whatever its windows,
 presence or messages: a program started it, and its next recurrence replaces
-its agent anyway. With any other status it is placed as any chat is. The status
+its agent anyway. With any other status it is placed as any chat is, and so is
+one whose key has a call in flight: that call is starting a recurrence on an
+agent that may read `idle` while it starts, and a kill would fail it. The status
 is taken as this app answers it, so after a restart a recurring chat blocked on
 a permission request reads `idle` until its transcript is read.
 
