@@ -84,7 +84,9 @@ const DEFAULT_TOKENS: Record<string, string> = { ...CONTRACT_TOKENS, "--desk-tit
 describe("the theme file", () => {
   it("declares the contract's default metrics on :root", () => {
     for (const [token, value] of Object.entries(DEFAULT_TOKENS)) expect(rootToken(token), token).toBe(value);
-    expect(rootToken("--desk-default-wallpaper")).toMatch(/^url\(\/wallpapers\/bundled\/[a-z0-9-]+\)$/);
+    expect(rootToken("--desk-default-wallpaper")).toBe(
+      'var(--workspace-wallpaper-image, url("/_static/desktop_wallpaper.svg"))',
+    );
   });
 
   it("redeclares the touch values under their attribute", () => {

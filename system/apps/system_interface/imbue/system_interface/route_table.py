@@ -34,6 +34,7 @@ from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import ROSTER_ROUTE
 from workspace_profile.manifest import KeybindingsMeResponse
+from workspace_themes.desktop_wallpaper import DESKTOP_WALLPAPER_ROUTE_TABLE
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 
 from imbue.app_sdk.api_schema import AlternateResponse
@@ -218,6 +219,7 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", "/api/desktops/{desktop_id}/theme"): _edits_desktop(ThemeChoiceRequest),
     ("GET", THEME_ICON_ROUTE): _IMAGE,
     **THEME_STATIC_ROUTE_TABLE,
+    **DESKTOP_WALLPAPER_ROUTE_TABLE,
     ("POST", "/api/apps/{app_name}/theming"): RouteModels(
         request_model=AppThemingRequest, response_model=AppThemingResponse
     ),

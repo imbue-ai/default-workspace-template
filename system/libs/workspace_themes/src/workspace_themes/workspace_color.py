@@ -430,6 +430,9 @@ def render_workspace_color_css(record: WorkspaceColorRecord) -> str:
         f"  {name}: {value};\n"
         for name, value in key_properties(workspace_keys(record.hex))
     )
+    # The shell's default desktop is a picture drawn in this colour (desktop_wallpaper.py), named at the revision so a
+    # new colour is a new picture.
+    declarations += f'  --workspace-wallpaper-image: url("/_static/desktop_wallpaper.svg?v={workspace_color_revision(record)}");\n'
     return f"/* The keys for the workspace colour {record.hex}. */\n:root {{\n{declarations}}}\n"
 
 

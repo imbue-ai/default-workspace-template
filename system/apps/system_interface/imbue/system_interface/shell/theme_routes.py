@@ -12,6 +12,8 @@ from loguru import logger
 from pydantic import Field
 from workspace_themes.contract import WORKSPACE_COLOR_ROUTE
 from workspace_themes.data_types import ThemeCatalog
+from workspace_themes.desktop_wallpaper import DESKTOP_WALLPAPER_ROUTE
+from workspace_themes.desktop_wallpaper import serve_desktop_wallpaper
 from workspace_themes.errors import ThemeFileNotFoundError
 from workspace_themes.flask_routes import register_theme_static_route
 from workspace_themes.flask_routes import serve_workspace_color
@@ -130,6 +132,11 @@ def serve_shell_workspace_color() -> ResponseReturnValue:
     return serve_workspace_color(_shell().workspace_color.state_path)
 
 
+def serve_shell_desktop_wallpaper() -> ResponseReturnValue:
+    """The default desktop's wallpaper, drawn in the workspace colour's wallpaper family."""
+    return serve_desktop_wallpaper(_shell().workspace_color.read())
+
+
 def serve_theme_icon(theme_id: str, file_name: str) -> ResponseReturnValue:
     """One of a theme's icons, by the URL the theme catalog gives it."""
     try:
@@ -161,6 +168,12 @@ def register_theme_routes(application: Flask) -> None:
         view_func=serve_shell_workspace_color,
         methods=["GET"],
         endpoint="serve_shell_workspace_color",
+    )
+    application.add_url_rule(
+        DESKTOP_WALLPAPER_ROUTE,
+        view_func=serve_shell_desktop_wallpaper,
+        methods=["GET"],
+        endpoint="serve_shell_desktop_wallpaper",
     )
     application.add_url_rule(
         "/api/workspace-color/refresh",
