@@ -73,8 +73,10 @@ there", but stop only what is listed. Read the free memory again after each roun
 
 **Every pass** may stop what the licence names: chats and background agents, the browser, and the
 user apps no window is showing. The main chat is not among them: the chat app starts it again as
-soon as it stops, so it is never listed. Nothing in the listing's in-use group is yours to stop on
-any pass, and this pass never passes `--force`: what is in use is someone's work in progress.
+soon as it stops, so it is never listed. A busy chat or background agent, which the listing puts in
+its in-use group, stops only through `run-status stop-chats`, which starts it again with a note at
+the end of the pass. Nothing else in the in-use group is yours to stop on any pass, and this pass
+never passes `--force`: what is in use is someone's work in progress.
 
 **A scheduled pass** may stop **any** `app` row of the listing, in either group. The listing is the
 boundary, and it is drawn so that every app in it can be brought back:
