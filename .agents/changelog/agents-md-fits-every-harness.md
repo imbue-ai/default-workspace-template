@@ -14,7 +14,7 @@ Detail that `AGENTS.md` no longer carries now lives where it is used:
 
 - `connect-external-service` takes the sign-in route (the endpoints a service's own website calls) when the documented API cannot do the task, not only when no key works.
 
-- `web-frontend-testing.md` states the `real_claude` mark, that the chat app skips those tests by default, and that naming a browser test file without `-m ''` or `-m browser` deselects it.
+- `web-frontend-testing.md` states the `real_claude` and `real_codex` marks, that the chat app skips those tests by default, and that naming a browser test file without `-m ''` or `-m browser` deselects it.
 
 - `glossary.md` defines a template as a snapshot of a whole workspace, which another can be created from or adopt, with one app shared on its own instead.
 
