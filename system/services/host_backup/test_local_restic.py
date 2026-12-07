@@ -201,7 +201,6 @@ _PR_REVIEW_TEST_INSTANCE = "workspace/data/.state/isolated-instances/pr-review-t
 def test_default_excludes_drop_rebuildable_trees_but_keep_what_sits_beside_them(
     tmp_path: Path, kept: tuple[str, ...], dropped: tuple[str, ...]
 ) -> None:
-    """The default excludes drop app data copies and grok's runtime, never the data, state or grok home."""
     repo_dir = tmp_path / "repo"
     home = tmp_path / "home"
     for relative_path in kept + dropped:
