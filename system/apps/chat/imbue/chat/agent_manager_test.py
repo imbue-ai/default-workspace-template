@@ -11,6 +11,7 @@ import tomllib
 from collections.abc import Callable
 from collections.abc import Sequence
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -38,6 +39,7 @@ from imbue.chat.accounts import read_index
 from imbue.chat.accounts import set_mru
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
+from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
@@ -51,6 +53,7 @@ from imbue.chat.agent_manager import HandoffCapabilities
 from imbue.chat.agent_manager import PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import ROOM_CREATE_SETTINGS
 from imbue.chat.agent_manager import UNREADABLE_CHAT_BUSY_REASON
+from imbue.chat.agent_manager import UNSEEN_AGENT_DEAD_READING_HOLD
 from imbue.chat.agent_manager import UNWATCHED_PENDING_COMPACTION_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import _AwaitedChat
 from imbue.chat.agent_manager import _FINISHED_TASK_TURN_GRACE_PASSES
@@ -255,6 +258,7 @@ def _agent_details(
     work_dir: str = "/tmp/work",
     host_id: HostId | None = None,
     provider_name: ProviderInstanceName = _PROVIDER,
+    create_time: datetime | None = None,
 ) -> AgentDetails:
     """Build an ``AgentDetails`` with controllable identity, state, and location.
 
@@ -269,7 +273,7 @@ def _agent_details(
         command=CommandString("claude"),
         work_dir=Path(work_dir),
         initial_branch=None,
-        create_time=datetime.now(timezone.utc),
+        create_time=create_time if create_time is not None else datetime.now(timezone.utc),
         start_on_boot=False,
         state=state,
         labels=labels if labels is not None else {},
@@ -6938,11 +6942,15 @@ def _recorded_chat(
     mngr_binary: str | None = None,
     store: InMemoryChatRecordStore | None = None,
     archived_state: str = "STOPPED",
+    is_secondary: bool = False,
 ) -> tuple[AgentManager, InMemoryChatRecordStore, str, str]:
     """A manager tracking a chat that moved from ``first`` (archived, ``archived_state``) to ``second`` (running)."""
     store = store if store is not None else InMemoryChatRecordStore()
     manager = AgentManager.build(
-        broadcaster, chat_record_store=store, mngr_binary=mngr_binary if mngr_binary is not None else "mngr"
+        broadcaster,
+        chat_record_store=store,
+        mngr_binary=mngr_binary if mngr_binary is not None else "mngr",
+        is_secondary=is_secondary,
     )
     first, second = f"agent-{uuid4().hex}", f"agent-{uuid4().hex}"
     seed_agent_state(
@@ -8069,11 +8077,14 @@ def test_letting_go_a_chats_never_reported_active_agent_drops_the_whole_chat(
         state.shutdown()
 
 
-def test_an_archived_member_stopping_evicts_only_its_own_transcript(broadcaster: WebSocketBroadcaster) -> None:
+def test_an_archived_member_stopping_evicts_only_its_own_transcript(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
     """A retiring agent that is still running when it is archived stops a moment later; that
     death is the member's, not the chat's, so the active agent's watcher (which a user may be
     viewing) stays resident."""
-    manager, _store, first, second = _recorded_chat(broadcaster)
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary)
     evicted: list[str] = []
     manager.set_watcher_eviction_callback(evicted.append)
     try:
@@ -8094,6 +8105,101 @@ def test_an_archived_member_stopping_evicts_only_its_own_transcript(broadcaster:
         assert evicted == [first]
     finally:
         manager.stop()
+    # Reported running after its chat moved on, the member is stopped by the manager too.
+    assert _stop_lines(argv_log) == [f"stop archived-1-Chat-1-{first}"]
+
+
+def _stop_lines(argv_log: Path) -> list[str]:
+    return (
+        [line for line in argv_log.read_text().splitlines() if line.startswith("stop ")] if argv_log.exists() else []
+    )
+
+
+def test_a_retired_member_reported_running_is_stopped_and_the_active_agent_is_not(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The handoff's stop of the retiring agent never landed (its tracked state read stopped while a restarted
+    process ran): when the observe stream reports that member running, the manager stops it."""
+    mngr_binary, argv_log, gate = write_gated_mngr_binary(tmp_path)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary)
+    archived_name = f"archived-1-Chat-1-{first}"
+    try:
+        # Every mngr call waits on the gate, so a stop one of these readings started would still be in flight.
+        manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
+        stopped = _agent_details(archived_name, agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED)
+        manager._handle_observe_event(make_agent_state_event(stopped))
+        assert manager._retired_stops_in_flight == set()
+
+        running = stopped.model_copy_update(to_update(stopped.field_ref().state, AgentLifecycleState.RUNNING))
+        manager._handle_observe_event(make_agent_state_event(running))
+        assert manager._retired_stops_in_flight == {first}
+    finally:
+        gate.touch()
+        manager.stop()
+    assert _stop_lines(argv_log) == [f"stop {archived_name}"]
+
+
+@pytest.mark.parametrize("stop_exit_code", [0, 1], ids=["stop-succeeds", "stop-refused"])
+def test_a_retired_member_still_reported_running_after_its_stop_is_stopped_again(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, stop_exit_code: int
+) -> None:
+    """A stop that did not take, or that mngr refused, leaves the member's reading unchanged, so the next report of
+    it running, with no change of state, tries again."""
+    mngr_binary, argv_log, gate = write_gated_mngr_binary(tmp_path, exit_code=stop_exit_code)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary)
+    archived_name = f"archived-1-Chat-1-{first}"
+    running = _agent_details(archived_name, agent_id=MngrAgentId(first))
+    try:
+        manager._handle_observe_event(
+            make_full_agent_state_event([_agent_details("Chat-1", agent_id=MngrAgentId(second)), running])
+        )
+        assert manager._retired_stops_in_flight == {first}
+        gate.touch()
+        wait_for(lambda: manager._retired_stops_in_flight == set(), timeout=15.0)
+
+        relabeled = running.model_copy_update(
+            to_update(running.field_ref().labels, {**running.labels, "display_name": "Chat 1 (archived 1)"})
+        )
+        manager._handle_observe_event(make_agent_state_event(relabeled))
+    finally:
+        gate.touch()
+        manager.stop()
+    assert _stop_lines(argv_log) == [f"stop {archived_name}", f"stop {archived_name}"]
+
+
+@pytest.mark.parametrize(
+    ("state", "is_secondary", "is_stopped"),
+    [
+        (AgentLifecycleState.WAITING, False, True),
+        (AgentLifecycleState.UNKNOWN, False, False),
+        (AgentLifecycleState.WAITING, True, False),
+    ],
+)
+def test_the_first_snapshot_stops_a_retired_member_reading_running_from_the_live_chat_alone(
+    broadcaster: WebSocketBroadcaster,
+    tmp_path: Path,
+    state: AgentLifecycleState,
+    is_secondary: bool,
+    is_stopped: bool,
+) -> None:
+    """A member that reads UNKNOWN could not be observed, which says nothing of it running, so it is left alone; a
+    preview leaves the stop to the live chat."""
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _store, first, second = _recorded_chat(broadcaster, mngr_binary=mngr_binary, is_secondary=is_secondary)
+    archived_name = f"archived-1-Chat-1-{first}"
+    try:
+        manager._handle_observe_event(
+            make_full_agent_state_event(
+                [
+                    _agent_details("Chat-1", agent_id=MngrAgentId(second)),
+                    _agent_details(archived_name, agent_id=MngrAgentId(first), state=state),
+                ]
+            )
+        )
+    finally:
+        manager.stop()
+    # The stop joins every thread the snapshot started, so nothing else is still on its way.
+    assert _stop_lines(argv_log) == ([f"stop {archived_name}"] if is_stopped else [])
 
 
 def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
@@ -8103,7 +8209,9 @@ def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
     try:
         manager.record_presence(ChatId(first), _visible_report())
         manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
-        first_details = _agent_details(f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first))
+        first_details = _agent_details(
+            f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED
+        )
         manager._handle_observe_event(make_agent_state_event(first_details))
         manager._handle_observe_event(
             make_agent_removed_event(first_details.id, first_details.name, first_details.host.id)
@@ -8321,6 +8429,12 @@ def test_a_handoff_moves_the_workspaces_create_defaults_to_the_target_account(
         manager.stop()
 
 
+def _verbs_besides_stops(verbs: list[str]) -> list[str]:
+    """The mngr verbs in order without the retiring agent's stops, which run on a thread of their own beside the
+    create and so land anywhere among the rest."""
+    return [verb for verb in verbs if verb != "stop"]
+
+
 def test_a_model_pick_the_successor_cannot_take_fails_the_switch_at_the_model_step_and_a_retry_adopts_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -8355,22 +8469,23 @@ def test_a_model_pick_the_successor_cannot_take_fails_the_switch_at_the_model_st
         assert snapshot.status is ChatStatus.ERROR and snapshot.handoff is not None
         assert snapshot.handoff.failed_step is HandoffFailedStep.MODEL
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs[0] == "rename" and sorted(verbs[1:]) == ["create", "stop"]
+        assert _verbs_besides_stops(verbs) == ["rename", "create"] and verbs.count("stop") == 1
         # Only the summary request went out: the prompt waits for the pick.
         assert [message_id for _agent, _text, message_id in sent] == [f"handoff-summary-{record.handoff.handoff_id}"]
 
-        # A retry on the same account adopts the successor: no create, the pick fails again the same way.
+        # A retry on the same account adopts the successor: no create, the pick fails again the same way. Each
+        # attempt stops the retiring agent again.
         assert manager.retry_handoff(chat_id, record.handoff.target_account_id) is HandoffPhase.SWITCHING
         wait_for(is_failed, timeout=15.0)
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs[0] == "rename" and sorted(verbs[1:]) == ["create", "stop"]
+        assert _verbs_besides_stops(verbs) == ["rename", "create"] and verbs.count("stop") == 2
 
         # A retry on another account of the same harness keeps the pick, destroys the successor, and
         # creates afresh under the same pre-minted id.
         assert manager.retry_handoff(chat_id, _openai_account()) is HandoffPhase.SWITCHING
         wait_for(is_failed, timeout=15.0)
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs[0] == "rename" and sorted(verbs[1:3]) == ["create", "stop"] and verbs[3:] == ["destroy", "create"]
+        assert _verbs_besides_stops(verbs) == ["rename", "create", "destroy", "create"] and verbs.count("stop") == 3
         assert f"destroy {successor} --force" in argv_log.read_text().splitlines()
         assert argv_log.read_text().splitlines()[-1].split(" ")[3] == successor
         retried = store.read(chat_id)
@@ -8753,7 +8868,7 @@ def test_a_failed_handoff_lists_as_an_error_and_a_retry_creates_the_successor(
         record = _wait_until_settled(store, chat_id)
         assert [entry.agent_id for entry in record.agents] == [first, successor]
         verbs = [line.split(" ")[0] for line in argv_log.read_text().splitlines()]
-        assert verbs == ["create"]
+        assert sorted(verbs) == ["create", "stop"]
         assert f"--id {successor}" in argv_log.read_text()
         assert manager.get_chat_snapshot(first) is not None
         with pytest.raises(HandoffError):
@@ -8792,7 +8907,7 @@ def test_an_unfinished_handoff_resumes_when_the_manager_starts(
         manager._resume_handoffs()
         record = _wait_until_settled(store, ChatId(first))
         assert [entry.agent_id for entry in record.agents] == [first, successor]
-        assert [line.split(" ")[0] for line in argv_log.read_text().splitlines()] == ["create"]
+        assert sorted(line.split(" ")[0] for line in argv_log.read_text().splitlines()) == ["create", "stop"]
     finally:
         manager.stop()
 
@@ -9242,7 +9357,14 @@ def test_status_mapping_follows_the_chat_row(
     is_turn_closing: bool,
     expected: ChatStatus,
 ) -> None:
-    assert chat_status_for_agent(lifecycle, activity, is_permission_pending, is_busy, is_turn_closing) is expected
+    assert (
+        chat_status_for_agent(lifecycle, activity, is_permission_pending, is_busy, is_turn_closing, False) is expected
+    )
+
+
+@pytest.mark.parametrize("lifecycle", ["DONE", "WAITING", "STOPPED"])
+def test_an_interrupted_turn_outranks_every_other_status(lifecycle: str) -> None:
+    assert chat_status_for_agent(lifecycle, ActivityState.IDLE, True, True, False, True) is ChatStatus.INTERRUPTED
 
 
 @pytest.mark.parametrize(
@@ -9323,6 +9445,190 @@ def test_only_a_harness_task_keeps_a_waiting_chat_from_its_restart_and_is_read_w
         assert manager.restart_busy_reason_for_chat(ChatId("agent-1")) == "waiting on background work"
     finally:
         manager.stop()
+
+
+def _turn_in_flight(manager: AgentManager, tmp_path: Path, agent_id: str = "agent-1") -> Path:
+    """A tracked claude agent mid-turn: a prompt it has not answered and its ``active`` marker down."""
+    state_dir = tmp_path / "agents" / agent_id
+    state_dir.mkdir(parents=True)
+    _seed_agent(manager, agent_id, state="RUNNING")
+    manager._ensure_activity_tracking(agent_id)
+    manager.update_session_events(
+        agent_id, [{"type": "user_message", "timestamp": "2026-11-19T00:00:00Z", "content": "go"}]
+    )
+    (state_dir / "active").touch()
+    return state_dir
+
+
+def _set_lifecycle(manager: AgentManager, state: str, agent_id: str = "agent-1") -> None:
+    _seed_agent(manager, agent_id, state=state)
+    manager._recompute_activity_state(agent_id, broadcast_on_change=False)
+
+
+def _shown_status(manager: AgentManager, agent_id: str = "agent-1") -> ChatStatus:
+    snapshot = manager.get_chat_snapshot(agent_id)
+    assert snapshot is not None
+    assert snapshot.active_agent.is_interrupted is (snapshot.status is ChatStatus.INTERRUPTED)
+    return snapshot.status
+
+
+def test_a_process_that_dies_mid_turn_reads_interrupted_until_a_message_reaches_it(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    state_dir = _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "DONE")
+    assert _shown_status(agent_manager) is ChatStatus.INTERRUPTED
+
+    # The main chat's automatic wake brings the process back without the turn, clearing the marker at launch.
+    (state_dir / "active").unlink()
+    _set_lifecycle(agent_manager, "WAITING")
+    assert _shown_status(agent_manager) is ChatStatus.INTERRUPTED
+
+    agent_manager.clear_interrupted("agent-1")
+    assert _shown_status(agent_manager) is ChatStatus.IDLE
+
+
+def test_a_killed_process_whose_helper_outlives_it_in_the_pane_reads_interrupted(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "REPLACED")
+    assert _shown_status(agent_manager) is ChatStatus.INTERRUPTED
+
+
+def test_a_transcript_ending_mid_turn_marks_a_dead_process_interrupted_without_a_marker(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    state_dir = _turn_in_flight(agent_manager, tmp_path)
+    (state_dir / "active").unlink()
+    _set_lifecycle(agent_manager, "DONE")
+    assert _shown_status(agent_manager) is ChatStatus.INTERRUPTED
+
+
+def test_a_turn_an_earlier_process_abandoned_is_not_read_as_cut_off(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    state_dir = _turn_in_flight(agent_manager, tmp_path)
+    (state_dir / "active").unlink()
+    marker = state_dir / "claude_process_started"
+    marker.touch()
+    tail_at = parse_iso_timestamp_to_epoch("2026-11-19T00:00:00Z")
+    assert tail_at is not None
+    os.utime(marker, (tail_at + 60, tail_at + 60))
+    _set_lifecycle(agent_manager, "DONE")
+    assert _shown_status(agent_manager) is ChatStatus.STOPPED
+
+
+def test_a_process_that_exits_between_turns_is_only_stopped(agent_manager: AgentManager, tmp_path: Path) -> None:
+    state_dir = _turn_in_flight(agent_manager, tmp_path)
+    agent_manager.update_session_events(
+        "agent-1", [{"type": "assistant_message", "timestamp": "2026-11-19T00:00:05Z", "text": "done"}]
+    )
+    (state_dir / "active").unlink()
+    _set_lifecycle(agent_manager, "DONE")
+    assert _shown_status(agent_manager) is ChatStatus.STOPPED
+
+
+def test_a_deliberate_stop_mid_turn_is_only_stopped(agent_manager: AgentManager, tmp_path: Path) -> None:
+    _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "STOPPED")
+    assert _shown_status(agent_manager) is ChatStatus.STOPPED
+
+
+def test_a_restart_the_chat_app_asked_for_is_not_an_interrupted_turn(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    _turn_in_flight(agent_manager, tmp_path)
+    with agent_manager.letting_go_of_unrecorded_sends("agent-1"):
+        _set_lifecycle(agent_manager, "DONE")
+    assert _shown_status(agent_manager) is ChatStatus.STOPPED
+
+
+def test_a_restart_that_settles_the_activity_forgets_the_interrupted_turn(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    state_dir = _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "DONE")
+    (state_dir / "active").unlink()
+    _seed_agent(agent_manager, "agent-1", state="WAITING")
+    agent_manager.reset_activity_state("agent-1")
+    assert _shown_status(agent_manager) is ChatStatus.IDLE
+
+
+def test_a_send_waking_an_interrupted_agent_reads_as_connecting(agent_manager: AgentManager, tmp_path: Path) -> None:
+    _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "DONE")
+    with agent_manager.track_connecting_send("agent-1", "message-1", "Continue") as mark_connecting:
+        mark_connecting()
+        snapshot = agent_manager.get_chat_snapshot("agent-1")
+        assert snapshot is not None
+        assert snapshot.active_agent.is_connecting
+        assert snapshot.status is ChatStatus.STOPPED
+
+
+def _observe_lifecycle(
+    manager: AgentManager, agent_id: MngrAgentId, state: AgentLifecycleState, create_time: datetime
+) -> None:
+    manager._handle_observe_event(
+        make_agent_state_event(_agent_details("chat", agent_id=agent_id, state=state, create_time=create_time))
+    )
+
+
+def test_a_new_agent_read_dead_until_it_is_first_read_alive_is_never_listed_stopped(
+    agent_manager: AgentManager,
+) -> None:
+    agent_id = MngrAgentId()
+    created_at = datetime.now(timezone.utc)
+    for state in (AgentLifecycleState.STOPPED, AgentLifecycleState.DONE, AgentLifecycleState.REPLACED):
+        _observe_lifecycle(agent_manager, agent_id, state, created_at)
+        listed = agent_manager.get_agent_info_by_id(str(agent_id))
+        assert listed is not None and listed.state == "UNKNOWN"
+        assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
+
+
+def test_a_new_agent_still_read_dead_past_the_hold_is_listed_stopped(agent_manager: AgentManager) -> None:
+    agent_id = MngrAgentId()
+    created_at = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
+
+
+def test_a_new_agent_read_alive_once_is_listed_stopped_as_soon_as_it_reads_dead(agent_manager: AgentManager) -> None:
+    agent_id = MngrAgentId()
+    created_at = datetime.now(timezone.utc)
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.WAITING, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.IDLE
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.STOPPED, created_at)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.STOPPED
+
+
+def test_a_new_agents_first_turn_under_a_dead_reading_reads_working_until_the_hold_ends(
+    agent_manager: AgentManager, tmp_path: Path
+) -> None:
+    agent_id = MngrAgentId()
+    _turn_in_flight(agent_manager, tmp_path, str(agent_id))
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, datetime.now(timezone.utc))
+    agent_manager._recompute_activity_state(str(agent_id), broadcast_on_change=False)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.WORKING
+
+    # The same reading once the agent is past the hold is a process that died in its first turn.
+    long_ago = datetime.now(timezone.utc) - UNSEEN_AGENT_DEAD_READING_HOLD - timedelta(seconds=1)
+    _observe_lifecycle(agent_manager, agent_id, AgentLifecycleState.DONE, long_ago)
+    assert _shown_status(agent_manager, str(agent_id)) is ChatStatus.INTERRUPTED
+
+
+def test_a_new_turn_forgets_the_interrupted_one(agent_manager: AgentManager, tmp_path: Path) -> None:
+    state_dir = _turn_in_flight(agent_manager, tmp_path)
+    _set_lifecycle(agent_manager, "DONE")
+    (state_dir / "active").unlink()
+    agent_manager.update_session_events(
+        "agent-1", [{"type": "user_message", "timestamp": "2026-11-19T00:01:00Z", "content": "typed in the terminal"}]
+    )
+    (state_dir / "active").touch()
+    _set_lifecycle(agent_manager, "RUNNING")
+    assert _shown_status(agent_manager) is ChatStatus.WORKING
 
 
 def test_a_chat_the_manager_cannot_read_is_never_free_to_restart(agent_manager: AgentManager) -> None:

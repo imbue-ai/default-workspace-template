@@ -100,6 +100,7 @@ CODE_INVALID_REQUEST: Final[str] = "INVALID_REQUEST"
 CODE_PREVIEW: Final[str] = "PREVIEW"
 CODE_INVALID_GRANTS: Final[str] = "INVALID_GRANTS"
 CODE_GRANTS_UNREADABLE: Final[str] = "GRANTS_UNREADABLE"
+CODE_GRANTS_MOVED: Final[str] = "GRANTS_MOVED"
 CODE_INVALID_PROFILE: Final[str] = "INVALID_PROFILE"
 CODE_INVALID_TIMEZONE: Final[str] = "INVALID_TIMEZONE"
 CODE_INVALID_DESTINATION: Final[str] = "INVALID_DESTINATION"
@@ -225,6 +226,11 @@ class SharingStateResponse(FrozenModel):
         description="The registered apps that are not internal, in the registry's order: each can be shared by "
         "itself, and an internal app is reached only through a share of the whole workspace"
     )
+    grants_revision: str = Field(
+        default="",
+        description="A revision of the grants, which moves whenever any writer changes them; '' when there is no "
+        "grants file. A save names it to be refused where the grants have changed since this read",
+    )
 
 
 class WorkspaceApp(ShareableApp):
@@ -262,12 +268,29 @@ class ReplaceGrantsRequest(FrozenModel):
     identities: dict[str, GrantedIdentityModel] = Field(
         default_factory=dict, description="Each granted account's email and display name, by user id"
     )
+    expected_revision: str | None = Field(
+        default=None,
+        description="The 'grants_revision' of the sharing state this document was built on. The save is refused "
+        "with GRANTS_MOVED when the grants have changed since. Left out, or null, the document replaces "
+        "whatever is stored",
+    )
 
 
 class GrantsStoredResponse(FrozenModel):
     """The grants document as it was stored: trimmed, lowercased, and each list in order."""
 
     grants: GrantsDocumentModel = Field(description="The stored document")
+    grants_revision: str = Field(default="", description="The revision of the grants as stored by this save")
+
+
+class MovedGrantsError(WorkspaceRouteError):
+    """A save refused because the grants changed after the read it was built on: nothing was written, and the
+    grants as they now stand are answered, for the caller to make its change to and save again."""
+
+    grants: GrantsDocumentModel | None = Field(
+        description="The grants document as stored now; null when there is no grants file, or it holds something else"
+    )
+    grants_revision: str = Field(description="The revision of the grants as stored now")
 
 
 class ProfileSnapshotRequest(FrozenModel):

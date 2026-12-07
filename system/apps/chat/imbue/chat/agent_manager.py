@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Any
@@ -46,8 +47,10 @@ from imbue.chat.activity_state import BACKGROUND_LIFECYCLE_STATE
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.activity_state import EXITED_LIFECYCLE_STATE
 from imbue.chat.activity_state import RUNNING_LIFECYCLE_STATES
+from imbue.chat.activity_state import UNKNOWN_LIFECYCLE_STATE
 from imbue.chat.activity_state import WAITING_LIFECYCLE_STATE
 from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.activity_state import is_turn_cut_off
 from imbue.chat.activity_state import is_working_activity_state
 from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
 from imbue.chat.agent_discovery import AgentInfo
@@ -251,6 +254,7 @@ from imbue.mngr.agents.tui_utils import RELAXED_CONFIRMATION_TIMEOUT_SECONDS
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.observe import AgentRemovedEvent
 from imbue.mngr.api.observe import AgentStateEvent
+from imbue.mngr.api.observe import FULL_STATE_INTERVAL_SECONDS
 from imbue.mngr.api.observe import FullAgentStateEvent
 from imbue.mngr.api.observe import ObserveEventFollower
 from imbue.mngr.api.observe import parse_observe_event_line
@@ -769,6 +773,33 @@ def resolve_is_busy(
     )
 
 
+# How old an agent the observer has never read alive must be before a dead reading of it counts. The observer
+# probes a new agent once, when it finds it, and that probe can land before the harness is up: the agent reads
+# STOPPED, DONE or REPLACED while it starts. A harness whose hooks write no activity event (codex) is not read
+# again until something else re-probes the host, at the latest the observer's full snapshot every
+# ``FULL_STATE_INTERVAL_SECONDS``. ``mngr create`` tears down an agent that is not ready within its ready timeout,
+# so by this age, the snapshot interval plus a margin for the create itself, the observer has read the agent
+# after it came up. Holding a dead reading for this long costs little: an agent that really died on launch reads
+# idle instead of stopped, and a send to it still starts it.
+UNSEEN_AGENT_DEAD_READING_HOLD: Final[timedelta] = timedelta(seconds=FULL_STATE_INTERVAL_SECONDS + 120.0)
+
+
+@pure
+def listed_lifecycle_state(observed_state: str, create_time: datetime, is_seen_alive: bool, now: datetime) -> str:
+    """The lifecycle the agent table lists for an observed agent.
+
+    A dead reading of an agent younger than ``UNSEEN_AGENT_DEAD_READING_HOLD`` that the observer has never read
+    alive is listed UNKNOWN, the reading that is no evidence either way, so nothing acts on a chat that is still
+    starting as if it had stopped. Every other reading is listed as observed: an agent read alive once that then
+    reads dead is stopped at once.
+    """
+    if is_seen_alive or not is_lifecycle_dead(observed_state):
+        return observed_state
+    if now - create_time >= UNSEEN_AGENT_DEAD_READING_HOLD:
+        return observed_state
+    return UNKNOWN_LIFECYCLE_STATE
+
+
 @pure
 def chat_status_for_agent(
     lifecycle_state: str,
@@ -776,12 +807,15 @@ def chat_status_for_agent(
     is_permission_pending: bool,
     is_busy: bool,
     is_turn_closing: bool,
+    is_interrupted: bool,
 ) -> ChatStatus:
-    """The chat row's status rule: a dead lifecycle wins, then a pending permission, then a live turn, a compaction or
-    a turn still closing, then a busy chat (one a pending background task will wake).
+    """The chat row's status rule: an interrupted turn wins, then a dead lifecycle, then a pending permission, then a
+    live turn, a compaction or a turn still closing, then a busy chat (one a pending background task will wake).
 
     What counts as busy is :func:`resolve_is_busy`'s question.
     """
+    if is_interrupted:
+        return ChatStatus.INTERRUPTED
     if is_lifecycle_dead(lifecycle_state):
         return ChatStatus.STOPPED
     if is_permission_pending:
@@ -1234,6 +1268,7 @@ def chat_snapshot_for_active_agent(
     last_messaged_at: float | None,
     background_tasks: tuple[BackgroundTask, ...],
     compaction_cause: CompactionCause | None,
+    is_interrupted: bool,
 ) -> ChatSnapshot:
     """The snapshot of a chat from the agent it runs on.
 
@@ -1261,7 +1296,7 @@ def chat_snapshot_for_active_agent(
         status=_converging_status(transition.phase)
         if transition is not None and not _has_landed(chat.record)
         else chat_status_for_agent(
-            agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing
+            agent.state, agent.activity_state, is_permission_pending, is_busy, agent.is_turn_closing, is_interrupted
         ),
         labels=agent.labels,
         agent_ids=chat.member_agent_ids,
@@ -1283,6 +1318,7 @@ def chat_snapshot_for_active_agent(
             is_resending_after_sign_in=is_resending_after_sign_in,
             is_busy=is_busy,
             background_tasks=tuple(background_task_snapshot(task) for task in background_tasks),
+            is_interrupted=is_interrupted,
         ),
         last_messaged_at=last_messaged_at,
     )
@@ -1470,6 +1506,9 @@ class AgentManager:
     # ``_match_by_agent_id`` are rebuilt from it after each event, and its
     # before/after key diff starts and stops the per-agent tracking.
     _agent_details_by_id: dict[str, AgentDetails]
+    # The observed agents the observe stream has reported alive at least once since this server started
+    # (``listed_lifecycle_state``).
+    _seen_alive_agent_ids: set[str]
     _agents: dict[str, AgentStateItem]
     # Agents this server created that the observe stream has not reported yet, with the number of
     # its full snapshots that have omitted each. A rebuild keeps them (observe reports a new agent
@@ -1686,6 +1725,12 @@ class AgentManager:
     _letting_go_counts_by_agent: dict[str, int]
     # How many such stops have begun for each agent, so a send in flight can tell that one began after it did.
     _stops_begun_by_agent: dict[str, int]
+    # The agents whose process died mid-turn (``is_turn_cut_off``), kept until a message is delivered to them, a turn
+    # runs again, or their process is restarted on purpose: the main chat's automatic wake revives the process
+    # without the turn, and the chat must still say it was cut off.
+    _interrupted_agent_ids: set[str]
+    # Retired chat members found running whose stop is under way, so a burst of observe events starts one stop each.
+    _retired_stops_in_flight: set[str]
     _resent_sends_by_chat: dict[ChatId, tuple[ResentSendSnapshot, ...]]
     # Broadcasts committed codex user-turns emitted by a ledger to the agent's transcript stream
     # (the same SSE fan-out the session watcher's events use). The ledger owns live user-turns and
@@ -1760,8 +1805,9 @@ class AgentManager:
         document the successor's first message is filled in from. ``chat_settings`` holds the
         workspace's fast-mode turn limit; the default keeps it in memory only.
         ``is_secondary`` marks a second chat instance beside the live one (a preview): it
-        withholds the chat memory scores, the automatic context compaction, and the
-        resumption of unfinished switches, all of which belong to the live chat alone, and
+        withholds the chat memory scores, the automatic context compaction, the
+        resumption of unfinished switches, and the stop of a retired member found running,
+        all of which belong to the live chat alone, and
         refuses every switch (a handoff or a rebind), since its chat records are a scratch copy.
         ``imbue_studio_gateway`` is how the Imbue Studio app is reached to mark a chat read when the user
         starts watching it; the default reaches nobody. ``background_tasks`` reads each chat's
@@ -1776,6 +1822,7 @@ class AgentManager:
         manager._session_sweep_stop = threading.Event()
         manager._session_sweep_thread = None
         manager._agent_details_by_id = {}
+        manager._seen_alive_agent_ids = set()
         manager._agents = {}
         manager._created_unobserved_by_id = {}
         manager._match_by_agent_id = {}
@@ -1878,6 +1925,8 @@ class AgentManager:
         manager._lost_sends_being_resent = set()
         manager._letting_go_counts_by_agent = {}
         manager._stops_begun_by_agent = {}
+        manager._interrupted_agent_ids = set()
+        manager._retired_stops_in_flight = set()
         manager._resent_sends_by_chat = {}
         manager._presence = PresenceTracker()
         manager._imbue_studio_notifications = ImbueStudioNotificationsClient(
@@ -2354,8 +2403,21 @@ class AgentManager:
         record = self._record_naming_locked(agent_id)
         return ChatId(agent_id) if record is None else record.chat_id
 
+    def _is_chat_switching_locked(self, agent_id: str) -> bool:
+        """Whether the agent's chat is switching agents, whose own steps stop and start them."""
+        chat = self._resolve_chat_locked(self._chat_id_of_agent_locked(agent_id))
+        return chat is not None and chat.transition is not None
+
     def _is_recorded_member_locked(self, agent_id: str) -> bool:
         return self._record_naming_locked(agent_id) is not None
+
+    def _is_retired_member_locked(self, agent_id: str) -> bool:
+        """Whether an agent is a member its chat has moved on from: its record's entry for it has ended. Unlike
+        ``_is_archived_member_locked``, never the successor a handoff is still making, nor a retiring agent whose
+        handoff has yet to stop it."""
+        record = self._record_naming_locked(agent_id)
+        entry = record.entry_for(agent_id) if record is not None else None
+        return entry is not None and entry.ended_at is not None
 
     def _is_archived_member_locked(self, agent_id: str) -> bool:
         """Whether an agent is a record's other than the one its chat is read from: an archived member,
@@ -2435,6 +2497,10 @@ class AgentManager:
             compaction_cause_by_agent = {
                 agent.id: self._compaction_cause_by_agent.get(agent.id) for agent, _chat in listed
             }
+            interrupted_by_agent = {
+                agent.id: self._is_interrupted_locked(agent.id, connecting_by_agent[agent.id])
+                for agent, _chat in listed
+            }
         last_messaged = self._message_stamps.read()
         return [
             self._snapshot_as_shown(
@@ -2448,6 +2514,7 @@ class AgentManager:
                     last_messaged.get(chat.chat_id),
                     tasks_by_chat.get(chat.chat_id, ()),
                     compaction_cause_by_agent[agent.id],
+                    interrupted_by_agent[agent.id],
                 )
             )
             for agent, chat in listed
@@ -2471,6 +2538,7 @@ class AgentManager:
             is_resending = agent is not None and agent.id in self._pending_resends_after_sign_in_by_agent
             background_tasks = () if chat is None else self._background_tasks_by_chat.get(chat.chat_id, ())
             compaction_cause = None if agent is None else self._compaction_cause_by_agent.get(agent.id)
+            is_interrupted = agent is not None and self._is_interrupted_locked(agent.id, is_connecting)
         if chat is None or agent is None or is_primary_agent(agent):
             return None
         return chat_snapshot_for_active_agent(
@@ -2483,6 +2551,7 @@ class AgentManager:
             self._message_stamps.read().get(chat.chat_id),
             background_tasks,
             compaction_cause,
+            is_interrupted,
         )
 
     def get_active_agent_info(self, chat_id: ChatId) -> AgentInfo | None:
@@ -2951,8 +3020,8 @@ class AgentManager:
 
     def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
-        open or showing, and marks the chat read in the Imbue Studio app when the report is what made someone
-        watch it."""
+        open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
+        is what made someone watch it."""
         transition = self._oom_prioritizer.record_presence(chat_id, report)
         if transition.is_newly_watched:
             self._imbue_studio_notifications.mark_chat_read(chat_id)
@@ -4273,6 +4342,18 @@ class AgentManager:
 
     def _is_connecting_locked(self, agent_id: str) -> bool:
         return bool(self._connecting_message_ids_by_agent.get(agent_id, set()) - self._withdrawn_message_ids)
+
+    def _is_interrupted_locked(self, agent_id: str, is_connecting: bool) -> bool:
+        """Whether the chat shows its agent's turn as cut off: a send waking the agent reads as Connecting instead."""
+        return agent_id in self._interrupted_agent_ids and not is_connecting
+
+    def clear_interrupted(self, agent_id: str) -> None:
+        """Forget that ``agent_id``'s turn was cut off: a message reached it, so it is working again."""
+        with self._lock:
+            if agent_id not in self._interrupted_agent_ids:
+                return
+            self._interrupted_agent_ids.discard(agent_id)
+        self._broadcast_chats_updated()
 
     def _set_send_connecting(self, agent_id: str, message_id: str, text: str) -> None:
         with self._lock:
@@ -6161,6 +6242,15 @@ class AgentManager:
                 case AgentRemovedEvent():
                     self._agent_details_by_id.pop(str(event.agent_id), None)
             details_by_id = dict(self._agent_details_by_id)
+            self._seen_alive_agent_ids = {
+                agent_id for agent_id in self._seen_alive_agent_ids if agent_id in details_by_id
+            } | {
+                agent_id
+                for agent_id, agent in details_by_id.items()
+                if not is_lifecycle_dead(agent.state.value) and agent.state.value != UNKNOWN_LIFECYCLE_STATE
+            }
+            seen_alive_agent_ids = frozenset(self._seen_alive_agent_ids)
+            listed_at = datetime.now(timezone.utc)
 
         before_ids = set(before_details)
         after_ids = set(details_by_id)
@@ -6189,7 +6279,9 @@ class AgentManager:
             new_agents[agent_id] = AgentStateItem(
                 id=agent_id,
                 name=str(agent.name),
-                state=agent.state.value,
+                state=listed_lifecycle_state(
+                    agent.state.value, agent.create_time, agent_id in seen_alive_agent_ids, listed_at
+                ),
                 labels=dict(agent.labels),
                 work_dir=str(agent.work_dir),
                 harness=parse_harness(str(agent.type)),
@@ -6232,6 +6324,15 @@ class AgentManager:
             for agent_id, created in self._created_unobserved_by_id.items():
                 new_agents[agent_id] = self._agents.get(agent_id, created.agent)
             new_agents = self._with_recent_renames_locked(new_agents)
+            # A dead reading held as UNKNOWN that is now listed dead (it outlived the hold) changes the lifecycle
+            # the activity gate reads without any change in what the observer reports.
+            previous_state_by_id = {agent_id: agent_state.state for agent_id, agent_state in self._agents.items()}
+            hold_ended_ids = {
+                agent_id
+                for agent_id, agent_state in new_agents.items()
+                if is_lifecycle_dead(agent_state.state)
+                and previous_state_by_id.get(agent_id) == UNKNOWN_LIFECYCLE_STATE
+            }
             self._agents = new_agents
             self._match_by_agent_id = new_matches
             # Known only once the listing it came with is installed, so nothing reads the list as known while
@@ -6297,7 +6398,11 @@ class AgentManager:
         # unchanged agents keep their re-applied cached state. broadcast_on_change
         # is False so the single broadcast below stays authoritative.
         with self._lock:
-            recompute_ids = [agent_id for agent_id in state_changed_ids if agent_id in self._activity_tracked_agents]
+            recompute_ids = [
+                agent_id
+                for agent_id in state_changed_ids | hold_ended_ids
+                if agent_id in self._activity_tracked_agents
+            ]
         for agent_id in recompute_ids:
             self._recompute_activity_state(agent_id, broadcast_on_change=False)
 
@@ -6314,6 +6419,8 @@ class AgentManager:
             ]
         for agent_id in dead_archived_member_ids:
             self._evict_watcher(agent_id)
+
+        self._stop_running_retired_members(event, details_by_id)
         if self._unviewed_transcript_release is not None:
             self._unviewed_transcript_release()
 
@@ -6331,6 +6438,62 @@ class AgentManager:
                 if agent.state in RUNNING_LIFECYCLE_STATES and agent_id in chat_id_by_agent_id
             )
         self._report_mid_turn_chats()
+
+    def _stop_running_retired_members(
+        self,
+        event: AgentStateEvent | FullAgentStateEvent | AgentRemovedEvent,
+        details_by_id: Mapping[str, AgentDetails],
+    ) -> None:
+        """Start a stop of each retired member the event reports running, which holds memory for a chat that has
+        moved on (a handoff's stop that never landed, or one revived since).
+
+        Every agent a full snapshot lists is checked, so a leak from before a restart is found, and otherwise the
+        agent the event reports, so a stop that failed is tried again. UNKNOWN is no evidence of running. A secondary
+        leaves it to the live chat.
+        """
+        if self._is_secondary:
+            return
+        match event:
+            case FullAgentStateEvent():
+                checked_ids = set(details_by_id)
+            case AgentStateEvent():
+                checked_ids = {str(event.agent.id)}
+            case AgentRemovedEvent():
+                return
+        with self._lock:
+            running_retired_ids = [
+                agent_id
+                for agent_id in sorted(checked_ids)
+                if not is_lifecycle_dead(details_by_id[agent_id].state.value)
+                and details_by_id[agent_id].state.value != UNKNOWN_LIFECYCLE_STATE
+                and self._is_retired_member_locked(agent_id)
+                and agent_id not in self._retired_stops_in_flight
+            ]
+            self._retired_stops_in_flight.update(running_retired_ids)
+        for agent_id in running_retired_ids:
+            self._creation_cg.start_new_thread(
+                target=self._stop_running_retired_member,
+                args=(agent_id,),
+                name=f"stop-retired-{agent_id[:14]}",
+                is_checked=False,
+            )
+
+    def _stop_running_retired_member(self, agent_id: str) -> None:
+        """Stop a retired chat member the observe stream reports running; a failure is logged, and the next report
+        of it running tries again."""
+        try:
+            agent_info = self.get_agent_info_by_id(agent_id)
+            if agent_info is None:
+                return
+            _loguru_logger.info(
+                "Stopping agent {}: its chat has moved on from it, but it is still running", agent_info.name
+            )
+            self.stop_agent_process(agent_info)
+        except (AgentStopError, OSError) as e:
+            _loguru_logger.warning("Could not stop retired agent {}: {}", agent_id, e)
+        finally:
+            with self._lock:
+                self._retired_stops_in_flight.discard(agent_id)
 
     def _report_mid_turn_chats(self) -> None:
         """Tell the OOM prioritizer which chats are mid-turn: those running a turn, and those waiting on one of the
@@ -6442,6 +6605,7 @@ class AgentManager:
             self._logged_stale_compacting_marker_by_agent.pop(agent_id, None)
             self._sweep_started_at_by_agent.pop(agent_id, None)
             self._compaction_finished_at_by_agent.pop(agent_id, None)
+            self._interrupted_agent_ids.discard(agent_id)
         # Reap the live backend outside the lock (codex's join blocks on its reader thread);
         # idempotent, and a re-track rebuilds it via ensure_live.
         if session is not None:
@@ -7290,6 +7454,21 @@ class AgentManager:
                 is_cause_changed = self._compaction_cause_by_agent.get(agent_id) is not compaction_cause
                 self._compaction_cause_by_agent[agent_id] = compaction_cause
                 self._compaction_cause_seen_at_by_agent[agent_id] = time.monotonic()
+            was_interrupted = agent_id in self._interrupted_agent_ids
+            if is_working_activity_state(new_state):
+                self._interrupted_agent_ids.discard(agent_id)
+            elif (
+                is_turn_cut_off(
+                    agent_state.state, is_active_marker_present, tracker.is_tail_mid_turn(process_started_at)
+                )
+                and not self._letting_go_counts_by_agent.get(agent_id, 0)
+                and not self._is_archived_member_locked(agent_id)
+                and not self._is_chat_switching_locked(agent_id)
+            ):
+                self._interrupted_agent_ids.add(agent_id)
+            else:
+                pass
+            is_interrupted_changed = was_interrupted != (agent_id in self._interrupted_agent_ids)
             old_state = self._activity_state_by_agent.get(agent_id)
             was_turn_closing = agent_state.is_turn_closing
             # The transcript can end a turn before the harness closes it: Claude writes its final message, then runs
@@ -7320,6 +7499,7 @@ class AgentManager:
                 and not has_idle_queue
                 and not is_cause_changed
                 and was_turn_closing == is_turn_closing
+                and not is_interrupted_changed
             ):
                 return
             self._activity_state_by_agent[agent_id] = new_state
@@ -7493,4 +7673,6 @@ class AgentManager:
             if tracker is None:
                 return
             tracker.reset()
+            # The restart was asked for, so the turn it cut short is not one the process lost.
+            self._interrupted_agent_ids.discard(agent_id)
         self._recompute_activity_state(agent_id, broadcast_on_change=True)

@@ -306,19 +306,22 @@ of Claude's, say) counts as mid-turn too, since a shed would end that task
 unreported. One waiting only on `run_in_background.py` commands does not: the
 runner outlives a shed, and its report revives the chat.
 
-Idle time is measured from the most recent of: a message sent through the UI, the
-moment its tab was switched to, either edge of a turn, or -- as a floor -- its own
+Idle time is measured from the most recent of: a message sent through the UI, a
+key or pointer press in its page, either edge of a turn, or -- as a floor -- its own
 `claude_process_started` mtime, so a freshly revived chat is never stale. A chat
 with no evidence at all counts as fresh: it is demoted only on positive evidence
-of abandonment. The lifecycle signal is what covers a chat messaged *outside* the
-UI (by `mngr message` or another agent), which the frontend never reports.
+of abandonment. A page merely being shown never counts: a page shows again with
+nobody there (a heartbeat returning after its report expired on a sleeping laptop,
+a reload, a desktop switch). The lifecycle signal is what covers a chat messaged
+*outside* the UI (by `mngr message` or another agent), which the frontend never
+reports.
 
 Re-tagging is event-driven plus a slow sweep (`SWEEP_INTERVAL_SECONDS`, 60s), and
 every pass runs on the prioritizer's one background thread. The events -- a presence
 report (`POST /api/chats/<chat_id>/presence`) that changes whether any page has the
-chat open or showing (a heartbeat that changes neither asks for nothing), each
-message sent through the chat app, and each lifecycle change from the observe
-stream -- cover everything that changes a chat's engagement. Each only asks that
+chat open or showing or carries input (a heartbeat that does none of these asks for
+nothing), each message sent through the chat app, and each lifecycle change from the
+observe stream -- cover everything that changes a chat's engagement. Each only asks that
 thread for a pass, so no request waits on one; passes run one at a time, at most one
 every `MIN_PASS_INTERVAL_SECONDS` (2s), and each reads the pid registry once for
 every chat (`live_pids_by_agent_id`) and `/proc` once per registered process. The
@@ -541,8 +544,9 @@ reached takes both sections to "unknown" together.
 
 A lead runs `list --stoppable` when one of its agents reports a shed. It shows the
 user the list and the free memory, and stops only what the user approves (a scheduled
-update is the one flow that may go further on its own judgment; see the
-`update-self` skill's "What this pass may do without asking"). The listing's
+update is the one flow that may go further on its own judgment; see "The
+licence" in the `update-self` skill's `references/freeing-memory-for-an-update.md`).
+The listing's
 three groups are the order to offer them in: what interrupts nothing and takes
 nothing off the screen, then the apps and browser a window shows, then what is
 in use.
@@ -587,7 +591,7 @@ Each kind is stopped the one way the rest of the workspace expects:
   tabs, then the service; opening the Screen starts it again.
 - **A browser**: the Screen service's `POST /browsers/<name>/stop`. This keeps
   the browser's profile and tabs; the browser launch path, `uv run --no-sync
-  agentic-browser-fleet new` or `POST /browsers/<name>/start` starts it again.
+  browser new` or `POST /browsers/<name>/start` starts it again.
 
 Read the free memory again afterwards rather than assuming what a stop freed:
 a quit program exits a moment after the shell answers.

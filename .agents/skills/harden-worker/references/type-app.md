@@ -95,8 +95,9 @@ record.
 
 ## Running and testing
 
-The isolated-instance and rendered-page rules are in `web-frontend-testing.md`.
-App specifics:
+Before you run or test the app, read
+`.agents/shared/references/web-frontend-testing.md` for the isolated-instance
+and rendered-page rules. App specifics:
 
 - A user-built app is a standalone uv project
   (`.agents/shared/references/running-python.md`, "User packages are standalone
@@ -125,9 +126,13 @@ App specifics:
   SDK serves them by fetching them from the running shell
   (`register_shell_module_routes`) and answers 404 for both when no shell
   runs, so its pages load without the shell's features. An app whose
-  `runner.py` reads them from the shell's `static/` directory instead, which
-  is gitignored and so missing from a fresh worktree, needs them built once
-  before its browser tests: `(cd system && npm ci && npm run build)`.
+  `runner.py` reads them from the shell's `static/` directory instead, by a
+  path relative to the repo root, finds them only when its suite runs from the
+  repo root, as a built-in app's does. That directory is gitignored and a fresh
+  worktree lacks it, so a built-in app needs them built once before its
+  browser tests: `(cd system && npm ci && npm run build)`. A user-built
+  app's suite runs from its own directory, where that path never resolves, so
+  a build does nothing for it.
 
   The gate is `harden-creation.md`'s "The test gate": `select-tests` turns the
   app's references into the suites that exercise them (a referenced
@@ -264,7 +269,7 @@ Go through every route the app's API document lists, and check:
    line per request that changed something, with the time, the participant
    key, whether it was the owner, and the route. Keep it under the app's data
    directory and bound it like any other store ("Bound disk growth" in
-   `harden-creation.md`). The share gateway's own access log (its README, "The
+   `data-and-storage.md`). The share gateway's own access log (its README, "The
    access log") records every request but never who made it, so it does not
    replace this one.
 5. **Claims.** The API document is what a visiting agent reads to learn the

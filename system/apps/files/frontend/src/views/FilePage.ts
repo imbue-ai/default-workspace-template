@@ -1,7 +1,7 @@
 /**
- * A file's own page: `?view` shows it (a picture, a player, a PDF, or its text), `?edit` opens its text in an editor
- * that saves back with Cmd/Ctrl+S. It is a window of its own, closed when done with, so the header names the file and
- * carries what can be done to it, with no way off to the folder.
+ * A file's own page: `?view` shows it (a picture, a player, a PDF, markdown formatted, or its text), `?edit` opens its
+ * text in an editor that saves back with Cmd/Ctrl+S. It is a window of its own, closed when done with, so the header
+ * names the file and carries what can be done to it, with no way off to the folder.
  */
 
 import m from "mithril";
@@ -20,6 +20,8 @@ import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
 import { childPath, nameOf, parentOf } from "../models/paths";
+import { LazyMarkdownViewer } from "../markdown/LazyMarkdownViewer";
+import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
@@ -54,7 +56,8 @@ export class FilePageModel {
   }
 
   get showsText(): boolean {
-    return previewKindOf(nameOf(this.options.path), this.options.isText) === "text";
+    const preview = previewKindOf(nameOf(this.options.path), this.options.isText);
+    return preview === "text" || preview === "markdown";
   }
 
   async load(): Promise<void> {
@@ -150,23 +153,14 @@ function body(page: FilePageModel): m.Children {
         m("audio", { src: url, controls: true, class: "w-[min(480px,100%)]" }),
       ]);
     case "pdf":
-      return m("iframe.files-file-frame", { src: url, title: name, class: "h-full w-full border-0" });
-    case "text": {
-      const text = page.text;
-      if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-      if (text.status === "error") return m("div", { class: `${centred} type-body text-danger` }, text.error);
-      return m("textarea.files-editor", {
-        value: page.draft,
-        readOnly: kind === "view",
-        spellcheck: false,
-        "aria-label": kind === "edit" ? `Editing ${name}` : name,
-        class:
-          "block h-full w-full resize-none border-0 bg-surface px-6 py-4 font-mono text-(length:--font-size-body) leading-relaxed text-primary outline-none",
-        oninput: (event: InputEvent) => {
-          page.draft = (event.target as HTMLTextAreaElement).value;
-        },
-      });
-    }
+      return m(LazyPdfViewer, { path, onDownload: () => downloadFile(page, path) });
+    case "markdown":
+      // Its edit page is its text, as any text file's is.
+      return textBody(page, centred, (saved) =>
+        kind === "view" ? m(LazyMarkdownViewer, { path, text: saved }) : textEditor(page),
+      );
+    case "text":
+      return textBody(page, centred, () => textEditor(page));
     case "none":
       return m("div", { class: `${centred} flex-col gap-3 text-center` }, [
         m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 128 }),
@@ -175,6 +169,31 @@ function body(page: FilePageModel): m.Children {
         m(Button, { sm: true, extra: "mt-2", onclick: () => downloadFile(page, path) }, "Download"),
       ]);
   }
+}
+
+/** A body drawn from the file's text: a spinner while it is read, why it could not be, or what `ready` draws of it. */
+function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
+  const text = page.text;
+  if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
+  if (text.status === "error") return m("div", { class: `${centred} type-body text-danger` }, text.error);
+  return ready(text.saved);
+}
+
+/** The file's text in the editor, which a view page only reads. */
+function textEditor(page: FilePageModel): m.Children {
+  const { path, page: kind } = page.options;
+  const name = nameOf(path);
+  return m("textarea.files-editor", {
+    value: page.draft,
+    readOnly: kind === "view",
+    spellcheck: false,
+    "aria-label": kind === "edit" ? `Editing ${name}` : name,
+    class:
+      "block h-full w-full resize-none border-0 bg-surface px-6 py-4 font-mono text-(length:--font-size-body) leading-relaxed text-primary outline-none",
+    oninput: (event: InputEvent) => {
+      page.draft = (event.target as HTMLTextAreaElement).value;
+    },
+  });
 }
 
 function downloadFile(page: FilePageModel, path: string): void {

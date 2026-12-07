@@ -1121,15 +1121,18 @@ def _browser_run_reasons(
     full_root_reasons: Sequence[SelectionReason],
 ) -> tuple[SelectionReason, ...]:
     """The reasons of every run that may drive a browser, which needs the bundles built first:
-    an own-root run that includes its browser-marked tests, or one of files named on their own
-    (those tests skip, rather than fail, when the bundles are missing). When the tree lacks the
-    shell's built modules, as a fresh worktree does, also every root-collected run of an app and
-    the full root suite: an app's pages import those modules, so its browser tests fail or hang
-    without them."""
+    a run of an own-root suite with an npm package beneath it that includes its browser-marked
+    tests, or one of its files named on their own (those tests skip, rather than fail, when the
+    bundles are missing). A user package is no npm workspace package, so the shared build makes
+    nothing its run uses, and its tests run from its own directory, where nothing reads this
+    tree's built modules. When the tree lacks the shell's built modules, as a fresh worktree
+    does, also every root-collected run of an app and the full root suite: an app's pages
+    import those modules, so its browser tests fail or hang without them."""
     runs_browser = [
         request
         for request in requests
         if request.root != ROOT_DIRECTORY
+        and any(is_path_covered_by(request.root, package.directory) for package in layout.npm_packages)
         and (request.test_files is not None or request.marker_scope != MarkerScope.DEFAULT)
     ]
     if layout.has_shell_modules:
@@ -1272,8 +1275,9 @@ def _refuse_uncommitted_changes(repo_root: Path) -> None:
     uncommitted = list_uncommitted_paths(repo_root)
     if uncommitted:
         raise SuiteSelectionError(
-            "the working tree has changes the diff does not include; commit them, or remove "
-            "any that are not part of the change, then run select-tests again: " + ", ".join(uncommitted)
+            "the working tree has changes the diff does not include; commit them, then run "
+            "select-tests again. Files the user left unsaved are committed too, unchanged and in a "
+            "commit of their own; never hide a change from git to get past this: " + ", ".join(uncommitted)
         )
 
 

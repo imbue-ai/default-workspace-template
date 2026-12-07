@@ -522,9 +522,12 @@ than a test file or a frontend path), and a `uv.lock` upgrade the root project
 depends on directly or through one of those packages: the root project's own
 tests, in `system/scripts`, `.agents` and the skills, are its consumers.
 
-A run that can drive a browser comes after `npm ci && npm run build`: an
-own-root suite's run that includes its `browser` tests, or its files named on
-their own (those tests skip when the bundles are missing). An app's pages
+A run that can drive a browser comes after `npm ci && npm run build`: a run of
+an own-root suite with an npm package beneath it that includes its `browser`
+tests, or its files named on their own (those tests skip when the bundles are
+missing). A user package's run needs no build: it is no npm workspace package,
+so the shared build makes nothing its run uses, and its tests run from its own
+directory, where nothing reads this tree's built modules. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`), so when the
 tree lacks them, as a fresh worktree does, the full root suite and every
@@ -549,22 +552,22 @@ of it. A change made only of documentation selects nothing.
 roots: workspace members with their own pytest configuration, which the root
 configuration ignores. Any other directory it ignores (a vendored subtree such
 as `system/vendor/tk`) is no suite, and its tests are never selected. The two
-apps' suites deselect their `browser` (and chat its `real_claude`) tests by
-default. Such an app runs everything (`-m ''`) when its Python changed, its
-default run when it was reached as a consumer, and only its tests marked
-`browser` or `frontend` (`-m 'browser or frontend'`) when only a frontend it
-builds changed; reached both ways, it runs its default run and then only its
-`browser` tests (`-m browser`), since the default run holds the `frontend` ones.
-A changed test file of such an app is not a change to its Python: nothing else
-in the suite imports it, so it runs on its own with every marker (`-m ''`), and
-a marker run beside it leaves it out (`--ignore`) so none of its tests runs twice.
-The selection reads the markers, never the test files. A run of
-only some of such a suite's tests (by marker, or changed test files) passes
-`--no-cov` when the suite measures coverage, since only a whole run can reach
-its coverage floor. When a run includes the chat suite's `test_no_type_errors`,
-the test is deselected and its `ty check` printed as a command of its own, so
-the two memory peaks do not stack; a run of only the marked tests includes
-neither.
+apps' suites deselect their `browser` (and chat its `real_claude` and
+`real_codex`) tests by default. Such an app runs everything (`-m ''`) when its
+Python changed, its default run when it was reached as a consumer, and only its
+tests marked `browser` or `frontend` (`-m 'browser or frontend'`) when only a
+frontend it builds changed; reached both ways, it runs its default run and then
+only its `browser` tests (`-m browser`), since the default run holds the
+`frontend` ones. A changed test file of such an app is not a change to its
+Python: nothing else in the suite imports it, so it runs on its own with every
+marker (`-m ''`), and a marker run beside it leaves it out (`--ignore`) so none
+of its tests runs twice. The selection reads the markers, never the test files.
+A run of only some of such a suite's tests (by marker, or changed test files)
+passes `--no-cov` when the suite measures coverage, since only a whole run can
+reach its coverage floor. When a run includes the chat suite's
+`test_no_type_errors`, the test is deselected and its `ty check` printed as a
+command of its own, so the two memory peaks do not stack; a run of only the
+marked tests includes neither.
 
 A coupling nothing declares (a script run as a subprocess, a service called
 over HTTP, a file one component writes and another reads) is invisible to the

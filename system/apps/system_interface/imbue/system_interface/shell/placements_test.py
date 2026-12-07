@@ -108,3 +108,18 @@ def test_layouts_are_deleted_per_desktop_and_per_client(tmp_path: Path) -> None:
     assert store.delete_client_layouts(ClientId("c1")) == 1
     assert [str(stored.client_id) for stored in store.layouts_of_desktop("alpha")] == ["c2"]
     assert store.delete_client_layouts(ClientId("c1")) == 0
+
+
+def test_a_clients_layouts_move_to_another_client_on_every_desktop(tmp_path: Path) -> None:
+    store = PlacementStore(state_directory=tmp_path)
+    for desktop_id, client_id in (("home", "c1"), ("alpha", "c1"), ("alpha", "c2")):
+        store.edit_layout(
+            desktop_id, client_id, _LIVE, lambda layout: with_window_placed_on_open(layout, _WIN_1, False), TEST_NOW
+        )
+    written = store.read_layout("home", "c1", _LIVE)
+
+    assert store.move_client_layouts(ClientId("c1"), ClientId("c3")) == 2
+
+    assert store.read_layout("home", "c3", _LIVE) == written
+    assert [str(stored.client_id) for stored in store.layouts_of_desktop("alpha")] == ["c2", "c3"]
+    assert store.move_client_layouts(ClientId("c1"), ClientId("c3")) == 0

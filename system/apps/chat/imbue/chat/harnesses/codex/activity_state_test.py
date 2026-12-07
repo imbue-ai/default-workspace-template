@@ -1,6 +1,7 @@
 """Unit tests for codex's activity-state derivation (a transcript turn latch) + its tracker."""
 
 from imbue.chat.activity_state import ActivityState
+from imbue.chat.activity_state import parse_iso_timestamp_to_epoch
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
 from imbue.chat.harnesses.codex.activity_state import derive
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
@@ -108,3 +109,21 @@ def test_tracker_reset_closes_the_turn() -> None:
         tracker.derive(lifecycle_state="RUNNING", is_active_marker_present=False, process_started_at=None)
         == ActivityState.IDLE
     )
+
+
+def test_an_open_turn_whose_tail_is_commentary_is_mid_turn() -> None:
+    """Codex writes commentary inside a turn, so its latch, not the tail's type, says the turn is unfinished."""
+    tracker = CodexActivityTracker.build()
+    tracker.observe(
+        [
+            {**_turn_marker(SpecialEventKind.TURN_STARTED), "timestamp": "2026-01-01T00:00:00Z"},
+            {"type": "assistant_message", "timestamp": "2026-01-01T00:00:01Z", "text": "Looking at the tests."},
+        ]
+    )
+    tail_at = parse_iso_timestamp_to_epoch("2026-01-01T00:00:01Z")
+    assert tail_at is not None
+    assert tracker.is_tail_mid_turn(tail_at - 10) is True
+    assert tracker.is_tail_mid_turn(tail_at + 10) is False
+
+    tracker.observe([{**_turn_marker(SpecialEventKind.TURN_COMPLETED), "timestamp": "2026-01-01T00:00:02Z"}])
+    assert tracker.is_tail_mid_turn(tail_at - 10) is False

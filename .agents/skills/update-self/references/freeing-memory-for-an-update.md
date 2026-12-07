@@ -2,14 +2,44 @@
 
 An update's heaviest moments -- launching the worker, its test gate, the frontend build -- are the
 ones the memory guard sheds first. When that happens, this pass frees memory itself rather than
-stopping to ask, within the licence below. It is the one flow that may: every other one offers the
-candidates to the user and stops only what they approve (the `free-workspace-memory` skill).
+stopping to ask, within the licence below. This file is the one home of that licence.
+
+## Contents
+
+- The licence
+- Read the memory the guard acts on, not the container's
+- How far a scheduled pass may go
+- Stop the program, never the windows
+- Putting it back
+
+## The licence
+
+The update is the user's request, so it carries their licence to clear the way for it. On your own
+judgment of what this pass needs, with no confirmation and no preflight script, you may:
+
+- stop other chats and background agents, idle or running, through `run-status stop-chats` (Step
+  5b, and earlier with `--agent <name>` when memory runs short), which records each so the end of
+  the pass starts it again with a note, except one that was idle when paused for memory: it
+  stays stopped, and its next message starts it. The main chat is the exception: the chat app starts it
+  again as soon as it stops, so `stop-chats --agent` refuses it, and Step 5b only interrupts it;
+- stop the browser and the user apps no window is showing, and on a **scheduled** pass any user
+  app at all, windows or not (the command below lists them; a browser stops through
+  the browser service, an app through `run-status stop-apps`, which records it so `resume-apps`
+  starts it again);
+- prune the worktrees of workers that are gone (`git worktree list`, then `git worktree remove`
+  one whose agent `mngr list` no longer shows, never the `update-self` worker's), apply snapshots
+  under `data/.state/update-apply/snapshots/` that no `marker.json`, `emergency.json` or
+  `last-good.json` beside them names, and tool caches (`uv cache prune`, `npm cache clean
+  --force`);
+- commit a dirty tree as one work-in-progress commit (SKILL.md Step 1, and Step 5b).
+
+Do what the pass needs and no more, and name every one of these actions in the results message
+with its undo (`references/results-message.md`, "What the pass did on the user's behalf").
+
+This licence is this pass's alone. Every other flow offers the candidates to the user and stops
+only what they approve (the `free-workspace-memory` skill).
 
 ## Read the memory the guard acts on, not the container's
-
-<!-- CLEANUP: once update-self's floor, the oldest release the app updates from, reaches the first
-release that ships workspace_memory.py, leave only its line below and drop the paragraph on the
-earlier tool. -->
 
 ```bash
 if [ -f system/services/oom_priority/bin/workspace_memory.py ]; then
@@ -42,21 +72,18 @@ takes, and its memory: roughly what stopping it frees. A line starting `unknown:
 why. Unknown is not "nothing there", but stop only what is listed. Read the free memory again after
 each round.
 
-A workspace whose version has only the earlier tool, `memory_candidates.py`, gets the same things
-laid out by kind. An app is stopped by its `PROGRAM`, and `AUTO-STOP` `no` is an app that keeps
-running with no window. What it does not print is unknown, not absent: it lists no apps before
-minds-v0.9.2, and before minds-v0.10.6 does not say how much free memory is left before the guard
-starts stopping processes. With no memory listing at all, only chats can be stopped (`run-status
-stop-chats --agent`); say so in the results message.
+On a workspace whose version has no `workspace_memory.py` the command runs one of its other
+branches, which print less: read `older-workspaces.md` ("A workspace without
+`workspace_memory.py`").
 
-## What this pass may stop
+## How far a scheduled pass may go
 
-**Every run** may stop what the Step 1 licence names: chats and background agents, the browser, and
-the user apps no window is showing. The main chat is not among them: the chat app starts it again as
+**Every pass** may stop what the licence names: chats and background agents, the browser, and the
+user apps no window is showing. The main chat is not among them: the chat app starts it again as
 soon as it stops, so it is never listed. Nothing in the listing's in-use group is yours to stop on any
-run, and this pass never passes `--force`: what is in use is someone's work in progress.
+pass, and this pass never passes `--force`: what is in use is someone's work in progress.
 
-**A scheduled run** may stop **any** `app` row of the listing, in either group. The listing is the
+**A scheduled pass** may stop **any** `app` row of the listing, in either group. The listing is the
 boundary, and it is drawn so that every app in it can be brought back:
 it holds no critical app (the shell, the chat and the terminal are what the workspace is reached and
 talked to through), nothing sharing a critical app's program, nothing internal, and nothing without
@@ -65,7 +92,7 @@ a supervisord program to start again. The one `app` row that is not yours is the
 puts back.
 Nothing outside the listing is yours to stop -- not a service, not the shell, not the user's data.
 
-Tell the two apart by who dispatched the run (before the Step 2a handoff, run the workspace's own
+Tell the two apart by who started the pass (before the Step 2a handoff, run the workspace's own
 `.agents/skills/update-self/scripts/update_self.py` instead of the staged copy):
 
 ```bash
@@ -77,7 +104,7 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
 where a pressed "Update now" lands: the user is at the screen and an app going dark under them is a
 surprise, so a windowed app is still theirs to approve.
 
-Stop as little as the run needs. Take the candidates largest first, re-read the free memory, and
+Stop as little as the pass needs. Take the candidates largest first, re-read the free memory, and
 stop when there is room -- a scheduled licence is not a reason to clear the workspace.
 
 An app whose row reads `keeps running when none does` may be one
@@ -99,7 +126,7 @@ A stopped program leaves its windows where they are. The shell parks the app's p
 window "Starting <app>" if its page reloads -- and that connection wakes the app again
 (`system_interface/shell/app_lifecycle.py`). So an app someone is actually looking at comes straight
 back, which is the right behaviour and also why the headroom has to be read again rather than
-assumed. On an unattended run nothing reloads and the app stays down.
+assumed. On a pass nobody is watching nothing reloads and the app stays down.
 
 If a window did get closed -- by this pass, or by an app that tore its own down -- open it again at
 the end (`uv run --no-sync workspace-layout open <app>`), because nothing else will.
@@ -115,11 +142,11 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
 
 It starts every app the record names and drops each one as it comes up, so it is safe to re-run and
 a no-op when nothing was stopped or a landed apply got there first. An app it cannot start stays on
-the record, and the next run carries it over, unless the update removed its program.
+the record, and the next pass carries it over, unless the update removed its program.
 
 A browser is not a program, so no ending brings one back: the browser service restores a stopped
 browser as stopped, with its tabs, and its next window is what starts it
-(`system/apps/browser/README.md`). Leave it for that window, or start it yourself with `POST
+(`system/apps/screen/README.md`). Leave it for that window, or start it yourself with `POST
 /browsers/<name>/start` on the service.
 
 Then name every app and browser in the results message with what it was and where it now stands

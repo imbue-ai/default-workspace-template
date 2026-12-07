@@ -96,7 +96,11 @@ declared schemaless with what they answer (`?json` page data included).
 one package of the npm workspace at `system/package.json`. Its vite build writes
 `static/` (gitignored), which the server serves under `/__files/assets/`: the
 files there are named by their content, so a browser keeps them, while
-`index.html`, which names this build's, is read afresh for every page. Everything
+`index.html`, which names this build's, is read afresh for every page. The PDF
+view and the markdown view are each a chunk of their own, and the viewer each
+one's frame runs (and PDF.js's worker) is built as a self-contained classic
+script beside it; PDF.js's runtime files keep their names under `pdfjs/` and are
+revalidated. Everything
 after the page goes over the server's HTTP API, which
 `frontend/src/models/server.ts` wraps.
 
@@ -181,8 +185,8 @@ its own, and Edit its `?edit` page, each through the app contract's `shell:open`
 with `ifPresent: "focus"`, so a window already on that page is raised instead of
 a second one opening. Outside the workspace the page opens in place. A file's
 window is for that file alone and is closed when done with: it offers no way
-back to the folder, and deleting the file leaves it saying so. A view page draws images, video, audio, and PDFs in the browser's own
-viewers and text as text; an image zooms around the pointer with a pinch (on a
+back to the folder, and deleting the file leaves it saying so. A view page draws images, video, and audio in the browser's own
+viewers, a PDF with PDF.js and markdown formatted (both below), and text as text; an image zooms around the pointer with a pinch (on a
 trackpad, or two fingers on a touch screen) or Ctrl+scroll, and moves by
 dragging while zoomed, never past its own edges (`views/ZoomableImage.ts`, with
 `@panzoom/panzoom`'s own gestures). An edit page is a text editor
@@ -194,6 +198,64 @@ build as-is and served, with status 404, for every page asked for that does not
 exist. Nothing is filled in there, so the page reads the path asked for from its
 own address, names it, links the nearest folder above it that exists (asking each
 folder's `?json`), and posts the location beacon, titled after the missing name.
+
+A PDF's view page draws it with PDF.js (`frontend/src/pdf/`, whose code loads only
+when such a page opens): every page scrolled through, each drawn as it comes into
+view, with its text selectable and its links live, under a bar with the page in
+view (a field to jump to another), the page count, and the zoom (out, fit to width,
+in); a pinch or Ctrl+scroll zooms around the pointer, as on an image. A link within
+the document moves within it, and a link out of it is followed as any link in the
+page is (the app contract's link rule). PDF.js parses bytes nobody vouches for, and
+the Files origin can change the whole workspace, so PDF.js runs in a viewer frame
+(`frontend/src/viewerFrame/`): sandboxed with `allow-scripts` alone, which has no
+origin, under a policy that reaches no network (`viewerFrame/frameDocument.ts`, with
+what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript.
+The frame's bootstrap is handed one end of a message channel the moment it says it
+is listening, while the frame can hold nothing but the document the page gave it;
+the viewer's code comes on that channel, and from then on the viewer and the page
+talk on it alone (`viewerFrame/ViewerFrame.ts`). It dies with the frame's document,
+so a document that took the viewer's place could neither ask the page for anything
+nor be sent anything; and the bootstrap takes no drop, which would load in the
+viewer's place. The
+page alone talks to the server (`session.ts`): it reads the file in ranges
+(`ranges.ts`: its length from the first answer's `Content-Range`, each later range
+of that same version, by `If-Range`), so a large PDF's first page shows without
+the whole file being fetched, and hands the frame, by message (`protocol.ts`), the
+viewer's code, PDF.js's worker, and each of PDF.js's own files it asks for: its
+character maps, standard fonts, and image decoders, which the build ships under
+`static/pdfjs/` with their licences. A PDF that cannot be shown (damaged, protected
+by a password, or not readable from the server) says so and offers Download. The
+browser's own PDF viewer is not used: Chromium does not run it in a sandboxed
+frame, and every Files page sits in two, Imbue Studio's and the shell's.
+
+A markdown file's view page (`.md` or `.markdown`, once the server says it reads as
+text) draws it formatted, as GitHub draws a README (`frontend/src/markdown/`, whose
+code loads only when such a page opens): headings, emphasis, lists and task lists,
+tables, quotes, code blocks (not highlighted), front matter shown as written above
+the document, and the HTML a file carries once DOMPurify has taken out anything
+that runs, restyles the viewer, or sends a form, and the address off every link
+but an HTML one (an SVG link, or an image map's, would take the frame itself
+elsewhere when clicked). It wears the page's theme: the
+page reads the theme's values off its own root and hands them over, and again
+whenever the page puts on another theme (`theme.ts`). A link within the document
+moves within it (a heading's id is GitHub's, `user-content-<slug>`); a link to a
+file or folder, by a path relative to the file, an absolute path, or a `file:` URL,
+opens that file's view page, at the heading it names; any other link is followed
+as any link in the page is (the app contract's link rule). A markdown file is text
+nobody vouches for, and drawing it means turning it into HTML, so it is drawn in a
+viewer frame as a PDF is: the page reads the text, as it does for any text file,
+hands it over by message (`protocol.ts`), and resolves every link the frame hands
+back itself (`references.ts`), one name of its path at a time: a name that decodes
+to hold a slash, a dot name, or an empty one before the last would name another
+place once written back into an address (`//host` is another host), so it leads
+nowhere. The frame cannot read a picture either, so the page
+reads each one the file shows that Files serves (by a path relative to the file, an
+absolute path, or a `file:` URL; only a name that is a picture's, at most 20 MB of
+one, four at a time and each within a minute, and none once a document's have
+passed 256 MB: `pictures.ts`) and hands over its bytes, asked for once however many places show
+it; a picture on the web is not fetched, and it, like one that is missing or too
+large, shows its description and why it isn't shown in its place. The Edit icon opens the text in the editor, as for
+any text file, and Done there shows it formatted again.
 
 ## Opening a linked file or folder
 
@@ -223,3 +285,18 @@ by drop, the sidebar's rows and resizing, the phone layout, and the file
 pages. The shell's
 `test_e2e.py` runs the Files server to check that files open in workspace
 windows.
+
+`test_files_pdf.py` (marked `browser`) opens PDFs written by the test: every page
+drawn with its text and the page count, jumping and zooming, drawing inside a frame
+with the shell's sandbox list, the PDF frame's lack of an origin and of the network,
+links within and out of a document, the character maps reaching the frame through
+the page, a damaged PDF and a password-protected one, and a large PDF whose first
+page shows after under half of it is read.
+
+`test_files_markdown.py` (marked `browser`) opens markdown files written by the
+test: a document drawn formatted, Edit showing its text and Done showing it drawn
+again, the markdown frame's lack of an origin and of the network, a file's own
+script never running, links within a document, to another file's heading, and out
+of the document to the shell, the frame wearing the page's theme as it changes, and
+the workspace's pictures drawn while one from the web, and one missing, say why
+they are not.
