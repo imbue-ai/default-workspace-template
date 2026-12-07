@@ -7,6 +7,7 @@ from disk_headroom.space import (
     HOST_DISKINFO_MAX_AGE_SECONDS,
     HostQuota,
     compute_disk_space,
+    is_host_quota_stale,
     read_disk_space,
 )
 
@@ -131,3 +132,17 @@ def test_a_quota_already_exceeded_leaves_nothing_to_write() -> None:
 
     assert space.free == 0
     assert space.is_quota_bound
+
+
+def test_a_quota_file_that_stopped_being_rewritten_is_stale(tmp_path: Path) -> None:
+    diskinfo = tmp_path / ".host-diskinfo"
+    assert not is_host_quota_stale(diskinfo, _NOW)
+    _write_diskinfo(diskinfo, limit=_GIB, used=0, published_at=_NOW)
+    assert not is_host_quota_stale(diskinfo, _NOW)
+    _write_diskinfo(
+        diskinfo,
+        limit=_GIB,
+        used=0,
+        published_at=_NOW - HOST_DISKINFO_MAX_AGE_SECONDS - 1,
+    )
+    assert is_host_quota_stale(diskinfo, _NOW)

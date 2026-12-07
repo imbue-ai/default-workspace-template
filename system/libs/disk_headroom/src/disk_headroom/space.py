@@ -87,6 +87,20 @@ def read_host_quota(host_diskinfo: Path, now_seconds: float) -> HostQuota | None
     return None
 
 
+def is_host_quota_stale(host_diskinfo: Path, now_seconds: float) -> bool:
+    """Whether the machine publishes a quota file that has stopped being rewritten (so its figures are suspect)."""
+    try:
+        with host_diskinfo.open("rb") as file:
+            text = file.read(_HOST_DISKINFO_MAX_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        return False
+    parsed = parse_host_diskinfo(text)
+    if parsed is None:
+        return False
+    _quota, published_at = parsed
+    return not 0 <= now_seconds - published_at <= HOST_DISKINFO_MAX_AGE_SECONDS
+
+
 def is_on_same_filesystem(path: Path, other: Path) -> bool:
     """Whether ``path`` and ``other`` report the same filesystem, as statfs sees them.
 
