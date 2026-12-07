@@ -1409,15 +1409,15 @@ class Collector:
         known: list[tuple[float, int]] = []
         unknown: set[int] = set()
         for index, segments in enumerate(chats):
-            written = [
+            active_times = [
                 s.active_at
                 for s in segments
                 if s.active_at is not None
             ]
-            if len(written) < len(segments):
+            if len(active_times) < len(segments):
                 unknown.add(index)
             else:
-                known.append((max(written), index))
+                known.append((max(active_times), index))
         known.sort(reverse=True)
         kept = kept_chat_count(stamp for stamp, _ in known)
         chosen = unknown | {index for _, index in known[:kept]}
