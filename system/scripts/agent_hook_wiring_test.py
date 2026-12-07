@@ -24,6 +24,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 from workspace_bare_scripts import agent_grok_policy_guards as _grok_dispatcher
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -166,11 +167,20 @@ def test_grok_wires_the_dispatcher_for_pretooluse_and_userpromptsubmit() -> None
         assert commands[0].split()[-1] == command
 
 
-def test_a_wired_grok_dispatcher_whose_script_is_gone_does_not_refuse(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "has_scripts", [True, False], ids=["scripts-there", "scripts-gone"]
+)
+def test_a_wired_grok_dispatcher_does_not_refuse_from_a_work_dir_with_a_space(
+    tmp_path: Path, has_scripts: bool
 ) -> None:
-    """grok refuses a call on a PreToolUse exit 2, which python3 gives for a missing script, and
-    a session keeps the hooks it started with when an older commit is checked out under it."""
+    """grok refuses a call on a PreToolUse exit 2, which `test` gives for a path split at a space
+    and python3 for a missing script; a session keeps the hooks it started with when an older
+    commit is checked out under it."""
+    work_dir = tmp_path / "work dir"
+    if has_scripts:
+        work_dir.symlink_to(_REPO_ROOT)
+    else:
+        work_dir.mkdir()
     grok = json.loads(_GROK_HOOKS.read_text())
     for event in ("PreToolUse", "UserPromptSubmit"):
         (command,) = _hook_commands(grok, event)
@@ -178,12 +188,18 @@ def test_a_wired_grok_dispatcher_whose_script_is_gone_does_not_refuse(
             ["sh", "-c", command],
             input="{}",
             text=True,
-            env=os.environ | {"MNGR_AGENT_WORK_DIR": str(tmp_path)},
+            env=os.environ
+            | {
+                "MNGR_AGENT_WORK_DIR": str(work_dir),
+                "MNGR_AGENT_STATE_DIR": str(tmp_path),
+            },
             cwd=tmp_path,
             capture_output=True,
             timeout=30,
         )
-        assert finished.returncode != 2, f"{event}: {finished.stderr}"
+        assert finished.returncode == (0 if has_scripts else 1), (
+            f"{event}: {finished.stderr}"
+        )
 
 
 def test_every_grok_hook_carries_a_timeout_in_seconds() -> None:
