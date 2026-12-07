@@ -1,5 +1,7 @@
 Detail that `AGENTS.md` no longer carries now lives where it is used:
 
+- `creation-principles.md` (new): default to a web view, preserve and surface raw data and its source, name things for what they do, and use a platform's internal APIs. `build-app` step 1, `fetch-process-show` and `do-something-new` read it before shaping a creation, and `crystallize-creation` names its slug by it.
+
 - `chat-rooms.md` (new): reading a chat room and answering there.
 
 - `playwright-fortress.md` (new): launching Fortress from Playwright, waiting for its first-boot install, the sandbox flag, and driving controls around its cursor glide. `apps/verify.md` links it.

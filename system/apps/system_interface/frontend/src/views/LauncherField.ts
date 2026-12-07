@@ -7,7 +7,8 @@
  * and tells its owner how far it rose so the menu can sit above it. Its keys are the menu's (plan
  * section 4.8): the arrows move the highlight (the caret, once the text has lines), Enter runs the
  * highlight, Ctrl+Enter (Cmd+Enter on a Mac) runs the secondary text action, and Escape clears the
- * text, then closes.
+ * text, then closes. While a text sent from it is on its way the field holds that text and turns a
+ * spinner: it takes no key and opens no menu, so the text can neither change nor be sent twice.
  */
 
 import type { ChordKeyEvent } from "@imbue/workspace-ui/src/keybindings";
@@ -20,6 +21,7 @@ import { isMessageText } from "../reducers/launcherRows";
 import { glyph } from "./glyphs";
 
 export const LAUNCHER_PLACEHOLDER = "Open an app or send a message";
+export const LAUNCHER_SENDING_LABEL = "Sending";
 const FIELD_GLYPH_SIZE = 14;
 /** The field's own emblem: a plus rather than a magnifier, since the field starts things at least as
  *  often as it finds them. The same size and the same weight as the plus a free-text row wears in the
@@ -31,6 +33,8 @@ export const MAX_FIELD_LINES = 8;
 export interface LauncherFieldAttrs {
   readonly query: string;
   readonly isOpen: boolean;
+  /** The field's text is on its way to an app. */
+  readonly isSending: boolean;
   readonly onOpen: () => void;
   readonly onClose: () => void;
   readonly onQuery: (query: string) => void;
@@ -84,11 +88,34 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
 
   return {
     view(vnode) {
-      const { query, isOpen, onOpen, onClose, onQuery } = vnode.attrs;
+      const { query, isOpen, isSending, onOpen, onClose, onQuery } = vnode.attrs;
+      // What stands at the field's right: the spinner while its text is on its way, else the clear button.
+      const trailing = isSending
+        ? m("span", {
+            role: "status",
+            "aria-label": LAUNCHER_SENDING_LABEL,
+            class: "launcher-sending spinner spinner--sm",
+          })
+        : query === ""
+          ? null
+          : m(
+              Button,
+              {
+                variant: "ghost",
+                icon: true,
+                xs: true,
+                "aria-label": "Clear",
+                extra: "launcher-clear",
+                onclick: () => onQuery(""),
+              },
+              m.trust(icon("close", { size: FIELD_GLYPH_SIZE })),
+            );
       const field = m(
         "div",
         {
           "data-launcher-field": "",
+          "data-sending": isSending ? "" : undefined,
+          "aria-busy": isSending ? "true" : undefined,
           ...partAttrs("launcher-field"),
           class:
             // Fully round, and padded so its mark lands under the mark of the menu row above it: a
@@ -107,10 +134,12 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
             "aria-label": LAUNCHER_PLACEHOLDER,
             placeholder: LAUNCHER_PLACEHOLDER,
             value: query,
+            readonly: isSending,
             class:
               // Body text rather than a row's: this is a line being written, not an entry in a list.
               "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.75 leading-5 " +
-              "text-(length:--font-size-body) text-primary outline-none placeholder:text-secondary",
+              "text-(length:--font-size-body) outline-none placeholder:text-secondary " +
+              (isSending ? "text-secondary" : "text-primary"),
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
             // A row that ran closed the menu under a focused field: the focus goes with it, so the next keys do not
             // land in the field, and a click on the field (already focused, so no focus event) opens the menu again.
@@ -119,13 +148,14 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               if (!vnode.attrs.isOpen && document.activeElement === updated.dom)
                 (updated.dom as HTMLTextAreaElement).blur();
             },
-            onfocus: onOpen,
-            onclick: onOpen,
+            onfocus: isSending ? undefined : onOpen,
+            onclick: isSending ? undefined : onOpen,
             oninput: (event: InputEvent) => {
               onQuery((event.target as HTMLTextAreaElement).value);
               onOpen();
             },
             onkeydown: (event: KeyboardEvent) => {
+              if (isSending) return;
               if (event.key === "Escape") {
                 // Handled here in two steps; the document's Escape (which closes the launcher) must not see it.
                 event.preventDefault();
@@ -157,24 +187,7 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               }
             },
           }),
-          query === ""
-            ? null
-            : m(
-                "span",
-                { class: "flex h-8.5 shrink-0 items-center" },
-                m(
-                  Button,
-                  {
-                    variant: "ghost",
-                    icon: true,
-                    xs: true,
-                    "aria-label": "Clear",
-                    extra: "launcher-clear",
-                    onclick: () => onQuery(""),
-                  },
-                  m.trust(icon("close", { size: FIELD_GLYPH_SIZE })),
-                ),
-              ),
+          trailing === null ? null : m("span", { class: "flex h-8.5 shrink-0 items-center" }, trailing),
         ],
       );
       // The field keeps a one-row footprint and grows upward out of it, so the taskbar's height and its entries'
