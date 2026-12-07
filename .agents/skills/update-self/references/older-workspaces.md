@@ -205,7 +205,9 @@ It lays out the same things by kind. An app is stopped by its `PROGRAM`, and
 `AUTO-STOP` `no` is an app that keeps running with no window. What it does not
 print is unknown, not absent: it lists no apps before minds-v0.9.2, and before
 minds-v0.10.6 does not say how much free memory is left before the guard
-starts stopping processes. If the workspace has neither tool, there is no
+starts stopping processes. Before minds-v0.9.2 its free memory is always the
+container's `/proc/meminfo`, the optimistic figure, so read the room it shows
+as at most what there is. If the workspace has neither tool, there is no
 memory listing: only chats can be stopped (`run-status stop-chats --agent`);
 say so in the results message.
 
