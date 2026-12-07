@@ -1174,6 +1174,7 @@ def _fake_watcher(
         notify_busy=lambda: None,
         set_flush_hooks=lambda _send, _is_alive, _note_resent: None,
         set_watch_observer=lambda _watch_observer: None,
+        is_main_session_event=lambda _event: True,
         get_all_events=get_all_events,
         start=start,
         stop=stop,

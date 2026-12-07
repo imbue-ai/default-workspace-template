@@ -225,6 +225,11 @@ class HarnessActivityTracker(ABC):
         elif opens_turn(event) and event_at is not None:
             if self._turn_started_at is None or event_at > self._turn_started_at:
                 self._turn_started_at = event_at
+                self._unanswered_calls = {
+                    tool_call_id: call
+                    for tool_call_id, call in self._unanswered_calls.items()
+                    if call.issued_at is None or call.issued_at >= event_at
+                }
         else:
             # Markers and the rest of the user messages carry no tool pairing or turn start.
             pass

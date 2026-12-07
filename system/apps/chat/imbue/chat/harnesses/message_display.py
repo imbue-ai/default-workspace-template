@@ -597,20 +597,14 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
     return _match_composer_command(content) is not None or _match_local_command_output(content) is not None
 
 
-# The user messages that render inside a turn rather than opening one: the frontend's ``KIND_SPEC`` rows with
-# ``boundary: false`` (message-kinds.ts).
-_IN_TURN_DISPLAYS: frozenset[str] = frozenset(
-    {DisplayKind.HIDDEN.value, DisplayKind.SKILL_EXPANSION.value, DisplayKind.STATUS.value}
-)
-
-
 @pure
 def opens_turn(event: dict[str, Any]) -> bool:
     """Whether a transcript event is a user message that opens a new turn: one that starts a new section of the
     progress timeline, and was not taken into a turn the agent was already running."""
     if event.get("type") != "user_message" or event.get("delivered_mid_turn"):
         return False
-    return event.get("display") not in _IN_TURN_DISPLAYS
+    display = event.get("display")
+    return display is None or not DisplayKind(display).is_in_turn
 
 
 @pure

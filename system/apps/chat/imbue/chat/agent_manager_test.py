@@ -5048,6 +5048,9 @@ def test_the_snapshot_names_the_running_call_of_the_agents_own_conversation(
     _seed_agent(agent_manager, "agent-1")
     agent_manager._ensure_activity_tracking("agent-1")
     agent_manager.register_main_session_filter("agent-1", lambda event: event.get("session_id") != "sub")
+    # An agent missing from one listing stops and restarts its tracking, while its watcher registers the filter once.
+    agent_manager._stop_activity_tracking("agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
 
     def running_call_broadcast() -> dict[str, Any]:
         latest = _last_chats_updated(_drain(listener))

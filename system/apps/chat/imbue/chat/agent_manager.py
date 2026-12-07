@@ -1584,7 +1584,8 @@ class AgentManager:
     _queue_idle_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]]]]
     _queue_busy_handler_by_agent: dict[str, Callable[[], list[dict[str, Any]] | None]]
     # Per agent, whether a transcript event is the agent's own conversation's rather than a subagent's (the watcher's
-    # ``is_main_session_event``): the activity tracker folds only those. Dropped when activity tracking stops.
+    # ``is_main_session_event``): the activity tracker folds only those. Kept while activity tracking stops and
+    # restarts, since the watcher that registered it outlives that and registers once.
     _main_session_filter_by_agent: dict[str, Callable[[dict[str, Any]], bool]]
     # Per-agent live harness session (``HarnessSpec.session_class``): the control surface that
     # owns the send + its Sending records, tap availability, the native tap/interrupt dispatch,
@@ -6592,7 +6593,6 @@ class AgentManager:
             self._queued_messages_by_agent.pop(agent_id, None)
             self._queue_idle_handler_by_agent.pop(agent_id, None)
             self._queue_busy_handler_by_agent.pop(agent_id, None)
-            self._main_session_filter_by_agent.pop(agent_id, None)
             self._compaction_pending_by_agent.pop(agent_id, None)
             self._compaction_cause_by_agent.pop(agent_id, None)
             self._compaction_cause_seen_at_by_agent.pop(agent_id, None)
