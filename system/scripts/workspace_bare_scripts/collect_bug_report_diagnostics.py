@@ -19,19 +19,20 @@ records ride under --logs as well, as ``update-apply/<file>``: its small state
 records and the tail of the dispatcher's log. Under --transcript it
 holds one ``chats/<agent-name>-<harness>.jsonl`` per selected chat, newest
 first -- one member per conversation the user held, which is one member per
-agent only until a chat is handed to another harness; an image inlined into a
-chat rides as a short stub naming its type and size, not its bytes. With BOTH flags each
+agent only until a chat is handed to another harness. With BOTH flags each
 running agent also contributes an ``agent-logs/<agent-name>/pane.txt``: a TUI
 harness renders the conversation into its pane, so its scrollback needs the
-chats consent as well as the logs one. The workspace logs, the update records,
-the harness logs, the log databases and the chats are each scanned, and every
-file in them is released or withheld on its own; a chat the scan flags on
-specific lines can instead ship without just those records. Anything requested
-that is not in the archive -- a file or chat record withheld by the secret scan,
-one the size budget could not fit, or a part the deadline did not reach -- is a
-plain-words line in the archive's own
-``collection-notes.txt`` member, so the archive explains itself; a content type
-that was not requested appears in neither the members nor the notes.
+chats consent as well as the logs one. An image inlined as a ``data:`` URL in
+anything collected rides as a short stub naming its type and size, not its
+bytes. The workspace logs, the update records, the harness logs, the log
+databases and the chats are each scanned, and every file in them is released or
+withheld on its own; a chat the scan flags on specific lines can instead ship
+without just those records. Anything requested that is not in the archive -- a
+file or chat record withheld by the secret scan, one the size budget could not
+fit, or a part the deadline did not reach -- is a plain-words line in the
+archive's own ``collection-notes.txt`` member, so the archive explains itself; a
+content type that was not requested appears in neither the members nor the
+notes.
 
 Nothing leaves the container unscanned: every chat, the logs text, and each
 future zip member's own filename are staged as PLAINTEXT and run through the
