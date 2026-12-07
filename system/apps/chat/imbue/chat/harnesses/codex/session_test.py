@@ -12,7 +12,9 @@ response is what restores the text to the composer.
 from __future__ import annotations
 
 import json
+import re
 from collections import deque
+from collections.abc import Callable
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -23,6 +25,7 @@ import pytest
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.harnesses.codex.ledger import MessageState
 from imbue.chat.harnesses.codex.live_connection import CodexLiveConnection
+from imbue.chat.harnesses.codex.model import SubscribedCodexClient
 from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.session import SendOutcome
@@ -36,13 +39,15 @@ from imbue.mngr_codex.app_server_client import TransportClosedError
 class _ScriptedTransport:
     """An in-memory transport: per-method scripted results/errors, a per-method closed-write
     failure, and ``TimeoutError`` on an empty inbound queue (which keeps the connection's
-    background reader idling without ever marking the connection dead)."""
+    background reader idling without ever marking the connection dead). Setting ``closed``
+    makes every read raise ``TransportClosedError``, as a dead daemon's socket does."""
 
     def __init__(self) -> None:
         self._inbound: deque[str] = deque()
         self._results: dict[str, Mapping[str, Any]] = {}
         self._errors: dict[str, tuple[int, str]] = {}
         self.closed_write_methods: set[str] = set()
+        self.closed = False
 
     def respond_result(self, method: str, result: Mapping[str, Any]) -> None:
         self._results[method] = result
@@ -67,6 +72,8 @@ class _ScriptedTransport:
         self._inbound.append(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": self._results[method]}))
 
     def receive(self, timeout: float | None) -> str:
+        if self.closed:
+            raise TransportClosedError("scripted: transport closed")
         if not self._inbound:
             raise TimeoutError("no frame")
         return self._inbound.popleft()
@@ -78,20 +85,26 @@ class _ScriptedTransport:
         pass
 
 
-def _session_over(transport: _ScriptedTransport, state_dir: Path) -> tuple[CodexHarnessSession, CodexLiveConnection]:
-    """A codex session whose live connection runs a REAL ledger over ``transport``."""
+def _opener(transport: _ScriptedTransport) -> Callable[[Path], SubscribedCodexClient]:
+    """An opener handing out a thread-bound client over ``transport``, with fixed open-step durations."""
     transport.respond_result("thread/read", {"thread": {"id": "thread-1", "status": {"type": "idle"}, "turns": []}})
     transport.respond_result("model/list", {"data": []})
 
-    def open_client(_state_dir: Path) -> CodexAppServerClient:
+    def open_client(_state_dir: Path) -> SubscribedCodexClient:
         client = CodexAppServerClient(transport=transport)
         client.thread_id = "thread-1"
-        return client
+        return SubscribedCodexClient(
+            client=client, connect_seconds=0.001, initialize_seconds=0.002, thread_resume_seconds=0.003
+        )
 
+    return open_client
+
+
+def _deps(state_dir: Path) -> SessionDeps:
     def unused(*args: object, **kwargs: object) -> NoReturn:
         raise AssertionError("unused")
 
-    deps = SessionDeps(
+    return SessionDeps(
         harness=HarnessType.CODEX,
         state_dir=state_dir,
         model_state_path=state_dir / "model_state.json",
@@ -107,12 +120,17 @@ def _session_over(transport: _ScriptedTransport, state_dir: Path) -> tuple[Codex
         build_interrupter=unused,
         build_shoulder_tap=lambda agent_info: None,
     )
+
+
+def _session_over(transport: _ScriptedTransport, state_dir: Path) -> tuple[CodexHarnessSession, CodexLiveConnection]:
+    """A codex session whose live connection runs a REAL ledger over ``transport``."""
+    deps = _deps(state_dir)
     connection = CodexLiveConnection.build(
         state_dir,
         on_queue_snapshot=deps.on_queue_snapshot,
         on_user_turn=deps.on_user_turn,
         model_state_path=deps.model_state_path,
-        open_client=open_client,
+        open_client=_opener(transport),
     )
     assert connection is not None
     session = CodexHarnessSession.build(deps)
@@ -177,3 +195,52 @@ def test_the_streamed_reply_is_the_live_connections_and_none_once_it_is_gone(tmp
 
     session.on_lifecycle_dead()
     assert session.read_streamed_reply() is None
+
+
+_BUILT_LINE = re.compile(
+    r"^INFO codex session: built live connection for (?P<state_dir>\S+) \((?P<reason>[^)]*)\) in \d+\.\d{3}s: "
+    r"connect=0\.001s initialize=0\.002s thread/resume=0\.003s thread/read=\d+\.\d{3}s model/list=\d+\.\d{3}s$"
+)
+
+
+def _built_lines(records: list[str]) -> list[re.Match[str]]:
+    return [match for record in records if (match := _BUILT_LINE.match(record)) is not None]
+
+
+def test_a_rebuild_after_the_transport_closed_logs_its_reason_and_step_timings(
+    tmp_path: Path, loguru_records: list[str]
+) -> None:
+    """A send after the daemon's socket closed rebuilds the connection inside ``ensure_live``; that
+    wait must be attributable, so the build logs why it happened and how long each step took."""
+    first_transport = _ScriptedTransport()
+    second_transport = _ScriptedTransport()
+    second_transport.respond_result("turn/start", {"turn": {"id": "turn-1", "status": "inProgress"}})
+    openers = iter((_opener(first_transport), _opener(second_transport)))
+    session = CodexHarnessSession.build(_deps(tmp_path), open_client=lambda state_dir: next(openers)(state_dir))
+    try:
+        session.ensure_live()
+        assert [match["reason"] for match in _built_lines(loguru_records)] == ["first connection"]
+
+        first_transport.closed = True
+        wait_for(lambda: session.is_starting_up())
+        assert session.send("hello", "m4") is SendOutcome.OK
+
+        built = _built_lines(loguru_records)
+        assert [match["reason"] for match in built] == [
+            "first connection",
+            "previous connection ended: transport closed",
+        ]
+        assert built[1]["state_dir"] == str(tmp_path)
+    finally:
+        session.close()
+
+
+def test_a_send_over_a_live_connection_logs_nothing(tmp_path: Path, loguru_records: list[str]) -> None:
+    transport = _ScriptedTransport()
+    transport.respond_result("turn/start", {"turn": {"id": "turn-1", "status": "inProgress"}})
+    session, connection = _session_over(transport, tmp_path)
+    try:
+        assert session.send("hello", "m5") is SendOutcome.OK
+        assert [record for record in loguru_records if not record.startswith("DEBUG")] == []
+    finally:
+        connection.stop()

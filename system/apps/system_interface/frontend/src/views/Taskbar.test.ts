@@ -89,6 +89,7 @@ function render(overrides: Partial<TaskbarAttrs> = {}): HTMLElement {
     launcher: {
       query: "",
       isOpen: false,
+      isSending: false,
       onOpen: vi.fn(),
       onClose: vi.fn(),
       onQuery: vi.fn(),
@@ -285,6 +286,7 @@ describe("Taskbar", () => {
         launcher: {
           query: "docs",
           isOpen: true,
+          isSending: false,
           onOpen: vi.fn(),
           onClose,
           onQuery,

@@ -2,7 +2,8 @@
  *  queue, the media path's status (loud when the picture is the screencast, with Retry), a Details toggle for the
  *  path's particulars, the mute control (audio is off per session until unmuted), and the pointer-lock control where
  *  it applies (spec section 12). As a banner (the viewer's ``strip=off``, section 4.2) it sits over the stage and
- *  carries the mute control, always, and the alert with Retry and the notices while they apply. */
+ *  carries the alert with Retry and the notices while they apply, and the mute control once the viewer shows it (a
+ *  sign-in frame starts with audio on and hides it until the browser refused to play with sound, section 8.3). */
 
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { buttonClass, type ButtonVariant } from "@imbue/workspace-ui/src/components/Button";
@@ -21,6 +22,8 @@ export function describeStreamStatus(status: StreamStatus): string {
       return "";
     case "connecting":
       return "Connecting";
+    case "reconnecting":
+      return "Reconnecting to the screen";
     case "screencast":
       return "Low-quality picture: no direct or relay path connected. Retrying.";
     case "failed":
@@ -171,6 +174,12 @@ export class Strip {
     );
   }
 
+  /** Whether the mute control is offered at all. A sign-in frame starts with audio on and hides it, until the
+   *  browser refuses to play with sound and the person needs a way to turn it on. */
+  setMuteControlShown(isShown: boolean): void {
+    this.muteButton.hidden = !isShown;
+  }
+
   setAudioEnabled(isEnabled: boolean): void {
     this.muteButton.textContent = isEnabled ? "Mute" : "Unmute";
     this.muteButton.setAttribute("aria-pressed", String(isEnabled));
@@ -215,8 +224,10 @@ export class Strip {
     const isScreencast = streamStatus === "screencast";
     this.alert.hidden = !isScreencast;
     this.alertText.textContent = isScreencast ? describeStreamStatus(streamStatus) : "";
-    // The banner leaves the quiet statuses to the overlays, which say the same over the stage.
-    this.streamStatusText = isScreencast || this.isBanner ? "" : describeStreamStatus(streamStatus);
+    // The banner leaves the quiet statuses to the overlays, which say the same over the stage, except the one the
+    // overlays do not draw: a dropped picture keeps its last frame, and this line over it says it is coming back.
+    const isQuietLineShown = !this.isBanner || streamStatus === "reconnecting";
+    this.streamStatusText = isScreencast || !isQuietLineShown ? "" : describeStreamStatus(streamStatus);
     this.status.textContent = notice ?? (this.transientStatus || this.streamStatusText);
     this.status.className = notice !== null ? NOTICE_CLASS : this.isBanner ? BANNER_STATUS_CLASS : STATUS_CLASS;
     this.status.dataset.screenStreamStatus = streamStatus;

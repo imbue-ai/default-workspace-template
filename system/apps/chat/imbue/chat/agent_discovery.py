@@ -22,9 +22,12 @@ from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr.api.find import AgentMatch
+from imbue.mngr.api.find import ensure_agent_started
 from imbue.mngr.api.find import find_all_agents
 from imbue.mngr.api.find import find_one_agent
+from imbue.mngr.api.find import resolve_to_started_host_and_agent
 from imbue.mngr.api.find import resolve_to_started_host_and_running_agent
+from imbue.mngr.api.find import start_agent_for_delivery
 from imbue.mngr.api.list import ErrorBehavior
 from imbue.mngr.api.list import list_agents
 from imbue.mngr.api.message import MessageResult
@@ -38,8 +41,10 @@ from imbue.mngr.errors import AgentNotFoundError
 from imbue.mngr.errors import MessageLockTimeoutError
 from imbue.mngr.errors import MngrError
 from imbue.mngr.errors import SendFailureKind
+from imbue.mngr.interfaces.agent import AgentInterface
 from imbue.mngr.interfaces.agent import HasCompactionMixin
 from imbue.mngr.interfaces.agent import require_compaction_agent
+from imbue.mngr.interfaces.host import OnlineHostInterface
 from imbue.mngr.main import get_or_create_plugin_manager
 from imbue.mngr.primitives import AgentAddress
 from imbue.mngr.primitives import AgentId
@@ -618,34 +623,43 @@ class MngrMessenger(FrozenModel):
                 cg.__exit__(None, None, None)
 
 
-def start_agent(agent_name: str) -> None:
-    """Ensure an agent is running, starting it if it is STOPPED.
-
-    This deliberately goes through the *same* in-process mngr path that
-    ``MngrMessenger.send_to_agent`` uses to auto-start a STOPPED agent: it loads the mngr
-    context exactly the same way (so the same config, env, and cwd apply),
-    then resolves the agent and runs mngr's own ``ensure_agent_started``
-    (via ``resolve_to_started_host_and_running_agent(..., allow_auto_start=
-    True)``). That is what gives us the invariant that opening an agent's
-    terminal and sending it a message succeed or fail together -- neither
-    reimplements the start, so neither can diverge from the other.
-
-    ``ensure_agent_started`` is a clean no-op for an agent that is already
-    running, so this is cheap in the common case (opening the terminal of an
-    agent that is already up).
-
-    Raises ``MngrError`` (e.g. ``AgentNotFoundError`` if the agent does
-    not exist, or a start failure) -- callers surface these to the user.
-    """
+def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, OnlineHostInterface], None]) -> None:
+    """Find the named agent, bring its host up, and run ``start`` on it, in the mngr context every in-process call here loads."""
     mngr_ctx, cg = _get_mngr_context()
     try:
-        address = AgentAddress(agent=AgentName(agent_name))
-        host_ref, agent_ref = find_one_agent(address, mngr_ctx)
-        resolve_to_started_host_and_running_agent(
+        host_ref, agent_ref = find_one_agent(AgentAddress(agent=AgentName(agent_name)), mngr_ctx)
+        agent, host = resolve_to_started_host_and_agent(
             host_ref=host_ref,
             agent_ref=agent_ref,
             allow_auto_start=True,
             mngr_ctx=mngr_ctx,
         )
+        start(agent, host)
     finally:
         cg.__exit__(None, None, None)
+
+
+def start_agent(agent_name: str) -> None:
+    """Ensure an agent is running, starting it if it is STOPPED, through mngr's own ``ensure_agent_started``.
+
+    The start is additive: a no-op for an agent that is already running, and it leaves a DONE
+    agent's lingering session as it is. A send relaunches a DONE agent instead, through
+    ``start_agent_for_send``.
+
+    Raises ``MngrError`` (e.g. ``AgentNotFoundError`` if the agent does
+    not exist, or a start failure) -- callers surface these to the user.
+    """
+    _start_agent_by_name(agent_name, lambda agent, host: ensure_agent_started(agent, host, is_start_desired=True))
+
+
+def start_agent_for_send(agent_name: str) -> None:
+    """Bring an agent up so a message can be delivered to it, relaunching one whose process exited in its session (DONE).
+
+    The same step ``mngr message`` takes before it delivers (``start_agent_for_delivery``). The chat
+    takes it ahead of a send so it can wait for the agent to come up, and for codex's sends, which
+    reach the agent over its daemon rather than through mngr's send, so sending a message revives a
+    stopped or exited agent on every harness alike. Raises ``MngrError`` as ``start_agent`` does.
+    """
+    _start_agent_by_name(
+        agent_name, lambda agent, host: start_agent_for_delivery(agent, host, agent.get_lifecycle_state())
+    )

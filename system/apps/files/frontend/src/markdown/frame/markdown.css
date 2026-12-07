@@ -1,0 +1,221 @@
+/* The markdown frame's look: GitHub's layout for a document, in the design system's type and the page's theme
+   (docs/system/design-system.md). The tokens' own defaults come with the frame; the page sets the values it wears as
+   custom properties of the frame's root (`theme.ts`), which win. The frame is transparent, so the document sits on
+   the page's own surface. The rendered markup takes no classes, so the type roles are spelled out at their sizes. */
+
+@import "@imbue/workspace-ui/src/tokens.css";
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+
+/* Line height: the role's ratio of each element's own size, rounded to whole px, as everywhere else. */
+* {
+  line-height: round(calc(var(--leading) * 1em), 1px);
+}
+
+/* body: 14/20 */
+html {
+  color: var(--content);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: var(--weight-regular);
+  --leading: var(--leading-reading);
+  overflow-wrap: break-word;
+}
+
+.markdown-body {
+  box-sizing: border-box;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+p,
+blockquote,
+ul,
+ol,
+dl,
+table,
+pre,
+details {
+  margin: 0 0 16px;
+}
+
+/* display (24/29), heading (20/24), and title (14/17) for every smaller heading, all bold. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 24px 0 16px;
+  font-weight: var(--weight-bold);
+  --leading: var(--leading-tight);
+}
+
+h1,
+h2 {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+h1 {
+  font-size: 24px;
+}
+
+h2 {
+  font-size: 20px;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: 14px;
+}
+
+h6 {
+  color: var(--content-secondary);
+}
+
+strong {
+  font-weight: var(--weight-bold);
+}
+
+/* A link is the accent, the chat's own voice and the system's links. */
+a {
+  color: var(--accent-surface);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--_state-hover-accent);
+}
+
+ul,
+ol {
+  padding-left: 2em;
+}
+
+li + li {
+  margin-top: 4px;
+}
+
+li > ul,
+li > ol {
+  margin-bottom: 0;
+}
+
+.task-list-item {
+  list-style-type: none;
+}
+
+.task-list-item input {
+  margin: 0 4px 2px -1.5em;
+  vertical-align: middle;
+  accent-color: var(--primary-surface);
+}
+
+blockquote {
+  padding: 0 1em;
+  color: var(--content-secondary);
+  border-left: 4px solid var(--border-default);
+}
+
+/* Literal text: the mono face at the size of the text it sits in. */
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
+}
+
+code {
+  padding: 2px 4px;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-xs);
+}
+
+pre {
+  padding: 16px;
+  overflow: auto;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+pre code {
+  padding: 0;
+  white-space: pre;
+  background: transparent;
+  border-radius: 0;
+}
+
+kbd {
+  padding: 2px 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+}
+
+hr {
+  height: 1px;
+  margin: 24px 0;
+  padding: 0;
+  background: var(--border-default);
+  border: 0;
+}
+
+/* A table wider than the document scrolls sideways in its own box rather than widening the page. */
+table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+th,
+td {
+  padding: 6px 12px;
+  border: 1px solid var(--border-default);
+}
+
+th {
+  font-weight: var(--weight-bold);
+  background: var(--surface-sunken);
+}
+
+img {
+  max-width: 100%;
+  box-sizing: content-box;
+}
+
+/* A picture the page did not hand over: its description, and why it isn't shown (caption, 12/17). */
+.markdown-picture-refused {
+  display: inline-block;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--content-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+summary {
+  cursor: pointer;
+}
+
+.markdown-front-matter {
+  color: var(--content-secondary);
+}

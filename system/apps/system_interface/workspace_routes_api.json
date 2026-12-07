@@ -695,6 +695,12 @@
           "grants": {
             "$ref": "#/components/schemas/GrantsDocumentModel",
             "description": "The stored document"
+          },
+          "grants_revision": {
+            "default": "",
+            "description": "The revision of the grants as stored by this save",
+            "title": "Grants Revision",
+            "type": "string"
           }
         },
         "required": [
@@ -807,6 +813,46 @@
         "title": "InvalidGrantsError",
         "type": "object"
       },
+      "MovedGrantsError": {
+        "additionalProperties": false,
+        "description": "A save refused because the grants changed after the read it was built on: nothing was written, and the\ngrants as they now stand are answered, for the caller to make its change to and save again.",
+        "properties": {
+          "code": {
+            "description": "An upper-case code naming the refusal or failure, for a caller that acts on it",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "description": "What went wrong, in words for the caller",
+            "title": "Detail",
+            "type": "string"
+          },
+          "grants": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantsDocumentModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The grants document as stored now; null when there is no grants file, or it holds something else"
+          },
+          "grants_revision": {
+            "description": "The revision of the grants as stored now",
+            "title": "Grants Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code",
+          "grants",
+          "grants_revision"
+        ],
+        "title": "MovedGrantsError",
+        "type": "object"
+      },
       "OwnStorage": {
         "additionalProperties": false,
         "description": "Storage of the user's own.",
@@ -869,6 +915,19 @@
         "additionalProperties": false,
         "description": "The grants to store, whole, with what the client knows of each granted account.",
         "properties": {
+          "expected_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The 'grants_revision' of the sharing state this document was built on. The save is refused with GRANTS_MOVED when the grants have changed since. Left out, or null, the document replaces whatever is stored",
+            "title": "Expected Revision"
+          },
           "grants": {
             "$ref": "#/components/schemas/GrantsDocumentModel",
             "description": "The whole grants document"
@@ -940,6 +999,12 @@
           "grants_error": {
             "description": "'UNREADABLE' when the grants file is there and cannot be read; '' otherwise",
             "title": "Grants Error",
+            "type": "string"
+          },
+          "grants_revision": {
+            "default": "",
+            "description": "A revision of the grants, which moves whenever any writer changes them; '' when there is no grants file. A save names it to be refused where the grants have changed since this read",
+            "title": "Grants Revision",
             "type": "string"
           },
           "is_shared": {
@@ -3274,7 +3339,7 @@
     },
     "/api/workspace/sharing/grants": {
       "put": {
-        "description": "Replace the grants, and the identities beside them, and answer the document as stored.\n\nThe document's shape is checked (an entry is empty, repeated, or not an email address or a domain), never who\nan account may share with, which is the caller's to decide. The value of an entry the stored document already\nholds is not checked. A document refused changes no file.",
+        "description": "Replace the grants, and the identities beside them, and answer the document as stored.\n\nThe document's shape is checked (an entry is empty, repeated, or not an email address or a domain), never who\nan account may share with, which is the caller's to decide. The value of an entry the stored document already\nholds is not checked. A document refused changes no file.\n\nA request that names the revision its document was built on is refused, with the grants as they now stand,\nwhen another writer has changed them since: the caller makes its change to those and saves again.",
         "operationId": "put_api_workspace_sharing_grants",
         "requestBody": {
           "content": {
@@ -3328,7 +3393,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkspaceRouteError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/MovedGrantsError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkspaceRouteError"
+                    }
+                  ]
                 }
               }
             },

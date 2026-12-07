@@ -10,3 +10,9 @@
   outline: var(--focus-width) dashed var(--border-selected);
   outline-offset: calc(-1 * var(--focus-width));
 }
+
+/* A sign-in frame's picture sits at the top of the stage, under the frame's header, as ``fittedVideoRect`` with
+   the ``top`` anchor places it for the touch mapping. */
+.screen-stage--anchored-top :is(video, .screen-cast, .screen-frozen-frame) {
+  object-position: top center;
+}
