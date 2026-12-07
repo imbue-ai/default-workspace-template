@@ -254,13 +254,13 @@ rewrite.
   `permissionDecisionReason`; the model reads it as `Rejected: <reason>` (shell) or
   `Error: <reason>`, clipped near 258 characters. An allowed shell call gets `updatedInput`: its
   input with the prefix in front of the command, needing no `permissionDecision`.
-* **Fail open.** Only a guard's exit 2 refuses. A guard that crashes or is missing is logged to
-  `grok_policy_guards.log` in the agent's state dir and the call goes ahead; so is anything the
-  dispatcher itself did not expect. Each handler runs the dispatcher only when the file is there
-  (`test -f ... &&`): grok goes ahead after a hook's exit 1, while python3 exits 2 for a missing
-  script, and a session keeps the hooks it started with when an older commit is checked out. grok
-  fails a handler open when its `timeout` runs out (5 s when unset), so every handler in
-  `policy.json` sets one.
+* **Fail open.** Only a guard's exit 2 and a truncated shell call refuse. A guard that crashes or
+  is missing is logged to `grok_policy_guards.log` in the agent's state dir and the call goes
+  ahead; so is anything the dispatcher itself did not expect. Each handler runs the dispatcher
+  only when the file is there (`test -f ... &&`): grok goes ahead after a hook's exit 1, while
+  python3 exits 2 for a missing script, and a session keeps the hooks it started with when an
+  older commit is checked out. grok fails a handler open when its `timeout` runs out (5 s when
+  unset), so every handler in `policy.json` sets one.
 * **P7.** UserPromptSubmit records the turn (`grok_policy_turn.json`: `sessionId`, `promptId`) for
   a root session's prompt; a subagent's carries `subagentType`, and a nested grok's hooks see
   `CURSOR_AGENT`, which grok sets for every command its tools run, so neither records anything.

@@ -15,7 +15,7 @@ The step nudge and the open-steps reminder ride ``additionalContext``.
 grok discards an allowing UserPromptSubmit hook's output, so ``user-prompt-submit`` records the turn
 and the first allowed PreToolUse of that session delivers the open-steps reminder.
 
-Only a guard's exit 2 refuses; anything else that goes wrong is logged to
+A guard's exit 2 or a truncated shell call refuses; anything else that goes wrong is logged to
 ``$MNGR_AGENT_STATE_DIR/grok_policy_guards.log`` and the call goes ahead.
 """
 
