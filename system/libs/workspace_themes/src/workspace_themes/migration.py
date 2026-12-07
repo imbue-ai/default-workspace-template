@@ -16,18 +16,23 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from pydantic import Field
 
-from workspace_themes.contract import APP_STYLES_DIRECTORY
-from workspace_themes.contract import CONTRACT_VERSION
-from workspace_themes.contract import STYLE_FILE_SUFFIX
-from workspace_themes.contract import THEME_MANIFEST_FILENAME
-from workspace_themes.token_renames import CSS_TOKEN_RENAMES
-from workspace_themes.token_renames import rename_css_tokens
+from workspace_themes.contract import (
+    APP_STYLES_DIRECTORY,
+    CONTRACT_VERSION,
+    STYLE_FILE_SUFFIX,
+    THEME_MANIFEST_FILENAME,
+)
+from workspace_themes.token_renames import CSS_TOKEN_RENAMES, rename_css_tokens
 
-_CONTRACT_LINE_PATTERN: Final = re.compile(r"^(\s*contract\s*=\s*)1(\s*(#.*)?)$", re.MULTILINE)
+_CONTRACT_LINE_PATTERN: Final = re.compile(
+    r"^(\s*contract\s*=\s*)1(\s*(#.*)?)$", re.MULTILINE
+)
 # Contract 1's control radius, whose declaration also becomes contract 2's.
 _CONTROL_RADIUS_SOURCE: Final[str] = "--radius-md"
 _CONTROL_RADIUS_TARGET: Final[str] = "--radius-lg"
-_DECLARED_CONTROL_RADIUS_PATTERN: Final = re.compile(r"(?<![\w-])--radius-sm(\s*:[^;}]*;)")
+_DECLARED_CONTROL_RADIUS_PATTERN: Final = re.compile(
+    r"(?<![\w-])--radius-sm(\s*:[^;}]*;)"
+)
 
 # The page colour, and the content colours contract 1's apps drew their pages in: contract 2 draws app pages in the
 # page colour, and the content colours became the raised surface (fields, cards, menus).
@@ -40,17 +45,25 @@ class StyleMigration(FrozenModel):
     """A style file's text in contract 2's names, and the contract-1 declarations it read and dropped."""
 
     text: str = Field(description="The rewritten text")
-    dropped: tuple[str, ...] = Field(default=(), description="Tokens whose declarations were removed")
+    dropped: tuple[str, ...] = Field(
+        default=(), description="Tokens whose declarations were removed"
+    )
     declared: tuple[tuple[str, str], ...] = Field(
-        default=(), description="Each contract-1 token the text declared, with its value"
+        default=(),
+        description="Each contract-1 token the text declared, with its value",
     )
 
 
 class FolderMigration(FrozenModel):
     """What moving a theme folder to contract 2 dropped, and what in it a person should look at."""
 
-    dropped: tuple[str, ...] = Field(default=(), description="Tokens whose declarations were removed")
-    warnings: tuple[str, ...] = Field(default=(), description="What the theme set that contract 2 cannot keep as it was")
+    dropped: tuple[str, ...] = Field(
+        default=(), description="Tokens whose declarations were removed"
+    )
+    warnings: tuple[str, ...] = Field(
+        default=(),
+        description="What the theme set that contract 2 cannot keep as it was",
+    )
 
 
 @pure
@@ -59,11 +72,18 @@ def migrate_style_text(text: str) -> StyleMigration:
     result = rename_css_tokens(text)
     declared_names = {name for name, _ in result.declared}
     migrated = result.text
-    if _CONTROL_RADIUS_SOURCE in declared_names and "--radius-control" not in declared_names:
+    if (
+        _CONTROL_RADIUS_SOURCE in declared_names
+        and "--radius-control" not in declared_names
+    ):
         migrated = _DECLARED_CONTROL_RADIUS_PATTERN.sub(
-            lambda match: f"--radius-sm{match.group(1)}\n  {_CONTROL_RADIUS_TARGET}{match.group(1)}", migrated, count=1
+            lambda match: f"--radius-sm{match.group(1)}\n  {_CONTROL_RADIUS_TARGET}{match.group(1)}",
+            migrated,
+            count=1,
         )
-    return StyleMigration(text=migrated, dropped=result.dropped, declared=result.declared)
+    return StyleMigration(
+        text=migrated, dropped=result.dropped, declared=result.declared
+    )
 
 
 def _listed(names: Sequence[str], values: Mapping[str, Sequence[str]]) -> str:
@@ -93,9 +113,17 @@ def find_merge_warnings(declared: Sequence[tuple[str, str]]) -> tuple[str, ...]:
                 "check it is the colour the theme should have"
             )
     page = values.get(PAGE_TOKEN, [])
-    unlike_page = [name for name in CONTENT_TOKENS if any(value not in page for value in values.get(name, []))]
+    unlike_page = [
+        name
+        for name in CONTENT_TOKENS
+        if any(value not in page for value in values.get(name, []))
+    ]
     if unlike_page:
-        page_note = f"{PAGE_TOKEN} ({' / '.join(page)})" if page else f"{PAGE_TOKEN}, which the theme does not set"
+        page_note = (
+            f"{PAGE_TOKEN} ({' / '.join(page)})"
+            if page
+            else f"{PAGE_TOKEN}, which the theme does not set"
+        )
         warnings.append(
             f"app pages are drawn in the page colour now, --surface-page (was {page_note}), so "
             f"{_listed(unlike_page, values)} now colours only fields, cards and menus (--surface-raised); set "
@@ -119,7 +147,10 @@ def is_contract_1_theme(folder: Path) -> bool:
     manifest_path = folder / THEME_MANIFEST_FILENAME
     if not manifest_path.is_file():
         return False
-    return _CONTRACT_LINE_PATTERN.search(manifest_path.read_text(encoding="utf-8")) is not None
+    return (
+        _CONTRACT_LINE_PATTERN.search(manifest_path.read_text(encoding="utf-8"))
+        is not None
+    )
 
 
 def _style_files(folder: Path) -> list[Path]:
@@ -143,5 +174,10 @@ def migrate_theme_folder(folder: Path) -> FolderMigration:
         if result.text != original:
             path.write_text(result.text, encoding="utf-8")
     manifest_path = folder / THEME_MANIFEST_FILENAME
-    manifest_path.write_text(migrate_manifest_text(manifest_path.read_text(encoding="utf-8")), encoding="utf-8")
-    return FolderMigration(dropped=tuple(dropped), warnings=find_merge_warnings(declared))
+    manifest_path.write_text(
+        migrate_manifest_text(manifest_path.read_text(encoding="utf-8")),
+        encoding="utf-8",
+    )
+    return FolderMigration(
+        dropped=tuple(dropped), warnings=find_merge_warnings(declared)
+    )

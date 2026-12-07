@@ -58,7 +58,9 @@ _LITERAL_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
         "a font family in a utility; use font-sans, font-control or font-mono",
     ),
     (
-        re.compile(r"--(?:c-[a-z][\w-]*|font-display|font-size-[a-z-]+|weight-semibold|dur-[a-z]+|z-[a-z]+)\b"),
+        re.compile(
+            r"--(?:c-[a-z][\w-]*|font-display|font-size-[a-z-]+|weight-semibold|dur-[a-z]+|z-[a-z]+)\b"
+        ),
         "a contract-1 token name (the page kit still answers to it, but new code uses contract 2's names); "
         "rename the file once with `uv run --no-sync workspace-themes rename-tokens <file>`",
     ),

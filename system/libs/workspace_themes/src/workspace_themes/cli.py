@@ -575,19 +575,30 @@ def lint_app(app_package: str, repo_root: str) -> None:
 
 @main.command("migrate")
 @click.argument("theme_ids", nargs=-1)
-@click.option("--all", "is_all", is_flag=True, help="Every theme in the workspace's themes/ folder")
+@click.option(
+    "--all",
+    "is_all",
+    is_flag=True,
+    help="Every theme in the workspace's themes/ folder",
+)
 @_REPO_ROOT_OPTION
 def migrate_themes(theme_ids: Sequence[str], is_all: bool, repo_root: str) -> None:
     """Rewrite contract-1 themes in themes/ to contract 2's token names. A theme already on contract 2 is left as
     is."""
     themes_root = Path(repo_root).resolve() / WORKSPACE_THEMES_DIRECTORY
     if is_all:
-        folders = sorted(path for path in themes_root.iterdir() if path.is_dir()) if themes_root.is_dir() else []
+        folders = (
+            sorted(path for path in themes_root.iterdir() if path.is_dir())
+            if themes_root.is_dir()
+            else []
+        )
     else:
         folders = [themes_root / theme_id for theme_id in theme_ids]
     for folder in folders:
         if not (folder / THEME_MANIFEST_FILENAME).is_file():
-            raise click.ClickException(f"{folder.name}: no theme folder has this id in {themes_root}")
+            raise click.ClickException(
+                f"{folder.name}: no theme folder has this id in {themes_root}"
+            )
         migration = migrate_theme_folder(folder)
         note = (
             f" (dropped {', '.join(dict.fromkeys(migration.dropped))}: computed or carried by type roles now)"
@@ -601,7 +612,12 @@ def migrate_themes(theme_ids: Sequence[str], is_all: bool, repo_root: str) -> No
 
 @main.command("rename-tokens")
 @click.argument("paths", nargs=-1, type=click.Path(exists=True, dir_okay=False))
-@click.option("--check", "is_check", is_flag=True, help="Only list the files that still use contract-1 names")
+@click.option(
+    "--check",
+    "is_check",
+    is_flag=True,
+    help="Only list the files that still use contract-1 names",
+)
 def rename_tokens(paths: Sequence[str], is_check: bool) -> None:
     """Rewrite source files written against contract 1 (custom properties, and the shared library's utilities in
     TypeScript and JavaScript) to contract 2's names. Run it once per file: it is not idempotent."""

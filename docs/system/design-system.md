@@ -85,8 +85,11 @@ text inputs, selects, checkboxes, and elements marked `data-part="tile"`, `"list
 
 Line height is a ratio, rounded to whole pixels: reading 1.4, tight 1.2. A role sets `--leading`, and the base
 layer applies it. Weights are regular 400, medium 500 and bold 700; there is no 600. There is no letter-spacing.
-The faces are bundled: Atkinson Hyperlegible Next, and Atkinson Hyperlegible Mono for controls and literal text.
-ABC Diatype will take the first place in each stack once it's bundled.
+The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls and Diatype Mono for literal text.
+The files are Imbue's, on imbue.com; every app serves them from its own origin at `/_static/fonts/`
+(`workspace_themes.fonts`), fetching each from imbue.com the first time and keeping it under `data/.state/fonts/`.
+A face that cannot be had falls back to the system's. imbue.com carries Diatype at regular and bold only, so the
+medium label role draws at regular.
 
 ## Colour
 

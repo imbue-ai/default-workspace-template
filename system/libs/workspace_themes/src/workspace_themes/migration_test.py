@@ -1,8 +1,10 @@
 from pathlib import Path
 
-from workspace_themes.migration import find_merge_warnings
-from workspace_themes.migration import migrate_style_text
-from workspace_themes.migration import migrate_theme_folder
+from workspace_themes.migration import (
+    find_merge_warnings,
+    migrate_style_text,
+    migrate_theme_folder,
+)
 
 
 def _theme(folder: Path, tokens: str) -> Path:
@@ -16,7 +18,9 @@ def _theme(folder: Path, tokens: str) -> Path:
 
 
 def test_a_contract_1_theme_is_renamed_and_moved_to_contract_2(tmp_path: Path) -> None:
-    folder = _theme(tmp_path / "paper", ":root {\n  --c-bg: #fefefe;\n  --c-accent: #112233;\n}\n")
+    folder = _theme(
+        tmp_path / "paper", ":root {\n  --c-bg: #fefefe;\n  --c-accent: #112233;\n}\n"
+    )
 
     migration = migrate_theme_folder(folder)
 
@@ -53,5 +57,7 @@ def test_merged_colours_a_page_colour_and_a_display_face_are_reported() -> None:
         ]
     )
 
-    assert any("--surface-page" in warning and "--c-bg-chat" in warning for warning in warnings)
+    assert any(
+        "--surface-page" in warning and "--c-bg-chat" in warning for warning in warnings
+    )
     assert any("--font-display" in warning for warning in warnings)

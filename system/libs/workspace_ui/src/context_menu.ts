@@ -153,7 +153,7 @@ const CARD_STYLE = [
   "background: var(--surface-overlay, #ffffff)",
   "color: var(--content, #25211a)",
   "box-shadow: var(--shadow-overlay, 0 2px 6px -1px rgb(38 33 26 / 0.1), 0 8px 24px -4px rgb(38 33 26 / 0.12))",
-  'font-family: var(--font-sans, "Atkinson Hyperlegible Next", system-ui, sans-serif)',
+  'font-family: var(--font-sans, "ABC Diatype", system-ui, sans-serif)',
   "font-size: 14px",
   "line-height: 20px",
 ].join("; ");

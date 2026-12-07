@@ -1,46 +1,68 @@
-/* The workspace's bundled type, served by every app from its own origin (docs/system/design-system.md): Atkinson
- * Hyperlegible Next for everything you read, Atkinson Hyperlegible Mono for the words on things you press and for
- * literal text. Both are SIL Open Font License 1.1 (licenses/, THIRD_PARTY_NOTICES.md). Three weights only: the
- * system has no 600. */
+/* The workspace's type, ABC Diatype (docs/system/design-system.md): Diatype for everything you read, Diatype
+ * Semi-Mono for the words on things you press, Diatype Mono for literal text. The files are Imbue's, on imbue.com;
+ * every app serves them from its own origin at /_static/fonts/ (workspace_themes.fonts), fetching each from imbue.com
+ * the first time. A face that cannot be had falls back to the system's, which ends every stack in tokens.css.
+ * imbue.com carries Diatype at 400 and 700 only, so the medium roles (label) are drawn at 400 in it. */
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
+  font-family: "ABC Diatype";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("./fonts/AtkinsonHyperlegibleNext-Regular.otf") format("opentype");
+  src: url("/_static/fonts/diatype-400.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
-  font-style: normal;
-  font-weight: 500;
+  font-family: "ABC Diatype";
+  font-style: italic;
+  font-weight: 400;
   font-display: swap;
-  src: url("./fonts/AtkinsonHyperlegibleNext-Medium.otf") format("opentype");
+  src: url("/_static/fonts/diatype-400-italic.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
+  font-family: "ABC Diatype";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("./fonts/AtkinsonHyperlegibleNext-Bold.otf") format("opentype");
+  src: url("/_static/fonts/diatype-700.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Atkinson Hyperlegible Mono";
+  font-family: "ABC Diatype";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/_static/fonts/diatype-700-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "ABC Diatype Semi-Mono";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("./fonts/AtkinsonHyperlegibleMono-Regular.otf") format("opentype");
+  src: url("/_static/fonts/diatype-semi-mono-400.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Atkinson Hyperlegible Mono";
+  font-family: "ABC Diatype Semi-Mono";
   font-style: normal;
   font-weight: 500;
   font-display: swap;
-  src: url("./fonts/AtkinsonHyperlegibleMono-Medium.otf") format("opentype");
+  src: url("/_static/fonts/diatype-semi-mono-500.woff2") format("woff2");
 }
 @font-face {
-  font-family: "Atkinson Hyperlegible Mono";
+  font-family: "ABC Diatype Semi-Mono";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("./fonts/AtkinsonHyperlegibleMono-Bold.otf") format("opentype");
+  src: url("/_static/fonts/diatype-semi-mono-700.woff2") format("woff2");
+}
+@font-face {
+  font-family: "ABC Diatype Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/_static/fonts/diatype-mono-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "ABC Diatype Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/_static/fonts/diatype-mono-500.woff2") format("woff2");
 }

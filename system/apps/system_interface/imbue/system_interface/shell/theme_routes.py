@@ -2,6 +2,8 @@
 themes with the default it wears, the default's route, each theme's icons, and the theme files every app serves
 from its own origin, which the shell serves for its own pages too."""
 
+from pathlib import Path
+
 from flask import Flask
 from flask import abort
 from flask import send_file
@@ -13,6 +15,7 @@ from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.errors import ThemeFileNotFoundError
 from workspace_themes.flask_routes import register_theme_static_route
 from workspace_themes.flask_routes import serve_workspace_color
+from workspace_themes.fonts import register_design_fonts_route
 from workspace_themes.primitives import ThemeId
 from workspace_themes.serving import resolve_theme_icon
 from workspace_themes.serving import theme_file_security_headers
@@ -152,6 +155,7 @@ def register_theme_routes(application: Flask) -> None:
         endpoint="serve_theme_icon",
     )
     register_theme_static_route(application, lambda: _shell().themes.load())
+    register_design_fonts_route(application, Path.cwd())
     application.add_url_rule(
         WORKSPACE_COLOR_ROUTE,
         view_func=serve_shell_workspace_color,

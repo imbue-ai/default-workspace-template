@@ -15,6 +15,7 @@ from workspace_themes.contract import (
 )
 from workspace_themes.data_types import ThemeCatalog
 from workspace_themes.errors import ThemeFileNotFoundError
+from workspace_themes.fonts import FONT_ROUTE_TABLE, register_design_fonts_route
 from workspace_themes.serving import (
     CSS_MIMETYPE,
     THEME_STATIC_ROUTE_PREFIX,
@@ -42,6 +43,7 @@ THEME_STATIC_ROUTE_TABLE: Final[RouteTable] = {
     ("GET", WORKSPACE_COLOR_ROUTE): SchemalessRoute(
         reason="the colour keys the workspace colour stands for, under the theme bundle"
     ),
+    **FONT_ROUTE_TABLE,
 }
 _ETAG_LENGTH: Final[int] = 16
 
@@ -132,8 +134,9 @@ def register_workspace_color_route(
 
 
 def register_workspace_theme_route(application: Flask | Blueprint) -> None:
-    """Serve the workspace's themes, and the workspace colour's keys, from this app's origin, reading them from the
-    working directory, which is the repo root every supervised app runs from."""
+    """Serve the workspace's themes, the workspace colour's keys and its fonts from this app's origin, reading them
+    from the working directory, which is the repo root every supervised app runs from."""
     loader = CachingThemeCatalogLoader(repo_root=Path.cwd())
     register_theme_static_route(application, loader.load)
     register_workspace_color_route(application, Path.cwd())
+    register_design_fonts_route(application, Path.cwd())

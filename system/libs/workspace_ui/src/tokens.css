@@ -166,10 +166,10 @@
   --_state-pressed-primary: oklch(calc(pow(max(0, (pow(var(--key-primary-l), 3) + 0.15) * pow(1.1, 2 * clamp(-1, (0.3158 - var(--key-primary-l)) * 1e6 + 1, 1)) - 0.15), 1 / 3)) var(--key-primary-c) var(--key-primary-h));
 
   /* ---- Type: 8 roles + literal. Reading text 1.4, tight 1.2, both rounded to whole px (pure CSS). -------- */
-  /* The bundled faces (fonts.css). Diatype takes the first place in each stack once it is bundled. */
-  --font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-control: "Atkinson Hyperlegible Mono", "SF Mono", ui-monospace, monospace;
-  --font-mono: "Atkinson Hyperlegible Mono", "SF Mono", "Cascadia Code", ui-monospace, monospace;
+  /* ABC Diatype (fonts.css), then the system's faces when it cannot be had. */
+  --font-sans: "ABC Diatype", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-control: "ABC Diatype Semi-Mono", "ABC Diatype Mono", "SF Mono", ui-monospace, monospace;
+  --font-mono: "ABC Diatype Mono", "SF Mono", "Cascadia Code", ui-monospace, monospace;
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-bold: 700;   /* each font maps its own bold; Diatype has no 600 */

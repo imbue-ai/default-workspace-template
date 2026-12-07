@@ -154,7 +154,14 @@ COLOR_TOKENS: Final[tuple[str, ...]] = (
 
 # The six keys every colour family is derived from. A theme with a palette of its own sets them, so the families
 # and the computed hover and pressed states take its hues; a theme that takes the workspace colour leaves them.
-KEY_NAMES: Final[tuple[str, ...]] = ("neutral", "primary", "accent", "success", "warning", "danger")
+KEY_NAMES: Final[tuple[str, ...]] = (
+    "neutral",
+    "primary",
+    "accent",
+    "success",
+    "warning",
+    "danger",
+)
 KEY_TOKENS: Final[tuple[str, ...]] = (
     *(f"--key-{name}" for name in KEY_NAMES),
     *(f"--key-{name}-c" for name in KEY_NAMES),
@@ -180,7 +187,11 @@ SHAPE_TOKENS: Final[tuple[str, ...]] = (
     "--radius-squircle",
 )
 
-ELEVATION_TOKENS: Final[tuple[str, ...]] = ("--shadow-raised", "--shadow-overlay", "--shadow-legible")
+ELEVATION_TOKENS: Final[tuple[str, ...]] = (
+    "--shadow-raised",
+    "--shadow-overlay",
+    "--shadow-legible",
+)
 
 # Where a piece's look is a theming decision, it has a hook of its own whose default is a system token (spec, "Theme
 # hooks"). Behaviour and layout constants are not themeable.

@@ -215,22 +215,40 @@ UTILITY_RENAMES: Final[Mapping[str, str]] = {
 }
 
 # Rounded corners by side keep the side and rename the size: rounded-t-md -> rounded-t-sm.
-_SIDED_RADIUS_RENAMES: Final[Mapping[str, str]] = {"": "xs", "sm": "xs", "md": "sm", "lg": "md", "control": "lg"}
-_SIDED_RADIUS_PATTERN: Final = re.compile(r"^rounded-(t|r|b|l|s|e|tl|tr|br|bl|ss|se|es|ee)(?:-(sm|md|lg|control))?$")
+_SIDED_RADIUS_RENAMES: Final[Mapping[str, str]] = {
+    "": "xs",
+    "sm": "xs",
+    "md": "sm",
+    "lg": "md",
+    "control": "lg",
+}
+_SIDED_RADIUS_PATTERN: Final = re.compile(
+    r"^rounded-(t|r|b|l|s|e|tl|tr|br|bl|ss|se|es|ee)(?:-(sm|md|lg|control))?$"
+)
 
 _CSS_TOKEN_PATTERN: Final = re.compile(
     r"(?<![\w-])("
-    + "|".join(sorted(map(re.escape, [*CSS_TOKEN_RENAMES, *REMOVED_SIZE_TOKENS]), key=len, reverse=True))
+    + "|".join(
+        sorted(
+            map(re.escape, [*CSS_TOKEN_RENAMES, *REMOVED_SIZE_TOKENS]),
+            key=len,
+            reverse=True,
+        )
+    )
     + r")(?![\w-])(\s*:[^;}]*;?)?"
 )
+
 
 class CssRenameResult(FrozenModel):
     """A style text in contract 2's names, with what contract 1 declared and what was dropped."""
 
     text: str = Field(description="The rewritten text")
-    dropped: tuple[str, ...] = Field(default=(), description="Computed tokens whose declarations were removed")
+    dropped: tuple[str, ...] = Field(
+        default=(), description="Computed tokens whose declarations were removed"
+    )
     declared: tuple[tuple[str, str], ...] = Field(
-        default=(), description="Each contract-1 token the text declared, with its value"
+        default=(),
+        description="Each contract-1 token the text declared, with its value",
     )
 
 
@@ -260,7 +278,9 @@ def rename_css_tokens(text: str) -> CssRenameResult:
 
     renamed_text = _CSS_TOKEN_PATTERN.sub(rewrite, text)
     renamed_text = _rename_size_references(renamed_text)
-    return CssRenameResult(text=renamed_text, dropped=tuple(dropped), declared=tuple(declared))
+    return CssRenameResult(
+        text=renamed_text, dropped=tuple(dropped), declared=tuple(declared)
+    )
 
 
 _SIZE_REFERENCE_PATTERN: Final = re.compile(
@@ -269,7 +289,9 @@ _SIZE_REFERENCE_PATTERN: Final = re.compile(
 
 
 def _rename_size_references(text: str) -> str:
-    return _SIZE_REFERENCE_PATTERN.sub(lambda match: REMOVED_SIZE_TOKENS[match.group(1)], text)
+    return _SIZE_REFERENCE_PATTERN.sub(
+        lambda match: REMOVED_SIZE_TOKENS[match.group(1)], text
+    )
 
 
 @pure
@@ -326,7 +348,21 @@ def _variant_prefix_end(token: str) -> int:
 
 _REGEX_AFTER_CHARS: Final[str] = "(,=:[!&|?{};+-*%<>~^"
 _REGEX_AFTER_KEYWORDS: Final[frozenset[str]] = frozenset(
-    {"return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"}
+    {
+        "return",
+        "typeof",
+        "case",
+        "do",
+        "else",
+        "in",
+        "of",
+        "new",
+        "delete",
+        "void",
+        "throw",
+        "yield",
+        "await",
+    }
 )
 
 
@@ -339,7 +375,9 @@ def _string_segments(text: str) -> list[tuple[int, int]]:
     return segments
 
 
-def _scan_code(text: str, index: int, segments: list[tuple[int, int]], is_hole: bool) -> int:
+def _scan_code(
+    text: str, index: int, segments: list[tuple[int, int]], is_hole: bool
+) -> int:
     depth = 0
     previous = ""
     length = len(text)
@@ -361,7 +399,11 @@ def _scan_code(text: str, index: int, segments: list[tuple[int, int]], is_hole: 
         elif text.startswith("/*", index):
             close = text.find("*/", index + 2)
             index = length if close == -1 else close + 2
-        elif char == "/" and (previous == "" or previous in _REGEX_AFTER_CHARS or previous in _REGEX_AFTER_KEYWORDS):
+        elif char == "/" and (
+            previous == ""
+            or previous in _REGEX_AFTER_CHARS
+            or previous in _REGEX_AFTER_KEYWORDS
+        ):
             index = _skip_regex(text, index + 1)
             previous = "a"
         elif char == "{":
@@ -453,7 +495,11 @@ def _looks_like_class_list(text: str) -> bool:
     """Whether a piece of a literal is a class list rather than prose: every word could be a class (no capitals,
     no sentence punctuation) and at least one has a hyphen, as every utility the tables rename does but ``rounded``."""
     words = text.split()
-    return bool(words) and all(_CLASS_TOKEN_PATTERN.match(word) for word in words) and any("-" in word for word in words)
+    return (
+        bool(words)
+        and all(_CLASS_TOKEN_PATTERN.match(word) for word in words)
+        and any("-" in word for word in words)
+    )
 
 
 def _rename_spaced(text: str) -> str:
@@ -486,4 +532,3 @@ def rename_source(text: str, suffix: str) -> str:
     if suffix in (".ts", ".tsx", ".js", ".mjs"):
         renamed = rename_utilities_in_source(renamed)
     return renamed
-
