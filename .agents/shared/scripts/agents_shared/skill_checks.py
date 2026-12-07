@@ -7,7 +7,8 @@ Six checks, each over one skill (``check_failures``):
   SKILL.md reaches.
 - ``depth``: every markdown file the skill reaches, in its own directory or under
   ``.agents/shared/``, is at most two links from SKILL.md.
-- ``paths``: every path its markdown names under ``.agents/``, ``system/`` or ``docs/`` exists.
+- ``paths``: every path its markdown names under ``.agents/``, ``system/`` or ``docs/`` exists,
+  but one a ``CLEANUP:`` paragraph of the same H2 section names.
 - ``contents``: a SKILL.md over 200 lines, or a reference over 100, has a list in its first 100
   lines naming every H2 section below it.
 - ``boundary``: its markdown links no markdown file inside another skill, other than that

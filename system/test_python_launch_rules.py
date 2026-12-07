@@ -17,7 +17,8 @@ Each rule is checked against the real tree and against a planted violation:
 - A ``python3 <path>.py`` written into an agent-facing file names a bare entry point: the
   system ``python3`` has no venv, so a venv-tier script run that way fails at its first
   third-party import. A ``uv run <path>.py`` names a script that exists, so a path that
-  moved is rewritten wherever it is written down.
+  moved is rewritten wherever it is written down. Either may name a script only an earlier
+  release ships where a ``CLEANUP:`` paragraph of its markdown section names it.
 - Code imports packages. An edit to the import path (``sys.path``, ``PYTHONPATH``, pytest's
   ``pythonpath``), and production code naming one of the workspace's own scripts, modules or
   commands to run it as a process, each fail unless a marker names why it has to stay.
