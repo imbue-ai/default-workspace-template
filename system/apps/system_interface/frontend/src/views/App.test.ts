@@ -1361,8 +1361,8 @@ describe("a solo shell", () => {
 });
 
 describe("the desktop's wallpaper", () => {
-  function layoutStyle(): string {
-    return (document.querySelector(".app-layout") as HTMLElement).getAttribute("style") ?? "";
+  function backdropAreaStyle(): string {
+    return (document.querySelector(".backdrop-area") as HTMLElement).getAttribute("style") ?? "";
   }
 
   function chooseWallpaper(name: string): void {
@@ -1376,13 +1376,13 @@ describe("the desktop's wallpaper", () => {
   }
 
   it("paints nothing of its own when the desktop has chosen none, leaving the default the class carries", () => {
-    expect(layoutStyle()).not.toContain("background-image");
+    expect(backdropAreaStyle()).not.toContain("background-image");
   });
 
   it("paints a chosen wallpaper over the default, so a reference whose file is gone shows the default", () => {
     chooseWallpaper("arcs");
-    expect(layoutStyle()).toContain('url("/wallpapers/bundled/arcs")');
-    expect(layoutStyle()).toContain("var(--desk-default-wallpaper)");
+    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/arcs")');
+    expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
   });
 });
 

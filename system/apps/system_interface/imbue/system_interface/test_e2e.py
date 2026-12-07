@@ -885,9 +885,9 @@ def test_fresh_browser_lands_on_home_with_the_seeded_shortcut_and_registers_as_a
     expect(page.locator("[data-taskbar] [data-launcher-field]")).to_be_visible()
     expect(page.locator('[data-taskbar] [data-tray-widget="overview"]')).to_be_visible()
     expect(page.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible()
-    # The wallpaper is the app layout's, so it spans the taskbar too; the backdrop is clear over it.
+    # The wallpaper is the desktop's, above the taskbar, so the default's wordmark sits on its bottom edge.
     assert (
-        page.locator(".app-layout")
+        page.locator(".backdrop-area")
         .evaluate("(el) => getComputedStyle(el).backgroundImage")
         .endswith('/_static/desktop_wallpaper.svg")')
     )

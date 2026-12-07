@@ -1524,20 +1524,17 @@ export function App(): m.Component<AppAttrs> {
       const viewed = current.viewedDesktop();
       const viewing = viewingChipAttrs(current, viewed);
       overviewTiling = desktop !== null && current.isOverviewOpen() ? overviewTilingOf(current) : null;
-      // The wallpaper is painted here rather than on the backdrop so it spans the whole viewport:
-      // the taskbar's translucent surface then has the desktop behind it to blur, and the backdrop
-      // stays the viewport less the taskbar height that the geometry rules measure.
+      // The wallpaper is the backdrop area's, the desktop above the taskbar, so the default's wordmark sits on the
+      // desktop's bottom edge rather than under the bar; the layout behind the bar wears the backdrop colour.
       const wallpaperStyle =
         desktop?.wallpaper == null ? {} : { backgroundImage: wallpaperBackgroundImage(desktop.wallpaper) };
       return m(
         "div",
         {
           ...partAttrs("desktop"),
-          class:
-            "app-layout relative flex h-dvh flex-col overflow-clip bg-(--desk-backdrop) bg-cover bg-center bg-(image:--desk-default-wallpaper)",
+          class: "app-layout relative flex h-dvh flex-col overflow-clip bg-(--desk-backdrop)",
           // A fullscreen window paints over the taskbar's band, which the backdrop otherwise clips (style.css).
           [FULLSCREEN_WINDOW_ATTRIBUTE]: current.isFullscreenShown() ? "" : undefined,
-          style: wallpaperStyle,
           "data-viewing": viewed === null ? undefined : viewed.id,
         },
         [
@@ -1548,7 +1545,10 @@ export function App(): m.Component<AppAttrs> {
             {
               [BACKDROP_AREA_ATTRIBUTE]: "",
               // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
-              class: "backdrop-area relative min-h-0 flex-1 overflow-clip",
+              class:
+                "backdrop-area relative min-h-0 flex-1 overflow-clip bg-cover bg-center " +
+                "bg-(image:--desk-default-wallpaper)",
+              style: wallpaperStyle,
               oncreate: (created: m.VnodeDOM) => {
                 backdropArea = created.dom as HTMLElement;
                 observeBackdropSize(current, backdropArea);
