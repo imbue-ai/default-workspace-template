@@ -235,9 +235,9 @@ grok's own name, not the one the model calls: the model's `Shell` arrives as
 `run_terminal_command`, `Read` as `read_file` (`target_file`), `StrReplace` and `EditNotebook` as
 `search_replace` (`file_path`), `Write` as `write` (`file_path`, `content`), `Glob` as `list_dir`,
 `Await` as `get_command_or_subagent_output` (`AwaitShell` on a signed-in session), `Task` as
-`spawn_subagent`, and an MCP call as `<server>__<tool>`. Every guard exits 0 on a name other than
-`Bash`, so the scripts are not wired directly: one PreToolUse hook, the dispatcher, runs the
-**same scripts claude runs**, unmodified, in claude's order (`PRETOOLUSE_SCRIPTS`, held to
+`spawn_subagent`, and an MCP call as `<server>__<tool>`. Every guard reads a shell call only under
+the name `Bash`, so the scripts are not wired directly: one PreToolUse hook, the dispatcher, runs
+the **same scripts claude runs**, unmodified, in claude's order (`PRETOOLUSE_SCRIPTS`, held to
 `.claude/settings.json` by `agent_hook_wiring_test.py`), every one on every call, then the
 rewrite.
 
