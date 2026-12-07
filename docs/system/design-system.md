@@ -131,9 +131,9 @@ raw colour, arbitrary look value, off-scale number, inline look style or unknown
 built-in app. A value that is truly outside the system goes in `system/libs/workspace_ui/design-allowlist.json` with
 its reason: app artwork, the terminal's palette, colours that encode data. "It was like that" isn't a reason.
 
-**Users' apps follow it by default, and leave it when the user asks.** Build a user's app on the shared library or
-the page kit, with tokens and the shared components. When the user asks for a look of their own, give it to them.
-These checks never run in a workspace's test gate.
+**Users' apps are not held to it yet.** The guidance for building and changing an app (build-app's frontend
+defaults) does not require the system while it is compared against other approaches; the tokens, components and
+page kit are there for any app that uses them. These checks never run in a workspace's test gate.
 
 Code written against contract 1's names (`--c-*`, `text-primary`, `bg-surface`, ...) keeps working on a plain page
 through the page kit's compatibility block, and the theming lint flags those names.
