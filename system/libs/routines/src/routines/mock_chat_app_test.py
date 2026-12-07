@@ -15,7 +15,9 @@ from routines.primitives import RoutineId
 class ScriptedChat(FrozenModel):
     """One chat as the scripted app plays it: what its status reads on each poll, and what the agent says."""
 
-    statuses: tuple[ChatStatusWord, ...] = Field(description="The status answered on each poll; the last repeats")
+    statuses: tuple[ChatStatusWord | None, ...] = Field(
+        description="The status answered on each poll, None for a poll the chat is left out of the list; the last repeats"
+    )
     reply: str | None = Field(description="The agent's message once the chat is idle; None for no reply")
 
 
@@ -67,7 +69,7 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=list, description="The cursor of every read of the agent's message, in order"
     )
 
-    def script(self, chat_id: str, statuses: tuple[ChatStatusWord, ...], reply: str | None) -> None:
+    def script(self, chat_id: str, statuses: tuple[ChatStatusWord | None, ...], reply: str | None) -> None:
         self.chats[chat_id] = ScriptedChat(statuses=statuses, reply=reply)
         self.polls_by_chat[chat_id] = 0
 

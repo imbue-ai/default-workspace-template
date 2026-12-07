@@ -49,8 +49,9 @@ _BUSY_STATUSES: Final[frozenset[ChatStatusWord]] = frozenset(
 _GONE_STATUSES: Final[frozenset[ChatStatusWord | None]] = frozenset(
     (None, ChatStatusWord.STOPPED, ChatStatusWord.INTERRUPTED, ChatStatusWord.ERROR)
 )
-# How the chat app lists a just-created agent before its harness is up: not at all until its follower has seen
-# it, then as stopped until mngr has seen the harness's process running.
+# How the chat app may list a chat whose new agent is not up yet: not at all until it tracks the agent (a repeat of
+# the call can be answered before then), or as stopped. Every started chat, created or replaced, runs on a new
+# agent, so every wait allows for this until the chat has read otherwise.
 _NOT_YET_UP_STATUSES: Final[frozenset[ChatStatusWord | None]] = frozenset((None, ChatStatusWord.STOPPED))
 
 
@@ -115,12 +116,6 @@ def _wait_for_turn(
             continue
         unreachable_since = None
         if not has_been_up and status in _NOT_YET_UP_STATUSES and now - wait_began_at <= START_DEADLINE:
-            clock.pause(POLL_PAUSE_SECONDS)
-            now = clock.now()
-            continue
-        if status is None and now - wait_began_at <= START_DEADLINE:
-            # The chat app lists a chat's new agent once its follower has seen it, and may answer a repeat of the
-            # call that started it before then.
             clock.pause(POLL_PAUSE_SECONDS)
             now = clock.now()
             continue
