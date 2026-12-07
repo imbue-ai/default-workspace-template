@@ -605,17 +605,20 @@ def _unquote_project_dir(line: str) -> str:
     return _QUOTED_PROJECT_DIR_RE.sub("${CLAUDE_PROJECT_DIR}/", line)
 
 
+def _without_repo_root(written: str) -> str:
+    """A script path as written, with its spelling of the repo root taken off."""
+    for prefix in _REPO_ROOT_PREFIXES:
+        if written.startswith(prefix):
+            return written.removeprefix(prefix)
+    return written
+
+
 def _resolve_written_path(written: str, file_dir: Path, repo_root: Path) -> Path | None:
     """Where a script path written in a command points; None when a variable leaves it unknown."""
-    path = written
+    path = _without_repo_root(written)
     base = repo_root
-    for prefix in _REPO_ROOT_PREFIXES:
-        if path.startswith(prefix):
-            path = path.removeprefix(prefix)
-            break
-    else:
-        if path.startswith("$script_dir/"):
-            path, base = path.removeprefix("$script_dir/"), file_dir
+    if path.startswith("$script_dir/"):
+        path, base = path.removeprefix("$script_dir/"), file_dir
     return None if "$" in path else (base / path).resolve()
 
 
@@ -625,7 +628,12 @@ def _names_no_tree_file(written: str, cleanup_named: frozenset[str]) -> bool:
     return (
         "<" in written
         or written.startswith("/tmp/")
-        or posixpath.normpath(written) in cleanup_named
+        or not cleanup_named.isdisjoint(
+            {
+                posixpath.normpath(written),
+                posixpath.normpath(_without_repo_root(written)),
+            }
+        )
     )
 
 
@@ -740,7 +748,8 @@ def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_na
     doc = tmp_path / "doc.md"
     doc.write_text(
         "## Older\n\n"
-        "python3 system/bin/old_tool.py\n\n"
+        "python3 system/bin/old_tool.py\n"
+        "python3 /home/user/workspace/system/bin/old_tool.py\n\n"
         "CLEANUP: remove this section and its run of `system/bin/old_tool.py`.\n\n"
         "## Live\n\n"
         "python3 system/bin/old_tool.py\n"
