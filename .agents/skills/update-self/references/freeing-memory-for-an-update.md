@@ -61,20 +61,20 @@ The same line says how much of that free memory is left before the guard starts 
 processes, which it does at a share of the total, not at zero: 1 GiB free on a 6.4 GiB
 workspace is about 400 MiB of room. That room is what a heavy step can use, so judge by it.
 
-Below that are three groups, each largest first: what can be stopped with nothing leaving the screen
-(chats and background agents with nothing in progress, a chat's code helpers, apps and browsers
-no window shows), then the apps and browsers a window shows, then what is in use, which stops only
-with `--force` because stopping it interrupts work in progress. A row has its KIND, the NAME its stop
-takes, and its memory: roughly what stopping it frees. A line starting `unknown:` means rows of that kind may be missing, and a `note:` line says
-why. Unknown is not "nothing there", but stop only what is listed. Read the free memory again after
-each round.
+Below that are three groups, each largest first: what can be stopped with nothing leaving the
+screen (chats and background agents with nothing in progress, a chat's code helpers, apps and
+browsers no window shows), then the apps and browsers a window shows, then what is in use, which
+stops only with `--force` because stopping it interrupts work in progress. A row has its KIND, the
+NAME its stop takes, and its memory: roughly what stopping it frees. A line starting `unknown:`
+means rows of that kind may be missing, and a `note:` line says why. Unknown is not "nothing
+there", but stop only what is listed. Read the free memory again after each round.
 
 ## How far a scheduled pass may go
 
 **Every pass** may stop what the licence names: chats and background agents, the browser, and the
 user apps no window is showing. The main chat is not among them: the chat app starts it again as
-soon as it stops, so it is never listed. Nothing in the listing's in-use group is yours to stop on any
-pass, and this pass never passes `--force`: what is in use is someone's work in progress.
+soon as it stops, so it is never listed. Nothing in the listing's in-use group is yours to stop on
+any pass, and this pass never passes `--force`: what is in use is someone's work in progress.
 
 **A scheduled pass** may stop **any** `app` row of the listing, in either group. The listing is the
 boundary, and it is drawn so that every app in it can be brought back:
@@ -100,10 +100,10 @@ surprise, so a windowed app is still theirs to approve.
 Stop as little as the pass needs. Take the candidates largest first, re-read the free memory, and
 stop when there is room -- a scheduled licence is not a reason to clear the workspace.
 
-An app whose row reads `keeps running when none does` may be one
-that does work between requests (a poller, a scheduled refresh, a job that outlives its window; the
-`build-app` skill sets the field that way on purpose). It is still yours to stop, but prefer the
-others first, and say in the results message that it was down for the update.
+An app whose row reads `keeps running when none does` may be one that does work between requests
+(a poller, a scheduled refresh, a job that outlives its window; the `build-app` skill sets the field
+that way on purpose). It is still yours to stop, but prefer the others first, and say in the
+results message that it was down for the update.
 
 ## Stop the program, never the windows
 
