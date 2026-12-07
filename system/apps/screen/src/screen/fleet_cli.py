@@ -1,4 +1,4 @@
-"""``agentic-browser-fleet``: own the browser on the Screen from an agent's shell (spec section 16.3).
+"""``browser``: own the browser on the Screen from an agent's shell (spec section 16.3).
 
 This is the CLI the agent calls to own a browser, not to drive one: a thin, stateless HTTP client to the Screen
 service's fleet routes. Driving happens over ``playwright-cli``, pointed at the gated CDP URL that ``new`` and
@@ -52,7 +52,7 @@ def agent_headers() -> dict[str, str]:
     """The identity headers; a hard failure with no chat id to send (no null owner)."""
     headers = identity_headers()
     if AGENT_ID_HEADER not in headers:
-        _err("MNGR_AGENT_ID is not set -- run `uv run --no-sync agentic-browser-fleet` from inside an agent.")
+        _err("MNGR_AGENT_ID is not set -- run `uv run --no-sync browser` from inside an agent.")
         raise SystemExit(EXIT_USAGE)
     return headers
 

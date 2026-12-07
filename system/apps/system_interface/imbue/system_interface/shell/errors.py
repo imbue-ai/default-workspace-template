@@ -69,7 +69,9 @@ class LaunchRefusedError(ShellError, ValueError):
 
 class LaunchUnavailableError(ShellError, RuntimeError):
     """A POST launch could not be completed: the app could not be reached, timed out, or answered something other
-    than a page path (answered 502)."""
+    than a page path (answered 502). The shell's frontend asks a launch again by how three of these read (an app
+    that refused the connection, could not be woken, or answered 503): ``APP_NOT_READY_DETAILS`` in
+    ``frontend/src/model/api.ts``."""
 
 
 class WindowNotFoundError(ShellError, LookupError):
