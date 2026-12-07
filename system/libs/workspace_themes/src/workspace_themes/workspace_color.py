@@ -1,5 +1,5 @@
 """The workspace colour (docs/system/blueprint/design-system-rollout/): the one colour Imbue Studio lets a user pick
-for a workspace, and the six colour keys tokens.css derives every other colour from.
+for a workspace, and the six colour keys tokens.css derives every other colour from (plus the desktop wallpaper's).
 
 An exact port of the design spec's ``color.js``: the same OKLCH maths (Bjorn Ottosson's matrices), the same
 readability rule for the primary, and the same recipe for the other five keys, written operation for operation so
@@ -26,7 +26,7 @@ from workspace_themes.primitives import HEX_COLOR_PATTERN
 # Imbue's own primary, Courage: what tokens.css's default keys are computed from.
 IMBUE_PRIMARY: Final[str] = "#492222"
 # Bumped whenever the recipe changes, so a page holding the old keys fetches the new ones.
-RECIPE_VERSION: Final[int] = 1
+RECIPE_VERSION: Final[int] = 2
 
 # color.js's RECIPE.
 NEUTRAL_TURN: Final[float] = 65
@@ -43,6 +43,9 @@ DANGER_HUE: Final[float] = 28
 DANGER_CHROMA: Final[float] = 0.19
 LEAN_DEGREES: Final[float] = 12
 KEY_LIGHTNESS: Final[float] = 0.532
+# The desktop's own colour (scenery, a theme hook): the primary's hue turned this far, at this chroma.
+WALLPAPER_TURN: Final[float] = 50
+WALLPAPER_CHROMA: Final[float] = 0.11
 
 # The primary's readability rule: text on it is white below CIE L* 67 and black at or above (tokens.css); a light
 # primary must clear 68, a degree clear of the switch so rounding cannot flip its text.
@@ -57,6 +60,7 @@ KEY_NAMES: Final[tuple[str, ...]] = (
     "success",
     "warning",
     "danger",
+    "wallpaper",
 )
 
 _BISECTION_STEPS: Final[int] = 24
@@ -86,7 +90,7 @@ class ReadablePrimary(FrozenModel):
 
 
 class WorkspaceKeys(FrozenModel):
-    """The six keys for a primary. Each key's ``chroma`` is what tokens.css multiplies its family's steps by."""
+    """The keys for a primary: the six families' and the desktop wallpaper's. Each key's ``chroma`` is what tokens.css multiplies its family's steps by."""
 
     neutral: MeasuredColor = Field(description="The neutral family's key")
     primary: MeasuredColor = Field(description="The primary family's key")
@@ -94,6 +98,7 @@ class WorkspaceKeys(FrozenModel):
     success: MeasuredColor = Field(description="The success family's key")
     warning: MeasuredColor = Field(description="The warning family's key")
     danger: MeasuredColor = Field(description="The danger family's key")
+    wallpaper: MeasuredColor = Field(description="The desktop wallpaper family's key")
 
     def by_name(self) -> tuple[tuple[str, MeasuredColor], ...]:
         """The keys in color.js's order, each with its name."""
@@ -353,7 +358,7 @@ def readable_primary(hex_color: str) -> ReadablePrimary:
 
 @pure
 def keys_for(primary: MeasuredColor) -> WorkspaceKeys:
-    """The six keys for a primary."""
+    """The keys for a primary."""
     accent_hue = _turn(primary.hue, ACCENT_TURN)
     success_hue = _lean(SUCCESS_HUE, primary.hue, LEAN_DEGREES)
     if _hue_gap(success_hue, accent_hue) < SUCCESS_GAP:
@@ -378,6 +383,9 @@ def keys_for(primary: MeasuredColor) -> WorkspaceKeys:
         ),
         danger=fit(
             KEY_LIGHTNESS, DANGER_CHROMA, _lean(DANGER_HUE, primary.hue, LEAN_DEGREES)
+        ),
+        wallpaper=fit(
+            KEY_LIGHTNESS, WALLPAPER_CHROMA, _turn(primary.hue, WALLPAPER_TURN)
         ),
     )
 
@@ -408,7 +416,7 @@ def normalize_hex(value: str) -> str | None:
 
 @pure
 def workspace_keys(hex_color: str) -> WorkspaceKeys:
-    """The keys a picked colour stands for: its readable primary, and the five keys around it."""
+    """The keys a picked colour stands for: its readable primary, and the keys around it."""
     return keys_for(readable_primary(hex_color).primary)
 
 

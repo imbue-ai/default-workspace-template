@@ -1,7 +1,7 @@
 // Workspace design system: colour.
 //
 // The only JavaScript the system needs. From the one colour the user picks (their primary), it computes six KEYS
-// (neutral, primary, accent, success, warning, danger) and hands them to CSS as custom properties; tokens.css
+// (neutral, primary, accent, success, warning, danger; plus the desktop's wallpaper) and hands them to CSS as custom properties; tokens.css
 // derives every family step, every token and every hover from them.
 //
 // Recipe ("Imbue-like", after mind-sketches' color-palettes-oklch): a warm neutral turned +65° from the primary at
@@ -19,6 +19,7 @@ export const RECIPE = {
   warningHue: 100, warningChroma: 0.2,
   dangerHue: 28, dangerChroma: 0.19,
   lean: 12,
+  wallpaperTurn: 50, wallpaperChroma: 0.11,   // the desktop's own colour (scenery, a theme hook)
   keyL: 0.532,
 };
 
@@ -126,6 +127,7 @@ export function keysFor(primary, r = RECIPE) {
     success: at(successH, r.successChroma),
     warning: at(lean(r.warningHue, primary.h, r.lean), r.warningChroma),
     danger: at(lean(r.dangerHue, primary.h, r.lean), r.dangerChroma),
+    wallpaper: at(turn(primary.h, r.wallpaperTurn), r.wallpaperChroma),
   };
   // Warning asks for more chroma than its mid-lightness key can show, so its light steps are yellow, not beige;
   // the browser keeps the darker steps in gamut.

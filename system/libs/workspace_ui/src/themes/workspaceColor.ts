@@ -2,7 +2,7 @@
  * The workspace colour's recipe in the browser (docs/system/blueprint/design-system-rollout/): a typed port of the
  * design spec's `color.js`, for a page that previews a colour before it is the workspace's (the Style Guide's picker).
  *
- * From the one colour a user picks it computes six keys (neutral, primary, accent, success, warning, danger) and
+ * From the one colour a user picks it computes six keys (neutral, primary, accent, success, warning, danger; plus the desktop wallpaper's) and
  * `applyPrimary` hands them to CSS as the custom properties tokens.css derives every other colour from. The server
  * computes the same keys for the workspace's own colour (workspace_themes/workspace_color.py, which serves them as
  * `/_static/workspace_color.css`); both ports are checked against keys from the real `color.js`
@@ -45,12 +45,14 @@ export interface Recipe {
   readonly dangerHue: number;
   readonly dangerChroma: number;
   readonly lean: number;
+  readonly wallpaperTurn: number;
+  readonly wallpaperChroma: number;
   readonly keyL: number;
 }
 
-export const KEY_NAMES = ["neutral", "primary", "accent", "success", "warning", "danger"] as const;
+export const KEY_NAMES = ["neutral", "primary", "accent", "success", "warning", "danger", "wallpaper"] as const;
 export type KeyName = (typeof KEY_NAMES)[number];
-/** The six keys. Each key's `C` is what tokens.css multiplies its family's steps by. */
+/** The keys: the six families' and the desktop wallpaper's. Each key's `C` is what tokens.css multiplies its family's steps by. */
 export type WorkspaceKeys = Readonly<Record<KeyName, MeasuredColor>>;
 
 export const RECIPE: Recipe = {
@@ -67,6 +69,9 @@ export const RECIPE: Recipe = {
   dangerHue: 28,
   dangerChroma: 0.19,
   lean: 12,
+  // The desktop's own colour (scenery, a theme hook).
+  wallpaperTurn: 50,
+  wallpaperChroma: 0.11,
   keyL: 0.532,
 };
 
@@ -192,7 +197,7 @@ export function readablePrimary(hex: string): { readonly primary: MeasuredColor;
 }
 
 // ---- The keys ------------------------------------------------------------------------------------------------
-/** The six keys for a primary. */
+/** The keys for a primary. */
 export function keysFor(primary: MeasuredColor, r: Recipe = RECIPE): WorkspaceKeys {
   const at = (h: number, C: number): MeasuredColor => fit({ L: r.keyL, C, h });
   const accentH = turn(primary.h, r.accentTurn);
@@ -211,6 +216,7 @@ export function keysFor(primary: MeasuredColor, r: Recipe = RECIPE): WorkspaceKe
     // the browser keeps the darker steps in gamut.
     warning: { ...warning, C: Math.max(warning.C, r.warningChroma) },
     danger: at(lean(r.dangerHue, primary.h, r.lean), r.dangerChroma),
+    wallpaper: at(turn(primary.h, r.wallpaperTurn), r.wallpaperChroma),
   };
 }
 

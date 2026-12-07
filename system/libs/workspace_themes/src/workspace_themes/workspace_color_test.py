@@ -92,8 +92,8 @@ def test_the_stylesheet_sets_the_keys_only_when_a_colour_is_kept() -> None:
 
 
 def test_the_revision_changes_with_the_colour() -> None:
-    assert workspace_color_revision(WorkspaceColorRecord(hex=None)) == "1-default"
-    assert workspace_color_revision(WorkspaceColorRecord(hex="#0b292b")) == "1-0b292b"
+    assert workspace_color_revision(WorkspaceColorRecord(hex=None)) == "2-default"
+    assert workspace_color_revision(WorkspaceColorRecord(hex="#0b292b")) == "2-0b292b"
 
 
 def test_a_kept_colour_reads_back_and_a_broken_one_reads_as_none(

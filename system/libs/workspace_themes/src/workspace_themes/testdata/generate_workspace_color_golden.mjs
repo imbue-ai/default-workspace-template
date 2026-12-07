@@ -2,7 +2,7 @@
 // colours, which workspace_color_test.py (the Python port) and workspaceColor.test.ts (the TypeScript port) must match.
 //
 // color.mjs beside this script is design-spec/color.js from the studio-design-system repository, copied verbatim
-// (from commit 7755617886c963a04e5de7e21358b41beed3adaa). When the recipe changes, copy the new color.js over it, run
+// (from commit 6e6981e6952f93351eb37c5e5c49227440f36dd8). When the recipe changes, copy the new color.js over it, run
 //   node system/libs/workspace_themes/src/workspace_themes/testdata/generate_workspace_color_golden.mjs
 // from the repo root, port the change to both ports, and bump RECIPE_VERSION in workspace_color.py.
 
