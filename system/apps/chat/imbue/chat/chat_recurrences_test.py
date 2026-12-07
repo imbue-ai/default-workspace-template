@@ -498,6 +498,7 @@ _SIGNED_OUT: Final[RecurrenceRefused] = RecurrenceRefused(
         (False, False, ChatStatus.WORKING, True, _SIGNED_OUT, RecurrenceRefusalReason.SIGNED_OUT),
         (False, False, ChatStatus.IDLE, False, _SIGNED_OUT, RecurrenceRefusalReason.SIGNED_OUT),
         (False, False, ChatStatus.STOPPED, False, None, None),
+        (False, False, ChatStatus.INTERRUPTED, False, None, None),
         (False, False, ChatStatus.BACKGROUND, True, None, None),
     ],
     ids=[
@@ -508,6 +509,7 @@ _SIGNED_OUT: Final[RecurrenceRefused] = RecurrenceRefused(
         "the-account-when-interrupting-a-busy-chat",
         "the-account-of-an-idle-chat",
         "a-stopped-chat-goes-ahead",
+        "a-chat-whose-turn-was-cut-off-goes-ahead",
         "a-busy-chat-the-call-may-interrupt-goes-ahead",
     ],
 )
