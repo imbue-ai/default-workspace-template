@@ -330,7 +330,7 @@ The op route's `open` uses the same resolution (`_open_target` returns the answe
 
 ## 10. Errors and edge cases
 
-- A launch whose app is stopped: the POST fails to connect and the shell answers `502 <app> could not be reached`; the user is told through the store's notification.
+- A launch whose app is stopped: the POST fails to connect and the shell answers `502 <app> could not be reached`; the user is told through the store's notification. The launcher's field asks such a launch of a free-text row again for up to a minute before it tells the user, and keeps the text (launcher-and-getting-started plan section 4.3).
 - An intake for `current_chat` whose `window_path` names a chat that has since been destroyed falls through to the main chat, else the most recently messaged chat.
 - A `chat_selector` with several chats and `is_draft` true: the picker shows the text and picking drafts it into the chosen chat.
 - An empty `message` with `target = new_chat`: the create runs with no message, as the New chat button's does.
@@ -377,4 +377,4 @@ One pull request per repository; every step leaves the tree green.
 - Moving `system/scripts/message_chat.py` onto the intake route (it keeps the send and create routes, which stay).
 - Persisting pending intakes or unseeded awaiting chats across a chat-app restart.
 - Surfacing a background send's failure in the chat page (it is logged).
-- The desktop shortcut opening a second chat list while a pinned one exists (window-bound-resources decision 2).
+- ~~The desktop shortcut opening a second chat list while a pinned one exists (window-bound-resources decision 2)~~: resolved by making the chat's default shortcut focus mode (window-bound-resources decision 7).
