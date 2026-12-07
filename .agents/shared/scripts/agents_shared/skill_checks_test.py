@@ -183,6 +183,29 @@ def test_a_missing_tracked_path_fails_and_untracked_kinds_are_skipped(
     assert "system/scripts/gone.py" in failures[0].detail
 
 
+def test_a_missing_path_passes_only_in_the_section_whose_cleanup_line_names_it(
+    tmp_path: Path,
+) -> None:
+    older = (
+        "## Older\n\n"
+        "Run `system/bin/old_tool.py`.\n\n"
+        "CLEANUP: remove this section and its run of\n"
+        "`system/bin/old_tool.py` once the floor passes it.\n"
+    )
+    skill = _skill(tmp_path, "older", older)
+    assert _failed(skill) == set()
+
+    _skill(tmp_path, "older", older + "\n## Live\n\nRun `system/bin/old_tool.py`.\n")
+    failures = check_failures(skill)
+    assert [failure.check for failure in failures] == [Check.PATHS]
+    assert "system/bin/old_tool.py" in failures[0].detail
+
+    _skill(tmp_path, "older", older + "\nAlso run `system/bin/typo_tool.py`.\n")
+    failures = check_failures(skill)
+    assert [failure.check for failure in failures] == [Check.PATHS]
+    assert "system/bin/typo_tool.py" in failures[0].detail
+
+
 def test_in_a_checkout_an_ignored_path_is_skipped_whether_or_not_it_is_on_disk(
     tmp_path: Path,
 ) -> None:

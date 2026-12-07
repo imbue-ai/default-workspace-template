@@ -198,7 +198,7 @@ desktop-app fallback in `update_target.py` that carries the same CLEANUP.
 List what can be stopped with the earlier tool instead:
 
 ```bash
-python3 /home/user/workspace/system/services/oom_priority/bin/memory_candidates.py
+python3 system/services/oom_priority/bin/memory_candidates.py
 ```
 
 It lays out the same things by kind. An app is stopped by its `PROGRAM`, and
@@ -214,7 +214,7 @@ by the free memory read again. If the workspace has neither tool, there is no
 memory listing: only chats can be stopped (`run-status stop-chats --agent`);
 say so in the results message.
 
-CLEANUP: remove this section, its pointer in `freeing-memory-for-an-update.md`,
-and the earlier tool's entry in `_EARLIER_RELEASE_SCRIPTS`
-(`system/test_python_launch_rules.py`), once the floor reaches the first
-release that ships `workspace_memory.py`.
+CLEANUP: remove this section, with its run of
+`system/services/oom_priority/bin/memory_candidates.py` and its pointer in
+`freeing-memory-for-an-update.md`, once the floor reaches the first release
+that ships `workspace_memory.py`.

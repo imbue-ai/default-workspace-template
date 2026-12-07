@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ast
 import configparser
+import posixpath
 import re
 import shlex
 import subprocess
@@ -36,6 +37,7 @@ from collections.abc import Callable, Collection, Sequence
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+from agents_shared.skill_checks import cleanup_named_paths
 from agents_shared.validate_skill import is_entry_module, third_party_skills
 from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin, AppRecord, load_all_records, write_record
@@ -616,23 +618,13 @@ def _resolve_written_path(written: str, file_dir: Path, repo_root: Path) -> Path
     return None if "$" in path else (base / path).resolve()
 
 
-# Scripts only an earlier release ships, which update-self's prose runs in a workspace of that
-# release.
-# CLEANUP: drop memory_candidates.py, with the section of update-self's older-workspaces.md that
-# runs it, once update-self's floor, the oldest release the app updates from, reaches the first
-# release that ships workspace_memory.py.
-_EARLIER_RELEASE_SCRIPTS = frozenset(
-    {"/home/user/workspace/system/services/oom_priority/bin/memory_candidates.py"}
-)
-
-
-def _names_no_tree_file(written: str) -> bool:
+def _names_no_tree_file(written: str, cleanup_named: frozenset[str]) -> bool:
     """A placeholder (``<name>``), a scratch path under /tmp, or a script only an earlier release
-    ships names no file in the tree."""
+    ships, which a ``CLEANUP:`` line of its section names, names no file in the tree."""
     return (
         "<" in written
         or written.startswith("/tmp/")
-        or written in _EARLIER_RELEASE_SCRIPTS
+        or posixpath.normpath(written) in cleanup_named
     )
 
 
@@ -641,12 +633,14 @@ def _named_python3_scripts(
 ) -> list[tuple[str, Path | None]]:
     """Every ``(as written, resolved path)`` a ``python3`` in ``text`` runs; None when it cannot be resolved."""
     found: list[tuple[str, Path | None]] = []
-    for line in map(_unquote_project_dir, text.splitlines()):
+    for line, cleanup_named in zip(
+        map(_unquote_project_dir, text.splitlines()), cleanup_named_paths(text)
+    ):
         for match in _PYTHON3_SCRIPT_RE.finditer(line):
             if _UNDER_UV_RUN_RE.search(line[: match.start()]):
                 continue
             written = match.group(2)
-            if _names_no_tree_file(written):
+            if _names_no_tree_file(written, cleanup_named):
                 continue
             found.append((written, _resolve_written_path(written, file_dir, repo_root)))
     return found
@@ -664,12 +658,13 @@ def _missing_uv_run_scripts(
     """Every ``(file, path as written)`` for a ``uv run <path>.py`` whose script is not in the tree."""
     missing: list[tuple[Path, str]] = []
     for path in files:
-        for line in map(
-            _unquote_project_dir, path.read_text(errors="replace").splitlines()
+        text = path.read_text(errors="replace")
+        for line, cleanup_named in zip(
+            map(_unquote_project_dir, text.splitlines()), cleanup_named_paths(text)
         ):
             for match in _UV_RUN_SCRIPT_RE.finditer(line):
                 written = match.group(2)
-                if _names_no_tree_file(written):
+                if _names_no_tree_file(written, cleanup_named):
                     continue
                 resolved = _resolve_written_path(written, path.parent, repo_root)
                 if resolved is not None and not resolved.is_file():
@@ -730,6 +725,24 @@ def test_the_python3_scan_catches_a_venv_script_and_a_stale_path(
         "system/scripts/no_such_script.py",
         "${CLAUDE_PROJECT_DIR}/system/scripts/no_such_hook.py",
     ]
+
+
+def test_a_script_only_an_earlier_release_ships_passes_where_its_cleanup_line_names_it(
+    tmp_path: Path,
+) -> None:
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "## Older\n\n"
+        "python3 system/bin/old_tool.py\n\n"
+        "CLEANUP: remove this section and its run of `system/bin/old_tool.py`.\n\n"
+        "## Live\n\n"
+        "python3 system/bin/old_tool.py\n"
+    )
+
+    assert [
+        written
+        for written, _ in _named_python3_scripts(doc.read_text(), doc.parent, REPO_ROOT)
+    ] == ["system/bin/old_tool.py"]
 
 
 def test_uv_run_invocations_name_scripts_that_exist() -> None:

@@ -66,6 +66,7 @@ _FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+(?:\[[ xX]\]\s+)?(.+)$")
 _MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
 _STEP_HEADING = re.compile(r"^step (\d+): ")
+_CLEANUP = re.compile(r"\bCLEANUP:")
 _PRUNED_DIR_NAMES = frozenset({".git", ".venv", "__pycache__", "node_modules"})
 
 
@@ -103,7 +104,8 @@ _GOALS: dict[Check, str] = {
     Check.PATHS: (
         "A path an agent is given exists. Correct each of these; write a path outside this "
         "repository, or an example name, with a placeholder (`<mngr>/apps/minds/`, "
-        "`system/apps/<name>/`)."
+        "`system/apps/<name>/`). A file only an earlier release ships is named, as written, "
+        "in the `CLEANUP:` line of the section that uses it."
     ),
     Check.CONTENTS: (
         "A long file has a list in its first 100 lines naming every H2 section below it (in a "
@@ -431,13 +433,44 @@ def _body_lines(skill_md_text: str) -> list[str]:
     return lines
 
 
+def cleanup_named_paths(text: str) -> list[frozenset[str]]:
+    """For each line of ``text``, the paths a ``CLEANUP:`` paragraph in the line's H2 section
+    names.
+
+    Such a path is one an older release still needs and the section says when to remove, so
+    it may name a file this tree no longer holds. A paragraph runs from its ``CLEANUP:`` to a
+    blank line or the next list item.
+    """
+    lines = text.splitlines()
+    headings, _ = _outline(text)
+    starts = sorted({0, *(index for index, _ in headings)})
+    per_line: list[frozenset[str]] = []
+    for start, end in zip(starts, [*starts[1:], len(lines)]):
+        named: set[str] = set()
+        in_cleanup = False
+        for line in lines[start:end]:
+            if _CLEANUP.search(line):
+                in_cleanup = True
+            elif not line.strip() or _LIST_ITEM.match(line):
+                in_cleanup = False
+            if in_cleanup:
+                named.update(posixpath.normpath(token) for token in _path_tokens(line))
+        per_line.extend([frozenset(named)] * (end - start))
+    return per_line
+
+
 def _missing_paths(tree: SkillTree, markdown: str) -> list[str]:
-    named = {
-        posixpath.normpath(token)
-        for token in _path_tokens(tree.text(markdown))
-        if token.startswith(_TRACKED_PREFIXES)
-    }
-    absent = {path for path in named if not (tree.is_file(path) or tree.is_dir(path))}
+    text = tree.text(markdown)
+    absent: set[str] = set()
+    for line, cleanup_named in zip(text.splitlines(), cleanup_named_paths(text)):
+        for token in _path_tokens(line):
+            if not token.startswith(_TRACKED_PREFIXES):
+                continue
+            path = posixpath.normpath(token)
+            if path not in cleanup_named and not (
+                tree.is_file(path) or tree.is_dir(path)
+            ):
+                absent.add(path)
     return sorted(absent - tree.ignored(absent))
 
 
